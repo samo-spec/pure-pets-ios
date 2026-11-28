@@ -127,6 +127,7 @@ final class AdoptPetListStore: ObservableObject {
     @Published var hasReceivedInitialSnapshot: Bool = false
     @Published var hasMore: Bool = false
     @Published var isLoadingMore: Bool = false
+    @Published private(set) var isRetryingCachedFeed: Bool = false
 
     private var observationGeneration = 0
     private var nextCursor: String?
@@ -178,6 +179,13 @@ final class AdoptPetListStore: ObservableObject {
         !pets.isEmpty && (isOffline || errorMessage != nil)
     }
 
+    /// Shows the cached/offline notice only when a stale-data error exists
+    /// (or while retrying from that error state), avoiding layout shifts during
+    /// normal pull-to-refresh.
+    var shouldShowCachedBanner: Bool {
+        hasStaleConnectionIssue || (!pets.isEmpty && isRetryingCachedFeed)
+    }
+
     /// Retained for existing screen call sites. Filtering is authoritative on
     /// the Community read callable, so this schedules a fresh ranked page.
     func applyFilters() {
@@ -219,6 +227,7 @@ final class AdoptPetListStore: ObservableObject {
             observationGeneration += 1
             nextCursor = nil
             hasMore = false
+            isRetryingCachedFeed = hasStaleConnectionIssue
             if pets.isEmpty { isLoading = true }
         } else {
             guard hasMore, nextCursor != nil, !isLoadingMore else { return }
@@ -228,8 +237,12 @@ final class AdoptPetListStore: ObservableObject {
         errorMessage = nil
         isOffline = false
         defer {
-            if reset { isLoading = false }
-            else { isLoadingMore = false }
+            if reset {
+                isLoading = false
+                isRetryingCachedFeed = false
+            } else {
+                isLoadingMore = false
+            }
         }
 
         do {

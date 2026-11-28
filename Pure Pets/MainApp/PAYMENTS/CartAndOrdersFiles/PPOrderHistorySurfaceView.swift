@@ -67,8 +67,9 @@ struct PPOrderHistoryScreen: View {
     private var navigationHeader: some View {
         HStack(spacing: PPSpace.md) {
             if store.snapshot.showsBackButton {
-                PPOrderHistoryRoundButton(
+                PPOrderHistoryNavButton(
                     symbol: store.snapshot.navigationSymbol,
+                    fontWeight: .bold,
                     accessibilityLabel: store.snapshot.navigationAccessibilityLabel,
                     action: store.requestBack
                 )
@@ -89,14 +90,14 @@ struct PPOrderHistoryScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             HStack(spacing: PPSpace.sm) {
-                PPOrderHistoryRoundButton(
+                PPOrderHistoryNavButton(
                     symbol: "arrow.clockwise",
                     accessibilityLabel: PPOrderHistoryText("order_history_refresh_accessibility"),
                     action: store.requestRefresh
                 )
                 .disabled(store.snapshot.isInitialLoading)
 
-                PPOrderHistoryRoundButton(
+                PPOrderHistoryNavButton(
                     symbol: "headphones",
                     accessibilityLabel: PPOrderHistoryText("order_history_support_accessibility"),
                     action: store.requestSupport
@@ -831,21 +832,24 @@ private struct PPOrderHistoryCacheNotice: View {
 }
 
 @available(iOS 17.0, *)
-private struct PPOrderHistoryRoundButton: View {
+private struct PPOrderHistoryNavButton: View {
     let symbol: String
+    var fontWeight: Font.Weight = .semibold
     let accessibilityLabel: String
     let action: () -> Void
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(size: 17, weight: fontWeight))
                 .foregroundStyle(Color.ppTextPrimary)
-                .frame(width: 46, height: 46)
-                .background(Color.ppSurface, in: Circle())
+                .frame(width: 44, height: 44)
+                .background(Color.ppSurfaceElevated, in: shape)
                 .overlay {
-                    Circle().strokeBorder(Color.ppBorder.opacity(0.82), lineWidth: 0.75)
+                    shape.stroke(Color.ppSurfaceBorder, lineWidth: 1)
                 }
+                .contentShape(shape)
         }
         .buttonStyle(PPOrderHistoryPressStyle())
         .accessibilityLabel(accessibilityLabel)

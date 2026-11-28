@@ -357,7 +357,7 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
     self.summaryView.presentationMode = PPContextAwareCheckoutModePayment;
     [self.view addSubview:self.summaryView];
     self.summaryView.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.summaryView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-PPSpaceXS].active = YES;
+    [self.summaryView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor constant:0.0].active = YES;
     [self.summaryView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor].active = YES;
     [self.summaryView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor].active = YES;
 
@@ -381,6 +381,8 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
         [self.summaryView updatePreviewItems:checkoutItems];
         [self.summaryView setCheckoutBTNTitle:kLang(@"payment_pay_now") image:[UIImage pp_symbolNamed:@"creditcard.fill" pointSize:18
                                                                                         weight:UIImageSymbolWeightSemibold scale:UIImageSymbolScaleLarge palette:@[AppForgroundColr,AppForgroundColr] makeTemplate:NO]];
+        [self.summaryView invalidateIntrinsicContentSize];
+        [self.summaryView setNeedsLayout];
     }];
     [self pp_applyAdaptiveSummaryPresentation];
 
@@ -802,8 +804,17 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
     [UIView performWithoutAnimation:^{
         self.summaryView.showDetails = !usesCondensedSummary && !showsPreview;
         self.summaryView.showsItemsPreview = showsPreview;
+        [self.summaryView invalidateIntrinsicContentSize];
         [self.summaryView setNeedsLayout];
     }];
+}
+
+- (void)pp_updateSummaryPresentationHeightIfNeeded
+{
+    if (!self.summaryView) return;
+    [self.summaryView invalidateIntrinsicContentSize];
+    [self.summaryView setNeedsLayout];
+    [self.view setNeedsLayout];
 }
 
 - (void)pp_applyPaymentHeroTheme
@@ -1055,6 +1066,8 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
     self.paymentCollection.showsVerticalScrollIndicator = YES;
     self.paymentCollection.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     self.paymentCollection.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    self.paymentCollection.contentInset = UIEdgeInsetsMake(0.0, 0.0, PPSpaceSM + 24.0, 0.0);
+    self.paymentCollection.scrollIndicatorInsets = UIEdgeInsetsMake(0.0, 0.0, 24.0, 0.0);
     [self.paymentCollection registerClass:[PPPaymentMethodCell class] forCellWithReuseIdentifier:@"PaymentMethodCell"];
     [self.paymentCollection registerClass:[PPPaymentSectionHeaderView class]
                forSupplementaryViewOfKind:UICollectionElementKindSectionHeader
@@ -1075,7 +1088,7 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
         [self.paymentCollection.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
         [self.paymentCollection.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.paymentCollection.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [self.paymentCollection.bottomAnchor constraintEqualToAnchor:self.summaryView.topAnchor constant:-PPSpaceSM],
+        [self.paymentCollection.bottomAnchor constraintEqualToAnchor:self.summaryView.topAnchor constant:24.0],
         minimumMethodViewport
     ]];
     

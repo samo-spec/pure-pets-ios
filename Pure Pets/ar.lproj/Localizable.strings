@@ -6053,3 +6053,8 @@
 "cart_branch_unavailable_checkout_blocked_msg" = "طلبك يحتوي على %ld صنف غير متوفر في فرع %@. يُرجى إزالتها لمتابعة الدفع.";
 "cart_quantity_unavailable_in_branch" = "غير متوفر في هذا الفرع";
 
+
+"pet_agenda_title" = "جدول الرعاية";
+"pet_agenda_empty_title" = "اجعل الرعاية عادة.";
+"pet_agenda_empty_detail" = "ابدأ بتذكير واحد لحيوانك الأليف، واختر ما تريد تذكّره.";
+"pet_agenda_start" = "اختر روتين الرعاية";

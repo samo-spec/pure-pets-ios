@@ -4731,39 +4731,21 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     self.headerSubtitleLabel.textColor = [secondaryText colorWithAlphaComponent:0.94];
     self.statusLabel.textColor = [primaryText colorWithAlphaComponent:0.76];
 
-    UIColor *actionFill = PPNovaDynamicColor([UIColor.whiteColor colorWithAlphaComponent:0.66],
-                                             [UIColor.whiteColor colorWithAlphaComponent:0.12]);
-    UIColor *actionBorder = PPNovaDynamicColor([UIColor.whiteColor colorWithAlphaComponent:0.74],
-                                               [UIColor.whiteColor colorWithAlphaComponent:0.16]);
-    UIColor *actionTint = [primaryText colorWithAlphaComponent:0.82];
-    NSMutableArray<UIButton *> *headerActionButtons = [NSMutableArray arrayWithCapacity:2];
+    NSMutableArray<UIButton *> *headerActionButtons = [NSMutableArray arrayWithCapacity:3];
     if (self.closeButton) {
         [headerActionButtons addObject:self.closeButton];
     }
     if (self.historyButton) {
         [headerActionButtons addObject:self.historyButton];
     }
+    if (self.inputBarSwitchButton) {
+        [headerActionButtons addObject:self.inputBarSwitchButton];
+    }
     for (UIButton *button in headerActionButtons) {
         if (!button.superview) {
             continue;
         }
-        button.backgroundColor = actionFill;
-        button.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
-        button.layer.borderColor = actionBorder.CGColor;
-        button.layer.shadowColor = UIColor.blackColor.CGColor;
-        button.layer.shadowOpacity = 0.08;
-        button.layer.shadowRadius = 10.0;
-        button.layer.shadowOffset = CGSizeMake(0.0, 5.0);
-        button.tintColor = actionTint;
-        if (@available(iOS 15.0, *)) {
-            UIButtonConfiguration *configuration = button.configuration;
-            if (configuration) {
-                configuration.baseForegroundColor = actionTint;
-                configuration.background.backgroundColor = actionFill;
-                configuration.background.cornerRadius = 19.0;
-                button.configuration = configuration;
-            }
-        }
+        [self pp_styleNovaHeaderNavigationButton:button];
     }
 
     [self.novaHeaderMotionDots enumerateObjectsUsingBlock:^(UIView *dot, NSUInteger idx, __unused BOOL *stop) {
@@ -5495,17 +5477,8 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     [liveContent addSubview:statusLabel];
     self.statusLabel = statusLabel;
 
-    UIButton *closeButton = [self pp_ButtonWithSystemName:@"xmark" action:nil];
-    closeButton.translatesAutoresizingMaskIntoConstraints = NO;
-    
-    closeButton.tintColor = [AppPrimaryTextClr colorWithAlphaComponent:0.82];
-    closeButton.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
-    closeButton.layer.shadowOpacity = 0.08;
-    closeButton.layer.shadowRadius = 10.0;
-    closeButton.layer.shadowOffset = CGSizeMake(0.0, 5.0);
-    if (@available(iOS 13.0, *)) {
-        closeButton.layer.cornerCurve = kCACornerCurveContinuous;
-    }
+    UIButton *closeButton = [self pp_makeNovaHeaderNavigationButtonWithSystemName:@"xmark"
+                                                                            weight:UIImageSymbolWeightBold];
     closeButton.accessibilityLabel = kLang(@"nova_close_accessibility");
     closeButton.accessibilityTraits = UIAccessibilityTraitButton;
     [closeButton addTarget:self
@@ -5521,16 +5494,8 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     self.closeButton = closeButton;
 
     // History button starts on the leading edge, then joins the trailing action cluster when collapsed.
-    UIButton *historyButton = [self pp_ButtonWithSystemName:@"clock.arrow.circlepath" action:nil];
-    historyButton.translatesAutoresizingMaskIntoConstraints = NO;
-    historyButton.tintColor = [AppPrimaryTextClr colorWithAlphaComponent:0.85];
-    historyButton.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
-    historyButton.layer.shadowOpacity = 0.08;
-    historyButton.layer.shadowRadius = 10.0;
-    historyButton.layer.shadowOffset = CGSizeMake(0.0, 5.0);
-    if (@available(iOS 13.0, *)) {
-        historyButton.layer.cornerCurve = kCACornerCurveContinuous;
-    }
+    UIButton *historyButton = [self pp_makeNovaHeaderNavigationButtonWithSystemName:@"clock.arrow.circlepath"
+                                                                              weight:UIImageSymbolWeightSemibold];
     historyButton.accessibilityLabel = kLang(@"nova_history_accessibility");
     [historyButton addTarget:self
                       action:@selector(pp_handleNovaHeaderControlPressDown:)
@@ -5544,16 +5509,8 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     [contentView addSubview:historyButton];
     self.historyButton = historyButton;
 
-    UIButton *switchButton = [self pp_ButtonWithSystemName:@"wand.and.stars" action:nil];
-    switchButton.translatesAutoresizingMaskIntoConstraints = NO;
-    switchButton.tintColor = [AppPrimaryTextClr colorWithAlphaComponent:0.85];
-    switchButton.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
-    switchButton.layer.shadowOpacity = 0.08;
-    switchButton.layer.shadowRadius = 10.0;
-    switchButton.layer.shadowOffset = CGSizeMake(0.0, 5.0);
-    if (@available(iOS 13.0, *)) {
-        switchButton.layer.cornerCurve = kCACornerCurveContinuous;
-    }
+    UIButton *switchButton = [self pp_makeNovaHeaderNavigationButtonWithSystemName:@"wand.and.stars"
+                                                                             weight:UIImageSymbolWeightSemibold];
     switchButton.accessibilityLabel = @"Switch input bar style";
     [switchButton addTarget:self
                      action:@selector(pp_handleNovaHeaderControlPressDown:)
@@ -5581,9 +5538,7 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 
     [NSLayoutConstraint activateConstraints:@[
         [switchButton.leadingAnchor constraintEqualToAnchor:historyButton.trailingAnchor constant:8.0],
-        [switchButton.topAnchor constraintEqualToAnchor:contentView.topAnchor constant:topOffset],
-        [switchButton.widthAnchor constraintEqualToConstant:36.0],
-        [switchButton.heightAnchor constraintEqualToConstant:36.0]
+        [switchButton.topAnchor constraintEqualToAnchor:contentView.topAnchor constant:topOffset]
     ]];
 
     // Expanded bottom constraint (online status capsule)
@@ -5700,6 +5655,54 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     [self pp_applyNovaSurfaceColors];
 }
 
+- (UIButton *)pp_makeNovaHeaderNavigationButtonWithSystemName:(NSString *)symbolName
+                                                        weight:(UIImageSymbolWeight)weight {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    button.adjustsImageWhenHighlighted = NO;
+    button.showsTouchWhenHighlighted = NO;
+    button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
+    button.contentVerticalAlignment = UIControlContentVerticalAlignmentCenter;
+    button.accessibilityTraits = UIAccessibilityTraitButton;
+
+    if (@available(iOS 13.0, *)) {
+        UIImageSymbolConfiguration *config =
+            [UIImageSymbolConfiguration configurationWithPointSize:17.0
+                                                            weight:weight
+                                                             scale:UIImageSymbolScaleMedium];
+        UIImage *icon = [[UIImage systemImageNamed:symbolName withConfiguration:config]
+            imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+        [button setImage:icon forState:UIControlStateNormal];
+        [button setImage:icon forState:UIControlStateHighlighted];
+    }
+    if (button.imageView) {
+        button.imageView.contentMode = UIViewContentModeScaleAspectFit;
+    }
+
+    [self pp_styleNovaHeaderNavigationButton:button];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [button.widthAnchor constraintEqualToConstant:44.0],
+        [button.heightAnchor constraintEqualToConstant:44.0]
+    ]];
+
+    return button;
+}
+
+- (void)pp_styleNovaHeaderNavigationButton:(UIButton *)button {
+    if (!button) {
+        return;
+    }
+    button.backgroundColor = [UIColor ppSurfaceElevated];
+    button.tintColor = [UIColor ppTextPrimary];
+    [button pp_setBorderColor:[UIColor ppSurfaceBorder]];
+    button.layer.borderWidth = 1.0;
+    button.layer.masksToBounds = YES;
+    button.layer.shadowOpacity = 0.0;
+    button.layer.shadowPath = nil;
+    PPApplyContinuousCorners(button, 13.0);
+}
+
 - (CALayer *)pp_novaHeaderLiquidBorderHostLayer {
     if ([self.novaHeaderChromeView isKindOfClass:UIVisualEffectView.class]) {
         return ((UIVisualEffectView *)self.novaHeaderChromeView).contentView.layer;
@@ -5773,8 +5776,6 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     if (self.headerBrandMarkView) { [circleViews addObject:self.headerBrandMarkView]; }
     if (self.novaRingBackgroundLottie) { [circleViews addObject:self.novaRingBackgroundLottie]; }
     if (self.novaLoadingLottie) { [circleViews addObject:self.novaLoadingLottie]; }
-    if (self.closeButton) { [circleViews addObject:self.closeButton]; }
-    if (self.historyButton) { [circleViews addObject:self.historyButton]; }
     if (self.headerLiveCapsule) { [circleViews addObject:self.headerLiveCapsule]; }
     if (self.statusDot) { [circleViews addObject:self.statusDot]; }
     for (UIView *view in circleViews) {
@@ -5784,6 +5785,14 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
         CGFloat radius = MIN(CGRectGetWidth(view.bounds), CGRectGetHeight(view.bounds)) / 2.0;
         view.layer.cornerRadius = radius;
         view.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:view.bounds cornerRadius:radius].CGPath;
+    }
+    for (UIButton *navButton in @[self.closeButton ?: [NSNull null],
+                                  self.historyButton ?: [NSNull null],
+                                  self.inputBarSwitchButton ?: [NSNull null]]) {
+        if (![navButton isKindOfClass:UIButton.class] || !navButton.superview) {
+            continue;
+        }
+        PPApplyContinuousCorners(navButton, 13.0);
     }
 }
 
@@ -9716,7 +9725,14 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
         self.typingBottomConstraint = [self.typingContainer.bottomAnchor constraintEqualToAnchor:self.swiftUIInputVC.view.topAnchor constant:-PPNovaComposerKeyboardGap];
 
         if (@available(iOS 13.0, *)) {
-            [self.inputBarSwitchButton setImage:[UIImage systemImageNamed:@"keyboard"] forState:UIControlStateNormal];
+            UIImageSymbolConfiguration *config =
+                [UIImageSymbolConfiguration configurationWithPointSize:17.0
+                                                                weight:UIImageSymbolWeightSemibold
+                                                                 scale:UIImageSymbolScaleMedium];
+            UIImage *icon = [[UIImage systemImageNamed:@"keyboard" withConfiguration:config]
+                imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+            [self.inputBarSwitchButton setImage:icon forState:UIControlStateNormal];
+            [self.inputBarSwitchButton setImage:icon forState:UIControlStateHighlighted];
         }
     } else {
         self.inputbar.hidden = NO;
@@ -9728,7 +9744,14 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
         self.typingBottomConstraint = [self.typingContainer.bottomAnchor constraintEqualToAnchor:self.inputbar.topAnchor constant:-PPNovaComposerKeyboardGap];
 
         if (@available(iOS 13.0, *)) {
-            [self.inputBarSwitchButton setImage:[UIImage systemImageNamed:@"wand.and.stars"] forState:UIControlStateNormal];
+            UIImageSymbolConfiguration *config =
+                [UIImageSymbolConfiguration configurationWithPointSize:17.0
+                                                                weight:UIImageSymbolWeightSemibold
+                                                                 scale:UIImageSymbolScaleMedium];
+            UIImage *icon = [[UIImage systemImageNamed:@"wand.and.stars" withConfiguration:config]
+                imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+            [self.inputBarSwitchButton setImage:icon forState:UIControlStateNormal];
+            [self.inputBarSwitchButton setImage:icon forState:UIControlStateHighlighted];
         }
     }
     [self.typingBottomConstraint setActive:YES];

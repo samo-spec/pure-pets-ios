@@ -241,19 +241,20 @@ private struct LensTopNavigation: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
 
+            let buttonShape = RoundedRectangle(cornerRadius: 13, style: .continuous)
             Button(action: dismiss) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(theme.textOnCamera)
-                    .frame(width: 48, height: 48)
-                    .background(theme.textOnCamera.opacity(0.10), in: Circle())
+                    .frame(width: 44, height: 44)
+                    .background(theme.textOnCamera.opacity(0.10), in: buttonShape)
                     .overlay {
-                        Circle().stroke(
+                        buttonShape.stroke(
                             theme.textOnCamera.opacity(increasedContrast ? 0.50 : 0.18),
                             lineWidth: 1
                         )
                     }
-                    .contentShape(Circle())
+                    .contentShape(buttonShape)
             }
             .buttonStyle(LensChromeButtonStyle(reduceMotion: reduceMotion))
             .accessibilityLabel(closeLabel)

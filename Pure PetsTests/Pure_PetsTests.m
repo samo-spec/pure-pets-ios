@@ -833,11 +833,12 @@
 
     CGSize cartSize = [summaryView systemLayoutSizeFittingSize:CGSizeMake(390.0, UILayoutFittingCompressedSize.height)];
     XCTAssertGreaterThan(cartSize.height, 60.0);
-    XCTAssertLessThan(cartSize.height, 400.0);
+    XCTAssertLessThan(cartSize.height, 230.0);
 
     summaryView.presentationMode = PPContextAwareCheckoutModePayment;
     CGSize paymentSize = [summaryView systemLayoutSizeFittingSize:CGSizeMake(390.0, UILayoutFittingCompressedSize.height)];
     XCTAssertGreaterThan(paymentSize.height, cartSize.height);
+    XCTAssertLessThan(paymentSize.height, 340.0);
 }
 
 @end

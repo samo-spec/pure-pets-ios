@@ -938,6 +938,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
                                                                 scale:UIImageSymbolScaleLarge
                                                               palette:@[AppForgroundColr, AppForgroundColr]
                                                          makeTemplate:NO]];
+        [self.summaryView invalidateIntrinsicContentSize];
         [self.summaryView setNeedsLayout];
     }];
 
@@ -1177,7 +1178,9 @@ static UIFont *PPCartScaledFont(NSString *fontName,
 
     [self.summaryView setCheckoutLoading:NO];
     [self pp_updateTotalLabelUpdatingBottomSurface:NO];
+    [self.summaryView invalidateIntrinsicContentSize];
     [self.summaryView setNeedsLayout];
+    [self.view setNeedsLayout];
     [self.premiumBackgroundView startAnimations];
     [self pp_updateSavedForLaterFooter];
     [self pp_applyBottomSurfaceAnimated:animated];
@@ -2196,6 +2199,14 @@ static UIFont *PPCartScaledFont(NSString *fontName,
             [self pp_applyBottomSurfaceAnimated:YES];
         }
     }
+}
+
+- (void)pp_updateSummaryPresentationHeightIfNeeded
+{
+    if (!self.summaryView) return;
+    [self.summaryView invalidateIntrinsicContentSize];
+    [self.summaryView setNeedsLayout];
+    [self.view setNeedsLayout];
 }
 
 // Guard: avoid structural table reloads during local quantity taps or row mutations.

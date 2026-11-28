@@ -6068,3 +6068,8 @@
 "cart_branch_unavailable_checkout_blocked_msg" = "Your cart contains %ld items not available at %@. Please remove them to proceed with checkout.";
 "cart_quantity_unavailable_in_branch" = "Unavailable in this store";
 
+
+"pet_agenda_title" = "Care agenda";
+"pet_agenda_empty_title" = "Make care a habit.";
+"pet_agenda_empty_detail" = "Start with one reminder for your pet. Choose what you want to remember.";
+"pet_agenda_start" = "Choose a care routine";

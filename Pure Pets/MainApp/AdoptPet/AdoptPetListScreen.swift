@@ -67,18 +67,11 @@ private struct AdoptPressStyle: ButtonStyle {
 struct AdoptPetListScreen: View {
     @StateObject private var store = AdoptPetListStore()
 
-    @Environment(\.layoutDirection) private var layoutDirection
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
     var onSelectPet: (AdoptPetModel) -> Void
     var onAddPet: () -> Void
     var onClose: (() -> Void)? = nil
-
-    @State private var hasAppeared = false
 
     private var isPad: Bool {
         UIDevice.current.userInterfaceIdiom == .pad
@@ -89,60 +82,89 @@ struct AdoptPetListScreen: View {
     }
 
     var body: some View {
-        GeometryReader { proxy in
-            let topInset = resolvedTopInset(proxy)
-            ZStack {
-                Color.ppBackground
-                    .ignoresSafeArea()
+        ZStack {
+            Color.ppBackground
+                .ignoresSafeArea()
 
-                Group {
-                    if shouldUsePadArchitecture {
-                        AdoptPetList_iPad(
-                            store: store,
-                            topInset: topInset,
-                            onSelectPet: onSelectPet,
-                            onAddPet: onAddPet,
-                            onClose: onClose
-                        )
-                    } else {
-                        AdoptPetList_iPhone(
-                            store: store,
-                            topInset: topInset,
-                            onSelectPet: onSelectPet,
-                            onAddPet: onAddPet,
-                            onClose: onClose
-                        )
-                    }
-                }
+            if shouldUsePadArchitecture {
+                AdoptPetList_iPad(
+                    store: store,
+                    onSelectPet: onSelectPet,
+                    onAddPet: onAddPet,
+                    onClose: onClose
+                )
+            } else {
+                AdoptPetList_iPhone(
+                    store: store,
+                    onSelectPet: onSelectPet,
+                    onAddPet: onAddPet,
+                    onClose: onClose
+                )
             }
         }
         .navigationBarHidden(true)
         .onAppear {
             store.startObserving()
-            guard !hasAppeared else { return }
-            if reduceMotion {
-                hasAppeared = true
-            } else {
-                withAnimation(.easeOut(duration: 0.28)) {
-                    hasAppeared = true
-                }
-            }
         }
         .onDisappear {
             store.stopObserving()
         }
     }
+}
 
-    private func resolvedTopInset(_ proxy: GeometryProxy) -> CGFloat {
-        let inset = proxy.safeAreaInsets.top
-        if inset > 1 {
-            return inset
+// MARK: - Shared Header Heart Badge
+
+private struct AdoptHeartBadge: View {
+    var iconSize: CGFloat = 13
+    var circleSize: CGFloat = 28
+    var fontSize: CGFloat = 16
+    var horizontalPadding: CGFloat = PPSpace.sm
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pulseHeart = false
+
+    var body: some View {
+        HStack(spacing: PPSpace.xs) {
+            Image(systemName: "heart.fill")
+                .font(.system(size: iconSize, weight: .bold))
+                .foregroundStyle(Color.ppQuickActionAdoption)
+                .scaleEffect(pulseHeart && !reduceMotion ? 1.15 : 1.0)
+                .animation(
+                    reduceMotion ? nil : .easeInOut(duration: 1.2).repeatForever(autoreverses: true),
+                    value: pulseHeart
+                )
+                .frame(width: circleSize, height: circleSize)
+                .background(Color.ppQuickActionAdoption.opacity(0.14), in: Circle())
+                .accessibilityHidden(true)
+
+            Text(PPAdoptLang("adopt_list_eyebrow"))
+                .font(AdoptFont.bold(fontSize, relativeTo: .headline))
+                .foregroundStyle(Color.ppTextPrimary)
+                .lineLimit(1)
         }
-        return UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows)
-            .first { $0.isKeyWindow }?
-            .safeAreaInsets.top ?? 44
+        .padding(.horizontal, horizontalPadding)
+        .padding(.vertical, 6)
+        .background(Color.ppSurface.opacity(0.9), in: Capsule())
+        .overlay {
+            Capsule()
+                .strokeBorder(Color.ppQuickActionAdoption.opacity(0.25), lineWidth: 0.8)
+        }
+        .onAppear {
+            if !reduceMotion {
+                pulseHeart = true
+            }
+        }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func adoptScrollDismissesKeyboardInteractively() -> some View {
+        if #available(iOS 16.0, *) {
+            self.scrollDismissesKeyboard(.interactively)
+        } else {
+            self
+        }
     }
 }
 
@@ -152,19 +174,16 @@ struct AdoptPetListScreen: View {
 
 private struct AdoptPetList_iPhone: View {
     @ObservedObject var store: AdoptPetListStore
-    let topInset: CGFloat
     var onSelectPet: (AdoptPetModel) -> Void
     var onAddPet: () -> Void
     var onClose: (() -> Void)?
 
     @Environment(\.layoutDirection) private var layoutDirection
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
     @FocusState private var searchIsFocused: Bool
-    @State private var pulseHeart = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -172,12 +191,12 @@ private struct AdoptPetList_iPhone: View {
                 .zIndex(2)
 
             ScrollView(showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: PPSpace.lg) {
+                VStack(alignment: .leading, spacing: PPSpace.lg) {
                     editorialHeroDeck
 
                     discoveryCockpit
 
-                    if store.hasStaleConnectionIssue || (store.isRefreshing && !store.pets.isEmpty) {
+                    if store.shouldShowCachedBanner {
                         cachedConnectionBanner
                     }
 
@@ -187,11 +206,11 @@ private struct AdoptPetList_iPhone: View {
                 .padding(.top, PPSpace.md)
                 .padding(.bottom, PPSpace.xxxxl)
             }
+            .adoptScrollDismissesKeyboardInteractively()
             .refreshable {
                 await store.refresh()
             }
         }
-        .ignoresSafeArea(edges: .top)
     }
 
     // MARK: - iPhone Navigation Bar
@@ -223,36 +242,7 @@ private struct AdoptPetList_iPhone: View {
             }
 
             // Center Brand Badge
-            HStack(spacing: PPSpace.xs) {
-                Image(systemName: "heart.fill")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Color.ppQuickActionAdoption)
-                    .scaleEffect(pulseHeart && !reduceMotion ? 1.15 : 1.0)
-                    .animation(
-                        reduceMotion ? nil : .easeInOut(duration: 1.2).repeatForever(autoreverses: true),
-                        value: pulseHeart
-                    )
-                    .frame(width: 28, height: 28)
-                    .background(Color.ppQuickActionAdoption.opacity(0.14), in: Circle())
-                    .accessibilityHidden(true)
-
-                Text(PPAdoptLang("adopt_list_eyebrow"))
-                    .font(AdoptFont.bold(16, relativeTo: .headline))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, PPSpace.sm)
-            .padding(.vertical, 6)
-            .background(Color.ppSurface.opacity(0.9), in: Capsule())
-            .overlay {
-                Capsule()
-                    .strokeBorder(Color.ppQuickActionAdoption.opacity(0.25), lineWidth: 0.8)
-            }
-            .onAppear {
-                if !reduceMotion {
-                    pulseHeart = true
-                }
-            }
+            AdoptHeartBadge()
 
             Spacer(minLength: PPSpace.xs)
 
@@ -293,17 +283,8 @@ private struct AdoptPetList_iPhone: View {
             .accessibilityLabel(PPAdoptLang("adopt_list_add_action"))
         }
         .padding(.horizontal, PPSpace.screenMargin)
-        .padding(.top, topInset + PPSpace.xs)
+        .padding(.top, PPSpace.xs)
         .padding(.bottom, PPSpace.sm)
-        .background(
-            Color.ppElevatedSurface
-                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.2 : 0.04), radius: 6, y: 3)
-        )
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Color.ppSeparator.opacity(0.6))
-                .frame(height: colorSchemeContrast == .increased ? 1 : 0.5)
-        }
     }
 
     // MARK: - iPhone Warm Editorial Hero Deck
@@ -319,13 +300,10 @@ private struct AdoptPetList_iPhone: View {
                 Text(String(format: PPAdoptLang("adopt_list_count_format"), availableCount))
                     .font(AdoptFont.bold(12, relativeTo: .caption))
                     .foregroundStyle(Color.ppQuickActionAdoption)
-
-                Spacer()
             }
             .padding(.horizontal, PPSpace.sm)
             .padding(.vertical, 4)
             .background(Color.ppQuickActionAdoption.opacity(0.12), in: Capsule())
-            .fixedSize()
 
             Text(PPAdoptLang("adopt_list_title"))
                 .font(AdoptFont.bold(28, relativeTo: .title))
@@ -340,28 +318,8 @@ private struct AdoptPetList_iPhone: View {
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(PPSpace.lg)
+        .padding(.vertical, PPSpace.xs)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: PPCorner.hero, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            Color.ppQuickActionAdoption.opacity(colorScheme == .dark ? 0.18 : 0.10),
-                            Color.ppSurface
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: PPCorner.hero, style: .continuous)
-                .strokeBorder(
-                    Color.ppQuickActionAdoption.opacity(colorSchemeContrast == .increased ? 0.8 : 0.22),
-                    lineWidth: colorSchemeContrast == .increased ? 1.5 : 0.8
-                )
-        }
     }
 
     // MARK: - iPhone Discovery Cockpit
@@ -702,19 +660,14 @@ private struct AdoptPetList_iPhone: View {
 
 private struct AdoptPetList_iPad: View {
     @ObservedObject var store: AdoptPetListStore
-    let topInset: CGFloat
     var onSelectPet: (AdoptPetModel) -> Void
     var onAddPet: () -> Void
     var onClose: (() -> Void)?
 
     @Environment(\.layoutDirection) private var layoutDirection
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
     @FocusState private var searchIsFocused: Bool
-    @State private var pulseHeart = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -745,7 +698,6 @@ private struct AdoptPetList_iPad: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .ignoresSafeArea(edges: .top)
         .keyboardShortcut("f", modifiers: .command)
     }
 
@@ -778,34 +730,12 @@ private struct AdoptPetList_iPad: View {
             }
 
             // Brand Heart Badge
-            HStack(spacing: PPSpace.xs) {
-                Image(systemName: "heart.fill")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Color.ppQuickActionAdoption)
-                    .scaleEffect(pulseHeart && !reduceMotion ? 1.15 : 1.0)
-                    .animation(
-                        reduceMotion ? nil : .easeInOut(duration: 1.2).repeatForever(autoreverses: true),
-                        value: pulseHeart
-                    )
-                    .frame(width: 30, height: 30)
-                    .background(Color.ppQuickActionAdoption.opacity(0.14), in: Circle())
-
-                Text(PPAdoptLang("adopt_list_eyebrow"))
-                    .font(AdoptFont.bold(18, relativeTo: .headline))
-                    .foregroundStyle(Color.ppTextPrimary)
-            }
-            .padding(.horizontal, PPSpace.md)
-            .padding(.vertical, 6)
-            .background(Color.ppSurface, in: Capsule())
-            .overlay {
-                Capsule()
-                    .strokeBorder(Color.ppQuickActionAdoption.opacity(0.24), lineWidth: 0.8)
-            }
-            .onAppear {
-                if !reduceMotion {
-                    pulseHeart = true
-                }
-            }
+            AdoptHeartBadge(
+                iconSize: 14,
+                circleSize: 30,
+                fontSize: 18,
+                horizontalPadding: PPSpace.md
+            )
 
             Spacer()
 
@@ -867,14 +797,8 @@ private struct AdoptPetList_iPad: View {
             }
         }
         .padding(.horizontal, PPSpace.xl)
-        .padding(.top, topInset + PPSpace.xs)
+        .padding(.top, PPSpace.xs)
         .padding(.bottom, PPSpace.sm)
-        .background(Color.ppElevatedSurface)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Color.ppSeparator.opacity(0.6))
-                .frame(height: 0.8)
-        }
     }
 }
 
@@ -1138,7 +1062,7 @@ private struct AdoptPetCanvasGallery: View {
                 .padding(.horizontal, PPSpace.xl)
                 .padding(.top, PPSpace.xl)
 
-                if store.hasStaleConnectionIssue || (store.isRefreshing && !store.pets.isEmpty) {
+                if store.shouldShowCachedBanner {
                     AdoptCachedBanner(store: store)
                         .padding(.horizontal, PPSpace.xl)
                 }
@@ -1434,6 +1358,8 @@ private struct AdoptPetCompanionCard: View {
                     .padding(PPSpace.base)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .frame(height: dynamicTypeSize <= .large ? 148 : nil)
+                .frame(minHeight: 148)
             } else {
                 // Vertical Card on iPad
                 VStack(alignment: .leading, spacing: 0) {

@@ -284,6 +284,12 @@ static UIView *PPRemEdDivider(void) {
 
 #pragma mark - Init
 
+- (instancetype)initWithNewReminderType:(PPPetReminderType)type {
+    self = [self initWithReminder:nil];
+    if (self) _reminder.type = type;
+    return self;
+}
+
 - (instancetype)initWithReminder:(PPPetReminder *)reminder {
     self = [super initWithNibName:nil bundle:nil];
     if (!self) return nil;

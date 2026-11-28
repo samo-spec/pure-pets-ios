@@ -7,8 +7,10 @@
 
 
 #import <UIKit/UIKit.h>
+#import "PPPetReminder.h"
 @class PPPetReminder;
 
 @interface PPReminderEditorViewController : UIViewController
+- (instancetype)initWithNewReminderType:(PPPetReminderType)type;
 - (instancetype)initWithReminder:(PPPetReminder * _Nullable)reminder;
 @end

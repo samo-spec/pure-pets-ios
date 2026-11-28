@@ -30,7 +30,7 @@ final class AdoptPetsViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemGroupedBackground
+        view.backgroundColor = .ppBackground
 
         let attr = Language.semanticAttributeForCurrentLanguage()
         view.semanticContentAttribute = attr

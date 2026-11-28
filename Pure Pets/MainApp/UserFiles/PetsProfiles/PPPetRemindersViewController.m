@@ -32,6 +32,15 @@ static UIFont * PPRemScaledFont(UIFont *font, UIFontTextStyle textStyle) {
     return [[UIFontMetrics metricsForTextStyle:textStyle] scaledFontForFont:baseFont];
 }
 
+static NSString *PPRemAgendaDate(NSDate *date, BOOL timeOnly) {
+    if (!date) return kLang(@"pet_reminder_no_date");
+    NSDateFormatter *formatter = [NSDateFormatter new];
+    formatter.locale = [NSLocale localeWithLocaleIdentifier:Language.isRTL ? @"ar" : @"en"];
+    formatter.dateStyle = timeOnly ? NSDateFormatterNoStyle : NSDateFormatterFullStyle;
+    formatter.timeStyle = timeOnly ? NSDateFormatterShortStyle : NSDateFormatterNoStyle;
+    return [formatter stringFromDate:date];
+}
+
 static BOOL PPRemUsesAccessibilityLayout(UITraitCollection *traits) {
     return UIContentSizeCategoryIsAccessibilityCategory(traits.preferredContentSizeCategory);
 }
@@ -321,8 +330,7 @@ static NSLayoutConstraint * PPRemPreferredCardWidth(UIView *card, UIView *contai
     NSString *typeTxt = [rem displayTypeText];
     self.detailLabel.text = [NSString stringWithFormat:@"%@ · %@", pName, typeTxt];
 
-    self.dateLabel.text = rem.fireDate ? [GM formattedDate:rem.fireDate]
-                                       : (kLang(@"pet_reminder_no_date") ?: @"No date set");
+    self.dateLabel.text = PPRemAgendaDate(rem.fireDate, YES);
     self.enableSwitch.on = rem.enabled;
 
     NSString *repeatText = PPRemRepeatDisplayText(rem.repeatRule);
@@ -338,7 +346,7 @@ static NSLayoutConstraint * PPRemPreferredCardWidth(UIView *card, UIView *contai
     self.iconWell.backgroundColor = [typeColor colorWithAlphaComponent:0.12];
     self.typeIcon.tintColor = typeColor;
     self.typeIcon.image = [[UIImage systemImageNamed:PPRemTypeSymbolName(rem.type)] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-    self.cardContainer.alpha = rem.enabled ? 1.0 : 0.62;
+    self.cardContainer.alpha = 1.0; // Disabled status is communicated by switch and VoiceOver, not reduced legibility.
 
     self.cardContainer.semanticContentAttribute = PPPetsCurrentSemanticAttribute();
     self.titleLabel.textAlignment  = Language.alignmentForCurrentLanguage;
@@ -349,6 +357,7 @@ static NSLayoutConstraint * PPRemPreferredCardWidth(UIView *card, UIView *contai
     NSMutableArray<NSString *> *accessibilityParts = [NSMutableArray arrayWithArray:@[
         self.titleLabel.text ?: @"",
         self.detailLabel.text ?: @"",
+        PPRemAgendaDate(rem.fireDate, NO) ?: @"",
         self.dateLabel.text ?: @""
     ]];
     if (repeatText.length) [accessibilityParts addObject:repeatText];
@@ -450,7 +459,8 @@ static NSLayoutConstraint * PPRemPreferredCardWidth(UIView *card, UIView *contai
 
     self.translatesAutoresizingMaskIntoConstraints = NO;
     self.accentColor = accentColor ?: AppPrimaryClr;
-    PPPetsApplySurfaceStyle(self, PPCornerMedium);
+    self.backgroundColor = UIColor.clearColor;
+    self.layer.borderWidth = 0;
     self.layer.shadowOpacity = 0;
 
     _iconWell = [UIView new];
@@ -524,7 +534,8 @@ static NSLayoutConstraint * PPRemPreferredCardWidth(UIView *card, UIView *contai
 - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
     [super traitCollectionDidChange:previousTraitCollection];
     if ([self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previousTraitCollection]) {
-        PPPetsApplySurfaceStyle(self, PPCornerMedium);
+        self.backgroundColor = UIColor.clearColor;
+    self.layer.borderWidth = 0;
     self.layer.shadowOpacity = 0;
         self.iconWell.backgroundColor = [self.accentColor colorWithAlphaComponent:0.11];
     }
@@ -582,6 +593,8 @@ static UIButton * PPRemBuildActionButton(NSString *title, NSString *symbolName, 
 @property (nonatomic, strong) UIButton *secondaryButton;
 @property (nonatomic, copy) void (^onAdd)(void);
 @property (nonatomic, copy) void (^onOpenPets)(void);
+@property (nonatomic, copy) void (^onStartType)(PPPetReminderType type);
+@property (nonatomic, strong) UIStackView *quickStartStack;
 - (void)configureWithAddAction:(void (^)(void))addAction openPetsAction:(void (^)(void))openPetsAction;
 - (void)configureForErrorWithRetryAction:(void (^)(void))retryAction;
 @end
@@ -598,88 +611,93 @@ static UIButton * PPRemBuildActionButton(NSString *title, NSString *symbolName, 
 
     _cardContainer = [UIView new];
     _cardContainer.translatesAutoresizingMaskIntoConstraints = NO;
-    PPPetsApplySurfaceStyle(_cardContainer, PPCornerCard);
-    _cardContainer.layer.shadowOpacity = 0;
+    _cardContainer.backgroundColor = UIColor.clearColor;
     [self.contentView addSubview:_cardContainer];
 
-    UIView *iconWell = [UIView new];
-    iconWell.translatesAutoresizingMaskIntoConstraints = NO;
-    iconWell.backgroundColor = [AppPrimaryClr colorWithAlphaComponent:0.11];
-    PPApplyContinuousCorners(iconWell, PPCornerCard);
-    [_cardContainer addSubview:iconWell];
-
-    UIImageView *iconView = [UIImageView new];
-    iconView.translatesAutoresizingMaskIntoConstraints = NO;
-    iconView.contentMode = UIViewContentModeScaleAspectFit;
-    iconView.tintColor = AppPrimaryClr;
-    iconView.image = [UIImage systemImageNamed:@"bell.badge.fill"];
-    iconView.isAccessibilityElement = NO;
-    [iconWell addSubview:iconView];
-    self.stateIconView = iconView;
-
     _titleLabel = [UILabel new];
-    _titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    _titleLabel.font = PPRemScaledFont([GM boldFontWithSize:PPFontTitle2], UIFontTextStyleTitle2);
+    _titleLabel.font = PPRemScaledFont([GM boldFontWithSize:30], UIFontTextStyleTitle1);
     _titleLabel.textColor = AppPrimaryTextClr;
-    _titleLabel.textAlignment = Language.alignmentForCurrentLanguage;
     _titleLabel.numberOfLines = 0;
     _titleLabel.adjustsFontForContentSizeCategory = YES;
     _titleLabel.accessibilityTraits = UIAccessibilityTraitHeader;
-    [_cardContainer addSubview:_titleLabel];
 
     _subtitleLabel = [UILabel new];
-    _subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     _subtitleLabel.font = PPRemScaledFont([GM MidFontWithSize:PPFontBody], UIFontTextStyleBody);
     _subtitleLabel.textColor = AppSecondaryTextClr;
-    _subtitleLabel.textAlignment = Language.alignmentForCurrentLanguage;
     _subtitleLabel.numberOfLines = 0;
     _subtitleLabel.adjustsFontForContentSizeCategory = YES;
-    [_cardContainer addSubview:_subtitleLabel];
 
-    _primaryButton = PPRemBuildActionButton(kLang(@"pet_reminder_add"), @"plus.circle.fill", YES);
+    UILabel *startLabel = [UILabel new];
+    startLabel.text = kLang(@"pet_agenda_start");
+    startLabel.font = PPRemScaledFont([GM boldFontWithSize:PPFontHeadline], UIFontTextStyleHeadline);
+    startLabel.textColor = AppPrimaryTextClr;
+    startLabel.numberOfLines = 0;
+    startLabel.adjustsFontForContentSizeCategory = YES;
+    startLabel.accessibilityTraits = UIAccessibilityTraitHeader;
+
+    _quickStartStack = [[UIStackView alloc] initWithArrangedSubviews:@[startLabel]];
+    _quickStartStack.axis = UILayoutConstraintAxisVertical;
+    _quickStartStack.spacing = PPSpaceSM;
+    for (NSNumber *number in @[@(PPPetReminderTypeVaccination), @(PPPetReminderTypeFood), @(PPPetReminderTypeAppointment)]) {
+        PPPetReminderType type = number.integerValue;
+        PPPetReminder *draft = [PPPetReminder new];
+        draft.type = type;
+        UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
+        config.title = [draft displayTypeText];
+        config.image = [UIImage systemImageNamed:PPRemTypeSymbolName(type)];
+        config.imagePlacement = NSDirectionalRectEdgeLeading;
+        config.imagePadding = PPSpaceBase;
+        config.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceBase, PPSpaceBase, PPSpaceBase, PPSpaceBase);
+        config.baseForegroundColor = AppPrimaryTextClr;
+        config.background.backgroundColor = PPPetsUISurfaceColor();
+        config.background.cornerRadius = 16;
+        config.titleLineBreakMode = NSLineBreakByWordWrapping;
+        config.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey,id> *(NSDictionary<NSAttributedStringKey,id> *incoming) {
+            NSMutableDictionary *attributes = incoming.mutableCopy;
+            attributes[NSFontAttributeName] = PPRemScaledFont([GM boldFontWithSize:PPFontHeadline], UIFontTextStyleHeadline);
+            return attributes.copy;
+        };
+        UIButton *button = [UIButton buttonWithConfiguration:config primaryAction:nil];
+        button.tag = type;
+        button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+        button.titleLabel.numberOfLines = 0;
+        button.titleLabel.adjustsFontForContentSizeCategory = YES;
+        [button.heightAnchor constraintGreaterThanOrEqualToConstant:56].active = YES;
+        [button addTarget:self action:@selector(pp_typeTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [_quickStartStack addArrangedSubview:button];
+    }
+
+    _primaryButton = PPRemBuildActionButton(kLang(@"pet_reminder_add"), @"plus", YES);
     [_primaryButton addTarget:self action:@selector(pp_addTapped) forControlEvents:UIControlEventTouchUpInside];
-
-    _secondaryButton = PPRemBuildActionButton(kLang(@"pet_profiles_title"), @"pawprint.fill", NO);
+    _secondaryButton = PPRemBuildActionButton(kLang(@"pet_profiles_title"), @"pawprint", NO);
+    UIButtonConfiguration *secondary = [UIButtonConfiguration plainButtonConfiguration];
+    secondary.title = kLang(@"pet_profiles_title");
+    secondary.image = [UIImage systemImageNamed:@"pawprint"];
+    secondary.imagePadding = PPSpaceSM;
+    secondary.baseForegroundColor = AppPrimaryClr;
+    _secondaryButton.configuration = secondary;
     [_secondaryButton addTarget:self action:@selector(pp_petsTapped) forControlEvents:UIControlEventTouchUpInside];
 
-    UIStackView *buttonStack = [[UIStackView alloc] initWithArrangedSubviews:@[_primaryButton, _secondaryButton]];
-    buttonStack.translatesAutoresizingMaskIntoConstraints = NO;
-    buttonStack.axis = UILayoutConstraintAxisVertical;
-    buttonStack.spacing = PPSpaceSM;
-    [_cardContainer addSubview:buttonStack];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[_titleLabel, _subtitleLabel, _quickStartStack, _primaryButton, _secondaryButton]];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = PPSpaceSM;
+    [stack setCustomSpacing:PPSpaceLG afterView:_subtitleLabel];
+    [stack setCustomSpacing:PPSpaceLG afterView:_quickStartStack];
+    [_cardContainer addSubview:stack];
 
     NSLayoutConstraint *preferredWidth = PPRemPreferredCardWidth(_cardContainer, self.contentView, PPScreenMargin);
     [NSLayoutConstraint activateConstraints:@[
-        [_cardContainer.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:PPSpaceMD],
-        [_cardContainer.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-PPSpaceMD],
+        [_cardContainer.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:PPSpaceLG],
+        [_cardContainer.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-PPSpaceBase],
         [_cardContainer.centerXAnchor constraintEqualToAnchor:self.contentView.centerXAnchor],
         [_cardContainer.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.contentView.leadingAnchor constant:PPScreenMargin],
         [_cardContainer.trailingAnchor constraintLessThanOrEqualToAnchor:self.contentView.trailingAnchor constant:-PPScreenMargin],
-        [_cardContainer.widthAnchor constraintLessThanOrEqualToConstant:560.0],
-        preferredWidth,
-
-        [iconWell.topAnchor constraintEqualToAnchor:_cardContainer.topAnchor constant:PPSpaceBase],
-        [iconWell.leadingAnchor constraintEqualToAnchor:_cardContainer.leadingAnchor constant:PPSpaceBase],
-        [iconWell.widthAnchor constraintEqualToConstant:44.0],
-        [iconWell.heightAnchor constraintEqualToConstant:44.0],
-
-        [iconView.centerXAnchor constraintEqualToAnchor:iconWell.centerXAnchor],
-        [iconView.centerYAnchor constraintEqualToAnchor:iconWell.centerYAnchor],
-        [iconView.widthAnchor constraintEqualToConstant:22.0],
-        [iconView.heightAnchor constraintEqualToConstant:22.0],
-
-        [_titleLabel.topAnchor constraintEqualToAnchor:iconWell.bottomAnchor constant:PPSpaceBase],
-        [_titleLabel.leadingAnchor constraintEqualToAnchor:_cardContainer.leadingAnchor constant:PPSpaceBase],
-        [_titleLabel.trailingAnchor constraintEqualToAnchor:_cardContainer.trailingAnchor constant:-PPSpaceBase],
-
-        [_subtitleLabel.topAnchor constraintEqualToAnchor:_titleLabel.bottomAnchor constant:PPSpaceSM],
-        [_subtitleLabel.leadingAnchor constraintEqualToAnchor:_titleLabel.leadingAnchor],
-        [_subtitleLabel.trailingAnchor constraintEqualToAnchor:_titleLabel.trailingAnchor],
-
-        [buttonStack.topAnchor constraintEqualToAnchor:_subtitleLabel.bottomAnchor constant:PPSpaceBase],
-        [buttonStack.leadingAnchor constraintEqualToAnchor:_cardContainer.leadingAnchor constant:PPSpaceBase],
-        [buttonStack.trailingAnchor constraintEqualToAnchor:_cardContainer.trailingAnchor constant:-PPSpaceBase],
-        [buttonStack.bottomAnchor constraintEqualToAnchor:_cardContainer.bottomAnchor constant:-PPSpaceBase],
+        [_cardContainer.widthAnchor constraintLessThanOrEqualToConstant:560.0], preferredWidth,
+        [stack.topAnchor constraintEqualToAnchor:_cardContainer.topAnchor],
+        [stack.leadingAnchor constraintEqualToAnchor:_cardContainer.leadingAnchor],
+        [stack.trailingAnchor constraintEqualToAnchor:_cardContainer.trailingAnchor],
+        [stack.bottomAnchor constraintEqualToAnchor:_cardContainer.bottomAnchor],
     ]];
     return self;
 }
@@ -687,9 +705,12 @@ static UIButton * PPRemBuildActionButton(NSString *title, NSString *symbolName, 
 - (void)configureWithAddAction:(void (^)(void))addAction openPetsAction:(void (^)(void))openPetsAction {
     self.onAdd = addAction;
     self.onOpenPets = openPetsAction;
-    self.stateIconView.image = [UIImage systemImageNamed:@"bell.badge.fill"];
-    self.titleLabel.text = kLang(@"pet_reminders_empty_title") ?: @"No Reminders";
-    self.subtitleLabel.text = kLang(@"pet_reminders_empty_subtitle") ?: @"Add reminders for vaccinations, food, and appointments.";
+    self.quickStartStack.hidden = NO;
+    self.primaryButton.hidden = YES; // Generic add remains in the navigation bar.
+    self.titleLabel.text = kLang(@"pet_agenda_empty_title");
+    self.subtitleLabel.text = kLang(@"pet_agenda_empty_detail");
+    self.titleLabel.textAlignment = Language.alignmentForCurrentLanguage;
+    self.subtitleLabel.textAlignment = Language.alignmentForCurrentLanguage;
     self.cardContainer.semanticContentAttribute = PPPetsCurrentSemanticAttribute();
     self.secondaryButton.hidden = NO;
 
@@ -708,7 +729,10 @@ static UIButton * PPRemBuildActionButton(NSString *title, NSString *symbolName, 
 - (void)configureForErrorWithRetryAction:(void (^)(void))retryAction {
     self.onAdd = retryAction;
     self.onOpenPets = nil;
-    self.stateIconView.image = [UIImage systemImageNamed:@"exclamationmark.arrow.triangle.2.circlepath"];
+    self.quickStartStack.hidden = YES;
+    self.primaryButton.hidden = NO;
+    self.titleLabel.textAlignment = Language.alignmentForCurrentLanguage;
+    self.subtitleLabel.textAlignment = Language.alignmentForCurrentLanguage;
     self.titleLabel.text = kLang(@"pet_reminders_error_title") ?: @"Couldn't Load Reminders";
     self.subtitleLabel.text = kLang(@"pet_reminders_error_subtitle") ?: @"Check your connection, then try again.";
     self.cardContainer.semanticContentAttribute = PPPetsCurrentSemanticAttribute();
@@ -721,6 +745,7 @@ static UIButton * PPRemBuildActionButton(NSString *title, NSString *symbolName, 
     self.primaryButton.accessibilityLabel = configuration.title;
 }
 
+- (void)pp_typeTapped:(UIButton *)sender { if (self.onStartType) self.onStartType(sender.tag); }
 - (void)pp_addTapped { if (self.onAdd) self.onAdd(); }
 - (void)pp_petsTapped { if (self.onOpenPets) self.onOpenPets(); }
 
@@ -728,15 +753,9 @@ static UIButton * PPRemBuildActionButton(NSString *title, NSString *symbolName, 
     [super prepareForReuse];
     self.onAdd = nil;
     self.onOpenPets = nil;
+    self.onStartType = nil;
 }
 
-- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
-    [super traitCollectionDidChange:previousTraitCollection];
-    if ([self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previousTraitCollection]) {
-        PPPetsApplySurfaceStyle(self.cardContainer, PPCornerCard);
-        self.cardContainer.layer.shadowOpacity = 0;
-    }
-}
 
 @end
 
@@ -753,6 +772,8 @@ static UIButton * PPRemBuildActionButton(NSString *title, NSString *symbolName, 
 @property (nonatomic, assign) BOOL hasAppearedOnce;
 @property (nonatomic, assign) NSUInteger reloadGeneration;
 @property (nonatomic, strong) UIView *summaryRoot;
+@property (nonatomic, strong) UILabel *agendaDateLabel;
+@property (nonatomic, strong) NSArray<NSArray<PPPetReminder *> *> *agendaSections;
 @property (nonatomic, strong) UIStackView *summaryStack;
 @property (nonatomic, strong) PPReminderMetricView *activeMetricView;
 @property (nonatomic, strong) PPReminderMetricView *petMetricView;
@@ -849,16 +870,40 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
     stack.alignment = UIStackViewAlignmentFill;
     stack.distribution = UIStackViewDistributionFillEqually;
     stack.spacing = PPSpaceSM;
-    [root addSubview:stack];
+    UILabel *dateLabel = [UILabel new];
+    dateLabel.font = PPRemScaledFont([GM MidFontWithSize:PPFontSubheadline], UIFontTextStyleSubheadline);
+    dateLabel.textColor = AppPrimaryClr;
+    dateLabel.numberOfLines = 0;
+    dateLabel.adjustsFontForContentSizeCategory = YES;
+    self.agendaDateLabel = dateLabel;
 
-    NSLayoutConstraint *preferredWidth = PPRemPreferredCardWidth(stack, root, PPScreenMargin);
+    UILabel *agendaTitle = [UILabel new];
+    agendaTitle.text = kLang(@"pet_agenda_title");
+    agendaTitle.font = PPRemScaledFont([GM boldFontWithSize:34], UIFontTextStyleLargeTitle);
+    agendaTitle.textColor = AppPrimaryTextClr;
+    agendaTitle.numberOfLines = 0;
+    agendaTitle.adjustsFontForContentSizeCategory = YES;
+    agendaTitle.accessibilityTraits = UIAccessibilityTraitHeader;
+
+    UIView *rule = [UIView new];
+    rule.backgroundColor = PPPetsUISurfaceBorderColor();
+    [rule.heightAnchor constraintEqualToConstant:1].active = YES;
+    rule.isAccessibilityElement = NO;
+
+    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[dateLabel, agendaTitle, stack, rule]];
+    header.translatesAutoresizingMaskIntoConstraints = NO;
+    header.axis = UILayoutConstraintAxisVertical;
+    header.spacing = PPSpaceSM;
+    [root addSubview:header];
+
+    NSLayoutConstraint *preferredWidth = PPRemPreferredCardWidth(header, root, PPScreenMargin);
     [NSLayoutConstraint activateConstraints:@[
-        [stack.topAnchor constraintEqualToAnchor:root.topAnchor constant:PPSpaceSM],
-        [stack.bottomAnchor constraintEqualToAnchor:root.bottomAnchor constant:-PPSpaceSM],
-        [stack.centerXAnchor constraintEqualToAnchor:root.centerXAnchor],
-        [stack.leadingAnchor constraintGreaterThanOrEqualToAnchor:root.leadingAnchor constant:PPScreenMargin],
-        [stack.trailingAnchor constraintLessThanOrEqualToAnchor:root.trailingAnchor constant:-PPScreenMargin],
-        [stack.widthAnchor constraintLessThanOrEqualToConstant:680.0],
+        [header.topAnchor constraintEqualToAnchor:root.topAnchor constant:PPSpaceSM],
+        [header.bottomAnchor constraintEqualToAnchor:root.bottomAnchor constant:-PPSpaceSM],
+        [header.centerXAnchor constraintEqualToAnchor:root.centerXAnchor],
+        [header.leadingAnchor constraintGreaterThanOrEqualToAnchor:root.leadingAnchor constant:PPScreenMargin],
+        [header.trailingAnchor constraintLessThanOrEqualToAnchor:root.trailingAnchor constant:-PPScreenMargin],
+        [header.widthAnchor constraintLessThanOrEqualToConstant:680.0],
         preferredWidth,
     ]];
 
@@ -877,6 +922,8 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
 
 - (void)pp_refreshSummaryHeaderContent {
     if (!self.summaryRoot) return;
+    self.agendaDateLabel.text = PPRemAgendaDate([NSDate date], NO);
+    self.summaryRoot.semanticContentAttribute = PPPetsCurrentSemanticAttribute();
 
     BOOL hidesSummary = (self.isLoading && self.reminders.count == 0) || self.loadError != nil;
     self.summaryRoot.hidden = hidesSummary;
@@ -1029,6 +1076,7 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
         } else {
             ws.reminders = loaded;
         }
+        [ws pp_rebuildAgendaSections];
         [ws pp_refreshSummaryHeaderContent];
         [ws.tableView reloadData];
         [ws pp_updateEmptyState];
@@ -1054,6 +1102,11 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
 - (void)pp_addReminder {
     PPReminderEditorViewController *ed = [[PPReminderEditorViewController alloc] initWithReminder:nil];
     [self.navigationController pushViewController:ed animated:YES];
+}
+
+- (void)pp_startReminderType:(PPPetReminderType)type {
+    PPReminderEditorViewController *editor = [[PPReminderEditorViewController alloc] initWithNewReminderType:type];
+    [self.navigationController pushViewController:editor animated:YES];
 }
 
 - (void)pp_openPets {
@@ -1110,10 +1163,7 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
                 // Schedule or cancel notification based on toggle state
                 [[PPReminderNotificationManager sharedManager] scheduleNotificationForReminder:rem];
                 [ws pp_refreshSummaryHeaderContent];
-                if (idx < (NSInteger)ws.reminders.count) {
-                    [ws.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:idx inSection:0]]
-                                        withRowAnimation:UITableViewRowAnimationNone];
-                }
+                [ws.tableView reloadData];
             }
         });
     }];
@@ -1121,9 +1171,56 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
 
 #pragma mark - UITableViewDataSource
 
+- (void)pp_rebuildAgendaSections {
+    NSCalendar *calendar = NSCalendar.currentCalendar;
+    NSArray *sorted = [self.reminders sortedArrayUsingComparator:^NSComparisonResult(PPPetReminder *a, PPPetReminder *b) {
+        if (!a.fireDate) return b.fireDate ? NSOrderedDescending : NSOrderedSame;
+        if (!b.fireDate) return NSOrderedAscending;
+        return [a.fireDate compare:b.fireDate];
+    }];
+    NSMutableArray *sections = [NSMutableArray array];
+    NSMutableArray *group = nil;
+    NSDate *previousDay = nil;
+    for (PPPetReminder *reminder in sorted) {
+        NSDate *day = reminder.fireDate ? [calendar startOfDayForDate:reminder.fireDate] : nil;
+        BOOL sameDay = day ? [day isEqualToDate:previousDay] : previousDay == nil;
+        if (!group || !sameDay) {
+            group = [NSMutableArray array];
+            [sections addObject:group];
+            previousDay = day;
+        }
+        [group addObject:reminder];
+    }
+    self.agendaSections = sections.copy;
+}
+
+- (PPPetReminder *)pp_reminderAtIndexPath:(NSIndexPath *)path {
+    if (self.isLoading || path.section >= (NSInteger)self.agendaSections.count) return nil;
+    NSArray *group = self.agendaSections[path.section];
+    return path.row < (NSInteger)group.count ? group[path.row] : nil;
+}
+
+- (NSInteger)pp_indexForReminder:(PPPetReminder *)reminder {
+    if (!reminder) return -1;
+    NSUInteger index = [self.reminders indexOfObjectPassingTest:^BOOL(PPPetReminder *candidate, NSUInteger idx, BOOL *stop) {
+        return candidate == reminder || (reminder.reminderID.length && [candidate.reminderID isEqualToString:reminder.reminderID]);
+    }];
+    return index == NSNotFound ? -1 : (NSInteger)index;
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
+    return self.isLoading || !self.reminders.count ? 1 : self.agendaSections.count;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    PPPetReminder *first = [self pp_reminderAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:section]];
+    return first ? PPRemAgendaDate(first.fireDate, NO) : nil;
+}
+
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if (self.isLoading) return 5;
-    return self.reminders.count > 0 ? (NSInteger)self.reminders.count : 1;
+    if (!self.reminders.count) return 1;
+    return section < (NSInteger)self.agendaSections.count ? self.agendaSections[section].count : 0;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -1141,24 +1238,36 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
         } else {
             [cell configureWithAddAction:^{ [ws pp_addReminder]; }
                         openPetsAction:^{ [ws pp_openPets]; }];
+            cell.onStartType = ^(PPPetReminderType type) { [ws pp_startReminderType:type]; };
         }
         return cell;
     }
 
     PPReminderCardCell *cell = [tableView dequeueReusableCellWithIdentifier:kRemCardID forIndexPath:indexPath];
-    if (indexPath.row < (NSInteger)self.reminders.count) {
-        PPPetReminder *rem = self.reminders[indexPath.row];
+    PPPetReminder *rem = [self pp_reminderAtIndexPath:indexPath];
+    if (rem) {
         PPPetProfile  *pet = self.petMap[rem.petID];
         [cell configureWithReminder:rem petName:pet.name];
         __weak typeof(self) ws = self;
-        NSInteger i = indexPath.row;
-        cell.onToggle = ^(BOOL on) { [ws pp_toggleReminderAtIndex:i enabled:on]; };
+        cell.onToggle = ^(BOOL on) { [ws pp_toggleReminderAtIndex:[ws pp_indexForReminder:rem] enabled:on]; };
         cell.onOpen = ^{ [ws pp_openReminder:rem]; };
     }
     return cell;
 }
 
 #pragma mark - UITableViewDelegate
+
+- (void)tableView:(UITableView *)tableView willDisplayHeaderView:(UIView *)view forSection:(NSInteger)section {
+    if (![view isKindOfClass:UITableViewHeaderFooterView.class]) return;
+    UITableViewHeaderFooterView *header = (UITableViewHeaderFooterView *)view;
+    header.textLabel.font = PPRemScaledFont([GM boldFontWithSize:PPFontSubheadline], UIFontTextStyleSubheadline);
+    header.textLabel.textColor = AppSecondaryTextClr;
+    header.textLabel.numberOfLines = 0;
+    header.textLabel.textAlignment = Language.alignmentForCurrentLanguage;
+    header.textLabel.accessibilityTraits = UIAccessibilityTraitHeader;
+    header.contentView.backgroundColor = PPPetsUICanvasColor();
+}
+
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     return UITableViewAutomaticDimension;
@@ -1171,19 +1280,19 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (self.isLoading || indexPath.row >= (NSInteger)self.reminders.count) return;
-    [self pp_openReminder:self.reminders[indexPath.row]];
+    [self pp_openReminder:[self pp_reminderAtIndexPath:indexPath]];
 }
 
 - (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView
     trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath API_AVAILABLE(ios(11.0)) {
-    if (self.isLoading || self.reminders.count == 0) return nil;
+    PPPetReminder *rem = [self pp_reminderAtIndexPath:indexPath];
+    if (!rem) return nil;
 
     __weak typeof(self) ws = self;
     UIContextualAction *del = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive
                                                                      title:kLang(@"Delete") ?: @"Delete"
                                                                    handler:^(__unused UIContextualAction *a, __unused UIView *sv, void (^ch)(BOOL)) {
-        [ws pp_deleteReminderAtIndex:indexPath.row];
+        [ws pp_deleteReminderAtIndex:[ws pp_indexForReminder:rem]];
         ch(YES);
     }];
     del.image = [UIImage systemImageNamed:@"trash.fill"];
@@ -1193,10 +1302,10 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
 - (UIContextMenuConfiguration *)tableView:(UITableView *)tableView
     contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath
                                        point:(CGPoint)point API_AVAILABLE(ios(13.0)) {
-    if (self.isLoading || indexPath.row >= (NSInteger)self.reminders.count) return nil;
+    PPPetReminder *rem = [self pp_reminderAtIndexPath:indexPath];
+    if (!rem) return nil;
 
     __weak typeof(self) ws = self;
-    PPPetReminder *rem = self.reminders[indexPath.row];
 
     return [UIContextMenuConfiguration configurationWithIdentifier:nil previewProvider:nil
         actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggested) {
@@ -1210,46 +1319,15 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
         UIAction *togAct = [UIAction actionWithTitle:togTitle
                                                image:[UIImage systemImageNamed:rem.enabled ? @"bell.slash" : @"bell.badge"]
                                           identifier:nil handler:^(__unused UIAction *a) {
-            [ws pp_toggleReminderAtIndex:indexPath.row enabled:!rem.enabled];
+            [ws pp_toggleReminderAtIndex:[ws pp_indexForReminder:rem] enabled:!rem.enabled];
         }];
         UIAction *delAct = [UIAction actionWithTitle:kLang(@"Delete") ?: @"Delete"
                                                image:[UIImage systemImageNamed:@"trash.circle"]
                                           identifier:nil handler:^(__unused UIAction *a) {
-            [ws pp_deleteReminderAtIndex:indexPath.row];
+            [ws pp_deleteReminderAtIndex:[ws pp_indexForReminder:rem]];
         }];
         delAct.attributes = UIMenuElementAttributesDestructive;
         return [UIMenu menuWithTitle:@"" children:@[editAct, togAct, delAct]];
-    }];
-}
-
-#pragma mark - Entrance Animation
-
-- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (self.isLoading || self.hasAppearedOnce) return;
-    NSInteger lastRow = MAX((NSInteger)self.reminders.count - 1, 0);
-    if (UIAccessibilityIsReduceMotionEnabled()) {
-        cell.alpha = 1.0;
-        cell.transform = CGAffineTransformIdentity;
-        if (indexPath.row >= lastRow) self.hasAppearedOnce = YES;
-        return;
-    }
-    __weak typeof(self) ws = self;
-
-    cell.alpha     = 0;
-    cell.transform = CGAffineTransformMakeTranslation(0, 8.0);
-
-    [UIView animateWithDuration:0.18
-                          delay:MIN(indexPath.row, 6) * 0.025
-                        options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction
-                     animations:^{
-        cell.alpha     = 1;
-        cell.transform = CGAffineTransformIdentity;
-    } completion:^(__unused BOOL finished) {
-        __strong typeof(ws) ss = ws;
-        if (!ss) return;
-        if (indexPath.row >= lastRow) {
-            ss.hasAppearedOnce = YES;
-        }
     }];
 }
 

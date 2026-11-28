@@ -6664,12 +6664,17 @@ private struct HomeLensAliveLens: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var isVisible = false
+    @State private var isAppActive = UIApplication.shared.applicationState == .active
     @State private var accumulatedBreathTime: TimeInterval = 0
     @State private var activeWindowStart: Date?
     @State private var focusLockProgress: CGFloat = 0
 
+    private var isForegroundActive: Bool {
+        isAppActive || scenePhase == .active
+    }
+
     private var isAmbientPaused: Bool {
-        !(motionReady && isVisible && scenePhase == .active && !reduceMotion && !isPressed)
+        !(motionReady && isVisible && isForegroundActive && !reduceMotion && !isPressed)
     }
 
     var body: some View {
@@ -6693,15 +6698,37 @@ private struct HomeLensAliveLens: View {
                 colorScheme: colorScheme,
                 contrast: contrast
             )
+            .onChange(of: timeline.date) { date in
+                if !isAmbientPaused && activeWindowStart == nil {
+                    activeWindowStart = date
+                }
+            }
         }
         .onAppear {
             isVisible = true
+            isAppActive = UIApplication.shared.applicationState == .active
             focusLockProgress = isPressed ? 1 : 0
             syncAmbientClock()
         }
         .onDisappear {
             isVisible = false
             syncAmbientClock()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            isAppActive = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            isAppActive = false
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            isAppActive = false
+        }
+        .onChange(of: scenePhase) { newPhase in
+            if newPhase == .active {
+                isAppActive = true
+            } else {
+                isAppActive = UIApplication.shared.applicationState == .active
+            }
         }
         .onChange(of: isAmbientPaused) { _ in
             syncAmbientClock()

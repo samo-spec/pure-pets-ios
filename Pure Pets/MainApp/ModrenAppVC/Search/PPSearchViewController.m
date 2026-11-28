@@ -243,6 +243,7 @@ PHPickerViewControllerDelegate>
 @property (nonatomic, strong) UILabel *scopePillLabel;
 @property (nonatomic, strong) UILabel *countPillLabel;
 @property (nonatomic, strong) UILabel *queryPillLabel;
+@property (nonatomic, strong) UIButton *leadingNavigationButton;
 @property (nonatomic, strong) UIButton *novaNavigationButton;
 
 @property (nonatomic, assign) PPSearchSegment selectedSearchSegment;
@@ -453,6 +454,7 @@ PHPickerViewControllerDelegate>
             [self pp_applyPremiumHeroBackgroundStyle];
             [self pp_updateBottomSearchFadeLayer];
             [self pp_updateSegmentButtonsSelectionAnimated:NO];
+            [self pp_applyLeadingNavigationButtonStyle];
             [self pp_applyNovaNavigationButtonStyle];
             [self updateHeaderStateAnimated:NO];
             [self pp_applyImageSearchLoadingLottieVisualState];
@@ -679,44 +681,53 @@ PHPickerViewControllerDelegate>
         isModal = YES;
     }
     if (isModal) {
-        UIButton *dismissBtn = [self pp_ButtonWithSystemName:@"xmark" action:@selector(pp_dismissTapped)];
-        self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:dismissBtn];
+        UIButton *dismissBtn = [self pp_makeOrderDetailsNavigationButtonWithSystemName:@"xmark"
+                                                                                weight:UIImageSymbolWeightBold
+                                                                    accessibilityLabel:kLang(@"Close")
+                                                                                action:@selector(pp_dismissTapped)];
+        self.leadingNavigationButton = dismissBtn;
+        self.navigationItem.leftBarButtonItem = [self pp_standaloneBarButtonItemWithCustomView:dismissBtn];
     }
     else
     {
-        UIButton *backBtn = [self pp_ButtonWithSystemName:PPChevronName action:@selector(BackToMain)];
-        self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:backBtn];
+        UIButton *backBtn = [self pp_makeOrderDetailsNavigationButtonWithSystemName:PPChevronName
+                                                                             weight:UIImageSymbolWeightBold
+                                                                 accessibilityLabel:kLang(@"Back")
+                                                                             action:@selector(BackToMain)];
+        self.leadingNavigationButton = backBtn;
+        self.navigationItem.leftBarButtonItem = [self pp_standaloneBarButtonItemWithCustomView:backBtn];
     }
+    [self pp_applyLeadingNavigationButtonStyle];
 
     UIButton *novaBtn = [self pp_makeNovaNavigationButton];
     self.novaNavigationButton = novaBtn;
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:novaBtn];
+    self.navigationItem.rightBarButtonItem = [self pp_standaloneBarButtonItemWithCustomView:novaBtn];
     [self pp_applyNovaNavigationButtonStyle];
 }
 
-- (UIButton *)pp_makeNovaNavigationButton
+- (UIBarButtonItem *)pp_standaloneBarButtonItemWithCustomView:(UIView *)customView
+{
+    UIBarButtonItem *item = [[UIBarButtonItem alloc] initWithCustomView:customView];
+    if (@available(iOS 26.0, *)) {
+        if ([item respondsToSelector:@selector(setHidesSharedBackground:)]) {
+            item.hidesSharedBackground = YES;
+        }
+        if ([item respondsToSelector:@selector(setSharesBackground:)]) {
+            item.sharesBackground = NO;
+        }
+    }
+    return item;
+}
+
+- (UIButton *)pp_createBaseOrderDetailsNavigationButton
 {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
     button.translatesAutoresizingMaskIntoConstraints = NO;
-    button.adjustsImageWhenHighlighted = YES;
+    button.adjustsImageWhenHighlighted = NO;
     button.showsTouchWhenHighlighted = NO;
     button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
     button.contentVerticalAlignment = UIControlContentVerticalAlignmentCenter;
-    button.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
-    button.accessibilityLabel = kLang(@"nova_title");
-    button.accessibilityHint = kLang(@"nova_subtitle");
     button.accessibilityTraits = UIAccessibilityTraitButton;
-
-    button.contentEdgeInsets = UIEdgeInsetsMake(5.0, 5.0, 5.0, 5.0);
-    button.titleEdgeInsets = UIEdgeInsetsZero;
-    button.imageEdgeInsets = UIEdgeInsetsZero;
-
-    button.layer.cornerRadius = 18.0;
-    if (@available(iOS 13.0, *)) {
-        button.layer.cornerCurve = kCACornerCurveContinuous;
-    }
-    button.layer.borderWidth = 1.0;
-    button.layer.masksToBounds = NO;
 
     if (button.imageView) {
         button.imageView.contentMode = UIViewContentModeScaleAspectFit;
@@ -728,15 +739,75 @@ PHPickerViewControllerDelegate>
     [button addTarget:self action:@selector(pp_novaNavigationButtonTouchUp:) forControlEvents:UIControlEventTouchUpOutside];
     [button addTarget:self action:@selector(pp_novaNavigationButtonTouchUp:) forControlEvents:UIControlEventTouchCancel];
     [button addTarget:self action:@selector(pp_novaNavigationButtonTouchUp:) forControlEvents:UIControlEventTouchDragExit];
-    [button addTarget:self action:@selector(pp_novaButtonTapped) forControlEvents:UIControlEventTouchUpInside];
 
     [button setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [button setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [NSLayoutConstraint activateConstraints:@[
-        [button.widthAnchor constraintEqualToConstant:36.0],
-        [button.heightAnchor constraintEqualToConstant:36.0]
+        [button.widthAnchor constraintEqualToConstant:44.0],
+        [button.heightAnchor constraintEqualToConstant:44.0]
     ]];
 
+    return button;
+}
+
+- (void)pp_applyOrderDetailsSurfaceStyleToButton:(UIButton *)button
+{
+    if (!button) {
+        return;
+    }
+    button.backgroundColor = [UIColor ppSurfaceElevated];
+    button.tintColor = [UIColor ppTextPrimary];
+    [button pp_setBorderColor:[UIColor ppSurfaceBorder]];
+    button.layer.borderWidth = 1.0;
+    button.layer.masksToBounds = YES;
+    button.layer.shadowOpacity = 0.0f;
+    PPApplyContinuousCorners(button, 13.0);
+}
+
+- (UIButton *)pp_makeOrderDetailsNavigationButtonWithSystemName:(NSString *)symbolName
+                                                         weight:(UIImageSymbolWeight)weight
+                                             accessibilityLabel:(NSString *)accessibilityLabel
+                                                         action:(SEL)action
+{
+    UIButton *button = [self pp_createBaseOrderDetailsNavigationButton];
+    button.accessibilityLabel = accessibilityLabel;
+
+    if (@available(iOS 13.0, *)) {
+        UIImageSymbolConfiguration *config =
+            [UIImageSymbolConfiguration configurationWithPointSize:17.0
+                                                            weight:weight
+                                                             scale:UIImageSymbolScaleMedium];
+        UIImage *icon = [[UIImage systemImageNamed:symbolName withConfiguration:config]
+            imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+        [button setImage:icon forState:UIControlStateNormal];
+        [button setImage:icon forState:UIControlStateHighlighted];
+    }
+
+    if (action) {
+        [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    }
+
+    [self pp_applyOrderDetailsSurfaceStyleToButton:button];
+    return button;
+}
+
+- (void)pp_applyLeadingNavigationButtonStyle
+{
+    [self pp_applyOrderDetailsSurfaceStyleToButton:self.leadingNavigationButton];
+}
+
+- (UIButton *)pp_makeNovaNavigationButton
+{
+    UIButton *button = [self pp_createBaseOrderDetailsNavigationButton];
+    button.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
+    button.accessibilityLabel = kLang(@"nova_title");
+    button.accessibilityHint = kLang(@"nova_subtitle");
+    button.contentEdgeInsets = UIEdgeInsetsMake(7.0, 7.0, 7.0, 7.0);
+    button.titleEdgeInsets = UIEdgeInsetsZero;
+    button.imageEdgeInsets = UIEdgeInsetsZero;
+
+    [button addTarget:self action:@selector(pp_novaButtonTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self pp_applyOrderDetailsSurfaceStyleToButton:button];
     return button;
 }
 
@@ -748,7 +819,7 @@ PHPickerViewControllerDelegate>
     }
     if (@available(iOS 13.0, *)) {
         UIImageSymbolConfiguration *config =
-            [UIImageSymbolConfiguration configurationWithPointSize:16.0
+            [UIImageSymbolConfiguration configurationWithPointSize:17.0
                                                             weight:UIImageSymbolWeightSemibold];
         UIImage *image = [UIImage systemImageNamed:@"sparkles" withConfiguration:config];
         return [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
@@ -763,31 +834,14 @@ PHPickerViewControllerDelegate>
         return;
     }
 
-    UIColor *foreground = AppPrimaryClr ?: UIColor.systemPinkColor;
-    UIColor *background = AppForgroundColr ?: UIColor.systemBackgroundColor;
-    UIColor *stroke = [foreground colorWithAlphaComponent:0.18];
-    UIColor *shadow = UIColor.blackColor;
-    if (@available(iOS 13.0, *)) {
-        if (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark) {
-            background = [foreground colorWithAlphaComponent:0.12];
-            stroke = [foreground colorWithAlphaComponent:0.28];
-        }
-    }
-
     UIImage *icon = [self pp_novaNavigationIcon];
-    button.backgroundColor = background;
-    button.tintColor = foreground;
     [button setImage:icon forState:UIControlStateNormal];
     [button setImage:icon forState:UIControlStateHighlighted];
     [button setAttributedTitle:nil forState:UIControlStateNormal];
     [button setAttributedTitle:nil forState:UIControlStateHighlighted];
     [button setTitle:nil forState:UIControlStateNormal];
     [button setTitle:nil forState:UIControlStateHighlighted];
-    [button pp_setBorderColor:stroke];
-    [button pp_setShadowColor:shadow];
-    button.layer.shadowOpacity = 0.10f;
-    button.layer.shadowRadius = 10.0f;
-    button.layer.shadowOffset = CGSizeMake(0.0, 3.0);
+    [self pp_applyOrderDetailsSurfaceStyleToButton:button];
 }
 
 - (void)pp_novaButtonTapped
@@ -799,7 +853,11 @@ PHPickerViewControllerDelegate>
 
 - (void)pp_novaNavigationButtonTouchDown:(UIButton *)button
 {
-    if (!button || UIAccessibilityIsReduceMotionEnabled()) {
+    if (!button) {
+        return;
+    }
+    if (UIAccessibilityIsReduceMotionEnabled()) {
+        button.alpha = 0.78;
         return;
     }
 
@@ -807,9 +865,8 @@ PHPickerViewControllerDelegate>
                           delay:0.0
                         options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseOut
                      animations:^{
-        button.transform = CGAffineTransformMakeScale(0.965, 0.965);
-        button.layer.shadowOpacity = 0.06f;
-        button.layer.shadowRadius = 6.0f;
+        button.transform = CGAffineTransformMakeScale(0.96, 0.96);
+        button.alpha = 0.85;
     } completion:nil];
 }
 
@@ -821,8 +878,7 @@ PHPickerViewControllerDelegate>
 
     void (^updates)(void) = ^{
         button.transform = CGAffineTransformIdentity;
-        button.layer.shadowOpacity = 0.10f;
-        button.layer.shadowRadius = 10.0f;
+        button.alpha = 1.0;
     };
 
     if (UIAccessibilityIsReduceMotionEnabled()) {
