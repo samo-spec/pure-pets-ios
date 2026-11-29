@@ -32,11 +32,41 @@ static UIButton *PPCareButton(NSString *identifier)
     return button;
 }
 
+static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
+{
+    UIImageSymbolConfiguration *symbolConfig = [UIImageSymbolConfiguration configurationWithPointSize:11.0
+                                                                                               weight:UIImageSymbolWeightSemibold
+                                                                                                scale:UIImageSymbolScaleSmall];
+    UIImageView *chevron = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.down" withConfiguration:symbolConfig]];
+    chevron.translatesAutoresizingMaskIntoConstraints = NO;
+    chevron.contentMode = UIViewContentModeScaleAspectFit;
+    chevron.userInteractionEnabled = NO;
+    chevron.isAccessibilityElement = NO;
+    [button addSubview:chevron];
+    [NSLayoutConstraint activateConstraints:@[
+        [chevron.trailingAnchor constraintEqualToAnchor:button.trailingAnchor constant:-12.0],
+        [chevron.centerYAnchor constraintEqualToAnchor:button.centerYAnchor],
+        [chevron.widthAnchor constraintLessThanOrEqualToConstant:12.0],
+        [chevron.heightAnchor constraintLessThanOrEqualToConstant:12.0]
+    ]];
+    return chevron;
+}
+
 @implementation PPPetCareDiscoveryView {
     UIStackView *_stack;
+    NSLayoutConstraint *_contentWidthConstraint;
     UIStackView *_modeStack;
+    UIView *_finderConsoleSurface;
+    UIStackView *_finderStack;
+    UIView *_consoleDivider;
     UIStackView *_scopeStack;
     UIStackView *_resultStack;
+    UIStackView *_resultCluster;
+    UIView *_resultDot;
+    UIStackView *_resultActionsStack;
+    UIImageView *_kindChevron;
+    UIImageView *_filterChevron;
+    BOOL _searchFocused;
     UILabel *_title;
     UILabel *_subtitle;
     UILabel *_resultLabel;
@@ -76,18 +106,20 @@ static UIButton *PPCareButton(NSString *identifier)
     _stack = [[UIStackView alloc] init];
     _stack.translatesAutoresizingMaskIntoConstraints = NO;
     _stack.axis = UILayoutConstraintAxisVertical;
+    _stack.alignment = UIStackViewAlignmentFill;
     _stack.spacing = PPSpaceBase;
     [self addSubview:_stack];
-    NSLayoutConstraint *preferredWidth = [_stack.widthAnchor constraintEqualToAnchor:self.widthAnchor constant:-2 * PPScreenMargin];
-    preferredWidth.priority = UILayoutPriorityDefaultHigh;
+
+    // Width is a required input, never an intrinsic-size preference. Activate
+    // only after a real viewport is available (the controller starts at CGRectZero).
+    _contentWidthConstraint = [_stack.widthAnchor constraintEqualToConstant:0];
+    _contentWidthConstraint.priority = UILayoutPriorityRequired;
     [NSLayoutConstraint activateConstraints:@[
         [_stack.topAnchor constraintEqualToAnchor:self.topAnchor constant:PPSpaceBase],
         [_stack.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-PPSpaceSM],
-        [_stack.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
-        [_stack.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.leadingAnchor constant:PPScreenMargin],
-        [_stack.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-PPScreenMargin],
-        [_stack.widthAnchor constraintLessThanOrEqualToConstant:920], preferredWidth
+        [_stack.centerXAnchor constraintEqualToAnchor:self.centerXAnchor]
     ]];
+    [self pp_updateContentWidthForWidth:CGRectGetWidth(frame)];
 
     _title = PPCareLabel();
     _title.accessibilityTraits = UIAccessibilityTraitHeader;
@@ -181,8 +213,27 @@ static UIButton *PPCareButton(NSString *identifier)
     ]];
     [_stack addArrangedSubview:modeSurface];
 
+    _finderConsoleSurface = [[UIView alloc] init];
+    _finderConsoleSurface.translatesAutoresizingMaskIntoConstraints = NO;
+    _finderConsoleSurface.accessibilityIdentifier = @"petCare.finderConsole";
+    PPApplyContinuousCorners(_finderConsoleSurface, PPCornerCard);
+    _finderConsoleSurface.layer.masksToBounds = NO;
+    _finderConsoleSurface.clipsToBounds = NO;
+
+    _finderStack = [[UIStackView alloc] init];
+    _finderStack.translatesAutoresizingMaskIntoConstraints = NO;
+    _finderStack.axis = UILayoutConstraintAxisVertical;
+    _finderStack.spacing = 10.0;
+    [_finderConsoleSurface addSubview:_finderStack];
+    [NSLayoutConstraint activateConstraints:@[
+        [_finderStack.topAnchor constraintEqualToAnchor:_finderConsoleSurface.topAnchor constant:PPSpaceMD],
+        [_finderStack.leadingAnchor constraintEqualToAnchor:_finderConsoleSurface.leadingAnchor constant:PPSpaceMD],
+        [_finderStack.trailingAnchor constraintEqualToAnchor:_finderConsoleSurface.trailingAnchor constant:-PPSpaceMD],
+        [_finderStack.bottomAnchor constraintEqualToAnchor:_finderConsoleSurface.bottomAnchor constant:-10.0]
+    ]];
+
     _searchSurface = [[UIView alloc] init];
-    PPApplyContinuousCorners(_searchSurface, PPCorner16);
+    PPApplyContinuousCorners(_searchSurface, 14.0);
     _searchField = [[UITextField alloc] init];
     _searchField.translatesAutoresizingMaskIntoConstraints = NO;
     _searchField.adjustsFontForContentSizeCategory = YES;
@@ -192,47 +243,96 @@ static UIButton *PPCareButton(NSString *identifier)
     _searchField.accessibilityIdentifier = @"petCare.search";
     _searchField.inputAssistantItem.leadingBarButtonGroups = @[];
     _searchField.inputAssistantItem.trailingBarButtonGroups = @[];
-    _searchIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"magnifyingglass"]];
+    [_searchField addTarget:self action:@selector(pp_searchEditingDidBegin) forControlEvents:UIControlEventEditingDidBegin];
+    [_searchField addTarget:self action:@selector(pp_searchEditingDidEnd) forControlEvents:UIControlEventEditingDidEnd];
+    [_searchField addTarget:self action:@selector(pp_searchTextVisualChanged) forControlEvents:UIControlEventEditingChanged];
+
+    UIImageSymbolConfiguration *searchIconCfg = [UIImageSymbolConfiguration configurationWithPointSize:17.0
+                                                                                              weight:UIImageSymbolWeightSemibold
+                                                                                               scale:UIImageSymbolScaleMedium];
+    _searchIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"magnifyingglass" withConfiguration:searchIconCfg]];
     _searchIcon.translatesAutoresizingMaskIntoConstraints = NO;
     _searchIcon.contentMode = UIViewContentModeScaleAspectFit;
     _searchIcon.isAccessibilityElement = NO;
+    _searchIcon.adjustsImageSizeForAccessibilityContentSizeCategory = YES;
     [_searchSurface addSubview:_searchIcon];
     [_searchSurface addSubview:_searchField];
     [NSLayoutConstraint activateConstraints:@[
-        [_searchSurface.heightAnchor constraintGreaterThanOrEqualToConstant:PPButtonHeightLG],
-        [_searchIcon.leadingAnchor constraintEqualToAnchor:_searchSurface.leadingAnchor constant:PPSpaceBase],
+        [_searchSurface.heightAnchor constraintGreaterThanOrEqualToConstant:PPButtonHeightMD],
+        [_searchIcon.leadingAnchor constraintEqualToAnchor:_searchSurface.leadingAnchor constant:14.0],
         [_searchIcon.centerYAnchor constraintEqualToAnchor:_searchSurface.centerYAnchor],
         [_searchIcon.widthAnchor constraintEqualToConstant:20],
         [_searchIcon.heightAnchor constraintEqualToConstant:20],
-        [_searchField.leadingAnchor constraintEqualToAnchor:_searchIcon.trailingAnchor constant:PPSpaceMD],
-        [_searchField.trailingAnchor constraintEqualToAnchor:_searchSurface.trailingAnchor constant:-PPSpaceMD],
-        [_searchField.topAnchor constraintEqualToAnchor:_searchSurface.topAnchor constant:PPSpaceMD],
-        [_searchField.bottomAnchor constraintEqualToAnchor:_searchSurface.bottomAnchor constant:-PPSpaceMD]
+        [_searchField.leadingAnchor constraintEqualToAnchor:_searchIcon.trailingAnchor constant:10.0],
+        [_searchField.trailingAnchor constraintEqualToAnchor:_searchSurface.trailingAnchor constant:-10.0],
+        [_searchField.topAnchor constraintEqualToAnchor:_searchSurface.topAnchor constant:10.0],
+        [_searchField.bottomAnchor constraintEqualToAnchor:_searchSurface.bottomAnchor constant:-10.0]
     ]];
-    [_stack addArrangedSubview:_searchSurface];
-    [_stack setCustomSpacing:PPSpaceXS afterView:_searchSurface];
+    [_finderStack addArrangedSubview:_searchSurface];
 
     _kindButton = PPCareButton(@"petCare.petKind");
     _filterButton = PPCareButton(@"petCare.filters");
     _kindButton.showsMenuAsPrimaryAction = YES;
     _filterButton.showsMenuAsPrimaryAction = YES;
+    _kindChevron = PPCareAttachDisclosureChevron(_kindButton);
+    _filterChevron = PPCareAttachDisclosureChevron(_filterButton);
     _scopeStack = [[UIStackView alloc] initWithArrangedSubviews:@[_kindButton, _filterButton]];
     _scopeStack.spacing = PPSpaceSM;
     _scopeStack.distribution = UIStackViewDistributionFillEqually;
-    [_stack addArrangedSubview:_scopeStack];
-    [_stack setCustomSpacing:PPSpaceXS afterView:_scopeStack];
+    [_finderStack addArrangedSubview:_scopeStack];
+    [_finderStack setCustomSpacing:PPSpaceMD afterView:_scopeStack];
 
+    _consoleDivider = [[UIView alloc] init];
+    _consoleDivider.translatesAutoresizingMaskIntoConstraints = NO;
+    _consoleDivider.isAccessibilityElement = NO;
+    [NSLayoutConstraint activateConstraints:@[
+        [_consoleDivider.heightAnchor constraintEqualToConstant:0.5]
+    ]];
+    [_finderStack addArrangedSubview:_consoleDivider];
+    [_finderStack setCustomSpacing:6.0 afterView:_consoleDivider];
+
+    _resultDot = [[UIView alloc] init];
+    _resultDot.translatesAutoresizingMaskIntoConstraints = NO;
+    _resultDot.layer.cornerRadius = 3.5;
+    _resultDot.isAccessibilityElement = NO;
+    [NSLayoutConstraint activateConstraints:@[
+        [_resultDot.widthAnchor constraintEqualToConstant:7.0],
+        [_resultDot.heightAnchor constraintEqualToConstant:7.0]
+    ]];
     _resultLabel = PPCareLabel();
     _resultLabel.accessibilityTraits = UIAccessibilityTraitHeader;
+    _resultCluster = [[UIStackView alloc] initWithArrangedSubviews:@[_resultDot, _resultLabel]];
+    _resultCluster.axis = UILayoutConstraintAxisHorizontal;
+    _resultCluster.alignment = UIStackViewAlignmentCenter;
+    _resultCluster.spacing = 7.0;
+    [_resultCluster setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [_resultLabel setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+
+    _resetFiltersButton = PPCareButton(@"petCare.resetFilters");
+    _resetFiltersButton.hidden = YES;
+    [_resetFiltersButton setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [_resetFiltersButton setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+
     _refreshButton = PPCareButton(@"petCare.refresh");
     _activity = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
     _activity.hidesWhenStopped = YES;
-    _resultStack = [[UIStackView alloc] initWithArrangedSubviews:@[_resultLabel, _activity, _refreshButton]];
+    [_refreshButton setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [_refreshButton setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+
+    _resultActionsStack = [[UIStackView alloc] initWithArrangedSubviews:@[_resetFiltersButton, _activity, _refreshButton]];
+    _resultActionsStack.axis = UILayoutConstraintAxisHorizontal;
+    _resultActionsStack.alignment = UIStackViewAlignmentCenter;
+    _resultActionsStack.spacing = PPSpaceXS;
+    [_resultActionsStack setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [_resultActionsStack setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+
+    _resultStack = [[UIStackView alloc] initWithArrangedSubviews:@[_resultCluster, _resultActionsStack]];
     _resultStack.alignment = UIStackViewAlignmentCenter;
     _resultStack.spacing = PPSpaceSM;
-    [_refreshButton setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    [_stack addArrangedSubview:_resultStack];
-    [_stack setCustomSpacing:PPSpaceSM afterView:_resultStack];
+    [_finderStack addArrangedSubview:_resultStack];
+
+    [_stack addArrangedSubview:_finderConsoleSurface];
+    [_stack setCustomSpacing:PPSpaceSM afterView:_finderConsoleSurface];
 
     _retainedLabel = PPCareLabel();
     [_stack addArrangedSubview:_retainedLabel];
@@ -307,6 +407,91 @@ static UIButton *PPCareButton(NSString *identifier)
     button.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
 }
 
+- (void)pp_searchEditingDidBegin
+{
+    _searchFocused = YES;
+    [self pp_updateSearchWellAppearanceAnimated:YES];
+}
+
+- (void)pp_searchEditingDidEnd
+{
+    _searchFocused = NO;
+    [self pp_updateSearchWellAppearanceAnimated:YES];
+}
+
+- (void)pp_searchTextVisualChanged
+{
+    [self pp_updateSearchWellAppearanceAnimated:NO];
+    [self pp_updateResetButtonVisibility];
+}
+
+- (BOOL)pp_hasActiveSearchOrFilter
+{
+    NSString *trimmedQuery = [_searchField.text ?: @"" stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    return _kindName.length > 0 || _filterName.length > 0 || trimmedQuery.length > 0;
+}
+
+- (void)pp_updateResetButtonVisibility
+{
+    BOOL showReset = !_loading && [self pp_hasActiveSearchOrFilter];
+    if (_resetFiltersButton.hidden != !showReset) {
+        _resetFiltersButton.hidden = !showReset;
+        [self setNeedsLayout];
+    }
+}
+
+- (void)pp_updateSearchWellAppearanceAnimated:(BOOL)animated
+{
+    BOOL highContrast = (self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh);
+    BOOL hasQuery = [_searchField.text ?: @"" stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length > 0;
+    BOOL active = _searchFocused || hasQuery;
+
+    UIColor *wellBackground = _searchFocused ? PPPetCareSurfaceColor() : PPPetCareFinderWellColor();
+    UIColor *borderColor = _searchFocused
+        ? (highContrast ? PPPetCareDarkAccentColor() : PPPetCareAccentColor())
+        : PPPetCareCoolBorderColor();
+    CGFloat borderWidth = _searchFocused ? (highContrast ? 2.0 : 1.5) : (highContrast ? 1.5 : 1.0);
+    UIColor *iconTint = active ? PPPetCareDarkAccentTextColor() : PPPetCareAccentColor();
+
+    void (^apply)(void) = ^{
+        self->_searchSurface.backgroundColor = wellBackground;
+        [self->_searchSurface pp_setBorderColor:borderColor];
+        self->_searchSurface.layer.borderWidth = borderWidth;
+        self->_searchIcon.tintColor = iconTint;
+    };
+
+    if (animated && !UIAccessibilityIsReduceMotionEnabled()) {
+        [UIView animateWithDuration:0.18
+                              delay:0.0
+                            options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
+                         animations:apply
+                         completion:nil];
+    } else {
+        apply();
+    }
+}
+
+- (void)styleSelectorButton:(UIButton *)button
+                    chevron:(UIImageView *)chevron
+                      title:(NSString *)title
+                     symbol:(NSString *)symbol
+                   selected:(BOOL)selected
+                strokeWidth:(CGFloat)strokeWidth
+{
+    [self styleButton:button title:title symbol:symbol selected:selected filled:selected];
+    UIButtonConfiguration *config = button.configuration;
+    config.baseForegroundColor = selected ? PPPetCareActiveChipTextColor() : PPPetCareTextColor();
+    config.background.backgroundColor = selected ? PPPetCareActiveChipBackgroundColor() : PPPetCareFinderWellColor();
+    config.background.strokeColor = selected ? PPPetCareActiveChipBorderColor() : PPPetCareCoolBorderColor();
+    config.background.strokeWidth = selected ? MAX(1.25, strokeWidth) : strokeWidth;
+    config.background.cornerRadius = PPCornerSmall;
+    config.contentInsets = NSDirectionalEdgeInsetsMake(10.0, 12.0, 10.0, 30.0);
+    button.configuration = config;
+    chevron.tintColor = selected ? PPPetCareActiveChipTextColor() : PPPetCareSecondaryTextColor();
+    button.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    chevron.semanticContentAttribute = button.semanticContentAttribute;
+}
+
 - (void)configureForVeterinarians:(BOOL)veterinarians kindName:(NSString *)kindName filterName:(NSString *)filterName count:(NSUInteger)count state:(PPPetCareDiscoveryState)state loading:(BOOL)loading animated:(BOOL)animated
 {
     [self configureForSection:veterinarians ? PPPetCareInitialSectionVeterinarians : PPPetCareInitialSectionMedicines
@@ -326,9 +511,17 @@ static UIButton *PPCareButton(NSString *identifier)
     _state = state;
     _loading = loading;
     self.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    for (UIView *view in @[_finderConsoleSurface, _finderStack, _searchSurface, _scopeStack, _resultStack, _resultCluster, _resultActionsStack]) {
+        view.semanticContentAttribute = self.semanticContentAttribute;
+    }
     BOOL accessibility = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
+    BOOL stackedResults = accessibility ||
+        (UIContentSizeCategoryCompareToCategory(self.traitCollection.preferredContentSizeCategory, UIContentSizeCategoryExtraExtraLarge) != NSOrderedAscending);
     _modeStack.axis = accessibility ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
     _scopeStack.axis = accessibility ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+    _scopeStack.distribution = accessibility ? UIStackViewDistributionFill : UIStackViewDistributionFillEqually;
+    _resultStack.axis = stackedResults ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+    _resultStack.alignment = stackedResults ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
     _careContainer.hidden = accessibility;
     if (!accessibility) {
         if (_careLottieLoaded) {
@@ -368,15 +561,23 @@ static UIButton *PPCareButton(NSString *identifier)
         : PPPetCareAccentColor();
     _modeSeparator.backgroundColor = PPPetCareSeparatorColor();
     _selectionLine.backgroundColor = PPPetCareAccentColor();
-    _searchSurface.backgroundColor = PPPetCareSurfaceColor();
-    [_searchSurface pp_setBorderColor:PPPetCareBorderColor()];
-    _searchSurface.layer.borderWidth = self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh ? 1.5 : 1.0;
-    _searchSurface.layer.cornerRadius = PPCornerSmall;
+
+    BOOL dark = (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
+    BOOL highContrast = (self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh);
+    _finderConsoleSurface.backgroundColor = PPPetCareSurfaceColor();
+    [_finderConsoleSurface pp_setBorderColor:PPPetCareCoolBorderColor()];
+    _finderConsoleSurface.layer.borderWidth = highContrast ? 1.5 : 1.0;
+    [_finderConsoleSurface pp_setShadowColor:PPPetsUIShadowColor()];
+    _finderConsoleSurface.layer.shadowOpacity = dark ? 0.0 : 0.045;
+    _finderConsoleSurface.layer.shadowRadius = 12.0;
+    _finderConsoleSurface.layer.shadowOffset = CGSizeMake(0.0, 3.0);
+    _consoleDivider.backgroundColor = PPPetCareCoolBorderColor();
+
+    [self pp_updateSearchWellAppearanceAnimated:NO];
     _stateSurface.backgroundColor = PPPetCareSurfaceColor();
     [_stateSurface pp_setBorderColor:PPPetCareBorderColor()];
-    _stateSurface.layer.borderWidth = self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh ? 1.5 : 1.0;
+    _stateSurface.layer.borderWidth = highContrast ? 1.5 : 1.0;
     _stateSurface.layer.cornerRadius = PPCornerSmall;
-    _searchIcon.tintColor = PPPetCareAccentColor();
     _searchField.textColor = PPPetCareTextColor();
     _searchField.tintColor = PPPetCareAccentColor();
     _searchField.font = PPCareFont(PPFontBody, UIFontTextStyleBody, NO, self.traitCollection);
@@ -406,38 +607,62 @@ static UIButton *PPCareButton(NSString *identifier)
         button.accessibilityTraits = UIAccessibilityTraitButton | (selected ? UIAccessibilityTraitSelected : 0);
         button.selected = selected;
     }
-    CGFloat chipStrokeWidth = self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh ? 1.5 : 1.0;
+    CGFloat chipStrokeWidth = highContrast ? 1.5 : 1.0;
 
     BOOL kindActive = kindName.length > 0;
-    [self styleButton:_kindButton title:kindName.length ? kindName : kLang(@"pet_care_all_pets") symbol:@"pawprint" selected:kindActive filled:kindActive];
-    UIButtonConfiguration *kindConfig = _kindButton.configuration;
-    kindConfig.baseForegroundColor = kindActive ? PPPetCareActiveChipTextColor() : PPPetCareTextColor();
-    kindConfig.background.backgroundColor = kindActive ? PPPetCareActiveChipBackgroundColor() : PPPetCareSurfaceColor();
-    kindConfig.background.strokeColor = kindActive ? PPPetCareActiveChipBorderColor() : PPPetCareBorderColor();
-    kindConfig.background.strokeWidth = chipStrokeWidth;
-    kindConfig.background.cornerRadius = PPCornerSmall;
-    _kindButton.configuration = kindConfig;
+    [self styleSelectorButton:_kindButton
+                      chevron:_kindChevron
+                        title:kindActive ? kindName : kLang(@"pet_care_all_pets")
+                       symbol:kindActive ? @"pawprint.fill" : @"pawprint"
+                     selected:kindActive
+                  strokeWidth:chipStrokeWidth];
 
     BOOL filterActive = filterName.length > 0;
-    [self styleButton:_filterButton title:filterName.length ? filterName : kLang(@"pet_care_filter_by") symbol:@"slider.horizontal.3" selected:filterActive filled:filterActive];
-    UIButtonConfiguration *filterConfig = _filterButton.configuration;
-    filterConfig.baseForegroundColor = filterActive ? PPPetCareActiveChipTextColor() : PPPetCareTextColor();
-    filterConfig.background.backgroundColor = filterActive ? PPPetCareActiveChipBackgroundColor() : PPPetCareSurfaceColor();
-    filterConfig.background.strokeColor = filterActive ? PPPetCareActiveChipBorderColor() : PPPetCareBorderColor();
-    filterConfig.background.strokeWidth = chipStrokeWidth;
-    filterConfig.background.cornerRadius = PPCornerSmall;
-    _filterButton.configuration = filterConfig;
+    [self styleSelectorButton:_filterButton
+                      chevron:_filterChevron
+                        title:filterActive ? filterName : kLang(@"pet_care_filter_by")
+                       symbol:filterActive ? @"line.3.horizontal.decrease.circle.fill" : @"slider.horizontal.3"
+                     selected:filterActive
+                  strokeWidth:chipStrokeWidth];
 
     _kindButton.accessibilityLabel = kLang(@"pet_care_kind_filter");
-    _kindButton.accessibilityValue = kindName.length ? kindName : kLang(@"pet_care_all_pets");
-    _filterButton.accessibilityValue = filterName.length ? filterName : kLang(@"pet_care_filter_all");
+    _kindButton.accessibilityValue = kindActive ? kindName : kLang(@"pet_care_all_pets");
+    _filterButton.accessibilityValue = filterActive ? filterName : kLang(@"pet_care_filter_all");
+
+    [self styleButton:_resetFiltersButton title:kLang(@"Reset") symbol:@"xmark.circle.fill" selected:YES filled:YES];
+    UIButtonConfiguration *resetConfig = _resetFiltersButton.configuration;
+    resetConfig.baseForegroundColor = PPPetCareActiveChipTextColor();
+    resetConfig.background.backgroundColor = PPPetCareActiveChipBackgroundColor();
+    resetConfig.background.strokeColor = PPPetCareActiveChipBorderColor();
+    resetConfig.background.strokeWidth = chipStrokeWidth;
+    resetConfig.background.cornerRadius = PPCornerSmall;
+    resetConfig.imagePadding = 5.0;
+    resetConfig.contentInsets = NSDirectionalEdgeInsetsMake(7.0, 12.0, 7.0, 12.0);
+    UIFont *resetFont = PPCareFont(PPFontFootnote, UIFontTextStyleFootnote, YES, self.traitCollection);
+    resetConfig.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *attributes) {
+        NSMutableDictionary *result = [attributes mutableCopy];
+        result[NSFontAttributeName] = resetFont;
+        return result;
+    };
+    _resetFiltersButton.configuration = resetConfig;
+    _resetFiltersButton.accessibilityLabel = kLang(@"pet_care_clear_search_filters");
+    [self pp_updateResetButtonVisibility];
 
     [self styleButton:_refreshButton title:@"" symbol:@"arrow.clockwise" selected:NO filled:NO];
-    _refreshButton.tintColor = PPPetCareAccentColor();
+    _refreshButton.tintColor = PPPetCareDarkAccentTextColor();
+    _refreshButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
     UIButtonConfiguration *refreshConfig = _refreshButton.configuration;
-    refreshConfig.baseForegroundColor = PPPetCareAccentColor();
+    refreshConfig.baseForegroundColor = PPPetCareDarkAccentTextColor();
+    refreshConfig.imagePadding = 0.0;
+    refreshConfig.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    refreshConfig.background.backgroundColor = PPPetCareFinderWellColor();
+    refreshConfig.background.strokeColor = PPPetCareCoolBorderColor();
+    refreshConfig.background.strokeWidth = chipStrokeWidth;
+    refreshConfig.contentInsets = NSDirectionalEdgeInsetsMake(10.0, 10.0, 10.0, 10.0);
     _refreshButton.configuration = refreshConfig;
     _activity.color = PPPetCareAccentColor();
+    _resultDot.backgroundColor = loading ? PPPetCareAccentColor() : (count > 0 ? PPPetCareAccentColor() : [PPPetCareSecondaryTextColor() colorWithAlphaComponent:0.45]);
+    _resultDot.hidden = NO;
     _refreshButton.accessibilityLabel = kLang(@"pet_care_refresh");
     _refreshButton.enabled = !loading;
     _refreshButton.hidden = loading;
@@ -513,9 +738,21 @@ static UIButton *PPCareButton(NSString *identifier)
     [self setNeedsLayout];
 }
 
+- (void)pp_updateContentWidthForWidth:(CGFloat)width
+{
+    if (width <= 0.0) return;
+    CGFloat contentWidth = MIN(920.0, MAX(1.0, width - 2.0 * PPScreenMargin));
+    if (!_contentWidthConstraint.active || fabs(_contentWidthConstraint.constant - contentWidth) > 0.01) {
+        _contentWidthConstraint.constant = contentWidth;
+        _contentWidthConstraint.active = YES;
+    }
+}
+
 - (CGFloat)fittingHeightForWidth:(CGFloat)width
 {
-    return ceil([self systemLayoutSizeFittingSize:CGSizeMake(MAX(width, 1), 0)
+    if (width <= 0.0) return 0.0;
+    [self pp_updateContentWidthForWidth:width];
+    return ceil([self systemLayoutSizeFittingSize:CGSizeMake(width, 0)
                   withHorizontalFittingPriority:UILayoutPriorityRequired
                         verticalFittingPriority:UILayoutPriorityFittingSizeLevel].height);
 }
@@ -526,6 +763,8 @@ static UIButton *PPCareButton(NSString *identifier)
     if (_rawCareLottieJSON && [self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previousTraitCollection]) {
         [self pp_applyCareLottieForCurrentTraitCollection];
     }
+    [_finderConsoleSurface pp_resolveLayerColors];
+    [_searchSurface pp_resolveLayerColors];
     if (_hasConfiguration) {
         [self configureForSection:_selectedSection kindName:_kindName filterName:_filterName count:_count state:_state loading:_loading animated:NO];
     }
@@ -535,6 +774,7 @@ static UIButton *PPCareButton(NSString *identifier)
 
 - (void)layoutSubviews
 {
+    [self pp_updateContentWidthForWidth:CGRectGetWidth(self.bounds)];
     [super layoutSubviews];
     if (_careLottieLoaded && _careLottieView && !CGRectIsEmpty(_careLottieView.bounds)) {
         if (![_careLottieView isAnimationPlaying] && !_careContainer.hidden && !_careLottieView.hidden) {

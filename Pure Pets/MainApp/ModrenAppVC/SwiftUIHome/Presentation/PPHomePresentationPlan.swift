@@ -30,6 +30,7 @@ enum PPHomeSectionRegistry {
     static let suggestionAccessories = 19
     static let pureLens = 20
     static let medicines = 21
+    static let community = 22
 
     /// Every identifier this renderer can present. Anything else is retained
     /// with its original identity and deliberately not rendered.
@@ -38,7 +39,7 @@ enum PPHomeSectionRegistry {
         accessories, petProfile, premiumCare, lastFood, nearbyServices,
         adsNearby, adopt, buyAgain, premiumSearch, providerCategoryNav,
         marketplaceHero, suggestionAds, suggestionAccessories, pureLens,
-        medicines,
+        medicines, community,
     ]
 
     /// Identifiers that can legitimately own the single Marketing Stage.
@@ -144,6 +145,7 @@ enum PPHomeModuleKind: Equatable {
     case partnerFeature(PPHomeMarketingSource)
     case careGateway(PPHomeCareGatewayVariant)
     case adoptionGateway
+    case communityGateway
     case petContext
     case pureLensFeature
 }
@@ -507,6 +509,11 @@ enum PPHomePresentationResolver {
                 } else {
                     suppress(section)
                 }
+
+            case PPHomeSectionRegistry.community:
+                commerceModules.append(
+                    PPHomeModule(rawID: section.id, type: section.type, kind: .communityGateway)
+                )
 
             case PPHomeSectionRegistry.adopt:
                 commerceModules.append(

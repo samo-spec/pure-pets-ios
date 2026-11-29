@@ -64,24 +64,6 @@ static UIColor *PPMyItemsAccentColor(void)
     return AppPrimaryClr ?: UIColor.systemPinkColor;
 }
 
-static UIColor *PPMyItemsHeroSurfaceColor(void)
-{
-    return PPMyItemsDynamicColor([UIColor colorWithWhite:1.0 alpha:0.82],
-                                 [UIColor colorWithWhite:0.10 alpha:0.90]);
-}
-
-static UIColor *PPMyItemsHeroStrokeColor(void)
-{
-    return PPMyItemsDynamicColor([UIColor colorWithWhite:0.0 alpha:0.055],
-                                 [UIColor colorWithWhite:1.0 alpha:0.10]);
-}
-
-static UIColor *PPMyItemsPillSurfaceColor(void)
-{
-    return PPMyItemsDynamicColor([UIColor colorWithWhite:1.0 alpha:0.62],
-                                 [UIColor colorWithWhite:1.0 alpha:0.07]);
-}
-
 #pragma mark - Premium State View
 
 @interface PPMyItemsStateView : UIView
@@ -115,10 +97,7 @@ static UIColor *PPMyItemsPillSurfaceColor(void)
     _iconPlate = [UIView new];
     _iconPlate.translatesAutoresizingMaskIntoConstraints = NO;
     _iconPlate.backgroundColor = [AppPrimaryClr colorWithAlphaComponent:0.09];
-    _iconPlate.layer.cornerRadius = 29.0;
-    _iconPlate.layer.borderWidth = 0.75;
-    [_iconPlate pp_setBorderColor:[AppPrimaryClr colorWithAlphaComponent:0.13]];
-    PPApplyContinuousCorners(_iconPlate, 29.0);
+    PPApplyContinuousCorners(_iconPlate, PPCornerMedium);
 
     _iconView = [UIImageView new];
     _iconView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -130,7 +109,8 @@ static UIColor *PPMyItemsPillSurfaceColor(void)
     _titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     _titleLabel.font = PPMyItemsScaledFont([GM boldFontWithSize:22.0], UIFontTextStyleTitle2);
     _titleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
-    _titleLabel.textAlignment = NSTextAlignmentCenter;
+    _titleLabel.textAlignment = [Language alignmentForCurrentLanguage];
+    _titleLabel.accessibilityTraits |= UIAccessibilityTraitHeader;
     _titleLabel.numberOfLines = 0;
     _titleLabel.adjustsFontForContentSizeCategory = YES;
 
@@ -138,7 +118,7 @@ static UIColor *PPMyItemsPillSurfaceColor(void)
     _subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     _subtitleLabel.font = PPMyItemsScaledFont([GM MidFontWithSize:15.0], UIFontTextStyleBody);
     _subtitleLabel.textColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
-    _subtitleLabel.textAlignment = NSTextAlignmentCenter;
+    _subtitleLabel.textAlignment = [Language alignmentForCurrentLanguage];
     _subtitleLabel.numberOfLines = 0;
     _subtitleLabel.adjustsFontForContentSizeCategory = YES;
 
@@ -148,8 +128,11 @@ static UIColor *PPMyItemsPillSurfaceColor(void)
         PPMyItemsScaledFont([GM boldFontWithSize:15.0], UIFontTextStyleHeadline);
     _actionButton.tintColor = UIColor.whiteColor;
     _actionButton.backgroundColor = AppPrimaryClr;
-    _actionButton.layer.cornerRadius = 22.0;
-    PPApplyContinuousCorners(_actionButton, 22.0);
+    PPApplyContinuousCorners(_actionButton, PPCornerSmall);
+    _actionButton.titleLabel.adjustsFontForContentSizeCategory = YES;
+    _actionButton.titleLabel.numberOfLines = 0;
+    _actionButton.titleLabel.textAlignment = NSTextAlignmentCenter;
+    _actionButton.contentEdgeInsets = UIEdgeInsetsMake(PPSpaceSM, PPSpaceBase, PPSpaceSM, PPSpaceBase);
     [_actionButton addTarget:self
                       action:@selector(pp_touchDown)
             forControlEvents:UIControlEventTouchDown];
@@ -170,26 +153,51 @@ static UIColor *PPMyItemsPillSurfaceColor(void)
         [[UIStackView alloc] initWithArrangedSubviews:@[_iconPlate, textStack, _actionButton]];
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     stack.axis = UILayoutConstraintAxisVertical;
-    stack.alignment = UIStackViewAlignmentCenter;
+    stack.alignment = UIStackViewAlignmentLeading;
     stack.spacing = PPSpaceBase;
-    [stack setCustomSpacing:PPSpaceXL afterView:_iconPlate];
-    [stack setCustomSpacing:PPSpaceXL afterView:textStack];
-    [self addSubview:stack];
+
+    UIScrollView *scroll = [UIScrollView new];
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    scroll.showsVerticalScrollIndicator = NO;
+    scroll.alwaysBounceVertical = NO;
+    scroll.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    [self addSubview:scroll];
+
+    UIView *surface = [UIView new];
+    surface.translatesAutoresizingMaskIntoConstraints = NO;
+    surface.backgroundColor = AppForgroundColr ?: UIColor.secondarySystemBackgroundColor;
+    PPApplyContinuousCorners(surface, PPCornerCard);
+    [scroll addSubview:surface];
+    [surface addSubview:stack];
+
+    // A hidden arranged button must be allowed to collapse to zero height.
+    NSLayoutConstraint *minimumActionHeight =
+        [_actionButton.heightAnchor constraintGreaterThanOrEqualToConstant:44.0];
+    minimumActionHeight.priority = UILayoutPriorityRequired - 1;
 
     [NSLayoutConstraint activateConstraints:@[
-        [_iconPlate.widthAnchor constraintEqualToConstant:58.0],
-        [_iconPlate.heightAnchor constraintEqualToConstant:58.0],
+        [scroll.topAnchor constraintEqualToAnchor:self.topAnchor],
+        [scroll.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+        [surface.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:PPSpaceBase],
+        [surface.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:PPScreenMargin],
+        [surface.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-PPScreenMargin],
+        [surface.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-PPSpaceXL],
+        [surface.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-2.0 * PPScreenMargin],
+        [stack.topAnchor constraintEqualToAnchor:surface.topAnchor constant:PPSpaceLG],
+        [stack.leadingAnchor constraintEqualToAnchor:surface.leadingAnchor constant:PPSpaceLG],
+        [stack.trailingAnchor constraintEqualToAnchor:surface.trailingAnchor constant:-PPSpaceLG],
+        [stack.bottomAnchor constraintEqualToAnchor:surface.bottomAnchor constant:-PPSpaceLG],
+        [_iconPlate.widthAnchor constraintEqualToConstant:52.0],
+        [_iconPlate.heightAnchor constraintEqualToConstant:52.0],
         [_iconView.centerXAnchor constraintEqualToAnchor:_iconPlate.centerXAnchor],
         [_iconView.centerYAnchor constraintEqualToAnchor:_iconPlate.centerYAnchor],
         [_iconView.widthAnchor constraintEqualToConstant:25.0],
         [_iconView.heightAnchor constraintEqualToConstant:25.0],
-        [_actionButton.heightAnchor constraintEqualToConstant:44.0],
-        [_actionButton.widthAnchor constraintGreaterThanOrEqualToConstant:132.0],
-        [textStack.widthAnchor constraintLessThanOrEqualToAnchor:self.widthAnchor constant:-48.0],
-        [stack.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
-        [stack.centerYAnchor constraintEqualToAnchor:self.centerYAnchor constant:-8.0],
-        [stack.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.leadingAnchor constant:PPScreenMargin],
-        [stack.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-PPScreenMargin]
+        [textStack.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
+        minimumActionHeight,
+        [_actionButton.widthAnchor constraintLessThanOrEqualToAnchor:stack.widthAnchor]
     ]];
 
     return self;
@@ -385,16 +393,6 @@ static UIColor *PPMyItemsPillSurfaceColor(void)
 @property (nonatomic, strong) PPMyItemsStateView *stateView;
 
 @property (nonatomic, strong) UIView *headerView;
-@property (nonatomic, strong) UIView *heroSurfaceView;
-@property (nonatomic, strong) UIView *heroAuraView;
-@property (nonatomic, strong) UIView *accentRail;
-@property (nonatomic, strong) UIView *iconPlate;
-@property (nonatomic, strong) UIImageView *modeIconView;
-@property (nonatomic, strong) UILabel *heroEyebrow;
-@property (nonatomic, strong) UILabel *heroTitle;
-@property (nonatomic, strong) UILabel *heroSubtitle;
-@property (nonatomic, strong) UIView *statusPillView;
-@property (nonatomic, strong) UIView *statusDotView;
 @property (nonatomic, strong) UILabel *resultLabel;
 
 @property (nonatomic, assign) PPMyItemsContentState contentState;
@@ -534,6 +532,7 @@ static UIColor *PPMyItemsPillSurfaceColor(void)
             isEqualToString:self.traitCollection.preferredContentSizeCategory];
     if (contentSizeChanged) {
         [self.collectionView.collectionViewLayout invalidateLayout];
+        [self pp_styleSegment:self.segmentedControl];
     }
 }
 
@@ -555,273 +554,75 @@ static UIColor *PPMyItemsPillSurfaceColor(void)
 - (void)setupHeader
 {
     NSTextAlignment alignment = [Language alignmentForCurrentLanguage];
-    CGFloat horizontalInset = [self pp_horizontalContentInset];
-
     UIView *header = [UIView new];
     header.translatesAutoresizingMaskIntoConstraints = NO;
     header.backgroundColor = UIColor.clearColor;
     header.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    header.accessibilityIdentifier = @"myitems.hero.surface";
     [self.view addSubview:header];
     self.headerView = header;
 
-    UIView *surface = [UIView new];
-    surface.translatesAutoresizingMaskIntoConstraints = NO;
-    surface.backgroundColor = PPMyItemsHeroSurfaceColor();
-    surface.layer.cornerRadius = 30.0;
-    surface.layer.borderWidth = 0.75;
-    [surface pp_setBorderColor:PPMyItemsHeroStrokeColor()];
-    PPApplyContinuousCorners(surface, 30.0);
-    PPApplyCardShadow(surface);
-    surface.accessibilityIdentifier = @"myitems.hero.surface";
-    [header addSubview:surface];
-    self.heroSurfaceView = surface;
-
-    UIView *aura = [UIView new];
-    aura.translatesAutoresizingMaskIntoConstraints = NO;
-    aura.backgroundColor = [PPMyItemsAccentColor() colorWithAlphaComponent:0.065];
-    aura.layer.cornerRadius = 48.0;
-    PPApplyContinuousCorners(aura, 48.0);
-    aura.isAccessibilityElement = NO;
-    [surface addSubview:aura];
-    self.heroAuraView = aura;
-
-    UIView *rail = [UIView new];
-    rail.translatesAutoresizingMaskIntoConstraints = NO;
-    rail.backgroundColor = PPMyItemsAccentColor();
-    rail.layer.cornerRadius = 1.5;
-    PPApplyContinuousCorners(rail, 1.5);
-    [surface addSubview:rail];
-    self.accentRail = rail;
-
-    UIView *iconPlate = [UIView new];
-    iconPlate.translatesAutoresizingMaskIntoConstraints = NO;
-    iconPlate.backgroundColor = [PPMyItemsAccentColor() colorWithAlphaComponent:0.095];
-    iconPlate.layer.cornerRadius = 25.0;
-    iconPlate.layer.borderWidth = 0.75;
-    [iconPlate pp_setBorderColor:[PPMyItemsAccentColor() colorWithAlphaComponent:0.14]];
-    PPApplyContinuousCorners(iconPlate, 25.0);
-    self.iconPlate = iconPlate;
-
-    UIImageSymbolConfiguration *iconConfiguration =
-        [UIImageSymbolConfiguration configurationWithPointSize:22.0
-                                                         weight:UIImageSymbolWeightSemibold
-                                                          scale:UIImageSymbolScaleMedium];
-    NSString *symbol = self.mode == MyItemsModeMyAds ? @"square.grid.2x2.fill" : @"heart.fill";
-    UIImageView *iconView =
-        [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol
-                                                   withConfiguration:iconConfiguration]];
-    iconView.translatesAutoresizingMaskIntoConstraints = NO;
-    iconView.tintColor = PPMyItemsAccentColor();
-    iconView.contentMode = UIViewContentModeScaleAspectFit;
-    iconView.isAccessibilityElement = NO;
-    [iconPlate addSubview:iconView];
-    self.modeIconView = iconView;
-
-    LOTAnimationView *iconLottie = [[LOTAnimationView alloc] init];
-    iconLottie.translatesAutoresizingMaskIntoConstraints = NO;
-    iconLottie.contentMode = UIViewContentModeScaleAspectFit;
-    iconLottie.loopAnimation = YES;
-    iconLottie.alpha = 0.0;
-    [aura addSubview:iconLottie];
-    
-    NSString *animName = (self.mode == MyItemsModeFavorites) ? @"Heart.lottie" : @"Speaker.lottie";
-    [Styling setAnimationNamed:animName toView:iconLottie withSpeed:0.8 loopAnimation:YES autoplay:YES completion:^(BOOL success) {
-        if (success) {
-            [UIView animateWithDuration:0.3 animations:^{
-                iconLottie.alpha = 1.0;
-            }];
-        }
-    }];
-
-    UILabel *eyebrow = [UILabel new];
-    eyebrow.translatesAutoresizingMaskIntoConstraints = NO;
-    eyebrow.font =
-        PPMyItemsScaledFont([GM boldFontWithSize:12.0], UIFontTextStyleFootnote);
-    eyebrow.textColor = PPMyItemsAccentColor();
-    eyebrow.textAlignment = alignment;
-    eyebrow.adjustsFontForContentSizeCategory = YES;
-    eyebrow.text =
-        self.mode == MyItemsModeMyAds
-            ? kLang(@"myitems_hero_eyebrow_ads")
-            : kLang(@"myitems_hero_eyebrow_fav");
-    self.heroEyebrow = eyebrow;
-
+    // Saved Library: a compact, editorial heading rather than a decorative hero card.
     UILabel *titleLabel = [UILabel new];
     titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    titleLabel.font =
-        PPMyItemsScaledFont([GM BlackFontWithSize:27.0], UIFontTextStyleLargeTitle);
+    titleLabel.font = PPMyItemsScaledFont([GM boldFontWithSize:27.0], UIFontTextStyleTitle1);
     titleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
     titleLabel.textAlignment = alignment;
-    titleLabel.numberOfLines = 2;
+    titleLabel.numberOfLines = 0;
     titleLabel.adjustsFontForContentSizeCategory = YES;
-    titleLabel.text =
-        self.mode == MyItemsModeMyAds
-            ? kLang(@"myitems_hero_title_ads")
-            : kLang(@"myitems_hero_title_fav");
-    self.heroTitle = titleLabel;
-
-    UILabel *subtitleLabel = [UILabel new];
-    subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    subtitleLabel.font =
-        PPMyItemsScaledFont([GM MidFontWithSize:14.0], UIFontTextStyleSubheadline);
-    subtitleLabel.textColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
-    subtitleLabel.textAlignment = alignment;
-    subtitleLabel.numberOfLines = 2;
-    subtitleLabel.adjustsFontForContentSizeCategory = YES;
-    subtitleLabel.text =
-        self.mode == MyItemsModeMyAds
-            ? kLang(@"myitems_hero_subtitle_ads")
-            : kLang(@"myitems_hero_subtitle_fav");
-    self.heroSubtitle = subtitleLabel;
-
-    UIStackView *textStack =
-        [[UIStackView alloc] initWithArrangedSubviews:@[eyebrow, titleLabel, subtitleLabel]];
-    textStack.translatesAutoresizingMaskIntoConstraints = NO;
-    textStack.axis = UILayoutConstraintAxisVertical;
-    textStack.alignment = UIStackViewAlignmentFill;
-    textStack.spacing = 4.0;
-    [textStack setCustomSpacing:6.0 afterView:eyebrow];
-    [textStack setCustomSpacing:7.0 afterView:titleLabel];
-
-    UIStackView *identityRow =
-        [[UIStackView alloc] initWithArrangedSubviews:@[iconPlate, textStack]];
-    identityRow.translatesAutoresizingMaskIntoConstraints = NO;
-    identityRow.axis = UILayoutConstraintAxisHorizontal;
-    identityRow.alignment = UIStackViewAlignmentTop;
-    identityRow.distribution = UIStackViewDistributionFill;
-    identityRow.spacing = PPSpaceBase;
-    identityRow.semanticContentAttribute =
-        [Language semanticAttributeForCurrentLanguage];
-    [surface addSubview:identityRow];
-
-    UIView *statusPill = [UIView new];
-    statusPill.translatesAutoresizingMaskIntoConstraints = NO;
-    statusPill.backgroundColor = PPMyItemsPillSurfaceColor();
-    statusPill.layer.cornerRadius = 18.0;
-    statusPill.layer.borderWidth = 0.75;
-    [statusPill pp_setBorderColor:PPMyItemsHeroStrokeColor()];
-    PPApplyContinuousCorners(statusPill, 18.0);
-    statusPill.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    [surface addSubview:statusPill];
-    self.statusPillView = statusPill;
-
-    UIView *statusDot = [UIView new];
-    statusDot.translatesAutoresizingMaskIntoConstraints = NO;
-    statusDot.backgroundColor = PPMyItemsAccentColor();
-    statusDot.layer.cornerRadius = 3.5;
-    PPApplyContinuousCorners(statusDot, 3.5);
-    statusDot.isAccessibilityElement = NO;
-    [statusPill addSubview:statusDot];
-    self.statusDotView = statusDot;
+    titleLabel.text = kLang(@"myitems_hero_title_fav");
+    titleLabel.accessibilityTraits |= UIAccessibilityTraitHeader;
 
     UILabel *resultLabel = [UILabel new];
     resultLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    resultLabel.font =
-        PPMyItemsScaledFont([GM boldFontWithSize:12.0], UIFontTextStyleFootnote);
+    resultLabel.font = PPMyItemsScaledFont([GM MidFontWithSize:14.0], UIFontTextStyleSubheadline);
     resultLabel.textColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
     resultLabel.textAlignment = alignment;
-    resultLabel.numberOfLines = 1;
+    resultLabel.numberOfLines = 0;
     resultLabel.adjustsFontForContentSizeCategory = YES;
     resultLabel.accessibilityTraits = UIAccessibilityTraitUpdatesFrequently;
-    [statusPill addSubview:resultLabel];
     self.resultLabel = resultLabel;
 
+    UIStackView *identity = [[UIStackView alloc] initWithArrangedSubviews:@[titleLabel, resultLabel]];
+    identity.translatesAutoresizingMaskIntoConstraints = NO;
+    identity.axis = UILayoutConstraintAxisVertical;
+    identity.alignment = UIStackViewAlignmentFill;
+    identity.spacing = PPSpaceXS;
+    [header addSubview:identity];
+
+    CGFloat inset = [self pp_horizontalContentInset];
     [NSLayoutConstraint activateConstraints:@[
-        [header.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:PPSpaceSM],
-        [header.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:horizontalInset],
-        [header.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-horizontalInset],
-
-        [surface.topAnchor constraintEqualToAnchor:header.topAnchor],
-        [surface.leadingAnchor constraintEqualToAnchor:header.leadingAnchor],
-        [surface.trailingAnchor constraintEqualToAnchor:header.trailingAnchor],
-        [surface.bottomAnchor constraintEqualToAnchor:header.bottomAnchor],
-
-        [aura.topAnchor constraintEqualToAnchor:surface.topAnchor constant:16.0],
-        [aura.trailingAnchor constraintEqualToAnchor:surface.trailingAnchor constant:-18.0],
-        [aura.widthAnchor constraintEqualToConstant:96.0],
-        [aura.heightAnchor constraintEqualToConstant:96.0],
-
-        [rail.topAnchor constraintEqualToAnchor:surface.topAnchor constant:PPSpaceLG],
-        [rail.leadingAnchor constraintEqualToAnchor:surface.leadingAnchor constant:PPSpaceLG],
-        [rail.widthAnchor constraintEqualToConstant:44.0],
-        [rail.heightAnchor constraintEqualToConstant:3.0],
-
-        [identityRow.topAnchor constraintEqualToAnchor:rail.bottomAnchor constant:PPSpaceBase],
-        [identityRow.leadingAnchor constraintEqualToAnchor:surface.leadingAnchor constant:PPSpaceLG],
-        [identityRow.trailingAnchor constraintEqualToAnchor:surface.trailingAnchor constant:-PPSpaceLG],
-
-        [iconPlate.widthAnchor constraintEqualToConstant:52.0],
-        [iconPlate.heightAnchor constraintEqualToConstant:52.0],
-        [iconView.centerXAnchor constraintEqualToAnchor:iconPlate.centerXAnchor],
-        [iconView.centerYAnchor constraintEqualToAnchor:iconPlate.centerYAnchor],
-        [iconView.widthAnchor constraintEqualToConstant:24.0],
-        [iconView.heightAnchor constraintEqualToConstant:24.0],
-
-        [iconLottie.centerXAnchor constraintEqualToAnchor:aura.centerXAnchor],
-        [iconLottie.centerYAnchor constraintEqualToAnchor:aura.centerYAnchor],
-        [iconLottie.widthAnchor constraintEqualToConstant:64.0],
-        [iconLottie.heightAnchor constraintEqualToConstant:64.0],
-
-        [statusPill.topAnchor constraintEqualToAnchor:identityRow.bottomAnchor constant:PPSpaceMD],
-        [statusPill.leadingAnchor constraintEqualToAnchor:surface.leadingAnchor constant:PPSpaceLG],
-        [statusPill.heightAnchor constraintGreaterThanOrEqualToConstant:36.0],
-        [statusPill.trailingAnchor constraintLessThanOrEqualToAnchor:surface.trailingAnchor constant:-PPSpaceLG],
-
-        [statusDot.leadingAnchor constraintEqualToAnchor:statusPill.leadingAnchor constant:PPSpaceMD],
-        [statusDot.centerYAnchor constraintEqualToAnchor:statusPill.centerYAnchor],
-        [statusDot.widthAnchor constraintEqualToConstant:7.0],
-        [statusDot.heightAnchor constraintEqualToConstant:7.0],
-
-        [resultLabel.topAnchor constraintEqualToAnchor:statusPill.topAnchor constant:7.0],
-        [resultLabel.leadingAnchor constraintEqualToAnchor:statusDot.trailingAnchor constant:PPSpaceSM],
-        [resultLabel.trailingAnchor constraintEqualToAnchor:statusPill.trailingAnchor constant:-PPSpaceMD],
-        [resultLabel.bottomAnchor constraintEqualToAnchor:statusPill.bottomAnchor constant:-7.0]
+        [header.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:PPSpaceMD],
+        [header.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:inset],
+        [header.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-inset],
+        [identity.topAnchor constraintEqualToAnchor:header.topAnchor],
+        [identity.leadingAnchor constraintEqualToAnchor:header.leadingAnchor],
+        [identity.trailingAnchor constraintEqualToAnchor:header.trailingAnchor]
     ]];
 }
 
 - (void)setupSegmentedControl
 {
-    NSMutableArray *titles = [NSMutableArray array];
-    [titles addObject:kLang(@"Ads")];
-    [titles addObject:kLang(@"For Adoption")];
-    
+    // All was previously an invisible default; expose the same existing data mode.
+    NSArray<NSString *> *titles = @[kLang(@"All"), kLang(@"Ads"), kLang(@"For Adoption")];
     self.segmentedControl = [[UISegmentedControl alloc] initWithItems:titles];
     self.segmentedControl.translatesAutoresizingMaskIntoConstraints = NO;
     self.segmentedControl.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    [self.segmentedControl addTarget:self
-                              action:@selector(segmentChanged:)
+    [self.segmentedControl addTarget:self action:@selector(segmentChanged:)
                     forControlEvents:UIControlEventValueChanged];
     [self pp_styleSegment:self.segmentedControl];
-    UIView *segmentHost = self.heroSurfaceView ?: self.headerView;
-    [segmentHost addSubview:self.segmentedControl];
+    [self.headerView addSubview:self.segmentedControl];
 
     [NSLayoutConstraint activateConstraints:@[
-        [self.segmentedControl.topAnchor constraintEqualToAnchor:self.statusPillView.bottomAnchor
-                                                        constant:PPSpaceMD],
-        [self.segmentedControl.leadingAnchor constraintEqualToAnchor:segmentHost.leadingAnchor
-                                                            constant:PPSpaceMD],
-        [self.segmentedControl.trailingAnchor constraintEqualToAnchor:segmentHost.trailingAnchor
-                                                             constant:-PPSpaceMD],
-        [self.segmentedControl.heightAnchor constraintEqualToConstant:44.0],
-        [self.segmentedControl.bottomAnchor constraintEqualToAnchor:segmentHost.bottomAnchor
-                                                           constant:-PPSpaceMD]
+        [self.segmentedControl.topAnchor constraintEqualToAnchor:self.resultLabel.bottomAnchor constant:PPSpaceBase],
+        [self.segmentedControl.leadingAnchor constraintEqualToAnchor:self.headerView.leadingAnchor],
+        [self.segmentedControl.trailingAnchor constraintEqualToAnchor:self.headerView.trailingAnchor],
+        [self.segmentedControl.heightAnchor constraintGreaterThanOrEqualToConstant:48.0],
+        [self.segmentedControl.bottomAnchor constraintEqualToAnchor:self.headerView.bottomAnchor constant:-PPSpaceMD]
     ]];
 
-    if (self.showsAllFavoriteCategories) {
-        self.segmentedControl.selectedSegmentIndex = UISegmentedControlNoSegment;
-    } else {
-        switch (self.viewType) {
-            case ViewTypeAds:
-                self.segmentedControl.selectedSegmentIndex = 0;
-                break;
-            case ViewTypeAdopt:
-                self.segmentedControl.selectedSegmentIndex = 1;
-                break;
-            default:
-                self.segmentedControl.selectedSegmentIndex = 0;
-                break;
-        }
-    }
+    self.segmentedControl.selectedSegmentIndex = self.showsAllFavoriteCategories ? 0
+        : (self.viewType == ViewTypeAdopt ? 2 : 1);
     self.segmentedControl.accessibilityLabel = kLang(@"myitems_segment_accessibility");
 }
 
@@ -943,31 +744,7 @@ static UIColor *PPMyItemsPillSurfaceColor(void)
         return;
     }
     self.entrancePrepared = YES;
-
-    if (UIAccessibilityIsReduceMotionEnabled()) {
-        return;
-    }
-    self.heroSurfaceView.alpha = 0.0;
-    self.heroSurfaceView.transform =
-        CGAffineTransformConcat(CGAffineTransformMakeTranslation(0.0, 10.0),
-                                CGAffineTransformMakeScale(0.985, 0.985));
-    self.heroAuraView.alpha = 0.0;
-    self.heroAuraView.transform = CGAffineTransformMakeScale(0.92, 0.92);
-    self.accentRail.alpha = 0.0;
-    self.iconPlate.alpha = 0.0;
-    self.iconPlate.transform =
-        CGAffineTransformConcat(CGAffineTransformMakeTranslation(0.0, 8.0),
-                                CGAffineTransformMakeScale(0.94, 0.94));
-    self.heroEyebrow.alpha = 0.0;
-    self.heroTitle.alpha = 0.0;
-    self.heroTitle.transform = CGAffineTransformMakeTranslation(0.0, 10.0);
-    self.heroSubtitle.alpha = 0.0;
-    self.heroSubtitle.transform = CGAffineTransformMakeTranslation(0.0, 8.0);
-    self.statusPillView.alpha = 0.0;
-    self.statusPillView.transform = CGAffineTransformMakeTranslation(0.0, 8.0);
-    self.resultLabel.alpha = 0.0;
-    self.segmentedControl.alpha = 0.0;
-    self.segmentedControl.transform = CGAffineTransformMakeTranslation(0.0, 8.0);
+    // Keep navigation and category controls available immediately. Content owns its existing state transition.
 }
 
 - (void)runEntranceIfNeeded
@@ -977,77 +754,6 @@ static UIColor *PPMyItemsPillSurfaceColor(void)
     }
     self.entranceCompleted = YES;
     [self.view layoutIfNeeded];
-
-    if (UIAccessibilityIsReduceMotionEnabled()) {
-        self.heroSurfaceView.alpha = 1.0;
-        self.heroSurfaceView.transform = CGAffineTransformIdentity;
-        self.heroAuraView.alpha = 1.0;
-        self.heroAuraView.transform = CGAffineTransformIdentity;
-        self.accentRail.alpha = 1.0;
-        self.iconPlate.alpha = 1.0;
-        self.iconPlate.transform = CGAffineTransformIdentity;
-        self.heroEyebrow.alpha = 1.0;
-        self.heroTitle.alpha = 1.0;
-        self.heroTitle.transform = CGAffineTransformIdentity;
-        self.heroSubtitle.alpha = 1.0;
-        self.heroSubtitle.transform = CGAffineTransformIdentity;
-        self.statusPillView.alpha = 1.0;
-        self.statusPillView.transform = CGAffineTransformIdentity;
-        self.resultLabel.alpha = 1.0;
-        self.segmentedControl.alpha = 1.0;
-        self.segmentedControl.transform = CGAffineTransformIdentity;
-        return;
-    }
-
-    [UIView animateWithDuration:0.40
-                          delay:0.0
-                        options:UIViewAnimationOptionCurveEaseOut |
-                                UIViewAnimationOptionAllowUserInteraction
-                     animations:^{
-        self.heroSurfaceView.alpha = 1.0;
-        self.heroSurfaceView.transform = CGAffineTransformIdentity;
-        self.heroAuraView.alpha = 1.0;
-        self.heroAuraView.transform = CGAffineTransformIdentity;
-    } completion:nil];
-    [UIView animateWithDuration:0.34
-                          delay:0.03
-                        options:UIViewAnimationOptionCurveEaseOut |
-                                UIViewAnimationOptionAllowUserInteraction
-                     animations:^{
-        self.accentRail.alpha = 1.0;
-        self.heroEyebrow.alpha = 1.0;
-    } completion:nil];
-    [UIView animateWithDuration:0.42
-                          delay:0.04
-         usingSpringWithDamping:0.88
-          initialSpringVelocity:0.25
-                        options:UIViewAnimationOptionAllowUserInteraction
-                     animations:^{
-        self.iconPlate.alpha = 1.0;
-        self.iconPlate.transform = CGAffineTransformIdentity;
-        self.heroTitle.alpha = 1.0;
-        self.heroTitle.transform = CGAffineTransformIdentity;
-    } completion:nil];
-    [UIView animateWithDuration:0.36
-                          delay:0.11
-                        options:UIViewAnimationOptionCurveEaseOut |
-                                UIViewAnimationOptionAllowUserInteraction
-                     animations:^{
-        self.heroSubtitle.alpha = 1.0;
-        self.heroSubtitle.transform = CGAffineTransformIdentity;
-        self.statusPillView.alpha = 1.0;
-        self.statusPillView.transform = CGAffineTransformIdentity;
-        self.resultLabel.alpha = 1.0;
-    } completion:nil];
-    [UIView animateWithDuration:0.44
-                          delay:0.17
-         usingSpringWithDamping:0.90
-          initialSpringVelocity:0.20
-                        options:UIViewAnimationOptionAllowUserInteraction
-                     animations:^{
-        self.segmentedControl.alpha = 1.0;
-        self.segmentedControl.transform = CGAffineTransformIdentity;
-    } completion:nil];
 }
 
 - (void)prepareItemEntrances
@@ -1063,18 +769,12 @@ static UIColor *PPMyItemsPillSurfaceColor(void)
 
 - (void)segmentChanged:(UISegmentedControl *)sender
 {
-    self.showsAllFavoriteCategories = NO;
-    switch (sender.selectedSegmentIndex) {
-        case 0:
-            self.viewType = ViewTypeAds;
-            break;
-        case 1:
-            self.viewType = ViewTypeAdopt;
-            break;
-        default:
-            self.viewType = ViewTypeAds;
-            break;
+    NSInteger selected = sender.selectedSegmentIndex;
+    if (selected < 0 || selected > 2) {
+        return;
     }
+    self.showsAllFavoriteCategories = selected == 0;
+    self.viewType = selected == 2 ? ViewTypeAdopt : ViewTypeAds;
 
     UISelectionFeedbackGenerator *feedback = [UISelectionFeedbackGenerator new];
     [feedback selectionChanged];
@@ -1728,28 +1428,26 @@ didSelectItemAtIndexPath:(NSIndexPath *)indexPath
     if (!segment) {
         return;
     }
-
-    segment.backgroundColor = UIColor.clearColor;
-    segment.selectedSegmentTintColor = [AppForgroundColr colorWithAlphaComponent:0.82];
-    segment.tintColor = UIColor.clearColor;
-    segment.layer.cornerRadius = 14.0;
-    PPApplyContinuousCorners(segment, 14.0);
+    segment.backgroundColor = UIColor.secondarySystemFillColor;
+    segment.selectedSegmentTintColor = AppForgroundColr ?: UIColor.secondarySystemBackgroundColor;
+    PPApplyContinuousCorners(segment, PPCornerSmall);
     segment.clipsToBounds = YES;
 
-    NSDictionary *normalAttributes = @{
-        NSForegroundColorAttributeName: AppSecondaryTextClr,
-        NSFontAttributeName: PPMyItemsScaledFont([GM MidFontWithSize:13.0], UIFontTextStyleFootnote)
-    };
-    NSDictionary *selectedAttributes = @{
-        NSForegroundColorAttributeName: AppPrimaryTextClr,
-        NSFontAttributeName: PPMyItemsScaledFont([GM boldFontWithSize:13.0], UIFontTextStyleFootnote)
-    };
-    [segment setTitleTextAttributes:normalAttributes forState:UIControlStateNormal];
-    [segment setTitleTextAttributes:selectedAttributes forState:UIControlStateSelected];
-    [segment setDividerImage:[UIImage new]
-         forLeftSegmentState:UIControlStateNormal
-           rightSegmentState:UIControlStateNormal
-                  barMetrics:UIBarMetricsDefault];
+    // Native selection/VoiceOver semantics are retained; cap the compact control's text
+    // while the rest of the library and state content reflows at larger text sizes.
+    UIFontMetrics *metrics = [UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline];
+    UIFont *normalFont = [metrics scaledFontForFont:([GM MidFontWithSize:15.0] ?: [UIFont systemFontOfSize:15.0])
+                                    maximumPointSize:19.0];
+    UIFont *selectedFont = [metrics scaledFontForFont:([GM boldFontWithSize:15.0] ?: [UIFont boldSystemFontOfSize:15.0])
+                                      maximumPointSize:19.0];
+    [segment setTitleTextAttributes:@{
+        NSForegroundColorAttributeName: AppSecondaryTextClr ?: UIColor.secondaryLabelColor,
+        NSFontAttributeName: normalFont
+    } forState:UIControlStateNormal];
+    [segment setTitleTextAttributes:@{
+        NSForegroundColorAttributeName: AppPrimaryTextClr ?: UIColor.labelColor,
+        NSFontAttributeName: selectedFont
+    } forState:UIControlStateSelected];
 }
 
 #pragma mark - ViewModel Generation

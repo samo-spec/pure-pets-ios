@@ -28,5 +28,11 @@ class HomeCareGatewayContract(unittest.TestCase):
         for key in ("pet_care_veterinarians", "pet_care_clinics", "pet_care_medicines"):
             self.assertIn(key, self.card)
 
+    def test_directory_does_not_assert_credentials_or_schedule_idle_motion(self):
+        self.assertNotIn("Certified Vets", self.card)
+        self.assertNotIn(".repeatForever", self.card)
+        self.assertNotIn("TimelineView(", self.card)
+        self.assertIn("reduceMotion || revealed", self.card)
+
 if __name__ == "__main__":
     unittest.main()

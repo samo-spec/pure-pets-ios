@@ -740,8 +740,15 @@ static NSSet<NSString *> *PPGeoHashPrefixesAroundCoordinate(CLLocationCoordinate
 -(void)fetchLatestAdsWithLimit:(NSInteger)limit
                    completion:(void (^)(NSArray<PetAd *> *ads))completion
 {
+    [self fetchLatestAdsWithLimit:limit completionWithError:^(NSArray<PetAd *> *ads, NSError *error) {
+        if (completion) completion(ads ?: @[]);
+    }];
+}
+
+- (void)fetchLatestAdsWithLimit:(NSInteger)limit completionWithError:(PetAdListCompletion)completion
+{
     if (limit <= 0) {
-        if (completion) completion(@[]);
+        if (completion) completion(@[], nil);
         return;
     }
 
@@ -752,7 +759,7 @@ static NSSet<NSString *> *PPGeoHashPrefixesAroundCoordinate(CLLocationCoordinate
         if (error || !snapshot) {
             NSLog(@"❌ fetchLatestAdsWithLimit error: %@", error.localizedDescription);
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (completion) completion(@[]);
+                if (completion) completion(@[], error);
             });
             return;
         }
@@ -773,7 +780,7 @@ static NSSet<NSString *> *PPGeoHashPrefixesAroundCoordinate(CLLocationCoordinate
                 if (sorted.count > (NSUInteger)limit) {
                     sorted = [sorted subarrayWithRange:NSMakeRange(0, (NSUInteger)limit)];
                 }
-                if (completion) completion(sorted);
+                if (completion) completion(sorted, nil);
             });
         });
     }];

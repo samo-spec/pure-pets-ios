@@ -260,6 +260,21 @@ static NSError *PPAccessoryCreatePermissionError(NSString *message) {
                                        limit:(NSInteger)limit
                                   completion:(void (^)(NSArray<PetAccessory *> *accessories, NSError * _Nullable error))completion
 {
+    [self pp_fetchAccessoriesForMainCategoryID:mainCategoryID subCategoryID:subCategoryID
+                                          kind:kind filterByKind:filterByKind
+                   requiresAppMarketVisibility:requiresMarketVisibility limit:limit
+                                 homeShelfRead:NO completion:completion];
+}
+
+- (void)pp_fetchAccessoriesForMainCategoryID:(NSInteger)mainCategoryID
+                               subCategoryID:(NSInteger)subCategoryID
+                                        kind:(AccessKindType)kind
+                                filterByKind:(BOOL)filterByKind
+                 requiresAppMarketVisibility:(BOOL)requiresMarketVisibility
+                                       limit:(NSInteger)limit
+                              homeShelfRead:(BOOL)homeShelfRead
+                                  completion:(void (^)(NSArray<PetAccessory *> *accessories, NSError * _Nullable error))completion
+{
     [PetAccessoryManager pp_loadExpiryThresholdIfNeeded];
     FIRFirestore *db = self.firestore ?: [FIRFirestore firestore];
     FIRCollectionReference *coll = [db collectionWithPath:@"petAccessories"];
@@ -267,7 +282,7 @@ static NSError *PPAccessoryCreatePermissionError(NSString *message) {
 
     NSMutableArray<FIRQuery *> *queries = [NSMutableArray arrayWithCapacity:3];
 
-    FIRQuery *(^configureQuery)(FIRQuery *) = ^FIRQuery *(FIRQuery *baseQuery) {
+    FIRQuery *(^configureQuery)(FIRQuery *, BOOL) = ^FIRQuery *(FIRQuery *baseQuery, BOOL legacyScalar) {
         FIRQuery *q = baseQuery;
         if (filterByKind) {
             q = [q queryWhereField:@"accessKindType" isEqualTo:@(normalizedKind)];
@@ -275,10 +290,13 @@ static NSError *PPAccessoryCreatePermissionError(NSString *message) {
         if (requiresMarketVisibility && normalizedKind != AccessTypePetMedicine) {
             q = PPAccessoryRequirePublicMarketVisibility(q);
         }
-        if (normalizedKind != AccessTypePetMedicine) {
+        // Infra indexes the legacy scalar kind/market/category equality tuple.
+        // Sort its eligible results locally before applying the Home preview limit.
+        BOOL sortAfterRead = homeShelfRead && legacyScalar;
+        if (normalizedKind != AccessTypePetMedicine && !sortAfterRead) {
             q = [q queryOrderedByField:@"createdAt" descending:YES];
         }
-        if (limit > 0) {
+        if (limit > 0 && !sortAfterRead) {
             NSInteger branchLimit = (subCategoryID > 0) ? MAX(limit * 2, 40) : limit;
             q = [q queryLimitedTo:branchLimit];
         }
@@ -288,18 +306,18 @@ static NSError *PPAccessoryCreatePermissionError(NSString *message) {
     if (mainCategoryID > 0) {
         // Branch 1: Legacy scalar match (petMainCategoryID == mainCategoryID)
         FIRQuery *q1 = [coll queryWhereField:@"petMainCategoryID" isEqualTo:@(mainCategoryID)];
-        [queries addObject:configureQuery(q1)];
+        [queries addObject:configureQuery(q1, YES)];
 
         // Branch 2: Multi-category array-contains match (petMainCategoryIDs array-contains mainCategoryID)
         FIRQuery *q2 = [coll queryWhereField:@"petMainCategoryIDs" arrayContains:@(mainCategoryID)];
-        [queries addObject:configureQuery(q2)];
+        [queries addObject:configureQuery(q2, NO)];
 
         // Branch 3: Universal products (isAllCategories == YES)
         FIRQuery *q3 = [coll queryWhereField:@"isAllCategories" isEqualTo:@(YES)];
-        [queries addObject:configureQuery(q3)];
+        [queries addObject:configureQuery(q3, NO)];
     } else {
         FIRQuery *q = coll;
-        [queries addObject:configureQuery(q)];
+        [queries addObject:configureQuery(q, NO)];
     }
 
     dispatch_group_t group = dispatch_group_create();
@@ -354,10 +372,25 @@ static NSError *PPAccessoryCreatePermissionError(NSString *message) {
 
         dispatch_async(dispatch_get_main_queue(), ^{
             if (completion) {
-                completion(visible ?: @[], (uniqueMap.count == 0 && lastError) ? lastError : nil);
+                completion(visible ?: @[], (homeShelfRead || uniqueMap.count == 0) ? lastError : nil);
             }
         });
     });
+}
+
+- (void)fetchHomeItemsOfKind:(AccessKindType)kind
+              mainCategoryID:(NSInteger)categoryID
+                       limit:(NSInteger)limit
+                  completion:(void (^)(NSArray<PetAccessory *> *, NSError *))completion
+{
+    [self pp_fetchAccessoriesForMainCategoryID:categoryID
+                                 subCategoryID:0
+                                          kind:kind
+                                  filterByKind:YES
+                   requiresAppMarketVisibility:kind != AccessTypePetMedicine
+                                         limit:limit
+                                 homeShelfRead:YES
+                                    completion:completion];
 }
 
 - (void)fetchAccessoriesForMainCategoryID:(NSInteger)mainCategoryID

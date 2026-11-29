@@ -248,10 +248,12 @@ struct PPProviderCompaniesScreen: View {
                             .font(.system(size: 16, weight: .bold))
                             .frame(width: 42, height: 42)
                             .foregroundStyle(Color.ppTextPrimary)
-                            .background(Color.ppSurface, in: Circle())
+                            .background(Color.ppSurface, in: navBarButtonShape)
                             .overlay {
-                                Circle().stroke(Color.ppSurfaceBorder.opacity(0.8), lineWidth: 0.8)
+                                navBarButtonShape.strokeBorder(Color.ppSurfaceBorder.opacity(0.8), lineWidth: 0.8)
                             }
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(navBarButtonShape)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(PPProviderStorefrontL10n.text("Back"))
@@ -371,6 +373,10 @@ struct PPProviderCompaniesScreen: View {
         }
     }
 
+    private var navBarButtonShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
+    }
+
     private var layoutToggle: some View {
         Button {
             store.prefersCompactLayout.toggle()
@@ -388,11 +394,13 @@ struct PPProviderCompaniesScreen: View {
             .foregroundStyle(store.prefersCompactLayout ? Color.ppPrimary : Color.ppTextSecondary)
             .background(
                 store.prefersCompactLayout ? Color.ppPrimary.opacity(0.14) : Color.ppSurface,
-                in: Circle()
+                in: navBarButtonShape
             )
             .overlay {
-                Circle().stroke(Color.ppSurfaceBorder.opacity(0.8), lineWidth: 0.8)
+                navBarButtonShape.strokeBorder(Color.ppSurfaceBorder.opacity(0.8), lineWidth: 0.8)
             }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(navBarButtonShape)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(

@@ -153,8 +153,11 @@ def main():
         "MainApp/PAYMENTS/Manager/Cart/CartManager.m",
         [
             r"@synchronized\s*\(self\.pendingSyncItemKeys\)\s*\{[\s\S]*?\[self\.pendingSyncItemKeys\s+addObject:cartKey\];\s*\}",
-            r"current\.quantity\s*=\s*previousQuantity;",
-            r"current\.stockQuantity\s*=\s*previousStock;"
+            r"mutation\.confirmedQuantity\s*=\s*existing\.quantity;",
+            r"if\s*\(!error\)\s*mutation\.confirmedQuantity\s*=\s*submittedQuantity;",
+            r"mutation\.revision\s*!=\s*submittedRevision[\s\S]*?\[self pp_flushQuantityMutation:mutation forKey:cartKey\];[\s\S]*?return;",
+            r"if\s*\(error\)\s*\{[\s\S]*?current\.quantity\s*=\s*mutation\.confirmedQuantity;",
+            r"if\s*\(stockLimit\s*!=\s*NSNotFound\)\s*existing\.stockQuantity\s*=\s*stockLimit;"
         ],
         "CartManager tracks pending sync keys and automatically rolls back quantity on network failure"
     ), "Group 3")

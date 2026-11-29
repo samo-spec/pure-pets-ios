@@ -487,6 +487,156 @@ struct PPActivityMenuRow: View {
 // MARK: - 6. DEDICATED IPHONE ARCHITECTURE (THUMB-ZONE)
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+private struct PPUserMenuIdentityHeader: View {
+    @ObservedObject var state: PPUserMenuState
+    let onAction: (PPUserMenuActionType) -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var accountTitle: String {
+        state.displayName.isEmpty ? "PurePets" : state.displayName
+    }
+
+    private var detail: String {
+        state.metaInfo.isEmpty
+            ? loc(state.isLoggedIn ? "user_menu_subtitle" : "user_menu_guest_subtitle")
+            : state.metaInfo
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PPSpace.base) {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: PPSpace.md) {
+                    portrait
+                    identity
+                }
+            } else {
+                HStack(alignment: .center, spacing: PPSpace.base) {
+                    portrait
+                    identity
+                }
+            }
+
+            accountAction
+        }
+        .padding(PPSpace.base)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
+                .fill(Color.ppSurfaceElevated)
+        }
+        .overlay {
+            if contrast == .increased {
+                RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
+                    .strokeBorder(Color.ppTextSecondary, lineWidth: 1)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var portrait: some View {
+        let shape = RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
+        return Group {
+            if let url = state.avatarURL, !url.absoluteString.isEmpty, state.isLoggedIn {
+                AsyncImage(url: url) { phase in
+                    if case .success(let image) = phase {
+                        image.resizable().scaledToFill()
+                    } else {
+                        portraitFallback
+                    }
+                }
+            } else {
+                portraitFallback
+            }
+        }
+        .frame(width: 72, height: 72)
+        .clipShape(shape)
+        .accessibilityHidden(true)
+    }
+
+    private var portraitFallback: some View {
+        ZStack {
+            Color.ppPrimary.opacity(0.10)
+            if state.isLoggedIn {
+                let initials = accountTitle.split(whereSeparator: { $0.isWhitespace })
+                    .prefix(2).compactMap(\.first).map(String.init).joined()
+                Text(verbatim: initials.isEmpty ? "PP" : initials.uppercased())
+                    .font(PPUserMenuFont.bold(size: 28, relativeTo: .title2))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            } else {
+                Image(systemName: "person.crop.circle")
+                    .font(.system(size: 32, weight: .regular))
+                    .foregroundStyle(Color.ppTextPrimary)
+            }
+        }
+    }
+
+    private var identity: some View {
+        VStack(alignment: .leading, spacing: PPSpace.xs) {
+            Text(loc(state.isLoggedIn ? "user_menu_signed_in_eyebrow" : "user_menu_guest_eyebrow"))
+                .font(PPUserMenuFont.medium(size: 13, relativeTo: .caption))
+                .foregroundStyle(Color.ppTextSecondary)
+
+            Text(verbatim: accountTitle)
+                .font(PPUserMenuFont.bold(size: 27, relativeTo: .title2))
+                .foregroundStyle(Color.ppTextPrimary)
+                .accessibilityAddTraits(.isHeader)
+
+            Text(verbatim: detail)
+                .font(PPUserMenuFont.regular(size: 14, relativeTo: .footnote))
+                .foregroundStyle(Color.ppTextSecondary)
+        }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var accountAction: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            onAction(state.isLoggedIn ? .profile : .login)
+        } label: {
+            HStack(spacing: PPSpace.sm) {
+                Image(systemName: state.isLoggedIn ? "square.and.pencil" : "person.crop.circle.badge.plus")
+                    .font(.system(size: 16, weight: .medium))
+                    .accessibilityHidden(true)
+
+                Text(loc(state.isLoggedIn ? "user_menu_profile_action" : "user_menu_login_action"))
+                    .font(PPUserMenuFont.bold(size: 16, relativeTo: .body))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Image(systemName: "chevron.forward")
+                    .font(.system(size: 12, weight: .semibold))
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(Color.ppTextPrimary)
+            .padding(.horizontal, PPSpace.md)
+            .padding(.vertical, PPSpace.sm)
+            .frame(minHeight: 44)
+            .background {
+                RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
+                    .fill(Color.ppPrimary.opacity(0.10))
+            }
+            .overlay {
+                if contrast == .increased {
+                    RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
+                        .strokeBorder(Color.ppTextSecondary, lineWidth: 1)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 struct PPUserMenuPhoneView: View {
     @ObservedObject var state: PPUserMenuState
     let onAction: (PPUserMenuActionType) -> Void
@@ -543,120 +693,10 @@ struct PPUserMenuPhoneView: View {
         .background(Color.ppBackground.ignoresSafeArea())
     }
 
-    // Hero Profile Vitrine
+    // Identity Folio — account identity and its single existing action.
     private var heroProfileVitrine: some View {
-        ZStack {
-            // High-Craft Glass Container
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            Color.ppSurfaceElevated,
-                            Color.ppWarmPorcelain.opacity(0.9)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 28, style: .continuous)
-                        .strokeBorder(Color.ppSurfaceBorder, lineWidth: 1.0)
-                )
-                .shadow(color: Color.black.opacity(0.06), radius: 18, x: 0, y: 7)
-
-            VStack(spacing: 16) {
-                HStack(spacing: 16) {
-                    // Interactive Avatar
-                    PPUserAvatarView(
-                        url: state.avatarURL,
-                        name: state.displayName,
-                        isLoggedIn: state.isLoggedIn,
-                        size: 74
-                    )
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        // Eyebrow & Member Status Chip
-                        HStack(spacing: 6) {
-                            Text(state.isLoggedIn
-                                 ? loc("user_menu_signed_in_eyebrow")
-                                 : loc("user_menu_guest_eyebrow"))
-                                .font(PPUserMenuFont.bold(size: 11.5, relativeTo: .caption))
-                                .foregroundColor(Color.ppTextSecondary)
-
-                            Text(state.isLoggedIn
-                                 ? loc("user_menu_member_verified")
-                                 : loc("user_menu_member_guest"))
-                                .font(PPUserMenuFont.bold(size: 10, relativeTo: .caption2))
-                                .foregroundColor(state.isLoggedIn ? Color.ppPrimary : Color.ppWarning)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(
-                                    Capsule().fill(
-                                        (state.isLoggedIn ? Color.ppPrimary : Color.ppWarning).opacity(0.12)
-                                    )
-                                )
-                        }
-
-                        // Display Name
-                        Text(state.displayName.isEmpty ? "PurePets" : state.displayName)
-                            .font(PPUserMenuFont.bold(size: 22, relativeTo: .title2))
-                            .foregroundColor(Color.ppTextPrimary)
-                            .lineLimit(1)
-
-                        // Meta subtitle
-                        Text(state.metaInfo.isEmpty
-                             ? (state.isLoggedIn
-                                ? loc("user_menu_subtitle")
-                                : loc("user_menu_guest_subtitle"))
-                             : state.metaInfo)
-                            .font(PPUserMenuFont.regular(size: 12.5, relativeTo: .footnote))
-                            .foregroundColor(Color.ppTextSecondary)
-                            .lineLimit(2)
-                    }
-                    Spacer(minLength: 0)
-                }
-
-                Divider()
-                    .background(Color.ppSurfaceBorder)
-
-                // Primary Action Button (Edit Profile or Login)
-                Button(action: {
-                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                    onAction(state.isLoggedIn ? .profile : .login)
-                }) {
-                    HStack(spacing: 8) {
-                        Image(systemName: state.isLoggedIn ? "square.and.pencil" : "person.crop.circle.badge.plus")
-                            .font(.system(size: 15, weight: .bold))
-
-                        Text(state.isLoggedIn
-                             ? loc("user_menu_profile_action")
-                             : loc("user_menu_login_action"))
-                            .font(PPUserMenuFont.bold(size: 15, relativeTo: .subheadline))
-
-                        Spacer()
-
-                        Image(systemName: state.isArabic ? "chevron.left" : "chevron.right")
-                            .font(.system(size: 13, weight: .bold))
-                            .opacity(0.8)
-                    }
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 12)
-                    .background(
-                        LinearGradient(
-                            colors: [Color.ppPrimary, Color.ppPressedAction],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .shadow(color: Color.ppPrimary.opacity(0.28), radius: 8, x: 0, y: 4)
-                }
-                .buttonStyle(PPMenuCardButtonStyle())
-            }
-            .padding(18)
-        }
-        .padding(.horizontal, 20)
+        PPUserMenuIdentityHeader(state: state, onAction: onAction)
+            .padding(.horizontal, PPSpace.lg)
     }
 
     // Quick Access 2x2 Matrix

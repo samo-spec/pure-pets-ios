@@ -12,5 +12,6 @@
 
 @interface PPReminderEditorViewController : UIViewController
 - (instancetype)initWithNewReminderType:(PPPetReminderType)type;
+- (instancetype)initWithNewReminderType:(PPPetReminderType)type petID:(nullable NSString *)petID;
 - (instancetype)initWithReminder:(PPPetReminder * _Nullable)reminder;
 @end

@@ -22,6 +22,9 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @interface PPPetProfile : NSObject
+/// Loaded only by the owner editor; never serialized into the shared profile.
+@property (nonatomic, copy, nullable) NSDictionary<NSString *, NSString *> *ownerPassport;
+@property (nonatomic, copy, nullable) NSDictionary<NSString *, NSString *> *ownerPassportBaseline;
 @property (nonatomic, copy) NSString *petID;
 @property (nonatomic, copy) NSString *name;
 @property (nonatomic, copy, nullable) NSString *breed;

@@ -26,6 +26,7 @@ struct PPProductCardActionLabel: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.isHomeFeedShelf) private var isHomeFeedShelf
 
     var body: some View {
         HStack(spacing: 8) {
@@ -50,7 +51,7 @@ struct PPProductCardActionLabel: View {
         }
         .foregroundStyle(tint)
         .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: isHomeFeedShelf ? nil : .infinity)
         .frame(height: height)
         .background(PPProductCardActionSurface(tint: tint))
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -244,6 +245,7 @@ public struct AnimatedAddToCartButton: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.isHomeFeedShelf) private var isHomeFeedShelf
 
     @Namespace private var cartControlMorph
     @State private var phase: Phase = .idle
@@ -307,7 +309,14 @@ public struct AnimatedAddToCartButton: View {
 
     public var body: some View {
         ZStack {
-            if quantityMode != nil {
+            if isHomeFeedShelf && presentationStyle == .productCard {
+                // A hidden stepper otherwise contributes its minimum width to the resting button.
+                if showsQuantityControl {
+                    quantityControl
+                } else {
+                    productCardAddButton
+                }
+            } else if quantityMode != nil {
                 signatureQuantityAction
             } else {
                 legacyAddControl
@@ -993,6 +1002,22 @@ public struct AnimatedAddToCartButton: View {
     }
 
     private func quantityStatusLabel(mode: QuantityMode) -> some View {
+        let compactHomeCount = isHomeFeedShelf && presentationStyle == .productCard
+        return Group {
+            if compactHomeCount {
+                Text(PPAccessoryViewerL10n.integer(displayedQuantity))
+                    .font(.custom("Beiruti-Bold", size: 16, relativeTo: .callout))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .foregroundStyle(tint)
+            } else {
+                fullQuantityStatusLabel(mode: mode)
+            }
+        }
+    }
+
+    private func fullQuantityStatusLabel(mode: QuantityMode) -> some View {
         HStack(spacing: usesCompactSignatureControl ? 5 : 7) {
             Image(systemName: "cart.fill")
                 .font(

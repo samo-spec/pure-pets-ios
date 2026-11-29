@@ -8,7 +8,7 @@
 import XCTest
 import SwiftUI
 import UIKit
-@testable import PurePetsSwiftUIRefactor
+@testable import Pure_Pets
 
 /// Comprehensive test suite validating state transitions, tab reselection, cart timers, hit testing,
 /// delegate proxies, blocked state, and lifecycle cleanup.
@@ -162,7 +162,7 @@ final class PPRootParityTests: XCTestCase {
         hostingController.view.frame = CGRect(x: 0, y: 0, width: 300, height: 300)
         
         // Touch on hosting root view directly returns nil (passes through)
-        let hit = hostingController.hitTest(CGPoint(x: 10, y: 10), with: nil)
+        let hit = hostingController.view.hitTest(CGPoint(x: 10, y: 10), with: nil)
         XCTAssertNil(hit)
     }
     

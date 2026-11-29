@@ -28,9 +28,10 @@ enum HomeLegacySectionID: Int, CaseIterable {
     case suggestionAccessories = 19
     case pureLens = 20
     case medicines = 21
+    case community = 22
 }
 
-/// Companion section identifier for suggested services separated from "Picked for you" (suggestions 6).
+/// Companion section identifier for suggested services separated from "From the marketplace" (suggestions 6).
 /// Keeps rawConfigSectionID == 6 for config binding while ensuring a unique Identifiable ID for SwiftUI rendering.
 let HomeSuggestedServicesCompanionSectionID: Int = 601
 
@@ -85,12 +86,9 @@ final class HomeStore: ObservableObject {
     private var petReminders: [NSObject] = []
     private var recentOrders: [NSObject] = []
     private var buyAgainAccessories: [PetAccessory] = []
-    private var categoryAccessories: [Int: [PetAccessory]] = [:]
-    private var categoryAccessoryRequests = Set<Int>()
-    private var staleCategoryAccessoryIDs = Set<Int>()
-    private var categoryAdvertisements: [Int: [PetAd]] = [:]
-    private var categoryAdvertisementRequests = Set<Int>()
-    private var staleCategoryAdvertisementIDs = Set<Int>()
+    private static let categoryShelfSources: [PPHomeBridgeSource] = [.accessories, .food, .advertisements, .services]
+    private var scopedShelves = HomeScopedShelfCache<HomeRepository.ScopedItems>()
+    private var waitingForScopedRefresh = Set<Int>()
     private var marketplaceSignalRequestGenerations:
         [HomeMarketplaceSignalKind: Int] = [:]
     private var showingRecentNearbyFallback = false
@@ -292,10 +290,17 @@ final class HomeStore: ObservableObject {
 
     func retry(section: HomeSectionID) {
         for source in sourceIDs(for: section) {
-            sourceErrors.removeValue(forKey: source)
+            guard let sourceType = PPHomeBridgeSource(rawValue: source) else { continue }
+            if let id = state.selectedMainKindID, Self.categoryShelfSources.contains(sourceType) {
+                let key = HomeScopeKey(categoryID: id, source: source)
+                if scopedShelves[key].failure != nil { scopedShelves.invalidate(key) }
+            } else {
+                guard sourceErrors.removeValue(forKey: source) != nil else { continue }
+                loadedSources.remove(source)
+                repository.retry(source: sourceType)
+            }
         }
         rebuildState()
-        repository.refresh()
     }
 
     /// Fetches a fresh, uncapped public total for one ledger signal. Each signal
@@ -445,6 +450,10 @@ final class HomeStore: ObservableObject {
 
     func openAdoption() {
         router.openAdoption()
+    }
+
+    func openCommunity() {
+        router.openCommunity()
     }
 
     func selectCategory(_ category: HomeCategoryModel?) {
@@ -746,13 +755,10 @@ final class HomeStore: ObservableObject {
     }
 
     var heroPetContextDetail: String {
-        if personalizedPetName != nil {
-            return HomeModelAdapter.localized("home_context_category_matched", fallback: "Home follows your companion’s category")
-        }
         if let category = selectedCategory {
             return String(format: HomeModelAdapter.localized("home_context_browsing_format", fallback: "Browsing %@"), HomeModelAdapter.isolated(category.title))
         }
-        return HomeModelAdapter.localized("home_context_browsing_all", fallback: "Exploring every companion’s world")
+        return HomeModelAdapter.localized("home_context_browsing_all", fallback: "Browsing all animals")
     }
 
     var petContextSubtitle: String {
@@ -837,11 +843,6 @@ final class HomeStore: ObservableObject {
             markLoaded(PPHomeBridgeSource.promotions.rawValue)
         case let .accessories(models):
             accessories = models
-            // Keep scoped category results visible while refreshing them.
-            // Clearing this cache here caused Home to oscillate from the
-            // scoped shelf back to generic products after returning from
-            // Marketplace.
-            staleCategoryAccessoryIDs.formUnion(categoryAccessories.keys)
             markLoaded(PPHomeBridgeSource.accessories.rawValue)
             resolveBuyAgain()
         case let .food(models):
@@ -852,11 +853,6 @@ final class HomeStore: ObservableObject {
             markLoaded(PPHomeBridgeSource.medicines.rawValue)
         case let .advertisements(models):
             advertisements = models
-            // A generic latest-feed refresh does not prove that every cached
-            // category result is current. Revalidate the active category only.
-            staleCategoryAdvertisementIDs.formUnion(
-                categoryAdvertisements.keys
-            )
             markLoaded(PPHomeBridgeSource.advertisements.rawValue)
         case let .nearbyAdvertisements(models, fallback):
             nearbyAdvertisements = models
@@ -933,6 +929,7 @@ final class HomeStore: ObservableObject {
 
     private func markLoaded(_ source: Int) {
         loadedSources.insert(source)
+        scopedShelves.invalidateSettled(source: source)
         sourceErrors.removeValue(forKey: source)
     }
 
@@ -940,6 +937,7 @@ final class HomeStore: ObservableObject {
         refreshRequestGeneration += 1
         let generation = refreshRequestGeneration
         refreshCompletionPending = true
+        waitingForScopedRefresh.removeAll()
         refreshPendingSources = Self.trackedRefreshSources
         refreshUpdatedSectionIDs.removeAll(keepingCapacity: true)
         state.phase = .refreshing
@@ -994,15 +992,9 @@ final class HomeStore: ObservableObject {
         for source: Int,
         changedSectionIDs: Set<Int>
     ) {
-        let waitsForScopedCategoryData =
-            (source == PPHomeBridgeSource.accessories.rawValue &&
-                hasPendingSelectedCategoryAccessoryRequest) ||
-            (source == PPHomeBridgeSource.advertisements.rawValue &&
-                hasPendingSelectedCategoryAdvertisementRequest)
-        if refreshCompletionPending && waitsForScopedCategoryData {
-            // The visible marketplace shelves are category-scoped. Keep their
-            // generic source pending until the authoritative category request
-            // settles instead of briefly publishing global inventory or ads.
+        if refreshCompletionPending, let id = state.selectedMainKindID,
+           scopedShelves[HomeScopeKey(categoryID: id, source: source)].request != nil {
+            waitingForScopedRefresh.insert(source)
             refreshUpdatedSectionIDs.formUnion(changedSectionIDs)
             return
         }
@@ -1099,20 +1091,6 @@ final class HomeStore: ObservableObject {
         } else {
             publishSectionDataReload(rawSectionIDs)
         }
-    }
-
-    private var hasPendingSelectedCategoryAccessoryRequest: Bool {
-        guard let selectedMainKindID = state.selectedMainKindID else {
-            return false
-        }
-        return categoryAccessoryRequests.contains(selectedMainKindID)
-    }
-
-    private var hasPendingSelectedCategoryAdvertisementRequest: Bool {
-        guard let selectedMainKindID = state.selectedMainKindID else {
-            return false
-        }
-        return categoryAdvertisementRequests.contains(selectedMainKindID)
     }
 
     private func sourceRawValue(for event: HomeRepositoryEvent) -> Int? {
@@ -1314,7 +1292,7 @@ final class HomeStore: ObservableObject {
         case .loading:
             stateFingerprint = "loading"
         case let .content(cards):
-            stateFingerprint = "content:" + cards.map(\.id).joined(separator: ",")
+            stateFingerprint = "content:" + cards.map(\.shelfID).joined(separator: ",")
         case let .empty(title, message, actionTitle):
             stateFingerprint = [
                 "empty",
@@ -1333,6 +1311,7 @@ final class HomeStore: ObservableObject {
         return [
             section.title,
             section.subtitle ?? "",
+            section.showsRetryWithContent ? "retryable" : "",
             stateFingerprint,
         ].joined(separator: "^")
     }
@@ -1380,89 +1359,28 @@ final class HomeStore: ObservableObject {
         }
     }
 
-    private func requestCategoryAccessoriesIfNeeded(for categoryID: Int?) {
-        guard let categoryID,
-              categoryID > 0,
-              categoryAccessories[categoryID] == nil ||
-                staleCategoryAccessoryIDs.contains(categoryID),
-              categoryAccessoryRequests.insert(categoryID).inserted
-        else {
-            return
-        }
-
-        repository.loadAccessories(mainCategoryID: categoryID) { [weak self] items in
-            guard let self else { return }
-            let affectedSectionIDs: Set<Int> = [
-                HomeLegacySectionID.suggestions.rawValue,
-                HomeLegacySectionID.accessories.rawValue,
-                HomeLegacySectionID.suggestionAccessories.rawValue,
-            ]
-            let previousFingerprints = self.sectionPresentationFingerprints(
-                for: affectedSectionIDs
-            )
-            self.categoryAccessoryRequests.remove(categoryID)
-            self.categoryAccessories[categoryID] = items
-            self.staleCategoryAccessoryIDs.remove(categoryID)
-            guard self.state.selectedMainKindID == categoryID else { return }
-            self.rebuildState()
-            let changedSectionIDs = self.changedSectionIDs(
-                in: affectedSectionIDs,
-                comparedWith: previousFingerprints
-            )
-            if self.refreshCompletionPending,
-               self.refreshPendingSources.contains(
-                   PPHomeBridgeSource.accessories.rawValue
-               ) {
-                self.publishOrQueueSectionReloads(
-                    for: PPHomeBridgeSource.accessories.rawValue,
-                    changedSectionIDs: changedSectionIDs
-                )
-            } else {
-                self.queueOrPublishSectionDataReload(changedSectionIDs)
+    private func requestCategoryShelves(for categoryID: Int?) {
+        guard let categoryID, categoryID > 0 else { return }
+        for source in Self.categoryShelfSources {
+            let affected = sectionIDsAffected(by: source.rawValue)
+            guard affected.contains(where: state.config.isVisible) else { continue }
+            let key = HomeScopeKey(categoryID: categoryID, source: source.rawValue)
+            guard let token = scopedShelves.begin(key) else { continue }
+            repository.loadShelf(source: source, categoryID: categoryID) { [weak self] result in
+                guard let self else { return }
+                let previous = self.sectionPresentationFingerprints(for: affected)
+                guard self.scopedShelves.finish(key, token: token, result: result),
+                      self.state.selectedMainKindID == categoryID else { return }
+                self.rebuildState()
+                self.queueOrPublishSectionDataReload(self.changedSectionIDs(in: affected, comparedWith: previous))
             }
         }
     }
 
-    private func requestCategoryAdvertisementsIfNeeded(for categoryID: Int?) {
-        guard let categoryID,
-              categoryID > 0,
-              categoryAdvertisements[categoryID] == nil ||
-                staleCategoryAdvertisementIDs.contains(categoryID),
-              categoryAdvertisementRequests.insert(categoryID).inserted
-        else {
-            return
-        }
-
-        repository.loadAdvertisements(mainCategoryID: categoryID) { [weak self] items in
-            guard let self else { return }
-            let affectedSectionIDs: Set<Int> = [
-                HomeLegacySectionID.suggestions.rawValue,
-                HomeLegacySectionID.suggestionAds.rawValue,
-            ]
-            let previousFingerprints = self.sectionPresentationFingerprints(
-                for: affectedSectionIDs
-            )
-            self.categoryAdvertisementRequests.remove(categoryID)
-            self.categoryAdvertisements[categoryID] = items
-            self.staleCategoryAdvertisementIDs.remove(categoryID)
-            guard self.state.selectedMainKindID == categoryID else { return }
-            self.rebuildState()
-            let changedSectionIDs = self.changedSectionIDs(
-                in: affectedSectionIDs,
-                comparedWith: previousFingerprints
-            )
-            if self.refreshCompletionPending,
-               self.refreshPendingSources.contains(
-                PPHomeBridgeSource.advertisements.rawValue
-               ) {
-                self.publishOrQueueSectionReloads(
-                    for: PPHomeBridgeSource.advertisements.rawValue,
-                    changedSectionIDs: changedSectionIDs
-                )
-            } else {
-                self.queueOrPublishSectionDataReload(changedSectionIDs)
-            }
-        }
+    private func scopedInventory(_ source: PPHomeBridgeSource, categoryID: Int) -> [PetAccessory] {
+        let key = HomeScopeKey(categoryID: categoryID, source: source.rawValue)
+        guard case let .inventory(items)? = scopedShelves[key].value else { return [] }
+        return items
     }
 
     private func rebuildState() {
@@ -1506,8 +1424,7 @@ final class HomeStore: ObservableObject {
             state.selectedMainKindID = validCategoryID(for: selectedPet)
         }
         synchronizeMarketplaceSignals(to: state.selectedMainKindID)
-        requestCategoryAccessoriesIfNeeded(for: state.selectedMainKindID)
-        requestCategoryAdvertisementsIfNeeded(for: state.selectedMainKindID)
+        requestCategoryShelves(for: state.selectedMainKindID)
 
         state.heroPages = buildContextHeroPages()
         state.promotionPages = buildPromotionHeroPages()
@@ -1532,6 +1449,12 @@ final class HomeStore: ObservableObject {
         state.featuredOrder = HomeModelAdapter.featuredOrder(from: recentOrders)
         state.sections = buildSections()
         state.bottomContentClearance = router.bottomContentClearance()
+        for source in Array(waitingForScopedRefresh) {
+            if let id = state.selectedMainKindID,
+               scopedShelves[HomeScopeKey(categoryID: id, source: source)].request != nil { continue }
+            waitingForScopedRefresh.remove(source)
+            publishOrQueueSectionReloads(for: source, changedSectionIDs: [])
+        }
         updateScreenPhase()
         if previousHeroIDs != state.heroPages.map(\.id) {
             restartHeroRotation()
@@ -1720,14 +1643,14 @@ final class HomeStore: ObservableObject {
             marketplaceTitle = String(
                 format: HomeModelAdapter.localized(
                     "home_marketplace_hero_category_title_format",
-                    fallback: "Curated for %@"
+                    fallback: "Explore %@"
                 ),
                 Language.isRTL() ? definiteName : dativeName
             )
             marketplaceSubtitle = String(
                 format: HomeModelAdapter.localized(
                     "home_marketplace_hero_category_subtitle_format",
-                    fallback: "Products, services, and listings for %@ from trusted providers."
+                    fallback: "Browse products, services and listings in %@."
                 ),
                 dativeName
             )
@@ -1741,7 +1664,7 @@ final class HomeStore: ObservableObject {
             marketplaceAccessibilityLabel = String(
                 format: HomeModelAdapter.localized(
                     "home_marketplace_hero_category_accessibility_label_format",
-                    fallback: "%@. Products, services, and listings from trusted providers."
+                    fallback: "Browse the %@ marketplace."
                 ),
                 definiteName
             )
@@ -1750,21 +1673,21 @@ final class HomeStore: ObservableObject {
                 "home_marketplace_hero_all_eyebrow",
                 fallback: HomeModelAdapter.localized(
                     "home_marketplace_hero_eyebrow_proof",
-                    fallback: "Marketplace | Top-rated suppliers"
+                    fallback: "Marketplace"
                 )
             )
             marketplaceTitle = HomeModelAdapter.localized(
                 "home_marketplace_hero_all_title",
                 fallback: HomeModelAdapter.localized(
                     "home_marketplace_hero_title",
-                    fallback: "Choose a trusted provider"
+                    fallback: "Browse storefronts"
                 )
             )
             marketplaceSubtitle = HomeModelAdapter.localized(
                 "home_marketplace_hero_all_subtitle",
                 fallback: HomeModelAdapter.localized(
                     "home_marketplace_hero_subtitle",
-                    fallback: "Pick a storefront first, then browse products from the provider you trust."
+                    fallback: "Open a storefront to see its products."
                 )
             )
             marketplacePrimaryTitle = HomeModelAdapter.localized(
@@ -1967,27 +1890,28 @@ final class HomeStore: ObservableObject {
             // Category context is strict. A missing or still-loading category
             // result is represented by an empty shelf, never substituted with
             // a capped global feed from another species.
-            let rawCategoryAccessories = (categoryAccessories[selectedCategoryID] ?? [])
+            let rawCategoryAccessories = scopedInventory(.accessories, categoryID: selectedCategoryID)
                 .filter {
                     $0.matchesMainCategoryID(selectedCategoryID)
                 }
             let seed = currentDiversitySeed(for: selectedCategoryID)
             relevantAccessories = Self.diversifiedAccessories(rawCategoryAccessories, seed: seed)
-            relevantFood = food.filter {
-                $0.matchesMainCategoryID(selectedCategoryID)
+            relevantFood = scopedInventory(.food, categoryID: selectedCategoryID)
+            relevantMedicines = medicines.filter { $0.matchesMainCategoryID(selectedCategoryID) }
+            let key = HomeScopeKey(categoryID: selectedCategoryID, source: PPHomeBridgeSource.advertisements.rawValue)
+            if case let .advertisements(items)? = scopedShelves[key].value {
+                relevantAds = items.filter { integerValue($0, key: "category") == selectedCategoryID }
+            } else {
+                relevantAds = []
             }
-            relevantMedicines = medicines.filter {
-                $0.matchesMainCategoryID(selectedCategoryID)
-            }
-            relevantAds = (categoryAdvertisements[selectedCategoryID] ?? [])
-                .filter {
-                    integerValue($0, key: "category") == selectedCategoryID
-                }
             relevantNearbyAds = nearbyAdvertisements.filter {
                 integerValue($0, key: "category") == selectedCategoryID
             }
-            relevantServices = services.filter {
-                integerValue($0, key: "petMainKindID") == selectedCategoryID
+            let serviceKey = HomeScopeKey(categoryID: selectedCategoryID, source: PPHomeBridgeSource.services.rawValue)
+            if case let .services(items)? = scopedShelves[serviceKey].value {
+                relevantServices = items
+            } else {
+                relevantServices = []
             }
         } else {
             let seed = currentDiversitySeed(for: nil)
@@ -2118,20 +2042,18 @@ final class HomeStore: ObservableObject {
                     kind: .service,
                     limit: 8
                 )
-                if !suggestedServiceCards.isEmpty {
-                    let copy = suggestedServicesSectionCopy(
-                        audience: audience,
-                        usesContext: usesContextualRecommendations || !relevantServices.isEmpty
-                    )
-                    companionSection = makeSection(
-                        kind: .services,
-                        rawID: HomeSuggestedServicesCompanionSectionID,
-                        rawConfigSectionID: rawID,
-                        copy: copy,
-                        cards: suggestedServiceCards,
-                        source: PPHomeBridgeSource.services.rawValue
-                    )
-                }
+                let copy = suggestedServicesSectionCopy(
+                    audience: audience,
+                    usesContext: usesContextualRecommendations || !relevantServices.isEmpty
+                )
+                companionSection = makeSection(
+                    kind: .services,
+                    rawID: HomeSuggestedServicesCompanionSectionID,
+                    rawConfigSectionID: rawID,
+                    copy: copy,
+                    cards: suggestedServiceCards,
+                    source: PPHomeBridgeSource.services.rawValue
+                )
             case HomeLegacySectionID.suggestionAds.rawValue:
                 section = makeSection(
                     kind: .advertisements,
@@ -2150,19 +2072,13 @@ final class HomeStore: ObservableObject {
                 )
             case HomeLegacySectionID.accessories.rawValue:
                 let cards = previewCards(from: relevantAccessories, context: .forMarket, kind: .accessory)
-                let finalCards = cards.count >= 4 ? cards : HomeModelAdapter.cards(
-                    from: relevantAccessories,
-                    context: .forMarket,
-                    kind: .accessory,
-                    limit: 12,
-                    excluding: []
-                )
                 section = makeSection(
                     kind: .accessories,
                     rawID: rawID,
                     copy: accessoryCopy,
-                    cards: finalCards,
-                    source: PPHomeBridgeSource.accessories.rawValue
+                    cards: cards,
+                    source: PPHomeBridgeSource.accessories.rawValue,
+                    hasItemsElsewhereOnHome: !relevantAccessories.isEmpty
                 )
             case HomeLegacySectionID.lastFood.rawValue:
                 section = makeSection(
@@ -2170,7 +2086,8 @@ final class HomeStore: ObservableObject {
                     rawID: rawID,
                     copy: foodCopy,
                     cards: previewCards(from: relevantFood, context: .forFood, kind: .food),
-                    source: PPHomeBridgeSource.food.rawValue
+                    source: PPHomeBridgeSource.food.rawValue,
+                    hasItemsElsewhereOnHome: !relevantFood.isEmpty
                 )
             case HomeLegacySectionID.medicines.rawValue:
                 section = makeSection(
@@ -2178,7 +2095,8 @@ final class HomeStore: ObservableObject {
                     rawID: rawID,
                     copy: medicineCopy,
                     cards: previewCards(from: relevantMedicines, context: .forMarket, kind: .medicine),
-                    source: PPHomeBridgeSource.medicines.rawValue
+                    source: PPHomeBridgeSource.medicines.rawValue,
+                    hasItemsElsewhereOnHome: !relevantMedicines.isEmpty
                 )
             case HomeLegacySectionID.adsNearby.rawValue:
                 section = nearbySection(
@@ -2236,25 +2154,45 @@ final class HomeStore: ObservableObject {
         rawConfigSectionID: Int? = nil,
         copy: HomeSectionCopy,
         cards: [HomeCardModel],
-        source: Int
+        source: Int,
+        hasItemsElsewhereOnHome: Bool = false
     ) -> HomeSectionModel? {
+        let sources = rawID == HomeLegacySectionID.suggestions.rawValue
+            ? [PPHomeBridgeSource.accessories.rawValue, PPHomeBridgeSource.advertisements.rawValue] : [source]
+        var waiting = false
+        var failure: String?
+        for id in sources {
+            if let categoryID = state.selectedMainKindID, Self.categoryShelfSources.contains(where: { $0.rawValue == id }) {
+                let entry = scopedShelves[HomeScopeKey(categoryID: categoryID, source: id)]
+                waiting = waiting || (entry.value == nil && entry.request != nil)
+                failure = failure ?? entry.failure
+            } else {
+                waiting = waiting || !loadedSources.contains(id)
+                failure = failure ?? sourceErrors[id]
+            }
+        }
         let renderState: HomeSectionRenderState
-        if let message = sourceErrors[source] {
+        if failure != nil, cards.isEmpty {
             renderState = .failed(
                 title: HomeModelAdapter.localized(
                     "home_pulse_section_error_title",
                     fallback: "This section could not load"
                 ),
-                message: message,
+                message: HomeModelAdapter.localized("home_shelf_load_failure", fallback: "You can try loading this section again."),
                 retryTitle: HomeModelAdapter.localized(
                     "Retry",
                     fallback: "Retry"
                 )
             )
-        } else if !loadedSources.contains(source) {
+        } else if waiting && cards.isEmpty {
             renderState = .loading
-        } else if cards.isEmpty {
-            return nil
+        } else if cards.isEmpty && !hasItemsElsewhereOnHome {
+            guard kind == .food || kind == .medicines || kind == .accessories else { return nil }
+            renderState = .empty(
+                title: HomeModelAdapter.localized("home_pulse_section_empty_title", fallback: "Nothing to show yet"),
+                message: HomeModelAdapter.localized("home_shelf_empty_scope", fallback: "Browse the full catalogue for this section."),
+                actionTitle: nil
+            )
         } else {
             renderState = .content(cards)
         }
@@ -2269,7 +2207,8 @@ final class HomeStore: ObservableObject {
                 fallback: "See all"
             ),
             rawConfigSectionID: rawConfigSectionID ?? rawID,
-            state: renderState
+            state: renderState,
+            showsRetryWithContent: failure != nil && !cards.isEmpty
         )
     }
 
@@ -2389,9 +2328,9 @@ final class HomeStore: ObservableObject {
         }
         return localizedSectionCopy(
             titleKey: "home_pulse_section_suggested_services",
-            titleFallback: "Suggested services for you",
+            titleFallback: "Explore services",
             subtitleKey: "home_pulse_section_suggested_services_subtitle",
-            subtitleFallback: "Top grooming, training, and care offers for your pet"
+            subtitleFallback: "Grooming, training and care offers"
         )
     }
 
@@ -2608,7 +2547,7 @@ final class HomeStore: ObservableObject {
         case .recommendations:
             return localizedSectionCopy(
                 titleKey: "home_pulse_section_picked",
-                titleFallback: "Picked for you",
+                titleFallback: "From the marketplace",
                 subtitleKey: "home_pulse_section_picked_subtitle",
                 subtitleFallback: "A fresh mix from across Pure Pets"
             )
@@ -2645,7 +2584,7 @@ final class HomeStore: ObservableObject {
                 titleKey: "home_pulse_section_medicines",
                 titleFallback: "Pet medicines and health",
                 subtitleKey: "home_pulse_section_medicines_subtitle",
-                subtitleFallback: "Licensed veterinary products and care"
+                subtitleFallback: "Browse pharmacy products and care supplies"
             )
         case .nearbyAdvertisements:
             if showingRecentNearbyFallback {
@@ -2983,7 +2922,7 @@ final class HomeStore: ObservableObject {
 
     private func uniqueCards(_ cards: [HomeCardModel]) -> [HomeCardModel] {
         var seen = Set<String>()
-        return cards.filter { seen.insert($0.id).inserted }
+        return cards.filter { seen.insert($0.shelfID).inserted }
     }
 
     private func integerValue(_ object: NSObject, key: String) -> Int {

@@ -1185,7 +1185,7 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
             itemsTable.trailingAnchor.constraint(equalTo: itemsContainer.trailingAnchor, constant: -4),
 
             reviewHintRow.leadingAnchor.constraint(equalTo: itemsContainer.leadingAnchor, constant: 12),
-            reviewHintRow.trailingAnchor.constraint(lessThanOrEqualToAnchor: itemsContainer.trailingAnchor, constant: -12),
+            reviewHintRow.trailingAnchor.constraint(lessThanOrEqualTo: itemsContainer.trailingAnchor, constant: -12),
             reviewHintIcon.widthAnchor.constraint(equalToConstant: 13),
             reviewHintIcon.heightAnchor.constraint(equalToConstant: 13),
 

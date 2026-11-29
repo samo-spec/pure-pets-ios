@@ -41,9 +41,9 @@ enum PPNotificationsHubTab: Int, CaseIterable {
 
     var segmentSymbol: String {
         switch self {
-        case .chats: return "ellipsis.message.fill"
-        case .reminders: return "bell.badge.fill"
-        case .notifications: return "app.badge.fill"
+        case .chats: return "bubble.left.and.bubble.right"
+        case .reminders: return "calendar"
+        case .notifications: return "bell"
         }
     }
 
@@ -70,7 +70,6 @@ enum PPNotificationsHubTab: Int, CaseIterable {
 final class PPNotificationsHubModel: ObservableObject {
     @Published var selectedTab: PPNotificationsHubTab = .chats
     @Published var bottomClearance: CGFloat = PPHubMetrics.listBaseBottomInset
-    @Published var heroDidEnter: Bool = false
     /// Bumped on language change so every `PPHubText(...)` call re-resolves.
     @Published private(set) var languageRevision: Int = 0
 
@@ -168,11 +167,9 @@ struct PPNotificationsHubView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            hero
+            communicationHeader
                 .padding(.horizontal, PPHubMetrics.heroHorizontalInset)
                 .padding(.top, PPHubMetrics.heroTopInset)
-                .opacity(model.heroDidEnter ? 1 : 0)
-                .offset(y: model.heroDidEnter ? 0 : 12)
 
             Color.clear
                 .frame(height: PPHubMetrics.contentTopGap)
@@ -185,40 +182,22 @@ struct PPNotificationsHubView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.ppBackground)
         .environment(\.layoutDirection, layoutDirection)
-        .onAppear(perform: playHeroEntranceIfNeeded)
     }
 
-    // MARK: Hero
-
-    private var hero: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(PPHubText("notifications_hub_hero_eyebrow"))
-                        .font(PPHubTypography.heroEyebrow())
-                        .foregroundStyle(Color.ppAccentText)
-                        .multilineTextAlignment(.leading)
-
-                    Text(PPHubText(model.selectedTab.titleKey))
-                        .font(PPHubTypography.heroTitle())
-                        .foregroundStyle(Color.ppTextPrimary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                        .accessibilityAddTraits(.isHeader)
-                        .padding(.top, PPSpace.xxs)
-
-                    Text(PPHubText(model.selectedTab.subtitleKey))
-                        .font(PPHubTypography.heroSubtitle())
-                        .foregroundStyle(Color.ppTextSecondary)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, PPSpace.xs)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, PPSpace.xs)
+    // MARK: Communication header
+    // A single quiet editorial title, a contextual action and a flat channel
+    // rail replace the old hero and glass capsule. All actions remain model-owned.
+    private var communicationHeader: some View {
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
+            HStack(alignment: .center, spacing: PPSpace.md) {
+                Text(PPHubText("notifications_hub_hero_eyebrow"))
+                    .font(PPHubTypography.heroTitle())
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
 
                 actionButton
-                    .padding(.top, PPSpace.xs)
             }
 
             PPHubTopTabsView(
@@ -231,10 +210,16 @@ struct PPNotificationsHubView: View {
                     }
                 }
             )
-            .padding(.top, PPSpace.md)
-            .padding(.bottom, PPSpace.sm)
+
+            Text(PPHubText(model.selectedTab.subtitleKey))
+                .font(PPHubTypography.heroSubtitle())
+                .foregroundStyle(Color.ppTextSecondary)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, PPSpace.xxs)
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: model.selectedTab)
+        .padding(.bottom, PPSpace.xs)
     }
 
     private var actionButton: some View {
@@ -242,25 +227,14 @@ struct PPNotificationsHubView: View {
             model.performPrimaryAction()
         } label: {
             Image(systemName: model.selectedTab.actionSymbol)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Color.ppPrimary)
-                .frame(
-                    width: PPHubMetrics.actionButtonSize,
-                    height: PPHubMetrics.actionButtonSize
-                )
-                .background {
-                    RoundedRectangle(cornerRadius: PPCorner.card - 3, style: .continuous)
-                        .fill(Color.ppSurface)
-                        .overlay {
-                            RoundedRectangle(cornerRadius: PPCorner.card - 3, style: .continuous)
-                                .strokeBorder(Color.ppBorder, lineWidth: 0.75)
-                        }
-                }
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(Color.ppAccentText)
+                .frame(width: PPHubMetrics.touchTargetMin, height: PPHubMetrics.touchTargetMin)
+                .background(Color.ppPrimary.opacity(0.10), in: Circle())
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(PPHubText(model.selectedTab.actionAccessibilityKey))
-        .accessibilityHint(PPHubText("empty_retry_button"))
     }
 
     // MARK: Content
@@ -285,25 +259,9 @@ struct PPNotificationsHubView: View {
     }
 
     private var childTransition: AnyTransition {
-        guard !reduceMotion else { return .identity }
-        return .asymmetric(
-            insertion: .opacity.combined(with: .offset(y: 8)),
-            removal: .opacity.combined(with: .offset(y: -8))
-        )
+        reduceMotion ? .identity : .opacity
     }
 
-    // MARK: Motion
-
-    private func playHeroEntranceIfNeeded() {
-        guard !model.heroDidEnter else { return }
-        if reduceMotion {
-            model.heroDidEnter = true
-            return
-        }
-        withAnimation(.spring(duration: 0.42, bounce: 0.12).delay(0.02)) {
-            model.heroDidEnter = true
-        }
-    }
 }
 
 // MARK: - Hosting controller

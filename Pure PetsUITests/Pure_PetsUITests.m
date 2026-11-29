@@ -6,6 +6,7 @@
 //
 
 #import <XCTest/XCTest.h>
+#import <UIKit/UIKit.h>
 
 @interface Pure_PetsUITests : XCTestCase
 
@@ -14,24 +15,52 @@
 @implementation Pure_PetsUITests
 
 - (void)setUp {
-    // Put setup code here. This method is called before the invocation of each test method in the class.
-
-    // In UI tests it is usually best to stop immediately when a failure occurs.
+    [super setUp];
     self.continueAfterFailure = NO;
-
-    // In UI tests it’s important to set the initial state - such as interface orientation - required for your tests before they run. The setUp method is a good place to do this.
 }
 
-- (void)tearDown {
-    // Put teardown code here. This method is called after the invocation of each test method in the class.
-}
-
-- (void)testExample {
-    // UI tests must launch the application that they test.
+- (XCUIApplication *)launchHomeWithArguments:(NSArray<NSString *> *)arguments {
     XCUIApplication *app = [[XCUIApplication alloc] init];
+    app.launchArguments = arguments;
     [app launch];
+    XCUIElement *home = app.buttons[@"pp.commandDeck.home"];
+    XCTAssertTrue([home waitForExistenceWithTimeout:30], @"The consumer root must present the Home tab");
+    [home tap];
+    XCTAssertTrue([app.buttons[@"home.search.open"] waitForExistenceWithTimeout:20]);
+    return app;
+}
 
-    // Use XCTAssert and related functions to verify your tests produce the correct results.
+- (void)attachScreen:(XCUIApplication *)app name:(NSString *)name {
+    XCTAttachment *attachment = [XCTAttachment attachmentWithScreenshot:app.screenshot];
+    attachment.name = name;
+    attachment.lifetime = XCTAttachmentLifetimeKeepAlways;
+    [self addAttachment:attachment];
+}
+
+- (void)testHomeCommandsAndSearchDestination {
+    XCUIApplication *app = [self launchHomeWithArguments:@[]];
+    for (NSString *identifier in @[@"home.search.destinations", @"pp.commandDeck.myAds",
+                                    @"pp.commandDeck.create", @"pp.commandDeck.chats", @"pp.commandDeck.menu"]) {
+        XCTAssertTrue(app.buttons[identifier].hittable, @"The command should be reachable: %@", identifier);
+    }
+    [self attachScreen:app name:@"Home and command deck"];
+    [app.buttons[@"home.search.open"] tap];
+    NSPredicate *fieldType = [NSPredicate predicateWithFormat:@"elementType IN %@",
+                              @[@(XCUIElementTypeTextField), @(XCUIElementTypeSearchField)]];
+    XCUIElement *input = [[app descendantsMatchingType:XCUIElementTypeAny] matchingPredicate:fieldType].firstMatch;
+    XCTAssertTrue([input waitForExistenceWithTimeout:10], @"Home search should open its native input");
+    XCTAssertTrue(input.hittable);
+    [self attachScreen:app name:@"Search opened from Home"];
+}
+
+- (void)testAccessibilitySizeKeepsSearchAndNavigationReachable {
+    XCUIApplication *app = [self launchHomeWithArguments:@[@"-UIPreferredContentSizeCategoryName",
+                                                           UIContentSizeCategoryAccessibilityExtraExtraExtraLarge]];
+    XCUIElement *search = app.buttons[@"home.search.open"];
+    XCUIElement *home = app.buttons[@"pp.commandDeck.home"];
+    XCTAssertTrue(search.hittable && home.hittable);
+    XCTAssertGreaterThanOrEqual(CGRectGetMinY(home.frame), CGRectGetMaxY(search.frame));
+    [self attachScreen:app name:@"Home at accessibility type size"];
 }
 
 - (void)testLaunchPerformance {

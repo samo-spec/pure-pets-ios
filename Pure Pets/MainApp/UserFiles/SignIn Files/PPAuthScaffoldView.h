@@ -21,6 +21,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)applySecondaryButtonStyleToButton:(UIButton *)button;
 + (void)applyInputStyleToView:(UIView *)view;
 + (void)applyFocusStyleToInputView:(UIView *)view focused:(BOOL)focused;
++ (void)applyValidationStyleToInputView:(UIView *)view focused:(BOOL)focused isError:(BOOL)isError;
 + (void)addPressMotionToControl:(UIControl *)control;
 + (void)animateEntranceForViews:(NSArray<UIView *> *)views
                     inContainer:(UIView *)container;

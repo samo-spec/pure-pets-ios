@@ -1,441 +1,355 @@
-//
-//  LeaveFeedbackViewController 2.h
-//  Pure Pets
-//
-//  Created by Mohammed Ahmed on 25/07/2025.
-//
-
-
-// LeaveFeedbackViewController.m
+//  LeaveFeedbackViewController.m
+//  Pure Pets — native, optional exit feedback.
 #import "LeaveFeedbackViewController.h"
+#import "PPFormEngine.h"
+#import "PPDesignTokens.h"
+#import <Pure_Pets-Swift.h>
 
-// ─── Reason Selection Cell ─────────────────────────────────
-@interface PPFeedbackReasonCell : UITableViewCell
-@property (nonatomic, strong) UIView *cardContainer;
-@property (nonatomic, strong) UIImageView *iconView;
+static UIFont *PPExitFont(CGFloat size, UIFontTextStyle style, BOOL bold) {
+    UIFont *base = bold ? [GM boldFontWithSize:size] : [GM MidFontWithSize:size];
+    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:
+        base ?: [UIFont systemFontOfSize:size weight:bold ? UIFontWeightSemibold : UIFontWeightRegular]];
+}
+
+static UILabel *PPExitLabel(NSString *text, CGFloat size, UIFontTextStyle style, BOOL bold, UIColor *color) {
+    UILabel *label = [UILabel new];
+    label.text = text;
+    label.font = PPExitFont(size, style, bold);
+    label.adjustsFontForContentSizeCategory = YES;
+    label.textColor = color;
+    label.numberOfLines = 0;
+    label.textAlignment = Language.alignmentForCurrentLanguage;
+    return label;
+}
+
+static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:views];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = spacing;
+    stack.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    return stack;
+}
+
+@interface PPExitReasonControl : UIControl
 @property (nonatomic, strong) UILabel *reasonLabel;
-@property (nonatomic, strong) UIImageView *checkView;
+@property (nonatomic, strong) UIImageView *symbol;
+@property (nonatomic, strong) UIImageView *indicator;
+@property (nonatomic, strong) UIView *symbolPlate;
+- (instancetype)initWithReason:(NSString *)reason icon:(NSString *)icon;
+- (void)renderSelection:(BOOL)selected;
 @end
 
-@implementation PPFeedbackReasonCell
-
-- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)rid {
-    self = [super initWithStyle:style reuseIdentifier:rid];
+@implementation PPExitReasonControl
+- (instancetype)initWithReason:(NSString *)reason icon:(NSString *)icon {
+    self = [super initWithFrame:CGRectZero];
     if (!self) return nil;
-
-    self.selectionStyle = UITableViewCellSelectionStyleNone;
-    self.backgroundColor = UIColor.clearColor;
-    self.contentView.backgroundColor = UIColor.clearColor;
-
-    _cardContainer = [UIView new];
-    _cardContainer.translatesAutoresizingMaskIntoConstraints = NO;
-    _cardContainer.layer.cornerRadius = 16.0;
-    if (@available(iOS 13.0, *)) _cardContainer.layer.cornerCurve = kCACornerCurveContinuous;
-    _cardContainer.layer.borderWidth = 1.5;
-    [self.contentView addSubview:_cardContainer];
-
-    _iconView = [UIImageView new];
-    _iconView.translatesAutoresizingMaskIntoConstraints = NO;
-    _iconView.contentMode = UIViewContentModeScaleAspectFit;
-    [_cardContainer addSubview:_iconView];
-
-    _reasonLabel = [UILabel new];
-    _reasonLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    _reasonLabel.font = [GM MidFontWithSize:15.0] ?: [UIFont systemFontOfSize:15.0 weight:UIFontWeightMedium];
-    _reasonLabel.numberOfLines = 2;
-    [_cardContainer addSubview:_reasonLabel];
-
-    _checkView = [UIImageView new];
-    _checkView.translatesAutoresizingMaskIntoConstraints = NO;
-    _checkView.contentMode = UIViewContentModeScaleAspectFit;
-    _checkView.image = [[UIImage systemImageNamed:@"checkmark.circle.fill"
-                          withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:20.0 weight:UIImageSymbolWeightMedium]]
-                         imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-    [_cardContainer addSubview:_checkView];
-
+    self.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    self.layer.cornerRadius = PPCornerSmall;
+    self.layer.cornerCurve = kCACornerCurveContinuous;
+    self.layer.borderWidth = 1;
+    self.symbolPlate = [UIView new];
+    self.symbolPlate.layer.cornerRadius = PPCornerSmall;
+    self.symbolPlate.layer.cornerCurve = kCACornerCurveContinuous;
+    self.symbol = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:icon
+        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightMedium]]];
+    self.symbol.contentMode = UIViewContentModeScaleAspectFit;
+    self.symbol.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.symbolPlate addSubview:self.symbol];
     [NSLayoutConstraint activateConstraints:@[
-        [_cardContainer.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:5.0],
-        [_cardContainer.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:20.0],
-        [_cardContainer.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-20.0],
-        [_cardContainer.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-5.0],
-
-        [_iconView.leadingAnchor constraintEqualToAnchor:_cardContainer.leadingAnchor constant:16.0],
-        [_iconView.centerYAnchor constraintEqualToAnchor:_cardContainer.centerYAnchor],
-        [_iconView.widthAnchor constraintEqualToConstant:24.0],
-        [_iconView.heightAnchor constraintEqualToConstant:24.0],
-
-        [_reasonLabel.leadingAnchor constraintEqualToAnchor:_iconView.trailingAnchor constant:12.0],
-        [_reasonLabel.trailingAnchor constraintEqualToAnchor:_checkView.leadingAnchor constant:-10.0],
-        [_reasonLabel.topAnchor constraintEqualToAnchor:_cardContainer.topAnchor constant:16.0],
-        [_reasonLabel.bottomAnchor constraintEqualToAnchor:_cardContainer.bottomAnchor constant:-16.0],
-
-        [_checkView.trailingAnchor constraintEqualToAnchor:_cardContainer.trailingAnchor constant:-16.0],
-        [_checkView.centerYAnchor constraintEqualToAnchor:_cardContainer.centerYAnchor],
-        [_checkView.widthAnchor constraintEqualToConstant:24.0],
-        [_checkView.heightAnchor constraintEqualToConstant:24.0],
-
-        [self.contentView.heightAnchor constraintGreaterThanOrEqualToConstant:62.0],
+        [self.symbolPlate.widthAnchor constraintEqualToConstant:36],
+        [self.symbolPlate.heightAnchor constraintEqualToConstant:36],
+        [self.symbol.centerXAnchor constraintEqualToAnchor:self.symbolPlate.centerXAnchor],
+        [self.symbol.centerYAnchor constraintEqualToAnchor:self.symbolPlate.centerYAnchor],
+        [self.symbol.widthAnchor constraintEqualToConstant:22],
+        [self.symbol.heightAnchor constraintEqualToConstant:22]
     ]];
-
+    self.reasonLabel = PPExitLabel(reason, 16, UIFontTextStyleBody, NO, UIColor.ppTextPrimary);
+    self.indicator = [UIImageView new];
+    self.indicator.contentMode = UIViewContentModeScaleAspectFit;
+    [self.indicator.widthAnchor constraintEqualToConstant:22].active = YES;
+    [self.indicator.heightAnchor constraintEqualToConstant:22].active = YES;
+    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[self.symbolPlate, self.reasonLabel, self.indicator]];
+    row.alignment = UIStackViewAlignmentCenter;
+    row.spacing = PPSpaceMD;
+    row.semanticContentAttribute = self.semanticContentAttribute;
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    row.userInteractionEnabled = NO;
+    [self addSubview:row];
+    [NSLayoutConstraint activateConstraints:@[
+        [row.topAnchor constraintEqualToAnchor:self.topAnchor constant:PPSpaceSM],
+        [row.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-PPSpaceSM],
+        [row.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:PPSpaceMD],
+        [row.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-PPSpaceMD],
+        [self.heightAnchor constraintGreaterThanOrEqualToConstant:PPTouchTargetMin]
+    ]];
+    self.isAccessibilityElement = YES;
+    self.accessibilityLabel = reason;
+    [self renderSelection:NO];
     return self;
 }
-
-- (void)configureWithReason:(NSString *)reason
-                       icon:(NSString *)iconName
-                   selected:(BOOL)selected
-                 brandColor:(UIColor *)brand {
-
-    self.reasonLabel.text = reason;
-    self.reasonLabel.textAlignment = Language.alignmentForCurrentLanguage;
-    self.contentView.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    self.cardContainer.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-
-    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:18.0 weight:UIImageSymbolWeightMedium];
-    self.iconView.image = [[UIImage systemImageNamed:iconName withConfiguration:cfg] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-
-    if (selected) {
-        self.cardContainer.backgroundColor = [brand colorWithAlphaComponent:0.10];
-        [self.cardContainer pp_setBorderColor:[brand colorWithAlphaComponent:0.50]];
-        self.iconView.tintColor = brand;
-        self.reasonLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
-        self.checkView.tintColor = brand;
-        self.checkView.hidden = NO;
-    } else {
-        self.cardContainer.backgroundColor = [AppForgroundColr colorWithAlphaComponent:0.6];
-        [self.cardContainer pp_setBorderColor:[UIColor.secondaryLabelColor colorWithAlphaComponent:0.12]];
-        self.iconView.tintColor = UIColor.secondaryLabelColor;
-        self.reasonLabel.textColor = UIColor.secondaryLabelColor;
-        self.checkView.hidden = YES;
-    }
+- (void)renderSelection:(BOOL)selected {
+    self.selected = selected;
+    self.backgroundColor = selected ? UIColor.ppSoftRose : UIColor.ppSurface;
+    self.symbolPlate.backgroundColor = selected ? UIColor.ppSurface : UIColor.ppSecondarySurface;
+    self.symbol.tintColor = selected ? UIColor.ppAccentText : UIColor.ppTextSecondary;
+    self.reasonLabel.textColor = selected ? UIColor.ppAccentText : UIColor.ppTextPrimary;
+    self.indicator.image = [UIImage systemImageNamed:selected ? @"checkmark.circle.fill" : @"circle"];
+    self.indicator.tintColor = selected ? UIColor.ppAccentText : UIColor.ppTextSecondary;
+    UIColor *border = selected ? UIColor.ppAccentText : UIColor.ppSurfaceBorder;
+    self.layer.borderColor = [border resolvedColorWithTraitCollection:self.traitCollection].CGColor;
+    self.accessibilityTraits = UIAccessibilityTraitButton | (selected ? UIAccessibilityTraitSelected : 0);
 }
-
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+    [super traitCollectionDidChange:previousTraitCollection];
+    [self renderSelection:self.selected];
+}
+- (void)setHighlighted:(BOOL)highlighted {
+    [super setHighlighted:highlighted];
+    self.alpha = highlighted ? 0.75 : 1;
+}
 @end
 
-// ─── View Controller ───────────────────────────────────────
-
-static NSString *const kFeedbackReasonCellID = @"PPFeedbackReasonCell";
-
-@interface LeaveFeedbackViewController () <UITableViewDelegate, UITableViewDataSource, UITextFieldDelegate>
+@interface LeaveFeedbackViewController () <UITextViewDelegate>
 @property (nonatomic, strong) UIScrollView *scrollView;
-@property (nonatomic, strong) UIView *contentContainer;
-@property (nonatomic, strong) LOTAnimationView *sadAnimationView;
-@property (nonatomic, strong) UILabel *titleLabel;
-@property (nonatomic, strong) UILabel *subtitleLabel;
-@property (nonatomic, strong) UITableView *tableView;
-@property (nonatomic, strong) UIView *customReasonCard;
-@property (nonatomic, strong) UITextField *customReasonField;
-@property (nonatomic, strong) UIButton *logoutButton;
+@property (nonatomic, strong) PPFormEngineView *feedbackForm;
+@property (nonatomic, strong) UITextView *customReasonField;
 @property (nonatomic, strong) NSArray<NSString *> *reasons;
-@property (nonatomic, strong) NSArray<NSString *> *reasonIcons;
+@property (nonatomic, strong) NSArray<PPExitReasonControl *> *reasonControls;
 @property (nonatomic, assign) NSInteger selectedReasonIndex;
-@property (nonatomic, strong) NSLayoutConstraint *tableHeightConstraint;
+@property (nonatomic, strong) UIButton *logoutButton;
+@property (nonatomic, strong) UIButton *cancelButton;
+@property (nonatomic, strong) UIStackView *actionStack;
+@property (nonatomic, strong) UILabel *errorLabel;
+@property (nonatomic, assign) BOOL isSigningOut;
 @end
 
 @implementation LeaveFeedbackViewController
 
-#pragma mark - Lifecycle
-
 - (void)viewDidLoad {
     [super viewDidLoad];
-
-    UIColor *bg = PPBackgroundColorForIOS26([GM AppForegroundColor]);
-    self.view.backgroundColor = bg;
-    self.view.layer.cornerRadius = 42.0;
-    self.view.clipsToBounds = YES;
-
-    UISemanticContentAttribute sem = [Language semanticAttributeForCurrentLanguage];
-    self.view.semanticContentAttribute = sem;
-
-    self.reasons = @[
-        kLang(@"reason_toomany_notifications") ?: @"Too many notifications",
-        kLang(@"reason_not_useful") ?: @"Not useful",
-        kLang(@"reason_temp_break") ?: @"Temporary break",
-        kLang(@"reason_other") ?: @"Other"
-    ];
-    self.reasonIcons = @[
-        @"bell.slash.fill",
-        @"hand.thumbsdown.fill",
-        @"moon.zzz.fill",
-        @"ellipsis.bubble.fill"
-    ];
+    self.view.backgroundColor = UIColor.ppBackground;
+    self.view.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     self.selectedReasonIndex = -1;
-
+    self.reasons = @[kLang(@"reason_toomany_notifications"), kLang(@"reason_not_useful"),
+        kLang(@"reason_temp_break"), kLang(@"reason_other")];
     [self pp_buildUI];
+    [self pp_render];
 }
 
-#pragma mark - Build UI
+- (UIView *)pp_header {
+    UIView *plate = [UIView new];
+    plate.backgroundColor = UIColor.ppSoftRose;
+    plate.layer.cornerRadius = PPCorner16;
+    plate.layer.cornerCurve = kCACornerCurveContinuous;
+    UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"rectangle.portrait.and.arrow.right"
+        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:27 weight:UIImageSymbolWeightMedium]]];
+    icon.tintColor = UIColor.ppAccentText;
+    icon.contentMode = UIViewContentModeScaleAspectFit;
+    icon.translatesAutoresizingMaskIntoConstraints = NO;
+    [plate addSubview:icon];
+    [NSLayoutConstraint activateConstraints:@[
+        [plate.widthAnchor constraintEqualToConstant:56],
+        [plate.heightAnchor constraintEqualToConstant:56],
+        [icon.centerXAnchor constraintEqualToAnchor:plate.centerXAnchor],
+        [icon.centerYAnchor constraintEqualToAnchor:plate.centerYAnchor],
+        [icon.widthAnchor constraintEqualToConstant:32],
+        [icon.heightAnchor constraintEqualToConstant:32]
+    ]];
+    plate.isAccessibilityElement = NO;
+    icon.isAccessibilityElement = NO;
+    UILabel *title = PPExitLabel(kLang(@"logout_feedback_heading"), 24, UIFontTextStyleTitle2, YES, UIColor.ppTextPrimary);
+    title.accessibilityTraits |= UIAccessibilityTraitHeader;
+    UILabel *subtitle = PPExitLabel(kLang(@"logout_feedback_optional"), 14, UIFontTextStyleSubheadline, NO, UIColor.ppTextSecondary);
+    UIStackView *copy = PPExitStack(@[title, subtitle], PPSpaceXS);
+    UIStackView *header = PPExitStack(@[plate, copy], PPSpaceMD);
+    header.alignment = UIStackViewAlignmentLeading;
+    return header;
+}
+
+- (PPFormEngineView *)pp_feedbackForm {
+    PPFormStyle *style = [PPFormStyle defaultStyle];
+    style.cardBackgroundColor = UIColor.clearColor;
+    style.cardBorderWidth = 0;
+    style.shadowOpacity = 0;
+    style.groupedMode = NO;
+    style.hideAccentStrip = YES;
+    style.accentTop = 0;
+    style.fieldBackgroundColor = UIColor.ppSurface;
+    style.fieldBorderColor = UIColor.ppSurfaceBorder;
+    style.fieldBorderWidth = 1;
+    style.accentColor = UIColor.ppAccentText;
+    style.primaryTextColor = UIColor.ppTextPrimary;
+    style.secondaryTextColor = UIColor.ppTextSecondary;
+    style.titleFont = PPExitFont(14, UIFontTextStyleSubheadline, YES);
+    style.inputFont = PPExitFont(16, UIFontTextStyleBody, NO);
+    style.placeholderFont = PPExitFont(15, UIFontTextStyleBody, NO);
+    style.fieldCornerRadius = PPCornerSmall;
+    style.fieldLeading = 0;
+    style.fieldTrailing = 0;
+    style.fieldTopInset = PPSpaceXS;
+    style.fieldBottomInset = PPSpaceXS;
+    style.titleToFieldSpacing = PPSpaceSM;
+    style.fieldHorizontalInset = PPSpaceSM;
+    style.rowBottomInset = 0;
+    style.minimumTextViewFieldHeight = 76;
+    PPFormEngineView *form = [[PPFormEngineView alloc] initWithStyle:style];
+    PPFormFieldConfig *field = [PPFormFieldConfig fieldWithIdentifier:@"logout.feedback"
+        title:kLang(@"logout_feedback_field") placeholder:kLang(@"typeyourreason") inputType:PPFormInputTypeTextView];
+    field.required = NO;
+    [form setFields:@[field]];
+    PPFormFieldRowView *row = [form rowForIdentifier:field.identifier];
+    row.titleLabel.numberOfLines = 0;
+    row.titleLabel.adjustsFontSizeToFitWidth = NO;
+    row.titleLabel.adjustsFontForContentSizeCategory = YES;
+    row.externalTextViewDelegate = self;
+    self.customReasonField = row.textView;
+    self.customReasonField.adjustsFontForContentSizeCategory = YES;
+    self.customReasonField.returnKeyType = UIReturnKeyDone;
+    self.customReasonField.accessibilityIdentifier = field.identifier;
+    self.customReasonField.accessibilityLabel = field.title;
+    return form;
+}
+
+- (UIButton *)pp_buttonWithTitle:(NSString *)title primary:(BOOL)primary action:(SEL)action {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
+    config.attributedTitle = [[NSAttributedString alloc] initWithString:title
+        attributes:@{NSFontAttributeName:PPExitFont(17, UIFontTextStyleHeadline, YES)}];
+    config.baseForegroundColor = primary ? UIColor.whiteColor : UIColor.ppTextPrimary;
+    config.background.backgroundColor = primary ? UIColor.ppPrimary : UIColor.ppSecondarySurface;
+    config.background.cornerRadius = PPCornerSmall;
+    config.cornerStyle = UIButtonConfigurationCornerStyleFixed;
+    config.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceMD, PPSpaceSM, PPSpaceMD, PPSpaceSM);
+    config.titleAlignment = UIButtonConfigurationTitleAlignmentCenter;
+    config.titleLineBreakMode = NSLineBreakByWordWrapping;
+    button.configuration = config;
+    button.titleLabel.numberOfLines = 0;
+    [button.heightAnchor constraintGreaterThanOrEqualToConstant:PPButtonHeightLG].active = YES;
+    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    return button;
+}
 
 - (void)pp_buildUI {
-    UIColor *brand = AppPrimaryClr ?: UIColor.systemOrangeColor;
+    self.scrollView = [UIScrollView new];
+    self.scrollView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.scrollView.alwaysBounceVertical = YES;
+    self.scrollView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
+    [self.view addSubview:self.scrollView];
+    NSArray *symbols = @[@"bell.slash", @"hand.thumbsdown", @"moon.zzz", @"ellipsis.bubble"];
+    NSMutableArray *controls = [NSMutableArray array];
+    for (NSUInteger i = 0; i < self.reasons.count; i++) {
+        PPExitReasonControl *control = [[PPExitReasonControl alloc] initWithReason:self.reasons[i] icon:symbols[i]];
+        control.tag = i;
+        control.accessibilityIdentifier = [NSString stringWithFormat:@"logout.reason.%lu", (unsigned long)i];
+        [control addTarget:self action:@selector(reasonTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [controls addObject:control];
+    }
+    self.reasonControls = controls;
+    self.feedbackForm = [self pp_feedbackForm];
+    self.errorLabel = PPExitLabel(@"", 14, UIFontTextStyleFootnote, NO, UIColor.ppError);
+    self.errorLabel.hidden = YES;
+    UIStackView *content = PPExitStack(@[[self pp_header], PPExitStack(controls, PPSpaceSM),
+        self.feedbackForm, self.errorLabel], PPSpaceBase);
+    [self.scrollView addSubview:content];
 
-    // ── Scroll view (full screen) ──
-    UIScrollView *scroll = [UIScrollView new];
-    scroll.translatesAutoresizingMaskIntoConstraints = NO;
-    scroll.alwaysBounceVertical = YES;
-    scroll.showsVerticalScrollIndicator = NO;
-    scroll.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
-    [self.view addSubview:scroll];
-    self.scrollView = scroll;
-
-    UIView *content = [UIView new];
-    content.translatesAutoresizingMaskIntoConstraints = NO;
-    [scroll addSubview:content];
-    self.contentContainer = content;
-
-    // ── Sad animation ──
-    LOTAnimationView *anim = [[LOTAnimationView alloc] init];
-    anim.translatesAutoresizingMaskIntoConstraints = NO;
-    anim.loopAnimation = YES;
-    anim.contentMode = UIViewContentModeScaleAspectFit;
-    anim.backgroundColor = UIColor.clearColor;
-    [content addSubview:anim];
-    self.sadAnimationView = anim;
-
-    [AppClasses fetchLottieJSONFromFirebasePath:@"LottieAnimations/SadFace.json" completion:^(NSDictionary *jsonDict, NSError *error) {
-        if (error || !jsonDict || ![jsonDict isKindOfClass:[NSDictionary class]]) return;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            LOTComposition *comp = [LOTComposition animationFromJSON:jsonDict];
-            [self.sadAnimationView setSceneModel:comp];
-            [self.sadAnimationView play];
-        });
-    }];
-    [anim play];
-
-    // ── Title ──
-    UILabel *title = [UILabel new];
-    title.translatesAutoresizingMaskIntoConstraints = NO;
-    title.text = kLang(@"whyleavingus") ?: @"Can you tell us why you're leaving us?";
-    title.font = [GM boldFontWithSize:22.0] ?: [UIFont systemFontOfSize:22.0 weight:UIFontWeightBold];
-    title.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
-    title.textAlignment = NSTextAlignmentCenter;
-    title.numberOfLines = 0;
-    [content addSubview:title];
-    self.titleLabel = title;
-
-    // ── Subtitle ──
-    UILabel *subtitle = [UILabel new];
-    subtitle.translatesAutoresizingMaskIntoConstraints = NO;
-    subtitle.text = kLang(@"feedback_subtitle") ?: @"Your feedback helps us improve";
-    subtitle.font = [GM MidFontWithSize:14.0] ?: [UIFont systemFontOfSize:14.0 weight:UIFontWeightMedium];
-    subtitle.textColor = UIColor.secondaryLabelColor;
-    subtitle.textAlignment = NSTextAlignmentCenter;
-    subtitle.numberOfLines = 0;
-    [content addSubview:subtitle];
-    self.subtitleLabel = subtitle;
-
-    // ── Reasons table ──
-    UITableView *table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
-    table.translatesAutoresizingMaskIntoConstraints = NO;
-    table.delegate = self;
-    table.dataSource = self;
-    table.backgroundColor = UIColor.clearColor;
-    table.separatorStyle = UITableViewCellSeparatorStyleNone;
-    table.scrollEnabled = NO;
-    table.rowHeight = UITableViewAutomaticDimension;
-    table.estimatedRowHeight = 62.0;
-    table.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    [table registerClass:PPFeedbackReasonCell.class forCellReuseIdentifier:kFeedbackReasonCellID];
-    [content addSubview:table];
-    self.tableView = table;
-
-    // ── Custom reason card ──
-    UIView *reasonCard = [UIView new];
-    reasonCard.translatesAutoresizingMaskIntoConstraints = NO;
-    reasonCard.backgroundColor = [AppForgroundColr colorWithAlphaComponent:0.6];
-    reasonCard.layer.cornerRadius = 16.0;
-    if (@available(iOS 13.0, *)) reasonCard.layer.cornerCurve = kCACornerCurveContinuous;
-    reasonCard.layer.borderWidth = 1.5;
-    [reasonCard pp_setBorderColor:[UIColor.secondaryLabelColor colorWithAlphaComponent:0.12]];
-    [content addSubview:reasonCard];
-    self.customReasonCard = reasonCard;
-
-    UIImageView *pencilIcon = [UIImageView new];
-    pencilIcon.translatesAutoresizingMaskIntoConstraints = NO;
-    UIImageSymbolConfiguration *pencilCfg = [UIImageSymbolConfiguration configurationWithPointSize:16.0 weight:UIImageSymbolWeightMedium];
-    pencilIcon.image = [[UIImage systemImageNamed:@"pencil.line" withConfiguration:pencilCfg] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-    pencilIcon.tintColor = UIColor.tertiaryLabelColor;
-    pencilIcon.contentMode = UIViewContentModeScaleAspectFit;
-    [reasonCard addSubview:pencilIcon];
-
-    UITextField *field = [UITextField new];
-    field.translatesAutoresizingMaskIntoConstraints = NO;
-    field.placeholder = kLang(@"typeyourreason") ?: @"Type your reason here...";
-    field.font = [GM MidFontWithSize:15.0] ?: [UIFont systemFontOfSize:15.0 weight:UIFontWeightMedium];
-    field.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
-    field.textAlignment = Language.alignmentForCurrentLanguage;
-    field.delegate = self;
-    field.returnKeyType = UIReturnKeyDone;
-    field.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    [reasonCard addSubview:field];
-    self.customReasonField = field;
-
-    // ── Logout button ──
-    UIButton *logout = [UIButton buttonWithType:UIButtonTypeSystem];
-    logout.translatesAutoresizingMaskIntoConstraints = NO;
-    [logout setTitle:(kLang(@"logout") ?: @"Log Out") forState:UIControlStateNormal];
-    [logout setTitleColor:[UIColor.systemRedColor colorWithAlphaComponent:0.85] forState:UIControlStateNormal];
-    logout.titleLabel.font = [GM boldFontWithSize:17.0] ?: [UIFont systemFontOfSize:17.0 weight:UIFontWeightBold];
-    logout.backgroundColor = [UIColor.systemRedColor colorWithAlphaComponent:0.08];
-    logout.layer.cornerRadius = 16.0;
-    if (@available(iOS 13.0, *)) logout.layer.cornerCurve = kCACornerCurveContinuous;
-    logout.layer.borderWidth = 1.0;
-    [logout pp_setBorderColor:[UIColor.systemRedColor colorWithAlphaComponent:0.15]];
-    [logout addTarget:self action:@selector(logoutTapped) forControlEvents:UIControlEventTouchUpInside];
-    [self.view addSubview:logout];
-    self.logoutButton = logout;
-
-    // ── Constraints ──
-    self.tableHeightConstraint = [table.heightAnchor constraintEqualToConstant:self.reasons.count * 62.0];
+    self.logoutButton = [self pp_buttonWithTitle:kLang(@"logout") primary:YES action:@selector(logoutTapped)];
+    self.logoutButton.accessibilityIdentifier = @"logout.confirm";
+    self.cancelButton = [self pp_buttonWithTitle:kLang(@"Cancel") primary:NO action:@selector(cancelTapped)];
+    self.cancelButton.accessibilityIdentifier = @"logout.cancel";
+    self.actionStack = PPExitStack(@[self.logoutButton, self.cancelButton], PPSpaceSM);
+    self.actionStack.axis = UILayoutConstraintAxisHorizontal;
+    self.actionStack.distribution = UIStackViewDistributionFillEqually;
+    [self.view addSubview:self.actionStack];
 
     [NSLayoutConstraint activateConstraints:@[
-        // Scroll
-        [scroll.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
-        [scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [scroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [scroll.bottomAnchor constraintEqualToAnchor:logout.topAnchor constant:-12.0],
-
-        // Content
-        [content.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor],
-        [content.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor],
-        [content.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor],
-        [content.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor],
-        [content.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor],
-
-        // Animation
-        [anim.topAnchor constraintEqualToAnchor:content.topAnchor constant:20.0],
-        [anim.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],
-        [anim.widthAnchor constraintEqualToConstant:120.0],
-        [anim.heightAnchor constraintEqualToConstant:120.0],
-
-        // Title
-        [title.topAnchor constraintEqualToAnchor:anim.bottomAnchor constant:16.0],
-        [title.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:28.0],
-        [title.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-28.0],
-
-        // Subtitle
-        [subtitle.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:6.0],
-        [subtitle.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
-        [subtitle.trailingAnchor constraintEqualToAnchor:title.trailingAnchor],
-
-        // Table
-        [table.topAnchor constraintEqualToAnchor:subtitle.bottomAnchor constant:20.0],
-        [table.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
-        [table.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
-        self.tableHeightConstraint,
-
-        // Custom reason card
-        [reasonCard.topAnchor constraintEqualToAnchor:table.bottomAnchor constant:10.0],
-        [reasonCard.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:20.0],
-        [reasonCard.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-20.0],
-        [reasonCard.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-20.0],
-
-        [pencilIcon.leadingAnchor constraintEqualToAnchor:reasonCard.leadingAnchor constant:16.0],
-        [pencilIcon.centerYAnchor constraintEqualToAnchor:reasonCard.centerYAnchor],
-        [pencilIcon.widthAnchor constraintEqualToConstant:22.0],
-        [pencilIcon.heightAnchor constraintEqualToConstant:22.0],
-
-        [field.leadingAnchor constraintEqualToAnchor:pencilIcon.trailingAnchor constant:10.0],
-        [field.trailingAnchor constraintEqualToAnchor:reasonCard.trailingAnchor constant:-16.0],
-        [field.topAnchor constraintEqualToAnchor:reasonCard.topAnchor constant:14.0],
-        [field.bottomAnchor constraintEqualToAnchor:reasonCard.bottomAnchor constant:-14.0],
-        [reasonCard.heightAnchor constraintGreaterThanOrEqualToConstant:56.0],
-
-        // Logout pinned to bottom
-        [logout.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:20.0],
-        [logout.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-20.0],
-        [logout.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-6.0],
-        [logout.heightAnchor constraintEqualToConstant:54.0],
+        [self.scrollView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+        [self.scrollView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.scrollView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.scrollView.bottomAnchor constraintEqualToAnchor:self.actionStack.topAnchor constant:-PPSpaceSM],
+        [content.topAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.topAnchor constant:PPSpaceBase],
+        [content.leadingAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.leadingAnchor constant:PPScreenMargin],
+        [content.trailingAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.trailingAnchor constant:-PPScreenMargin],
+        [content.bottomAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.bottomAnchor constant:-PPSpaceBase],
+        [content.widthAnchor constraintEqualToAnchor:self.scrollView.frameLayoutGuide.widthAnchor constant:-2 * PPScreenMargin],
+        [self.actionStack.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:PPScreenMargin],
+        [self.actionStack.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-PPScreenMargin],
+        [self.actionStack.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor constant:-PPSpaceSM]
     ]];
+    [self pp_adaptActions];
 }
 
-- (void)viewDidLayoutSubviews {
-    [super viewDidLayoutSubviews];
-    [self.tableView layoutIfNeeded];
-    CGFloat h = self.tableView.contentSize.height;
-    if (h > 0 && self.tableHeightConstraint.constant != h) {
-        self.tableHeightConstraint.constant = h;
+- (void)pp_adaptActions {
+    self.actionStack.axis = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory)
+        ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+}
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+    [super traitCollectionDidChange:previousTraitCollection];
+    if (self.isViewLoaded) [self pp_adaptActions];
+}
+- (void)pp_render {
+    for (PPExitReasonControl *control in self.reasonControls) {
+        [control renderSelection:control.tag == self.selectedReasonIndex];
+        control.enabled = !self.isSigningOut;
     }
+    self.logoutButton.enabled = !self.isSigningOut;
+    self.cancelButton.enabled = !self.isSigningOut;
+    self.modalInPresentation = self.isSigningOut;
+    [self.feedbackForm setFieldEnabled:!self.isSigningOut identifier:@"logout.feedback"];
+    UIButtonConfiguration *config = self.logoutButton.configuration;
+    config.showsActivityIndicator = self.isSigningOut;
+    self.logoutButton.configuration = config;
 }
-
-#pragma mark - UITableView
-
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 1; }
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return (NSInteger)self.reasons.count; }
-
-- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    PPFeedbackReasonCell *cell = [tableView dequeueReusableCellWithIdentifier:kFeedbackReasonCellID forIndexPath:indexPath];
-    [cell configureWithReason:self.reasons[indexPath.row]
-                         icon:self.reasonIcons[indexPath.row]
-                     selected:(indexPath.row == self.selectedReasonIndex)
-                   brandColor:(AppPrimaryClr ?: UIColor.systemOrangeColor)];
-    return cell;
-}
-
-- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-    self.selectedReasonIndex = indexPath.row;
+- (void)reasonTapped:(PPExitReasonControl *)sender {
+    if (self.isSigningOut) return;
+    self.selectedReasonIndex = sender.tag;
     [self.customReasonField resignFirstResponder];
-    [UIView animateWithDuration:0.25 animations:^{
-        [self.tableView reloadData];
-        [self.tableView layoutIfNeeded];
-    }];
-
-    // Activate logout styling
-    UIColor *brand = AppPrimaryClr ?: UIColor.systemOrangeColor;
-    [UIView animateWithDuration:0.2 animations:^{
-        self.logoutButton.backgroundColor = [UIColor.systemRedColor colorWithAlphaComponent:0.12];
-        [self.logoutButton setTitleColor:UIColor.systemRedColor forState:UIControlStateNormal];
-        [self.logoutButton pp_setBorderColor:[UIColor.systemRedColor colorWithAlphaComponent:0.25]];
-        self.logoutButton.transform = CGAffineTransformMakeScale(1.02, 1.02);
-    } completion:^(BOOL finished) {
-        [UIView animateWithDuration:0.15 animations:^{
-            self.logoutButton.transform = CGAffineTransformIdentity;
-        }];
-    }];
+    [self pp_render];
 }
-
-#pragma mark - UITextField
-
-- (BOOL)textFieldShouldReturn:(UITextField *)textField {
-    [textField resignFirstResponder];
+- (BOOL)textView:(UITextView *)textView shouldChangeTextInRange:(NSRange)range replacementText:(NSString *)text {
+    if ([text isEqualToString:@"\n"]) { [textView resignFirstResponder]; return NO; }
     return YES;
 }
-
-- (void)textFieldDidBeginEditing:(UITextField *)textField {
-    UIColor *brand = AppPrimaryClr ?: UIColor.systemOrangeColor;
-    [UIView animateWithDuration:0.2 animations:^{
-        [self.customReasonCard pp_setBorderColor:[brand colorWithAlphaComponent:0.50]];
-        self.customReasonCard.backgroundColor = [brand colorWithAlphaComponent:0.06];
-    }];
+- (void)textViewDidBeginEditing:(UITextView *)textView {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self.view layoutIfNeeded];
+        CGRect rect = [textView convertRect:textView.bounds toView:self.scrollView];
+        [self.scrollView scrollRectToVisible:rect animated:!UIAccessibilityIsReduceMotionEnabled()];
+    });
 }
-
-- (void)textFieldDidEndEditing:(UITextField *)textField {
-    [UIView animateWithDuration:0.2 animations:^{
-        [self.customReasonCard pp_setBorderColor:[UIColor.secondaryLabelColor colorWithAlphaComponent:0.12]];
-        self.customReasonCard.backgroundColor = [AppForgroundColr colorWithAlphaComponent:0.6];
-    }];
+- (void)cancelTapped {
+    if (!self.isSigningOut) [self dismissViewControllerAnimated:YES completion:nil];
 }
-
-#pragma mark - Action
 
 - (void)logoutTapped {
+    if (self.isSigningOut) return;
+    [self.view endEditing:YES];
     NSString *selectedReason = self.selectedReasonIndex >= 0 ? self.reasons[self.selectedReasonIndex] : @"";
-    NSString *typedReason = self.customReasonField.text ?: @"";
+    NSString *typedReason = [self.feedbackForm valueForIdentifier:@"logout.feedback"];
     NSString *finalReason = typedReason.length > 0 ? typedReason : selectedReason;
-
-    NSLog(@"User logout reason: %@", finalReason);
-
-    // Disable button to prevent double-tap
-    self.logoutButton.enabled = NO;
-    self.logoutButton.alpha = 0.6;
-
+    // Existing feedback is local-only; avoid putting user-entered text in logs.
+    NSLog(@"User logout feedback provided: %@", finalReason.length ? @"YES" : @"NO");
+    self.isSigningOut = YES;
+    self.errorLabel.hidden = YES;
+    [self pp_render];
     [UserManager.sharedManager signOutCurrentUserWithCompletion:^(NSError * _Nullable error) {
-        [self dismissViewControllerAnimated:YES completion:^{
-            [[NSNotificationCenter defaultCenter] postNotificationName:@"stopAllListener" object:self userInfo:nil];
-            if (self.onLogout) {
-                self.onLogout();
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (error) {
+                self.isSigningOut = NO;
+                self.errorLabel.text = kLang(@"SomethingWentWrong");
+                self.errorLabel.hidden = NO;
+                [self pp_render];
+                UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, self.errorLabel.text);
+                [self.view layoutIfNeeded];
+                [self.scrollView scrollRectToVisible:[self.errorLabel convertRect:self.errorLabel.bounds toView:self.scrollView]
+                    animated:!UIAccessibilityIsReduceMotionEnabled()];
+                return;
             }
-        }];
+            [self dismissViewControllerAnimated:YES completion:^{
+                [[NSNotificationCenter defaultCenter] postNotificationName:@"stopAllListener" object:self userInfo:nil];
+                if (self.onLogout) self.onLogout();
+            }];
+        });
     }];
 }
-
 @end

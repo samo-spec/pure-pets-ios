@@ -55,6 +55,7 @@ NS_ASSUME_NONNULL_BEGIN
                       mainKind:(nullable NSObject *)mainKind
     NS_SWIFT_NAME(pp_homeOpenCareSection(_:mainKind:));
 - (void)pp_homeOpenAdoption;
+- (void)pp_homeOpenCommunity;
 - (void)pp_homeOpenProviderCategoryIdentifier:(NSString *)identifier
                                      titleKey:(nullable NSString *)titleKey
                                   subtitleKey:(nullable NSString *)subtitleKey

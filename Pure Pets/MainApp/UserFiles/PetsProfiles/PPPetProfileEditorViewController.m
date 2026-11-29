@@ -11,10 +11,17 @@
 #import "PPPetProfile.h"
 #import "PPFormEngine.h"
 #import "MainKindsModel.h"
+#import "MainKindsArrayManager.h"
+@import FirebaseFirestore;
 #import "PPSelectOptionViewController.h"
 #import "PPModernAvatarRenderer.h"
 #import "PPVaccinationEditorSheet.h"
 #import "PPPetProfileManager.h"
+#import "PPPetCareViewController.h"
+#import "PPPetRemindersViewController.h"
+#import "PPNovaChatViewController.h"
+#import "PPDataViewInput.h"
+#import "PPHomeHelper.h"
 #import "UserManager.h"
 #import "Language.h"
 #import "GM.h"
@@ -79,6 +86,7 @@ static BOOL PPEditorParseAge(NSString *text, NSInteger *months) {
         if (result > (NSIntegerMax - digit) / 10) return NO;
         result = result * 10 + digit;
     }
+    if (result > 3600) return NO; // broad corruption guard; species-specific guidance belongs in the editor
     if (months) *months = result;
     return YES;
 }
@@ -268,6 +276,9 @@ typedef NS_ENUM(NSInteger, PPEditorFieldKind) {
 @property (nonatomic, strong) PPPetProfileEditorSwiftUIHostingController *swiftUIHost;
 @property (nonatomic, copy) NSString *swiftUIName;
 @property (nonatomic, copy) NSString *swiftUIBreed;
+@property (nonatomic, copy) NSString *actualBreed;
+@property (nonatomic, strong) PPPureLensHostPresenter *passportLensPresenter;
+@property (nonatomic, assign) BOOL passportLoading;
 @property (nonatomic, copy) NSString *swiftUIAge;
 @property (nonatomic, assign) BOOL swiftUIDefault;
 @property (nonatomic, assign) BOOL swiftUISaveSucceeded;
@@ -298,7 +309,8 @@ typedef NS_ENUM(NSInteger, PPEditorFieldKind) {
 
 - (void)pp_buildSwiftUI {
     self.swiftUIName = self.pet.name ?: @"";
-    self.swiftUIBreed = self.pet.categoryName.length > 0 ? self.pet.categoryName : (self.pet.breed ?: @"");
+    self.swiftUIBreed = self.pet.categoryName ?: @"";
+    self.actualBreed = [self.pet.breed isEqualToString:self.pet.categoryName] ? @"" : (self.pet.breed ?: @"");
     self.swiftUIAge = self.pet.ageInMonths > 0 ? [@(self.pet.ageInMonths) stringValue] : @"";
     self.swiftUIDefault = self.pet.isDefaultPet;
     self.swiftUISaveSucceeded = NO;
@@ -328,6 +340,17 @@ typedef NS_ENUM(NSInteger, PPEditorFieldKind) {
         onEditVaccination:^(NSInteger index) { [weakSelf pp_editVaccineAtIndex:index]; }
         onDeleteVaccination:^(NSInteger index) { [weakSelf pp_deleteVaccineAtIndex:index]; }];
 
+    [self.swiftUIHost configurePassportWithActualBreed:self.actualBreed
+        onBreedChanged:^(NSString *value) { weakSelf.actualBreed = value; }
+        onFieldsChanged:^(NSDictionary<NSString *, NSString *> *fields) {
+            if (PPEditorMatchesOwner(weakSelf.ownerUID)) weakSelf.pet.ownerPassport = [fields isEqualToDictionary:weakSelf.pet.ownerPassportBaseline ?: @{}] ? nil : fields;
+        }
+        onRetry:^{ [weakSelf pp_loadOwnerPassport]; }
+        onDestination:^(NSString *destination) { [weakSelf pp_openPassportDestination:destination]; }];
+    [self.swiftUIHost setActualBreedPicker:^{ [weakSelf pp_presentBreedPicker]; }];
+    [self.swiftUIHost setPassportContextWithOwnerUID:self.ownerUID ?: @"" petID:self.pet.petID ?: @""];
+    [self pp_loadOwnerPassport];
+
     [self addChildViewController:self.swiftUIHost];
     UIView *hostedView = self.swiftUIHost.view;
     hostedView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -340,6 +363,83 @@ typedef NS_ENUM(NSInteger, PPEditorFieldKind) {
         [hostedView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],
     ]];
     [self.swiftUIHost didMoveToParentViewController:self];
+}
+
+- (void)pp_loadOwnerPassport {
+    if (self.passportLoading || !PPEditorMatchesOwner(self.ownerUID)) return;
+    if (self.pet.petID.length == 0) {
+        self.pet.ownerPassportBaseline = @{};
+        [self.swiftUIHost setPassportFields:@{} error:NO];
+        return;
+    }
+    self.passportLoading = YES;
+    [self.swiftUIHost beginPassportLoad];
+    __weak typeof(self) weakSelf = self;
+    [[PPPetProfileManager sharedManager] fetchOwnerPassportForPetID:self.pet.petID completion:^(NSDictionary *fields, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            self.passportLoading = NO;
+            if (!PPEditorMatchesOwner(self.ownerUID)) return;
+            if (!error) self.pet.ownerPassportBaseline = fields ?: @{};
+            else NSLog(@"[PetPassport] Owner read failed (domain=%@ code=%ld)", error.domain, (long)error.code);
+            [self.swiftUIHost setPassportFields:fields ?: @{} error:(error != nil)];
+        });
+    }];
+}
+
+- (void)pp_openPassportDestination:(NSString *)destination {
+    if (self.isSaving || self.isLoadingPhoto || !PPEditorMatchesOwner(self.ownerUID)) return;
+    if ([destination isEqualToString:@"lens"]) {
+        if (@available(iOS 16.0, *)) {
+            if (!self.passportLensPresenter) self.passportLensPresenter = [PPPureLensHostPresenter new];
+            [self.passportLensPresenter presentFromViewController:self];
+        }
+        return;
+    }
+    if ([destination isEqualToString:@"nova"]) {
+        NSString *name = self.originalPet.name ?: @"";
+        NSString *draft = name.length ? [NSString stringWithFormat:kLang(@"passport_nova_draft"), name] : nil;
+        [PPNovaChatViewController presentNovaFromViewController:self initialDraft:draft];
+        return;
+    }
+    UIViewController *next = nil;
+    if ([destination isEqualToString:@"marketplace"]) {
+        MainKindsModel *kind = nil;
+        for (MainKindsModel *candidate in MKM.MainKindsArray) {
+            if (candidate.ID == self.originalPet.categoryId) { kind = candidate; break; }
+        }
+        if (kind) {
+            PPDataViewInput *input = [PPDataViewInput inputWithMainKind:kind sourceTarget:PPDeepLinkTargetAccessories source:PPInputSourceHomeAccessoriesSection];
+            if (input) {
+                input.mainKindsArr = MKM.MainKindsArray;
+                input.initialSectionOverride = @([PPHomeHelper sectionFromSourceTarget:PPDeepLinkTargetAccessories]);
+                next = [[PPMarketplaceDataViewController alloc] initWithInput:input];
+            }
+        }
+        if (!next) {
+            ProviderCompaniesListVC *market = [ProviderCompaniesListVC new];
+            market.selectedProviderCategoryIdentifier = @"marketplace";
+            market.selectedProviderCategoryTitleKey = @"provider_marketplace_title";
+            market.selectedProviderCategorySubtitleKey = @"provider_marketplace_subtitle";
+            next = market;
+        }
+    } else if ([destination isEqualToString:@"reminders"]) {
+        PPPetRemindersViewController *reminders = [PPPetRemindersViewController new];
+        reminders.scopedPetID = self.originalPet.petID;
+        next = reminders;
+    } else if ([destination isEqualToString:@"care"] || [destination isEqualToString:@"vets"]) {
+        MainKindsModel *kind = nil;
+        for (MainKindsModel *candidate in MKM.MainKindsArray) {
+            if (candidate.ID == self.originalPet.categoryId) { kind = candidate; break; }
+        }
+        PPPetCareInitialSection section = [destination isEqualToString:@"vets"] ? PPPetCareInitialSectionVeterinarians : PPPetCareInitialSectionClinics;
+        next = [[PPPetCareViewController alloc] initWithInitialSection:section mainKind:kind];
+    }
+    if (next && self.navigationController) {
+        next.hidesBottomBarWhenPushed = YES;
+        [self.navigationController pushViewController:next animated:YES];
+    }
 }
 
 - (void)pp_loadSwiftUIRemoteImage {
@@ -779,6 +879,21 @@ typedef NS_ENUM(NSInteger, PPEditorFieldKind) {
 
 - (void)pp_handleBack {
     if (self.isSaving || self.isLoadingPhoto) return;
+    if (!self.swiftUISaveSucceeded && self.swiftUIHost && [self.swiftUIHost hasUnsavedPassportChanges]) {
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:kLang(@"passport_discard_profile")
+          message:nil preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:kLang(@"passport_keep_editing") style:UIAlertActionStyleCancel handler:nil]];
+        __weak typeof(self) weakSelf = self;
+        [alert addAction:[UIAlertAction actionWithTitle:kLang(@"passport_discard_action") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+            [weakSelf pp_leavePassportEditor];
+        }]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
+    [self pp_leavePassportEditor];
+}
+
+- (void)pp_leavePassportEditor {
     if (self.navigationController.viewControllers.count > 1) {
         [self.navigationController popViewControllerAnimated:YES];
     } else {
@@ -1056,8 +1171,12 @@ typedef NS_ENUM(NSInteger, PPEditorFieldKind) {
 
 - (void)pp_presentCategoryPicker {
     [self.view endEditing:YES];
-    NSArray *options = MKM.MainKindsArray ?: @[];
-    if (options.count == 0) return;
+    NSArray *options = [[MainKindsArrayManager shared] visibleMainKindsSnapshot];
+    if (options.count == 0) {
+        [PPHUD showError:kLang(@"address_no_options_available") subtitle:kLang(@"passport_retry")];
+        [[MainKindsArrayManager shared] loadMainDataCompletionHandler:nil];
+        return;
+    }
     
     __weak typeof(self) ws = self;
     PPSelectOptionViewController *vc = [[PPSelectOptionViewController alloc]
@@ -1068,9 +1187,14 @@ typedef NS_ENUM(NSInteger, PPEditorFieldKind) {
              completion:^(id _Nullable selectedObject) {
         if (![selectedObject isKindOfClass:MainKindsModel.class]) return;
         MainKindsModel *kind = (MainKindsModel *)selectedObject;
+        // Compare stable identifiers rather than localized names.
+        BOOL speciesChanged = ws.pet.categoryId != kind.ID;
         ws.pet.categoryId = kind.ID;
         ws.pet.categoryName = kind.KindName;
-        ws.pet.breed = kind.KindName; // Fallback for backward compatibility
+        if (speciesChanged) {
+            ws.actualBreed = @"";
+            [ws.swiftUIHost setActualBreed:@""];
+        }
         if (ws.swiftUIHost) {
             ws.swiftUIBreed = kind.KindName ?: @"";
             [ws pp_updateSwiftUIEditorHost];
@@ -1079,6 +1203,49 @@ typedef NS_ENUM(NSInteger, PPEditorFieldKind) {
             [ws pp_refreshHeroHeader];
         }
         }];
+    vc.selectedOption = [[MainKindsArrayManager shared] mainKindForID:self.pet.categoryId];
+    [self presentViewController:vc animated:YES completion:nil];
+}
+
+- (void)pp_presentBreedPicker {
+    [self.view endEditing:YES];
+    MainKindsModel *kind = [[MainKindsArrayManager shared] mainKindForID:self.pet.categoryId];
+    if (!kind || self.pet.categoryId <= 0) {
+        [PPHUD showError:kLang(@"adopt_form_select_species_first") subtitle:nil];
+        return;
+    }
+    NSArray<SubKindModel *> *options = [kind.SubKindsArray copy] ?: @[];
+    if (!options.count) {
+        [PPHUD showError:kLang(@"adopt_form_no_breeds_available") subtitle:nil];
+        [[MainKindsArrayManager shared] loadMainDataCompletionHandler:nil];
+        return;
+    }
+    NSInteger selectedKindID = kind.ID;
+    __weak typeof(self) weakSelf = self;
+    PPSelectOptionViewController *vc = [[PPSelectOptionViewController alloc]
+        initWithOptions:options
+                  title:kLang(@"adopt_form_select_breed")
+                    row:nil
+       presentationStyle:PPSelectOptionPresentationSheet
+             completion:^(id selectedObject) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || self.pet.categoryId != selectedKindID ||
+            ![selectedObject isKindOfClass:SubKindModel.class]) return;
+        SubKindModel *sub = selectedObject;
+        MainKindsModel *currentKind = [[MainKindsArrayManager shared] mainKindForID:selectedKindID];
+        SubKindModel *current = [currentKind subKindForID:sub.ID];
+        if (!current) return;
+        self.actualBreed = current.SubKindName ?: @"";
+        [self.swiftUIHost setActualBreed:self.actualBreed];
+    }];
+    for (SubKindModel *sub in options) {
+        if ([self.actualBreed isEqualToString:sub.SubKindName] ||
+            [self.actualBreed isEqualToString:sub.SubKindNameAr] ||
+            [self.actualBreed isEqualToString:sub.SubKindNameEn]) {
+            vc.selectedOption = sub;
+            break;
+        }
+    }
     [self presentViewController:vc animated:YES completion:nil];
 }
 
@@ -1187,7 +1354,7 @@ typedef NS_ENUM(NSInteger, PPEditorFieldKind) {
         : ([self.infoFormView valueForIdentifier:@"age"] ?: @"");
     NSInteger ageInMonths = 0;
     if (!PPEditorParseAge(ageSource, &ageInMonths)) {
-        [PPHUD showError:kLang(@"pet_editor_age_error_title") subtitle:kLang(@"pet_editor_age_error_message")];
+        [PPHUD showError:kLang(@"pet_editor_age_error_title") subtitle:kLang(@"passport_legacy_age")];
         return;
     }
 
@@ -1195,8 +1362,8 @@ typedef NS_ENUM(NSInteger, PPEditorFieldKind) {
     self.swiftUISaveSucceeded = NO;
     self.pet.name = name;
     self.pet.breed = self.swiftUIHost
-        ? (self.swiftUIBreed ?: @"")
-        : ([self.infoFormView valueForIdentifier:@"breed"] ?: @"");
+        ? ([self.actualBreed stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] ?: @"")
+        : (self.pet.breed ?: @"");
     self.pet.ageInMonths = ageInMonths;
     self.pet.isDefaultPet = self.swiftUIHost ? self.swiftUIDefault : self.defaultSwitch.isOn;
     self.pet.vaccinations = self.records.copy;

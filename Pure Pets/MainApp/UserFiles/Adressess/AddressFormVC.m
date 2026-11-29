@@ -1667,6 +1667,91 @@ shouldChangeCharactersInRange:(NSRange)range
     }
 }
  
+static UIBarButtonItem *PPAddressStandaloneBarButtonItem(UIView *customView)
+{
+    UIBarButtonItem *item = [[UIBarButtonItem alloc] initWithCustomView:customView];
+    if (@available(iOS 26.0, *)) {
+        if ([item respondsToSelector:@selector(setHidesSharedBackground:)]) {
+            item.hidesSharedBackground = YES;
+        }
+        if ([item respondsToSelector:@selector(setSharesBackground:)]) {
+            item.sharesBackground = NO;
+        }
+    }
+    return item;
+}
+
+- (UIButton *)pp_semiSquareSaveNavButtonWithTitle:(NSString *)title
+{
+    CGFloat btnHeight = 40.0;
+    if (@available(iOS 26.0, *)) {
+        btnHeight = 44.0;
+    }
+    CGFloat cornerRadius = (btnHeight >= 44.0) ? 13.0 : 12.0;
+    UIColor *foregroundColor = AppPrimaryClr ?: UIColor.labelColor;
+    UIFont *font = [GM boldFontWithSize:16.0] ?: [UIFont systemFontOfSize:16.0 weight:UIFontWeightSemibold];
+
+    UIButton *button = nil;
+    if (@available(iOS 26.0, *)) {
+        UIButtonConfiguration *cfg = [UIButtonConfiguration glassButtonConfiguration];
+        cfg.cornerStyle = UIButtonConfigurationCornerStyleFixed;
+        cfg.background.cornerRadius = cornerRadius;
+        cfg.contentInsets = NSDirectionalEdgeInsetsMake(6.0, 14.0, 6.0, 14.0);
+        cfg.baseForegroundColor = foregroundColor;
+        cfg.attributedTitle = [[NSAttributedString alloc] initWithString:title ?: @""
+                                                              attributes:@{
+            NSFontAttributeName: font,
+            NSForegroundColorAttributeName: foregroundColor
+        }];
+        button = [UIButton buttonWithConfiguration:cfg primaryAction:nil];
+    } else if (@available(iOS 15.0, *)) {
+        UIButtonConfiguration *cfg = [UIButtonConfiguration plainButtonConfiguration];
+        cfg.cornerStyle = UIButtonConfigurationCornerStyleFixed;
+        cfg.background.cornerRadius = cornerRadius;
+        cfg.background.backgroundColor = AppBackgroundClrShiner ?: [UIColor colorWithWhite:0.95 alpha:1.0];
+        cfg.background.strokeColor = [self pp_surfaceBorderColor];
+        cfg.background.strokeWidth = 0.8;
+        cfg.contentInsets = NSDirectionalEdgeInsetsMake(6.0, 14.0, 6.0, 14.0);
+        cfg.baseForegroundColor = foregroundColor;
+        cfg.attributedTitle = [[NSAttributedString alloc] initWithString:title ?: @""
+                                                              attributes:@{
+            NSFontAttributeName: font,
+            NSForegroundColorAttributeName: foregroundColor
+        }];
+        button = [UIButton buttonWithConfiguration:cfg primaryAction:nil];
+    } else {
+        button = [UIButton buttonWithType:UIButtonTypeSystem];
+        button.contentEdgeInsets = UIEdgeInsetsMake(6.0, 14.0, 6.0, 14.0);
+        button.backgroundColor = AppBackgroundClrShiner ?: [UIColor colorWithWhite:0.95 alpha:1.0];
+        [button setTitle:title ?: @"" forState:UIControlStateNormal];
+        [button setTitleColor:foregroundColor forState:UIControlStateNormal];
+        button.titleLabel.font = font;
+        button.layer.borderWidth = 0.8;
+        [button pp_setBorderColor:[self pp_surfaceBorderColor]];
+    }
+
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    button.semanticContentAttribute = PPAddressCurrentSemanticAttribute();
+    button.tintColor = foregroundColor;
+    button.adjustsImageWhenHighlighted = NO;
+    button.layer.cornerRadius = cornerRadius;
+    if (@available(iOS 13.0, *)) {
+        button.layer.cornerCurve = kCACornerCurveContinuous;
+    }
+    button.layer.shadowColor = (AppShadowClr ?: UIColor.blackColor).CGColor;
+    button.layer.shadowOpacity = 0.10;
+    button.layer.shadowOffset = CGSizeMake(0.0, 2.0);
+    button.layer.shadowRadius = 6.0;
+    button.layer.masksToBounds = NO;
+
+    [NSLayoutConstraint activateConstraints:@[
+        [button.heightAnchor constraintEqualToConstant:btnHeight],
+        [button.widthAnchor constraintGreaterThanOrEqualToConstant:58.0]
+    ]];
+    [button addTarget:self action:@selector(saveButtonPressed:) forControlEvents:UIControlEventTouchUpInside];
+    return button;
+}
+
 - (void)pp_configureNavigationItems
 {
     NSString *screenTitle = self.address ? (kLang(@"EditAddress") ?: @"Edit address") : (kLang(@"AddAddress") ?: @"Add address");
@@ -1679,15 +1764,16 @@ shouldChangeCharactersInRange:(NSRange)range
         ? @"xmark"
         : (PPChevronName ?: @"chevron.backward");
     UIButton *leadingBtn = [self pp_ButtonWithSystemName:leadingImageName action:@selector(pp_handleLeadingAction)];
-    self.leadingBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:leadingBtn];
+    self.leadingBarButtonItem = PPAddressStandaloneBarButtonItem(leadingBtn);
     self.leadingBarButtonItem.accessibilityLabel = self.addressFormPresent == AddressFormPresentSheet
         ? (kLang(@"Cancel") ?: @"Cancel")
         : (kLang(@"Back") ?: @"Back");
-    
-    UIButton *sav = [PPButtonHelper pp_buttonWithTitle:kLang(@"Save") font:[GM fontWithSize:17] imageName:@"" target:self config:[UIButtonConfiguration tintedButtonConfiguration] action:@selector(saveButtonPressed:)];
-    sav.accessibilityLabel = kLang(@"Save") ?: @"Save";
+
+    NSString *saveTitle = kLang(@"Save") ?: @"Save";
+    UIButton *sav = [self pp_semiSquareSaveNavButtonWithTitle:saveTitle];
+    sav.accessibilityLabel = saveTitle;
     sav.accessibilityHint = kLang(@"SaveAddressHint") ?: @"Saves this address for delivery and checkout.";
-    self.saveBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:sav];
+    self.saveBarButtonItem = PPAddressStandaloneBarButtonItem(sav);
 
     self.navigationItem.leftBarButtonItem = self.leadingBarButtonItem;
     self.navigationItem.rightBarButtonItem = self.saveBarButtonItem;

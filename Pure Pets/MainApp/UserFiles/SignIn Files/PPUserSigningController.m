@@ -17,6 +17,7 @@ static NSString * const kPPUsersCollection = @"UsersCol";
 static NSString * const kPPFirestoreUserNameField = @"UserName";
 static NSString * const kPPSheetCustomMediumDetentIdentifier = @"pp_auth_custom_medium";
 static NSUInteger const kPPMinimumPhoneDigits = 6;
+static NSUInteger const kPPMaxE164TotalDigits = 15;
 static NSTimeInterval const kPPSMSCooldownSeconds = 30.0;
 static NSTimeInterval const kPPPhoneVerificationStartTimeoutSeconds = 30.0;
 static NSInteger const kPPAppleSignInMaxRetryCount = 1;
@@ -26,6 +27,45 @@ static NSString * const kPPGoogleSignInServerClientIDKey = @"GIDServerClientID";
 static NSString * const kPPGoogleClientIDSuffix = @".apps.googleusercontent.com";
 static NSString * const kPPGoogleReversedClientIDPrefix = @"com.googleusercontent.apps.";
 static NSString * const kPPHomeNearbySelectedAreaNameDefaultsKey = @"pp.home.nearby.areaName";
+
+static void PPResolvePhoneBoundsForDialDigits(NSString *dialDigits, NSUInteger *minOut, NSUInteger *maxOut) {
+    static NSDictionary<NSString *, NSArray<NSNumber *> *> *boundsByDial = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        boundsByDial = @{
+            @"974": @[@8, @8],   // Qatar
+            @"973": @[@8, @8],   // Bahrain
+            @"965": @[@8, @8],   // Kuwait
+            @"968": @[@8, @8],   // Oman
+            @"966": @[@9, @9],   // Saudi Arabia
+            @"971": @[@8, @9],   // UAE
+            @"962": @[@8, @9],   // Jordan
+            @"970": @[@8, @9],   // Palestine
+            @"963": @[@8, @9],   // Syria
+            @"961": @[@7, @8],   // Lebanon
+            @"967": @[@7, @9],   // Yemen
+            @"20":  @[@9, @10],  // Egypt
+            @"964": @[@9, @10]   // Iraq
+        };
+    });
+
+    NSArray<NSNumber *> *bounds = dialDigits.length > 0 ? boundsByDial[dialDigits] : nil;
+    NSUInteger minLen = bounds ? bounds[0].unsignedIntegerValue : kPPMinimumPhoneDigits;
+    NSUInteger maxLen = bounds ? bounds[1].unsignedIntegerValue : (kPPMaxE164TotalDigits > dialDigits.length ? (kPPMaxE164TotalDigits - dialDigits.length) : 12);
+    maxLen = MIN(maxLen, (kPPMaxE164TotalDigits > dialDigits.length ? (kPPMaxE164TotalDigits - dialDigits.length) : maxLen));
+    if (minOut) *minOut = minLen;
+    if (maxOut) *maxOut = MAX(minLen, maxLen);
+}
+
+static UIFont *PPAuthScaledFont(UIFont *font, UIFontTextStyle textStyle) {
+    if (!font) {
+        return [UIFont preferredFontForTextStyle:textStyle];
+    }
+    if (font.fontDescriptor.fontAttributes[UIFontDescriptorTextStyleAttribute] != nil) {
+        return font;
+    }
+    return [[UIFontMetrics metricsForTextStyle:textStyle] scaledFontForFont:font];
+}
 
 #if DEBUG
 #define PPAuthDebugLog(...) NSLog(__VA_ARGS__)
@@ -82,7 +122,10 @@ static inline void PPDispatchMain(void (^block)(void)) {
 @property (nonatomic, strong) NSString *currentNonce;
 @property (nonatomic, strong) NSString *currentPhoneCode;
 @property (nonatomic, strong, nullable) CountryCodeModel *autoDetectedCountry;
+@property (nonatomic, copy, nullable) NSArray<CountryCodeModel *> *cachedCountriesByDialLength;
 @property (nonatomic, strong) NSString *normalizedPhoneDigits;
+@property (nonatomic, assign) BOOL phoneInputIsTooLong;
+@property (nonatomic, assign) BOOL phoneInputHasInvalidCharacters;
 @property (nonatomic, assign) BOOL isKeyboardVisible;
 @property (nonatomic, assign) BOOL keyboardObserversRegistered;
 @property (nonatomic, assign) BOOL shouldFocusPhoneFieldOnAppear;
@@ -321,7 +364,7 @@ static inline void PPDispatchMain(void (^block)(void)) {
         return;
     }
 
-    CGFloat controlCornerRadius = 22.0;
+    CGFloat controlCornerRadius = 16.0;
     UIColor *fieldBackground = [AppForgroundColr colorWithAlphaComponent:0.98];
     UIColor *subtleBorder = [AppPrimaryClr colorWithAlphaComponent:0.16];
 
@@ -346,6 +389,9 @@ static inline void PPDispatchMain(void (^block)(void)) {
         self.countryCodePickerBtn.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
         self.countryCodePickerBtn.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
         self.countryCodePickerBtn.layer.cornerRadius = controlCornerRadius;
+        if (@available(iOS 13.0, *)) {
+            self.countryCodePickerBtn.layer.cornerCurve = kCACornerCurveContinuous;
+        }
         self.countryCodePickerBtn.layer.borderWidth = 1.0;
         self.countryCodePickerBtn.layer.borderColor = subtleBorder.CGColor;
         self.countryCodePickerBtn.layer.masksToBounds = YES;
@@ -354,7 +400,9 @@ static inline void PPDispatchMain(void (^block)(void)) {
     }
 
     if (self.phoneNumberField) {
-        [PPAuthScaffoldView applyInputStyleToView:self.phoneNumberField];
+        [PPAuthScaffoldView applyValidationStyleToInputView:self.phoneNumberField
+                                                    focused:self.phoneNumberField.isFirstResponder
+                                                    isError:(self.phoneInputIsTooLong || self.phoneInputHasInvalidCharacters)];
     }
 
     if (self.continuePhoneButton) {
@@ -379,10 +427,11 @@ static inline void PPDispatchMain(void (^block)(void)) {
     UIButtonConfiguration *continuePhoneButtonConfig = self.continuePhoneButton.configuration;
     if (@available(iOS 26.0, *)) {
         config.cornerStyle = UIButtonConfigurationCornerStyleFixed;
-        config.background.cornerRadius = 18;
-        config.background.backgroundColor =  AppBackgroundClrLigter;
+        config.background.cornerRadius = 16.0;
+        config.background.backgroundColor = AppBackgroundClrLigter;
         
-        self.countryCodePickerBtn.layer.cornerRadius = 18;
+        self.countryCodePickerBtn.layer.cornerRadius = 16.0;
+        self.countryCodePickerBtn.layer.cornerCurve = kCACornerCurveContinuous;
         self.countryCodePickerBtn.clipsToBounds = YES;
         
         
@@ -390,11 +439,11 @@ static inline void PPDispatchMain(void (^block)(void)) {
         [self.countryCodePickerBtn updateConfiguration];
         
         continuePhoneButtonConfig.cornerStyle = UIButtonConfigurationCornerStyleFixed;
-        continuePhoneButtonConfig.background.cornerRadius = 18;
+        continuePhoneButtonConfig.background.cornerRadius = 18.0;
         
         
         continuePhoneButtonConfig.background
-            .backgroundColor =  [AppPrimaryClr colorWithAlphaComponent:1.0];
+            .backgroundColor = [AppPrimaryClr colorWithAlphaComponent:1.0];
         
         [self.continuePhoneButton setConfiguration:continuePhoneButtonConfig];
         [self.continuePhoneButton updateConfiguration];
@@ -403,8 +452,6 @@ static inline void PPDispatchMain(void (^block)(void)) {
     } else {
         [self pp_applyBelowIOS26PhoneFallbackChrome];
     }
-    
-    //[Styling addLiquidGlassBorderToView:self.continuePhoneButton cornerRadius:20];
     
     [self.countryCodePickerBtn setNeedsLayout];
     [self.countryCodePickerBtn layoutIfNeeded];
@@ -493,10 +540,13 @@ static inline void PPDispatchMain(void (^block)(void)) {
     }
     if (@available(iOS 26.0, *)) {
         if (self.countryCodePickerBtn) {
-            [Styling addLiquidGlassBorderToView:self.countryCodePickerBtn cornerRadius:18 color:[[UIColor whiteColor] colorWithAlphaComponent:0.18]];
+            [Styling addLiquidGlassBorderToView:self.countryCodePickerBtn cornerRadius:16 color:[[UIColor whiteColor] colorWithAlphaComponent:0.18]];
         }
         if (self.phoneNumberField) {
-            [Styling addLiquidGlassBorderToView:self.phoneNumberField cornerRadius:18 color:[[UIColor whiteColor] colorWithAlphaComponent:0.86]];
+            UIColor *glassColor = (self.phoneInputIsTooLong || self.phoneInputHasInvalidCharacters)
+                ? [UIColor.systemRedColor colorWithAlphaComponent:0.75]
+                : [[UIColor whiteColor] colorWithAlphaComponent:0.86];
+            [Styling addLiquidGlassBorderToView:self.phoneNumberField cornerRadius:16 color:glassColor];
         }
         if (self.continuePhoneButton) {
             [Styling addLiquidGlassBorderToView:self.continuePhoneButton cornerRadius:18 color:[[UIColor whiteColor] colorWithAlphaComponent:0.10]];
@@ -512,22 +562,22 @@ static inline void PPDispatchMain(void (^block)(void)) {
     __weak typeof(self) w = self;
     PPSelectOptionViewController *vc = [[PPSelectOptionViewController alloc] initWithOptions:data title:@"" row:nil presentationStyle:PPSelectOptionPresentationSheet completion:^(id  _Nullable selectedObject) {
         PPDispatchMain(^{
-            if (![selectedObject isKindOfClass:[CountryCodeModel class]]) {
+            if (!w || ![selectedObject isKindOfClass:[CountryCodeModel class]]) {
                 return;
             }
             CountryCodeModel *selectedCountry = (CountryCodeModel *)selectedObject;
             NSString *safePhoneCode = selectedCountry.phoneCode.length
-            ? selectedCountry.phoneCode
+            ? [w normalizedCountryCode:selectedCountry.phoneCode]
             : (w.currentPhoneCode.length ? w.currentPhoneCode : w.defaultCountryCode);
             if (safePhoneCode.length == 0) {
                 return;
             }
             w.autoDetectedCountry = selectedCountry;
-            self.currentPhoneCode = safePhoneCode;
+            w.currentPhoneCode = safePhoneCode;
             [w pp_applyCountryCodeToButton:safePhoneCode];
             [w.countryCodePickerBtn setNeedsLayout];
             [w.countryCodePickerBtn layoutIfNeeded];
-            [w refreshPhoneLiveState];
+            [w handlePhoneFieldChanged:w.phoneNumberField];
         });
         
     }];
@@ -540,12 +590,11 @@ static inline void PPDispatchMain(void (^block)(void)) {
 
 - (void)showCountries
 {
-    NSMutableArray<CountryCodeModel *> *countries =
-        [GM getMiddleEastCountriesForLanguage:[Language currentLanguageCode]];
+    NSArray<CountryCodeModel *> *countries = [self pp_countriesForSelection];
     if (countries.count == 0) {
         return;
     }
-    [self showPickerSheetWithData:countries];
+    [self showPickerSheetWithData:[countries mutableCopy]];
 }
 
 - (void)setupPhoneAuthSection {
@@ -557,25 +606,38 @@ static inline void PPDispatchMain(void (^block)(void)) {
     } else {
         glassConfig = [UIButtonConfiguration filledButtonConfiguration];
     }
-    NSArray<CountryCodeModel *> *countries = [GM getMiddleEastCountriesForLanguage:[Language currentLanguageCode]];
+    NSArray<CountryCodeModel *> *countries = [self pp_countriesForSelection];
     self.autoDetectedCountry = [self pp_resolveAutomaticCountryFromCountries:countries];
     NSString *resolvedPhoneCode = self.autoDetectedCountry.phoneCode.length
     ? self.autoDetectedCountry.phoneCode
     : [self normalizedCountryCode:self.defaultCountryCode];
     self.currentPhoneCode = [self normalizedCountryCode:resolvedPhoneCode];
 
-    self.countryCodePickerBtn = [PPButtonHelper pp_buttonWithTitle:self.currentPhoneCode font:[GM boldFontWithSize:18] textColor:AppPrimaryClr corners:18 imageName:@"" target:self config:glassConfig btnSize:56 action:@selector(showCountries)];
+    UIFont *pickerFont = PPAuthScaledFont([GM boldFontWithSize:17.0] ?: [UIFont systemFontOfSize:17.0 weight:UIFontWeightBold], UIFontTextStyleHeadline);
+    self.countryCodePickerBtn = [PPButtonHelper pp_buttonWithTitle:self.currentPhoneCode font:pickerFont textColor:AppPrimaryClr corners:16 imageName:@"" target:self config:glassConfig btnSize:56 action:@selector(showCountries)];
     self.countryCodePickerBtn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:PPIOS26() ? 0.12 : 0.78];
     self.countryCodePickerBtn.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
-    [self.countryCodePickerBtn.widthAnchor constraintEqualToConstant:118].active = YES;
+    self.countryCodePickerBtn.layer.cornerRadius = 16.0;
+    if (@available(iOS 13.0, *)) {
+        self.countryCodePickerBtn.layer.cornerCurve = kCACornerCurveContinuous;
+    }
+    [self.countryCodePickerBtn.widthAnchor constraintGreaterThanOrEqualToConstant:112.0].active = YES;
+    [self.countryCodePickerBtn setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [self.countryCodePickerBtn setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     
     
     // Phone Number Field
     self.phoneNumberField = [self createGlassTextField];
     self.phoneNumberField.placeholder = kLang(@"mobileNoField");
     self.phoneNumberField.keyboardType = UIKeyboardTypeASCIICapableNumberPad;
+    self.phoneNumberField.textContentType = UITextContentTypeTelephoneNumber;
+    self.phoneNumberField.autocorrectionType = UITextAutocorrectionTypeNo;
+    self.phoneNumberField.clearButtonMode = UITextFieldViewModeWhileEditing;
+    self.phoneNumberField.returnKeyType = UIReturnKeyDone;
     self.phoneNumberField.backgroundColor = [AppForgroundColr colorWithAlphaComponent:PPIOS26() ? 0.10 : 0.94];
     self.phoneNumberField.delegate = self;
+    self.phoneNumberField.accessibilityLabel = kLang(@"mobileNoField");
+    self.phoneNumberField.accessibilityIdentifier = @"pp.auth.phoneField";
     [self.phoneNumberField addTarget:self action:@selector(handlePhoneFieldChanged:) forControlEvents:UIControlEventEditingChanged];
     // Keep international number entry physical order stable across languages.
     self.phoneStack = [[UIStackView alloc] initWithArrangedSubviews:@[self.countryCodePickerBtn, self.phoneNumberField]];
@@ -592,12 +654,14 @@ static inline void PPDispatchMain(void (^block)(void)) {
 
     UILabel *phoneSectionTitleLabel = [[UILabel alloc] init];
     phoneSectionTitleLabel.text = kLang(@"login_with_phone");
-    phoneSectionTitleLabel.font = [GM boldFontWithSize:18];
+    phoneSectionTitleLabel.font = PPAuthScaledFont([GM boldFontWithSize:18.0] ?: [UIFont systemFontOfSize:18.0 weight:UIFontWeightBold], UIFontTextStyleHeadline);
+    phoneSectionTitleLabel.adjustsFontForContentSizeCategory = YES;
     phoneSectionTitleLabel.textColor = UIColor.labelColor;
     phoneSectionTitleLabel.textAlignment = NSTextAlignmentNatural;
 
     self.phoneLiveLabel = [[UILabel alloc] init];
-    self.phoneLiveLabel.font = [GM MidFontWithSize:14];
+    self.phoneLiveLabel.font = PPAuthScaledFont([GM MidFontWithSize:13.5] ?: [UIFont systemFontOfSize:13.5 weight:UIFontWeightMedium], UIFontTextStyleFootnote);
+    self.phoneLiveLabel.adjustsFontForContentSizeCategory = YES;
     self.phoneLiveLabel.textColor = UIColor.secondaryLabelColor;
     self.phoneLiveLabel.numberOfLines = 0;
     self.phoneLiveLabel.textAlignment = NSTextAlignmentNatural;
@@ -718,18 +782,18 @@ static inline void PPDispatchMain(void (^block)(void)) {
 - (UITextField *)createGlassTextField {
     UITextField *textField = [[UITextField alloc] init];
     textField.translatesAutoresizingMaskIntoConstraints = NO;
-    textField.font = [GM boldFontWithSize:18];
+    textField.font = PPAuthScaledFont([GM boldFontWithSize:18.0] ?: [UIFont systemFontOfSize:18.0 weight:UIFontWeightSemibold], UIFontTextStyleHeadline);
+    textField.adjustsFontForContentSizeCategory = YES;
     textField.textColor = [UIColor labelColor];
     [PPAuthScaffoldView applyInputStyleToView:textField];
-    textField.keyboardType =  UIKeyboardTypeASCIICapable;
+    textField.keyboardType = UIKeyboardTypeASCIICapableNumberPad;
     textField.textAlignment = NSTextAlignmentLeft;
     textField.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
     textField.tintColor = AppPrimaryClr;
-    // Add padding
-    UIView *paddingView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 18, 20)];
+    UIView *paddingView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 16, 20)];
     textField.leftView = paddingView;
     textField.leftViewMode = UITextFieldViewModeAlways;
-    [textField.heightAnchor constraintEqualToConstant:56].active = YES;
+    [textField.heightAnchor constraintGreaterThanOrEqualToConstant:56.0].active = YES;
     
     return textField;
 }
@@ -1035,6 +1099,16 @@ static inline void PPDispatchMain(void (^block)(void)) {
     return nil;
 }
 
+- (BOOL)pp_isValidISOCountryCode:(NSString *)isoCode {
+    NSString *trimmed = [[PPSafeString(isoCode) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] uppercaseString];
+    if (trimmed.length != 2) {
+        return NO;
+    }
+    unichar c0 = [trimmed characterAtIndex:0];
+    unichar c1 = [trimmed characterAtIndex:1];
+    return (c0 >= 'A' && c0 <= 'Z' && c1 >= 'A' && c1 <= 'Z');
+}
+
 - (CountryCodeModel *)pp_resolveAutomaticCountryFromCountries:(NSArray<CountryCodeModel *> *)countries {
     if (countries.count == 0) {
         return nil;
@@ -1044,7 +1118,8 @@ static inline void PPDispatchMain(void (^block)(void)) {
     NSInteger savedCountryID = [[NSUserDefaults standardUserDefaults] integerForKey:@"CountryID"];
 
     CountryModel *currentCountry = CitiesManager.shared.CurrentCountry;
-    NSString *carrierISO = [GM getCurrentCountryFromCarrier];
+    NSString *rawCarrierISO = [GM getCurrentCountryFromCarrier];
+    NSString *carrierISO = [self pp_isValidISOCountryCode:rawCarrierISO] ? rawCarrierISO : @"";
     NSString *localeISO = [[NSLocale currentLocale] objectForKey:NSLocaleCountryCode];
 
     CountryCodeModel *resolved = nil;
@@ -1060,13 +1135,13 @@ static inline void PPDispatchMain(void (^block)(void)) {
             resolved = [self pp_countryWithID:savedCountryID inCountries:countries];
         }
     }
-    if (!resolved) {
-        resolved = [self pp_countryWithISOCode:PPSafeString(carrierISO) inCountries:countries];
+    if (!resolved && carrierISO.length == 2) {
+        resolved = [self pp_countryWithISOCode:carrierISO inCountries:countries];
     }
-    if (!resolved) {
+    if (!resolved && [self pp_isValidISOCountryCode:currentCountry.iso]) {
         resolved = [self pp_countryWithISOCode:PPSafeString(currentCountry.iso) inCountries:countries];
     }
-    if (!resolved) {
+    if (!resolved && [self pp_isValidISOCountryCode:localeISO]) {
         resolved = [self pp_countryWithISOCode:PPSafeString(localeISO) inCountries:countries];
     }
     if (!resolved) {
@@ -1090,38 +1165,221 @@ static inline void PPDispatchMain(void (^block)(void)) {
     }
     NSString *flag = PPSafeString(self.autoDetectedCountry.flag);
     NSString *displayTitle = flag.length > 0 ? [NSString stringWithFormat:@"%@ %@", flag, safePhoneCode] : safePhoneCode;
-    if (@available(iOS 26.0, *)) {
-        UIButtonConfiguration *config = self.countryCodePickerBtn.configuration;
+    UIFont *pickerFont = PPAuthScaledFont([GM boldFontWithSize:17.0] ?: [UIFont systemFontOfSize:17.0 weight:UIFontWeightBold], UIFontTextStyleHeadline);
+    if (@available(iOS 15.0, *)) {
+        UIButtonConfiguration *config = self.countryCodePickerBtn.configuration ?: [UIButtonConfiguration plainButtonConfiguration];
         NSMutableAttributedString *title =
         [[NSMutableAttributedString alloc] initWithString:displayTitle
                                                 attributes:@{
-            NSFontAttributeName: [GM boldFontWithSize:18],
+            NSFontAttributeName: pickerFont,
             NSForegroundColorAttributeName: AppPrimaryClr
         }];
         config.attributedTitle = title;
+        config.baseForegroundColor = AppPrimaryClr;
+        UIImageSymbolConfiguration *chevronConfig =
+        [UIImageSymbolConfiguration configurationWithPointSize:11.0 weight:UIImageSymbolWeightBold];
+        config.image = [UIImage systemImageNamed:@"chevron.down" withConfiguration:chevronConfig];
+        config.imagePlacement = NSDirectionalRectEdgeTrailing;
+        config.imagePadding = 5.0;
         self.countryCodePickerBtn.configuration = config;
     } else {
         [self.countryCodePickerBtn setTitle:displayTitle forState:UIControlStateNormal];
         [self.countryCodePickerBtn setTitleColor:AppPrimaryClr forState:UIControlStateNormal];
-        self.countryCodePickerBtn.titleLabel.font = [GM boldFontWithSize:18];
+        self.countryCodePickerBtn.titleLabel.font = pickerFont;
     }
+
+    NSString *countryName = PPSafeString(self.autoDetectedCountry.country);
+    self.countryCodePickerBtn.accessibilityLabel = countryName.length > 0
+        ? [NSString stringWithFormat:@"%@, %@", countryName, safePhoneCode]
+        : safePhoneCode;
+}
+
+- (NSArray<CountryCodeModel *> *)pp_countriesForSelection {
+    return [GM getMiddleEastCountriesForLanguage:[Language currentLanguageCode]] ?: @[];
+}
+
+- (NSArray<CountryCodeModel *> *)pp_countriesSortedByDialLength {
+    if (self.cachedCountriesByDialLength.count > 0) {
+        return self.cachedCountriesByDialLength;
+    }
+    NSArray<CountryCodeModel *> *countries = [self pp_countriesForSelection];
+    NSArray<CountryCodeModel *> *sorted = [countries sortedArrayUsingComparator:^NSComparisonResult(CountryCodeModel *a, CountryCodeModel *b) {
+        NSString *dialA = [self normalizedPhoneDigitsFromRawInput:[self normalizedCountryCode:a.phoneCode] hasInvalidCharacters:NULL];
+        NSString *dialB = [self normalizedPhoneDigitsFromRawInput:[self normalizedCountryCode:b.phoneCode] hasInvalidCharacters:NULL];
+        if (dialA.length != dialB.length) {
+            return dialA.length > dialB.length ? NSOrderedAscending : NSOrderedDescending;
+        }
+        return [dialA compare:dialB];
+    }];
+    self.cachedCountriesByDialLength = sorted;
+    return sorted;
+}
+
+- (NSString *)pp_stripLeadingZeroTrunkDigits:(NSString *)digits {
+    NSString *trimmed = digits ?: @"";
+    while ([trimmed hasPrefix:@"0"] && trimmed.length > 0) {
+        trimmed = [trimmed substringFromIndex:1];
+    }
+    return trimmed;
+}
+
+- (NSString *)pp_resolvePhoneInputFromRaw:(NSString *)rawInput
+                         rebuiltFieldText:(NSString * _Nullable * _Nullable)rebuiltFieldText
+                     hasInvalidCharacters:(BOOL * _Nullable)hasInvalidCharacters
+                         didUpdateCountry:(BOOL * _Nullable)didUpdateCountry {
+    NSCharacterSet *bidiAndSpace = [NSCharacterSet characterSetWithCharactersInString:@"\u200E\u200F\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069\u00A0"];
+    NSMutableString *cleanedInput = [NSMutableString string];
+    NSString *trimmed = [rawInput ?: @"" stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    for (NSUInteger i = 0; i < trimmed.length; i++) {
+        unichar ch = [trimmed characterAtIndex:i];
+        if (![bidiAndSpace characterIsMember:ch]) {
+            [cleanedInput appendFormat:@"%C", ch];
+        }
+    }
+
+    BOOL hasLeadingPlus = [cleanedInput hasPrefix:@"+"];
+    BOOL invalidFound = NO;
+    NSString *rawDigits = [self normalizedPhoneDigitsFromRawInput:cleanedInput hasInvalidCharacters:&invalidFound];
+    NSString *candidateDigits = rawDigits ?: @"";
+    BOOL hasExplicitIntlPrefix = hasLeadingPlus || ([candidateDigits hasPrefix:@"00"] && candidateDigits.length > 4);
+    while ((hasLeadingPlus || hasExplicitIntlPrefix) && [candidateDigits hasPrefix:@"00"] && candidateDigits.length > 4) {
+        candidateDigits = [candidateDigits substringFromIndex:2];
+    }
+
+    NSString *currentDialCode = [self normalizedCountryCode:self.currentPhoneCode];
+    NSString *currentDialDigits = [self normalizedPhoneDigitsFromRawInput:currentDialCode hasInvalidCharacters:NULL];
+    NSUInteger minDigits = kPPMinimumPhoneDigits;
+    NSUInteger maxDigits = 12;
+    PPResolvePhoneBoundsForDialDigits(currentDialDigits, &minDigits, &maxDigits);
+
+    BOOL updatedCountry = NO;
+    NSString *fieldText = candidateDigits;
+    if (hasLeadingPlus || hasExplicitIntlPrefix) {
+        CountryCodeModel *matchedCountry = nil;
+        NSString *matchedDialDigits = nil;
+        NSString *matchedNational = nil;
+        for (CountryCodeModel *country in [self pp_countriesSortedByDialLength]) {
+            NSString *cDialDigits = [self normalizedPhoneDigitsFromRawInput:[self normalizedCountryCode:country.phoneCode] hasInvalidCharacters:NULL];
+            if (cDialDigits.length > 0 && [candidateDigits hasPrefix:cDialDigits]) {
+                NSString *rest = [self pp_stripLeadingZeroTrunkDigits:[candidateDigits substringFromIndex:cDialDigits.length]];
+                if (rest.length >= kPPMinimumPhoneDigits) {
+                    matchedCountry = country;
+                    matchedDialDigits = cDialDigits;
+                    matchedNational = rest;
+                    break;
+                }
+            }
+        }
+        if (matchedCountry && matchedNational.length > 0) {
+            NSString *newDialCode = [@"+" stringByAppendingString:matchedDialDigits];
+            self.autoDetectedCountry = matchedCountry;
+            if (![self.currentPhoneCode isEqualToString:newDialCode]) {
+                self.currentPhoneCode = newDialCode;
+                updatedCountry = YES;
+            }
+            fieldText = matchedNational;
+        } else if (currentDialDigits.length > 0 && [candidateDigits hasPrefix:currentDialDigits]) {
+            NSString *rest = [self pp_stripLeadingZeroTrunkDigits:[candidateDigits substringFromIndex:currentDialDigits.length]];
+            if (rest.length > 0) {
+                fieldText = rest;
+            }
+        }
+    } else if (candidateDigits.length > maxDigits) {
+        if (currentDialDigits.length > 0 && [candidateDigits hasPrefix:currentDialDigits]) {
+            NSString *rest = [self pp_stripLeadingZeroTrunkDigits:[candidateDigits substringFromIndex:currentDialDigits.length]];
+            if (rest.length >= kPPMinimumPhoneDigits) {
+                fieldText = rest;
+            }
+        } else if (![candidateDigits hasPrefix:@"0"]) {
+            for (CountryCodeModel *country in [self pp_countriesSortedByDialLength]) {
+                NSString *cDialDigits = [self normalizedPhoneDigitsFromRawInput:[self normalizedCountryCode:country.phoneCode] hasInvalidCharacters:NULL];
+                if (cDialDigits.length == 0 || ![candidateDigits hasPrefix:cDialDigits]) {
+                    continue;
+                }
+                NSString *rest = [self pp_stripLeadingZeroTrunkDigits:[candidateDigits substringFromIndex:cDialDigits.length]];
+                NSUInteger cMin = kPPMinimumPhoneDigits;
+                NSUInteger cMax = 12;
+                PPResolvePhoneBoundsForDialDigits(cDialDigits, &cMin, &cMax);
+                if (rest.length >= cMin && rest.length <= cMax) {
+                    NSString *newDialCode = [@"+" stringByAppendingString:cDialDigits];
+                    self.autoDetectedCountry = country;
+                    if (![self.currentPhoneCode isEqualToString:newDialCode]) {
+                        self.currentPhoneCode = newDialCode;
+                        updatedCountry = YES;
+                    }
+                    fieldText = rest;
+                    break;
+                }
+            }
+        }
+    }
+
+    NSString *significantDigits = [self pp_stripLeadingZeroTrunkDigits:fieldText];
+    if (rebuiltFieldText) {
+        *rebuiltFieldText = fieldText;
+    }
+    if (hasInvalidCharacters) {
+        *hasInvalidCharacters = invalidFound;
+    }
+    if (didUpdateCountry) {
+        *didUpdateCountry = updatedCountry;
+    }
+    return significantDigits;
 }
 
 - (void)handlePhoneFieldChanged:(UITextField *)textField {
-    NSString *digits = [self normalizedPhoneDigitsFromRawInput:textField.text hasInvalidCharacters:NULL];
-    if (![textField.text isEqualToString:digits]) {
-        textField.text = digits;
+    NSString *rebuiltField = nil;
+    BOOL hasInvalid = NO;
+    BOOL updatedCountry = NO;
+    NSString *significantDigits = [self pp_resolvePhoneInputFromRaw:textField.text
+                                                   rebuiltFieldText:&rebuiltField
+                                               hasInvalidCharacters:&hasInvalid
+                                                   didUpdateCountry:&updatedCountry];
+    if (rebuiltField && ![textField.text isEqualToString:rebuiltField]) {
+        textField.text = rebuiltField;
     }
-    self.normalizedPhoneDigits = digits;
-    [self refreshPhoneLiveState];
+    if (updatedCountry) {
+        [self pp_applyCountryCodeToButton:self.currentPhoneCode];
+    }
+    self.normalizedPhoneDigits = significantDigits;
+    self.phoneInputHasInvalidCharacters = hasInvalid;
     [self updateContinuePhoneButtonState];
 }
 
 - (void)refreshPhoneLiveState {
     NSString *countryCode = [self normalizedCountryCode:self.currentPhoneCode];
-    BOOL hasInvalidCharacters = NO;
-    NSString *digits = [self normalizedPhoneDigitsFromRawInput:self.phoneNumberField.text hasInvalidCharacters:&hasInvalidCharacters];
-    self.normalizedPhoneDigits = digits;
+    NSString *dialDigits = [self normalizedPhoneDigitsFromRawInput:countryCode hasInvalidCharacters:NULL];
+    NSUInteger minDigits = kPPMinimumPhoneDigits;
+    NSUInteger maxDigits = 12;
+    PPResolvePhoneBoundsForDialDigits(dialDigits, &minDigits, &maxDigits);
+
+    NSString *digits = self.normalizedPhoneDigits ?: @"";
+    BOOL hasText = self.phoneNumberField.text.length > 0;
+    BOOL tooLong = (digits.length > maxDigits) || ((dialDigits.length + digits.length) > kPPMaxE164TotalDigits);
+    self.phoneInputIsTooLong = tooLong;
+
+    BOOL showErrorChrome = self.phoneInputHasInvalidCharacters || tooLong;
+    [PPAuthScaffoldView applyValidationStyleToInputView:self.phoneNumberField
+                                                focused:self.phoneNumberField.isFirstResponder
+                                                isError:showErrorChrome];
+
+    if (!hasText && digits.length == 0) {
+        self.phoneLiveLabel.text = kLang(@"auth_phone_live_hint");
+        self.phoneLiveLabel.textColor = UIColor.secondaryLabelColor;
+        return;
+    }
+
+    if (self.phoneInputHasInvalidCharacters) {
+        self.phoneLiveLabel.text = kLang(@"auth_phone_digits_only");
+        self.phoneLiveLabel.textColor = UIColor.systemRedColor;
+        return;
+    }
+
+    if (tooLong) {
+        self.phoneLiveLabel.text = kLang(@"auth_phone_error_too_long");
+        self.phoneLiveLabel.textColor = UIColor.systemRedColor;
+        return;
+    }
 
     if (digits.length == 0) {
         self.phoneLiveLabel.text = kLang(@"auth_phone_live_hint");
@@ -1129,11 +1387,14 @@ static inline void PPDispatchMain(void (^block)(void)) {
         return;
     }
 
-    NSString *preview = [NSString stringWithFormat:@"%@%@", countryCode ?: @"", digits ?: @""];
-    self.phoneLiveLabel.text = [NSString stringWithFormat:kLang(@"auth_phone_live_ready"), preview];
-    self.phoneLiveLabel.textColor = (digits.length >= kPPMinimumPhoneDigits && !hasInvalidCharacters)
-    ? AppPrimaryClr
-    : UIColor.secondaryLabelColor;
+    NSString *preview = [NSString stringWithFormat:@"%@%@", countryCode ?: @"", digits];
+    BOOL isReady = (digits.length >= minDigits);
+    self.phoneLiveLabel.text = isReady
+        ? [NSString stringWithFormat:@"✓ %@", [NSString stringWithFormat:kLang(@"auth_phone_live_ready"), preview]]
+        : [NSString stringWithFormat:kLang(@"auth_phone_live_ready"), preview];
+    self.phoneLiveLabel.textColor = isReady
+        ? (AppPrimaryClr ?: UIColor.labelColor)
+        : UIColor.secondaryLabelColor;
 }
 
 - (void)pp_lockCountryCodePicker {
@@ -1167,8 +1428,50 @@ static inline void PPDispatchMain(void (^block)(void)) {
     return [[parts componentsJoinedByString:@" "] lowercaseString];
 }
 
+- (NSError *)pp_resolvedFirebaseAuthErrorIn:(NSError *)error {
+    NSError *cursor = error;
+    for (NSInteger depth = 0; depth < 4 && [cursor isKindOfClass:NSError.class]; depth++) {
+        if ([cursor.domain isEqualToString:FIRAuthErrorDomain]) {
+            return cursor;
+        }
+        cursor = cursor.userInfo[NSUnderlyingErrorKey];
+    }
+    return nil;
+}
+
 - (NSString *)pp_localizedAuthMessageForError:(NSError *)error fallbackKey:(NSString *)fallbackKey {
+    NSError *authError = [self pp_resolvedFirebaseAuthErrorIn:error];
     NSString *joined = [self pp_joinedErrorTextForError:error];
+
+    if (authError) {
+        switch (authError.code) {
+            case FIRAuthErrorCodeTooManyRequests:
+            case FIRAuthErrorCodeQuotaExceeded:
+                return kLang(@"auth_phone_error_rate_limited");
+            case FIRAuthErrorCodeNetworkError:
+                return kLang(@"auth_network_error_message");
+            case FIRAuthErrorCodeAppNotVerified:
+            case FIRAuthErrorCodeMissingAppToken:
+            case FIRAuthErrorCodeCaptchaCheckFailed:
+                return kLang(@"auth_app_verification_failed_message");
+            case FIRAuthErrorCodeMissingPhoneNumber:
+                return kLang(@"auth_phone_required_message");
+            case FIRAuthErrorCodeInvalidPhoneNumber:
+                if ([joined containsString:@"too_long"] || [joined containsString:@"too long"]) {
+                    return kLang(@"auth_phone_error_too_long");
+                }
+                if ([joined containsString:@"too_short"] || [joined containsString:@"too short"]) {
+                    return kLang(@"auth_phone_error_too_short");
+                }
+                return kLang(@"auth_phone_error_invalid");
+            default:
+                break;
+        }
+    }
+
+    if ([error.domain isEqualToString:NSURLErrorDomain]) {
+        return kLang(@"auth_network_error_message");
+    }
     if ([joined containsString:@"too_long"] || [joined containsString:@"too long"]) {
         return kLang(@"auth_phone_error_too_long");
     }
@@ -1207,21 +1510,31 @@ static inline void PPDispatchMain(void (^block)(void)) {
 }
 
 - (NSString *)normalizedPhoneDigitsFromRawInput:(NSString *)rawInput hasInvalidCharacters:(BOOL *)hasInvalidCharacters {
-    NSString *trimmed = [[rawInput ?: @"" stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] stringByReplacingOccurrencesOfString:@" " withString:@""];
+    NSCharacterSet *formattingSet = [NSCharacterSet characterSetWithCharactersInString:@" -().+/\u00A0\u200E\u200F\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069"];
+    NSString *trimmed = [rawInput ?: @"" stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     NSCharacterSet *digitsSet = [NSCharacterSet decimalDigitCharacterSet];
     NSMutableString *digits = [NSMutableString string];
     BOOL invalidCharacterFound = NO;
     
     for (NSUInteger i = 0; i < trimmed.length; i++) {
         unichar ch = [trimmed characterAtIndex:i];
-        if ([digitsSet characterIsMember:ch]) {
+        if (ch >= '0' && ch <= '9') {
+            [digits appendFormat:@"%C", ch];
+        } else if (ch >= 0x0660 && ch <= 0x0669) {
+            [digits appendFormat:@"%c", (char)('0' + (ch - 0x0660))];
+        } else if (ch >= 0x06F0 && ch <= 0x06F9) {
+            [digits appendFormat:@"%c", (char)('0' + (ch - 0x06F0))];
+        } else if ([digitsSet characterIsMember:ch]) {
             NSString *rawDigit = [NSString stringWithFormat:@"%C", ch];
             NSString *latinDigit = [rawDigit stringByApplyingTransform:NSStringTransformToLatin reverse:NO] ?: rawDigit;
-            NSCharacterSet *asciiDigits = [NSCharacterSet characterSetWithCharactersInString:@"0123456789"];
             unichar normalized = latinDigit.length > 0 ? [latinDigit characterAtIndex:0] : 0;
-            if ([asciiDigits characterIsMember:normalized]) {
+            if (normalized >= '0' && normalized <= '9') {
                 [digits appendFormat:@"%C", normalized];
             } else {
+                invalidCharacterFound = YES;
+            }
+        } else if ([formattingSet characterIsMember:ch]) {
+            if (ch == '+' && (i > 0 || digits.length > 0)) {
                 invalidCharacterFound = YES;
             }
         } else {
@@ -1243,7 +1556,7 @@ static inline void PPDispatchMain(void (^block)(void)) {
             titleColor = [AppPrimaryClr colorWithAlphaComponent:0.64];
         }
         NSDictionary *attributes = @{
-            NSFontAttributeName: [GM boldFontWithSize:17],
+            NSFontAttributeName: PPAuthScaledFont([GM boldFontWithSize:17.0] ?: [UIFont systemFontOfSize:17.0 weight:UIFontWeightBold], UIFontTextStyleHeadline),
             NSForegroundColorAttributeName: titleColor
         };
         config.attributedTitle = [[NSAttributedString alloc] initWithString:title attributes:attributes];
@@ -1260,9 +1573,26 @@ static inline void PPDispatchMain(void (^block)(void)) {
     BOOL onCooldown = self.phoneCooldownRemaining > 0;
     BOOL isAuthLocked = self.isAuthenticating;
     BOOL hasInvalidCharacters = NO;
-    NSString *digits = [self normalizedPhoneDigitsFromRawInput:self.phoneNumberField.text hasInvalidCharacters:&hasInvalidCharacters];
+    BOOL updatedCountry = NO;
+    NSString *digits = [self pp_resolvePhoneInputFromRaw:self.phoneNumberField.text
+                                        rebuiltFieldText:NULL
+                                    hasInvalidCharacters:&hasInvalidCharacters
+                                        didUpdateCountry:&updatedCountry];
+    if (updatedCountry) {
+        [self pp_applyCountryCodeToButton:self.currentPhoneCode];
+    }
+    NSString *countryCode = [self normalizedCountryCode:self.currentPhoneCode];
+    NSString *dialDigits = [self normalizedPhoneDigitsFromRawInput:countryCode hasInvalidCharacters:NULL];
+    NSUInteger minDigits = kPPMinimumPhoneDigits;
+    NSUInteger maxDigits = 12;
+    PPResolvePhoneBoundsForDialDigits(dialDigits, &minDigits, &maxDigits);
+
     self.normalizedPhoneDigits = digits;
-    BOOL hasValidPhone = (digits.length >= kPPMinimumPhoneDigits && !hasInvalidCharacters);
+    self.phoneInputHasInvalidCharacters = hasInvalidCharacters;
+    BOOL tooLong = (digits.length > maxDigits) || ((dialDigits.length + digits.length) > kPPMaxE164TotalDigits);
+    self.phoneInputIsTooLong = tooLong;
+
+    BOOL hasValidPhone = (digits.length >= minDigits && !tooLong && !hasInvalidCharacters);
     BOOL enabled = !onCooldown && !isAuthLocked && hasValidPhone;
     self.continuePhoneButton.enabled = enabled;
     [PPAuthScaffoldView applyPrimaryButtonStyleToButton:self.continuePhoneButton enabled:enabled loading:self.isAuthenticating];
@@ -1278,6 +1608,23 @@ static inline void PPDispatchMain(void (^block)(void)) {
     }
 
     [self refreshPhoneLiveState];
+}
+
+- (void)pp_nudgePhoneFieldInvalidFeedback {
+    UINotificationFeedbackGenerator *haptic = [[UINotificationFeedbackGenerator alloc] init];
+    [haptic notificationOccurred:UINotificationFeedbackTypeError];
+    if (self.phoneLiveLabel.text.length > 0) {
+        UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, self.phoneLiveLabel.text);
+    }
+    if (!self.phoneNumberField || UIAccessibilityIsReduceMotionEnabled()) {
+        return;
+    }
+    CAKeyframeAnimation *shake = [CAKeyframeAnimation animationWithKeyPath:@"position.x"];
+    shake.values = @[@0, @10, @-10, @6, @-4, @0];
+    shake.keyTimes = @[@0, @0.2, @0.45, @0.7, @0.88, @1];
+    shake.duration = 0.28;
+    shake.additive = YES;
+    [self.phoneNumberField.layer addAnimation:shake forKey:@"pp.phone.invalid"];
 }
 
 - (void)startPhoneSMSCooldown {
@@ -1311,41 +1658,72 @@ static inline void PPDispatchMain(void (^block)(void)) {
     [self updateContinuePhoneButtonState];
 }
 - (void)handlePhoneSignIn {
-    NSString *countryCode = [self normalizedCountryCode:self.currentPhoneCode];
+    NSString *rebuiltField = nil;
     BOOL hasInvalidCharacters = NO;
-    NSString *phoneDigits = [self normalizedPhoneDigitsFromRawInput:self.phoneNumberField.text hasInvalidCharacters:&hasInvalidCharacters];
-    
+    BOOL didUpdateCountry = NO;
+    NSString *phoneDigits = [self pp_resolvePhoneInputFromRaw:self.phoneNumberField.text
+                                             rebuiltFieldText:&rebuiltField
+                                         hasInvalidCharacters:&hasInvalidCharacters
+                                             didUpdateCountry:&didUpdateCountry];
+    if (rebuiltField && ![self.phoneNumberField.text isEqualToString:rebuiltField]) {
+        self.phoneNumberField.text = rebuiltField;
+    }
+    if (didUpdateCountry) {
+        [self pp_applyCountryCodeToButton:self.currentPhoneCode];
+    }
+
+    NSString *countryCode = [self normalizedCountryCode:self.currentPhoneCode];
+    NSString *dialDigits = [self normalizedPhoneDigitsFromRawInput:countryCode hasInvalidCharacters:NULL];
+    NSUInteger minDigits = kPPMinimumPhoneDigits;
+    NSUInteger maxDigits = 12;
+    PPResolvePhoneBoundsForDialDigits(dialDigits, &minDigits, &maxDigits);
+
+    self.normalizedPhoneDigits = phoneDigits;
+    self.phoneInputHasInvalidCharacters = hasInvalidCharacters;
+    self.phoneInputIsTooLong = (phoneDigits.length > maxDigits) || ((dialDigits.length + phoneDigits.length) > kPPMaxE164TotalDigits);
+    [self refreshPhoneLiveState];
+
     if (phoneDigits.length == 0) {
+        [self pp_nudgePhoneFieldInvalidFeedback];
         [PPAlertHelper showWarningIn:self
                                title:kLang(@"auth_phone_required_title")
                             subtitle:kLang(@"auth_phone_required_message")];
         return;
     }
-    
+
     if (hasInvalidCharacters) {
+        [self pp_nudgePhoneFieldInvalidFeedback];
         [PPAlertHelper showWarningIn:self
                                title:kLang(@"auth_error_title")
                             subtitle:kLang(@"auth_phone_digits_only")];
         return;
     }
-    
-    if (phoneDigits.length < kPPMinimumPhoneDigits) {
+
+    if (self.phoneInputIsTooLong) {
+        [self pp_nudgePhoneFieldInvalidFeedback];
         [PPAlertHelper showWarningIn:self
                                title:kLang(@"auth_error_title")
-                            subtitle:kLang(@"auth_phone_error_invalid")];
+                            subtitle:kLang(@"auth_phone_error_too_long")];
         return;
     }
-    
+
+    if (phoneDigits.length < minDigits) {
+        [self pp_nudgePhoneFieldInvalidFeedback];
+        [PPAlertHelper showWarningIn:self
+                               title:kLang(@"auth_error_title")
+                            subtitle:kLang(@"auth_phone_error_too_short")];
+        return;
+    }
+
     NSString *fullNumber = [NSString stringWithFormat:@"%@%@", countryCode, phoneDigits];
     self.normalizedPhoneDigits = phoneDigits;
     self.currentPhoneCode = countryCode;
-    self.phoneNumberField.text = phoneDigits;
     self.isAuthenticating = YES;
     self.isRequestingPhoneVerification = YES;
     self.phoneVerificationRequestToken += 1;
     NSUInteger requestToken = self.phoneVerificationRequestToken;
     [self updateContinuePhoneButtonState];
-    
+
     [PPHUD showIndeterminateIn:self.view
                           title:kLang(@"auth_sending_code_title")
                        subtitle:nil];
@@ -1376,43 +1754,44 @@ static inline void PPDispatchMain(void (^block)(void)) {
                              title:kLang(@"auth_sending_code_failed_title")
                           subtitle:timeoutMessage];
     });
-    
+
     [[FIRPhoneAuthProvider provider] verifyPhoneNumber:fullNumber
                                             UIDelegate:nil
                                             completion:^(NSString * _Nullable verificationID, NSError * _Nullable error) {
         PPDispatchMain(^{
-            if (self.phoneVerificationRequestToken != requestToken) {
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf || strongSelf.phoneVerificationRequestToken != requestToken) {
                 return;
             }
-            self.isRequestingPhoneVerification = NO;
+            strongSelf.isRequestingPhoneVerification = NO;
             [PPHUD dismiss];
-            self.isAuthenticating = NO;
-            [self setInteractionEnabled:YES];
-            [self updateContinuePhoneButtonState];
-            
+            strongSelf.isAuthenticating = NO;
+            [strongSelf setInteractionEnabled:YES];
+            [strongSelf updateContinuePhoneButtonState];
+
             if (error) {
-                [self notifySignInFailure:error];
-                [PPAlertHelper showErrorIn:self
+                [strongSelf notifySignInFailure:error];
+                [PPAlertHelper showErrorIn:strongSelf
                                      title:kLang(@"auth_sending_code_failed_title")
-                                  subtitle:[self pp_localizedAuthMessageForError:error
-                                                                    fallbackKey:@"auth_sending_code_failed_message"]];
+                                  subtitle:[strongSelf pp_localizedAuthMessageForError:error
+                                                                           fallbackKey:@"auth_sending_code_failed_message"]];
                 return;
             }
             if (verificationID.length == 0) {
                 NSError *verificationError = [NSError errorWithDomain:@"PPAuth"
                                                                  code:1001
                                                              userInfo:@{NSLocalizedDescriptionKey: kLang(@"auth_verification_start_failed")}];
-                [self notifySignInFailure:verificationError];
-                [PPAlertHelper showErrorIn:self
+                [strongSelf notifySignInFailure:verificationError];
+                [PPAlertHelper showErrorIn:strongSelf
                                      title:kLang(@"auth_sending_code_failed_title")
                                   subtitle:kLang(@"auth_verification_start_failed")];
                 return;
             }
-            
-            self.verificationID = verificationID;
-            [self startPhoneSMSCooldown];
-            
-            [self promptForVerificationCode];
+
+            strongSelf.verificationID = verificationID;
+            [strongSelf startPhoneSMSCooldown];
+
+            [strongSelf promptForVerificationCode];
         });
     }];
 }
@@ -2469,21 +2848,13 @@ static inline void PPDispatchMain(void (^block)(void)) {
 #pragma mark - Utility Methods
 
 - (void)startAmbientGlowAnimationsIfNeeded {
-    if (self.didStartAmbientGlowAnimation || UIAccessibilityIsReduceMotionEnabled()) {
+    if (self.didStartAmbientGlowAnimation) {
         return;
     }
     self.didStartAmbientGlowAnimation = YES;
 
-    [self pp_startFloatingAnimationForGlowView:self.backgroundTopGlowView
-                                   translation:CGPointMake(-22.0, 18.0)
-                                         scale:1.07
-                                   targetAlpha:0.48
-                                      duration:8.8];
-    [self pp_startFloatingAnimationForGlowView:self.backgroundBottomGlowView
-                                   translation:CGPointMake(24.0, -18.0)
-                                         scale:1.09
-                                   targetAlpha:0.38
-                                      duration:10.4];
+    self.backgroundTopGlowView.transform = CGAffineTransformIdentity;
+    self.backgroundBottomGlowView.transform = CGAffineTransformIdentity;
 }
 
 - (void)pp_animateEntranceIfNeeded {
@@ -2500,33 +2871,27 @@ static inline void PPDispatchMain(void (^block)(void)) {
 
 - (void)textFieldDidBeginEditing:(UITextField *)textField {
     if (textField == self.phoneNumberField) {
-        [PPAuthScaffoldView applyFocusStyleToInputView:textField focused:YES];
+        [PPAuthScaffoldView applyValidationStyleToInputView:textField
+                                                    focused:YES
+                                                    isError:(self.phoneInputIsTooLong || self.phoneInputHasInvalidCharacters)];
     }
 }
 
 - (void)textFieldDidEndEditing:(UITextField *)textField {
     if (textField == self.phoneNumberField) {
-        [PPAuthScaffoldView applyFocusStyleToInputView:textField focused:NO];
+        [PPAuthScaffoldView applyValidationStyleToInputView:textField
+                                                    focused:NO
+                                                    isError:(self.phoneInputIsTooLong || self.phoneInputHasInvalidCharacters)];
     }
 }
 
-- (void)pp_startFloatingAnimationForGlowView:(UIView *)glowView
-                                 translation:(CGPoint)translation
-                                       scale:(CGFloat)scale
-                                 targetAlpha:(CGFloat)targetAlpha
-                                    duration:(NSTimeInterval)duration {
-    if (!glowView) {
-        return;
+- (BOOL)textFieldShouldReturn:(UITextField *)textField {
+    if (textField == self.phoneNumberField) {
+        [textField resignFirstResponder];
+        [self handlePhoneSignIn];
+        return NO;
     }
-
-    [UIView animateWithDuration:duration
-                          delay:0.0
-                        options:UIViewAnimationOptionAutoreverse | UIViewAnimationOptionRepeat | UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionCurveEaseInOut
-                     animations:^{
-        glowView.transform = CGAffineTransformConcat(CGAffineTransformMakeTranslation(translation.x, translation.y),
-                                                     CGAffineTransformMakeScale(scale, scale));
-        glowView.alpha = targetAlpha;
-    } completion:nil];
+    return YES;
 }
 
 - (void)pp_addPressAnimationToButton:(UIButton *)button {

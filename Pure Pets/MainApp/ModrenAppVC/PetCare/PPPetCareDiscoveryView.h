@@ -22,6 +22,7 @@ typedef NS_ENUM(NSInteger, PPPetCareDiscoveryState) {
 @property (nonatomic, strong, readonly) UIButton *clinicsButton;
 @property (nonatomic, strong, readonly) UIButton *kindButton;
 @property (nonatomic, strong, readonly) UIButton *filterButton;
+@property (nonatomic, strong, readonly) UIButton *resetFiltersButton;
 @property (nonatomic, strong, readonly) UIButton *primaryButton;
 @property (nonatomic, strong, readonly) UIButton *alternateButton;
 @property (nonatomic, strong, readonly) UIButton *refreshButton;

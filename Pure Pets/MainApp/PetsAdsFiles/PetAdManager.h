@@ -82,6 +82,8 @@ typedef NS_ENUM(NSInteger, PPItemInteractionType) {
 - (void)fetchLatestAdsWithLimit:(NSInteger)limit
                      completion:(void (^)(NSArray<PetAd *> *ads))completion;
 
+- (void)fetchLatestAdsWithLimit:(NSInteger)limit completionWithError:(PetAdListCompletion)completion;
+
 /// Exact, uncapped active public advertisements for the supplied main-kind.
 /// A positive category is required. Query failures are surfaced and never
 /// represented as a successful empty result.

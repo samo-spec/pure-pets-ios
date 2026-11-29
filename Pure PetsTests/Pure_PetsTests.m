@@ -222,6 +222,37 @@
     XCTAssertTrue(discovery.primaryButton.isHidden);
 }
 
+
+- (void)testPetCareDiscoveryHeaderFillsAvailableWidthAcrossSectionsAndSizes
+{
+    PPPetCareDiscoveryView *discovery = [[PPPetCareDiscoveryView alloc] initWithFrame:CGRectZero];
+    for (NSNumber *direction in @[@(UISemanticContentAttributeForceRightToLeft),
+                                 @(UISemanticContentAttributeForceLeftToRight)]) {
+        for (NSNumber *size in @[@320, @390, @428, @1024, @390]) {
+            CGFloat width = size.doubleValue;
+            CGFloat expected = MIN(width - 40.0, 920.0);
+            for (NSNumber *section in @[@(PPPetCareInitialSectionMedicines),
+                                        @(PPPetCareInitialSectionVeterinarians),
+                                        @(PPPetCareInitialSectionClinics)]) {
+                [discovery configureForSection:section.integerValue kindName:nil filterName:nil
+                                          count:2 state:PPPetCareDiscoveryStateResults loading:NO animated:NO];
+                discovery.semanticContentAttribute = direction.integerValue;
+                CGFloat height = [discovery fittingHeightForWidth:width];
+                discovery.frame = CGRectMake(0, 0, width, height);
+                [discovery setNeedsLayout];
+                [discovery layoutIfNeeded];
+                UIView *finder = [discovery valueForKey:@"finderConsoleSurface"];
+                UIStackView *stack = [discovery valueForKey:@"stack"];
+                XCTAssertEqualWithAccuracy(CGRectGetWidth(stack.bounds), expected, 1.0);
+                XCTAssertEqualWithAccuracy(CGRectGetWidth(finder.bounds), expected, 1.0);
+                XCTAssertGreaterThan(CGRectGetWidth(discovery.searchField.bounds), 100.0);
+                XCTAssertGreaterThanOrEqual(CGRectGetWidth(discovery.vetsButton.bounds), 44.0);
+                XCTAssertGreaterThan(height, 0.0);
+            }
+        }
+    }
+}
+
 @end
 
 @implementation Pure_PetsTests

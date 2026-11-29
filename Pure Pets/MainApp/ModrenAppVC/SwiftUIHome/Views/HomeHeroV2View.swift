@@ -112,6 +112,7 @@ struct HomeHeroV2View: View {
     let selectedIndex: Int
     var categories: [HomeCategoryModel] = []
     var selectedCategoryID: Int? = nil
+    var discloseCampaign = false
     let onSelect: (Int) -> Void
     let onPrimaryAction: () -> Void
     let onSecondaryAction: () -> Void
@@ -220,18 +221,11 @@ struct HomeHeroV2View: View {
         .padding(.vertical, PPSpace.md)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
-            if !embeddedInCompanionSurface {
-                heroShape.fill(Color.homeSurface)
-            }
+            heroShape.fill(Color.ppSurfaceElevated)
+                .overlay { heroShape.fill(Color(uiColor: sourceAccent(page)).opacity(colorScheme == .dark ? 0.10 : 0.045)) }
         }
         .overlay {
-            if !embeddedInCompanionSurface {
-                heroShape.strokeBorder(
-                    HomeVisualTokens.cardBorder(colorScheme: colorScheme, contrast: contrast),
-                    lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast)
-                )
-                .allowsHitTesting(false)
-            }
+            HomeLiquidSectionBorder(shape: heroShape)
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: page.id)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: selectedCategoryID)
@@ -269,8 +263,11 @@ struct HomeHeroV2View: View {
 
     private func heroCopy(_ page: HomeHeroPage) -> some View {
         VStack(alignment: .leading, spacing: PPSpace.xs + PPSpace.xxs) {
+            if discloseCampaign {
+                PPHomeDisclosureChip()
+            }
             Text(page.title)
-                .font(HomeFont.bold(horizontalSizeClass == .regular ? 30 : 24))
+                .font(HomeFont.bold(horizontalSizeClass == .regular ? 24 : 20))
                 .foregroundStyle(Color.homeTextPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
@@ -292,17 +289,18 @@ struct HomeHeroV2View: View {
                 HStack(spacing: PPSpace.xs) {
                     Text(page.primaryTitle)
                         .font(HomeFont.medium(14))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1.0 : 0.85)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     Image(systemName: "chevron.forward")
                         .font(.system(size: 11, weight: .semibold))
                         .accessibilityHidden(true)
                 }
-                .foregroundStyle(Color.white)
+                .foregroundStyle(Color.ppAccentText)
                 .padding(.horizontal, PPSpace.md)
                 .frame(minHeight: HomeVisualTokens.minimumTouchTarget)
-                .background(Color(uiColor: sourceAccent(page)), in: RoundedRectangle(
+                .background(Color.ppSoftRose, in: RoundedRectangle(
                     cornerRadius: HomeVisualTokens.primaryActionCorner,
                     style: .continuous
                 ))

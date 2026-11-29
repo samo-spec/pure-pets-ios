@@ -89,6 +89,28 @@ NSNotificationName const PPPetProfileManagerDidChangeNotification =
     }];
 }
 
+- (void)fetchOwnerPassportForPetID:(NSString *)petID
+                        completion:(void (^)(NSDictionary<NSString *, NSString *> *, NSError *))completion {
+    FIRDocumentReference *userRef = [self pp_currentUserDocumentReference];
+    if (!userRef || petID.length == 0) {
+        if (completion) completion(nil, [NSError errorWithDomain:@"PPPetProfileManager" code:400 userInfo:nil]);
+        return;
+    }
+    FIRDocumentReference *ref = [[[[userRef collectionWithPath:kPPPetProfilesCollection] documentWithPath:petID]
+                                  collectionWithPath:@"privatePassport"] documentWithPath:@"owner"];
+    [ref getDocumentWithSource:FIRFirestoreSourceServer completion:^(FIRDocumentSnapshot *snapshot, NSError *error) {
+        if (error) { if (completion) completion(nil, error); return; }
+        id raw = snapshot.data[@"ownerReportedFields"];
+        NSMutableDictionary *fields = [NSMutableDictionary dictionary];
+        if ([raw isKindOfClass:NSDictionary.class]) {
+            [(NSDictionary *)raw enumerateKeysAndObjectsUsingBlock:^(id key, id value, BOOL *stop) {
+                if ([key isKindOfClass:NSString.class] && [value isKindOfClass:NSString.class]) fields[key] = value;
+            }];
+        }
+        if (completion) completion(fields.copy, nil);
+    }];
+}
+
 - (void)savePetProfile:(PPPetProfile *)pet completion:(void (^)(NSError * _Nullable error))completion
 {
     FIRDocumentReference *userRef = [self pp_currentUserDocumentReference];
@@ -106,6 +128,9 @@ NSNotificationName const PPPetProfileManagerDidChangeNotification =
 
     FIRDocumentReference *petRef = [[userRef collectionWithPath:kPPPetProfilesCollection] documentWithPath:petID];
     NSDictionary *data = [pet toDictionary];
+    NSDictionary *baseline = [pet.ownerPassportBaseline copy] ?: @{};
+    NSDictionary *ownerFields = [pet.ownerPassport copy]; // nil: untouched; never overwrite an unloaded passport
+    FIRDocumentReference *ownerRef = [[petRef collectionWithPath:@"privatePassport"] documentWithPath:@"owner"];
 
     [[FIRFirestore firestore] runTransactionWithBlock:^id _Nullable(FIRTransaction * _Nonnull transaction,
                                                                      NSError *__autoreleasing  _Nullable * _Nullable errorPointer) {
@@ -115,6 +140,17 @@ NSNotificationName const PPPetProfileManagerDidChangeNotification =
             return nil;
         }
 
+        if (ownerFields) {
+            FIRDocumentSnapshot *ownerSnap = [transaction getDocument:ownerRef error:errorPointer];
+            if (*errorPointer) return nil;
+            id raw = ownerSnap.data[@"ownerReportedFields"];
+            NSDictionary *latest = [raw isKindOfClass:NSDictionary.class] ? raw : @{};
+            if (![latest isEqualToDictionary:baseline]) {
+                *errorPointer = [NSError errorWithDomain:@"PPPetProfileManager" code:409
+                    userInfo:@{NSLocalizedDescriptionKey: kLang(@"passport_conflict") ?: @"Passport changed on another device. Reopen and try again."}];
+                return nil;
+            }
+        }
         NSString *oldDefaultPetID = [userSnap.data[@"defaultPetProfileID"] isKindOfClass:NSString.class]
             ? userSnap.data[@"defaultPetProfileID"]
             : nil;
@@ -128,9 +164,7 @@ NSNotificationName const PPPetProfileManagerDidChangeNotification =
                 if (*errorPointer) return nil;
 
                 if (oldPetSnap.exists) {
-                    PPPetProfile *oldPet = [[PPPetProfile alloc] initWithSnapshot:oldPetSnap];
-                    oldPet.isDefaultPet = NO;
-                    [transaction setData:[oldPet toDictionary] forDocument:oldPetRef merge:YES];
+                    [transaction updateData:@{@"isDefaultPet": @NO, @"updatedAt": [FIRFieldValue fieldValueForServerTimestamp]} forDocument:oldPetRef];
                 }
             }
 
@@ -141,6 +175,12 @@ NSNotificationName const PPPetProfileManagerDidChangeNotification =
         }
 
         [transaction setData:data forDocument:petRef merge:YES];
+        if (ownerFields) {
+            [transaction setData:@{@"ownerReportedFields": ownerFields,
+                                   @"schemaVersion": @1,
+                                   @"updatedAt": [FIRFieldValue fieldValueForServerTimestamp]}
+                     forDocument:ownerRef];
+        }
         return nil;
 
     } completion:^(id _Nullable result, NSError * _Nullable error) {
@@ -183,7 +223,7 @@ NSNotificationName const PPPetProfileManagerDidChangeNotification =
         for (PPPetProfile *pet in pets) {
             FIRDocumentReference *ref = [[userRef collectionWithPath:kPPPetProfilesCollection] documentWithPath:pet.petID];
             pet.isDefaultPet = [pet.petID isEqualToString:petID];
-            [batch setData:[pet toDictionary] forDocument:ref merge:YES];
+            [batch updateData:@{@"isDefaultPet": @(pet.isDefaultPet), @"updatedAt": [FIRFieldValue fieldValueForServerTimestamp]} forDocument:ref];
         }
         [batch setData:@{ @"defaultPetProfileID": petID,
                           @"updatedAt": [FIRFieldValue fieldValueForServerTimestamp] }

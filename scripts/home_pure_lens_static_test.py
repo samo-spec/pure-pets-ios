@@ -29,44 +29,33 @@ class HomePureLensContract(unittest.TestCase):
         self.assertIn("router.openPureLens(pet: pet)", self.store)
         self.assertIn("pureLensPresenter.present(from: owner)", self.router)
 
-    def test_adaptive_rangefinder_motion_and_localization(self):
-        self.assertIn("HomeLensRangefinder(", self.card)
-        self.assertIn("HomeLensAliveLens(", self.card)
-        self.assertIn("HomeLensOpticalCanvas(", self.card)
-        self.assertNotIn('Image(decorative: "homeLensFalcon")', self.card)
+    def test_viewfinder_has_a_bundled_subject_and_reflows(self):
+        self.assertIn('Image(decorative: "homeLensFalcon")', self.card)
         self.assertIn("typeSize.isAccessibilitySize", self.card)
         self.assertIn("ViewThatFits(in: .horizontal)", self.card)
-        self.assertIn("@Environment(\\.accessibilityReduceMotion)", self.card)
-        self.assertIn("@Environment(\\.accessibilityReduceTransparency)", self.card)
-        self.assertIn("@Environment(\\.scenePhase)", self.card)
-        self.assertIn("@Environment(\\.colorScheme)", self.card)
-        self.assertIn("@Environment(\\.colorSchemeContrast)", self.card)
-        self.assertIn("reduceMotion ? nil :", self.card)
-        for key in (
-            "pure_lens_account_title",
-            "home_pure_lens_subtitle",
-            "home_pure_lens_action",
-            "home_pure_lens_a11y",
-        ):
+        self.assertIn("accessibilityInputLabels", self.card)
+        for key in ("pure_lens_account_title", "home_pure_lens_subtitle", "home_pure_lens_action", "home_pure_lens_a11y"):
             self.assertIn(f'"{key}"', self.ar)
             self.assertIn(f'"{key}"', self.en)
-
         imageset = IOS_ROOT / "Assets.xcassets/homeLensFalcon.imageset"
-        contents = json.loads((imageset / "Contents.json").read_text())
-        filenames = [img.get("filename") for img in contents.get("images", [])]
-        self.assertIn("falcon.jpg", filenames)
+        images = json.loads((imageset / "Contents.json").read_text())["images"]
+        self.assertTrue(any(item.get("filename") == "falcon.jpg" for item in images))
         self.assertTrue((imageset / "falcon.jpg").is_file())
 
-    def test_alive_lens_lifecycle_and_zero_blur_contract(self):
-        self.assertIn("TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: isAmbientPaused))", self.card)
-        self.assertIn("motionReady: motionReady", self.card)
-        self.assertIn("struct HomeLensOpticalCanvas: View, Animatable", self.card)
-        self.assertIn(".onDisappear {", self.card)
-        self.assertIn("Color.ppPrimary", self.card)
-        self.assertIn("Color.ppInfo", self.card)
-        self.assertIn("Color.ppSuccess", self.card)
-        canvas_section = self.card.split("struct HomeLensOpticalCanvas: View, Animatable {", 1)[1]
-        self.assertNotIn(".blur(", canvas_section)
+    def test_optical_aura_does_not_expand_card_background(self):
+        background = self.card.split("private func cardBackground(shape: RoundedRectangle)", 1)[1].split("private func cardBorderOverlay", 1)[0]
+        # Overlay inherits the card fill's bounds, unlike a ZStack with a 240pt child.
+        self.assertNotIn("ZStack {", background)
+        self.assertIn(".overlay(alignment: .trailing) {", background)
+        self.assertIn(".clipShape(shape)", background)
+        self.assertIn(".frame(width: 240, height: 240)", background)
+
+    def test_press_is_the_only_source_of_viewfinder_motion(self):
+        self.assertIn("isPressed && motionReady && !reduceMotion", self.card)
+        self.assertIn("reduceMotion ? nil :", self.card)
+        self.assertIn(".allowsHitTesting(false)", self.card)
+        for clock in ("TimelineView(", "repeatForever(", "Timer.", "CADisplayLink"):
+            self.assertNotIn(clock, self.card)
 
 
 if __name__ == "__main__":

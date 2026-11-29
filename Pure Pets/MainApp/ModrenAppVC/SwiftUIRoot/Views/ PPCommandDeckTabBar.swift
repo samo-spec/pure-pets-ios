@@ -85,19 +85,15 @@ public struct PPCommandDeckTheme {
     /// Source-bound Pure Pets roles. The deck uses the product surface and ink
     /// system rather than inheriting an arbitrary AccentColor.
     public var accent: Color
-    /// Retained for source compatibility; Create now uses neutral action ink.
     public var createTint: Color
     public var surface: Color
-    /// Retained in the public initializer for source compatibility with
-    /// existing callers. The reference-faithful selected state now uses ink
-    /// and symbol fill instead of a separate tile surface.
     public var selectedSurface: Color
     public var inactiveInk: Color
     public var border: Color
 
     public init(
-        accent: Color = .ppPrimary,
-        createTint: Color = .ppPrimary,
+        accent: Color = .ppAccentText,
+        createTint: Color = .ppTextPrimary,
         surface: Color = .ppSurfaceElevated,
         selectedSurface: Color = .ppSoftRose,
         inactiveInk: Color = .ppTextSecondary,
@@ -139,12 +135,14 @@ public struct PPCommandDeckCopy {
 
 @available(iOS 17.0, *)
 private enum PPCommandDeckMetrics {
-    /// Capsule height drives the hosted content clearance, so it is the single
+    /// Deck height drives the hosted content clearance, so it is the single
     /// source of vertical truth for the whole bottom system.
     static let deckHeight: CGFloat = 56
     static let deckHorizontalPadding: CGFloat = 4
-    static let tileCornerRadius: CGFloat = 20
-    static var deckCornerRadius: CGFloat { deckHeight * 0.5 }
+    static let tileCornerRadius: CGFloat = PPCorner.small
+    // Echo the selected tile's soft-square silhouette, with a little extra
+    // perimeter rounding for the enclosing navigation surface.
+    static let deckCornerRadius: CGFloat = PPCorner.medium
     static let iconPointSize: CGFloat = 20
     static let labelPointSize: CGFloat = 11
     static let labelSpacing: CGFloat = 2
@@ -216,9 +214,6 @@ public struct PPCommandDeckTabBar: View {
     }
 
     private var deckContent: some View {
-        // Semantic order:
-        // Index 0: Home, Index 1: MyAds, Index 2: Create (+), Index 3: Chats, Index 4: Menu.
-        // SwiftUI handles RTL mirroring natively.
         HStack(alignment: .center, spacing: 0) {
             PPCommandDeckTile(
                 tab: .home,
@@ -346,11 +341,15 @@ public struct PPCommandDeckTabBar: View {
 
     private var createIcon: some View {
         Image(systemName: "plus")
-            .font(.system(
-                size: dynamicTypeSize.isAccessibilitySize ? 24 : PPCommandDeckMetrics.iconPointSize,
-                weight: .medium
-            ))
-            .frame(width: 28, height: 24)
+            .font(.system(size: dynamicTypeSize.isAccessibilitySize ? 20 : 15, weight: .semibold))
+            .foregroundStyle(theme.createTint)
+            .frame(width: dynamicTypeSize.isAccessibilitySize ? 36 : 30,
+                   height: dynamicTypeSize.isAccessibilitySize ? 32 : 24)
+            .background(RoundedRectangle(cornerRadius: PPCorner.verysmall, style: .continuous).fill(Color.ppSecondarySurface))
+            .overlay {
+                RoundedRectangle(cornerRadius: PPCorner.verysmall, style: .continuous).strokeBorder(contrast == .increased ? theme.inactiveInk : theme.border,
+                                       lineWidth: contrast == .increased ? 1.5 : 0.75)
+            }
     }
 
     private var inactiveInk: Color {
@@ -409,6 +408,13 @@ private struct PPCommandDeckTile: View {
             labelContent
                 .frame(minWidth: PPCommandDeckMetrics.minimumTouchWidth, maxWidth: .infinity)
                 .frame(height: PPCommandDeckMetrics.tileHeight)
+                .background {
+                    if isSelected {
+                        tileShape.fill(theme.selectedSurface)
+                            .overlay { tileShape.strokeBorder(theme.accent, lineWidth: contrast == .increased ? 1.5 : 0) }
+                            .padding(.horizontal, 2)
+                    }
+                }
                 .contentShape(tileShape)
         }
         .buttonStyle(PPCommandDeckPressStyle(pressedScale: 0.96))

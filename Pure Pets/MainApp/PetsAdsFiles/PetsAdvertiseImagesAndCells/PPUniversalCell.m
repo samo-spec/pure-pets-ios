@@ -61,6 +61,7 @@ void PPUniversalCellSetShowsCTA(BOOL showsCTA) {
 @synthesize showsSubtitle = _showsSubtitle;
 @synthesize dataViewPresentation = _dataViewPresentation;
 @synthesize isHomePresentation = _isHomePresentation;
+@synthesize usesCarePalette = _usesCarePalette;
 @synthesize userBordersV2 = _userBordersV2;
 @synthesize imageView = _imageView;
 @synthesize imageContainer = _imageContainer;

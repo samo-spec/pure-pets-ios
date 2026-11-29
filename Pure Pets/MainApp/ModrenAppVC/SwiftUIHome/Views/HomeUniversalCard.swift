@@ -62,7 +62,18 @@ struct HomeProductInformationRegionsKey: PreferenceKey, EnvironmentKey {
     }
 }
 
+private struct HomeFeedShelfKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
+    /// Some related-product screens also use the compact universal card.
+    /// Only the main Home feed lays out an intrinsic, open shelf.
+    var isHomeFeedShelf: Bool {
+        get { self[HomeFeedShelfKey.self] }
+        set { self[HomeFeedShelfKey.self] = newValue }
+    }
+
     var homeProductInformationHeight: CGFloat? {
         get { self[HomeProductInformationHeightEnvironmentKey.self] }
         set { self[HomeProductInformationHeightEnvironmentKey.self] = newValue }
@@ -170,8 +181,6 @@ struct HomeUniversalCard: View {
     let entrancePresented: Bool
     let entranceOrdinal: Int
 
-    private var cardSizing = HomeUniversalCardSizing()
-
     init(
         card: HomeCardModel,
         delegate: PPUniversalCellDelegate?,
@@ -186,21 +195,6 @@ struct HomeUniversalCard: View {
         self.onQuantityChange = onQuantityChange
         self.entrancePresented = entrancePresented
         self.entranceOrdinal = entranceOrdinal
-    }
-
-    private var isAdsCard: Bool {
-        card.kind == .advertisement ||
-            card.context == .forAds ||
-            card.context == .forHomeAds
-    }
-
-    private var isServiceCard: Bool {
-        card.kind == .service ||
-            card.context == .forServices
-    }
-
-    private var cardHeight: CGFloat {
-        cardSizing.height(isAdvertisement: isAdsCard, isService: isServiceCard)
     }
 
     var body: some View {
@@ -219,8 +213,9 @@ struct HomeUniversalCard: View {
                 )
             }
         }
+        .environment(\.isHomeFeedShelf, true)
         .frame(maxWidth: .infinity)
-        .frame(height: cardHeight)
+        .fixedSize(horizontal: false, vertical: true)
         .homeHorizontalCellReveal(
             ordinal: entranceOrdinal,
             entranceAlreadyPlayed: entrancePresented
@@ -260,6 +255,8 @@ private struct HomeUniversalCompatibilityCard: View {
     let onQuantityChange: (Int) -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @ScaledMetric(relativeTo: .headline) private var titleMinimumHeight: CGFloat = 26
 
     @State private var quantity = 0
@@ -345,8 +342,7 @@ private struct HomeUniversalCompatibilityCard: View {
                         .font(HomeFont.subheadline())
                         .foregroundStyle(Color.ppTextPrimary)
                         .multilineTextAlignment(.leading)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.85)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
                         .frame(maxWidth: .infinity, minHeight: isAdvertisement ? titleMinimumHeight : nil, alignment: .topLeading)
 
                     let adSubtitle: String = {
@@ -402,36 +398,43 @@ private struct HomeUniversalCompatibilityCard: View {
                 }
                 .homeProductInformationRegion(.identity, enabled: !isAdvertisement)
 
-                if isAdvertisement {
-                    Spacer(minLength: 0)
-                }
-
                 if !isAdvertisement {
                     availability
                         .homeProductInformationRegion(.metadata, enabled: true)
                     action
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: usesProductMedia ? .trailing : .center)
                 } else {
-                    HStack(alignment: .bottom, spacing: 4) {
-                        availability
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        action
-                    }
+                    availability
+                    action
                 }
             }
-            .homeProductInformationMeasurement(enabled: !isAdvertisement)
-            .padding(8)
+            .padding(.horizontal, PPSpace.xs)
+            .padding(.top, PPSpace.sm)
+            .padding(.bottom, PPSpace.xs)
         }
         .padding(3)
         .background {
-            Button(action: onTap) {
+            ZStack {
                 RoundedRectangle(cornerRadius: HomeVisualTokens.universalCardCorner, style: .continuous)
-                    .fill(Color.clear)
-                    .contentShape(Rectangle())
+                    .fill(Color.ppSurfaceElevated)
+                Button(action: onTap) {
+                    RoundedRectangle(cornerRadius: HomeVisualTokens.universalCardCorner, style: .continuous)
+                        .fill(Color.clear)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHidden(true)
             }
-            .buttonStyle(.plain)
-            .accessibilityHidden(true)
         }
-        .ppElevation(.raised, cornerRadius: HomeVisualTokens.universalCardCorner)
+        .clipShape(RoundedRectangle(cornerRadius: HomeVisualTokens.universalCardCorner, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: HomeVisualTokens.universalCardCorner, style: .continuous)
+                .strokeBorder(
+                    HomeVisualTokens.cardBorder(colorScheme: colorScheme, contrast: contrast),
+                    lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast)
+                )
+                .allowsHitTesting(false)
+        }
         .accessibilityElement(children: .contain)
         .onAppear(perform: refreshQuantity)
         .onReceive(
@@ -442,23 +445,16 @@ private struct HomeUniversalCompatibilityCard: View {
     }
 
     private var availability: some View {
-        HStack(alignment: .center, spacing: 4) {
+        VStack(alignment: .leading, spacing: 2) {
             if !viewModel.availabilityText.isEmpty {
                 Text(viewModel.availabilityText)
-                    .lineLimit(1)
-            }
-            if !viewModel.availabilityText.isEmpty, let variantInfo = viewModel.variantInfoText, !variantInfo.isEmpty {
-                Text("•")
-                    .foregroundStyle(Color.ppTextSecondary.opacity(0.45))
             }
             if let variantInfo = viewModel.variantInfoText, !variantInfo.isEmpty {
                 Text(variantInfo)
-                    .lineLimit(1)
             }
         }
         .font(HomeFont.caption1())
         .foregroundStyle(Color.ppTextSecondary)
-        .lineLimit(1)
         .fixedSize(horizontal: false, vertical: true)
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)
@@ -466,7 +462,7 @@ private struct HomeUniversalCompatibilityCard: View {
     }
 
     private var actionHeight: CGFloat {
-        dynamicTypeSize.isAccessibilitySize ? 50 : 38
+        PPProductCardActionMetrics.height(for: dynamicTypeSize)
     }
 
     private func actionLabel(title: String, symbol: String, loading: Bool = false) -> some View {
@@ -484,8 +480,8 @@ private struct HomeUniversalCompatibilityCard: View {
             // rather than ever committing the displayed family's default item.
             Button(action: onTap) {
                 actionLabel(
-                    title: HomeModelAdapter.localized("home_pulse_add_to_cart", fallback: "Add to cart"),
-                    symbol: "cart.badge.plus"
+                    title: PPAccessoryViewerL10n.text("accessory_view_options_title"),
+                    symbol: "square.stack.3d.up"
                 )
             }
             .buttonStyle(.plain)

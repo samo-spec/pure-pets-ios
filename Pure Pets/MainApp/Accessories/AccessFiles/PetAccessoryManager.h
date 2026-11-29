@@ -97,6 +97,12 @@ NS_ASSUME_NONNULL_BEGIN
                                                               NSError * _Nullable error))completion;
 + (void)fetchPublicMarketplaceAccessoriesWithCompletion:(void (^)(NSArray<PetAccessory *> *accessories,
                                                                  NSError * _Nullable error))completion;
+/// Public catalogue preview. Category zero selects all animals. The established
+/// query engine applies kind, moderation, variant and expiry policy before display.
+- (void)fetchHomeItemsOfKind:(AccessKindType)kind
+              mainCategoryID:(NSInteger)categoryID
+                       limit:(NSInteger)limit
+                  completion:(void (^)(NSArray<PetAccessory *> *items, NSError * _Nullable error))completion;
 /// Exact, uncapped public accessory inventory for a Home marketplace signal.
 /// A positive category is required. Results retain the manager's existing
 /// market, moderation, expiry, and condition eligibility filters.

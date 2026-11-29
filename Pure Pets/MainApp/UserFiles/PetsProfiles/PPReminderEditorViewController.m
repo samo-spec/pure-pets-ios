@@ -7,6 +7,8 @@
 //
 
 #import "PPReminderEditorViewController.h"
+#import "PPFormEngine.h"
+#import "PPDesignTokens.h"
 #import "PPPetReminder.h"
 #import "PPPetProfile.h"
 #import "PPPetProfileEditorViewController.h"
@@ -74,7 +76,7 @@ static UIStackView *PPRemEdStack(NSArray<UIView *> *views, CGFloat spacing) {
 static UIView *PPRemEdSurface(UIView *content, CGFloat inset) {
     UIView *surface = [UIView new];
     surface.backgroundColor = UIColor.ppSurface;
-    surface.layer.cornerRadius = 24.0;
+    surface.layer.cornerRadius = PPCorner16;
     surface.layer.cornerCurve = kCACornerCurveContinuous;
     content.translatesAutoresizingMaskIntoConstraints = NO;
     [surface addSubview:content];
@@ -99,61 +101,42 @@ static UIView *PPRemEdDivider(void) {
     return divider;
 }
 
-#pragma mark - Self-sizing title
+#pragma mark - Shared form styling
 
-@interface PPRemEdTitleView : UITextView
-@property (nonatomic, strong) UILabel *placeholderLabel;
-@property (nonatomic, assign) CGFloat measuredWidth;
-@end
-
-@implementation PPRemEdTitleView
-
-- (instancetype)initWithFrame:(CGRect)frame textContainer:(NSTextContainer *)container {
-    self = [super initWithFrame:frame textContainer:container];
-    if (!self) return nil;
-    self.scrollEnabled = NO;
-    self.backgroundColor = UIColor.clearColor;
-    self.textContainerInset = UIEdgeInsetsMake(4, 0, 4, 0);
-    self.textContainer.lineFragmentPadding = 0;
-    self.font = PPRemEdFont(30, UIFontTextStyleTitle1, YES);
-    self.adjustsFontForContentSizeCategory = YES;
-    self.textColor = UIColor.ppTextPrimary;
-    self.tintColor = UIColor.ppAccentText;
-    self.textAlignment = Language.alignmentForCurrentLanguage;
-    self.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
-    self.autocorrectionType = UITextAutocorrectionTypeDefault;
-    self.autocapitalizationType = UITextAutocapitalizationTypeSentences;
-    self.returnKeyType = UIReturnKeyDone;
-    self.placeholderLabel = PPRemEdLabel(kLang(@"reminder_editor_title_prompt"), 30, UIFontTextStyleTitle1, YES, UIColor.ppTextSecondary);
-    self.placeholderLabel.isAccessibilityElement = NO;
-    self.placeholderLabel.userInteractionEnabled = NO;
-    [self addSubview:self.placeholderLabel];
-    self.accessibilityLabel = kLang(@"pet_reminder_title");
-    self.accessibilityHint = kLang(@"pet_reminder_title_required_msg");
-    self.accessibilityIdentifier = @"reminderEditor.title";
-    return self;
+static PPFormStyle *PPRemEdFormStyle(void) {
+    PPFormStyle *style = [PPFormStyle defaultStyle];
+    style.cardBackgroundColor = UIColor.clearColor;
+    style.cardBorderWidth = 0;
+    style.shadowOpacity = 0;
+    style.hideAccentStrip = YES;
+    style.groupedMode = NO;
+    style.accentTop = 0;
+    style.fieldTopInset = PPSpaceXS;
+    style.fieldBottomInset = PPSpaceXS;
+    style.fieldBackgroundColor = UIColor.ppSurface;
+    style.fieldBorderColor = UIColor.ppSurfaceBorder;
+    style.fieldBorderWidth = 1;
+    style.accentColor = UIColor.ppAccentText;
+    style.primaryTextColor = UIColor.ppTextPrimary;
+    style.secondaryTextColor = UIColor.ppTextSecondary;
+    style.errorColor = UIColor.ppError;
+    style.titleFont = PPRemEdFont(14, UIFontTextStyleSubheadline, YES);
+    style.inputFont = PPRemEdFont(18, UIFontTextStyleBody, NO);
+    style.placeholderFont = PPRemEdFont(17, UIFontTextStyleBody, NO);
+    style.fieldCornerRadius = PPCornerSmall;
+    style.cardCornerRadius = PPCorner16;
+    style.minimumSingleLineFieldHeight = PPButtonHeightLG;
+    style.minimumTextViewFieldHeight = 72;
+    style.stackSpacing = PPSpaceMD;
+    style.fieldLeading = 0;
+    style.fieldTrailing = 0;
+    style.titleLeadingFromAccent = 0;
+    style.titleTrailing = 0;
+    style.titleToFieldSpacing = PPSpaceSM;
+    style.fieldHorizontalInset = PPSpaceSM;
+    style.rowBottomInset = 0;
+    return style;
 }
-
-- (CGSize)intrinsicContentSize {
-    CGFloat width = CGRectGetWidth(self.bounds);
-    if (width <= 0) return CGSizeMake(UIViewNoIntrinsicMetric, 60);
-    CGFloat textHeight = [self sizeThatFits:CGSizeMake(width, CGFLOAT_MAX)].height;
-    CGFloat hintHeight = [self.placeholderLabel sizeThatFits:CGSizeMake(width, CGFLOAT_MAX)].height + 8;
-    return CGSizeMake(UIViewNoIntrinsicMetric, MAX(60, self.text.length ? textHeight : hintHeight));
-}
-
-- (void)layoutSubviews {
-    [super layoutSubviews];
-    CGFloat width = CGRectGetWidth(self.bounds);
-    self.placeholderLabel.frame = CGRectMake(0, 4, width,
-        [self.placeholderLabel sizeThatFits:CGSizeMake(width, CGFLOAT_MAX)].height);
-    self.placeholderLabel.hidden = self.text.length > 0;
-    if (fabs(width - self.measuredWidth) > 0.5) {
-        self.measuredWidth = width;
-        [self invalidateIntrinsicContentSize];
-    }
-}
-@end
 
 #pragma mark - Native action row
 
@@ -264,11 +247,15 @@ static UIView *PPRemEdDivider(void) {
 @property (nonatomic, assign) NSUInteger petRequestID;
 @property (nonatomic, strong) UIScrollView *scrollView;
 @property (nonatomic, strong) UIStackView *contentStack;
-@property (nonatomic, strong) PPRemEdTitleView *titleField;
+@property (nonatomic, strong) UITextView *titleField;
+@property (nonatomic, strong) PPFormEngineView *identityForm;
+@property (nonatomic, strong) PPFormEngineView *petForm;
+@property (nonatomic, strong) PPFormEngineView *repeatForm;
+@property (nonatomic, strong) UILabel *petHintLabel;
 @property (nonatomic, strong) UIStackView *typeStack;
 @property (nonatomic, strong) NSArray<UIButton *> *typeButtons;
-@property (nonatomic, strong) PPRemEdActionRow *petRow;
-@property (nonatomic, strong) PPRemEdActionRow *repeatRow;
+@property (nonatomic, strong) PPFormFieldRowView *petRow;
+@property (nonatomic, strong) PPFormFieldRowView *repeatRow;
 @property (nonatomic, strong) PPRemEdActionRow *permissionRow;
 @property (nonatomic, strong) UIView *permissionSurface;
 @property (nonatomic, strong) UIDatePicker *datePicker;
@@ -287,6 +274,12 @@ static UIView *PPRemEdDivider(void) {
 - (instancetype)initWithNewReminderType:(PPPetReminderType)type {
     self = [self initWithReminder:nil];
     if (self) _reminder.type = type;
+    return self;
+}
+
+- (instancetype)initWithNewReminderType:(PPPetReminderType)type petID:(NSString *)petID {
+    self = [self initWithNewReminderType:type];
+    if (self && petID.length) _reminder.petID = petID;
     return self;
 }
 
@@ -342,7 +335,21 @@ static UIView *PPRemEdDivider(void) {
 #pragma mark - Composition
 
 - (void)pp_buildNavigation {
-    UIButton *backBtn = [self pp_ButtonWithSystemName:PPChevronName action:@selector(pp_handleBack)];
+    UIButton *backBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    UIButtonConfiguration *back = [UIButtonConfiguration plainButtonConfiguration];
+    back.image = [UIImage systemImageNamed:PPChevronName];
+    back.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:19 weight:UIImageSymbolWeightSemibold];
+    back.baseForegroundColor = UIColor.ppTextPrimary;
+    back.background.backgroundColor = UIColor.ppSurface;
+    back.background.strokeColor = UIColor.ppSurfaceBorder;
+    back.background.strokeWidth = 1;
+    back.background.cornerRadius = PPCornerSmall;
+    back.cornerStyle = UIButtonConfigurationCornerStyleFixed;
+    back.contentInsets = NSDirectionalEdgeInsetsMake(8, 8, 8, 8);
+    backBtn.configuration = back;
+    [backBtn.heightAnchor constraintEqualToConstant:PPTouchTargetMin].active = YES;
+    [backBtn.widthAnchor constraintEqualToConstant:PPTouchTargetMin].active = YES;
+    [backBtn addTarget:self action:@selector(pp_handleBack) forControlEvents:UIControlEventTouchUpInside];
     self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:backBtn];
     self.navigationItem.leftBarButtonItem.accessibilityLabel = kLang(@"Back");
     self.saveButton = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -373,23 +380,51 @@ static UIView *PPRemEdDivider(void) {
         [self.scrollView.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor]
     ]];
 
-    self.titleField = [[PPRemEdTitleView alloc] initWithFrame:CGRectZero textContainer:nil];
-    self.titleField.delegate = self;
-    self.titleField.text = self.reminder.title;
+    __weak typeof(self) weakSelf = self;
+    self.identityForm = [[PPFormEngineView alloc] initWithStyle:PPRemEdFormStyle()];
+    PPFormFieldConfig *title = [PPFormFieldConfig fieldWithIdentifier:@"reminderEditor.title"
+        title:kLang(@"reminder_editor_title_label") placeholder:kLang(@"reminder_editor_title_prompt")
+        inputType:PPFormInputTypeTextView];
+    title.required = YES;
+    title.value = self.reminder.title ?: @"";
+    title.textChangeBlock = ^(PPFormFieldConfig *config, NSString *value) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        self.reminder.title = value ?: @"";
+        self.validationLabel.hidden = YES;
+        [self pp_refreshPresentation];
+    };
+    [self.identityForm setFields:@[title]];
+    PPFormFieldRowView *titleRow = [self.identityForm rowForIdentifier:title.identifier];
+    titleRow.externalTextViewDelegate = self;
+    self.titleField = titleRow.textView;
+    self.titleField.adjustsFontForContentSizeCategory = YES;
+    self.titleField.returnKeyType = UIReturnKeyDone;
+    self.titleField.accessibilityIdentifier = title.identifier;
+    self.titleField.accessibilityLabel = kLang(@"pet_reminder_title");
+    self.titleField.accessibilityHint = kLang(@"pet_reminder_title_required_msg");
     UIToolbar *keyboardToolbar = [UIToolbar new];
     keyboardToolbar.items = @[[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil],
         [[UIBarButtonItem alloc] initWithTitle:kLang(@"Done") style:UIBarButtonItemStyleDone target:self action:@selector(pp_endEditing)]];
     [keyboardToolbar sizeToFit];
     keyboardToolbar.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     self.titleField.inputAccessoryView = keyboardToolbar;
-    UILabel *titleLabel = PPRemEdLabel(kLang(@"reminder_editor_title_label"), 12, UIFontTextStyleCaption1, YES, UIColor.ppTextSecondary);
-    titleLabel.isAccessibilityElement = NO;
-    UIStackView *identity = PPRemEdStack(@[titleLabel, self.titleField], 4);
 
     [self pp_buildTypeButtons];
-    self.petRow = [[PPRemEdActionRow alloc] initWithFrame:CGRectZero];
-    self.petRow.accessibilityIdentifier = @"reminderEditor.pet";
-    [self.petRow addTarget:self action:@selector(pp_showPetPicker) forControlEvents:UIControlEventTouchUpInside];
+    self.petForm = [[PPFormEngineView alloc] initWithStyle:PPRemEdFormStyle()];
+    PPFormFieldConfig *pet = [PPFormFieldConfig fieldWithIdentifier:@"reminderEditor.pet"
+        title:kLang(@"pet_reminder_pet_section") placeholder:kLang(@"pet_reminder_select_pet")
+        inputType:PPFormInputTypePicker];
+    pet.required = YES;
+    pet.pickerTapBlock = ^(PPFormFieldConfig *config, PPFormFieldRowView *row) {
+        [weakSelf pp_showPetPicker];
+    };
+    [self.petForm setFields:@[pet]];
+    self.petRow = [self.petForm rowForIdentifier:pet.identifier];
+    self.petRow.pickerButton.accessibilityIdentifier = pet.identifier;
+    self.petHintLabel = PPRemEdLabel(@"", 13, UIFontTextStyleFootnote, NO, UIColor.ppTextSecondary);
+    self.petHintLabel.hidden = YES;
+    UIStackView *petSection = PPRemEdStack(@[self.petForm, self.petHintLabel], PPSpaceXS);
 
     NSLocale *locale = [NSLocale localeWithLocaleIdentifier:Language.isRTL ? @"ar_QA" : @"en_QA"];
     self.datePicker = [UIDatePicker new];
@@ -419,16 +454,19 @@ static UIView *PPRemEdDivider(void) {
     self.dateRows = dateRows;
     // A historical value can still be inspected. Saving an enabled past date asks
     // the owner to choose a future time, matching the scheduler's existing guard.
-    self.repeatRow = [[PPRemEdActionRow alloc] initWithFrame:CGRectZero];
-    self.repeatRow.accessibilityIdentifier = @"reminderEditor.repeat";
-    [self.repeatRow addTarget:self action:@selector(pp_showRepeatPicker) forControlEvents:UIControlEventTouchUpInside];
-    UIStackView *calendarRows = PPRemEdStack(@[dateRows[0], PPRemEdDivider(), dateRows[1]], 12);
-    UIView *calendarContent = PPRemEdSurface(calendarRows, 16);
-    calendarContent.layer.cornerRadius = 0;
-    UIStackView *scheduleRows = PPRemEdStack(@[calendarContent, PPRemEdDivider(), self.repeatRow], 0);
-    UIView *scheduleSurface = PPRemEdSurface(scheduleRows, 0);
-    scheduleSurface.clipsToBounds = YES;
-    UIStackView *schedule = PPRemEdStack(@[[self pp_heading:@"reminder_editor_schedule"], scheduleSurface], 12);
+    self.repeatForm = [[PPFormEngineView alloc] initWithStyle:PPRemEdFormStyle()];
+    PPFormFieldConfig *repeat = [PPFormFieldConfig fieldWithIdentifier:@"reminderEditor.repeat"
+        title:kLang(@"pet_reminder_repeat_label") placeholder:PPRemEdRepeatLabel(@"")
+        inputType:PPFormInputTypePicker];
+    repeat.pickerTapBlock = ^(PPFormFieldConfig *config, PPFormFieldRowView *row) {
+        [weakSelf pp_showRepeatPicker];
+    };
+    [self.repeatForm setFields:@[repeat]];
+    self.repeatRow = [self.repeatForm rowForIdentifier:repeat.identifier];
+    self.repeatRow.pickerButton.accessibilityIdentifier = repeat.identifier;
+    UIStackView *calendarRows = PPRemEdStack(@[dateRows[0], PPRemEdDivider(), dateRows[1]], PPSpaceSM);
+    UIView *calendarContent = PPRemEdSurface(calendarRows, PPSpaceBase);
+    UIStackView *schedule = PPRemEdStack(@[[self pp_heading:@"reminder_editor_schedule"], calendarContent, self.repeatForm], PPSpaceMD);
 
     self.enableSwitch = [UISwitch new];
     self.enableSwitch.on = self.reminder.enabled;
@@ -453,14 +491,14 @@ static UIView *PPRemEdDivider(void) {
     self.validationLabel = PPRemEdLabel(@"", 14, UIFontTextStyleFootnote, NO, UIColor.ppError);
     self.validationLabel.hidden = YES;
 
-    self.contentStack = PPRemEdStack(@[identity, self.validationLabel, self.typeStack, PPRemEdSurface(self.petRow, 0),
-                                      schedule, self.enabledRow, self.permissionSurface], 24);
+    self.contentStack = PPRemEdStack(@[self.typeStack, self.identityForm, self.validationLabel, petSection,
+                                      schedule, PPRemEdSurface(self.enabledRow, PPSpaceBase), self.permissionSurface], PPSpaceBase);
     self.contentStack.translatesAutoresizingMaskIntoConstraints = NO;
     [self.scrollView addSubview:self.contentStack];
     NSLayoutConstraint *preferredWidth = [self.contentStack.widthAnchor constraintEqualToAnchor:self.scrollView.frameLayoutGuide.widthAnchor constant:-40];
     preferredWidth.priority = UILayoutPriorityDefaultHigh;
     [NSLayoutConstraint activateConstraints:@[
-        [self.contentStack.topAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.topAnchor constant:20],
+        [self.contentStack.topAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.topAnchor constant:PPSpaceMD],
         [self.contentStack.bottomAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.bottomAnchor constant:-32],
         [self.contentStack.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.scrollView.contentLayoutGuide.leadingAnchor constant:20],
         [self.contentStack.trailingAnchor constraintLessThanOrEqualToAnchor:self.scrollView.contentLayoutGuide.trailingAnchor constant:-20],
@@ -477,7 +515,7 @@ static UIView *PPRemEdDivider(void) {
         button.tag = type;
         button.titleLabel.adjustsFontForContentSizeCategory = YES;
         button.accessibilityIdentifier = [NSString stringWithFormat:@"reminderEditor.type.%ld", (long)type];
-        [button.heightAnchor constraintGreaterThanOrEqualToConstant:76].active = YES;
+        [button.heightAnchor constraintGreaterThanOrEqualToConstant:64].active = YES;
         [button addTarget:self action:@selector(pp_typeChanged:) forControlEvents:UIControlEventTouchUpInside];
         [buttons addObject:button];
     }
@@ -491,6 +529,16 @@ static UIView *PPRemEdDivider(void) {
     self.typeStack.axis = accessibility ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
     self.enabledRow.axis = accessibility ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
     self.enabledRow.alignment = accessibility ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
+    if (!self.identityForm || !self.petForm || !self.repeatForm) return;
+    for (PPFormEngineView *form in @[self.identityForm, self.petForm, self.repeatForm]) {
+        for (PPFormFieldRowView *row in form.rowsByIdentifier.allValues) {
+            row.titleLabel.numberOfLines = 0;
+            row.titleLabel.adjustsFontSizeToFitWidth = NO;
+            row.titleLabel.font = PPRemEdFont(14, UIFontTextStyleSubheadline, YES);
+            row.textField.font = PPRemEdFont(18, UIFontTextStyleBody, NO);
+            row.textView.font = PPRemEdFont(18, UIFontTextStyleBody, NO);
+        }
+    }
     BOOL stackDates = accessibility || CGRectGetWidth(self.view.bounds) < 390;
     for (UIStackView *row in self.dateRows) {
         row.axis = stackDates ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
@@ -520,13 +568,16 @@ static UIView *PPRemEdDivider(void) {
         config.image = [UIImage systemImageNamed:symbols[button.tag]];
         config.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightMedium];
         config.imagePlacement = accessibility ? NSDirectionalRectEdgeLeading : NSDirectionalRectEdgeTop;
-        config.imagePadding = 8;
-        config.contentInsets = NSDirectionalEdgeInsetsMake(14, 8, 14, 8);
+        config.imagePadding = PPSpaceXS;
+        config.contentInsets = NSDirectionalEdgeInsetsMake(10, 8, 10, 8);
         config.titleAlignment = UIButtonConfigurationTitleAlignmentCenter;
         config.titleLineBreakMode = NSLineBreakByWordWrapping;
-        config.baseForegroundColor = selected ? UIColor.whiteColor : UIColor.ppTextPrimary;
-        config.background.backgroundColor = selected ? UIColor.ppPrimary : UIColor.ppSurface;
-        config.background.cornerRadius = 20;
+        config.baseForegroundColor = selected ? UIColor.ppAccentText : UIColor.ppTextSecondary;
+        config.background.backgroundColor = selected ? UIColor.ppSoftRose : UIColor.ppSurface;
+        config.background.strokeColor = selected ? UIColor.ppAccentText : UIColor.ppSurfaceBorder;
+        config.background.strokeWidth = selected ? 1.5 : 1;
+        config.cornerStyle = UIButtonConfigurationCornerStyleFixed;
+        config.background.cornerRadius = PPCornerSmall;
         button.configuration = config;
         button.titleLabel.numberOfLines = 0;
         button.selected = selected;
@@ -535,28 +586,32 @@ static UIView *PPRemEdDivider(void) {
     }
     NSString *petValue;
     NSString *petHint = @"";
-    NSString *petSymbol = @"pawprint.fill";
     if (self.isLoadingPets) {
         petValue = kLang(@"reminder_editor_pets_loading");
     } else if (self.petsLoadFailed) {
         petValue = kLang(@"reminder_editor_pets_error");
         petHint = kLang(@"reminder_editor_pets_retry");
-        petSymbol = @"arrow.clockwise";
     } else if (self.petsLoaded && self.pets.count == 0) {
         petValue = kLang(@"reminder_editor_add_pet");
         petHint = kLang(@"reminder_editor_add_pet_hint");
-        petSymbol = @"plus";
     } else {
         PPPetProfile *pet = [self pp_selectedPet];
         petValue = pet ? (pet.name.length ? pet.name : kLang(@"pet_unknown")) : kLang(@"pet_reminder_select_pet");
         if (!pet && self.reminder.petID.length) petHint = kLang(@"reminder_editor_pet_unavailable");
     }
-    [self.petRow configureTitle:kLang(@"pet_reminder_pet_section") value:petValue hint:petHint symbol:petSymbol loading:self.isLoadingPets];
-    self.petRow.enabled = !self.isLoadingPets && !busy;
-    [self.repeatRow configureTitle:kLang(@"pet_reminder_repeat_label") value:PPRemEdRepeatLabel(self.reminder.repeatRule)
-                             hint:@"" symbol:@"repeat" loading:NO];
-    self.repeatRow.enabled = !busy;
-    self.titleField.editable = !busy;
+    [self.petForm setValue:petValue forIdentifier:@"reminderEditor.pet"];
+    [self.petForm setFieldEnabled:!self.isLoadingPets && !busy identifier:@"reminderEditor.pet"];
+    self.petRow.pickerButton.accessibilityLabel = kLang(@"pet_reminder_pet_section");
+    self.petRow.pickerButton.accessibilityValue = petValue;
+    self.petRow.pickerButton.accessibilityHint = petHint;
+    self.petHintLabel.text = petHint;
+    self.petHintLabel.hidden = petHint.length == 0;
+    NSString *repeatValue = PPRemEdRepeatLabel(self.reminder.repeatRule);
+    [self.repeatForm setValue:repeatValue forIdentifier:@"reminderEditor.repeat"];
+    [self.repeatForm setFieldEnabled:!busy identifier:@"reminderEditor.repeat"];
+    self.repeatRow.pickerButton.accessibilityLabel = kLang(@"pet_reminder_repeat_label");
+    self.repeatRow.pickerButton.accessibilityValue = repeatValue;
+    [self.identityForm setFieldEnabled:!busy identifier:@"reminderEditor.title"];
     self.datePicker.enabled = !busy;
     self.timePicker.enabled = !busy;
     self.enableSwitch.enabled = !busy;
@@ -574,7 +629,10 @@ static UIView *PPRemEdDivider(void) {
     save.showsActivityIndicator = self.isSaving;
     save.baseBackgroundColor = canSave ? UIColor.ppPrimary : UIColor.ppSurface;
     save.baseForegroundColor = canSave ? UIColor.whiteColor : UIColor.ppTextSecondary;
-    save.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    save.cornerStyle = UIButtonConfigurationCornerStyleFixed;
+    save.background.cornerRadius = PPCornerSmall;
+    save.background.strokeColor = canSave ? UIColor.clearColor : UIColor.ppSurfaceBorder;
+    save.background.strokeWidth = canSave ? 0 : 1;
     save.contentInsets = NSDirectionalEdgeInsetsMake(8, 16, 8, 16);
     self.saveButton.configuration = save;
     self.saveButton.accessibilityHint = kLang(@"reminder_editor_save_hint");
@@ -666,14 +724,6 @@ static UIView *PPRemEdDivider(void) {
 }
 
 #pragma mark - Input
-
-- (void)textViewDidChange:(UITextView *)textView {
-    self.reminder.title = textView.text ?: @"";
-    self.titleField.placeholderLabel.hidden = textView.text.length > 0;
-    [textView invalidateIntrinsicContentSize];
-    self.validationLabel.hidden = YES;
-    [self pp_refreshPresentation];
-}
 
 - (BOOL)textView:(UITextView *)textView shouldChangeTextInRange:(NSRange)range replacementText:(NSString *)text {
     if ([text isEqualToString:@"\n"]) { [textView resignFirstResponder]; return NO; }
@@ -849,7 +899,7 @@ static UIView *PPRemEdDivider(void) {
     if (!self.isViewLoaded) return;
     if (![self.traitCollection.preferredContentSizeCategory isEqualToString:previousTraitCollection.preferredContentSizeCategory] ||
         [self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previousTraitCollection]) {
-        [self.titleField invalidateIntrinsicContentSize];
+        self.titleField.font = PPRemEdFont(18, UIFontTextStyleBody, NO);
         [self pp_applyAdaptiveLayout];
         [self pp_refreshPresentation];
     }

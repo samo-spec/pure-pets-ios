@@ -134,7 +134,10 @@ private struct AdoptHeartBadge: View {
                     value: pulseHeart
                 )
                 .frame(width: circleSize, height: circleSize)
-                .background(Color.ppQuickActionAdoption.opacity(0.14), in: Circle())
+                .background(
+                    Color.ppQuickActionAdoption.opacity(0.14),
+                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                )
                 .accessibilityHidden(true)
 
             Text(PPAdoptLang("adopt_list_eyebrow"))
@@ -144,9 +147,12 @@ private struct AdoptHeartBadge: View {
         }
         .padding(.horizontal, horizontalPadding)
         .padding(.vertical, 6)
-        .background(Color.ppSurface.opacity(0.9), in: Capsule())
+        .background(
+            Color.ppSurface.opacity(0.9),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
         .overlay {
-            Capsule()
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Color.ppQuickActionAdoption.opacity(0.25), lineWidth: 0.8)
         }
         .onAppear {
@@ -225,10 +231,13 @@ private struct AdoptPetList_iPhone: View {
                     Image(systemName: layoutDirection == .rightToLeft ? "chevron.right" : "chevron.left")
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(Color.ppTextPrimary)
-                        .frame(width: 42, height: 42)
-                        .background(Color.ppSurface, in: Circle())
+                        .frame(width: 44, height: 44)
+                        .background(
+                            Color.ppSurface,
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        )
                         .overlay {
-                            Circle()
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
                                 .strokeBorder(
                                     colorSchemeContrast == .increased
                                         ? Color.ppTextPrimary.opacity(0.6)
@@ -271,7 +280,7 @@ private struct AdoptPetList_iPhone: View {
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    in: Capsule()
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
                 )
                 .shadow(
                     color: Color.ppQuickActionAdoption.opacity(colorScheme == .dark ? 0.35 : 0.25),
@@ -303,7 +312,7 @@ private struct AdoptPetList_iPhone: View {
             }
             .padding(.horizontal, PPSpace.sm)
             .padding(.vertical, 4)
-            .background(Color.ppQuickActionAdoption.opacity(0.12), in: Capsule())
+            .background(Color.ppQuickActionAdoption.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
             Text(PPAdoptLang("adopt_list_title"))
                 .font(AdoptFont.bold(28, relativeTo: .title))
@@ -404,7 +413,7 @@ private struct AdoptPetList_iPhone: View {
                         .padding(.vertical, 1)
                         .background(
                             (isSelected ? Color.black.opacity(0.18) : Color.ppSecondarySurface),
-                            in: Capsule()
+                            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
                         )
                 }
             }
@@ -414,10 +423,10 @@ private struct AdoptPetList_iPhone: View {
                 isSelected
                     ? Color.ppQuickActionAdoption
                     : Color.ppSurface,
-                in: Capsule()
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
             )
             .overlay {
-                Capsule()
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(
                         isSelected
                             ? Color.ppQuickActionAdoption
@@ -719,9 +728,9 @@ private struct AdoptPetList_iPad: View {
                     .foregroundStyle(Color.ppTextPrimary)
                     .padding(.horizontal, PPSpace.md)
                     .frame(height: 40)
-                    .background(Color.ppSurface, in: Capsule())
+                    .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .overlay {
-                        Capsule()
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .strokeBorder(Color.ppBorder.opacity(0.7), lineWidth: 0.8)
                     }
                 }
@@ -752,7 +761,7 @@ private struct AdoptPetList_iPad: View {
                 }
                 .padding(.horizontal, PPSpace.sm)
                 .padding(.vertical, 6)
-                .background(Color.ppQuickActionAdoption.opacity(0.12), in: Capsule())
+                .background(Color.ppQuickActionAdoption.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                 // Prominent iPad Add Button
                 Button(action: {
@@ -784,7 +793,7 @@ private struct AdoptPetList_iPad: View {
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
-                        in: Capsule()
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous)
                     )
                     .shadow(
                         color: Color.ppQuickActionAdoption.opacity(0.28),
@@ -1178,9 +1187,9 @@ private struct AdoptPetLeadCard: View {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(Color.ppSurface.opacity(0.92), in: Capsule())
+                    .background(Color.ppSurface.opacity(0.92), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .overlay {
-                        Capsule()
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .strokeBorder(Color.ppBorder.opacity(0.8), lineWidth: 0.8)
                     }
 
@@ -1191,9 +1200,9 @@ private struct AdoptPetLeadCard: View {
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Color.ppQuickActionAdoption)
                         .frame(width: 36, height: 36)
-                        .background(Color.ppSurface.opacity(0.92), in: Circle())
+                        .background(Color.ppSurface.opacity(0.92), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                         .overlay {
-                            Circle()
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
                                 .strokeBorder(Color.ppBorder.opacity(0.8), lineWidth: 0.8)
                         }
                 }

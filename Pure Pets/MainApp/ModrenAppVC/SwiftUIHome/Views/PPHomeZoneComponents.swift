@@ -4180,17 +4180,10 @@ struct PPHomePartnerFeature: View {
         }
         .padding(PPSpace.base)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.homeSurface)
+        .background(Color.ppSurfaceElevated)
         .clipShape(shape)
         .overlay {
-            shape.strokeBorder(
-                accent.opacity(
-                    contrast == .increased
-                        ? 0.58
-                        : (colorScheme == .dark ? 0.26 : 0.14)
-                ),
-                lineWidth: contrast == .increased ? 1.5 : 1
-            )
+            HomeLiquidSectionBorder(shape: shape)
         }
         .contentShape(shape)
     }
@@ -4645,7 +4638,7 @@ private struct PPHomeQuickActionSurface: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: PPProvisionsCareLayout.compactCorner, style: .continuous)
         content
-            .background(Color.homeSurface, in: shape)
+            .background(Color.ppSurfaceElevated, in: shape)
             .overlay {
                 shape.strokeBorder(
                     HomeVisualTokens.cardBorder(colorScheme: colorScheme, contrast: contrast),
@@ -4959,8 +4952,8 @@ struct PPCompanionStewardCard: View {
             }
             .padding(PPSpace.base)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: dynamicTypeSize.isAccessibilitySize ? nil : 124)
-            .background(Color.homeSurface)
+            .frame(height: dynamicTypeSize >= .xxLarge ? nil : 124)
+            .background(Color.ppSurfaceElevated)
             .clipShape(shape)
             .overlay {
                 shape.stroke(
@@ -4978,6 +4971,7 @@ struct PPCompanionStewardCard: View {
                 haloPulse = true
             }
         }
+        .onDisappear { haloPulse = false }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(featuredPet?.name ?? petAction.title), \(PPHomeZoneCopy.launcherManagePetCTA)")
         .accessibilityHint(petAction.subtitle)
@@ -5037,8 +5031,8 @@ struct PPCompanionStewardCard: View {
             }
             .padding(PPSpace.base)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: dynamicTypeSize.isAccessibilitySize ? nil : 124)
-            .background(Color.homeSurface)
+            .frame(height: dynamicTypeSize >= .xxLarge ? nil : 124)
+            .background(Color.ppSurfaceElevated)
             .clipShape(shape)
             .overlay {
                 shape.stroke(
@@ -5150,7 +5144,7 @@ struct PPCommunityExchangeCard: View {
             .padding(PPSpace.base)
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: dynamicTypeSize.isAccessibilitySize ? nil : 140)
-            .background(Color.homeSurface)
+            .background(Color.ppSurfaceElevated)
             .clipShape(shape)
             .overlay {
                 shape.stroke(
@@ -5374,63 +5368,111 @@ struct PPHomeEcosystemLauncher: View {
     var mainKindAccent: Color = .homeBrand
     let onSelect: (HomePriorityAction) -> Void
 
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var petAction: HomePriorityAction? {
-        if let featuredAction, featuredAction.id == "pet" {
-            return featuredAction
-        }
-        return actions.first(where: { $0.id == "pet" })
+    private var destinations: [HomePriorityAction] {
+        // Community listings and adoption have their own configured Home entries.
+        actions.filter { ["shop", "food", "pharmacy", "vet", "services"].contains($0.id) }
     }
 
-    private var boundedActions: [HomePriorityAction] {
-        Array(
-            actions
-                .filter { $0.id != "pet" }
-                .prefix(
-                    PPHomePresentationLimits
-                        .ecosystemLauncherSecondaryActions
-                )
-        )
+    private var companion: HomePriorityAction? {
+        if let featuredAction, featuredAction.id == "pet" { return featuredAction }
+        return actions.first { $0.id == "pet" }
     }
 
     var body: some View {
-        VStack(
-            alignment: .leading,
-            spacing: PPHomeSectionHeaderMetrics.contentSpacing
-        ) {
-            PPHomeSectionHeading(
-                title: PPHomeZoneCopy.launcherTitle,
-                subtitle: PPHomeZoneCopy.launcherSubtitle
-            )
-
-            if horizontalSizeClass == .regular {
-                // Dedicated Adaptive iPadOS Workstation
-                PPHomeIPadEcosystemWorkstation(
-                    petAction: petAction,
-                    featuredPet: featuredPet,
-                    actions: boundedActions,
-                    onSelect: onSelect
-                )
-            } else {
-                // All actions stay directly reachable without switching groups.
-                VStack(spacing: PPSpace.md) {
-                    PPProvisionsCareArchitectureView(
-                        actions: boundedActions,
-                        onSelect: onSelect
-                    )
-                    if let petAction {
-                        PPCompanionStewardCard(
-                            petAction: petAction,
-                            featuredPet: featuredPet,
-                            adoptAction: nil,
-                            onTap: onSelect
-                        )
-                    }
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
+            PPHomeSectionHeading(title: PPHomeZoneCopy.launcherTitle)
+            if let shop = destinations.first(where: { $0.id == "shop" }) {
+                HomeDestinationLine(title: shop.title, detail: shop.subtitle,
+                                    symbol: shop.systemImage, accent: mainKindAccent,
+                                    prominent: true, action: { onSelect(shop) })
+                    .accessibilityIdentifier("home_launcher_provisions")
+            }
+            LazyVGrid(
+                columns: HomeDestinationLine.columns(for: typeSize, minimumColumnWidth: 136),
+                alignment: .leading,
+                spacing: PPSpace.sm
+            ) {
+                ForEach(destinations.filter { $0.id != "shop" }) { item in
+                    HomeDestinationLine(title: item.title, detail: item.subtitle, symbol: item.systemImage,
+                                        accent: Color(uiColor: item.accent), action: { onSelect(item) })
+                        .accessibilityIdentifier("home_launcher_\(item.id)")
                 }
+            }
+            .padding(.horizontal, PPSpace.md)
+            if let companion {
+                HomeDestinationLine(title: featuredPet?.name ?? companion.title,
+                                    detail: featuredPet?.breedOrCategory ?? companion.subtitle,
+                                    symbol: "pawprint", accent: mainKindAccent,
+                                    action: { onSelect(companion) })
             }
         }
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// Used by both Home destination directories. The full line is one native control.
+@available(iOS 15.0, *)
+private struct HomeDestinationLine: View {
+    let title: String
+    var detail: String = ""
+    let symbol: String
+    let accent: Color
+    var prominent = false
+    let action: () -> Void
+
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static func columns(for size: DynamicTypeSize, minimumColumnWidth: CGFloat = 148) -> [GridItem] {
+        if size >= .xxLarge { return [GridItem(.flexible(), alignment: .topLeading)] }
+        return [GridItem(.adaptive(minimum: minimumColumnWidth, maximum: 310), spacing: PPSpace.base, alignment: .topLeading)]
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .center, spacing: PPSpace.sm) {
+                Group {
+                    if symbol == "pet-food" {
+                        Image("pet-food").renderingMode(.template).resizable().scaledToFit()
+                            .frame(width: 21, height: 21)
+                    } else {
+                        Image(systemName: symbol).font(.body.weight(.medium))
+                    }
+                }
+                .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : accent)
+                .frame(width: prominent ? 38 : 24)
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: PPSpace.xxs) {
+                    Text(verbatim: title).font(prominent ? HomeFont.bold(21) : HomeFont.headline())
+                        .foregroundStyle(Color.ppTextPrimary)
+                    if !detail.isEmpty {
+                        Text(verbatim: detail).font(HomeFont.footnote()).foregroundStyle(Color.ppTextSecondary)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.forward")
+                    .font(.caption.weight(.semibold)).foregroundStyle(Color.ppTextSecondary)
+                    .accessibilityHidden(true)
+            }
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, prominent ? PPSpace.md : 0)
+            .padding(.vertical, PPSpace.sm)
+            .frame(maxWidth: .infinity, minHeight: prominent ? 64 : 52, alignment: .leading)
+            .background {
+                if prominent {
+                    RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous).fill(Color.ppSurfaceElevated)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if !prominent { Divider().accessibilityHidden(true) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PPHomeSurfacePressStyle(reduceMotion: reduceMotion))
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -5446,125 +5488,16 @@ struct PPHomeStatusCard: View {
     let page: HomeHeroPage
     let action: () -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
-    }
-
     var body: some View {
-        Button(action: action) {
-            Group {
-                if dynamicTypeSize.isAccessibilitySize {
-                    VStack(alignment: .leading, spacing: PPSpace.md) {
-                        symbol
-                        careCopy
-                        careCTA
-                    }
-                } else {
-                    HStack(alignment: .center, spacing: PPSpace.base) {
-                        symbol
-                        careCopy
-                        Image(systemName: "chevron.forward")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(Color.homeTextSecondary)
-                            .flipsForRightToLeftLayoutDirection(true)
-                            .accessibilityHidden(true)
-                    }
-                }
-            }
-            .padding(PPSpace.base)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.homeSurface)
-            .clipShape(shape)
-            .overlay {
-                shape.strokeBorder(
-                    Color.homeFocus.opacity(
-                        contrast == .increased
-                            ? 0.62
-                            : (colorScheme == .dark ? 0.30 : 0.18)
-                    ),
-                    lineWidth: contrast == .increased ? 1.5 : 1
-                )
-            }
-            .contentShape(shape)
-        }
-        .buttonStyle(PPHomeSurfacePressStyle(reduceMotion: reduceMotion))
-        .accessibilityLabel(
-            [
-                PPHomeZoneCopy.livePriorityTitle,
-                page.eyebrow,
-                page.title,
-                page.subtitle,
-            ]
-            .filter { !$0.isEmpty }
-            .joined(separator: ", ")
-        )
-        .accessibilityHint(page.primaryTitle)
-    }
-
-    private var symbol: some View {
-        Image(systemName: "bell.badge.fill")
-            .font(.system(size: 18, weight: .bold))
-            .foregroundStyle(Color.homeFocus)
-            .frame(
-                width: PPHomeZoneMetrics.statusSymbolPlate,
-                height: PPHomeZoneMetrics.statusSymbolPlate
-            )
-            .background(
-                Color.homeFocus.opacity(0.12),
-                in: RoundedRectangle(
-                    cornerRadius: PPCorner.small,
-                    style: .continuous
-                )
-            )
-            .accessibilityHidden(true)
-    }
-
-    private var careCopy: some View {
         VStack(alignment: .leading, spacing: PPSpace.xxs) {
-            Text(
-                page.eyebrow.isEmpty
-                    ? PPHomeZoneCopy.livePriorityTitle
-                    : page.eyebrow
-            )
-            .font(HomeFont.bold(11))
-            .foregroundStyle(Color.ppTextSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-
-            Text(page.title)
-                .font(HomeFont.headline())
-                .foregroundStyle(Color.homeTextPrimary)
-                .multilineTextAlignment(.leading)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if !page.subtitle.isEmpty {
-                Text(page.subtitle)
-                    .font(HomeFont.footnote())
-                    .foregroundStyle(Color.homeTextSecondary)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text(verbatim: page.eyebrow.isEmpty ? PPHomeZoneCopy.livePriorityTitle : page.eyebrow)
+                .font(HomeFont.footnote())
+                .foregroundStyle(Color.ppTextSecondary)
+                .accessibilityAddTraits(.isHeader)
+            HomeDestinationLine(title: page.title, detail: page.subtitle, symbol: "bell.badge",
+                                accent: .ppCareAccent, prominent: true, action: action)
+                .accessibilityHint(page.primaryTitle)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var careCTA: some View {
-        HStack(spacing: PPSpace.xxs) {
-            Text(page.primaryTitle)
-                .font(HomeFont.bold(14))
-            Image(systemName: "chevron.forward")
-                .font(.system(size: 11, weight: .bold))
-                .flipsForRightToLeftLayoutDirection(true)
-        }
-        .foregroundStyle(Color.ppAccentText)
-        .frame(minHeight: PPHomeZoneMetrics.minimumTarget)
-        .accessibilityHidden(true)
     }
 }
 
@@ -5581,35 +5514,23 @@ struct PPHomePetCareCard: View {
         let id: String
         let fallbackTitle: String
         let symbol: String
-        let accentColor: Color
-        let sublineKey: String
-        let fallbackSubline: String
     }
 
     private let services = [
         Service(
             id: "pet_care_veterinarians",
             fallbackTitle: "Veterinarians",
-            symbol: "stethoscope",
-            accentColor: Color.ppCareAccent,
-            sublineKey: "pet_care_vet_consult",
-            fallbackSubline: "Certified Vets"
+            symbol: "stethoscope"
         ),
         Service(
             id: "pet_care_clinics",
             fallbackTitle: "Clinics",
-            symbol: "cross.case.fill",
-            accentColor: PPMarketplaceQuickActionTone.vet,
-            sublineKey: "pet_care_clinic_booking",
-            fallbackSubline: "Appointments"
+            symbol: "cross.case.fill"
         ),
         Service(
             id: "pet_care_medicines",
             fallbackTitle: "Medicines",
-            symbol: "pills.fill",
-            accentColor: PPMarketplaceQuickActionTone.pharmacy,
-            sublineKey: "pet_care_pharmacy_rx",
-            fallbackSubline: "Pharmacy"
+            symbol: "pills.fill"
         )
     ]
 
@@ -5666,11 +5587,7 @@ struct PPHomePetCareCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.ppSurfaceElevated, in: shape)
             .overlay {
-                shape.strokeBorder(
-                    HomeVisualTokens.cardBorder(colorScheme: colorScheme, contrast: contrast),
-                    lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast)
-                )
-                .allowsHitTesting(false)
+                HomeLiquidSectionBorder(shape: shape)
             }
             .contentShape(shape)
         }
@@ -5743,70 +5660,30 @@ struct PPHomePetCareCard: View {
         .multilineTextAlignment(.leading)
     }
 
-    // Jewel-Crafted Interactive Service Cards (Veterinarians, Clinics, Medicines)
+    @ViewBuilder
     private var serviceIndex: some View {
-        Group {
-            if dynamicTypeSize >= .xxLarge {
-                Text(summary)
-                    .font(HomeFont.callout())
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .multilineTextAlignment(.leading)
+        if dynamicTypeSize >= .xxLarge {
+            Text(verbatim: summary)
+                .font(HomeFont.callout())
+                .foregroundStyle(Color.ppTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: PPSpace.sm) {
+                ForEach(services) { service in
+                    Label {
+                        Text(verbatim: HomeModelAdapter.localized(service.id, fallback: service.fallbackTitle))
+                            .font(HomeFont.medium(15))
+                    } icon: {
+                        Image(systemName: service.symbol).font(.footnote)
+                    }
+                    .foregroundStyle(Color.ppTextPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                HStack(alignment: .top, spacing: PPSpace.sm) {
-                    ForEach(services) { service in
-                        VStack(spacing: 5) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(service.accentColor.opacity(colorScheme == .dark ? 0.16 : 0.10))
-                                    .frame(width: 34, height: 34)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                            .strokeBorder(
-                                                service.accentColor.opacity(contrast == .increased ? 0.70 : 0.28),
-                                                lineWidth: 0.85
-                                            )
-                                    )
-
-                                Image(systemName: service.symbol)
-                                    .font(.system(size: 15, weight: .bold))
-                                    .foregroundStyle(service.accentColor)
-                            }
-
-                            Text(HomeModelAdapter.localized(service.id, fallback: service.fallbackTitle))
-                                .font(HomeFont.bold(13))
-                                .foregroundStyle(Color.ppTextPrimary)
-                                .multilineTextAlignment(.center)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .lineLimit(1)
-
-                            Text(HomeModelAdapter.localized(service.sublineKey, fallback: service.fallbackSubline))
-                                .font(HomeFont.medium(10))
-                                .foregroundStyle(Color.ppTextSecondary)
-                                .multilineTextAlignment(.center)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .lineLimit(1)
-                        }
-                        .frame(minWidth: 0, maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .padding(.horizontal, 4)
-                        .background(
-                            Color.ppSecondarySurface,
-                            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(
-                                    HomeVisualTokens.cardBorder(colorScheme: colorScheme, contrast: contrast),
-                                    lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast)
-                                )
-                        )
-                    }
                 }
             }
+            .accessibilityHidden(true)
         }
-        .accessibilityHidden(true)
     }
 
     private var spokenSummary: String {
@@ -5815,16 +5692,13 @@ struct PPHomePetCareCard: View {
     }
 }
 
-/// Living care emblem: an organic, breathing sanctuary medallion with resting cardiac rhythm.
+/// The care medallion settles once when it appears.
 @available(iOS 15.0, *)
 private struct PPHomeCareOrbit: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var revealed = false
-    @State private var heartbeat = false
-    @State private var auraBreath = false
-    @State private var beaconWave = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -5835,8 +5709,8 @@ private struct PPHomeCareOrbit: View {
                     .fill(
                         RadialGradient(
                             colors: [
-                                Color.ppCareAccent.opacity(reduceMotion ? 0.12 : (auraBreath ? 0.22 : 0.09)),
-                                Color.ppPrimary.opacity(reduceMotion ? 0.04 : (auraBreath ? 0.09 : 0.02)),
+                                Color.ppCareAccent.opacity(0.12),
+                                Color.ppPrimary.opacity(0.04),
                                 Color.clear
                             ],
                             center: .center,
@@ -5845,7 +5719,6 @@ private struct PPHomeCareOrbit: View {
                         )
                     )
                     .frame(width: side * 1.10, height: side * 1.10)
-                    .scaleEffect(reduceMotion ? 1.0 : (auraBreath ? 1.06 : 0.94))
 
                 // Layer 2: Concentric Sanctuary Orbit Track
                 Circle()
@@ -5869,7 +5742,7 @@ private struct PPHomeCareOrbit: View {
                         ),
                         style: StrokeStyle(lineWidth: 2.8, lineCap: .round)
                     )
-                    .rotationEffect(.degrees(reduceMotion ? -98 : (heartbeat ? -95 : -101)))
+                    .rotationEffect(.degrees(-98))
                     .frame(width: side * 0.94, height: side * 0.94)
                     .shadow(color: Color.ppPrimary.opacity(colorScheme == .dark ? 0.36 : 0.18), radius: 3)
 
@@ -5898,21 +5771,19 @@ private struct PPHomeCareOrbit: View {
                         )
                     )
                     .shadow(color: Color.ppPrimary.opacity(colorScheme == .dark ? 0.28 : 0.14), radius: 4, x: 0, y: 2)
-                    .scaleEffect(reduceMotion ? 1.0 : (heartbeat ? 1.05 : 0.97))
 
                 // Layer 6: Embossed Pawprint Centered in Heart
                 Image(systemName: "pawprint.fill")
                     .font(.system(size: side * 0.19, weight: .bold))
                     .foregroundStyle(Color.white)
                     .offset(y: -side * 0.025)
-                    .scaleEffect(reduceMotion ? 1.0 : (heartbeat ? 1.05 : 0.97))
 
                 // Layer 7: Vitality Beacon Satellite
                 ZStack {
                     Circle()
-                        .fill(Color.ppCareAccent.opacity(beaconWave && !reduceMotion ? 0.0 : 0.55))
+                        .fill(Color.ppCareAccent.opacity(0.32))
                         .frame(width: 9, height: 9)
-                        .scaleEffect(beaconWave && !reduceMotion ? 2.6 : 1.0)
+                        .scaleEffect(1.3)
 
                     Circle()
                         .fill(Color.ppCareAccent)
@@ -5928,16 +5799,10 @@ private struct PPHomeCareOrbit: View {
         }
         .onAppear {
             guard !revealed else { return }
-            revealed = true
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
-                heartbeat = true
-            }
-            withAnimation(.easeInOut(duration: 3.4).repeatForever(autoreverses: true)) {
-                auraBreath = true
-            }
-            withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
-                beaconWave = true
+            if reduceMotion {
+                revealed = true
+            } else {
+                withAnimation(.easeOut(duration: 0.22)) { revealed = true }
             }
         }
         .accessibilityHidden(true)
@@ -6230,150 +6095,19 @@ struct PPHomeExploreMoreRow: View {
 
     let entries: [Entry]
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(
-            alignment: .leading,
-            spacing: PPHomeSectionHeaderMetrics.contentSpacing
-        ) {
-            PPHomeSectionHeading(
-                title: PPHomeZoneCopy.exploreMoreTitle
-            )
-
-            Group {
-                if dynamicTypeSize.isAccessibilitySize {
-                    VStack(
-                        alignment: .leading,
-                        spacing: HomeVisualTokens.destinationTileSpacing
-                    ) {
-                        ForEach(entries) { entry in
-                            destinationButton(entry)
-                        }
-                    }
-                } else {
-                    VStack(
-                        alignment: .leading,
-                        spacing: HomeVisualTokens.destinationTileSpacing
-                    ) {
-                        ForEach(rowStartIndices, id: \.self) { index in
-                            if index + 1 < entries.count {
-                                HStack(
-                                    spacing: HomeVisualTokens.destinationTileSpacing
-                                ) {
-                                    destinationButton(entries[index])
-                                    destinationButton(entries[index + 1])
-                                }
-                            } else {
-                                // iOS 15-compatible full-width orphan: no
-                                // invisible second grid cell or empty column.
-                                destinationButton(entries[index])
-                            }
-                        }
-                    }
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
+            PPHomeSectionHeading(title: PPHomeZoneCopy.exploreMoreTitle)
+            LazyVGrid(columns: HomeDestinationLine.columns(for: typeSize), alignment: .leading, spacing: 0) {
+                ForEach(entries) { entry in
+                    HomeDestinationLine(title: entry.title, symbol: entry.symbol,
+                                        accent: .ppAccentText, action: entry.action)
                 }
             }
         }
         .accessibilityElement(children: .contain)
-    }
-
-    private var rowStartIndices: [Int] {
-        Array(stride(from: 0, to: entries.count, by: 2))
-    }
-
-    private func destinationButton(_ entry: Entry) -> some View {
-        let tone = destinationTone(for: entry)
-        return Button(action: entry.action) {
-            HStack(
-                alignment: .center,
-                spacing: HomeVisualTokens.destinationTileSpacing
-            ) {
-                Image(systemName: entry.symbol)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(tone)
-                    .frame(
-                        width: HomeVisualTokens.destinationIconContainerSize,
-                        height: HomeVisualTokens.destinationIconContainerSize
-                    )
-                    .background(
-                        tone.opacity(
-                            contrast == .increased
-                                ? 0.18
-                                : (colorScheme == .dark ? 0.10 : 0.06)
-                        ),
-                        in: RoundedRectangle(
-                            cornerRadius: HomeVisualTokens.iconContainerCorner,
-                            style: .continuous
-                        )
-                    )
-                    .accessibilityHidden(true)
-
-                Text(entry.title)
-                    .font(HomeFont.medium(15))
-                    .foregroundStyle(Color.homeTextPrimary)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                Image(systemName: "chevron.forward")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(
-                        Color.homeTextSecondary.opacity(
-                            contrast == .increased ? 0.90 : 0.60
-                        )
-                    )
-                    .flipsForRightToLeftLayoutDirection(true)
-                    .frame(width: 20, height: 20)
-                    .accessibilityHidden(true)
-            }
-            .padding(
-                .horizontal,
-                HomeVisualTokens.destinationTileContentInset
-            )
-            .frame(
-                maxWidth: .infinity,
-                minHeight: HomeVisualTokens.destinationTileHeight,
-                alignment: .leading
-            )
-            .background(Color.homeSurface, in: destinationTileShape)
-            .overlay {
-                destinationTileShape.stroke(
-                    HomeVisualTokens.cardBorder(
-                        colorScheme: colorScheme,
-                        contrast: contrast
-                    ),
-                    lineWidth: HomeVisualTokens.cardBorderWidth(
-                        contrast: contrast
-                    )
-                )
-            }
-            .contentShape(destinationTileShape)
-        }
-        .buttonStyle(PPHomeSurfacePressStyle(reduceMotion: reduceMotion))
-        .frame(maxWidth: .infinity)
-        .accessibilityLabel(entry.title)
-    }
-
-    private var destinationTileShape: RoundedRectangle {
-        RoundedRectangle(
-            cornerRadius: HomeVisualTokens.destinationTileCorner,
-            style: .continuous
-        )
-    }
-
-    private func destinationTone(for entry: Entry) -> Color {
-        switch entry.symbol {
-        case "stethoscope", "cross.case.fill":
-            return HomeSemanticTone.health
-        case "heart.fill", "pawprint.fill", "cart.fill":
-            return HomeSemanticTone.care
-        default:
-            return HomeSemanticTone.brand
-        }
     }
 }
 

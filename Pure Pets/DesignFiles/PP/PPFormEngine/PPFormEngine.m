@@ -226,6 +226,7 @@ static NSTextAlignment PPFormEngineTextAlignment(void) {
 @property (nonatomic, strong) UILabel *textViewPlaceholderLabel;
 @property (nonatomic, strong) PPFormFieldConfig *config;
 @property (nonatomic, assign) BOOL enabled;
+@property (nonatomic, assign) BOOL isEditingField;
 @end
 
 @implementation PPFormFieldRowView
@@ -262,8 +263,6 @@ static NSTextAlignment PPFormEngineTextAlignment(void) {
         self.cardView.layer.cornerRadius = self.style.cardCornerRadius;
         if (@available(iOS 13.0, *)) self.cardView.layer.cornerCurve = kCACornerCurveContinuous;
         self.cardView.layer.borderWidth = self.style.cardBorderWidth;
-        self.cardView.layer.borderColor = self.style.cardBorderColor.CGColor;
-        self.cardView.layer.shadowColor = self.style.shadowColor.CGColor;
         self.cardView.layer.shadowOffset = self.style.shadowOffset;
         self.cardView.layer.shadowRadius = self.style.shadowRadius;
         self.cardView.layer.shadowOpacity = self.style.shadowOpacity;
@@ -300,7 +299,6 @@ static NSTextAlignment PPFormEngineTextAlignment(void) {
     self.fieldSurface.layer.cornerRadius = self.style.fieldCornerRadius;
     if (@available(iOS 13.0, *)) self.fieldSurface.layer.cornerCurve = kCACornerCurveContinuous;
     self.fieldSurface.layer.borderWidth = self.style.fieldBorderWidth;
-    self.fieldSurface.layer.borderColor = self.style.fieldBorderColor.CGColor;
     [self.cardView addSubview:self.fieldSurface];
 
     UIView *inputView = [self pp_makeInputView];
@@ -326,13 +324,17 @@ static NSTextAlignment PPFormEngineTextAlignment(void) {
     ]];
 
     if (accentView) {
+        NSLayoutConstraint *accentTopPreferred = [accentView.topAnchor constraintEqualToAnchor:self.cardView.topAnchor constant:self.style.accentTop];
+        accentTopPreferred.priority = UILayoutPriorityDefaultHigh;
         [constraints addObjectsFromArray:@[
             [accentView.leadingAnchor constraintEqualToAnchor:self.cardView.leadingAnchor constant:self.style.accentLeading],
-            [accentView.topAnchor constraintEqualToAnchor:self.cardView.topAnchor constant:self.style.accentTop],
+            [accentView.topAnchor constraintGreaterThanOrEqualToAnchor:self.cardView.topAnchor constant:self.style.accentTop],
+            accentTopPreferred,
+            [accentView.centerYAnchor constraintEqualToAnchor:self.titleLabel.centerYAnchor],
             [accentView.widthAnchor constraintEqualToConstant:self.style.accentWidth],
             [accentView.heightAnchor constraintEqualToConstant:self.style.accentHeight],
 
-            [self.titleLabel.centerYAnchor constraintEqualToAnchor:accentView.centerYAnchor],
+            [self.titleLabel.topAnchor constraintGreaterThanOrEqualToAnchor:self.cardView.topAnchor constant:self.style.accentTop],
             [self.titleLabel.leadingAnchor constraintEqualToAnchor:accentView.trailingAnchor constant:self.style.titleLeadingFromAccent],
             [self.titleLabel.trailingAnchor constraintEqualToAnchor:self.cardView.trailingAnchor constant:-self.style.titleTrailing],
 
@@ -407,6 +409,7 @@ static NSTextAlignment PPFormEngineTextAlignment(void) {
     }
 
     [NSLayoutConstraint activateConstraints:constraints];
+    [self pp_refreshDynamicLayerColorsAnimated:NO];
 }
 
 - (UIView *)pp_makeInputView {
@@ -610,13 +613,51 @@ static NSTextAlignment PPFormEngineTextAlignment(void) {
     self.textViewPlaceholderLabel.hidden = safeValue.length > 0;
 }
 
+- (void)pp_refreshDynamicLayerColorsAnimated:(BOOL)animated {
+    UITraitCollection *tc = self.traitCollection ?: UITraitCollection.currentTraitCollection;
+    BOOL hasError = !self.errorLabel.hidden;
+
+    UIColor *resolvedFieldBorder = hasError
+        ? [self.style.errorColor colorWithAlphaComponent:0.55]
+        : (self.isEditingField
+            ? [self.style.accentColor colorWithAlphaComponent:0.58]
+            : self.style.fieldBorderColor);
+    CGColorRef fieldBorderCG = [resolvedFieldBorder resolvedColorWithTraitCollection:tc].CGColor;
+    CGFloat fieldBorderWidth = (hasError || self.isEditingField)
+        ? MAX(self.style.fieldBorderWidth, 1.25)
+        : self.style.fieldBorderWidth;
+
+    CGColorRef cardBorderCG = [self.style.cardBorderColor resolvedColorWithTraitCollection:tc].CGColor;
+    CGColorRef shadowCG = [self.style.shadowColor resolvedColorWithTraitCollection:tc].CGColor;
+
+    void (^apply)(void) = ^{
+        if (!self.style.groupedMode) {
+            self.cardView.layer.borderColor = cardBorderCG;
+            self.cardView.layer.shadowColor = shadowCG;
+        }
+        self.fieldSurface.layer.borderColor = fieldBorderCG;
+        self.fieldSurface.layer.borderWidth = fieldBorderWidth;
+    };
+
+    if (animated && !UIAccessibilityIsReduceMotionEnabled()) {
+        [UIView animateWithDuration:0.18 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseOut animations:apply completion:nil];
+    } else {
+        apply();
+    }
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+    [super traitCollectionDidChange:previousTraitCollection];
+    if ([self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previousTraitCollection]) {
+        [self pp_refreshDynamicLayerColorsAnimated:NO];
+    }
+}
+
 - (void)setErrorText:(NSString *)errorText {
     NSString *safeError = errorText ?: @"";
     self.errorLabel.text = safeError;
     self.errorLabel.hidden = safeError.length == 0;
-    self.fieldSurface.layer.borderColor = safeError.length > 0
-        ? [self.style.errorColor colorWithAlphaComponent:0.42].CGColor
-        : self.style.fieldBorderColor.CGColor;
+    [self pp_refreshDynamicLayerColorsAnimated:NO];
 }
 
 - (void)clearError {
@@ -676,6 +717,31 @@ static NSTextAlignment PPFormEngineTextAlignment(void) {
     if (self.attachmentRemoveTapHandler) self.attachmentRemoveTapHandler(self);
 }
 
+- (void)textViewDidBeginEditing:(UITextView *)textView {
+    self.isEditingField = YES;
+    [self pp_refreshDynamicLayerColorsAnimated:YES];
+    if ([self.externalTextViewDelegate respondsToSelector:@selector(textViewDidBeginEditing:)]) {
+        [self.externalTextViewDelegate textViewDidBeginEditing:textView];
+    }
+}
+
+- (void)textViewDidEndEditing:(UITextView *)textView {
+    self.isEditingField = NO;
+    [self pp_refreshDynamicLayerColorsAnimated:YES];
+    if ([self.externalTextViewDelegate respondsToSelector:@selector(textViewDidEndEditing:)]) {
+        [self.externalTextViewDelegate textViewDidEndEditing:textView];
+    }
+}
+
+// Keep the engine as delegate while allowing host forms to validate edits
+// and handle the return key, matching the existing external delegate bridge.
+- (BOOL)textView:(UITextView *)textView shouldChangeTextInRange:(NSRange)range replacementText:(NSString *)text {
+    if ([self.externalTextViewDelegate respondsToSelector:@selector(textView:shouldChangeTextInRange:replacementText:)]) {
+        return [self.externalTextViewDelegate textView:textView shouldChangeTextInRange:range replacementText:text];
+    }
+    return YES;
+}
+
 - (void)textViewDidChange:(UITextView *)textView {
     self.textViewPlaceholderLabel.hidden = textView.text.length > 0;
     if ([self.externalTextViewDelegate respondsToSelector:@selector(textViewDidChange:)]) {
@@ -692,12 +758,16 @@ static NSTextAlignment PPFormEngineTextAlignment(void) {
 }
 
 - (void)textFieldDidBeginEditing:(UITextField *)textField {
+    self.isEditingField = YES;
+    [self pp_refreshDynamicLayerColorsAnimated:YES];
     if ([self.externalTextFieldDelegate respondsToSelector:@selector(textFieldDidBeginEditing:)]) {
         [self.externalTextFieldDelegate textFieldDidBeginEditing:textField];
     }
 }
 
 - (void)textFieldDidEndEditing:(UITextField *)textField {
+    self.isEditingField = NO;
+    [self pp_refreshDynamicLayerColorsAnimated:YES];
     if ([self.externalTextFieldDelegate respondsToSelector:@selector(textFieldDidEndEditing:)]) {
         [self.externalTextFieldDelegate textFieldDidEndEditing:textField];
     }
@@ -735,9 +805,11 @@ static NSTextAlignment PPFormEngineTextAlignment(void) {
         _validatesOnChange = NO;
 
         self.translatesAutoresizingMaskIntoConstraints = NO;
+        self.semanticContentAttribute = PPFormEngineSemanticAttribute();
 
         self.stackView = [[UIStackView alloc] init];
         self.stackView.translatesAutoresizingMaskIntoConstraints = NO;
+        self.stackView.semanticContentAttribute = PPFormEngineSemanticAttribute();
         self.stackView.axis = UILayoutConstraintAxisVertical;
         self.stackView.spacing = self.style.stackSpacing;
         self.stackView.alignment = UIStackViewAlignmentFill;
@@ -750,8 +822,9 @@ static NSTextAlignment PPFormEngineTextAlignment(void) {
             self.deckContainerView.layer.cornerRadius = self.style.cardCornerRadius;
             if (@available(iOS 13.0, *)) self.deckContainerView.layer.cornerCurve = kCACornerCurveContinuous;
             self.deckContainerView.layer.borderWidth = self.style.cardBorderWidth;
-            self.deckContainerView.layer.borderColor = self.style.cardBorderColor.CGColor;
-            self.deckContainerView.layer.shadowColor = self.style.shadowColor.CGColor;
+            UITraitCollection *tc = self.traitCollection ?: UITraitCollection.currentTraitCollection;
+            self.deckContainerView.layer.borderColor = [self.style.cardBorderColor resolvedColorWithTraitCollection:tc].CGColor;
+            self.deckContainerView.layer.shadowColor = [self.style.shadowColor resolvedColorWithTraitCollection:tc].CGColor;
             self.deckContainerView.layer.shadowOffset = self.style.shadowOffset;
             self.deckContainerView.layer.shadowRadius = self.style.shadowRadius;
             self.deckContainerView.layer.shadowOpacity = self.style.shadowOpacity;
@@ -783,6 +856,15 @@ static NSTextAlignment PPFormEngineTextAlignment(void) {
         }
     }
     return self;
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+    [super traitCollectionDidChange:previousTraitCollection];
+    if (self.deckContainerView && [self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previousTraitCollection]) {
+        UITraitCollection *tc = self.traitCollection ?: UITraitCollection.currentTraitCollection;
+        self.deckContainerView.layer.borderColor = [self.style.cardBorderColor resolvedColorWithTraitCollection:tc].CGColor;
+        self.deckContainerView.layer.shadowColor = [self.style.shadowColor resolvedColorWithTraitCollection:tc].CGColor;
+    }
 }
 
 - (void)setFields:(NSArray<PPFormFieldConfig *> *)fields {

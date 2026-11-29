@@ -111,12 +111,12 @@ private struct HomeLivingGatewayStage: View {
 /// mirrors `PPHomeMarketingStage` so the marketing row can be pointed at either
 /// composition without touching its call sites.
 ///
-/// The marketing row owns the companion surface and outer margin. The stage
-/// supplies only its hero content so profile and discovery form one object.
+/// The marketing row owns horizontal margins. This stage presents the configured story.
 @available(iOS 15.0, *)
 private struct HomeHeroV2Stage: View {
     let pages: [HomeHeroPage]
     let selectedIndex: Int
+    let discloseCampaign: Bool
     var categories: [HomeCategoryModel] = []
     var selectedCategoryID: Int? = nil
     let onSelect: (Int) -> Void
@@ -141,6 +141,7 @@ private struct HomeHeroV2Stage: View {
     ) {
         self.pages = pages
         self.selectedIndex = selectedIndex
+        self.discloseCampaign = discloseCampaign
         self.categories = categories
         self.selectedCategoryID = selectedCategoryID
         self.onSelect = onSelect
@@ -165,6 +166,7 @@ private struct HomeHeroV2Stage: View {
             selectedIndex: resolvedIndex,
             categories: categories,
             selectedCategoryID: selectedCategoryID,
+            discloseCampaign: discloseCampaign,
             onSelect: onSelect,
             onPrimaryAction: performPrimaryAction,
             onSecondaryAction: performSecondaryAction,
@@ -182,43 +184,6 @@ private struct HomeHeroV2Stage: View {
     private func performSecondaryAction() {
         guard let selectedPage else { return }
         onSecondary(selectedPage)
-    }
-}
-
-/// A quiet companion stamp joins profile context to discovery without adding
-/// another control or changing the shared hero's existing layout footprint.
-@available(iOS 15.0, *)
-private struct HomeHeroCompanionSeparator: View {
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.displayScale) private var displayScale
-
-    var body: some View {
-        Color.clear
-            .frame(height: 0.5)
-            .overlay {
-                HStack(spacing: 0) {
-                    rule
-                    Image(systemName: "pawprint.fill")
-                        .font(.system(size: 9, weight: .medium))
-                        .foregroundStyle(Color.ppTextSecondary.opacity(
-                            contrast == .increased ? 1 : 0.56
-                        ))
-                        .frame(width: PPSpace.xl, height: PPSpace.md)
-                    rule
-                }
-                .frame(height: PPSpace.md)
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
-
-    private var rule: some View {
-        Rectangle()
-            .fill(contrast == .increased
-                ? Color.ppTextSecondary.opacity(0.64)
-                : Color.ppSurfaceBorder)
-            .frame(maxWidth: .infinity)
-            .frame(height: contrast == .increased ? 1 : 1 / max(displayScale, 1))
     }
 }
 
@@ -416,6 +381,7 @@ struct HomeView: View {
                     .id("home-row-\(row.id)")
             }
         }
+        .environment(\.homeSectionBorderAccent, selectedMainKindAccent)
         .onAppear(perform: startLoadedEntranceIfNeeded)
     }
 
@@ -520,24 +486,13 @@ struct HomeView: View {
             EmptyView()
 
         case let .marketingStage(source):
-            VStack(spacing: PPSpace.sm) {
-                if PPHomeHeroFlags.UseHeroV2 {
-                    VStack(spacing: 0) {
-                        companionHeader
-                            .padding(.horizontal, PPSpace.base)
-                            .padding(.vertical, PPSpace.sm)
-                        HomeHeroCompanionSeparator()
-                            .padding(.horizontal, PPSpace.base)
-                        marketingStage(source)
-                    }
-                    .background(Color.homeSurface, in: RoundedRectangle(
-                        cornerRadius: HomeVisualTokens.cardCorner,
-                        style: .continuous
-                    ))
+            VStack(alignment: .leading, spacing: PPSpace.md) {
+                companionHeader
                     .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
-                } else {
-                    companionHeader
+                if PPHomeHeroFlags.UseHeroV2 {
+                    marketingStage(source)
                         .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
+                } else {
                     marketingStage(source)
                 }
                 if presentsCategoryBrowsing(after: module, in: resolvedPlan) {
@@ -614,6 +569,10 @@ struct HomeView: View {
             careGateway(variant)
                 .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
 
+        case .communityGateway:
+            HomeCommunityGateway(action: store.openCommunity)
+                .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
+
         case .adoptionGateway:
             HomeAdoptionSection(action: store.openAdoption)
                 .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
@@ -677,6 +636,8 @@ struct HomeView: View {
             selectedPet: store.selectedPriorityPet,
             detail: store.heroPetContextDetail,
             accent: companionCategoryAccent,
+            restoreTitle: store.restorePetContextTitle,
+            onRestore: store.restorePetContext,
             onSelect: store.selectPet,
             onEdit: store.editSelectedPet,
             onOpenProfiles: store.openPetProfiles
@@ -1091,6 +1052,8 @@ struct HomeView: View {
             return .homeVeterinary
         case .livePriorityOrder, .livePriorityCare:
             return .homeFocus
+        case .communityGateway:
+            return .ppQuickActionCommunity
         case .adoptionGateway:
             return Color.ppAdoptionAccent
         case .pureLensFeature, .discoveryPrompt:
@@ -1147,6 +1110,7 @@ struct HomeView: View {
                  .marketingStage,
                  .livePriorityCare,
                  .adoptionGateway,
+                 .communityGateway,
                  .pureLensFeature:
                 return false
             }
@@ -1298,118 +1262,193 @@ struct HomeHeaderSparkleMotion: View {
     }
 }
 
+// MARK: - Community gateway · The way home
+
+@available(iOS 15.0, *)
+private struct HomeCommunityGateway: View {
+    let action: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var title: String {
+        HomeModelAdapter.localized("home_community_gateway_title", fallback: "Pure Pets Community")
+    }
+    private var detail: String {
+        HomeModelAdapter.localized("home_community_gateway_detail", fallback: "Find a home. Find a lost pet. Bring them together.")
+    }
+    private var actionTitle: String {
+        HomeModelAdapter.localized("home_community_gateway_action", fallback: "Explore Community")
+    }
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner, style: .continuous)
+    }
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: PPSpace.md) {
+                if typeSize.isAccessibilitySize {
+                    storyMark
+                    copy
+                } else {
+                    HStack(alignment: .center, spacing: PPSpace.md) {
+                        copy
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .layoutPriority(1)
+                        storyMark
+                    }
+                }
+                Rectangle()
+                    .fill(Color.ppSeparator)
+                    .frame(height: contrast == .increased ? 1.5 : 0.5)
+                    .accessibilityHidden(true)
+                HStack(spacing: PPSpace.sm) {
+                    Text(verbatim: actionTitle)
+                        .font(HomeFont.headline())
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: PPSpace.sm)
+                    Image(systemName: "arrow.forward")
+                        .font(.subheadline.weight(.semibold))
+                        .accessibilityHidden(true)
+                }
+                .foregroundStyle(Color.ppAccentText)
+                .frame(minHeight: 44)
+            }
+            .padding(PPSpace.base)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.ppSurfaceElevated, in: shape)
+            .overlay { HomeLiquidSectionBorder(shape: shape) }
+            .contentShape(shape)
+        }
+        .buttonStyle(HomeCardPressStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: title))
+        .accessibilityValue(Text(verbatim: detail))
+        .accessibilityHint(Text(verbatim: actionTitle))
+        .accessibilityIdentifier("home.community")
+    }
+
+    private var copy: some View {
+        VStack(alignment: .leading, spacing: PPSpace.xs) {
+            Text(verbatim: title)
+                .font(HomeFont.title1())
+                .foregroundStyle(Color.ppTextPrimary)
+            Text(verbatim: detail)
+                .font(HomeFont.callout())
+                .foregroundStyle(Color.ppTextSecondary)
+        }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Three connected, decorative waypoints: care, discovery, and home.
+    /// No remote artwork, fake member counts or live-status implications.
+    private var storyMark: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
+                .fill(Color.ppQuietLilac)
+            Path { path in
+                path.move(to: CGPoint(x: 20, y: 67))
+                path.addQuadCurve(to: CGPoint(x: 76, y: 30), control: CGPoint(x: 79, y: 73))
+            }
+            .stroke(Color.ppQuickActionCommunity.opacity(0.65),
+                    style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [2, 5]))
+            Circle()
+                .fill(Color.ppSurfaceElevated)
+                .frame(width: 48, height: 48)
+                .overlay {
+                    Image(systemName: "house.fill")
+                        .font(.system(size: 23, weight: .semibold))
+                        .foregroundStyle(Color.ppAccentText)
+                }
+                .position(x: 74, y: 31)
+            Circle()
+                .fill(Color.ppSurfaceElevated)
+                .frame(width: 34, height: 34)
+                .overlay {
+                    Image(systemName: "pawprint.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Color.ppAccentText)
+                }
+                .position(x: 22, y: 68)
+            Image(systemName: "heart.fill")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.ppAccentText)
+                .position(x: 32, y: 22)
+        }
+        .frame(width: 104, height: 96)
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+}
+
 @available(iOS 15.0, *)
 private struct HomeAdoptionSection: View {
     let action: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var playing = false
 
-    private let artworkSide = PPSpace.base * 8
-
-    private var title: String {
-        HomeModelAdapter.localized(
-            "home_adopt_title",
-            fallback: "تعرّف إلى رفيقك القادم"
-        )
-    }
-
-    private var subtitle: String {
-        HomeModelAdapter.localized(
-            "home_adopt_subtitle",
-            fallback: "حيوانات تنتظر بيتاً محباً"
-        )
-    }
-
-    private var actionTitle: String {
-        HomeModelAdapter.localized("home_quick_action_adopt", fallback: "تبني")
-    }
+    private var title: String { HomeModelAdapter.localized("home_adopt_title", fallback: "Meet your next companion") }
+    private var detail: String { HomeModelAdapter.localized("home_adopt_subtitle", fallback: "Explore adoption listings") }
+    private var actionTitle: String { HomeModelAdapter.localized("home_quick_action_adopt", fallback: "Adopt") }
+    private var showsIllustration: Bool { typeSize < .xxxLarge && !reduceMotion }
+    private var canPlay: Bool { showsIllustration && scenePhase == .active }
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 0) {
-                PPHomeCompanionInvitationLayout(artworkSide: artworkSide) {
-                    adoptionCopy
-                } artwork: {
-                    adoptionArtwork
-                }
-                .padding(PPSpace.lg)
-
-                Rectangle()
-                    .fill(Color.homeSeparator)
-                    .frame(height: contrast == .increased ? 1.5 : 1)
-                    .padding(.horizontal, PPSpace.lg)
+            HStack(alignment: .center, spacing: PPSpace.md) {
+                if showsIllustration {
+                    HomeHeroLottieRepresentable(
+                        animationName: "LottieAnimations/WomanPlayingWithCat.json",
+                        loadsFromFirebase: true,
+                        playbackEnabled: playing && canPlay
+                    )
+                    .frame(width: 85, height: 96)
                     .accessibilityHidden(true)
-
-                adoptionAction
-                    .padding(.horizontal, PPSpace.lg)
-                    .padding(.vertical, PPSpace.sm)
+                    .allowsHitTesting(false)
+                }
+                VStack(alignment: .leading, spacing: PPSpace.xs) {
+                    Text(verbatim: title).font(HomeFont.title2()).foregroundStyle(Color.ppTextPrimary)
+                    Text(verbatim: detail).font(HomeFont.callout()).foregroundStyle(Color.ppTextSecondary)
+                    Label {
+                        Text(verbatim: actionTitle).font(HomeFont.headline())
+                    } icon: {
+                        Image(systemName: "heart").font(.subheadline.weight(.semibold))
+                    }
+                    .foregroundStyle(Color.ppAccentText)
+                    .padding(.top, PPSpace.xs)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .accessibilityHidden(true)
             }
-            .modifier(PPHomeCompanionInvitationSurface())
+            .multilineTextAlignment(.leading)
+            .padding(PPSpace.base)
+            .background(Color.ppSoftRose, in: RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner, style: .continuous))
+            .overlay {
+                HomeLiquidSectionBorder(shape: RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner, style: .continuous))
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(HomeCardPressStyle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("\(title), \(actionTitle)"))
-        .accessibilityHint(subtitle)
+        .accessibilityLabel(Text(verbatim: title))
+        .accessibilityValue(Text(verbatim: detail))
+        .accessibilityHint(Text(verbatim: actionTitle))
         .accessibilityIdentifier("home.adoption")
-    }
-
-    private var adoptionCopy: some View {
-        VStack(alignment: .leading, spacing: PPSpace.sm) {
-            Text(title)
-                .font(HomeFont.bold(26))
-                .foregroundStyle(Color.homeTextPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Text(subtitle)
-                .font(HomeFont.callout())
-                .foregroundStyle(Color.homeTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+        .task(id: canPlay) {
+            playing = canPlay
+            guard canPlay else { return }
+            defer { if !Task.isCancelled { playing = false } }
+            try? await Task.sleep(nanoseconds: 2_400_000_000)
         }
-        .multilineTextAlignment(.leading)
-    }
-
-    private var adoptionArtwork: some View {
-        PPHomeCompanionArtwork(side: artworkSide) {
-            if reduceMotion {
-                Image(systemName: "heart.circle.fill")
-                    .font(.system(size: 58, weight: .regular))
-                    .foregroundStyle(Color.ppAdoptionAccent)
-            } else {
-                HomeHeroLottieRepresentable(
-                    animationName: "LottieAnimations/WomanPlayingWithCat.json",
-                    loadsFromFirebase: true,
-                    playbackEnabled: true
-                )
-                .frame(width: artworkSide, height: artworkSide)
-            }
-        }
-    }
-
-    /// The complete invitation is the button; this footer names its action
-    /// without nesting a second control or competing with the relationship art.
-    private var adoptionAction: some View {
-        HStack(spacing: PPSpace.sm) {
-            Image(systemName: "heart.fill")
-                .font(.system(size: 13, weight: .semibold))
-                .accessibilityHidden(true)
-
-            Text(actionTitle)
-                .font(HomeFont.bold(17))
-                .fixedSize(horizontal: false, vertical: true)
-
-            Spacer(minLength: PPSpace.md)
-
-            Image(systemName: "arrow.forward")
-                .font(.system(size: 14, weight: .semibold))
-                .flipsForRightToLeftLayoutDirection(true)
-                .foregroundStyle(Color.white)
-                .frame(width: PPSpace.xxxl, height: PPSpace.xxxl)
-                .background(Color.homeBrand, in: Circle())
-                .accessibilityHidden(true)
-        }
-        .foregroundStyle(Color.ppAccentText)
-        .frame(minHeight: HomeVisualTokens.minimumTouchTarget)
+        .onDisappear { playing = false }
     }
 }
 
@@ -1612,6 +1651,7 @@ private struct HomeEcosystemEntranceModifier: ViewModifier {
     @Environment(\.homeEntranceMotionStopped) private var homeMotionStopped
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var settledAfterDisappearance = false
 

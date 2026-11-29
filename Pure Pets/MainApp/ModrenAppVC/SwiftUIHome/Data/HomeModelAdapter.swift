@@ -42,12 +42,11 @@ enum HomeModelAdapter {
     }
 
     static func pets(from profiles: [NSObject]) -> [HomePetModel] {
-        profiles.map { profile in
+        var seen = Set<String>()
+        return profiles.compactMap { profile in
             let presentation = PPHomeDataBridge.petPresentation(for: profile)
-            let rawIdentifier = presentation["id"] as? String ?? ""
-            let identifier = rawIdentifier.isEmpty
-                ? "pet-\(Unmanaged.passUnretained(profile).toOpaque())"
-                : rawIdentifier
+            let identifier = (presentation["id"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !identifier.isEmpty, seen.insert(identifier).inserted else { return nil }
             let rawImageURL = presentation["imageURL"] as? String ?? ""
             return HomePetModel(
                 id: identifier,
@@ -103,14 +102,8 @@ enum HomeModelAdapter {
                 object: object,
                 context: context
             )
-            let sourceObject = object as AnyObject
-            let pointerID =
-                "object-\(Unmanaged.passUnretained(sourceObject).toOpaque())"
-            let candidate = (viewModel.modelID ?? "").trimmingCharacters(
-                in: .whitespacesAndNewlines
-            )
-            let stableID = candidate.isEmpty ? pointerID : candidate
-            guard !identifiers.contains(stableID) else { continue }
+            let stableID = (viewModel.modelID ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !stableID.isEmpty, !identifiers.contains(stableID) else { continue }
             guard seen.insert(stableID).inserted else { continue }
             result.append(
                 HomeCardModel(
@@ -129,10 +122,8 @@ enum HomeModelAdapter {
             return nil
         }
         let presentation = PPHomeDataBridge.orderPresentation(for: order)
-        let rawIdentifier = presentation["id"] as? String ?? ""
-        let identifier = rawIdentifier.isEmpty
-            ? "order-\(Unmanaged.passUnretained(order).toOpaque())"
-            : rawIdentifier
+        let identifier = (presentation["id"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !identifier.isEmpty else { return nil }
         return HomeOrderModel(
             id: identifier,
             reference: presentation["reference"] as? String ?? "",

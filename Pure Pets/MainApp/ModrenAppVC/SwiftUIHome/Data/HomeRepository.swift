@@ -128,24 +128,34 @@ final class HomeRepository {
         bridge.fetchAccessories(ids: ids, completion: completion)
     }
 
-    func loadAccessories(
-        mainCategoryID: Int,
-        completion: @escaping ([PetAccessory]) -> Void
-    ) {
-        bridge.fetchAccessories(
-            mainCategoryID: mainCategoryID,
-            completion: completion
-        )
+    enum ScopedItems {
+        case inventory([PetAccessory])
+        case advertisements([PetAd])
+        case services([ServiceModel])
     }
 
-    func loadAdvertisements(
-        mainCategoryID: Int,
-        completion: @escaping ([PetAd]) -> Void
-    ) {
-        bridge.fetchAdvertisements(
-            mainCategoryID: mainCategoryID,
-            completion: completion
-        )
+    func loadShelf(source: PPHomeBridgeSource, categoryID: Int,
+                   completion: @escaping (Result<ScopedItems, Error>) -> Void) {
+        if source == .advertisements {
+            bridge.fetchPublicAds(categoryID: categoryID) { items, error in
+                if let error { completion(.failure(error)) }
+                else { completion(.success(.advertisements(items))) }
+            }
+        } else if source == .services {
+            bridge.fetchPublicServices(categoryID: categoryID) { items, error in
+                if let error { completion(.failure(error)) }
+                else { completion(.success(.services(items))) }
+            }
+        } else {
+            bridge.fetchInventory(categoryID: categoryID, source: source) { items, error in
+                if let error { completion(.failure(error)) }
+                else { completion(.success(.inventory(items))) }
+            }
+        }
+    }
+
+    func retry(source: PPHomeBridgeSource) {
+        bridge.retry(source: source)
     }
 
     func loadMarketplaceSignal(

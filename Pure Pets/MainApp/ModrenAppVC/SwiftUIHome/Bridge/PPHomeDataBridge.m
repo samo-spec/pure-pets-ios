@@ -996,44 +996,16 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
 - (void)refreshFoodForGeneration:(NSInteger)generation
 {
     __weak typeof(self) weakSelf = self;
-    [[PetAccessoryManager sharedManager]
-        fetchFoodForAllMainKinds:^(NSArray<PetAccessory *> *foods) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self) {
-            return;
-        }
-        NSArray<PetAccessory *> *sorted =
-            [[(foods ?: @[]) filteredArrayUsingPredicate:
-                [NSPredicate predicateWithBlock:^BOOL(PetAccessory *item,
-                                                     __unused NSDictionary *bindings) {
-                    return [item isKindOfClass:PetAccessory.class] &&
-                           item.accessKindType == AccessTypeFood &&
-                           item.showInAppMarket &&
-                           !item.isDeleted &&
-                           !item.isBlocked &&
-                           !item.isDisabled;
-                }]]
-             sortedArrayUsingComparator:^NSComparisonResult(PetAccessory *lhs, PetAccessory *rhs) {
-                 NSDate *lhsDate = lhs.createdAt ?: NSDate.distantPast;
-                 NSDate *rhsDate = rhs.createdAt ?: NSDate.distantPast;
-                 NSComparisonResult dateResult = [rhsDate compare:lhsDate];
-                 if (dateResult != NSOrderedSame) {
-                     return dateResult;
-                 }
-                 return [lhs.accessoryID ?: @"" compare:rhs.accessoryID ?: @""];
-             }];
-        if (sorted.count > 16) {
-            sorted = [sorted subarrayWithRange:NSMakeRange(0, 16)];
-        }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (![self isRefreshGenerationCurrent:generation]) {
+    [[PetAccessoryManager sharedManager] fetchHomeItemsOfKind:AccessTypeFood mainCategoryID:0 limit:250
+        completion:^(NSArray<PetAccessory *> *items, NSError *error) {
+            __strong typeof(weakSelf) self = weakSelf;
+            if (![self isRefreshGenerationCurrent:generation]) return;
+            if (error) {
+                [self publishError:error source:PPHomeBridgeSourceFood];
                 return;
             }
-            if (self.foodDidChange) {
-                self.foodDidChange(sorted ?: @[]);
-            }
-        });
-    }];
+            if (self.foodDidChange) self.foodDidChange(items ?: @[]);
+        }];
 }
 
 - (void)refreshMedicinesForGeneration:(NSInteger)generation
@@ -1065,9 +1037,6 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
                  }
                  return [lhs.accessoryID ?: @"" compare:rhs.accessoryID ?: @""];
              }];
-        if (sorted.count > 20) {
-            sorted = [sorted subarrayWithRange:NSMakeRange(0, 20)];
-        }
         dispatch_async(dispatch_get_main_queue(), ^{
             if (![self isRefreshGenerationCurrent:generation]) {
                 return;
@@ -1080,14 +1049,16 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
 
     [PetAccessoryManager fetchPublicPharmacyAccessoriesWithCompletion:^(NSArray<PetAccessory *> *items,
                                                                       NSError * _Nullable error) {
-        if (!error && items.count > 0) {
-            applyMedicines(items);
-        } else {
-            [[PetAccessoryManager sharedManager] fetchAccessoriesOfKind:AccessTypePetMedicine
-                                                             completion:^(NSArray<PetAccessory *> *fallbackItems) {
-                applyMedicines(fallbackItems);
-            }];
+        if (error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if ([weakSelf isRefreshGenerationCurrent:generation]) {
+                    [weakSelf publishError:error source:PPHomeBridgeSourceMedicines];
+                }
+            });
+            return;
         }
+        applyMedicines(items);
+
     }];
 }
 
@@ -1096,7 +1067,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
     __weak typeof(self) weakSelf = self;
     [[PetAdManager sharedManager]
         fetchLatestAdsWithLimit:36
-                     completion:^(NSArray<PetAd *> *ads) {
+                     completionWithError:^(NSArray<PetAd *> *ads, NSError *error) {
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) {
             return;
@@ -1112,6 +1083,10 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
                 }]];
         dispatch_async(dispatch_get_main_queue(), ^{
             if (![self isRefreshGenerationCurrent:generation]) {
+                return;
+            }
+            if (error) {
+                [self publishError:error source:PPHomeBridgeSourceAdvertisements];
                 return;
             }
             if (self.advertisementsDidChange) {
@@ -1340,6 +1315,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
         @(PPHomeSectionAdsNearBy),
         @(PPHomeSectionNearbyServices),
         @(PPHomeSectionAdopt),
+        @(PPHomeSectionCommunity),
         @(PPHomeSectionBuyAgain),
         @(PPHomeSectionPetProfile),
     ];
@@ -1360,6 +1336,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
         case PPHomeSectionPremiumCare: return @"PPHomeSectionPremiumCare";
         case PPHomeSectionLastFood: return @"PPHomeSectionLastFood";
         case PPHomeSectionMedicines: return @"PPHomeSectionMedicines";
+        case PPHomeSectionCommunity: return @"PPHomeSectionCommunity";
         case PPHomeSectionNearbyServices: return @"PPHomeSectionNearbyServices";
         case PPHomeSectionAdsNearBy: return @"PPHomeSectionAdsNearBy";
         case PPHomeSectionAdopt: return @"PPHomeSectionAdopt";
@@ -1416,6 +1393,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
             @"PPHomeSectionPremiumCare" : @(PPHomeSectionPremiumCare),
             @"PPHomeSectionLastFood" : @(PPHomeSectionLastFood),
             @"PPHomeSectionMedicines" : @(PPHomeSectionMedicines),
+            @"PPHomeSectionCommunity" : @(PPHomeSectionCommunity),
             @"PPHomeSectionNearbyServices" : @(PPHomeSectionNearbyServices),
             @"PPHomeSectionAdsNearBy" : @(PPHomeSectionAdsNearBy),
             @"PPHomeSectionAdopt" : @(PPHomeSectionAdopt),
@@ -2058,54 +2036,67 @@ didChangeAuthorizationStatus:(CLAuthorizationStatus)status
     }];
 }
 
-- (void)fetchAccessoriesForMainCategoryID:(NSInteger)mainCategoryID
-                                completion:(void (^)(NSArray<PetAccessory *> *accessories))completion
+- (void)fetchInventoryForCategory:(NSInteger)categoryID source:(PPHomeBridgeSource)source
+                       completion:(void (^)(NSArray<PetAccessory *> *, NSError *))completion
 {
-    [[PetAccessoryManager sharedManager]
-        fetchAccessoriesForMainCategoryID:mainCategoryID
-                            subCategoryID:0
-                                    limit:40
-                               completion:^(NSArray<PetAccessory *> *accessories) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (completion) {
-                completion(accessories ?: @[]);
-            }
-        });
+    AccessKindType kind;
+    switch (source) {
+        case PPHomeBridgeSourceAccessories: kind = AccessTypeAccessory; break;
+        case PPHomeBridgeSourceFood: kind = AccessTypeFood; break;
+        case PPHomeBridgeSourceMedicines: kind = AccessTypePetMedicine; break;
+        default: completion(@[], PPHomeMissingSignalCategoryError()); return;
+    }
+    [[PetAccessoryManager sharedManager] fetchHomeItemsOfKind:kind mainCategoryID:categoryID limit:40 completion:completion];
+}
+
+- (void)fetchAccessoriesForMainCategoryID:(NSInteger)categoryID
+                              completion:(void (^)(NSArray<PetAccessory *> *))completion
+{
+    [self fetchInventoryForCategory:categoryID source:PPHomeBridgeSourceAccessories
+                         completion:^(NSArray<PetAccessory *> *items, NSError *error) {
+        if (completion) completion(items);
     }];
 }
 
-- (void)fetchAdvertisementsForMainCategoryID:(NSInteger)mainCategoryID
-                                   completion:(void (^)(NSArray<PetAd *> *advertisements))completion
+- (void)fetchPublicAdsForCategory:(NSInteger)categoryID
+                       completion:(void (^)(NSArray<PetAd *> *, NSError *))completion
 {
-    if (mainCategoryID <= 0) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (completion) {
-                completion(@[]);
-            }
-        });
+    if (categoryID <= 0) {
+        completion(@[], PPHomeMissingSignalCategoryError());
         return;
     }
-
-    [[PetAdManager sharedManager]
-        fetchPublicVisibleAdsForCategoryID:mainCategoryID
+    [[PetAdManager sharedManager] fetchPublicVisibleAdsForCategoryID:categoryID
         completion:^(NSArray<PetAd *> *ads, NSError *error) {
-            NSArray<PetAd *> *visible = error
-                ? @[]
-                : [(ads ?: @[]) filteredArrayUsingPredicate:
-                    [NSPredicate predicateWithBlock:^BOOL(PetAd *ad,
-                                                         __unused NSDictionary *bindings) {
-                        return [ad isKindOfClass:PetAd.class] &&
-                               ad.visibility == PetAdVisibilityPublic &&
-                               !ad.isDeleted &&
-                               !ad.isBlocked &&
-                               !ad.isSold;
-                    }]];
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (completion) {
-                    completion(visible ?: @[]);
-                }
-            });
+            NSArray<PetAd *> *visible = [(ads ?: @[]) filteredArrayUsingPredicate:
+                [NSPredicate predicateWithBlock:^BOOL(PetAd *ad, __unused NSDictionary *bindings) {
+                    return [ad isKindOfClass:PetAd.class] && ad.visibility == PetAdVisibilityPublic &&
+                           !ad.isDeleted && !ad.isBlocked && !ad.isSold;
+                }]];
+            dispatch_async(dispatch_get_main_queue(), ^{ completion(visible ?: @[], error); });
         }];
+}
+
+- (void)fetchAdvertisementsForMainCategoryID:(NSInteger)categoryID
+                                 completion:(void (^)(NSArray<PetAd *> *))completion
+{
+    [self fetchPublicAdsForCategory:categoryID completion:^(NSArray<PetAd *> *items, NSError *error) {
+        if (completion) completion(items);
+    }];
+}
+
+- (void)retrySource:(PPHomeBridgeSource)source
+{
+    NSInteger generation = self.refreshGeneration;
+    switch (source) {
+        case PPHomeBridgeSourceAccessories: [self refreshAccessoriesForGeneration:generation]; break;
+        case PPHomeBridgeSourceFood: [self refreshFoodForGeneration:generation]; break;
+        case PPHomeBridgeSourceMedicines: [self refreshMedicinesForGeneration:generation]; break;
+        case PPHomeBridgeSourceAdvertisements: [self refreshAdvertisementsForGeneration:generation]; break;
+        case PPHomeBridgeSourceServices: [self refreshServicesForGeneration:generation]; break;
+        case PPHomeBridgeSourceNearbyAdvertisements: [self refreshNearbyAdvertisements]; break;
+        case PPHomeBridgeSourceOrders: [self refreshOrdersListenerIfNeededForce:YES]; break;
+        default: break;
+    }
 }
 
 - (void)fetchMarketplaceItemCountForMainCategoryID:(NSInteger)mainCategoryID
@@ -2126,35 +2117,26 @@ didChangeAuthorizationStatus:(CLAuthorizationStatus)status
         }];
 }
 
-- (void)fetchServiceCountForMainCategoryID:(NSInteger)mainCategoryID
-                                 completion:(PPHomeExactCountCompletion)completion
+- (void)fetchPublicServicesForCategory:(NSInteger)categoryID
+                            completion:(void (^)(NSArray<ServiceModel *> *, NSError *))completion
 {
-    if (mainCategoryID <= 0) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (completion) completion(0, PPHomeMissingSignalCategoryError());
-        });
-        return;
-    }
-    [[ServicesManager sharedInstance]
-        fetchServicesForPetMainKindID:mainCategoryID
-        completion:^(NSArray<ServiceModel *> *services, NSError *error) {
-            if (error) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    if (completion) completion(0, error);
-                });
-                return;
-            }
-
-            NSUInteger liveCount =
-                [(services ?: @[]) filteredArrayUsingPredicate:
-                    [NSPredicate predicateWithBlock:^BOOL(ServiceModel *service,
-                                                         __unused NSDictionary *bindings) {
-                        return [service isKindOfClass:ServiceModel.class] && service.isLive;
-                    }]].count;
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (completion) completion((NSInteger)liveCount, nil);
-            });
+    if (categoryID <= 0) { completion(@[], PPHomeMissingSignalCategoryError()); return; }
+    [[ServicesManager sharedInstance] fetchServicesForPetMainKindID:categoryID
+        completion:^(NSArray<ServiceModel *> *items, NSError *error) {
+            NSArray *live = [(items ?: @[]) filteredArrayUsingPredicate:
+                [NSPredicate predicateWithBlock:^BOOL(ServiceModel *item, __unused NSDictionary *bindings) {
+                    return [item isKindOfClass:ServiceModel.class] && item.isLive;
+                }]];
+            dispatch_async(dispatch_get_main_queue(), ^{ completion(live, error); });
         }];
+}
+
+- (void)fetchServiceCountForMainCategoryID:(NSInteger)categoryID
+                                completion:(PPHomeExactCountCompletion)completion
+{
+    [self fetchPublicServicesForCategory:categoryID completion:^(NSArray<ServiceModel *> *items, NSError *error) {
+        if (completion) completion(error ? 0 : (NSInteger)items.count, error);
+    }];
 }
 
 - (void)fetchAdvertisementCountForMainCategoryID:(NSInteger)mainCategoryID
@@ -2241,7 +2223,7 @@ didChangeAuthorizationStatus:(CLAuthorizationStatus)status
             continue;
         }
         PPOrder *order = (PPOrder *)object;
-        if ([self isActiveOrder:order]) {
+        if (order.orderId.length && [self isActiveOrder:order]) {
             return order;
         }
     }

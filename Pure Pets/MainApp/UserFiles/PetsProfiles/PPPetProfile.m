@@ -124,6 +124,7 @@ static NSDate * PPDateFromValue(id value) {
 
 - (NSString *)displayAgeText {
     NSInteger months = MAX(0, self.ageInMonths);
+    if (months == 0 || months > 3600) return kLang(@"passport_unknown") ?: @"Unknown";
     NSString *moUnit = kLang(@"pet_age_months_short") ?: @"mo";
     NSString *yrUnit = kLang(@"pet_age_years_short") ?: @"yr";
     if (months < 12) return [NSString stringWithFormat:@"%ld %@", (long)months, moUnit];

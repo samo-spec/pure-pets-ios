@@ -135,6 +135,31 @@ PPPetCareHelperInline UIColor *PPPetCareActiveChipTextColor(void)
     return PPPetCareDynamicHex(31.0, 86.0, 94.0, 1.0, 163.0, 220.0, 224.0, 1.0);
 }
 
+PPPetCareHelperInline UIColor *PPPetCareFinderWellColor(void)
+{
+    // Cool clinical recessed slot contrasting softly inside #FFFDFC (light) and #21191C (dark)
+    return PPPetCareDynamicHex(242.0, 246.0, 247.0, 1.0, 26.0, 21.0, 23.0, 1.0);
+}
+
+PPPetCareHelperInline UIColor *PPPetCareCoolBorderColor(void)
+{
+    // Cool slate-teal hairline replacing warm rose Marketplace border on Pet Care finder controls
+    if (@available(iOS 13.0, *)) {
+        return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traitCollection) {
+            BOOL dark = traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+            if (traitCollection.accessibilityContrast == UIAccessibilityContrastHigh) {
+                return dark
+                    ? [UIColor colorWithRed:194.0/255.0 green:180.0/255.0 blue:185.0/255.0 alpha:1.0]
+                    : [UIColor colorWithRed:102.0/255.0 green:117.0/255.0 blue:121.0/255.0 alpha:1.0];
+            }
+            return dark
+                ? [UIColor colorWithRed:56.0/255.0 green:68.0/255.0 blue:71.0/255.0 alpha:1.0]
+                : [UIColor colorWithRed:215.0/255.0 green:228.0/255.0 blue:230.0/255.0 alpha:1.0];
+        }];
+    }
+    return [UIColor colorWithRed:215.0/255.0 green:228.0/255.0 blue:230.0/255.0 alpha:1.0];
+}
+
 PPPetCareHelperInline UIColor *PPPetCareDarkAccentColor(void)
 {
     // Deeper Pet Care teal for filled controls, marks, and ECG accents:

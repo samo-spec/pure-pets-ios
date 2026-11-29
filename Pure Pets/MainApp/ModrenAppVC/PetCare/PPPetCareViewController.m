@@ -279,6 +279,7 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     [self.discoveryView.primaryButton addTarget:self action:@selector(pp_recoverDiscovery) forControlEvents:UIControlEventTouchUpInside];
     [self.discoveryView.alternateButton addTarget:self action:@selector(pp_exploreOtherSection) forControlEvents:UIControlEventTouchUpInside];
     [self.discoveryView.refreshButton addTarget:self action:@selector(pp_refreshSelectedSection) forControlEvents:UIControlEventTouchUpInside];
+    [self.discoveryView.resetFiltersButton addTarget:self action:@selector(pp_clearSearchAndFilters) forControlEvents:UIControlEventTouchUpInside];
 }
 
 - (void)viewDidLayoutSubviews
@@ -291,6 +292,12 @@ static NSString *PPPetCareNormalizedText(NSString *value)
 {
     CGFloat width = CGRectGetWidth(self.collectionView.bounds);
     if (width <= 0) return;
+    // Establish the actual viewport width before measuring the persistent header.
+    CGRect discoveryBounds = self.discoveryView.bounds;
+    if (fabs(CGRectGetWidth(discoveryBounds) - width) > 0.01) {
+        discoveryBounds.size.width = width;
+        self.discoveryView.bounds = discoveryBounds;
+    }
     CGFloat height = [self.discoveryView fittingHeightForWidth:width];
     CGFloat oldHeight = self.collectionView.contentInset.top;
     BOOL atTop = self.collectionView.contentOffset.y <= -oldHeight + 1;
@@ -782,26 +789,31 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     [self pp_loadSection:self.selectedSection];
 }
 
+- (void)pp_clearSearchAndFilters
+{
+    self.selectedMainKind = nil;
+    self.searchField.text = @"";
+    if (self.selectedSection == PPPetCareInitialSectionMedicines) {
+        self.medicineQuery = @"";
+        self.medicineFilter = PPPetCareMedicineFilterAll;
+    } else if (self.selectedSection == PPPetCareInitialSectionClinics) {
+        self.clinicQuery = @"";
+        self.clinicFilter = PPPetCareVetFilterAll;
+    } else {
+        self.vetQuery = @"";
+        self.vetFilter = PPPetCareVetFilterAll;
+    }
+    [self pp_updateFilterMenu];
+    [self pp_applyFiltersAndReload];
+    [PPFunc triggerLightHaptic];
+    UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, self.discoveryView.kindButton);
+}
+
 - (void)pp_recoverDiscovery
 {
     NSError *error = self.selectedSection == PPPetCareInitialSectionMedicines ? self.medicineLoadError : self.vetLoadError;
     if (!error && [self pp_hasSearchCriteria]) {
-        self.selectedMainKind = nil;
-        self.searchField.text = @"";
-        if (self.selectedSection == PPPetCareInitialSectionMedicines) {
-            self.medicineQuery = @"";
-            self.medicineFilter = PPPetCareMedicineFilterAll;
-        } else if (self.selectedSection == PPPetCareInitialSectionClinics) {
-            self.clinicQuery = @"";
-            self.clinicFilter = PPPetCareVetFilterAll;
-        } else {
-            self.vetQuery = @"";
-            self.vetFilter = PPPetCareVetFilterAll;
-        }
-        [self pp_updateFilterMenu];
-        [self pp_applyFiltersAndReload];
-        [PPFunc triggerLightHaptic];
-        UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, self.discoveryView.kindButton);
+        [self pp_clearSearchAndFilters];
     } else {
         [self pp_refreshSelectedSection];
     }
@@ -1054,6 +1066,7 @@ static NSString *PPPetCareNormalizedText(NSString *value)
         cell.indexPath = indexPath;
         cell.hideTopBadge = YES;
         cell.showsSubtitle = YES;
+        cell.usesCarePalette = YES;
         cell.onTap = nil;
         if (indexPath.item < self.filteredMedicines.count) {
             VetMedicineModel *medicine = self.filteredMedicines[indexPath.item];

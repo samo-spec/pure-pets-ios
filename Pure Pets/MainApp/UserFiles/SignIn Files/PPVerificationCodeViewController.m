@@ -750,8 +750,48 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
     return [[parts componentsJoinedByString:@" "] lowercaseString];
 }
 
+- (NSError *)pp_resolvedFirebaseAuthErrorIn:(NSError *)error {
+    NSError *cursor = error;
+    for (NSInteger depth = 0; depth < 4 && [cursor isKindOfClass:NSError.class]; depth++) {
+        if ([cursor.domain isEqualToString:FIRAuthErrorDomain]) {
+            return cursor;
+        }
+        cursor = cursor.userInfo[NSUnderlyingErrorKey];
+    }
+    return nil;
+}
+
 - (NSString *)pp_localizedVerificationMessageForError:(NSError *)error fallbackKey:(NSString *)fallbackKey {
+    NSError *authError = [self pp_resolvedFirebaseAuthErrorIn:error];
     NSString *joined = [self pp_joinedVerificationErrorText:error];
+
+    if (authError) {
+        switch (authError.code) {
+            case FIRAuthErrorCodeTooManyRequests:
+            case FIRAuthErrorCodeQuotaExceeded:
+                return kLang(@"auth_phone_error_rate_limited");
+            case FIRAuthErrorCodeNetworkError:
+                return kLang(@"auth_network_error_message");
+            case FIRAuthErrorCodeAppNotVerified:
+            case FIRAuthErrorCodeMissingAppToken:
+            case FIRAuthErrorCodeCaptchaCheckFailed:
+                return kLang(@"auth_app_verification_failed_message");
+            case FIRAuthErrorCodeInvalidPhoneNumber:
+                if ([joined containsString:@"too_long"] || [joined containsString:@"too long"]) {
+                    return kLang(@"auth_phone_error_too_long");
+                }
+                if ([joined containsString:@"too_short"] || [joined containsString:@"too short"]) {
+                    return kLang(@"auth_phone_error_too_short");
+                }
+                return kLang(@"auth_phone_error_invalid");
+            default:
+                break;
+        }
+    }
+
+    if ([error.domain isEqualToString:NSURLErrorDomain]) {
+        return kLang(@"auth_network_error_message");
+    }
     if ([joined containsString:@"too_long"] || [joined containsString:@"too long"]) {
         return kLang(@"auth_phone_error_too_long");
     }

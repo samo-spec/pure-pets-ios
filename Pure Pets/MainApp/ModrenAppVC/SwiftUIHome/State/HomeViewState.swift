@@ -347,6 +347,15 @@ struct HomeCardModel: Identifiable {
     let kind: HomeCardKind
     let context: PPCellContext
     let viewModel: PPUniversalCellViewModel
+
+    /// IDs from different Firestore collections may have the same string value.
+    var shelfID: String {
+        switch kind {
+        case .advertisement: return "ad-" + id
+        case .service: return "service-" + id
+        case .accessory, .food, .medicine, .buyAgain: return "inventory-" + id
+        }
+    }
 }
 
 struct HomeOrderModel: Identifiable {
@@ -390,6 +399,7 @@ struct HomeSectionModel: Identifiable {
     let seeAllTitle: String?
     let rawConfigSectionID: Int
     let state: HomeSectionRenderState
+    var showsRetryWithContent = false
 }
 
 struct HomeConfigSection: Identifiable {
@@ -437,6 +447,7 @@ struct HomeConfigModel {
             HomeConfigSection(id: 12, type: "PPHomeSectionAdsNearBy", isVisible: true, metadata: [:]),
             HomeConfigSection(id: 11, type: "PPHomeSectionNearbyServices", isVisible: true, metadata: [:]),
             HomeConfigSection(id: 13, type: "PPHomeSectionAdopt", isVisible: true, metadata: [:]),
+            HomeConfigSection(id: 22, type: "PPHomeSectionCommunity", isVisible: true, metadata: [:]),
             HomeConfigSection(id: 14, type: "PPHomeSectionBuyAgain", isVisible: true, metadata: [:]),
             HomeConfigSection(id: 8, type: "PPHomeSectionPetProfile", isVisible: true, metadata: [:]),
         ],

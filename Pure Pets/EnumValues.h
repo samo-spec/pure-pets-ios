@@ -328,6 +328,7 @@ typedef NS_ENUM(NSInteger, PPHomeSection) {
     PPHomeSectionSuggestionAccessories = 19,
     PPHomeSectionPureLens = 20,
     PPHomeSectionMedicines = 21,
+    PPHomeSectionCommunity = 22,
 };
 
 typedef NS_ENUM(NSInteger, PPDataSection) {

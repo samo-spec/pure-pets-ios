@@ -16,6 +16,7 @@ struct PPMarketplaceDataViewScreen: View {
     @State private var bridgeScrollInteractionIsActive = false
     @State private var measuredScrollContentHeight: CGFloat = 0
     @State private var retainedScrollContentHeight: CGFloat = 0
+    @StateObject private var seamDriver = PPMarketplaceSeamDriver()
 
     var body: some View {
         GeometryReader { proxy in
@@ -55,11 +56,16 @@ struct PPMarketplaceDataViewScreen: View {
                                         : horizontalContentInset
                                 )
                                 .padding(.top, PPSpace.md)
-                                .opacity(store.isReplacingContext ? 0.46 : 1)
+                                .opacity(store.isReplacingContext ? 0.42 : 1)
+                                .offset(y: (store.isReplacingContext && !contentMotionIsDisabled) ? 8 : 0)
+                                .scaleEffect(
+                                    (store.isReplacingContext && !contentMotionIsDisabled) ? 0.988 : 1,
+                                    anchor: .top
+                                )
                                 .animation(
                                     contentMotionIsDisabled
                                         ? nil
-                                        : .easeOut(duration: 0.18),
+                                        : .spring(response: 0.28, dampingFraction: 0.88),
                                     value: store.isReplacingContext
                                 )
                                 .allowsHitTesting(!store.isReplacingContext)
@@ -88,7 +94,8 @@ struct PPMarketplaceDataViewScreen: View {
                                 PPMarketplaceCurrentDock(
                                     store: store,
                                     showsPinnedBackControl: dockIsPinned,
-                                    statusBarHeight: proxy.safeAreaInsets.top
+                                    statusBarHeight: proxy.safeAreaInsets.top,
+                                    seamDriver: seamDriver
                                 )
                                 .ppMarketplaceEntrance(
                                     isPresented: hasPresentedEntrance
@@ -137,9 +144,10 @@ struct PPMarketplaceDataViewScreen: View {
                                     let dockFrame = deckProxy[dockBounds]
                                     let safeAreaTop = max(0, proxy.safeAreaInsets.top)
 
-                                    PPMarketplaceTopDeckBackground(
+                                    PPMarketplaceTopDeckCanopyView(
                                         accent: Color(uiColor: store.accentColor),
-                                        isRightToLeft: store.isRightToLeft
+                                        isRightToLeft: store.isRightToLeft,
+                                        seamDriver: seamDriver
                                     )
                                     .frame(
                                         width: deckProxy.size.width,
@@ -154,10 +162,15 @@ struct PPMarketplaceDataViewScreen: View {
                         }
                         .background {
                             GeometryReader { contentProxy in
-                                Color.clear.preference(
-                                    key: PPMarketplaceScrollContentHeightPreferenceKey.self,
-                                    value: contentProxy.size.height
-                                )
+                                Color.clear
+                                    .preference(
+                                        key: PPMarketplaceScrollContentHeightPreferenceKey.self,
+                                        value: contentProxy.size.height
+                                    )
+                                    .preference(
+                                        key: PPMarketplaceScrollStackMinYPreferenceKey.self,
+                                        value: contentProxy.frame(in: .named("pp.marketplace.scroll")).minY
+                                    )
                             }
                         }
                         .frame(
@@ -170,9 +183,15 @@ struct PPMarketplaceDataViewScreen: View {
                     .onPreferenceChange(
                         PPMarketplaceDockMinYPreferenceKey.self
                     ) { minY in
+                        seamDriver.update(dockMinY: minY)
                         let nextPinned = minY <= 1
                         guard dockIsPinned != nextPinned else { return }
                         dockIsPinned = nextPinned
+                    }
+                    .onPreferenceChange(
+                        PPMarketplaceScrollStackMinYPreferenceKey.self
+                    ) { stackMinY in
+                        seamDriver.update(stackMinY: stackMinY)
                     }
                     .onPreferenceChange(
                         PPMarketplaceScrollContentHeightPreferenceKey.self
@@ -195,13 +214,19 @@ struct PPMarketplaceDataViewScreen: View {
                                 proxy.size.height
                             )
                         } else {
+                            seamDriver.triggerPulse()
                             DispatchQueue.main.async {
                                 retainedScrollContentHeight = 0
                             }
                         }
                     }
                     .onChange(of: store.currentSection.rawValue) { _ in
+                        seamDriver.resetScroll()
+                        seamDriver.triggerPulse()
                         scrollProxy.scrollTo("pp.marketplace.top.anchor", anchor: .top)
+                    }
+                    .onChange(of: store.contentRevision) { _ in
+                        seamDriver.triggerPulse()
                     }
                     .onChange(of: dockIsPinned) { isPinned in
                         if !isPinned && !store.isReplacingContext {
@@ -423,6 +448,15 @@ private struct PPMarketplaceScrollContentHeightPreferenceKey: PreferenceKey {
 
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())
+    }
+}
+
+@available(iOS 15.0, *)
+private struct PPMarketplaceScrollStackMinYPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = min(value, nextValue())
     }
 }
 
@@ -751,8 +785,8 @@ private struct PPMarketplaceContent: View {
                 .transition(stateTransition)
             }
         }
-        .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.82), value: store.contentRevision)
-        .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.82), value: store.currentSection.rawValue)
+        .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.84), value: store.contentRevision)
+        .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.84), value: store.currentSection.rawValue)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: store.loadState)
         .frame(
             maxWidth: .infinity,
@@ -779,8 +813,11 @@ private struct PPMarketplaceContent: View {
     private var contentTransition: AnyTransition {
         guard !reduceMotion else { return .identity }
         return .asymmetric(
-            insertion: .opacity.combined(with: .scale(scale: 0.985, anchor: .top)),
+            insertion: .opacity
+                .combined(with: .offset(y: 16))
+                .combined(with: .scale(scale: 0.976, anchor: .top)),
             removal: .opacity
+                .combined(with: .scale(scale: 0.99, anchor: .top))
         )
     }
 

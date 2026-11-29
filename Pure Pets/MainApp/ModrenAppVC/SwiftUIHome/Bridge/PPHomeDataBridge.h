@@ -126,6 +126,18 @@ typedef void (^PPHomeExactCountCompletion)(NSInteger count,
                                    completion:(void (^)(NSArray<PetAd *> *advertisements))completion
     NS_SWIFT_NAME(fetchAdvertisements(mainCategoryID:completion:));
 
+/// Read-only Home shelves preserve query errors so each configured section can recover.
+- (void)fetchInventoryForCategory:(NSInteger)categoryID source:(PPHomeBridgeSource)source
+                       completion:(void (^)(NSArray<PetAccessory *> *items, NSError * _Nullable error))completion
+    NS_SWIFT_NAME(fetchInventory(categoryID:source:completion:));
+- (void)fetchPublicAdsForCategory:(NSInteger)categoryID
+                      completion:(void (^)(NSArray<PetAd *> *items, NSError * _Nullable error))completion
+    NS_SWIFT_NAME(fetchPublicAds(categoryID:completion:));
+- (void)fetchPublicServicesForCategory:(NSInteger)categoryID
+                            completion:(void (^)(NSArray<ServiceModel *> *items, NSError * _Nullable error))completion
+    NS_SWIFT_NAME(fetchPublicServices(categoryID:completion:));
+- (void)retrySource:(PPHomeBridgeSource)source NS_SWIFT_NAME(retry(source:));
+
 /// Uncapped, read-only public counts for the marketplace hero. A positive
 /// category ID is required; errors remain distinct from a valid zero.
 - (void)fetchMarketplaceItemCountForMainCategoryID:(NSInteger)mainCategoryID

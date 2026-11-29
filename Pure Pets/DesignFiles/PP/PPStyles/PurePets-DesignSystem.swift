@@ -294,6 +294,31 @@ private enum PPPaletteHex {
         ppQuickActionServices
     }
 
+    @objc static var ppCarePrimaryAction: UIColor {
+        UIColor { traitCollection in
+            if traitCollection.accessibilityContrast == .high {
+                return UIColor(red: 31.0 / 255.0, green: 86.0 / 255.0, blue: 94.0 / 255.0, alpha: 1.0)
+            }
+            return UIColor(red: 43.0 / 255.0, green: 105.0 / 255.0, blue: 113.0 / 255.0, alpha: 1.0)
+        }
+    }
+
+    @objc static var ppCarePressedAction: UIColor {
+        UIColor { traitCollection in
+            if traitCollection.accessibilityContrast == .high {
+                return UIColor(red: 24.0 / 255.0, green: 68.0 / 255.0, blue: 75.0 / 255.0, alpha: 1.0)
+            }
+            return UIColor(red: 31.0 / 255.0, green: 86.0 / 255.0, blue: 94.0 / 255.0, alpha: 1.0)
+        }
+    }
+
+    @objc static var ppCareSoftSurface: UIColor {
+        ppDynamicColor(
+            light: UIColor(red: 234.0 / 255.0, green: 243.0 / 255.0, blue: 244.0 / 255.0, alpha: 1.0),
+            dark: UIColor(red: 28.0 / 255.0, green: 46.0 / 255.0, blue: 49.0 / 255.0, alpha: 1.0)
+        )
+    }
+
     @objc static var ppAdoptionAccent: UIColor {
         ppQuickActionAdoption
     }
@@ -451,6 +476,9 @@ public extension Color {
     static var ppQuickActionAnimals: Color   { Color(uiColor: .ppQuickActionAnimals) }
     static var ppQuickActionServices: Color  { Color(uiColor: .ppQuickActionServices) }
     static var ppCareAccent: Color           { Color(uiColor: .ppCareAccent) }
+    static var ppCarePrimaryAction: Color    { Color(uiColor: .ppCarePrimaryAction) }
+    static var ppCarePressedAction: Color    { Color(uiColor: .ppCarePressedAction) }
+    static var ppCareSoftSurface: Color      { Color(uiColor: .ppCareSoftSurface) }
     static var ppAdoptionAccent: Color       { Color(uiColor: .ppAdoptionAccent) }
     static var ppQuickActionCommunity: Color { Color(uiColor: .ppQuickActionCommunity) }
     static var ppQuickActionAdoption: Color  { Color(uiColor: .ppQuickActionAdoption) }

@@ -139,19 +139,7 @@ public struct PPRootBottomOverlayView: View {
 @available(iOS 17.0, *)
 private struct PPRootCommandDeck: View {
     @ObservedObject var store: PPRootStore
-    @Environment(\.colorScheme) private var colorScheme
-
     var body: some View {
-        let deckTheme = PPCommandDeckTheme(
-            accent: .ppPrimary,
-            createTint: .ppPrimary,
-            surface: colorScheme == .dark
-                ? Color(red: 0.10, green: 0.10, blue: 0.12)
-                : .white,
-            inactiveInk: colorScheme == .dark
-                ? Color(red: 0.65, green: 0.66, blue: 0.72).opacity(0.82)
-                : .ppTextSecondary
-        )
         PPCommandDeckTabBar(
             selection: Binding(
                 get: { store.selectedTab.ppCommandDeckTab },
@@ -159,7 +147,6 @@ private struct PPRootCommandDeck: View {
             ),
             unreadChats: store.unreadChatsCount,
             sessionState: store.sessionState,
-            theme: deckTheme,
             copy: PPCommandDeckCopy(
                 navigationLabel: LocalizedStringKey(
                     localized("a11y_command_deck_navigation")

@@ -10,6 +10,8 @@
 import Foundation
 import SwiftUI
 import UIKit
+import FirebaseAuth
+import FirebaseFirestore
 
 // MARK: - Value snapshots
 
@@ -49,6 +51,70 @@ func PPPetDateText(_ date: Date) -> String {
 final class PPPetProfileEditorStore: ObservableObject {
     @Published var name: String
     @Published var breed: String
+    @Published var actualBreed = ""
+    @Published private(set) var passportFields: [String: String] = [:]
+    @Published private(set) var passportReady = false
+    @Published private(set) var passportLoadError = false
+    @Published var passportOwnerUID = ""
+    @Published var passportPetID = ""
+    private var passportBaseline: [String: String] = [:]
+    private var passportAuthHandle: AuthStateDidChangeListenerHandle?
+    func configurePassportSession(ownerUID: String, petID: String) {
+        if let passportAuthHandle { Auth.auth().removeStateDidChangeListener(passportAuthHandle) }
+        passportOwnerUID = ownerUID
+        passportPetID = petID
+        passportAuthHandle = Auth.auth().addStateDidChangeListener { [weak self] _, user in
+            DispatchQueue.main.async {
+                guard let self, user?.uid != ownerUID else { return }
+                self.passportOwnerUID = ""
+                self.passportPetID = ""
+                self.passportReady = false
+                self.passportFields = [:]
+                self.passportBaseline = [:]
+                self.passportLoadError = true
+            }
+        }
+    }
+    deinit {
+        if let passportAuthHandle { Auth.auth().removeStateDidChangeListener(passportAuthHandle) }
+    }
+
+    var hasUnsavedPassportChanges: Bool {
+        passportReady && passportFields != passportBaseline
+    }
+    var onActualBreedChanged: (String) -> Void = { _ in }
+    var onActualBreedPicker: () -> Void = {}
+    var onPassportFieldsChanged: ([String: String]) -> Void = { _ in }
+    var onPassportRetry: () -> Void = {}
+    var onPassportDestination: (String) -> Void = { _ in }
+    var onPassportAgeChanged: (String) -> Void = { _ in }
+
+    func beginPassportLoad() {
+        passportLoadError = false
+        passportReady = false
+    }
+
+    func receivePassport(_ fields: [String: String], error: Bool) {
+        passportLoadError = error
+        passportReady = !error
+        guard !error else { return }
+        passportFields = fields
+        passportBaseline = fields
+        if let value = PPCompanionPassportDate.age(fields["birthDate"]) {
+            age = value
+            onPassportAgeChanged(value)
+        }
+    }
+
+    func applyPassportFields(_ fields: [String: String]) {
+        guard passportReady, !isSaving, !saveSucceeded else { return }
+        passportFields = fields
+        if fields != passportBaseline { onPassportFieldsChanged(fields) } else { onPassportFieldsChanged(passportBaseline) }
+        if let value = PPCompanionPassportDate.age(fields["birthDate"]) {
+            age = value
+            onPassportAgeChanged(value)
+        }
+    }
     @Published var age: String
     @Published var isDefault: Bool
     @Published private(set) var vaccinations: [PPPetVaccinationRow]
@@ -110,6 +176,7 @@ final class PPPetProfileEditorStore: ObservableObject {
 
 private enum PPPetEditorField: Hashable {
     case name
+    case actualBreed
     case age
     case vaccineName
     case notes
@@ -518,7 +585,7 @@ private struct PPPetEditorNavigationBar: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var title: some View {
-        Text(PPPetLang(isEditing ? "pet_edit_title" : "pet_add_title"))
+        Text(PPPetLang("passportTitle"))
             .font(PPPetProfileFont.headline())
             .foregroundStyle(Color.ppTextPrimary)
             .fixedSize(horizontal: false, vertical: true)
@@ -533,7 +600,7 @@ private struct PPPetEditorNavigationBar: View {
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(Color.ppTextPrimary)
                         .frame(width: 44, height: 44)
-                        .background(Color.ppSurface, in: Circle())
+                        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(PPPetProfilePressStyle())
                 .disabled(store.isSaving || store.saveSucceeded)
@@ -561,7 +628,7 @@ private struct PPPetEditorNavigationBar: View {
                     .padding(.horizontal, 20)
                     .padding(.vertical, 8)
                     .frame(minWidth: 64, minHeight: 44)
-                    .background(store.canSave ? Color.ppPrimary : Color.ppSurface, in: Capsule())
+                    .background(store.canSave ? Color.ppPrimary : Color.ppSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(PPPetProfilePressStyle())
                 .disabled(!store.canSave)
@@ -577,15 +644,700 @@ private struct PPPetEditorNavigationBar: View {
     }
 }
 
+// MARK: - PPFormEngine bridge & styling
+
+private func ppPetFormScaledFont(
+    name: String,
+    size: CGFloat,
+    textStyle: UIFont.TextStyle,
+    fallbackWeight: UIFont.Weight
+) -> UIFont {
+    let base = UIFont(name: name, size: size) ?? UIFont.systemFont(ofSize: size, weight: fallbackWeight)
+    return UIFontMetrics(forTextStyle: textStyle).scaledFont(for: base)
+}
+
+private func ppPetEditorIsValidAgeInput(_ rawValue: String) -> Bool {
+    let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty { return true }
+    var result = 0
+    for scalar in trimmed.unicodeScalars {
+        let digit: Int
+        switch scalar.value {
+        case 0x30...0x39:
+            digit = Int(scalar.value - 0x30)
+        case 0x0660...0x0669:
+            digit = Int(scalar.value - 0x0660)
+        case 0x06F0...0x06F9:
+            digit = Int(scalar.value - 0x06F0)
+        default:
+            return false
+        }
+        if result > (Int.max - digit) / 10 {
+            return false
+        }
+        result = result * 10 + digit
+    }
+    return result <= 3600
+}
+
+private enum PPPetEditorFormStyleFactory {
+    private static func dynamicFieldBackgroundColor() -> UIColor {
+        UIColor { trait in
+            if trait.userInterfaceStyle == .dark {
+                return UIColor.ppElevatedSurface
+            }
+            return UIColor.ppSecondarySurface.withAlphaComponent(0.62)
+        }
+    }
+
+    private static func dynamicFieldBorderColor(highContrast: Bool) -> UIColor {
+        UIColor { trait in
+            if highContrast || trait.accessibilityContrast == .high {
+                return UIColor.ppTextPrimary.withAlphaComponent(0.48)
+            }
+            return UIColor.ppSurfaceBorder.withAlphaComponent(trait.userInterfaceStyle == .dark ? 0.95 : 0.90)
+        }
+    }
+
+    private static func dynamicCardBorderColor(highContrast: Bool) -> UIColor {
+        UIColor { trait in
+            if highContrast || trait.accessibilityContrast == .high {
+                return UIColor.ppTextPrimary.withAlphaComponent(0.52)
+            }
+            return UIColor.ppSurfaceBorder.withAlphaComponent(trait.userInterfaceStyle == .dark ? 0.92 : 0.76)
+        }
+    }
+
+    static func portraitNameStyle(
+        colorScheme: ColorScheme,
+        contrast: ColorSchemeContrast
+    ) -> PPFormStyle {
+        let highContrast = contrast == .increased
+        let style = PPFormStyle.default()
+        style.groupedMode = false
+        style.hideAccentStrip = false
+        style.cardBackgroundColor = .clear
+        style.cardBorderColor = .clear
+        style.cardBorderWidth = 0
+        style.cardCornerRadius = 0
+        style.shadowColor = .clear
+        style.shadowOpacity = 0
+
+        style.accentColor = .ppPrimary
+        style.accentLeading = 0
+        style.accentTop = 2
+        style.accentWidth = 3
+        style.accentHeight = 16
+        style.titleLeadingFromAccent = 8
+        style.titleTrailing = 0
+        style.titleToFieldSpacing = 7
+
+        style.fieldBackgroundColor = dynamicFieldBackgroundColor()
+        style.fieldBorderColor = dynamicFieldBorderColor(highContrast: highContrast)
+        style.fieldBorderWidth = highContrast ? 1.25 : 0.9
+        style.fieldCornerRadius = 15
+        style.fieldLeading = 0
+        style.fieldTrailing = 0
+        style.fieldTopInset = 10
+        style.fieldBottomInset = 10
+        style.fieldHorizontalInset = 14
+        style.minimumSingleLineFieldHeight = 46
+
+        style.primaryTextColor = .ppTextPrimary
+        style.secondaryTextColor = .ppTextSecondary
+        style.errorColor = .ppError
+
+        style.titleFont = ppPetFormScaledFont(
+            name: "Beiruti-Bold",
+            size: 13,
+            textStyle: .caption1,
+            fallbackWeight: .bold
+        )
+        style.inputFont = ppPetFormScaledFont(
+            name: "Beiruti-Bold",
+            size: 19,
+            textStyle: .title3,
+            fallbackWeight: .bold
+        )
+        style.placeholderFont = ppPetFormScaledFont(
+            name: "Beiruti-Medium",
+            size: 16,
+            textStyle: .callout,
+            fallbackWeight: .medium
+        )
+        style.errorFont = ppPetFormScaledFont(
+            name: "Beiruti-Regular",
+            size: 12.5,
+            textStyle: .footnote,
+            fallbackWeight: .regular
+        )
+
+        style.stackSpacing = 0
+        style.rowBottomInset = 2
+        style.errorTopSpacing = 5
+        _ = colorScheme
+        return style
+    }
+
+    static func detailsStyle(
+        colorScheme: ColorScheme,
+        contrast: ColorSchemeContrast
+    ) -> PPFormStyle {
+        let highContrast = contrast == .increased
+        let style = PPFormStyle.default()
+        style.groupedMode = false
+        style.hideAccentStrip = false
+        style.cardBackgroundColor = .ppSurface
+        style.cardBorderColor = dynamicCardBorderColor(highContrast: highContrast)
+        style.cardBorderWidth = highContrast ? 1.5 : 0.85
+        style.cardCornerRadius = PPPetProfileMetrics.cardRadius
+        style.shadowColor = .black
+        style.shadowOpacity = (colorScheme == .dark || highContrast) ? 0 : 0.04
+        style.shadowRadius = 14
+        style.shadowOffset = CGSize(width: 0, height: 6)
+
+        style.accentColor = .ppPrimary
+        style.accentLeading = 16
+        style.accentTop = 16
+        style.accentWidth = 3
+        style.accentHeight = 20
+        style.titleLeadingFromAccent = 9
+        style.titleTrailing = 16
+        style.titleToFieldSpacing = 10
+
+        style.fieldBackgroundColor = dynamicFieldBackgroundColor()
+        style.fieldBorderColor = dynamicFieldBorderColor(highContrast: highContrast)
+        style.fieldBorderWidth = highContrast ? 1.25 : 0.9
+        style.fieldCornerRadius = 15
+        style.fieldLeading = 14
+        style.fieldTrailing = 14
+        style.fieldTopInset = 11
+        style.fieldBottomInset = 11
+        style.fieldHorizontalInset = 14
+        style.minimumSingleLineFieldHeight = 48
+
+        style.primaryTextColor = .ppTextPrimary
+        style.secondaryTextColor = .ppTextSecondary
+        style.errorColor = .ppError
+
+        style.titleFont = ppPetFormScaledFont(
+            name: "Beiruti-Bold",
+            size: 14.5,
+            textStyle: .subheadline,
+            fallbackWeight: .bold
+        )
+        style.inputFont = ppPetFormScaledFont(
+            name: "Beiruti-Medium",
+            size: 17,
+            textStyle: .body,
+            fallbackWeight: .medium
+        )
+        style.placeholderFont = ppPetFormScaledFont(
+            name: "Beiruti-Regular",
+            size: 16,
+            textStyle: .callout,
+            fallbackWeight: .regular
+        )
+        style.errorFont = ppPetFormScaledFont(
+            name: "Beiruti-Regular",
+            size: 13,
+            textStyle: .footnote,
+            fallbackWeight: .regular
+        )
+
+        style.stackSpacing = 12
+        style.rowBottomInset = 14
+        style.errorTopSpacing = 6
+        return style
+    }
+}
+
+private final class PPPetEditorFormFocusCoordinator: ObservableObject {
+    @Published var activeField: PPPetEditorField?
+    weak var nameTextField: UITextField?
+    weak var actualBreedTextField: UITextField?
+    weak var ageTextField: UITextField?
+
+    func register(textField: UITextField?, for field: PPPetEditorField) {
+        switch field {
+        case .name:
+            nameTextField = textField
+        case .actualBreed:
+            actualBreedTextField = textField
+        case .age:
+            ageTextField = textField
+        case .vaccineName, .notes:
+            break
+        }
+    }
+
+    @discardableResult
+    func focusActualBreed() -> Bool {
+        guard let actualBreedTextField, actualBreedTextField.window != nil, actualBreedTextField.isEnabled else {
+            return focusAge()
+        }
+        return actualBreedTextField.becomeFirstResponder()
+    }
+
+    @discardableResult
+    func focusAge() -> Bool {
+        guard let ageTextField, ageTextField.window != nil, ageTextField.isEnabled else {
+            return false
+        }
+        return ageTextField.becomeFirstResponder()
+    }
+
+    func resignAll() {
+        nameTextField?.resignFirstResponder()
+        actualBreedTextField?.resignFirstResponder()
+        ageTextField?.resignFirstResponder()
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        activeField = nil
+    }
+}
+
+private final class PPFormEngineHostContainerView: UIView {
+    let formView: PPFormEngineView
+    var onHeightChange: ((CGFloat) -> Void)?
+
+    private var lastMeasuredWidth: CGFloat = 0
+    private var lastMeasuredHeight: CGFloat = 0
+
+    init(formView: PPFormEngineView) {
+        self.formView = formView
+        super.init(frame: .zero)
+        backgroundColor = .clear
+        clipsToBounds = false
+        semanticContentAttribute = Language.isRTL() ? .forceRightToLeft : .forceLeftToRight
+
+        formView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(formView)
+        NSLayoutConstraint.activate([
+            formView.topAnchor.constraint(equalTo: topAnchor),
+            formView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            formView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            formView.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func fittingHeight(forWidth width: CGFloat) -> CGFloat {
+        guard width > 0 else { return max(lastMeasuredHeight, 48) }
+        let fitting = formView.systemLayoutSizeFitting(
+            CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
+            withHorizontalFittingPriority: .required,
+            verticalFittingPriority: .fittingSizeLevel
+        )
+        return ceil(max(fitting.height, 44))
+    }
+
+    override var intrinsicContentSize: CGSize {
+        let width = bounds.width > 0 ? bounds.width : lastMeasuredWidth
+        let height = width > 0 ? fittingHeight(forWidth: width) : max(lastMeasuredHeight, 48)
+        return CGSize(width: UIView.noIntrinsicMetric, height: height)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let width = bounds.width
+        guard width > 0 else { return }
+        let height = fittingHeight(forWidth: width)
+        if abs(width - lastMeasuredWidth) > 0.5 || abs(height - lastMeasuredHeight) > 0.5 {
+            lastMeasuredWidth = width
+            lastMeasuredHeight = height
+            invalidateIntrinsicContentSize()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.onHeightChange?(height)
+            }
+        }
+    }
+
+    func refreshHeight() {
+        setNeedsLayout()
+        layoutIfNeeded()
+        invalidateIntrinsicContentSize()
+    }
+}
+
+private struct PPPetEditorPPFormView: UIViewRepresentable {
+    enum Mode {
+        case portraitName
+        case details
+    }
+
+    let mode: Mode
+    @ObservedObject var store: PPPetProfileEditorStore
+    let focusCoordinator: PPPetEditorFormFocusCoordinator
+    let isEnabled: Bool
+    let isAgeEnabled: Bool
+    let onBreedTap: () -> Void
+    let onNameChanged: (String) -> Void
+    let onAgeChanged: (String) -> Void
+    @Binding var measuredHeight: CGFloat
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.layoutDirection) private var layoutDirection
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        weak var container: PPFormEngineHostContainerView?
+        weak var focusCoordinator: PPPetEditorFormFocusCoordinator?
+        var mode: Mode = .portraitName
+        var lastStructureKey: String = ""
+        var lastEnabled: Bool = true
+        var lastAgeEnabled: Bool = true
+        var hasEditedName: Bool = false
+        var onBreedTap: (() -> Void)?
+        var onNameChanged: ((String) -> Void)?
+        var onAgeChanged: ((String) -> Void)?
+
+        func textFieldDidBeginEditing(_ textField: UITextField) {
+            guard let formView = container?.formView else { return }
+            let target: PPPetEditorField?
+            if textField === formView.row(forIdentifier: "name")?.textField {
+                target = .name
+            } else if textField === formView.row(forIdentifier: "actualBreed")?.textField {
+                target = .actualBreed
+            } else if textField === formView.row(forIdentifier: "age")?.textField {
+                target = .age
+            } else {
+                target = nil
+            }
+            if let target {
+                DispatchQueue.main.async { [weak focusCoordinator] in
+                    focusCoordinator?.activeField = target
+                }
+            }
+        }
+
+        func textFieldDidEndEditing(_ textField: UITextField) {
+            guard let formView = container?.formView else { return }
+            let endedField: PPPetEditorField?
+            if textField === formView.row(forIdentifier: "name")?.textField {
+                hasEditedName = true
+                _ = formView.validate()
+                container?.refreshHeight()
+                endedField = .name
+            } else if textField === formView.row(forIdentifier: "actualBreed")?.textField {
+                endedField = .actualBreed
+            } else if textField === formView.row(forIdentifier: "age")?.textField {
+                _ = formView.validate()
+                container?.refreshHeight()
+                endedField = .age
+            } else {
+                endedField = nil
+            }
+            if let endedField {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    if self.focusCoordinator?.activeField == endedField {
+                        self.focusCoordinator?.activeField = nil
+                    }
+                }
+            }
+        }
+
+        func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+            guard let formView = container?.formView else {
+                textField.resignFirstResponder()
+                return true
+            }
+            if textField === formView.row(forIdentifier: "name")?.textField {
+                if !(focusCoordinator?.focusAge() ?? false) {
+                    textField.resignFirstResponder()
+                }
+                return false
+            }
+            if textField === formView.row(forIdentifier: "actualBreed")?.textField {
+                if !(focusCoordinator?.focusAge() ?? false) {
+                    textField.resignFirstResponder()
+                }
+                return false
+            }
+            textField.resignFirstResponder()
+            return true
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        let coordinator = Coordinator()
+        coordinator.mode = mode
+        coordinator.focusCoordinator = focusCoordinator
+        coordinator.onBreedTap = onBreedTap
+        coordinator.onNameChanged = onNameChanged
+        coordinator.onAgeChanged = onAgeChanged
+        return coordinator
+    }
+
+    private var structureKey: String {
+        let dir = layoutDirection == .rightToLeft ? "rtl" : "ltr"
+        let contrastKey = contrast == .increased ? "hc" : "std"
+        let schemeKey = colorScheme == .dark ? "dark" : "light"
+        return "\(dir)-\(contrastKey)-\(schemeKey)-\(dynamicTypeSize)"
+    }
+
+    func makeUIView(context: Context) -> PPFormEngineHostContainerView {
+        let style = makeStyle()
+        let formView = PPFormEngineView(style: style)
+        let container = PPFormEngineHostContainerView(formView: formView)
+        container.onHeightChange = { height in
+            if abs(measuredHeight - height) > 0.5 {
+                measuredHeight = height
+            }
+        }
+        context.coordinator.container = container
+        context.coordinator.lastStructureKey = structureKey
+        context.coordinator.lastEnabled = isEnabled
+        context.coordinator.lastAgeEnabled = isAgeEnabled
+        rebuildFields(in: formView, coordinator: context.coordinator)
+        return container
+    }
+
+    func updateUIView(_ container: PPFormEngineHostContainerView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.mode = mode
+        coordinator.focusCoordinator = focusCoordinator
+        coordinator.onBreedTap = onBreedTap
+        coordinator.onNameChanged = onNameChanged
+        coordinator.onAgeChanged = onAgeChanged
+        container.onHeightChange = { height in
+            if abs(measuredHeight - height) > 0.5 {
+                measuredHeight = height
+            }
+        }
+
+        let formView = container.formView
+        if coordinator.lastStructureKey != structureKey {
+            coordinator.lastStructureKey = structureKey
+            formView.style = makeStyle()
+            rebuildFields(in: formView, coordinator: coordinator)
+            container.refreshHeight()
+        } else {
+            syncFieldValues(in: formView, container: container)
+            syncAccessibility(in: formView)
+        }
+
+        if coordinator.lastEnabled != isEnabled || coordinator.lastAgeEnabled != isAgeEnabled {
+            coordinator.lastEnabled = isEnabled
+            coordinator.lastAgeEnabled = isAgeEnabled
+            for field in formView.fields {
+                let enabled = (field.identifier == "age") ? (isEnabled && isAgeEnabled) : isEnabled
+                formView.setFieldEnabled(enabled, identifier: field.identifier)
+            }
+        }
+    }
+
+    @available(iOS 16.0, *)
+    func sizeThatFits(
+        _ proposal: ProposedViewSize,
+        uiView container: PPFormEngineHostContainerView,
+        context: Context
+    ) -> CGSize? {
+        guard let width = proposal.width ?? (container.bounds.width > 0 ? container.bounds.width : nil),
+              width > 0 else {
+            return nil
+        }
+        return CGSize(width: width, height: container.fittingHeight(forWidth: width))
+    }
+
+    private func makeStyle() -> PPFormStyle {
+        switch mode {
+        case .portraitName:
+            return PPPetEditorFormStyleFactory.portraitNameStyle(colorScheme: colorScheme, contrast: contrast)
+        case .details:
+            return PPPetEditorFormStyleFactory.detailsStyle(colorScheme: colorScheme, contrast: contrast)
+        }
+    }
+
+    private func rebuildFields(in formView: PPFormEngineView, coordinator: Coordinator) {
+        let configs: [PPFormFieldConfig]
+        switch mode {
+        case .portraitName:
+            let nameField = PPFormFieldConfig.field(
+                withIdentifier: "name",
+                title: PPPetLang("pet_editor_name_label"),
+                placeholder: PPPetLang("pet_editor_name_prompt"),
+                inputType: .text
+            )
+            nameField.value = store.name
+            nameField.required = false
+            nameField.validationBlock = { [weak coordinator] value, _ in
+                guard let coordinator, coordinator.hasEditedName else { return nil }
+                let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                return trimmed.isEmpty ? PPPetLang("pet_name_required_msg") : nil
+            }
+            nameField.textChangeBlock = { [weak coordinator, weak formView, weak store] _, value in
+                guard let coordinator else { return }
+                coordinator.hasEditedName = true
+                let sanitized = value.replacingOccurrences(of: "\n", with: " ")
+                if sanitized != value, let tf = formView?.row(forIdentifier: "name")?.textField {
+                    tf.text = sanitized
+                }
+                if store?.name != sanitized {
+                    store?.name = sanitized
+                }
+                coordinator.onNameChanged?(sanitized)
+                _ = formView?.validate()
+                coordinator.container?.refreshHeight()
+            }
+            configs = [nameField]
+
+        case .details:
+            let speciesField = PPFormFieldConfig.field(
+                withIdentifier: "species",
+                title: PPPetLang("passport_species"),
+                placeholder: PPPetLang("passport_species_prompt"),
+                inputType: .picker
+            )
+            speciesField.value = store.breed
+            speciesField.pickerTapBlock = { [weak coordinator] _, _ in
+                coordinator?.focusCoordinator?.resignAll()
+                coordinator?.onBreedTap?()
+            }
+
+            let actualBreedField = PPFormFieldConfig.field(
+                withIdentifier: "actualBreed",
+                title: PPPetLang("pet_field_breed"),
+                placeholder: PPPetLang("adopt_form_select_breed"),
+                inputType: .picker
+            )
+            actualBreedField.value = store.actualBreed
+            actualBreedField.pickerTapBlock = { [weak coordinator, weak store] _, _ in
+                coordinator?.focusCoordinator?.resignAll()
+                store?.onActualBreedPicker()
+            }
+
+            let ageTitle = "\(PPPetLang("pet_field_age_short")) · \(PPPetLang("pet_editor_age_unit"))"
+            let ageField = PPFormFieldConfig.field(
+                withIdentifier: "age",
+                title: ageTitle,
+                placeholder: PPPetLang("pet_editor_age_prompt"),
+                inputType: .number
+            )
+            ageField.keyboardType = .numberPad
+            ageField.value = store.age
+            ageField.validationBlock = { value, _ in
+                ppPetEditorIsValidAgeInput(value) ? nil : PPPetLang("pet_editor_age_error_message")
+            }
+            ageField.textChangeBlock = { [weak coordinator, weak formView, weak store] _, value in
+                if store?.age != value {
+                    store?.age = value
+                }
+                coordinator?.onAgeChanged?(value)
+                _ = formView?.validate()
+                coordinator?.container?.refreshHeight()
+            }
+            configs = [speciesField, actualBreedField, ageField]
+        }
+
+        formView.setFields(configs)
+
+        for config in formView.fields {
+            guard let row = formView.row(forIdentifier: config.identifier) else { continue }
+            row.titleLabel.adjustsFontForContentSizeCategory = true
+            row.titleLabel.numberOfLines = dynamicTypeSize.isAccessibilitySize ? 0 : 2
+            row.titleLabel.lineBreakMode = .byWordWrapping
+            row.titleLabel.adjustsFontSizeToFitWidth = !dynamicTypeSize.isAccessibilitySize
+            row.titleLabel.minimumScaleFactor = 0.85
+            row.titleLabel.isAccessibilityElement = false
+
+            if let textField = row.textField {
+                textField.adjustsFontForContentSizeCategory = true
+                textField.autocorrectionType = .no
+                row.externalTextFieldDelegate = coordinator
+                if config.identifier == "name" {
+                    textField.autocapitalizationType = .words
+                    textField.returnKeyType = .next
+                    focusCoordinator.register(textField: textField, for: .name)
+                } else if config.identifier == "actualBreed" {
+                    textField.autocapitalizationType = .words
+                    textField.returnKeyType = .next
+                    focusCoordinator.register(textField: textField, for: .actualBreed)
+                } else if config.identifier == "age" {
+                    textField.keyboardType = .numberPad
+                    focusCoordinator.register(textField: textField, for: .age)
+                }
+            }
+            let enabled = (config.identifier == "age") ? (isEnabled && isAgeEnabled) : isEnabled
+            formView.setFieldEnabled(enabled, identifier: config.identifier)
+        }
+
+        syncAccessibility(in: formView)
+        _ = formView.validate()
+    }
+
+    private func syncFieldValues(in formView: PPFormEngineView, container: PPFormEngineHostContainerView) {
+        switch mode {
+        case .portraitName:
+            let row = formView.row(forIdentifier: "name")
+            if row?.textField?.markedTextRange == nil && formView.value(forIdentifier: "name") != store.name {
+                formView.setValue(store.name, forIdentifier: "name")
+                _ = formView.validate()
+                container.refreshHeight()
+            }
+        case .details:
+            if formView.value(forIdentifier: "species") != store.breed {
+                formView.setValue(store.breed, forIdentifier: "species")
+            }
+            let breedRow = formView.row(forIdentifier: "actualBreed")
+            if breedRow?.textField?.markedTextRange == nil && formView.value(forIdentifier: "actualBreed") != store.actualBreed {
+                formView.setValue(store.actualBreed, forIdentifier: "actualBreed")
+            }
+            let ageRow = formView.row(forIdentifier: "age")
+            if ageRow?.textField?.markedTextRange == nil && formView.value(forIdentifier: "age") != store.age {
+                formView.setValue(store.age, forIdentifier: "age")
+                _ = formView.validate()
+                container.refreshHeight()
+            }
+        }
+    }
+
+    private func syncAccessibility(in formView: PPFormEngineView) {
+        switch mode {
+        case .portraitName:
+            if let textField = formView.row(forIdentifier: "name")?.textField {
+                textField.accessibilityLabel = PPPetLang("pet_field_name")
+                textField.accessibilityHint = PPPetLang("pet_editor_name_hint")
+                textField.accessibilityIdentifier = "petEditor.name"
+            }
+        case .details:
+            if let speciesButton = formView.row(forIdentifier: "species")?.pickerButton {
+                speciesButton.accessibilityLabel = PPPetLang("passport_species")
+                speciesButton.accessibilityValue = store.breed.isEmpty ? PPPetLang("passport_species_prompt") : store.breed
+                speciesButton.accessibilityHint = PPPetLang("Select")
+                speciesButton.accessibilityTraits = .button
+                speciesButton.accessibilityIdentifier = "petEditor.species"
+            }
+            if let breedField = formView.row(forIdentifier: "actualBreed")?.pickerButton {
+                breedField.accessibilityValue = store.actualBreed
+                breedField.accessibilityLabel = PPPetLang("pet_field_breed")
+                breedField.accessibilityHint = PPPetLang("adopt_form_select_breed")
+                breedField.accessibilityIdentifier = "petEditor.breed"
+            }
+            if let ageField = formView.row(forIdentifier: "age")?.textField {
+                ageField.accessibilityLabel = PPPetLang("pet_field_age")
+                ageField.accessibilityHint = PPPetLang("pet_editor_age_unit")
+                ageField.accessibilityIdentifier = "petEditor.age"
+            }
+        }
+    }
+}
+
 /// The name is the identity preview and the field itself; there is no second draft.
 private struct PPPetEditorPortrait: View {
     @ObservedObject var store: PPPetProfileEditorStore
-    @FocusState.Binding var focusedField: PPPetEditorField?
+    let focusCoordinator: PPPetEditorFormFocusCoordinator
     let onPhoto: () -> Void
     let onNameChanged: (String) -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var nameFormHeight: CGFloat = 86
 
     private var hasImage: Bool { store.selectedImage != nil || store.remoteImage != nil }
 
@@ -646,28 +1398,28 @@ private struct PPPetEditorPortrait: View {
         .accessibilityIdentifier("petEditor.photo")
     }
 
+    @ViewBuilder private var nameFormView: some View {
+        let representable = PPPetEditorPPFormView(
+            mode: .portraitName,
+            store: store,
+            focusCoordinator: focusCoordinator,
+            isEnabled: !(store.isSaving || store.saveSucceeded),
+            isAgeEnabled: true,
+            onBreedTap: {},
+            onNameChanged: onNameChanged,
+            onAgeChanged: { _ in },
+            measuredHeight: $nameFormHeight
+        )
+        if #available(iOS 16.0, *) {
+            representable
+        } else {
+            representable.frame(height: nameFormHeight)
+        }
+    }
+
     private var identityFields: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(PPPetLang("pet_editor_name_label"))
-                .font(PPPetProfileFont.caption())
-                .foregroundStyle(Color.ppTextSecondary)
-            nameField
-                .font(PPPetProfileFont.title())
-                .foregroundStyle(Color.ppTextPrimary)
-                .multilineTextAlignment(.leading)
-                .textInputAutocapitalization(.words)
-                .disableAutocorrection(true)
-                .focused($focusedField, equals: .name)
-                .submitLabel(.next)
-                .onSubmit { focusedField = .age }
-                .frame(minHeight: 44)
-                .accessibilityLabel(PPPetLang("pet_field_name"))
-                .accessibilityHint(PPPetLang("pet_editor_name_hint"))
-                .accessibilityIdentifier("petEditor.name")
-            Rectangle()
-                .fill(focusedField == .name ? Color.ppPrimary : Color.ppSurfaceBorder)
-                .frame(height: 1)
-                .accessibilityHidden(true)
+            nameFormView
             Text(PPPetLang("pet_editor_identity_hint"))
                 .font(PPPetProfileFont.footnote())
                 .foregroundStyle(Color.ppTextSecondary)
@@ -675,58 +1427,6 @@ private struct PPPetEditorPortrait: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .id(PPPetEditorField.name)
-    }
-
-    private var nameBinding: Binding<String> {
-        Binding(get: { store.name }, set: { value in
-            // UIKit must receive the current draft synchronously before a Save tap.
-            let name = value.replacingOccurrences(of: "\n", with: " ")
-            store.name = name
-            onNameChanged(name)
-        })
-    }
-
-    @ViewBuilder private var nameField: some View {
-        if #available(iOS 16.0, *) {
-            TextField(PPPetLang("pet_editor_name_prompt"), text: nameBinding, axis: .vertical)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 1...6 : 1...3)
-        } else {
-            TextField(PPPetLang("pet_editor_name_prompt"), text: nameBinding)
-        }
-    }
-}
-
-private struct PPPetEditorDetailRow<Content: View>: View {
-    let title: String
-    @ViewBuilder let content: () -> Content
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 8) {
-                    label
-                    content()
-                }
-            } else {
-                HStack(alignment: .center, spacing: 16) {
-                    label.frame(width: 92, alignment: .leading)
-                    content()
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(minHeight: 64)
-    }
-
-    private var label: some View {
-        Text(title)
-            .font(PPPetProfileFont.medium())
-            .foregroundStyle(Color.ppTextSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityHidden(true) // The native field/button supplies this label.
     }
 }
 
@@ -914,23 +1614,24 @@ struct PPPetProfileEditorScreen: View {
     let onEditVaccination: (Int) -> Void
     let onDeleteVaccination: (Int) -> Void
 
-    @FocusState private var focusedField: PPPetEditorField?
+    @StateObject private var formFocus = PPPetEditorFormFocusCoordinator()
+    @State private var detailsFormHeight: CGFloat = 310
 
     var body: some View {
         VStack(spacing: 0) {
             PPPetEditorNavigationBar(store: store, isEditing: isEditing, onBack: {
-                focusedField = nil
+                formFocus.resignAll()
                 onBack()
             }, onSave: {
-                focusedField = nil
+                formFocus.resignAll()
                 onSave()
             })
 
             ScrollViewReader { proxy in
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 18) {
-                        PPPetEditorPortrait(store: store, focusedField: $focusedField, onPhoto: {
-                            focusedField = nil
+                        PPPetEditorPortrait(store: store, focusCoordinator: formFocus, onPhoto: {
+                            formFocus.resignAll()
                             onPhoto()
                         }, onNameChanged: onNameChanged)
 
@@ -941,38 +1642,51 @@ struct PPPetProfileEditorScreen: View {
                                 .accessibilityAddTraits(.isHeader)
                             details
                         }
+                        PPCompanionPassportSection(store: store)
                         PPPetEditorDefaultSetting(store: store, onChanged: onDefaultChanged)
                         Divider()
                         PPPetEditorVaccinations(store: store, onAdd: {
-                            focusedField = nil
+                            formFocus.resignAll()
                             onAddVaccination()
                         }, onEdit: { index in
-                            focusedField = nil
+                            formFocus.resignAll()
                             onEditVaccination(index)
                         }, onDelete: onDeleteVaccination)
+                        Text(PPPetLang("passport_vaccine_owner"))
+                            .font(PPPetProfileFont.footnote())
+                            .foregroundStyle(Color.ppTextSecondary)
+                        if isEditing {
+                            PPCompanionCareJournalEntry(store: store)
+                            PPCompanionPassportConnections(store: store)
+                        }
                     }
                     .disabled(store.isSaving || store.saveSucceeded)
                     .padding(.horizontal, PPPetProfileMetrics.screenMargin)
                     .padding(.top, 8)
-                    .padding(.bottom, 32)
+                    .padding(.bottom, 0)
                     .frame(maxWidth: 600)
                     .frame(maxWidth: .infinity)
                 }
                 .scrollDismissesKeyboardCompat()
-                .onChange(of: focusedField) { field in
+                .onChange(of: formFocus.activeField) { field in
                     guard let field else { return }
-                    proxy.scrollTo(field, anchor: .center)
+                    let anchorID: PPPetEditorField = (field == .name) ? .name : .age
+                    proxy.scrollTo(anchorID, anchor: .center)
                 }
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if focusedField != nil {
+            if !IQKeyboardManager.shared().isEnableAutoToolbar, let activeField = formFocus.activeField {
                 HStack(spacing: 16) {
-                    Text(PPPetLang(focusedField == .age ? "pet_field_age" : "pet_field_name"))
-                        .font(PPPetProfileFont.footnote())
-                        .foregroundStyle(Color.ppTextSecondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Button(PPPetLang("Done")) { focusedField = nil }
+                    Text(PPPetLang(
+                        activeField == .age
+                            ? "pet_field_age"
+                            : (activeField == .actualBreed ? "pet_field_breed" : "pet_field_name")
+                    ))
+                    .font(PPPetProfileFont.footnote())
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Button(PPPetLang("Done")) { formFocus.resignAll() }
                         .font(PPPetProfileFont.headline())
                         .foregroundStyle(Color.ppAccentText)
                         .frame(minWidth: 44, minHeight: 44)
@@ -989,60 +1703,28 @@ struct PPPetProfileEditorScreen: View {
         .environment(\.locale, Locale(identifier: Language.isRTL() ? "ar_QA" : "en_QA"))
     }
 
-    private var details: some View {
-        VStack(spacing: 0) {
-            Button {
-                focusedField = nil
-                onBreed()
-            } label: {
-                PPPetEditorDetailRow(title: PPPetLang("pet_field_breed")) {
-                    HStack(spacing: 8) {
-                        Text(store.breed.isEmpty ? PPPetLang("pet_editor_breed_prompt") : store.breed)
-                            .font(PPPetProfileFont.body())
-                            .foregroundStyle(store.breed.isEmpty ? Color.ppTextSecondary : Color.ppTextPrimary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: "chevron.forward")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Color.ppTextSecondary)
-                            .accessibilityHidden(true)
-                    }
-                }
-                .contentShape(Rectangle())
+    @ViewBuilder private var details: some View {
+        let isEditorEnabled = !(store.isSaving || store.saveSucceeded)
+        let isAgeEditable = PPCompanionPassportDate.date(store.passportFields["birthDate"]) == nil
+        let representable = PPPetEditorPPFormView(
+            mode: .details,
+            store: store,
+            focusCoordinator: formFocus,
+            isEnabled: isEditorEnabled,
+            isAgeEnabled: isAgeEditable,
+            onBreedTap: onBreed,
+            onNameChanged: onNameChanged,
+            onAgeChanged: onAgeChanged,
+            measuredHeight: $detailsFormHeight
+        )
+        Group {
+            if #available(iOS 16.0, *) {
+                representable
+            } else {
+                representable.frame(height: detailsFormHeight)
             }
-            .buttonStyle(PPPetProfilePressStyle())
-            .accessibilityLabel(PPPetLang("pet_field_breed"))
-            .accessibilityValue(store.breed.isEmpty ? PPPetLang("pet_editor_breed_prompt") : store.breed)
-            .accessibilityIdentifier("petEditor.breed")
-
-            Divider().padding(.horizontal, 16)
-
-            PPPetEditorDetailRow(title: PPPetLang("pet_field_age_short")) {
-                VStack(alignment: .leading, spacing: 4) {
-                    TextField(PPPetLang("pet_editor_age_prompt"), text: Binding(
-                        get: { store.age }, set: { value in
-                            store.age = value
-                            onAgeChanged(value)
-                        }
-                    ))
-                    .font(PPPetProfileFont.body())
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .multilineTextAlignment(.leading)
-                    .keyboardType(.numberPad)
-                    .focused($focusedField, equals: .age)
-                    .frame(minHeight: 44)
-                    .accessibilityLabel(PPPetLang("pet_field_age"))
-                    .accessibilityHint(PPPetLang("pet_editor_age_unit"))
-                    .accessibilityIdentifier("petEditor.age")
-                    Text(PPPetLang("pet_editor_age_unit"))
-                        .font(PPPetProfileFont.footnote())
-                        .foregroundStyle(Color.ppTextSecondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .id(PPPetEditorField.age)
         }
-        .ppPetSurface(radius: 18, tint: .ppSurface, elevation: false)
+        .id(PPPetEditorField.age)
     }
 }
 
@@ -1302,5 +1984,1175 @@ struct PPPetVaccinationEditorScreen: View {
         }
         .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
         .environment(\.locale, Locale(identifier: Language.isRTL() ? "ar_QA" : "en_QA"))
+    }
+}
+
+// MARK: - Companion Passport
+// One owner-only, bounded summary. Clinical record verification is not a client action.
+private enum PPCompanionPassportFieldKind {
+    case text, note, weight, date, futureDate
+    case choice([String])
+}
+
+private struct PPCompanionPassportField: Identifiable {
+    let id: String
+    let kind: PPCompanionPassportFieldKind
+    var title: String { PPPetLang("passport_field_" + id) }
+}
+
+private struct PPCompanionPassportGroup: Identifiable {
+    let id: String
+    let symbol: String
+    let fields: [PPCompanionPassportField]
+    var title: String { PPPetLang("passport_section_" + id) }
+    static let groups: [Self] = [
+        .init(id: "identity", symbol: "person.text.rectangle", fields: [
+            .init(id: "sex", kind: .choice(["male","female","unknown"])),
+            .init(id: "birthDate", kind: .date),
+            .init(id: "markings", kind: .text),
+            .init(id: "acquiredDate", kind: .date)
+        ]),
+        .init(id: "physical", symbol: "scalemass", fields: [
+            .init(id: "weightKg", kind: .weight),
+            .init(id: "bodySize", kind: .choice(["small","medium","large","unknown"])),
+            .init(id: "sterilization", kind: .choice(["yes","no","unknown"])),
+            .init(id: "weightNotes", kind: .note)
+        ]),
+        .init(id: "health", symbol: "heart.text.square", fields: [
+            .init(id: "allergies", kind: .note),
+            .init(id: "conditions", kind: .note),
+            .init(id: "medications", kind: .note),
+            .init(id: "surgeries", kind: .note),
+            .init(id: "medicalHistory", kind: .note),
+            .init(id: "preferredVet", kind: .text),
+            .init(id: "lastExam", kind: .date)
+        ]),
+        .init(id: "preventive", symbol: "cross.case", fields: [
+            .init(id: "lastDeworming", kind: .date),
+            .init(id: "parasitePrevention", kind: .note),
+            .init(id: "nextCheckup", kind: .futureDate),
+            .init(id: "careNotes", kind: .note)
+        ]),
+        .init(id: "nutrition", symbol: "fork.knife", fields: [
+            .init(id: "foodType", kind: .text),
+            .init(id: "foodBrand", kind: .text),
+            .init(id: "dietRestrictions", kind: .note),
+            .init(id: "foodSensitivities", kind: .note),
+            .init(id: "feedingSchedule", kind: .text),
+            .init(id: "feedingQuantity", kind: .text)
+        ]),
+        .init(id: "lifestyle", symbol: "figure.walk", fields: [
+            .init(id: "activity", kind: .choice(["low","moderate","high","unknown"])),
+            .init(id: "livingEnvironment", kind: .choice(["indoors","outdoors","both","unknown"])),
+            .init(id: "temperament", kind: .note),
+            .init(id: "animalCompatibility", kind: .note),
+            .init(id: "training", kind: .text),
+            .init(id: "specialNeeds", kind: .note)
+        ]),
+        .init(id: "identification", symbol: "number", fields: [
+            .init(id: "microchip", kind: .text),
+            .init(id: "tag", kind: .text),
+            .init(id: "registration", kind: .text),
+            .init(id: "passportReference", kind: .text)
+        ]),
+        .init(id: "habitat", symbol: "leaf", fields: [
+            .init(id: "habitat", kind: .text),
+            .init(id: "temperature", kind: .text),
+            .init(id: "humidity", kind: .text),
+            .init(id: "uvb", kind: .text),
+            .init(id: "waterType", kind: .choice(["freshwater","saltwater","brackish","unknown"])),
+            .init(id: "flightStatus", kind: .text),
+            .init(id: "height", kind: .text),
+            .init(id: "discipline", kind: .text),
+            .init(id: "farrier", kind: .note)
+        ])
+    ]
+}
+
+private enum PPCompanionPassportDate {
+    static func formatter() -> DateFormatter {
+        let value = DateFormatter()
+        value.locale = Locale(identifier: "en_US_POSIX")
+        value.calendar = Calendar(identifier: .gregorian)
+        value.dateFormat = "yyyy-MM-dd"
+        value.isLenient = false
+        return value
+    }
+    static func date(_ raw: String?) -> Date? {
+        guard let raw, !raw.isEmpty else { return nil }
+        return formatter().date(from: raw)
+    }
+    static func age(_ raw: String?) -> String? {
+        guard let birth = date(raw), birth <= Date() else { return nil }
+        let months = Calendar(identifier: .gregorian).dateComponents([.month], from: birth, to: Date()).month ?? 0
+        return String(max(0, months))
+    }
+}
+
+private struct PPCompanionPassportSection: View {
+    @ObservedObject var store: PPPetProfileEditorStore
+    @State private var activeGroup: PPCompanionPassportGroup?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: "person.text.rectangle")
+                        .font(.system(size: 22, weight: .medium))
+                        .foregroundStyle(Color.ppAccentText)
+                        .frame(width: 48, height: 48)
+                        .background(Color.ppSoftRose, in: RoundedRectangle(cornerRadius: 14))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(PPPetLang("passportTitle"))
+                            .font(PPPetProfileFont.title())
+                            .foregroundStyle(Color.ppTextPrimary)
+                            .accessibilityAddTraits(.isHeader)
+                        Text(PPPetLang("passport_intro"))
+                            .font(PPPetProfileFont.body())
+                            .foregroundStyle(Color.ppTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                }
+                Label(PPPetLang("passport_owner_reported"), systemImage: "person.crop.circle")
+                    .font(PPPetProfileFont.footnote())
+                    .foregroundStyle(Color.ppTextSecondary)
+                Label(PPPetLang("passport_private"), systemImage: "lock.shield")
+                    .font(PPPetProfileFont.footnote())
+                    .foregroundStyle(Color.ppTextSecondary)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .ppPetSurface(radius: 18, tint: .ppSurface, elevation: false)
+
+            if store.passportLoadError {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(PPPetLang("passport_load_error")).font(PPPetProfileFont.body())
+                    Button(PPPetLang("passport_retry")) { store.onPassportRetry() }
+                        .font(PPPetProfileFont.headline())
+                        .foregroundStyle(Color.ppAccentText)
+                        .frame(minHeight: 44)
+                }
+                .padding(16)
+                .ppPetSurface(radius: 18, tint: .ppSurface, elevation: false)
+            } else if !store.passportReady {
+                HStack { ProgressView(); Text(PPPetLang("passport_loading")) }
+                    .font(PPPetProfileFont.body())
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(PPCompanionPassportGroup.groups) { group in
+                        Button {
+                            activeGroup = group
+                        } label: {
+                            groupRow(group)
+                        }
+                        .buttonStyle(PPPetProfilePressStyle())
+                        .accessibilityIdentifier("petPassport.section." + group.id)
+                        if group.id != PPCompanionPassportGroup.groups.last?.id {
+                            Divider().padding(.leading, 60)
+                        }
+                    }
+                }
+                .ppPetSurface(radius: 18, tint: .ppSurface, elevation: false)
+            }
+        }
+        .onChange(of: store.passportOwnerUID) { if $0.isEmpty { activeGroup = nil } }
+        .sheet(item: $activeGroup) { group in
+            PPCompanionPassportEditorSheet(group: group, initial: store.passportFields) { draft in
+                store.applyPassportFields(draft)
+                activeGroup = nil
+            }
+            .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
+            .environment(\.locale, Locale(identifier: Language.isRTL() ? "ar_QA" : "en_QA"))
+        }
+    }
+
+    private func groupRow(_ group: PPCompanionPassportGroup) -> some View {
+        let count = group.fields.filter { !(store.passportFields[$0.id] ?? "").isEmpty }.count
+        return HStack(spacing: 12) {
+            Image(systemName: group.symbol)
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(Color.ppAccentText)
+                .frame(width: 38, height: 38)
+                .background(Color.ppSurfaceOverlay, in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(group.title).font(PPPetProfileFont.headline()).foregroundStyle(Color.ppTextPrimary)
+                Text(count == 0 ? PPPetLang("passport_no_data") : PPPetLang("passport_ready") + " · " + String(count))
+                    .font(PPPetProfileFont.footnote()).foregroundStyle(Color.ppTextSecondary)
+            }
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.forward")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color.ppTextSecondary)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(minHeight: 60)
+        .contentShape(Rectangle())
+    }
+}
+
+private struct PPCompanionPassportEditorSheet: View {
+    let group: PPCompanionPassportGroup
+    let initial: [String: String]
+    let onApply: ([String: String]) -> Void
+    @State private var draft: [String: String]
+    @State private var showDiscard = false
+    @State private var invalidWeight = false
+    @Environment(\.dismiss) private var dismiss
+
+    init(group: PPCompanionPassportGroup, initial: [String: String], onApply: @escaping ([String: String]) -> Void) {
+        self.group = group
+        self.initial = initial
+        self.onApply = onApply
+        _draft = State(initialValue: initial)
+    }
+
+    var body: some View {
+        NavigationView {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Label(PPPetLang("passport_owner_reported"), systemImage: "lock.shield")
+                        .font(PPPetProfileFont.footnote()).foregroundStyle(Color.ppTextSecondary)
+                    ForEach(group.fields) { field in
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(field.title).font(PPPetProfileFont.headline()).foregroundStyle(Color.ppTextPrimary)
+                            fieldView(field)
+                            if field.id == "nextCheckup" {
+                                Text(PPPetLang("passport_future_checkup")).font(PPPetProfileFont.footnote()).foregroundStyle(Color.ppTextSecondary)
+                            }
+                        }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .ppPetSurface(radius: 16, tint: .ppSurface, elevation: false)
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: 600)
+                .frame(maxWidth: .infinity)
+            }
+            .background(Color.ppBackground.ignoresSafeArea())
+            .navigationTitle(group.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(PPPetLang("Cancel")) { if draft == initial { dismiss() } else { showDiscard = true } }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(PPPetLang("Done"), action: apply)
+                        .font(PPPetProfileFont.headline())
+                }
+            }
+            .confirmationDialog(PPPetLang("passport_discard"), isPresented: $showDiscard, titleVisibility: .visible) {
+                Button(PPPetLang("passport_discard_action"), role: .destructive) { dismiss() }
+                Button(PPPetLang("passport_keep_editing"), role: .cancel) {}
+            }
+            .alert(PPPetLang("passport_invalid_weight"), isPresented: $invalidWeight) {
+                Button(PPPetLang("Done"), role: .cancel) {}
+            }
+        }
+        .navigationViewStyle(.stack)
+        .interactiveDismissDisabled(draft != initial)
+        .tint(.ppAccentText)
+    }
+
+    private func binding(_ key: String) -> Binding<String> {
+        Binding(get: { draft[key] ?? "" }, set: { draft[key] = String($0.prefix(800)) })
+    }
+
+    @ViewBuilder private func fieldView(_ field: PPCompanionPassportField) -> some View {
+        switch field.kind {
+        case let .choice(options):
+            Picker(field.title, selection: binding(field.id)) {
+                Text(PPPetLang("passport_no_data")).tag("")
+                ForEach(options, id: \.self) { value in
+                    Text(PPPetLang("passport_choice_" + value)).tag(value)
+                }
+            }
+            .pickerStyle(.menu)
+            .frame(minHeight: 44)
+        case .date, .futureDate:
+            let existing = PPCompanionPassportDate.date(draft[field.id])
+            if let existing {
+                if case .futureDate = field.kind {
+                    DatePicker(field.title, selection: dateBinding(field.id, fallback: existing), displayedComponents: .date)
+                        .labelsHidden()
+                } else {
+                    DatePicker(field.title, selection: dateBinding(field.id, fallback: existing), in: ...Date(), displayedComponents: .date)
+                        .labelsHidden()
+                }
+                Button(PPPetLang("passport_clear_date")) { draft.removeValue(forKey: field.id) }
+                    .font(PPPetProfileFont.footnote()).frame(minHeight: 44)
+            } else {
+                Button(PPPetLang("passport_date_set")) {
+                    draft[field.id] = PPCompanionPassportDate.formatter().string(from: Date())
+                }
+                .frame(minHeight: 44)
+            }
+        case .note:
+            TextEditor(text: binding(field.id))
+                .font(PPPetProfileFont.body())
+                .frame(minHeight: 100)
+                .accessibilityLabel(field.title)
+        case .weight:
+            TextField(PPPetLang("passport_optional"), text: binding(field.id))
+                .font(PPPetProfileFont.body()).keyboardType(.decimalPad)
+                .frame(minHeight: 44).accessibilityLabel(field.title)
+        case .text:
+            TextField(PPPetLang("passport_optional"), text: binding(field.id))
+                .font(PPPetProfileFont.body())
+                .frame(minHeight: 44).accessibilityLabel(field.title)
+        }
+    }
+
+    private func dateBinding(_ key: String, fallback: Date) -> Binding<Date> {
+        Binding(get: { PPCompanionPassportDate.date(draft[key]) ?? fallback },
+                set: { draft[key] = PPCompanionPassportDate.formatter().string(from: $0) })
+    }
+
+    private func apply() {
+        if group.fields.contains(where: { $0.id == "weightKg" }),
+           let raw = draft["weightKg"], !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let normalized = raw.trimmingCharacters(in: .whitespacesAndNewlines).map { ch in
+                ch.wholeNumberValue.map(String.init) ?? (ch == "٫" || ch == "," ? "." : String(ch))
+            }.joined()
+            guard let value = Double(normalized), value.isFinite, value > 0, value <= 10_000 else {
+                invalidWeight = true; return
+            }
+            draft["weightKg"] = String(value)
+        }
+        let clean = draft.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.value.isEmpty }
+        onApply(clean)
+    }
+}
+
+private struct PPCompanionPassportConnections: View {
+    @ObservedObject var store: PPPetProfileEditorStore
+    private let routes: [(String, String)] = [("lens","camera.viewfinder"),("marketplace","bag"),("care","heart.text.square"),("vets","stethoscope"),("reminders","bell"),("nova","sparkles")]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(PPPetLang("passport_connections"))
+                .font(PPPetProfileFont.title()).accessibilityAddTraits(.isHeader)
+            Text(PPPetLang("passport_connections_hint"))
+                .font(PPPetProfileFont.footnote()).foregroundStyle(Color.ppTextSecondary)
+            Text(PPPetLang("passport_saved_identity_hint"))
+                .font(PPPetProfileFont.footnote()).foregroundStyle(Color.ppTextSecondary)
+            VStack(spacing: 0) {
+                ForEach(routes, id: \.0) { route in
+                    if route.0 != "lens" || lensAvailable {
+                        Button {
+                            store.onPassportDestination(route.0)
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: route.1).foregroundStyle(Color.ppAccentText).frame(width: 32)
+                                Text(PPPetLang("passport_" + route.0)).font(PPPetProfileFont.headline()).foregroundStyle(Color.ppTextPrimary)
+                                Spacer()
+                                Image(systemName: "chevron.forward").font(.footnote).foregroundStyle(Color.ppTextSecondary)
+                            }
+                            .padding(.horizontal, 16).frame(minHeight: 52).contentShape(Rectangle())
+                        }
+                        .buttonStyle(PPPetProfilePressStyle())
+                        .accessibilityIdentifier("petPassport.destination." + route.0)
+                    }
+                }
+            }
+            .ppPetSurface(radius: 18, tint: .ppSurface, elevation: false)
+        }
+    }
+    private var lensAvailable: Bool {
+        if #available(iOS 16.0, *) { return true }
+        return false
+    }
+}
+
+
+// MARK: - Private, independently persisted care records
+// Owners can edit their own records. Verified records have a different server-owned collection.
+private enum PPCompanionCareKind: String, CaseIterable, Identifiable {
+    case weight, vaccination, medication, medical, preventive, document
+    var id: String { rawValue }
+    var title: String { PPPetLang("passport_record_" + rawValue) }
+    var symbol: String {
+        switch self {
+        case .weight: return "scalemass"
+        case .vaccination: return "syringe"
+        case .medication: return "pills"
+        case .medical: return "stethoscope"
+        case .preventive: return "cross.case"
+        case .document: return "doc.text"
+        }
+    }
+}
+
+private struct PPCompanionCareRecord: Identifiable, Equatable {
+    let id: String
+    let kind: PPCompanionCareKind
+    let title: String
+    let date: Date
+    let value: String
+    let notes: String
+    let verifiedIssuer: String?
+    let updatedAt: Timestamp?
+
+    init?(document: QueryDocumentSnapshot, verified: Bool) {
+        let data = document.data()
+        guard let kindValue = data["kind"] as? String,
+              let kind = PPCompanionCareKind(rawValue: kindValue),
+              let title = data["title"] as? String, !title.isEmpty,
+              let date = (data["occurredAt"] as? Timestamp)?.dateValue() else { return nil }
+        if verified {
+            guard let issuer = data["issuerName"] as? String, !issuer.isEmpty,
+                  data["verifiedAt"] is Timestamp else { return nil }
+            verifiedIssuer = issuer
+        } else {
+            verifiedIssuer = nil
+        }
+        id = document.documentID
+        self.kind = kind
+        self.title = title
+        self.date = date
+        value = data["value"] as? String ?? ""
+        notes = data["notes"] as? String ?? ""
+        updatedAt = data["updatedAt"] as? Timestamp
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id && lhs.kind == rhs.kind && lhs.title == rhs.title &&
+        lhs.date == rhs.date && lhs.value == rhs.value && lhs.notes == rhs.notes &&
+        lhs.verifiedIssuer == rhs.verifiedIssuer && lhs.updatedAt == rhs.updatedAt
+    }
+}
+
+@MainActor
+private final class PPCompanionCareJournalStore: ObservableObject {
+    @Published private(set) var records: [PPCompanionCareRecord] = []
+    @Published private(set) var verified: [PPCompanionCareRecord] = []
+    @Published private(set) var loading = false
+    @Published private(set) var busy = false
+    @Published private(set) var failed = false
+    @Published private(set) var verifiedFailed = false
+    @Published private(set) var sessionValid = true
+    private let ownerUID: String
+    private let petID: String
+    private var generation = 0
+    private var authHandle: AuthStateDidChangeListenerHandle?
+
+    init(ownerUID: String, petID: String) {
+        self.ownerUID = ownerUID
+        self.petID = petID
+        sessionValid = !ownerUID.isEmpty && Auth.auth().currentUser?.uid == ownerUID
+        authHandle = Auth.auth().addStateDidChangeListener { [weak self] _, user in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if user?.uid != self.ownerUID {
+                    self.sessionValid = false
+                    self.generation += 1
+                    self.records = []
+                    self.verified = []
+                    self.loading = false
+                    self.busy = false
+                }
+            }
+        }
+    }
+
+    deinit {
+        if let authHandle { Auth.auth().removeStateDidChangeListener(authHandle) }
+    }
+
+    private var canAccess: Bool {
+        sessionValid && !petID.isEmpty && Auth.auth().currentUser?.uid == ownerUID
+    }
+
+    private var profileRef: DocumentReference {
+        Firestore.firestore().collection("UsersCol").document(ownerUID).collection("petProfiles").document(petID)
+    }
+
+    func reload() {
+        guard canAccess, !loading, !busy else { return }
+        loading = true; failed = false; verifiedFailed = false
+        generation += 1
+        let request = generation
+        profileRef.collection("ownerCareRecords").order(by: "occurredAt", descending: true).limit(to: 100)
+            .getDocuments(source: .server) { [weak self] snapshot, error in
+                DispatchQueue.main.async {
+                    guard let self, self.canAccess, self.generation == request else { return }
+                    self.loading = false
+                    self.failed = error != nil
+                    if let snapshot {
+                        self.records = snapshot.documents.compactMap { PPCompanionCareRecord(document: $0, verified: false) }
+                    }
+                }
+            }
+        profileRef.collection("verifiedCareRecords").order(by: "occurredAt", descending: true).limit(to: 100)
+            .getDocuments(source: .server) { [weak self] snapshot, error in
+                DispatchQueue.main.async {
+                    guard let self, self.canAccess, self.generation == request else { return }
+                    self.verifiedFailed = error != nil
+                    if let snapshot {
+                        self.verified = snapshot.documents.compactMap { PPCompanionCareRecord(document: $0, verified: true) }
+                    }
+                }
+            }
+    }
+
+    func save(record: PPCompanionCareRecord?, kind: PPCompanionCareKind,
+              title: String, date: Date, value: String, notes: String, completion: @escaping (Bool) -> Void) {
+        guard canAccess, !busy, !loading, record?.verifiedIssuer == nil else { completion(false); return }
+        busy = true
+        let id = record?.id ?? UUID().uuidString
+        let ref = profileRef.collection("ownerCareRecords").document(id)
+        let payload: [String: Any] = [
+            "recordID": id, "kind": kind.rawValue, "title": title, "occurredAt": Timestamp(date: date),
+            "value": value, "notes": notes, "updatedAt": FieldValue.serverTimestamp()
+        ]
+        // Compare the last server revision before mutating, so another device's edits are not lost.
+        Firestore.firestore().runTransaction({ transaction, errorPointer -> Any? in
+            do {
+                let snapshot = try transaction.getDocument(ref)
+                if let record {
+                    guard snapshot.exists, let updated = snapshot.data()?["updatedAt"] as? Timestamp,
+                          updated == record.updatedAt else {
+                        errorPointer?.pointee = NSError(domain: "PPCompanionCareJournal", code: 409)
+                        return nil
+                    }
+                } else if snapshot.exists {
+                    errorPointer?.pointee = NSError(domain: "PPCompanionCareJournal", code: 409)
+                    return nil
+                }
+                transaction.setData(payload, forDocument: ref)
+                return true
+            } catch let error as NSError {
+                errorPointer?.pointee = error
+                return nil
+            }
+        }) { [weak self] _, error in
+            DispatchQueue.main.async {
+                guard let self else { completion(false); return }
+                self.busy = false
+                guard self.canAccess, error == nil else { completion(false); return }
+                completion(true)
+                self.reload()
+            }
+        }
+    }
+
+    func delete(_ record: PPCompanionCareRecord, completion: @escaping (Bool) -> Void) {
+        guard canAccess, !busy, !loading, record.verifiedIssuer == nil else { completion(false); return }
+        busy = true
+        let ref = profileRef.collection("ownerCareRecords").document(record.id)
+        Firestore.firestore().runTransaction({ transaction, errorPointer -> Any? in
+            do {
+                let snapshot = try transaction.getDocument(ref)
+                guard snapshot.exists, let updated = snapshot.data()?["updatedAt"] as? Timestamp,
+                      updated == record.updatedAt else {
+                    errorPointer?.pointee = NSError(domain: "PPCompanionCareJournal", code: 409)
+                    return nil
+                }
+                transaction.deleteDocument(ref)
+                return true
+            } catch let error as NSError {
+                errorPointer?.pointee = error
+                return nil
+            }
+        }) { [weak self] _, error in
+            DispatchQueue.main.async {
+                guard let self else { completion(false); return }
+                self.busy = false
+                guard self.canAccess, error == nil else { completion(false); return }
+                completion(true); self.reload()
+            }
+        }
+    }
+}
+
+private struct PPCompanionCareJournalEntry: View {
+    @ObservedObject var store: PPPetProfileEditorStore
+    @State private var showing = false
+    var body: some View {
+        Button { showing = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "books.vertical")
+                    .font(.system(size: 21, weight: .medium)).foregroundStyle(Color.ppCareAccent)
+                    .frame(width: 44, height: 44).background(Color.ppCareAccent.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(PPPetLang("passport_journal_title")).font(PPPetProfileFont.headline()).foregroundStyle(Color.ppTextPrimary)
+                    Text(PPPetLang("passport_journal_hint")).font(PPPetProfileFont.footnote()).foregroundStyle(Color.ppTextSecondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.forward").foregroundStyle(Color.ppTextSecondary).accessibilityHidden(true)
+            }
+            .padding(16).frame(minHeight: 64)
+            .ppPetSurface(radius: 18, tint: .ppSurface, elevation: false)
+        }
+        .buttonStyle(PPPetProfilePressStyle())
+        .disabled(store.passportOwnerUID.isEmpty || store.passportPetID.isEmpty)
+        .accessibilityIdentifier("petPassport.journal")
+        .sheet(isPresented: $showing) {
+            PPCompanionCareJournalView(ownerUID: store.passportOwnerUID, petID: store.passportPetID)
+                .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
+                .environment(\.locale, Locale(identifier: Language.isRTL() ? "ar_QA" : "en_QA"))
+        }
+        .onChange(of: store.passportOwnerUID) { value in if value.isEmpty { showing = false } }
+    }
+}
+
+private struct PPCompanionRecordEditTarget: Identifiable {
+    let id = UUID()
+    var record: PPCompanionCareRecord?
+}
+
+private struct PPCompanionCareJournalView: View {
+    @StateObject private var journal: PPCompanionCareJournalStore
+    @State private var editTarget: PPCompanionRecordEditTarget?
+    @State private var deletion: PPCompanionCareRecord?
+    @State private var error = false
+    @Environment(\.dismiss) private var dismiss
+
+    init(ownerUID: String, petID: String) {
+        _journal = StateObject(wrappedValue: PPCompanionCareJournalStore(ownerUID: ownerUID, petID: petID))
+    }
+
+    var body: some View {
+        NavigationView {
+            VStack(spacing: 0) {
+                journalHeader
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        Text(PPPetLang("passport_journal_hint"))
+                            .font(PPPetProfileFont.body()).foregroundStyle(Color.ppTextSecondary)
+                        sectionTitle("passport_owner_records", symbol: "person.crop.circle")
+                        if journal.loading {
+                            ProgressView().frame(maxWidth: .infinity)
+                        } else if journal.failed {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text(PPPetLang("passport_record_error"))
+                                    .font(PPPetProfileFont.body())
+                                    .foregroundStyle(Color.ppTextSecondary)
+                                Button(PPPetLang("passport_retry")) { journal.reload() }
+                                    .font(PPPetProfileFont.headline())
+                                    .foregroundStyle(Color.ppAccentText)
+                                    .padding(.horizontal, 16)
+                                    .frame(minHeight: 40)
+                                    .background(Color.ppSoftRose, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
+                            .padding(14)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .ppPetSurface(radius: 14, tint: .ppSurface, elevation: false)
+                        } else if journal.records.isEmpty {
+                            Text(PPPetLang("passport_no_data")).font(PPPetProfileFont.body()).foregroundStyle(Color.ppTextSecondary)
+                        }
+                        ForEach(journal.records) { record in
+                            HStack(spacing: 8) {
+                                Button { editTarget = .init(record: record) } label: { recordRow(record) }
+                                    .buttonStyle(PPPetProfilePressStyle())
+                                Button(role: .destructive) { deletion = record } label: {
+                                    Image(systemName: "trash").foregroundStyle(Color.ppError).frame(width: 44, height: 44)
+                                }
+                                .accessibilityLabel(PPPetLang("Delete"))
+                                .buttonStyle(PPPetProfilePressStyle())
+                            }
+                            .ppPetSurface(radius: 14, tint: .ppSurface, elevation: false)
+                        }
+                        Button {
+                            editTarget = .init(record: nil)
+                        } label: {
+                            Label(PPPetLang("passport_add_record"), systemImage: "plus.circle")
+                                .font(PPPetProfileFont.headline()).foregroundStyle(Color.ppAccentText)
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                        }
+                        .disabled(journal.loading || journal.busy || journal.failed || !journal.sessionValid)
+                        .ppPetSurface(radius: 14, tint: .ppSoftRose, elevation: false)
+
+                        Divider()
+                        sectionTitle("passport_verified_records", symbol: "checkmark.shield")
+                        Text(PPPetLang("passport_verified_hint")).font(PPPetProfileFont.footnote()).foregroundStyle(Color.ppTextSecondary)
+                        if journal.loading && journal.verified.isEmpty && !journal.verifiedFailed {
+                            ProgressView().frame(maxWidth: .infinity)
+                        } else if journal.verifiedFailed {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text(PPPetLang("passport_record_error"))
+                                    .font(PPPetProfileFont.body())
+                                    .foregroundStyle(Color.ppTextSecondary)
+                                Button(PPPetLang("passport_retry")) { journal.reload() }
+                                    .font(PPPetProfileFont.headline())
+                                    .foregroundStyle(Color.ppAccentText)
+                                    .padding(.horizontal, 16)
+                                    .frame(minHeight: 40)
+                                    .background(Color.ppSoftRose, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
+                            .padding(14)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .ppPetSurface(radius: 14, tint: .ppSurface, elevation: false)
+                        } else if journal.verified.isEmpty {
+                            Text(PPPetLang("passport_no_verified_records")).font(PPPetProfileFont.body()).foregroundStyle(Color.ppTextSecondary)
+                        }
+                        ForEach(journal.verified) { record in
+                            recordRow(record).ppPetSurface(radius: 14, tint: .ppSurface, elevation: false)
+                        }
+                    }
+                    .padding(20).frame(maxWidth: 640).frame(maxWidth: .infinity, alignment: .center)
+                }
+            }
+            .background(Color.ppBackground.ignoresSafeArea())
+            .navigationBarHidden(true)
+            .sheet(item: $editTarget) { target in
+                PPCompanionCareRecordEditor(journal: journal, record: target.record) { editTarget = nil }
+                    .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
+                    .environment(\.locale, Locale(identifier: Language.isRTL() ? "ar_QA" : "en_QA"))
+            }
+            .confirmationDialog(PPPetLang("passport_delete_record"), isPresented: Binding(
+                get: { deletion != nil }, set: { if !$0 { deletion = nil } }
+            ), titleVisibility: .visible) {
+                Button(PPPetLang("Delete"), role: .destructive) {
+                    guard let record = deletion else { return }
+                    deletion = nil
+                    journal.delete(record) { success in error = !success }
+                }
+                Button(PPPetLang("Cancel"), role: .cancel) { deletion = nil }
+            }
+            .alert(PPPetLang("passport_record_error"), isPresented: $error) {
+                Button(PPPetLang("Done"), role: .cancel) { journal.reload() }
+            }
+        }
+        .navigationViewStyle(.stack)
+        .tint(.ppAccentText)
+        .onAppear { journal.reload() }
+        .onChange(of: journal.sessionValid) { value in if !value { editTarget = nil; dismiss() } }
+        .interactiveDismissDisabled(journal.busy)
+    }
+
+    private var journalHeader: some View {
+        HStack(spacing: 12) {
+            Button { dismiss() } label: {
+                Text(PPPetLang("Done"))
+                    .font(PPPetProfileFont.headline())
+                    .foregroundStyle(Color.ppAccentText)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 16)
+                    .frame(minWidth: 56, minHeight: 44)
+                    .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(Color.ppBorder.opacity(0.75), lineWidth: 0.8)
+                    }
+            }
+            .buttonStyle(PPPetProfilePressStyle())
+            .disabled(journal.busy)
+
+            Spacer(minLength: 0)
+
+            Text(PPPetLang("passport_journal_title"))
+                .font(PPPetProfileFont.title())
+                .foregroundStyle(Color.ppTextPrimary)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+
+            Spacer(minLength: 0)
+
+            Button { journal.reload() } label: {
+                Group {
+                    if journal.loading {
+                        ProgressView()
+                            .tint(Color.ppAccentText)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Color.ppAccentText)
+                    }
+                }
+                .frame(width: 44, height: 44)
+                .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(Color.ppBorder.opacity(0.75), lineWidth: 0.8)
+                }
+            }
+            .buttonStyle(PPPetProfilePressStyle())
+            .disabled(journal.busy || journal.loading)
+            .accessibilityLabel(PPPetLang("passport_retry"))
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 14)
+        .padding(.bottom, 10)
+        .background(Color.ppBackground)
+    }
+
+    private func sectionTitle(_ key: String, symbol: String) -> some View {
+        Label(PPPetLang(key), systemImage: symbol)
+            .font(PPPetProfileFont.title()).foregroundStyle(Color.ppTextPrimary)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func recordRow(_ record: PPCompanionCareRecord) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: record.kind.symbol).foregroundStyle(Color.ppCareAccent)
+                .frame(width: 36, height: 36).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(record.title).font(PPPetProfileFont.headline()).foregroundStyle(Color.ppTextPrimary)
+                Text(record.kind.title + " · " + PPPetDateText(record.date))
+                    .font(PPPetProfileFont.footnote()).foregroundStyle(Color.ppTextSecondary)
+                if !record.value.isEmpty { Text(record.value).font(PPPetProfileFont.body()) }
+                if !record.notes.isEmpty { Text(record.notes).font(PPPetProfileFont.body()).foregroundStyle(Color.ppTextSecondary) }
+                if let issuer = record.verifiedIssuer {
+                    Label(issuer, systemImage: "checkmark.shield")
+                        .font(PPPetProfileFont.footnote()).foregroundStyle(Color.ppCareAccent)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}
+
+// The journal shares the profile editor's real UIKit form engine and font tokens.
+private struct PPCompanionCareRecordForm: UIViewRepresentable {
+    @Binding var kind: PPCompanionCareKind
+    @Binding var title: String
+    @Binding var date: Date
+    @Binding var value: String
+    @Binding var notes: String
+    @Binding var measuredHeight: CGFloat
+    let enabled: Bool
+    let onKind: () -> Void
+    let onDate: () -> Void
+
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.layoutDirection) private var direction
+
+    final class Coordinator {
+        var parent: PPCompanionCareRecordForm
+        var structureKey = ""
+        var enabled: Bool?
+        init(_ parent: PPCompanionCareRecordForm) { self.parent = parent }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    private var structureKey: String {
+        "\(kind.rawValue)-\(scheme)-\(contrast)-\(typeSize)-\(direction)"
+    }
+
+    private func style() -> PPFormStyle {
+        let style = PPPetEditorFormStyleFactory.detailsStyle(colorScheme: scheme, contrast: contrast)
+        style.minimumTextViewFieldHeight = 100
+        return style
+    }
+
+    func makeUIView(context: Context) -> PPFormEngineHostContainerView {
+        let container = PPFormEngineHostContainerView(formView: PPFormEngineView(style: style()))
+        connect(container, coordinator: context.coordinator)
+        rebuild(container.formView, coordinator: context.coordinator)
+        return container
+    }
+
+    func updateUIView(_ container: PPFormEngineHostContainerView, context: Context) {
+        let coordinator = context.coordinator
+        connect(container, coordinator: coordinator)
+        let form = container.formView
+        if coordinator.structureKey != structureKey {
+            form.endEditing(true)
+            form.style = style()
+            rebuild(form, coordinator: coordinator)
+            container.refreshHeight()
+        } else {
+            for (id, text) in [("kind", kind.title), ("title", title), ("date", PPPetDateText(date)), ("value", value), ("notes", notes)] {
+                let row = form.row(forIdentifier: id)
+                guard row?.textField?.markedTextRange == nil, row?.textView?.markedTextRange == nil else { continue }
+                if form.value(forIdentifier: id) != text {
+                    form.setValue(text, forIdentifier: id)
+                }
+                row?.pickerButton?.accessibilityValue = text
+            }
+            if coordinator.enabled != enabled {
+                coordinator.enabled = enabled
+                for field in form.fields { form.setFieldEnabled(enabled, identifier: field.identifier) }
+            }
+        }
+    }
+
+    @available(iOS 16.0, *)
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: PPFormEngineHostContainerView, context: Context) -> CGSize? {
+        guard let width = proposal.width ?? (uiView.bounds.width > 0 ? uiView.bounds.width : nil), width > 0 else { return nil }
+        return CGSize(width: width, height: uiView.fittingHeight(forWidth: width))
+    }
+
+    private func connect(_ container: PPFormEngineHostContainerView, coordinator: Coordinator) {
+        coordinator.parent = self
+        container.onHeightChange = { [weak coordinator] height in
+            guard let coordinator, abs(coordinator.parent.measuredHeight - height) > 0.5 else { return }
+            coordinator.parent.measuredHeight = height
+        }
+    }
+
+    private func rebuild(_ form: PPFormEngineView, coordinator: Coordinator) {
+        coordinator.structureKey = structureKey
+        coordinator.enabled = enabled
+        let kindField = PPFormFieldConfig.field(withIdentifier: "kind", title: PPPetLang("passport_record_kind"), placeholder: "", inputType: .picker)
+        kindField.value = kind.title
+        kindField.pickerTapBlock = { [weak coordinator, weak form] _, _ in
+            form?.endEditing(true)
+            coordinator?.parent.onKind()
+        }
+        let titleField = PPFormFieldConfig.field(withIdentifier: "title", title: PPPetLang("passport_record_title"), placeholder: PPPetLang("passport_record_title"), inputType: .text)
+        titleField.value = title
+        titleField.required = true
+        titleField.textChangeBlock = { [weak coordinator] _, text in coordinator?.parent.title = text }
+        let dateField = PPFormFieldConfig.field(withIdentifier: "date", title: PPPetLang("passport_record_date"), placeholder: "", inputType: .picker)
+        dateField.value = PPPetDateText(date)
+        dateField.pickerTapBlock = { [weak coordinator, weak form] _, _ in
+            form?.endEditing(true)
+            coordinator?.parent.onDate()
+        }
+        let valueLabel = PPPetLang(kind == .weight ? "passport_field_weightKg" : "passport_record_value")
+        let valueField = PPFormFieldConfig.field(withIdentifier: "value", title: valueLabel, placeholder: valueLabel, inputType: kind == .weight ? .number : .text)
+        valueField.value = value
+        if kind == .weight { valueField.keyboardType = .decimalPad }
+        valueField.textChangeBlock = { [weak coordinator] _, text in coordinator?.parent.value = text }
+        let notesField = PPFormFieldConfig.field(withIdentifier: "notes", title: PPPetLang("passport_record_notes"), placeholder: PPPetLang("passport_record_notes"), inputType: .textView)
+        notesField.value = notes
+        notesField.textChangeBlock = { [weak coordinator] _, text in coordinator?.parent.notes = text }
+        form.validatesOnChange = false
+        form.setFields([kindField, titleField, dateField, valueField, notesField])
+        for field in form.fields {
+            guard let row = form.row(forIdentifier: field.identifier) else { continue }
+            row.titleLabel.numberOfLines = 0
+            row.titleLabel.adjustsFontForContentSizeCategory = true
+            row.titleLabel.isAccessibilityElement = false
+            row.textField?.adjustsFontForContentSizeCategory = true
+            row.textView?.adjustsFontForContentSizeCategory = true
+            if let button = row.pickerButton {
+                row.textField?.isAccessibilityElement = false
+                button.accessibilityLabel = field.title
+                button.accessibilityValue = field.value
+                button.accessibilityIdentifier = "careRecord." + field.identifier
+            } else {
+                row.textField?.accessibilityLabel = field.title
+                row.textField?.accessibilityIdentifier = "careRecord." + field.identifier
+                row.textView?.accessibilityLabel = field.title
+                row.textView?.accessibilityIdentifier = "careRecord." + field.identifier
+            }
+            form.setFieldEnabled(enabled, identifier: field.identifier)
+        }
+    }
+}
+
+private struct PPCompanionCareRecordEditor: View {
+    @ObservedObject var journal: PPCompanionCareJournalStore
+    let record: PPCompanionCareRecord?
+    let onClose: () -> Void
+    @State private var kind: PPCompanionCareKind
+    @State private var title: String
+    @State private var date: Date
+    @State private var value: String
+    @State private var notes: String
+    @State private var error = false
+    @State private var discard = false
+
+    init(journal: PPCompanionCareJournalStore, record: PPCompanionCareRecord?, onClose: @escaping () -> Void) {
+        self.journal = journal; self.record = record; self.onClose = onClose
+        _kind = State(initialValue: record?.kind ?? .weight)
+        _title = State(initialValue: record?.title ?? "")
+        _date = State(initialValue: record?.date ?? Date())
+        _value = State(initialValue: record?.value ?? "")
+        _notes = State(initialValue: record?.notes ?? "")
+    }
+
+    private var dirty: Bool {
+        kind != (record?.kind ?? .weight) || title != (record?.title ?? "") ||
+        value != (record?.value ?? "") || notes != (record?.notes ?? "") ||
+        (record.map { !Calendar.current.isDate($0.date, inSameDayAs: date) } ?? !Calendar.current.isDateInToday(date))
+    }
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var measuredHeight: CGFloat = 620
+    @State private var activePicker: PickerTarget?
+
+    private enum PickerTarget: String, Identifiable {
+        case kind, date
+        var id: String { rawValue }
+    }
+
+    private var canSave: Bool {
+        !journal.busy && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var editorTitle: some View {
+        Text(PPPetLang(record == nil ? "passport_add_record" : "passport_edit_record"))
+            .font(PPPetProfileFont.headline())
+            .foregroundStyle(Color.ppTextPrimary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func headerButton(_ key: String, primary: Bool, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(PPPetLang(key))
+                .font(PPPetProfileFont.headline())
+                .foregroundStyle(primary && enabled ? Color.white : enabled ? Color.ppAccentText : Color.ppTextSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .frame(minWidth: 68, minHeight: 44)
+                .background(primary && enabled ? Color.ppPrimary : Color.ppSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.ppSurfaceBorder.opacity(0.6), lineWidth: 0.8)
+                        .allowsHitTesting(false)
+                }
+        }
+        .buttonStyle(PPPetProfilePressStyle())
+        .disabled(!enabled)
+    }
+
+    private var header: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 10) {
+                headerButton("Cancel", primary: false, enabled: !journal.busy) {
+                    if dirty { discard = true } else { onClose() }
+                }
+                .accessibilityIdentifier("careRecord.cancel")
+                Spacer(minLength: 0)
+                if !typeSize.isAccessibilitySize { editorTitle }
+                Spacer(minLength: 0)
+                headerButton(journal.busy ? "please_wait" : "Save", primary: true, enabled: canSave, action: save)
+                    .accessibilityIdentifier("careRecord.save")
+            }
+            if typeSize.isAccessibilitySize { editorTitle }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(Color.ppBackground)
+    }
+
+    @ViewBuilder private var recordForm: some View {
+        let form = PPCompanionCareRecordForm(
+            kind: $kind, title: $title, date: $date, value: $value, notes: $notes,
+            measuredHeight: $measuredHeight, enabled: !journal.busy,
+            onKind: { activePicker = .kind }, onDate: { activePicker = .date }
+        )
+        if #available(iOS 16.0, *) { form }
+        else { form.frame(height: measuredHeight) }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Label(PPPetLang("passport_owner_reported"), systemImage: "person.crop.circle")
+                        .font(PPPetProfileFont.footnote())
+                        .foregroundStyle(Color.ppTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    recordForm
+                    if kind == .document {
+                        Text(PPPetLang("passport_document_reference_only"))
+                            .font(PPPetProfileFont.footnote())
+                            .foregroundStyle(Color.ppTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: 600)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .background(Color.ppBackground.ignoresSafeArea())
+        .font(PPPetProfileFont.body())
+        .sheet(item: $activePicker) { target in
+            pickerSheet(target)
+                .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
+                .environment(\.locale, Locale(identifier: Language.isRTL() ? "ar_QA" : "en_QA"))
+        }
+        .alert(PPPetLang("passport_record_error"), isPresented: $error) {
+            Button(PPPetLang("Done"), role: .cancel) {}
+        }
+        .confirmationDialog(PPPetLang("passport_discard"), isPresented: $discard, titleVisibility: .visible) {
+            Button(PPPetLang("passport_discard_action"), role: .destructive) { onClose() }
+            Button(PPPetLang("passport_keep_editing"), role: .cancel) {}
+        }
+        .interactiveDismissDisabled(dirty || journal.busy)
+        .tint(.ppAccentText)
+        .onChange(of: journal.sessionValid) { valid in
+            if !valid { activePicker = nil; onClose() }
+        }
+    }
+
+    private func pickerSheet(_ target: PickerTarget) -> some View {
+        VStack(spacing: 12) {
+            HStack {
+                Text(PPPetLang(target == .kind ? "passport_record_kind" : "passport_record_date"))
+                    .font(PPPetProfileFont.title())
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                headerButton("Done", primary: false, enabled: true) { activePicker = nil }
+            }
+            ScrollView {
+                VStack(spacing: 8) {
+                    if target == .kind {
+                        ForEach(PPCompanionCareKind.allCases) { option in
+                            Button {
+                                kind = option
+                                activePicker = nil
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: option.symbol).accessibilityHidden(true)
+                                    Text(option.title).font(PPPetProfileFont.body())
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Spacer(minLength: 0)
+                                    if kind == option { Image(systemName: "checkmark").accessibilityHidden(true) }
+                                }
+                                .foregroundStyle(kind == option ? Color.ppAccentText : Color.ppTextPrimary)
+                                .padding(14)
+                                .frame(minHeight: 48)
+                                .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
+                            .buttonStyle(PPPetProfilePressStyle())
+                            .accessibilityAddTraits(kind == option ? .isSelected : [])
+                        }
+                    } else {
+                        DatePicker(PPPetLang("passport_record_date"), selection: $date, in: ...Date(), displayedComponents: .date)
+                            .datePickerStyle(.graphical)
+                            .font(PPPetProfileFont.body())
+                            .labelsHidden()
+                    }
+                }
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Color.ppBackground.ignoresSafeArea())
+    }
+
+    private func save() {
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        var cleanValue = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanTitle.isEmpty, cleanTitle.count <= 120, cleanValue.count <= 160, cleanNotes.count <= 1200 else { error = true; return }
+        if kind == .weight {
+            let normalized = cleanValue.map { character in
+                character.wholeNumberValue.map { String($0) } ?? (character == "٫" || character == "," ? "." : String(character))
+            }.joined()
+            guard let kg = Double(normalized), kg.isFinite, kg > 0, kg <= 10_000 else { error = true; return }
+            cleanValue = String(kg)
+        }
+        journal.save(record: record, kind: kind, title: cleanTitle, date: date, value: cleanValue, notes: cleanNotes) { success in
+            if success { onClose() } else { error = true }
+        }
     }
 }

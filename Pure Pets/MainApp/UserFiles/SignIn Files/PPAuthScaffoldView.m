@@ -66,38 +66,15 @@
 }
 
 - (void)pp_startAmbientMotionIfNeeded {
-    if (self.didStartAmbientMotion ||
-        UIAccessibilityIsReduceMotionEnabled()) {
+    if (self.didStartAmbientMotion) {
         return;
     }
     self.didStartAmbientMotion = YES;
 
-    [self pp_floatAccent:self.topAccentView
-             translation:CGPointMake(-18.0, 22.0)
-                   scale:1.06
-             targetAlpha:0.44
-                duration:8.4];
-    [self pp_floatAccent:self.bottomAccentView
-             translation:CGPointMake(22.0, -16.0)
-                   scale:1.08
-             targetAlpha:0.36
-                duration:9.8];
-}
-
-- (void)pp_floatAccent:(UIView *)view
-           translation:(CGPoint)translation
-                 scale:(CGFloat)scale
-           targetAlpha:(CGFloat)targetAlpha
-              duration:(NSTimeInterval)duration {
-    if (!view) return;
-    [UIView animateWithDuration:duration
-                          delay:0.0
-                        options:UIViewAnimationOptionAutoreverse | UIViewAnimationOptionRepeat | UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionCurveEaseInOut
-                     animations:^{
-        view.transform = CGAffineTransformConcat(CGAffineTransformMakeTranslation(translation.x, translation.y),
-                                                 CGAffineTransformMakeScale(scale, scale));
-        view.alpha = targetAlpha;
-    } completion:nil];
+    self.topAccentView.transform = CGAffineTransformIdentity;
+    self.bottomAccentView.transform = CGAffineTransformIdentity;
+    self.topAccentView.alpha = 0.34;
+    self.bottomAccentView.alpha = 0.28;
 }
 
 + (NSArray<NSString *> *)defaultStepTitles {
@@ -170,7 +147,11 @@
 }
 
 + (void)applyPrimaryButtonStyleToButton:(UIButton *)button enabled:(BOOL)enabled loading:(BOOL)loading {
-    button.layer.cornerRadius = 22.0;
+    CGFloat buttonCorner = 18.0;
+    button.layer.cornerRadius = buttonCorner;
+    if (@available(iOS 13.0, *)) {
+        button.layer.cornerCurve = kCACornerCurveContinuous;
+    }
     button.layer.masksToBounds = NO;
     button.clipsToBounds = NO;
     button.enabled = enabled && !loading;
@@ -191,8 +172,9 @@
     button.layer.shadowOffset = CGSizeMake(0.0, enabled && !loading ? 8.0 : 0.0);
     if (@available(iOS 15.0, *)) {
         UIButtonConfiguration *config = button.configuration ?: [UIButtonConfiguration filledButtonConfiguration];
+        config.cornerStyle = UIButtonConfigurationCornerStyleFixed;
         config.background.backgroundColor = backgroundColor;
-        config.background.cornerRadius = 22.0;
+        config.background.cornerRadius = buttonCorner;
         config.baseForegroundColor = titleColor;
         config.showsActivityIndicator = loading;
         config.titleAlignment = UIButtonConfigurationTitleAlignmentCenter;
@@ -210,7 +192,10 @@
 
 + (void)applySecondaryButtonStyleToButton:(UIButton *)button {
     button.backgroundColor = UIColor.clearColor;
-    button.layer.cornerRadius = 18.0;
+    button.layer.cornerRadius = 16.0;
+    if (@available(iOS 13.0, *)) {
+        button.layer.cornerCurve = kCACornerCurveContinuous;
+    }
     button.titleLabel.font = [GM MidFontWithSize:14.0] ?: [UIFont systemFontOfSize:14.0 weight:UIFontWeightMedium];
     [button setTitleColor:AppPrimaryClr ?: UIColor.systemPinkColor forState:UIControlStateNormal];
     button.contentEdgeInsets = UIEdgeInsetsMake(8.0, 12.0, 8.0, 12.0);
@@ -223,7 +208,10 @@
         }
         return [UIColor colorWithWhite:0.97 alpha:1.0];
     }];
-    view.layer.cornerRadius = 20.0;
+    view.layer.cornerRadius = 16.0;
+    if (@available(iOS 13.0, *)) {
+        view.layer.cornerCurve = kCACornerCurveContinuous;
+    }
     view.layer.masksToBounds = YES;
     view.layer.borderWidth = 1.0;
     [view pp_setBorderColor:[UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
@@ -234,6 +222,10 @@
 }
 
 + (void)applyFocusStyleToInputView:(UIView *)view focused:(BOOL)focused {
+    [self applyValidationStyleToInputView:view focused:focused isError:NO];
+}
+
++ (void)applyValidationStyleToInputView:(UIView *)view focused:(BOOL)focused isError:(BOOL)isError {
     if (!view) return;
 
     UIColor *restingBorder = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
@@ -242,16 +234,26 @@
             : [UIColor colorWithWhite:0.0 alpha:0.06];
     }];
     UIColor *focusedBorder = [(AppPrimaryClr ?: UIColor.systemPinkColor) colorWithAlphaComponent:0.62];
+    UIColor *errorBorder = [UIColor.systemRedColor colorWithAlphaComponent:0.78];
     UIColor *focusedBackground = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
         return tc.userInterfaceStyle == UIUserInterfaceStyleDark
             ? [UIColor colorWithWhite:1.0 alpha:0.10]
             : [UIColor colorWithWhite:1.0 alpha:0.99];
     }];
+    UIColor *errorBackground = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
+        return tc.userInterfaceStyle == UIUserInterfaceStyleDark
+            ? [UIColor.systemRedColor colorWithAlphaComponent:0.12]
+            : [UIColor.systemRedColor colorWithAlphaComponent:0.05];
+    }];
+
+    UIColor *targetBorder = isError ? errorBorder : (focused ? focusedBorder : restingBorder);
 
     void (^changes)(void) = ^{
-        view.layer.borderWidth = focused ? 1.5 : 1.0;
-        [view pp_setBorderColor:focused ? focusedBorder : restingBorder];
-        if (focused) {
+        view.layer.borderWidth = (focused || isError) ? 1.5 : 1.0;
+        [view pp_setBorderColor:targetBorder];
+        if (isError) {
+            view.backgroundColor = errorBackground;
+        } else if (focused) {
             view.backgroundColor = focusedBackground;
         } else {
             [self applyInputStyleToView:view];

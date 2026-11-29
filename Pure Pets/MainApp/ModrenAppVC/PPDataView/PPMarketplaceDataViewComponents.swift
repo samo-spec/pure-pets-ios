@@ -31,12 +31,35 @@ struct PPMarketplaceAtmosphere: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        WorldGlassBackground(
-            tint: usesBrandAccent ? .worldGlassBerry : Color(accent),
-            isFaded: true
-        )
+        ZStack(alignment: .top) {
+            WorldGlassBackground(
+                tint: usesBrandAccent ? .worldGlassBerry : Color(accent),
+                isFaded: true
+            )
+
+            if !reduceTransparency && contrast != .increased {
+                LinearGradient(
+                    stops: [
+                        .init(
+                            color: Color(uiColor: accent).opacity(colorScheme == .dark ? 0.13 : 0.065),
+                            location: 0.0
+                        ),
+                        .init(
+                            color: Color(uiColor: accent).opacity(colorScheme == .dark ? 0.05 : 0.025),
+                            location: 0.45
+                        ),
+                        .init(color: Color.clear, location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 280)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
+        }
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -425,21 +448,21 @@ struct PPMarketplaceTopDeckBackground: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .top) {
-                // This is the deck's only surface owner. Hero, section and
-                // filter content all reveal this same uninterrupted field.
                 Color.ppSurface
 
                 if !reduceTransparency && contrast != .increased {
-                    // A restrained tonal descent makes the deck read as one
-                    // authored field instead of stacked white containers.
+                    // Section-matched tonal wash dissolves cleanly toward the canvas mist
+                    // without introducing mismatched warm-rose contrast behind non-brand tabs.
                     LinearGradient(
                         stops: [
                             .init(color: Color.ppSurface, location: 0.0),
-                            .init(color: Color.ppSurface, location: 0.42),
+                            .init(color: Color.ppSurface, location: 0.36),
                             .init(
-                                color: colorScheme == .dark
-                                    ? Color.ppSurfaceOverlay.opacity(0.88)
-                                    : Color.ppSurfaceOverlay.opacity(0.76),
+                                color: accent.opacity(colorScheme == .dark ? 0.14 : 0.055),
+                                location: 0.86
+                            ),
+                            .init(
+                                color: accent.opacity(colorScheme == .dark ? 0.10 : 0.045),
                                 location: 1.0
                             )
                         ],
@@ -447,13 +470,25 @@ struct PPMarketplaceTopDeckBackground: View {
                         endPoint: .bottom
                     )
 
-                    // The focus bay sits behind semantic trailing—the search
-                    // side in both Arabic and English—and mirrors structurally.
+                    // Soften the trailing focus field so it dissolves organically before
+                    // meeting the canopy threshold rather than terminating along a hard rule.
                     PPMarketplaceTopDeckFocusFieldShape(
                         isRightToLeft: isRightToLeft
                     )
                     .fill(focusFieldGradient)
                     .frame(width: proxy.size.width, height: proxy.size.height)
+                    .mask {
+                        LinearGradient(
+                            stops: [
+                                .init(color: .white, location: 0.0),
+                                .init(color: .white, location: 0.62),
+                                .init(color: .white.opacity(0.45), location: 0.88),
+                                .init(color: .clear, location: 1.0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    }
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
@@ -466,17 +501,288 @@ struct PPMarketplaceTopDeckBackground: View {
         LinearGradient(
             stops: [
                 .init(
-                    color: accent.opacity(colorScheme == .dark ? 0.18 : 0.11),
+                    color: accent.opacity(colorScheme == .dark ? 0.17 : 0.10),
                     location: 0
                 ),
                 .init(
-                    color: accent.opacity(colorScheme == .dark ? 0.08 : 0.04),
-                    location: 0.48
+                    color: accent.opacity(colorScheme == .dark ? 0.07 : 0.035),
+                    location: 0.46
                 ),
                 .init(color: Color.clear, location: 1)
             ],
             startPoint: isRightToLeft ? .leading : .trailing,
             endPoint: isRightToLeft ? .trailing : .leading
+        )
+    }
+}
+
+/// Isolated kinetic driver observing scroll travel without re-evaluating collection cells.
+@available(iOS 15.0, *)
+@MainActor
+final class PPMarketplaceSeamDriver: ObservableObject {
+    @Published private(set) var collapseProgress: CGFloat = 0
+    @Published private(set) var underflowProgress: CGFloat = 0
+    @Published private(set) var overscrollStretch: CGFloat = 0
+    @Published private(set) var pulseToken: Int = 0
+
+    private var rawDockMinY: CGFloat = .greatestFiniteMagnitude
+    private var rawStackMinY: CGFloat = 0
+    private var inferredHeroHeight: CGFloat = 136
+    private var pendingSchedule = false
+
+    func update(dockMinY: CGFloat? = nil, stackMinY: CGFloat? = nil) {
+        if let dockMinY, dockMinY.isFinite {
+            rawDockMinY = dockMinY
+        }
+        if let stackMinY, stackMinY.isFinite {
+            rawStackMinY = stackMinY
+        }
+        scheduleSync()
+    }
+
+    func resetScroll() {
+        rawStackMinY = 0
+        collapseProgress = 0
+        underflowProgress = 0
+        overscrollStretch = 0
+    }
+
+    func triggerPulse() {
+        DispatchQueue.main.async { [weak self] in
+            self?.pulseToken &+= 1
+        }
+    }
+
+    private func scheduleSync() {
+        guard !pendingSchedule else { return }
+        pendingSchedule = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.pendingSchedule = false
+
+            if self.rawDockMinY.isFinite, self.rawDockMinY > 2.0 {
+                let candidateHeight = self.rawDockMinY - self.rawStackMinY
+                if candidateHeight >= 40, candidateHeight <= 420 {
+                    self.inferredHeroHeight = candidateHeight
+                }
+            }
+
+            let heroSpan = max(44.0, self.inferredHeroHeight)
+            let travel = max(0, -self.rawStackMinY)
+            let nextCollapse = min(max(travel / heroSpan, 0), 1)
+            let nextUnderflow = min(max((travel - heroSpan) / 34.0, 0), 1)
+            let nextOverscroll = min(max(self.rawStackMinY / 68.0, 0), 1)
+
+            if abs(nextCollapse - self.collapseProgress) > 0.008 || (nextCollapse == 0 && self.collapseProgress != 0) || (nextCollapse == 1 && self.collapseProgress != 1) {
+                self.collapseProgress = nextCollapse
+            }
+            if abs(nextUnderflow - self.underflowProgress) > 0.008 || (nextUnderflow == 0 && self.underflowProgress != 0) || (nextUnderflow == 1 && self.underflowProgress != 1) {
+                self.underflowProgress = nextUnderflow
+            }
+            if abs(nextOverscroll - self.overscrollStretch) > 0.008 || (nextOverscroll == 0 && self.overscrollStretch != 0) {
+                self.overscrollStretch = nextOverscroll
+            }
+        }
+    }
+}
+
+@available(iOS 15.0, *)
+private enum PPMarketplaceLivingApertureGeometry {
+    static func amplitude(
+        underflow: CGFloat,
+        overscroll: CGFloat,
+        increasedContrast: Bool
+    ) -> CGFloat {
+        increasedContrast
+            ? 4.0
+            : max(6.5, (14.0 - (6.5 * underflow)) + (6.0 * overscroll))
+    }
+
+    static func archPath(
+        in rect: CGRect,
+        isRightToLeft: Bool,
+        amplitude: CGFloat,
+        phaseShift: CGFloat = 0
+    ) -> Path {
+        var path = Path()
+        guard rect.width > 0, rect.height > 0 else { return path }
+
+        path.move(
+            to: archPoint(
+                in: rect,
+                isRightToLeft: isRightToLeft,
+                amplitude: amplitude,
+                phaseShift: phaseShift,
+                p: 0.0,
+                lift: 0.72
+            )
+        )
+        addArchCurves(
+            to: &path,
+            in: rect,
+            isRightToLeft: isRightToLeft,
+            amplitude: amplitude,
+            phaseShift: phaseShift
+        )
+        return path
+    }
+
+    static func canopyPath(
+        in rect: CGRect,
+        isRightToLeft: Bool,
+        amplitude: CGFloat,
+        phaseShift: CGFloat = 0
+    ) -> Path {
+        var path = Path()
+        guard rect.width > 0, rect.height > 0 else { return path }
+
+        let leadingX: CGFloat = isRightToLeft ? rect.maxX : rect.minX
+        let trailingX: CGFloat = isRightToLeft ? rect.minX : rect.maxX
+        path.move(to: CGPoint(x: leadingX, y: rect.minY))
+        path.addLine(
+            to: archPoint(
+                in: rect,
+                isRightToLeft: isRightToLeft,
+                amplitude: amplitude,
+                phaseShift: phaseShift,
+                p: 0.0,
+                lift: 0.72
+            )
+        )
+        addArchCurves(
+            to: &path,
+            in: rect,
+            isRightToLeft: isRightToLeft,
+            amplitude: amplitude,
+            phaseShift: phaseShift
+        )
+        path.addLine(to: CGPoint(x: trailingX, y: rect.minY))
+        path.closeSubpath()
+        return path
+    }
+
+    private static func addArchCurves(
+        to path: inout Path,
+        in rect: CGRect,
+        isRightToLeft: Bool,
+        amplitude: CGFloat,
+        phaseShift: CGFloat
+    ) {
+        func pt(_ p: CGFloat, _ lift: CGFloat) -> CGPoint {
+            archPoint(
+                in: rect,
+                isRightToLeft: isRightToLeft,
+                amplitude: amplitude,
+                phaseShift: phaseShift,
+                p: p,
+                lift: lift
+            )
+        }
+
+        path.addCurve(
+            to: pt(0.46, 0.22),
+            control1: pt(0.16, 0.78),
+            control2: pt(0.31, 0.16)
+        )
+        path.addCurve(
+            to: pt(1.0, 0.54),
+            control1: pt(0.68, 0.28),
+            control2: pt(0.86, 0.58)
+        )
+    }
+
+    private static func archPoint(
+        in rect: CGRect,
+        isRightToLeft: Bool,
+        amplitude: CGFloat,
+        phaseShift: CGFloat,
+        p: CGFloat,
+        lift: CGFloat
+    ) -> CGPoint {
+        let safeAmp = min(max(0, amplitude), rect.height * 0.45)
+        let clamped = min(1, max(0, p))
+        let x = isRightToLeft
+            ? rect.maxX - (rect.width * clamped)
+            : rect.minX + (rect.width * clamped)
+        let drift = sin((clamped * .pi * 2.0) + phaseShift) * (safeAmp * 0.12)
+        let y = rect.maxY - (safeAmp * lift) + drift
+        return CGPoint(x: x, y: min(rect.maxY, max(rect.minY, y)))
+    }
+}
+
+@available(iOS 15.0, *)
+private struct PPMarketplaceLivingApertureStrokeShape: Shape {
+    var isRightToLeft: Bool
+    var amplitude: CGFloat
+    var phaseShift: CGFloat = 0
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(amplitude, phaseShift) }
+        set {
+            amplitude = newValue.first
+            phaseShift = newValue.second
+        }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        PPMarketplaceLivingApertureGeometry.archPath(
+            in: rect,
+            isRightToLeft: isRightToLeft,
+            amplitude: amplitude,
+            phaseShift: phaseShift
+        )
+    }
+}
+
+@available(iOS 15.0, *)
+private struct PPMarketplaceLivingApertureCanopyShape: Shape {
+    var isRightToLeft: Bool
+    var amplitude: CGFloat
+    var phaseShift: CGFloat = 0
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(amplitude, phaseShift) }
+        set {
+            amplitude = newValue.first
+            phaseShift = newValue.second
+        }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        PPMarketplaceLivingApertureGeometry.canopyPath(
+            in: rect,
+            isRightToLeft: isRightToLeft,
+            amplitude: amplitude,
+            phaseShift: phaseShift
+        )
+    }
+}
+
+@available(iOS 15.0, *)
+struct PPMarketplaceTopDeckCanopyView: View {
+    let accent: Color
+    let isRightToLeft: Bool
+    @ObservedObject var seamDriver: PPMarketplaceSeamDriver
+
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let isIncreasedContrast = contrast == .increased
+        let amplitude = PPMarketplaceLivingApertureGeometry.amplitude(
+            underflow: seamDriver.underflowProgress,
+            overscroll: seamDriver.overscrollStretch,
+            increasedContrast: isIncreasedContrast
+        )
+
+        PPMarketplaceTopDeckBackground(
+            accent: accent,
+            isRightToLeft: isRightToLeft
+        )
+        .clipShape(
+            PPMarketplaceLivingApertureCanopyShape(
+                isRightToLeft: isRightToLeft,
+                amplitude: amplitude
+            )
         )
     }
 }
@@ -487,112 +793,285 @@ struct PPMarketplaceCurrentDockBackground: View {
     let statusBarHeight: CGFloat
     let isRightToLeft: Bool
     var accent: Color = Color.ppPrimary
+    var seamDriver: PPMarketplaceSeamDriver? = nil
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        if let seamDriver {
+            PPMarketplaceLiveDockBackgroundBody(
+                seamDriver: seamDriver,
+                isPinned: isPinned,
+                statusBarHeight: statusBarHeight,
+                isRightToLeft: isRightToLeft,
+                accent: accent
+            )
+        } else {
+            PPMarketplaceLiveDockBackgroundContent(
+                collapseProgress: isPinned ? 1 : 0,
+                underflowProgress: isPinned ? 1 : 0,
+                overscrollStretch: 0,
+                pulseToken: 0,
+                statusBarHeight: statusBarHeight,
+                isRightToLeft: isRightToLeft,
+                accent: accent
+            )
+        }
+    }
+}
+
+@available(iOS 15.0, *)
+private struct PPMarketplaceLiveDockBackgroundBody: View {
+    @ObservedObject var seamDriver: PPMarketplaceSeamDriver
+    let isPinned: Bool
+    let statusBarHeight: CGFloat
+    let isRightToLeft: Bool
+    let accent: Color
+
+    var body: some View {
+        PPMarketplaceLiveDockBackgroundContent(
+            collapseProgress: max(seamDriver.collapseProgress, isPinned ? 1 : 0),
+            underflowProgress: seamDriver.underflowProgress,
+            overscrollStretch: seamDriver.overscrollStretch,
+            pulseToken: seamDriver.pulseToken,
+            statusBarHeight: statusBarHeight,
+            isRightToLeft: isRightToLeft,
+            accent: accent
+        )
+    }
+}
+
+@available(iOS 15.0, *)
+private struct PPMarketplaceLiveDockBackgroundContent: View {
+    let collapseProgress: CGFloat
+    let underflowProgress: CGFloat
+    let overscrollStretch: CGFloat
+    let pulseToken: Int
+    let statusBarHeight: CGFloat
+    let isRightToLeft: Bool
+    let accent: Color
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.scenePhase) private var scenePhase
+
+    @State private var pulseProgress: CGFloat = 0
+    @State private var isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
 
     var body: some View {
         GeometryReader { proxy in
+            let isPinned = collapseProgress >= 0.92
             let topExtension = isPinned ? max(0, statusBarHeight) + PPCorner.hero : 0
-            let totalHeight = proxy.size.height + topExtension
+            let skirtHeight: CGFloat = 28
+            let canopyHeight = proxy.size.height + topExtension
             let isIncreasedContrast = contrast == .increased
-            let horizon = PPMarketplaceDeckHorizonShape(
-                isRightToLeft: isRightToLeft
+            let motionDisabled = reduceMotion || isLowPower || scenePhase != .active
+
+            // Canopy arch breathes open slightly on overscroll and tautens during scroll
+            let dynamicAmplitude = PPMarketplaceLivingApertureGeometry.amplitude(
+                underflow: underflowProgress,
+                overscroll: overscrollStretch,
+                increasedContrast: isIncreasedContrast
+            )
+            let veilStrength = min(1.0, max(underflowProgress, collapseProgress * 0.55))
+
+            let canopyClip = PPMarketplaceLivingApertureCanopyShape(
+                isRightToLeft: isRightToLeft,
+                amplitude: dynamicAmplitude
+            )
+            let horizonCurve = PPMarketplaceLivingApertureStrokeShape(
+                isRightToLeft: isRightToLeft,
+                amplitude: dynamicAmplitude
             )
 
             ZStack(alignment: .bottom) {
-                // At rest the rails are genuinely transparent and reveal the
-                // one deck field installed behind the hero + dock. Once the
-                // header pins, it becomes the local surface owner so results
-                // can never show through the controls or status bar.
-                surfaceFill
-
-                // The results canvas rises into the control surface along one
-                // shallow authored horizon rather than a generic straight rule.
-                PPMarketplaceDeckHorizonBandShape(
-                    isRightToLeft: isRightToLeft
-                )
-                .fill(Color.ppBackground)
-
-                if !isIncreasedContrast {
-                    // A restrained contact shadow makes the pinned boundary
-                    // legible without surrounding the whole header in a card.
-                    horizon
-                        .stroke(
-                            Color.black.opacity(colorScheme == .dark ? 0.24 : 0.08),
-                            style: StrokeStyle(lineWidth: 1.5, lineCap: .round)
-                        )
-                        .offset(y: 2)
-                }
-
-                // A non-color keyline always carries the structural boundary.
-                horizon
-                    .stroke(
-                        baselineColor(isIncreasedContrast: isIncreasedContrast),
-                        style: StrokeStyle(
-                            lineWidth: isIncreasedContrast
-                                ? PPMarketplaceTopDeckMetrics.separatorStrokeIncreasedContrastWidth
-                                : 0.75,
-                            lineCap: .round,
-                            lineJoin: .round
-                        )
+                // 1. Optical Scroll-Edge Mist Veil below the curved threshold so
+                // passing product cards dissolve into canvas atmosphere rather than hitting a guillotine.
+                if !isIncreasedContrast && veilStrength > 0.01 {
+                    LinearGradient(
+                        stops: [
+                            .init(
+                                color: Color.ppBackground.opacity((colorScheme == .dark ? 0.92 : 0.88) * veilStrength),
+                                location: 0.0
+                            ),
+                            .init(
+                                color: Color.ppBackground.opacity((colorScheme == .dark ? 0.45 : 0.40) * veilStrength),
+                                location: 0.48
+                            ),
+                            .init(color: Color.clear, location: 1.0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
                     )
-
-                if !isIncreasedContrast {
-                    // The section accent begins at semantic leading and
-                    // dissolves along the locale's natural reading direction.
-                    horizon
-                        .stroke(
-                            horizonSignalGradient,
-                            style: StrokeStyle(
-                                lineWidth: PPMarketplaceTopDeckMetrics.separatorStrokeWidth,
-                                lineCap: .round,
-                                lineJoin: .round
-                            )
-                        )
+                    .frame(height: skirtHeight)
+                    .offset(y: skirtHeight - dynamicAmplitude * 0.35)
                 }
+
+                // 2. Frosted/Porcelain Aperture Canopy backing — translucent depth blooms as cards glide under.
+                ZStack {
+                    if isIncreasedContrast || reduceTransparency {
+                        Color.ppSurface
+                            .opacity(isPinned ? 1.0 : collapseProgress)
+                    } else if collapseProgress > 0.02 || underflowProgress > 0.01 {
+                        Rectangle()
+                            .fill(.ultraThinMaterial)
+                            .opacity(min(1.0, (collapseProgress * 0.85) + (underflowProgress * 0.25)))
+
+                        PPMarketplaceTopDeckBackground(
+                            accent: accent,
+                            isRightToLeft: isRightToLeft
+                        )
+                        .opacity(min(0.84, (collapseProgress * 0.68) + (underflowProgress * 0.16)))
+                    }
+                }
+                .frame(width: proxy.size.width, height: canopyHeight)
+                .clipShape(canopyClip)
+
+                // 3. Living Luminous Horizon Filament along the arch contour (replaces muddy dark double line).
+                ZStack {
+                    if isIncreasedContrast {
+                        horizonCurve
+                            .stroke(
+                                Color.ppTextPrimary,
+                                style: StrokeStyle(
+                                    lineWidth: PPMarketplaceTopDeckMetrics.separatorStrokeIncreasedContrastWidth,
+                                    lineCap: .round,
+                                    lineJoin: .round
+                                )
+                            )
+                    } else {
+                        // Subtle kinetic aura underneath the seam that intensifies smoothly during active scroll-under, pull-down, or section pulse.
+                        if !reduceTransparency {
+                            let activePulseBoost: CGFloat = (!motionDisabled && pulseProgress > 0.01 && pulseProgress < 0.99)
+                                ? 0.10 * sin(pulseProgress * .pi)
+                                : 0.0
+                            horizonCurve
+                                .stroke(
+                                    accent.opacity(
+                                        (colorScheme == .dark ? 0.22 : 0.12)
+                                            + (0.20 * underflowProgress)
+                                            + (0.08 * overscrollStretch)
+                                            + activePulseBoost
+                                    ),
+                                    style: StrokeStyle(
+                                        lineWidth: 5.5 + (3.0 * underflowProgress),
+                                        lineCap: .round,
+                                        lineJoin: .round
+                                    )
+                                )
+                                .blur(radius: 4.5)
+                        }
+
+                        // Quiet keyline anchor
+                        horizonCurve
+                            .stroke(
+                                (colorScheme == .dark ? Color.white : Color.ppSeparator)
+                                    .opacity(0.16 + 0.16 * underflowProgress),
+                                style: StrokeStyle(
+                                    lineWidth: 0.65,
+                                    lineCap: .round,
+                                    lineJoin: .round
+                                )
+                            )
+
+                        // Directional accent gradient crest sweeping cleanly in reading order
+                        horizonCurve
+                            .stroke(
+                                horizonSignalGradient,
+                                style: StrokeStyle(
+                                    lineWidth: 1.25 + (0.35 * underflowProgress),
+                                    lineCap: .round,
+                                    lineJoin: .round
+                                )
+                            )
+
+                        // Active switch / filter kinetic light prism ripple along the threshold contour
+                        if !motionDisabled && pulseProgress > 0.01 && pulseProgress < 0.99 {
+                            let beamWidth = max(72.0, proxy.size.width * 0.36)
+                            let startX = isRightToLeft ? (proxy.size.width + beamWidth) : (-beamWidth)
+                            let endX = isRightToLeft ? (-beamWidth) : (proxy.size.width + beamWidth)
+                            let beamX = startX + (endX - startX) * pulseProgress
+
+                            LinearGradient(
+                                stops: [
+                                    .init(color: .clear, location: 0.0),
+                                    .init(color: accent.opacity(0.55), location: 0.25),
+                                    .init(color: Color.white.opacity(colorScheme == .dark ? 0.92 : 0.85), location: 0.50),
+                                    .init(color: accent.opacity(0.65), location: 0.75),
+                                    .init(color: .clear, location: 1.0)
+                                ],
+                                startPoint: isRightToLeft ? .trailing : .leading,
+                                endPoint: isRightToLeft ? .leading : .trailing
+                            )
+                            .frame(width: beamWidth, height: dynamicAmplitude + 10)
+                            .position(x: beamX, y: canopyHeight - (dynamicAmplitude * 0.45))
+                            .mask {
+                                horizonCurve
+                                    .stroke(
+                                        Color.white,
+                                        style: StrokeStyle(
+                                            lineWidth: 2.2,
+                                            lineCap: .round,
+                                            lineJoin: .round
+                                        )
+                                    )
+                            }
+                        }
+                    }
+                }
+                .frame(width: proxy.size.width, height: canopyHeight)
             }
-            .frame(width: proxy.size.width, height: totalHeight)
+            .frame(width: proxy.size.width, height: canopyHeight)
             .offset(y: -topExtension)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+            .onChange(of: pulseToken) { _ in
+                triggerHorizonRipple(enabled: !motionDisabled && !isIncreasedContrast)
+            }
+            .onChange(of: motionDisabled) { disabled in
+                if disabled {
+                    pulseProgress = 0
+                }
+            }
+            .onDisappear {
+                pulseProgress = 0
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
+                isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+            }
         }
     }
 
-    @ViewBuilder
-    private var surfaceFill: some View {
-        if isPinned {
-            PPMarketplaceTopDeckBackground(
-                accent: accent,
-                isRightToLeft: isRightToLeft
-            )
-        } else {
-            Color.clear
+    private func triggerHorizonRipple(enabled: Bool) {
+        guard enabled, !reduceMotion else {
+            pulseProgress = 0
+            return
         }
-    }
-
-    private func baselineColor(isIncreasedContrast: Bool) -> Color {
-        if isIncreasedContrast {
-            return Color.ppTextPrimary
+        pulseProgress = 0.001
+        withAnimation(.easeOut(duration: 0.28)) {
+            pulseProgress = 1.0
         }
-        return colorScheme == .dark
-            ? Color.white.opacity(0.18)
-            : Color.ppSeparator.opacity(0.68)
     }
 
     private var horizonSignalGradient: LinearGradient {
         LinearGradient(
             stops: [
                 .init(
-                    color: accent.opacity(colorScheme == .dark ? 0.96 : 0.88),
+                    color: accent.opacity((colorScheme == .dark ? 0.92 : 0.80) + (0.12 * underflowProgress)),
                     location: 0
                 ),
                 .init(
-                    color: accent.opacity(colorScheme == .dark ? 0.62 : 0.48),
-                    location: 0.28
+                    color: accent.opacity(colorScheme == .dark ? 0.56 : 0.44),
+                    location: 0.30
                 ),
-                .init(color: accent.opacity(0.14), location: 0.60),
-                .init(color: Color.clear, location: 0.84),
+                .init(color: accent.opacity(0.14), location: 0.65),
+                .init(color: Color.clear, location: 0.90),
                 .init(color: Color.clear, location: 1)
             ],
             startPoint: isRightToLeft ? .trailing : .leading,
@@ -1082,24 +1561,25 @@ struct PPMarketplaceBackControl: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
+        let buttonShape = RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
         Button(action: action) {
             Image(systemName: isRightToLeft ? "chevron.right" : "chevron.left")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Color(uiColor: accent))
-                .frame(width: 36, height: 36)
+                .frame(width: 40, height: 40)
                 .background(
                     Color.ppSurface,
-                    in: Circle()
+                    in: buttonShape
                 )
                 .overlay {
-                    Circle()
+                    buttonShape
                         .strokeBorder(
                             contrast == .increased ? Color.ppTextPrimary : Color.ppSeparator.opacity(0.5),
                             lineWidth: contrast == .increased ? 1 : 0.5
                         )
                 }
                 .frame(width: 44, height: 44)
-                .contentShape(Circle())
+                .contentShape(buttonShape)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(PPMarketplaceText.localized("Back"))
@@ -1192,6 +1672,7 @@ struct PPMarketplaceCurrentDock: View {
     @ObservedObject var store: PPMarketplaceDataViewStore
     let showsPinnedBackControl: Bool
     let statusBarHeight: CGFloat
+    var seamDriver: PPMarketplaceSeamDriver? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -1214,7 +1695,8 @@ struct PPMarketplaceCurrentDock: View {
                 isPinned: showsPinnedBackControl,
                 statusBarHeight: statusBarHeight,
                 isRightToLeft: store.isRightToLeft,
-                accent: Color(uiColor: store.accentColor)
+                accent: Color(uiColor: store.accentColor),
+                seamDriver: seamDriver
             )
         }
         .zIndex(4)

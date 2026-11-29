@@ -389,7 +389,7 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     panel.translatesAutoresizingMaskIntoConstraints = NO;
     panel.clipsToBounds = YES;
     PPApplyContinuousCorners(panel, cornerRadius);
-    panel.layer.borderWidth = PPLocationPickerHairlineWidth();
+    // Border removed — shadow containers already provide depth separation.
     panel.contentView.backgroundColor =
         [UIColor.systemBackgroundColor colorWithAlphaComponent:0.62];
     return panel;
@@ -418,7 +418,7 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     button.layer.shadowOpacity = 0.08;
     button.layer.shadowRadius = 8.0;
     button.layer.shadowOffset = CGSizeMake(0.0, PPSpaceXS);
-    button.layer.borderWidth = PPLocationPickerHairlineWidth();
+    // Border removed — shadow already provides depth.
     UIImageSymbolConfiguration *symbolConfiguration =
         [UIImageSymbolConfiguration configurationWithPointSize:16.0
                                                         weight:UIImageSymbolWeightSemibold
@@ -612,8 +612,7 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     self.searchBarContainerView.translatesAutoresizingMaskIntoConstraints = NO;
     self.searchBarContainerView.backgroundColor = [UIColor.systemBackgroundColor colorWithAlphaComponent:0.75];
     PPApplyContinuousCorners(self.searchBarContainerView, 20.0);
-    self.searchBarContainerView.layer.borderWidth = PPLocationPickerHairlineWidth();
-    self.searchBarContainerView.layer.borderColor = [UIColor.separatorColor colorWithAlphaComponent:0.18].CGColor;
+    // Border removed — contained inside the chrome panel which provides separation.
     [searchRow addArrangedSubview:self.searchBarContainerView];
 
     UIStackView *searchFieldStack = [[UIStackView alloc] init];
@@ -873,7 +872,7 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     self.statusPillView = [[UIView alloc] init];
     self.statusPillView.translatesAutoresizingMaskIntoConstraints = NO;
     PPApplyContinuousCorners(self.statusPillView, PPCornerSmall);
-    self.statusPillView.layer.borderWidth = PPLocationPickerHairlineWidth();
+    // Border removed — pill tint-background provides sufficient visual boundary.
     self.statusPillView.isAccessibilityElement = YES;
     [headerRow addArrangedSubview:self.statusPillView];
 
@@ -939,8 +938,7 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     self.coordinatesCopyButton.tintColor = PPLocationPickerPrimaryTextColor();
     self.coordinatesCopyButton.backgroundColor = [UIColor.systemBackgroundColor colorWithAlphaComponent:0.75];
     PPApplyContinuousCorners(self.coordinatesCopyButton, 16.0);
-    self.coordinatesCopyButton.layer.borderWidth = PPLocationPickerHairlineWidth();
-    self.coordinatesCopyButton.layer.borderColor = [UIColor.separatorColor colorWithAlphaComponent:0.2].CGColor;
+    // Border removed — contained inside dock panel.
     [self.coordinatesCopyButton setImage:[UIImage systemImageNamed:@"doc.on.doc" withConfiguration:quickActionConfig] forState:UIControlStateNormal];
     [self.coordinatesCopyButton addTarget:self action:@selector(pp_copyCoordinatesTapped) forControlEvents:UIControlEventTouchUpInside];
     self.coordinatesCopyButton.accessibilityLabel = kLang(@"location_picker_copy_coordinates");
@@ -951,8 +949,7 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     self.shareLocationButton.tintColor = PPLocationPickerPrimaryTextColor();
     self.shareLocationButton.backgroundColor = [UIColor.systemBackgroundColor colorWithAlphaComponent:0.75];
     PPApplyContinuousCorners(self.shareLocationButton, 16.0);
-    self.shareLocationButton.layer.borderWidth = PPLocationPickerHairlineWidth();
-    self.shareLocationButton.layer.borderColor = [UIColor.separatorColor colorWithAlphaComponent:0.2].CGColor;
+    // Border removed — contained inside dock panel.
     [self.shareLocationButton setImage:[UIImage systemImageNamed:@"square.and.arrow.up" withConfiguration:quickActionConfig] forState:UIControlStateNormal];
     [self.shareLocationButton addTarget:self action:@selector(pp_shareLocationTapped) forControlEvents:UIControlEventTouchUpInside];
     self.shareLocationButton.accessibilityLabel = kLang(@"location_picker_share_location");
@@ -1138,8 +1135,7 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
         chip.backgroundColor = [UIColor.systemBackgroundColor colorWithAlphaComponent:0.80];
         chip.tintColor = PPLocationPickerPrimaryTextColor();
         PPApplyContinuousCorners(chip, 14.0);
-        chip.layer.borderWidth = PPLocationPickerHairlineWidth();
-        chip.layer.borderColor = [UIColor.separatorColor colorWithAlphaComponent:0.2].CGColor;
+        // Border removed — chip background provides separation against map.
         [chip setImage:chipPinImage forState:UIControlStateNormal];
         chip.imageView.tintColor = PPLocationPickerAccentColor();
         [chip setTitle:area[@"name"] forState:UIControlStateNormal];
@@ -1506,7 +1502,7 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     self.statusLabel.text = statusText;
     self.statusLabel.textColor = resolvedTint;
     self.statusPillView.backgroundColor = [resolvedTint colorWithAlphaComponent:loading ? 0.14 : 0.10];
-    self.statusPillView.layer.borderColor = [resolvedTint colorWithAlphaComponent:0.25].CGColor;
+    // borderColor update removed — border was eliminated.
     self.statusPillView.accessibilityLabel = statusText;
 
     if (loading) {

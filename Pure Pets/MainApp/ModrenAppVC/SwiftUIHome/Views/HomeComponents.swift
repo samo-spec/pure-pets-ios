@@ -77,11 +77,58 @@ enum HomeVisualTokens {
         if contrast == .increased {
             return Color.ppTextPrimary.opacity(0.62)
         }
-        return Color(uiColor: .separator).opacity(colorScheme == .dark ? 0.45 : 0.24)
+        // Card separation comes from the opaque surface; retain only a quiet tonal edge.
+        return Color.ppSurfaceBorder.opacity(colorScheme == .dark ? 0.65 : 0.45)
     }
 
     static func cardBorderWidth(contrast: ColorSchemeContrast) -> CGFloat {
-        contrast == .increased ? 1.5 : 0.75
+        contrast == .increased ? 1.5 : 0.5
+    }
+}
+
+// Home-only optical edge. Never applied to the navigation bar or nested items.
+private struct HomeSectionBorderAccentKey: EnvironmentKey {
+    static let defaultValue: Color = .homeBrand
+}
+
+extension EnvironmentValues {
+    var homeSectionBorderAccent: Color {
+        get { self[HomeSectionBorderAccentKey.self] }
+        set { self[HomeSectionBorderAccentKey.self] = newValue }
+    }
+}
+
+struct HomeLiquidSectionBorder: View {
+    let shape: RoundedRectangle
+    @Environment(\.homeSectionBorderAccent) private var accent
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        Group {
+            if contrast == .increased || reduceTransparency {
+                shape.strokeBorder(
+                    contrast == .increased ? Color.ppTextPrimary : accent.opacity(0.55),
+                    lineWidth: contrast == .increased ? 1.5 : 0.75
+                )
+            } else {
+                shape.strokeBorder(
+                    LinearGradient(
+                        stops: [
+                            .init(color: accent.opacity(scheme == .dark ? 0.22 : 0.185), location: 0),
+                            .init(color: accent.opacity(0.075), location: 0.32),
+                            .init(color: accent.opacity(0.0325), location: 0.58),
+                            .init(color: accent.opacity(scheme == .dark ? 0.17 : 0.1375), location: 1)
+                        ],
+                        startPoint: .topLeading, endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 0.75
+                )
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -281,8 +328,6 @@ enum HomeFont {
 @available(iOS 15.0, *)
 struct HomeCommandBar: View {
     let state: HomeViewState
-    /// Resolved by `PPHomePresentationResolver`. `spotlight` gives search its own
-    /// full-width lane in the command surface instead of a separate Home row.
     var searchProminence: PPHomeSearchProminence = .compact
     var customAccent: Color? = nil
     let searchAction: () -> Void
@@ -291,508 +336,171 @@ struct HomeCommandBar: View {
     var novaAction: (() -> Void)?
     var searchDestinationAction: ((HomePriorityAction) -> Void)? = nil
 
-    private var resolvedAccentText: Color {
-        customAccent ?? Color.ppAccentText
-    }
-
-    private var resolvedAccentBrand: Color {
-        customAccent ?? Color.homeBrand
-    }
-
-    private var resolvedCartBadgeColor: Color {
-        customAccent ?? Color.ppPrimary
-    }
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .body) private var commandControlHeight: CGFloat = 48
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityShowButtonShapes) private var showButtonShapes
+    @ScaledMetric(relativeTo: .body) private var searchHeight: CGFloat = 46
 
-    private var showsLocationLane: Bool {
-        state.config.titleViewMode == "location"
-    }
+    static let controlSide: CGFloat = 44
+    static var controlShape: Capsule { Capsule(style: .continuous) }
 
-    private var showsNova: Bool {
-        !PPHomePresentationFlags.hidesNovaInCommandSurface
-            && state.config.novaFloatingVisible
-            && novaAction != nil
-    }
-
-    /// Search earns its own lane when the Console enables spotlight search or
-    /// when accessibility text needs a calm vertical reflow.
-    private var usesStackedSearchLane: Bool {
-        showsLocationLane
-            && (searchProminence == .spotlight || dynamicTypeSize.isAccessibilitySize)
+    private var showsLocation: Bool { state.config.titleViewMode == "location" }
+    private var stacksControls: Bool {
+        typeSize >= .xxxLarge || (searchProminence == .spotlight && showsLocation)
     }
 
     var body: some View {
-        commandContainer
-            .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin + 1)
-            .padding(.vertical, PPSpace.sm)
-            .background(alignment: .bottom) {
-                HomeTopFadeBackdrop(contrast: contrast)
-                    .frame(height: HomeVisualTokens.stickyChromeBackdropHeight)
-                    .ignoresSafeArea(edges: .top)
+        Group {
+            if stacksControls {
+                VStack(alignment: .leading, spacing: PPSpace.xs) {
+                    searchField
+                    HStack(spacing: PPSpace.xs) {
+                        if showsLocation { locationButton(expanded: true) }
+                        Spacer(minLength: 0)
+                        directoryMenu
+                        novaButton
+                        cartButton
+                    }
+                }
+            } else {
+                HStack(spacing: PPSpace.xxs) {
+                    searchField
+                    directoryMenu
+                    if showsLocation { locationButton(expanded: false) }
+                    novaButton
+                    cartButton
+                }
             }
-            .environment(
-                \.layoutDirection,
-                state.isRightToLeft ? .rightToLeft : .leftToRight
-            )
+        }
+        .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
+        .padding(.vertical, PPSpace.xs)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.homeCanvas.ignoresSafeArea(edges: .top))
+        .environment(\.layoutDirection, state.isRightToLeft ? .rightToLeft : .leftToRight)
     }
 
-    /// The command surface is one unified pill. Its child buttons retain
-    /// independent actions and semantics without drawing separate glass islands.
-    private var commandContainer: some View {
-        commandContent
-            .background(Color.homeSurface, in: commandPillShape)
+    private var searchField: some View {
+        let shape = RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
+        return Button(action: searchAction) {
+            HStack(spacing: PPSpace.sm) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(customAccent ?? Color.ppAccentText)
+                    .accessibilityHidden(true)
+                Text(HomeModelAdapter.localized("home_universal_search_placeholder", fallback: "Search Pure Pets"))
+                    .font(HomeFont.medium(16))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .underline(showButtonShapes)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, PPSpace.md)
+            .padding(.vertical, PPSpace.xs)
+            .frame(maxWidth: .infinity, minHeight: min(searchHeight, 60), alignment: .leading)
+            .background(Color.ppSurface, in: shape)
             .overlay {
-                commandPillShape.strokeBorder(
+                shape.strokeBorder(
                     HomeVisualTokens.cardBorder(colorScheme: colorScheme, contrast: contrast),
                     lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast)
                 )
                 .allowsHitTesting(false)
             }
-    }
-
-    /// One capsule whose primary purpose is search, so search leads the pill in
-    /// every mode. Location rides as an icon-only context button beside it,
-    /// Nova and the cart form the trailing cluster, and every control keeps its
-    /// own action and accessibility identity inside the same surface. In the
-    /// stacked accessibility lane search owns the first row and location keeps
-    /// its full text treatment, because icon-only has no place at AX sizes.
-    @ViewBuilder
-    private var commandContent: some View {
-        if usesStackedSearchLane {
-            VStack(spacing: PPSpace.sm) {
-                HStack(spacing: PPSpace.sm) {
-                    searchField
-                    novaButton
-                }
-                HStack(spacing: PPSpace.md) {
-                    locationButton
-                    cartButtonWithTrailingRoom
-                }
-            }
-        } else {
-            HStack(spacing: PPSpace.sm) {
-                searchField
-                if showsLocationLane {
-                    locationIconButton
-                }
-                if showsNova {
-                    novaButton
-                }
-                commandVerticalSeparator
-                cartButtonWithTrailingRoom
-            }
+            .contentShape(shape)
         }
-    }
-
-    /// Same lane pattern as search: an accent symbol, the live value, and a
-    /// semantic-trailing disclosure on one token surface with one border rule.
-    private var locationButton: some View {
-        Button(action: locationAction) {
-            HStack(spacing: PPSpace.md) {
-                Image(systemName: "location.fill")
-                    .font(
-                        .system(
-                            size: 16,
-                            weight: HomeVisualTokens.commandIconWeight
-                        )
-                    )
-                    .foregroundStyle(resolvedAccentText)
-                    .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(HomeModelAdapter.localized(
-                        "home_pulse_location_context",
-                        fallback: "Your area"
-                    ))
-                    .font(HomeFont.caption2())
-                    .foregroundStyle(Color.homeTextSecondary)
-                    .lineLimit(1)
-
-                    Text(locationTitle)
-                        .font(HomeFont.bold(15))
-                        .foregroundStyle(Color.homeTextPrimary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                Image(systemName: "chevron.down")
-                    .font(
-                        .system(
-                            size: 11,
-                            weight: HomeVisualTokens.commandIconWeight
-                        )
-                    )
-                    .foregroundStyle(Color.homeTextSecondary)
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, PPSpace.base)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: resolvedControlHeight)
-            .contentShape(HomeCommandBar.controlShape)
-        }
-        .buttonStyle(commandButtonStyle)
-        .accessibilityLabel(HomeModelAdapter.localized(
-            "home_pulse_location_context",
-            fallback: "Your area"
-        ))
-        .accessibilityValue(locationTitle)
-    }
-
-    /// Icon-only location context for the single-lane capsule: the pin on its
-    /// soft accent seat, with the live area name carried by the accessibility
-    /// value instead of visible text, so search keeps the dominant share.
-    private var locationIconButton: some View {
-        Button(action: locationAction) {
-            Image(systemName: "location.fill")
-                .font(
-                    .system(
-                        size: 14,
-                        weight: HomeVisualTokens.commandIconWeight
-                    )
-                )
-                .foregroundStyle(resolvedAccentText)
-                .frame(width: 28, height: 28)
-                .background(
-                    resolvedAccentText.opacity(
-                        contrast == .increased
-                            ? 0.24
-                            : HomeVisualTokens.reducedPaleTintOpacity(
-                                colorScheme == .dark ? 0.18 : 0.11
-                            )
-                    ),
-                    in: Circle()
-                )
-                .frame(width: 40, height: 40)
-                .contentShape(Circle())
-        }
-        .buttonStyle(commandButtonStyle)
-        .accessibilityLabel(HomeModelAdapter.localized(
-            "home_pulse_location_context",
-            fallback: "Your area"
-        ))
-        .accessibilityValue(locationTitle)
+        .buttonStyle(HomeCardPressStyle())
+        .accessibilityLabel(HomeModelAdapter.localized("home_pulse_search_a11y", fallback: "Search Pure Pets"))
+        .accessibilityHint(HomeModelAdapter.localized("home_search_direct_hint", fallback: "Search products, pets and services"))
+        .accessibilityIdentifier("home.search.open")
     }
 
     @ViewBuilder
-    private var novaButton: some View {
-        if showsNova, let novaAction {
-            Button(action: novaAction) {
-                HomeHeaderSparkleMotion()
+    private var directoryMenu: some View {
+        if let searchDestinationAction {
+            Menu {
+                ForEach(state.priorityActions.filter { $0.destination != .petProfile }) { destination in
+                    Button { searchDestinationAction(destination) } label: {
+                        Label(destination.title, systemImage: destination.destination == .food ? "carrot" : destination.systemImage)
+                    }
+                }
+            } label: {
+                commandGlyph("square.grid.2x2")
             }
-            .buttonStyle(.plain)
-            .frame(minWidth: 44, minHeight: 44)
-            .accessibilityLabel(HomeModelAdapter.localized(
-                "nova_empty_title",
-                fallback: "Ask Nova"
-            ))
-            .accessibilityHint(HomeModelAdapter.localized(
-                "nova_empty_subtitle",
-                fallback: "Smart shopping assistant from Pure Pets"
-            ))
+            .accessibilityLabel(HomeModelAdapter.localized("home_search_destinations", fallback: "Browse Pure Pets destinations"))
+            .accessibilityIdentifier("home.search.destinations")
         }
+    }
+
+    private func locationButton(expanded: Bool) -> some View {
+        Button(action: locationAction) {
+            if expanded {
+                Label(locationTitle, systemImage: "location")
+                    .font(HomeFont.medium(15))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: Self.controlSide, alignment: .leading)
+                    .contentShape(Rectangle())
+            } else {
+                commandGlyph("location")
+            }
+        }
+        .buttonStyle(HomeCardPressStyle())
+        .accessibilityLabel(HomeModelAdapter.localized("home_pulse_location_context", fallback: "Your area"))
+        .accessibilityValue(locationTitle)
     }
 
     private var locationTitle: String {
         let area = state.location.areaName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !area.isEmpty {
-            return area
-        }
+        if !area.isEmpty { return area }
         switch state.location.presentation {
         case .loading:
             return HomeModelAdapter.localized("Loading...", fallback: "Loading")
         case .denied, .restricted:
-            return HomeModelAdapter.localized(
-                "Location permission denied",
-                fallback: "Location unavailable"
-            )
+            return HomeModelAdapter.localized("Location permission denied", fallback: "Location unavailable")
         case .notDetermined, .ready, .failed:
-            return HomeModelAdapter.localized(
-                "Select your location",
-                fallback: "Choose an area"
-            )
+            return HomeModelAdapter.localized("Select your location", fallback: "Choose an area")
         }
     }
 
-    /// Search and category browsing are separate native controls. A normal tap
-    /// always searches; destination access never depends on a long press.
-    private var searchField: some View {
-        HStack(spacing: 0) {
-            Button(action: searchAction) {
-                HStack(spacing: PPSpace.sm) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(Color.homeTextPrimary)
-                        .frame(width: 30, height: 30)
-                        .accessibilityHidden(true)
-                    HomeUniversalSearchPrompt()
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(.horizontal, PPSpace.md)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(minHeight: resolvedControlHeight)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(commandButtonStyle)
-            .accessibilityLabel(HomeModelAdapter.localized("home_pulse_search_a11y", fallback: "Search Pure Pets"))
-            .accessibilityHint(HomeModelAdapter.localized("home_search_direct_hint", fallback: "Search products, pets and services"))
-            .accessibilityIdentifier("home.search.open")
-
-            if let searchDestinationAction {
-                Menu {
-                    ForEach(state.priorityActions.filter { $0.destination != .petProfile }) { destination in
-                        Button { searchDestinationAction(destination) } label: {
-                            Label(destination.title, systemImage: destination.destination == .food ? "carrot" : destination.systemImage)
-                        }
-                    }
-                } label: {
-                    Image(systemName: "square.grid.2x2")
-                        .font(.system(size: 16, weight: .regular))
-                        .foregroundStyle(Color.homeTextSecondary)
-                        .frame(width: 44, height: max(44, resolvedControlHeight))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(commandButtonStyle)
-                .accessibilityLabel(HomeModelAdapter.localized("home_search_destinations", fallback: "Browse Pure Pets destinations"))
-                .accessibilityIdentifier("home.search.destinations")
-            }
+    @ViewBuilder
+    private var novaButton: some View {
+        if !PPHomePresentationFlags.hidesNovaInCommandSurface, state.config.novaFloatingVisible, let novaAction {
+            Button(action: novaAction) { HomeHeaderSparkleMotion() }
+                .buttonStyle(HomeCardPressStyle())
+                .accessibilityLabel(HomeModelAdapter.localized("nova_empty_title", fallback: "Ask Nova"))
+                .accessibilityHint(HomeModelAdapter.localized("nova_empty_subtitle", fallback: "Smart shopping assistant from Pure Pets"))
         }
     }
 
-    /// Legacy default used only by the optional Nova glyph owner. The visible
-    /// location, search, and cart controls use `resolvedControlHeight`.
-    static let controlSide: CGFloat = 52
-
-    static var controlShape: Capsule {
-        Capsule(style: .continuous)
-    }
-
-    private var commandPillShape: RoundedRectangle {
-        RoundedRectangle(
-            cornerRadius: HomeVisualTokens.commandPillCorner,
-            style: .continuous
-        )
-    }
-
-    private var commandTint: Color {
-        Color.white.opacity(colorScheme == .dark ? 0.08 : 0.035)
-    }
-
-    private var commandBorder: Color {
-        resolvedAccentBrand.opacity(
-            contrast == .increased
-                ? 0.5
-                : (colorScheme == .dark ? 0.22 : 0.10)
-        )
-    }
-
-    /// The soft accent seat for the search glyph: the capsule's purpose reads
-    /// before the first suggestion word, in light, dark, and Increased Contrast.
-    private var searchKeyTint: Color {
-        resolvedAccentText.opacity(
-            contrast == .increased
-                ? 0.26
-                : HomeVisualTokens.reducedPaleTintOpacity(
-                    colorScheme == .dark ? 0.20 : 0.12
-                )
-        )
-    }
-
-    private var resolvedControlHeight: CGFloat {
-        let maximum: CGFloat = dynamicTypeSize.isAccessibilitySize ? 64 : 54
-        return min(max(commandControlHeight + 2, 50), maximum)
-    }
-
-    private var commandSeparatorColor: Color {
-        commandBorder.opacity(
-            contrast == .increased ? 1 : HomeVisualTokens.commandDividerOpacity
-        )
-    }
-
-    private var commandVerticalSeparator: some View {
-        Capsule()
-            .fill(
-                LinearGradient(
-                    stops: [
-                        .init(color: commandBorder.opacity(0), location: 0),
-                        .init(color: commandSeparatorColor, location: 0.28),
-                        .init(color: commandSeparatorColor, location: 0.72),
-                        .init(color: commandBorder.opacity(0), location: 1)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
-            .frame(
-                width: contrast == .increased ? 1.5 : 1,
-                height: max(
-                    PPSpace.xl,
-                    resolvedControlHeight - PPSpace.md
-                )
-            )
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
-
-    private var cartButtonWithTrailingRoom: some View {
-        cartButton
-            .padding(.trailing, PPSpace.xs + PPSpace.xxs)
-    }
-
-    private var commandButtonStyle: HomeCommandButtonStyle {
-        HomeCommandButtonStyle(reduceMotion: reduceMotion)
-    }
-
-    private func fallbackCommandPill<Content: View>(
-        _ content: Content
-    ) -> some View {
-        content
-            .background {
-                if reduceTransparency {
-                    commandPillShape.fill(Color.homeSurface)
-                } else {
-                    commandPillShape
-                        .fill(.ultraThinMaterial)
-                        .overlay {
-                            commandPillShape.fill(commandTint)
-                        }
-                }
-            }
-            .overlay {
-                commandPillShape.stroke(
-                    commandBorder,
-                    lineWidth: contrast == .increased ? 1.5 : 1
-                )
-            }
-    }
-
-    private struct HomeCommandButtonStyle: ButtonStyle {
-        let reduceMotion: Bool
-
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label
-                .scaleEffect(
-                    configuration.isPressed
-                        && !reduceMotion
-                        ? 0.986
-                        : 1
-                )
-                .opacity(configuration.isPressed ? 0.88 : 1)
-                .animation(
-                    reduceMotion
-                        ? nil
-                        : .easeOut(duration: 0.16),
-                    value: configuration.isPressed
-                )
-        }
-    }
-
-@available(iOS 15.0, *)
-private struct SearchSuggestion: Identifiable {
-    let id: String
-    let text: String
-}
-
-@available(iOS 15.0, *)
-struct HomeUniversalSearchPrompt: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(HomeModelAdapter.localized("home_universal_search_placeholder", fallback: "Search Pure Pets"))
-                .font(HomeFont.medium(16))
-                .foregroundStyle(Color.homeTextPrimary)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                .fixedSize(horizontal: false, vertical: true)
-            if !dynamicTypeSize.isAccessibilitySize {
-                Text(HomeModelAdapter.localized("home_universal_search_scope", fallback: "Products, pets and services"))
-                    .font(HomeFont.regular(11))
-                    .foregroundStyle(Color.homeTextSecondary)
-                    .lineLimit(1)
-            }
-        }
-        .padding(.vertical, PPSpace.xs)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .multilineTextAlignment(.leading)
-        .accessibilityHidden(true)
-    }
-}
-
-    /// Redesigned onto the command-surface vocabulary. The glyph stays neutral so
-    /// brand colour is spent only on the badge, which is the one meaningful
-    /// priority signal here. Count is also exposed as an accessibility value, so
-    /// the state never depends on the badge alone.
     private var cartButton: some View {
         Button(action: cartAction) {
-            Image(systemName: "cart.fill")
-                .font(
-                    .system(
-                        size: 17,
-                        weight: HomeVisualTokens.commandIconWeight
-                    )
-                )
-                .foregroundStyle(Color.ppTextPrimary)
-                .frame(
-                    width: resolvedControlHeight,
-                    height: resolvedControlHeight
-                )
-                .contentShape(HomeCommandBar.controlShape)
+            commandGlyph("cart")
                 .overlay(alignment: .topTrailing) {
-                if state.cartCount > 0 {
-                    Text(state.cartCount > 99 ? "99+" : "\(state.cartCount)")
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
-                        .foregroundStyle(Color.white)
-                        .padding(.horizontal, state.cartCount > 9 ? 5 : 0)
-                        .frame(minWidth: 20, minHeight: 20)
-                        .background(resolvedCartBadgeColor, in: Capsule())
-                        .overlay {
-                            Capsule().stroke(Color.homeSurface, lineWidth: 2)
-                        }
-                        .padding(.top, PPSpace.xs)
-                        .padding(.trailing, PPSpace.xs)
-                        .accessibilityHidden(true)
+                    if state.cartCount > 0 {
+                        Text(verbatim: state.cartCount > 99
+                            ? HomeModelAdapter.localized("storefront_cart_overflow", fallback: "99+")
+                            : state.cartCount.formatted(.number.locale(Locale(identifier: state.languageCode))))
+                            .font(.system(size: 10, weight: .bold).monospacedDigit())
+                            .foregroundStyle(Color.white)
+                            .padding(.horizontal, PPSpace.xs)
+                            .frame(minWidth: 18, minHeight: 18)
+                            .background(customAccent ?? Color.ppPrimary, in: Capsule())
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                 }
-            }
-            .frame(
-                width: resolvedControlHeight,
-                height: resolvedControlHeight
-            )
-            .contentShape(HomeCommandBar.controlShape)
         }
-        .buttonStyle(commandButtonStyle)
-        .accessibilityLabel(
-            HomeModelAdapter.localized(
-                "home_pulse_cart_a11y",
-                fallback: "Cart"
-            )
-        )
-        .accessibilityValue(
-            String(
-                format: HomeModelAdapter.localized(
-                    "home_pulse_cart_count_a11y",
-                    fallback: "%d items"
-                ),
-                state.cartCount
-            )
-        )
+        .buttonStyle(HomeCardPressStyle())
+        .accessibilityLabel(HomeModelAdapter.localized("home_pulse_cart_a11y", fallback: "Cart"))
+        .accessibilityValue(String(format: HomeModelAdapter.localized("home_pulse_cart_count_a11y", fallback: "%d items"), state.cartCount))
     }
 
-}
-
-private struct HomeTopFadeBackdrop: View {
-    let contrast: ColorSchemeContrast
-
-    var body: some View {
-        Color.homeCanvas
-            .opacity(contrast == .increased ? 1 : 0.98)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+    private func commandGlyph(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 18, weight: .medium))
+            .foregroundStyle(Color.ppTextPrimary)
+            .frame(width: Self.controlSide, height: Self.controlSide)
+            .contentShape(Rectangle())
     }
 }
 
@@ -914,74 +622,104 @@ struct HomeHeroPetContext: View {
     let selectedPet: HomePetModel?
     let detail: String
     var accent: UIColor = .ppPrimary
+    var restoreTitle: String? = nil
+    var onRestore: (() -> Void)? = nil
     let onSelect: (HomePetModel) -> Void
     let onEdit: () -> Void
     let onOpenProfiles: () -> Void
 
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @ScaledMetric(relativeTo: .title) private var scaledPortraitSide: CGFloat = 68
 
-    private var categoryColor: UIColor {
-        HomeHeroV2Palette.sourceAccent(accent, traits: UITraitCollection(
-            userInterfaceStyle: colorScheme == .dark ? .dark : .light
-        ))
+    private var portraitSide: CGFloat { min(scaledPortraitSide, 84) }
+    private var traits: UITraitCollection {
+        UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
     }
-
-    private var accentText: Color {
-        Color(uiColor: HomeHeroV2Palette.identityAccent(categoryColor, traits: UITraitCollection(
-            userInterfaceStyle: colorScheme == .dark ? .dark : .light
-        ), on: switchSurfaceColor, increasedContrast: contrast == .increased))
-    }
-
-    private var switchSurfaceColor: UIColor {
-        let traits = UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light)
-        return HomeHeroV2Palette.blend(
-            categoryColor,
-            with: UIColor(Color.homeSurface).resolvedColor(with: traits),
-            ratio: colorScheme == .dark ? 0.16 : 0.07
-        )
-    }
-
-    private var switchSurface: Color {
-        Color(uiColor: switchSurfaceColor)
+    private var accentInk: Color {
+        Color(uiColor: HomeHeroV2Palette.identityAccent(accent, traits: traits,
+            on: UIColor(Color.homeSurface), increasedContrast: contrast == .increased))
     }
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
             if let pet = selectedPet {
-                if dynamicTypeSize.isAccessibilitySize {
-                    VStack(alignment: .leading, spacing: PPSpace.sm) {
-                        profileButton(pet)
-                        switchMenu(pet)
-                    }
+                if typeSize >= .xxxLarge {
+                    profileButton(pet)
+                    switchMenu(pet)
                 } else {
-                    HStack(spacing: PPSpace.sm) {
+                    HStack(alignment: .center, spacing: PPSpace.sm) {
                         profileButton(pet)
                         switchMenu(pet)
                     }
                 }
             } else {
                 Button(action: onOpenProfiles) {
-                    identityLabel(pet: nil)
+                    identity(pet: nil)
                 }
                 .buttonStyle(HomeCardPressStyle())
-                .accessibilityLabel(HomeModelAdapter.localized("home_context_add_pet", fallback: "Add your companion"))
-                .accessibilityHint(HomeModelAdapter.localized("home_pet_context_browse", fallback: "Select a pet to browse its category"))
+                .accessibilityLabel(addTitle)
+                .accessibilityHint(HomeModelAdapter.localized("home_companion_add_detail", fallback: "Their profile and everyday care, together"))
+            }
+
+            if !detail.isEmpty {
+                Label {
+                    Text(verbatim: detail)
+                        .font(HomeFont.medium(15))
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "line.3.horizontal.decrease.circle")
+                        .font(.body)
+                }
+                .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("home.hero.browsingScope")
+            }
+
+            if let restoreTitle, !restoreTitle.isEmpty, let onRestore {
+                Button(action: onRestore) {
+                    Label {
+                        Text(verbatim: restoreTitle)
+                            .font(HomeFont.medium(14))
+                            .fixedSize(horizontal: false, vertical: true)
+                    } icon: {
+                        Image(systemName: "arrow.uturn.backward")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(accentInk)
+                    .padding(.horizontal, PPSpace.md)
+                    .padding(.vertical, PPSpace.xs)
+                    .frame(minHeight: HomeVisualTokens.minimumTouchTarget)
+                    .background(Color.ppSurface, in: Capsule())
+                    .overlay {
+                        Capsule().strokeBorder(
+                            HomeVisualTokens.cardBorder(colorScheme: scheme, contrast: contrast),
+                            lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast)
+                        )
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(HomeCardPressStyle())
+                .accessibilityIdentifier("home.hero.restorePetScope")
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("home.hero.petContext")
     }
 
+    private var addTitle: String {
+        HomeModelAdapter.localized("home_context_add_pet", fallback: "Add your companion")
+    }
+
     private func profileButton(_ pet: HomePetModel) -> some View {
-        Button(action: onEdit) {
-            identityLabel(pet: pet)
-        }
-        .buttonStyle(HomeCardPressStyle())
-        .accessibilityLabel(String(format: HomeModelAdapter.localized("home_companion_open_profile_format", fallback: "Open %@’s profile"), displayName(pet)))
-        .accessibilityValue(detail)
-        .accessibilityIdentifier("home.hero.openPetProfile")
+        Button(action: onEdit) { identity(pet: pet) }
+            .buttonStyle(HomeCardPressStyle())
+            .accessibilityLabel(String(format: HomeModelAdapter.localized(
+                "home_companion_open_profile_format", fallback: "Open %@’s profile"), displayName(pet)))
+            .accessibilityValue(pet.breedOrCategory)
+            .accessibilityIdentifier("home.hero.openPetProfile")
     }
 
     private func switchMenu(_ pet: HomePetModel) -> some View {
@@ -998,72 +736,73 @@ struct HomeHeroPetContext: View {
         } label: {
             HStack(spacing: PPSpace.xs) {
                 Text(HomeModelAdapter.localized("home_companion_switch", fallback: "Switch"))
-                    .font(HomeFont.medium(13))
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 10, weight: .medium))
-                    .accessibilityHidden(true)
+                    .font(HomeFont.medium(15))
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption.weight(.semibold))
             }
-            .foregroundStyle(accentText)
-            .padding(.horizontal, PPSpace.sm)
-            .frame(minWidth: 44, minHeight: 44)
-            .background(switchSurface, in: RoundedRectangle(cornerRadius: HomeVisualTokens.primaryActionCorner, style: .continuous))
-            .contentShape(Rectangle())
+            .foregroundStyle(accentInk)
+            .padding(.horizontal, PPSpace.md)
+            .frame(minWidth: HomeVisualTokens.minimumTouchTarget, minHeight: HomeVisualTokens.minimumTouchTarget)
+            .background(Color.ppSurface, in: Capsule())
+            .overlay { Capsule().strokeBorder(HomeVisualTokens.cardBorder(colorScheme: scheme, contrast: contrast),
+                                              lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast)) }
+            .contentShape(Capsule())
         }
+        .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
         .accessibilityLabel(HomeModelAdapter.localized("home_companion_switch_a11y", fallback: "Change Home’s companion"))
         .accessibilityValue(displayName(pet))
-        .accessibilityHint(detail)
         .accessibilityIdentifier("home.hero.switchPet")
     }
 
-    private func identityLabel(pet: HomePetModel?) -> some View {
-        HStack(spacing: PPSpace.sm) {
-            HomeRemoteImage(urlString: pet?.imageURL,
-                            placeholder: UIImage(named: "petpaw") ?? UIImage(systemName: "pawprint.fill"),
-                            contentMode: .scaleAspectFill,
-                            cacheKey: pet?.id,
-                            displaySize: CGSize(width: 44, height: 44))
-                .foregroundStyle(accentText)
-                .frame(width: 44, height: 44)
-                .background(switchSurface, in: RoundedRectangle(cornerRadius: HomeVisualTokens.primaryActionCorner, style: .continuous))
-                .clipShape(RoundedRectangle(cornerRadius: HomeVisualTokens.primaryActionCorner, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: HomeVisualTokens.primaryActionCorner, style: .continuous)
-                        .strokeBorder(Color(uiColor: categoryColor).opacity(0.35), lineWidth: 1)
-                        .allowsHitTesting(false)
+    private func identity(pet: HomePetModel?) -> some View {
+        HStack(alignment: .center, spacing: PPSpace.md) {
+            let shape = RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
+            ZStack {
+                shape.fill(Color.ppSurface)
+                if let pet, let url = pet.imageURL, !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    HomeRemoteImage(urlString: url, placeholder: UIImage(systemName: "pawprint.fill"),
+                                    contentMode: .scaleAspectFill, cacheKey: pet.id,
+                                    displaySize: CGSize(width: portraitSide, height: portraitSide))
+                } else {
+                    Image(systemName: pet == nil ? "plus" : "pawprint.fill")
+                        .font(.title2.weight(.medium))
+                        .foregroundStyle(accentInk)
                 }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: PPSpace.xs) {
-                    Text(pet.map(displayName) ?? HomeModelAdapter.localized("home_context_add_pet", fallback: "Add your companion"))
-                        .font(HomeFont.bold(16))
-                    Image(systemName: pet == nil ? "plus" : "chevron.forward")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(accentText)
-                        .accessibilityHidden(true)
-                }
-                .foregroundStyle(Color.homeTextPrimary)
-                Text(profileDetail(pet))
-                    .font(HomeFont.regular(12))
-                    .foregroundStyle(Color.homeTextSecondary)
             }
-            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+            .frame(width: portraitSide, height: portraitSide)
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(HomeVisualTokens.cardBorder(colorScheme: scheme, contrast: contrast),
+                                          lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast)) }
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 0) {
+                if pet != nil {
+                    Text(HomeModelAdapter.localized("home_launcher_companions_hero_eyebrow", fallback: "Your companion"))
+                        .font(HomeFont.medium(14))
+                        .foregroundStyle(Color.ppTextSecondary)
+                }
+                Text(verbatim: pet.map(displayName) ?? addTitle)
+                    .font(HomeFont.bold(pet == nil ? 24 : 30))
+                    .foregroundStyle(Color.ppTextPrimary)
+                if let pet {
+                    let species = pet.breedOrCategory.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !species.isEmpty {
+                        Text(verbatim: HomeModelAdapter.isolated(species))
+                            .font(HomeFont.subheadline())
+                            .foregroundStyle(Color.ppTextSecondary)
+                    }
+                } else {
+                    Text(HomeModelAdapter.localized("home_companion_add_detail", fallback: "Their profile and everyday care, together"))
+                        .font(HomeFont.subheadline())
+                        .foregroundStyle(Color.ppTextSecondary)
+                }
+            }
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, minHeight: HomeVisualTokens.minimumTouchTarget, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-    }
-
-    private func profileDetail(_ pet: HomePetModel?) -> String {
-        guard let pet else {
-            return HomeModelAdapter.localized("home_companion_add_detail", fallback: "A place for their profile and everyday care")
-        }
-        let category = pet.breedOrCategory.trimmingCharacters(in: .whitespacesAndNewlines)
-        let action = HomeModelAdapter.localized("home_pet_profile_open_cta", fallback: "Open pet profile")
-        return category.isEmpty ? action : HomeModelAdapter.isolated(category)
     }
 
     private func displayName(_ pet: HomePetModel) -> String {
@@ -1153,7 +892,6 @@ private struct HomePetIdentityPill: View {
     let action: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -1173,7 +911,7 @@ private struct HomePetIdentityPill: View {
                     compactIdentity
                 }
             }
-            .background(Color.ppForeground, in: shape)
+            .background(selected ? Color.ppSoftRose : Color.ppSurfaceElevated, in: shape)
             .clipShape(shape)
             .overlay {
                 shape.strokeBorder(borderColor, lineWidth: borderWidth)
@@ -1188,12 +926,6 @@ private struct HomePetIdentityPill: View {
                     .allowsHitTesting(false)
                 }
             }
-            .shadow(
-                color: cardShadowColor,
-                radius: PPShadow.subtle.radius,
-                x: 0,
-                y: PPShadow.subtle.y
-            )
             .contentShape(shape)
         }
         .buttonStyle(HomePetIdentityPressStyle())
@@ -1209,15 +941,12 @@ private struct HomePetIdentityPill: View {
     // Keep identity and action together; no fixed-height footer or empty
     // middle is needed for a compact Home context control.
     private var compactIdentity: some View {
-        HStack(alignment: .center, spacing: PPSpace.md) {
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
             portrait
-
             copyStack
-                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(PPSpace.md)
-        .frame(width: compactWidth)
-        .frame(minHeight: compactMinimumHeight)
+        .frame(width: compactWidth, alignment: .leading)
     }
 
     // At accessibility sizes the rail becomes a vertical list and the card
@@ -1423,16 +1152,12 @@ private struct HomePetIdentityPill: View {
             return selected ? Color.ppPrimary : Color.ppTextPrimary
         }
         return selected
-            ? Color.ppPrimary.opacity(0.22)
-            : Color.ppBorder.opacity(0.65)
+            ? Color.ppPrimary.opacity(0.16)
+            : Color.ppSurfaceBorder.opacity(0.45)
     }
 
     private var borderWidth: CGFloat {
-        contrast == .increased ? 1.5 : 0.8
-    }
-
-    private var compactMinimumHeight: CGFloat {
-        dynamicTypeSize >= .xxxLarge ? 96 : 84
+        contrast == .increased ? 1.5 : 0.5
     }
 
     private var portraitSize: CGFloat {
@@ -1440,21 +1165,12 @@ private struct HomePetIdentityPill: View {
     }
 
     private var compactWidth: CGFloat {
-        if dynamicTypeSize >= .xxxLarge || horizontalSizeClass == .regular {
-            return 304
-        }
-        return 280
+        dynamicTypeSize >= .xxLarge || horizontalSizeClass == .regular ? 210 : 162
     }
 
-    private var cardShadowColor: Color {
-        colorScheme == .dark || contrast == .increased
-            ? .clear
-            : PPShadow.subtle.color
-    }
-
-    private var selectionAnimation: Animation {
+    private var selectionAnimation: Animation? {
         reduceMotion
-            ? .easeOut(duration: 0.16)
+            ? nil
             : .spring(
                 response: 0.36,
                 dampingFraction: 0.88,
@@ -3087,7 +2803,6 @@ struct HomeCategoriesStripView: View {
     let onSelect: (HomeCategoryModel?) -> Void
     var accessibilityPrefix = "home.mainKind"
 
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
@@ -3101,10 +2816,6 @@ struct HomeCategoriesStripView: View {
 
     private var selectionAnimation: Animation? {
         motionIsDisabled ? nil : .easeInOut(duration: 0.28)
-    }
-
-    private var effectiveAccent: Color {
-        return accent ?? .ppPrimary
     }
 
     private var resolvedSelectedID: Int? {
@@ -3148,80 +2859,46 @@ struct HomeCategoriesStripView: View {
     }
 
     private var speciesRail: some View {
-        GeometryReader { geometry in
-            if #available(iOS 17.0, *) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    railItems(viewportWidth: geometry.size.width)
-                }
-                .contentMargins(.horizontal, HomeVisualTokens.contentHorizontalMargin, for: .scrollContent)
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    railItems(viewportWidth: geometry.size.width)
-                        .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
-                }
-            }
+        ScrollView(.horizontal, showsIndicators: false) {
+            railItems
+                .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
         }
-        .frame(height: railHeight + PPSpace.xs * 2)
     }
 
-    /// Intrinsic-width destinations form one continuous rail. Selection changes
-    /// the background and ink without changing chip width or scroll behavior.
-    private func railItems(viewportWidth: CGFloat) -> some View {
-        let labelWidth = max(44, viewportWidth - HomeVisualTokens.contentHorizontalMargin * 2 - 48)
-        return HStack(spacing: PPSpace.sm) {
-            categoryCell(
-                nil,
-                title: Language.get("All", alter: nil) ?? Language.get("all", alter: nil) ?? "All",
-                isSelected: resolvedSelectedID == nil,
-                maximumLabelWidth: labelWidth
-            )
-            .id("cat-strip-all")
-
+    private var railItems: some View {
+        HStack(spacing: PPSpace.xs) {
+            categoryCell(nil, title: HomeModelAdapter.localized("All", fallback: "All"),
+                         isSelected: resolvedSelectedID == nil)
+                .id("cat-strip-all")
             ForEach(categories) { category in
-                categoryCell(
-                    category,
-                    title: category.title,
-                    isSelected: HomeModelAdapter.mainKindID(category.raw) == resolvedSelectedID,
-                    maximumLabelWidth: labelWidth
-                )
-                .id("cat-strip-\(category.id)")
+                categoryCell(category, title: category.title,
+                             isSelected: HomeModelAdapter.mainKindID(category.raw) == resolvedSelectedID)
+                    .id("cat-strip-\(category.id)")
             }
         }
         .padding(.vertical, PPSpace.xs)
-        .animation(selectionAnimation, value: resolvedSelectedID)
     }
 
-    private func categoryCell(
-        _ category: HomeCategoryModel?,
-        title: String,
-        isSelected: Bool,
-        maximumLabelWidth: CGFloat
-    ) -> some View {
-        let itemAccent = category.map { Color(uiColor: $0.accent) } ?? .ppPrimary
-        return Button {
-            // HomeStore owns the selection haptic and the existing delayed route.
+    private func categoryCell(_ category: HomeCategoryModel?, title: String, isSelected: Bool) -> some View {
+        Button {
             withAnimation(selectionAnimation) { onSelect(category) }
         } label: {
             HStack(spacing: PPSpace.xs) {
-                Image(systemName: HomeCategoryModel.indicatorSymbol(for: category))
-                    .font(.system(size: 12, weight: .semibold))
+                Image(systemName: isSelected ? "checkmark.circle.fill" : HomeCategoryModel.indicatorSymbol(for: category))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(isSelected ? Color.ppAccentText : Color.homeTextSecondary)
-                    .opacity(isSelected ? 1 : 0.65)
-                    .frame(width: 18, height: 18)
                     .accessibilityHidden(true)
                 Text(title)
                     .font(HomeFont.medium(15))
                     .foregroundStyle(isSelected ? Color.ppTextPrimary : Color.ppTextSecondary)
-                    .lineLimit(2)
-                    .frame(maxWidth: maximumLabelWidth, alignment: .leading)
                     .fixedSize(horizontal: true, vertical: true)
             }
             .padding(.horizontal, PPSpace.md)
             .padding(.vertical, PPSpace.xs)
-            .frame(minWidth: 64, minHeight: railHeight)
+            .frame(minWidth: 44, minHeight: max(44, railHeight))
             .background {
                 if isSelected {
-                    selectionSurface(accent: itemAccent)
+                    selectionSurface
                 }
             }
             .contentShape(RoundedRectangle(cornerRadius: HomeVisualTokens.compactCardCorner, style: .continuous))
@@ -3234,21 +2911,11 @@ struct HomeCategoriesStripView: View {
     }
 
     @ViewBuilder
-    private func selectionSurface(accent: Color) -> some View {
-        let surface = RoundedRectangle(cornerRadius: HomeVisualTokens.compactCardCorner, style: .continuous)
-            .fill(Color.ppTextPrimary.opacity(colorScheme == .dark ? 0.10 : 0.045))
-            .overlay {
-                RoundedRectangle(cornerRadius: HomeVisualTokens.compactCardCorner, style: .continuous)
-                    .strokeBorder(
-                        contrast == .increased ? Color.ppTextPrimary : Color.clear,
-                        lineWidth: contrast == .increased ? 1.5 : 1
-                    )
-            }
-        if motionIsDisabled {
-            surface
-        } else {
-            surface.matchedGeometryEffect(id: "home.category.selection", in: focusNamespace)
-        }
+    private var selectionSurface: some View {
+        let surface = Capsule().fill(Color.ppSoftRose)
+            .overlay { Capsule().strokeBorder(contrast == .increased ? Color.ppAccentText : Color.clear) }
+        if motionIsDisabled { surface }
+        else { surface.matchedGeometryEffect(id: "home.category.selection", in: focusNamespace) }
     }
 
     private func scrollToSelection(_ proxy: ScrollViewProxy, animated: Bool) {
@@ -5093,36 +4760,27 @@ struct HomeOrderCard: View {
             )
 
             Button(action: onTap) {
-                VStack(alignment: .leading, spacing: PPSpace.lg) {
+                VStack(alignment: .leading, spacing: PPSpace.md) {
                     if dynamicTypeSize.isAccessibilitySize {
                         accessibilityStatusHeader
                     } else {
                         compactStatusHeader
                     }
 
-                    statusJourney
                     orderSummary
+                    statusJourney
                 }
-                .padding(PPSpace.lg)
+                .padding(PPSpace.base)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background {
-                    cardShape.fill(Color.ppForeground)
+                    cardShape.fill(Color.ppSurfaceElevated)
                 }
                 .overlay {
-                    cardShape.stroke(
-                        statusAccent.opacity(colorScheme == .dark ? 0.30 : 0.18),
-                        lineWidth: contrast == .increased ? 1.5 : 1
-                    )
+                    HomeLiquidSectionBorder(shape: cardShape)
                 }
                 .clipShape(cardShape)
                 .contentShape(cardShape)
-                .shadow(
-                    color: contrast == .increased
-                        ? .clear
-                        : Color.black.opacity(colorScheme == .dark ? 0.16 : 0.04),
-                    radius: contrast == .increased ? 0 : 10,
-                    y: contrast == .increased ? 0 : 4
-                )
+
             }
             .buttonStyle(HomeCardPressStyle())
             .accessibilityElement(children: .ignore)
@@ -5531,7 +5189,7 @@ struct HomeFeedSection: View {
     let entrancePresented: Bool
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var productInformationHeight: CGFloat?
+    @State private var viewportWidth: CGFloat = 0
     @State private var productInformationRegions: [HomeProductInformationRegion: CGFloat] = [:]
 
     private var cardSizing = HomeUniversalCardSizing()
@@ -5573,18 +5231,12 @@ struct HomeFeedSection: View {
         return false
     }
 
-    private var targetCardHeight: CGFloat {
-        cardSizing.height(
-            isAdvertisement: isAdsSection,
-            isService: isServiceSection,
-            measuredProductInformationHeight: productInformationHeight
+    private var shelfWidth: CGFloat {
+        // Use the pre-redesign width policy for every shelf and its skeleton.
+        HomeCarouselMetrics.cardWidth(
+            viewport: viewportWidth > 0 ? viewportWidth : 390,
+            accessibility: dynamicTypeSize.isAccessibilitySize
         )
-    }
-
-    private var cardRailHeight: CGFloat {
-        isAdsSection
-            ? targetCardHeight
-            : targetCardHeight + (PPSpace.xs * 2)
     }
 
     var body: some View {
@@ -5602,70 +5254,42 @@ struct HomeFeedSection: View {
             )
             .padding(.horizontal, HomeCarouselMetrics.inset)
 
+            if section.showsRetryWithContent {
+                Button { store.retry(section: section.kind) } label: {
+                    Label(HomeModelAdapter.localized("home_shelf_retry_partial", fallback: "Retry section update"),
+                          systemImage: "arrow.clockwise")
+                        .font(HomeFont.callout()).foregroundStyle(Color.ppAccentText)
+                        .frame(minHeight: HomeVisualTokens.minimumTouchTarget)
+                }
+                .buttonStyle(HomeCardPressStyle())
+                .padding(.horizontal, HomeCarouselMetrics.inset)
+            }
+
             switch section.state {
             case .loading:
-                GeometryReader { geometry in
-                    HomeCardSkeletonRail(
-                        cardWidth: cardWidth(
-                            in: geometry.size.width
-                        ),
-                        cardHeight: targetCardHeight
-                    )
-                }
-                .frame(height: cardRailHeight)
+                HomeCardSkeletonRail(
+                    cardWidth: shelfWidth,
+                    cardHeight: cardSizing.height(isAdvertisement: isAdsSection, isService: isServiceSection)
+                )
+            case let .content(cards) where cards.isEmpty:
+                EmptyView()
             case let .content(cards):
-                GeometryReader { geometry in
-                    let resolvedCardWidth = cardWidth(
-                        in: geometry.size.width
-                    )
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        Group {
-                            if isAdsSection {
-                                LazyHStack(alignment: .top, spacing: HomeCarouselMetrics.gap) {
-                                    railCards(cards, width: resolvedCardWidth)
-                                }
-                            } else {
-                                // HomeModelAdapter caps these previews at 12
-                                // items (8 for recommendations / buy-again).
-                                // Measure that whole bounded set, including
-                                // offscreen titles and metadata. A LazyHStack
-                                // drops those preferences as cells leave view,
-                                // resizing the cards and everything below them.
-                                // Home's vertical feed remains lazy.
-                                HStack(alignment: .top, spacing: HomeCarouselMetrics.gap) {
-                                    railCards(cards, width: resolvedCardWidth)
-                                }
-                            }
-                        }
-                        .padding(.horizontal, HomeCarouselMetrics.inset)
-                        .padding(.vertical, isAdsSection ? 0 : PPSpace.xs)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    // The repository bounds each preview. Measuring this one set in place
+                    // keeps the page below it steady when a longer card scrolls into view.
+                    HStack(alignment: .top, spacing: HomeCarouselMetrics.gap) {
+                        railCards(cards, width: shelfWidth)
                     }
-                    .contentMarginsCompat()
-                    .environment(\.homeProductInformationHeight, productInformationHeight)
-                    .environment(\.homeProductInformationRegions, productInformationRegions)
-                    .onPreferenceChange(HomeProductInformationRegionsKey.self) { heights in
-                        guard !isAdsSection else { return }
-                        let resolved = heights.filter { $0.value.isFinite && $0.value >= 0 }
-                            .mapValues { ceil($0) }
-                        guard !resolved.isEmpty, resolved != productInformationRegions else { return }
-                        var transaction = Transaction()
-                        transaction.disablesAnimations = true
-                        withTransaction(transaction) {
-                            productInformationRegions = resolved
-                        }
-                    }
-                    .onPreferenceChange(HomeProductInformationHeightPreferenceKey.self) { height in
-                        guard !isAdsSection, height.isFinite, height > 0 else { return }
-                        let resolvedHeight = ceil(height)
-                        guard productInformationHeight != resolvedHeight else { return }
-                        var transaction = Transaction()
-                        transaction.disablesAnimations = true
-                        withTransaction(transaction) {
-                            productInformationHeight = resolvedHeight
-                        }
-                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, HomeCarouselMetrics.inset)
+                    .padding(.vertical, PPSpace.xs)
                 }
-                .frame(height: cardRailHeight)
+                .contentMarginsCompat()
+                .environment(\.homeProductInformationRegions, productInformationRegions)
+                .onPreferenceChange(HomeProductInformationRegionsKey.self) { heights in
+                    let measured = heights.filter { $0.value.isFinite && $0.value > 0 }.mapValues { ceil($0) }
+                    if productInformationRegions != measured { productInformationRegions = measured }
+                }
             case let .empty(title, message, actionTitle):
                 HomeInlineState(
                     symbol: "tray",
@@ -5688,11 +5312,19 @@ struct HomeFeedSection: View {
                 .padding(.horizontal, HomeCarouselMetrics.inset)
             }
         }
+        .background {
+            GeometryReader { bounds in
+                Color.clear.preference(key: HomeShelfViewportWidthKey.self, value: bounds.size.width)
+            }
+        }
+        .onPreferenceChange(HomeShelfViewportWidthKey.self) { width in
+            if width.isFinite, width > 0, abs(width - viewportWidth) > 0.5 { viewportWidth = width }
+        }
         .accessibilityElement(children: .contain)
     }
 
     private func railCards(_ cards: [HomeCardModel], width: CGFloat) -> some View {
-        ForEach(Array(cards.enumerated()), id: \.element.id) { ordinal, card in
+        ForEach(Array(cards.enumerated()), id: \.element.shelfID) { ordinal, card in
             HomeUniversalCard(
                 card: card,
                 delegate: store.router.universalCardDelegate,
@@ -5705,9 +5337,11 @@ struct HomeFeedSection: View {
         }
     }
 
-    private func cardWidth(in viewportWidth: CGFloat) -> CGFloat {
-        HomeCarouselMetrics.cardWidth(viewport: viewportWidth, accessibility: dynamicTypeSize.isAccessibilitySize)
-    }
+}
+
+private struct HomeShelfViewportWidthKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 struct HomeSectionHeader: View {
@@ -5880,7 +5514,6 @@ private struct HomeCardSkeletonRail: View {
     var cardHeight: CGFloat = HomeVisualTokens.universalCardHeight
 
     var body: some View {
-        let isCompact = cardHeight < HomeVisualTokens.universalCardHeight
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(alignment: .top, spacing: HomeCarouselMetrics.gap) {
                 ForEach(Array(Self.skeletonIDs.enumerated()), id: \.element) { index, _ in
@@ -6461,7 +6094,13 @@ struct PureLensCardV2: View {
     let onMotionSettled: () -> Void
     let action: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var hasAcquiredFocus = false
+    @State private var scanBeamProgress: CGFloat = 0
+
     var body: some View {
+        let eyebrow = Language.get("pure_lens_account_section", alter: nil) ?? ""
         let title = Language.get("pure_lens_account_title", alter: nil) ?? ""
         let purpose = Language.get("home_pure_lens_subtitle", alter: nil) ?? ""
         let openCamera = Language.get("home_pure_lens_action", alter: nil) ?? ""
@@ -6472,15 +6111,26 @@ struct PureLensCardV2: View {
             action()
         } label: {
             HomeLensCardLabel(
+                eyebrow: eyebrow,
                 title: title,
                 purpose: purpose,
                 openCamera: openCamera,
-                motionReady: motionReady
+                motionReady: motionReady,
+                hasAcquiredFocus: hasAcquiredFocus,
+                scanBeamProgress: scanBeamProgress
             )
         }
         .buttonStyle(HomeLensPressStyle())
-        .onAppear { acknowledgeReadiness(motionReady) }
-        .onChange(of: motionReady, perform: acknowledgeReadiness)
+        .onAppear {
+            handleReadiness(motionReady)
+        }
+        .onChange(of: motionReady, perform: handleReadiness)
+        .onChange(of: scenePhase) { newPhase in
+            if newPhase != .active && !hasAcquiredFocus {
+                hasAcquiredFocus = true
+                scanBeamProgress = 1
+            }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: spokenAction))
         .accessibilityHint(Text(verbatim: purpose))
@@ -6489,27 +6139,54 @@ struct PureLensCardV2: View {
         .accessibilityIdentifier("home.pureLens.open")
     }
 
-    private func acknowledgeReadiness(_ ready: Bool) {
-        if ready && !motionAlreadyPlayed {
+    private func handleReadiness(_ ready: Bool) {
+        guard ready else { return }
+        if !motionAlreadyPlayed {
             onMotionSettled()
+        }
+        if motionAlreadyPlayed || reduceMotion || scenePhase != .active {
+            hasAcquiredFocus = true
+            scanBeamProgress = 1
+            return
+        }
+        guard !hasAcquiredFocus else { return }
+        scanBeamProgress = 0
+        withAnimation(.spring(response: 0.46, dampingFraction: 0.78)) {
+            hasAcquiredFocus = true
+        }
+        withAnimation(.easeOut(duration: 0.68)) {
+            scanBeamProgress = 1
         }
     }
 }
 
 @available(iOS 16.0, *)
 private struct HomeLensCardLabel: View {
+    let eyebrow: String
     let title: String
     let purpose: String
     let openCamera: String
     let motionReady: Bool
+    let hasAcquiredFocus: Bool
+    let scanBeamProgress: CGFloat
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityShowButtonShapes) private var showButtonShapes
     @Environment(\.homePureLensIsPressed) private var isPressed
-    @ScaledMetric(relativeTo: .body) private var minimumCopyWidth: CGFloat = 146
+    @ScaledMetric(relativeTo: .body) private var minimumCopyWidth: CGFloat = 148
+
+    private var isDark: Bool {
+        scheme == .dark
+    }
+
+    private var activePressFeedback: Bool {
+        isPressed && motionReady && !reduceMotion
+    }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner, style: .continuous)
@@ -6518,21 +6195,37 @@ private struct HomeLensCardLabel: View {
                 copy
             } else {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: PPSpace.base) {
-                        copy.frame(minWidth: minimumCopyWidth, idealWidth: minimumCopyWidth,
-                                   maxWidth: .infinity, alignment: .leading)
+                    HStack(alignment: .center, spacing: PPSpace.base) {
+                        copy.frame(
+                            minWidth: minimumCopyWidth,
+                            idealWidth: minimumCopyWidth,
+                            maxWidth: .infinity,
+                            alignment: .leading
+                        )
                         HomeLensRangefinder(
-                            diameter: widthClass == .regular ? 144 : 112,
-                            motionReady: motionReady
+                            diameter: widthClass == .regular ? 142 : 114,
+                            motionReady: motionReady,
+                            hasAcquiredFocus: hasAcquiredFocus,
+                            scanBeamProgress: scanBeamProgress
                         )
                     }
                     VStack(alignment: .leading, spacing: PPSpace.xs) {
                         HStack(spacing: PPSpace.md) {
-                            heading.frame(maxWidth: .infinity, alignment: .leading)
-                            HomeLensRangefinder(diameter: 56, motionReady: motionReady)
+                            VStack(alignment: .leading, spacing: 2) {
+                                opticalEyebrow
+                                heading
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            HomeLensRangefinder(
+                                diameter: 58,
+                                motionReady: motionReady,
+                                hasAcquiredFocus: hasAcquiredFocus,
+                                scanBeamProgress: scanBeamProgress
+                            )
                         }
                         explanation
                         cameraCommand
+                            .padding(.top, PPSpace.xs)
                     }
                 }
             }
@@ -6541,23 +6234,48 @@ private struct HomeLensCardLabel: View {
         .padding(.horizontal, widthClass == .regular ? PPSpace.xxl : PPSpace.lg)
         .padding(.vertical, PPSpace.base)
         .frame(maxWidth: .infinity, minHeight: HomeVisualTokens.minimumTouchTarget, alignment: .leading)
-        .background(Color.ppSurfaceElevated, in: shape)
-        .overlay {
-            shape.strokeBorder(
-                isPressed ? Color.ppTextPrimary : HomeVisualTokens.cardBorder(colorScheme: scheme, contrast: contrast),
-                lineWidth: isPressed ? 2 : HomeVisualTokens.cardBorderWidth(contrast: contrast)
-            )
-            .allowsHitTesting(false)
+        .background {
+            cardBackground(shape: shape)
         }
+        .overlay {
+            cardBorderOverlay(shape: shape)
+                .allowsHitTesting(false)
+        }
+        .scaleEffect(activePressFeedback ? 0.986 : 1.0)
+        .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.80), value: isPressed)
         .contentShape(shape)
     }
 
     private var copy: some View {
         VStack(alignment: .leading, spacing: PPSpace.xs) {
+            opticalEyebrow
             heading
             explanation
             cameraCommand
+                .padding(.top, PPSpace.xs)
         }
+    }
+
+    private var opticalEyebrow: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(contrast == .increased ? Color.ppTextPrimary : Color.ppPrimary)
+                .frame(width: 6, height: 6)
+                .overlay {
+                    if !reduceTransparency && contrast != .increased {
+                        Circle()
+                            .stroke(Color.ppPrimary.opacity(0.35), lineWidth: 3)
+                            .scaleEffect(hasAcquiredFocus ? 1.15 : 0.7)
+                    }
+                }
+            if !eyebrow.isEmpty {
+                Text(verbatim: eyebrow)
+                    .font(HomeFont.bold(11))
+                    .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppPrimary)
+                    .lineLimit(1)
+            }
+        }
+        .accessibilityHidden(true)
     }
 
     private var heading: some View {
@@ -6575,506 +6293,297 @@ private struct HomeLensCardLabel: View {
     }
 
     private var cameraCommand: some View {
-        Label {
-            Text(verbatim: openCamera)
-                .font(HomeFont.headline())
-                .underline(showButtonShapes)
-                .fixedSize(horizontal: false, vertical: true)
-        } icon: {
-            Image(systemName: "camera")
-                .font(.body.weight(.semibold))
+        let pillShape = RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
+        let emphasized = isPressed || contrast == .increased
+        return HStack(spacing: PPSpace.xs) {
+            Label {
+                Text(verbatim: openCamera)
+                    .font(HomeFont.bold(14))
+                    .underline(showButtonShapes)
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "camera.viewfinder")
+                    .font(.system(size: 14, weight: .semibold))
+            }
+            .labelStyle(.titleAndIcon)
+
+            Image(systemName: "chevron.forward")
+                .font(.system(size: 10, weight: .bold))
+                .offset(x: activePressFeedback ? 2 : 0)
         }
-        .labelStyle(.titleAndIcon)
-        .foregroundStyle(isPressed || contrast == .increased ? Color.ppTextPrimary : Color.ppAccentText)
-        .padding(.top, PPSpace.sm)
+        .foregroundStyle(
+            activePressFeedback
+                ? Color.white
+                : (emphasized ? Color.ppTextPrimary : Color.ppPrimary)
+        )
+        .padding(.horizontal, PPSpace.md)
+        .padding(.vertical, PPSpace.sm)
+        .background {
+            if activePressFeedback {
+                pillShape.fill(Color.ppPrimary)
+            } else if reduceTransparency || contrast == .increased {
+                pillShape.fill(Color.ppSecondarySurface)
+            } else {
+                pillShape.fill(Color.ppPrimary.opacity(isDark ? 0.20 : 0.09))
+            }
+        }
+        .overlay {
+            pillShape.strokeBorder(
+                contrast == .increased
+                    ? Color.ppTextPrimary
+                    : Color.ppPrimary.opacity(activePressFeedback ? 0.0 : (isDark ? 0.36 : 0.24)),
+                lineWidth: contrast == .increased ? 1.5 : 0.85
+            )
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isPressed)
+    }
+
+    @ViewBuilder
+    private func cardBackground(shape: RoundedRectangle) -> some View {
+        Group {
+            if reduceTransparency || contrast == .increased {
+                shape.fill(Color.ppSurfaceElevated)
+            } else {
+                shape.fill(
+                    LinearGradient(
+                        colors: isDark
+                            ? [
+                                Color.ppSurfaceElevated,
+                                Color(red: 0.10, green: 0.10, blue: 0.12)
+                            ]
+                            : [
+                                Color.ppSurfaceElevated,
+                                Color(red: 0.974, green: 0.967, blue: 0.971)
+                            ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                // The optical aura is decorative. An overlay cannot enlarge the card's layout.
+                .overlay(alignment: .trailing) {
+                    RadialGradient(
+                        colors: [
+                            Color.ppPrimary.opacity(activePressFeedback ? 0.16 : (isDark ? 0.14 : 0.085)),
+                            Color.ppPrimary.opacity(isDark ? 0.04 : 0.02),
+                            Color.clear
+                        ],
+                        center: .center,
+                        startRadius: 6,
+                        endRadius: 156
+                    )
+                    .frame(width: 240, height: 240)
+                    .offset(x: 24)
+                    .scaleEffect(hasAcquiredFocus ? (activePressFeedback ? 1.08 : 1.0) : 0.86)
+                    .allowsHitTesting(false)
+                }
+            }
+        }
+        .clipShape(shape)
+        .shadow(
+            color: Color.black.opacity(isDark ? 0.26 : 0.06),
+            radius: isDark ? 16 : 18,
+            x: 0,
+            y: isDark ? 8 : 9
+        )
+    }
+
+    @ViewBuilder
+    private func cardBorderOverlay(shape: RoundedRectangle) -> some View {
+        ZStack {
+            shape.strokeBorder(
+                isPressed || contrast == .increased
+                    ? (contrast == .increased ? Color.ppTextPrimary : Color.ppPrimary.opacity(0.65))
+                    : Color.ppPrimary.opacity(isDark ? 0.22 : 0.12),
+                lineWidth: (isPressed || contrast == .increased) ? 1.5 : 0.85
+            )
+            if !reduceTransparency && contrast != .increased {
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(isDark ? 0.18 : 0.75),
+                            Color.white.opacity(isDark ? 0.05 : 0.18),
+                            Color.clear
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 0.9
+                )
+            }
+        }
     }
 }
 
-/// A printed rangefinder focus scale surrounds a coaxial multi-coated 7-blade optical lens.
-/// Both the aperture diaphragm and sight marks respond synchronously to press focus-lock.
+/// The bundled falcon sits inside a calibrated optical chamber that locks focus on entry and compresses crisply on touch.
 @available(iOS 16.0, *)
 private struct HomeLensRangefinder: View {
     let diameter: CGFloat
     let motionReady: Bool
+    let hasAcquiredFocus: Bool
+    let scanBeamProgress: CGFloat
 
     @Environment(\.homePureLensIsPressed) private var isPressed
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    var body: some View {
-        ZStack {
-            Circle().fill(Color.ppWarmPorcelain)
-
-            HomeLensAliveLens(
-                isPressed: isPressed,
-                motionReady: motionReady
-            )
-            .padding(diameter * 0.085)
-
-            Circle()
-                .strokeBorder(Color.ppTextSecondary.opacity(contrast == .increased ? 0.7 : 0.24),
-                              lineWidth: 1)
-
-            Canvas { context, size in
-                let radius = min(size.width, size.height) / 2
-                let center = CGPoint(x: size.width / 2, y: size.height / 2)
-                for index in -4...4 {
-                    let angle = CGFloat(index) * .pi / 16 - .pi / 2
-                    let length = radius * (index.isMultiple(of: 2) ? 0.095 : 0.055)
-                    let outer = radius - 2
-                    let inner = outer - length
-                    var tick = Path()
-                    tick.move(to: CGPoint(x: center.x + cos(angle) * inner,
-                                          y: center.y + sin(angle) * inner))
-                    tick.addLine(to: CGPoint(x: center.x + cos(angle) * outer,
-                                             y: center.y + sin(angle) * outer))
-                    context.stroke(tick, with: .color(index == 0 ? Color.ppPrimary : Color.ppTextSecondary),
-                                   lineWidth: index == 0 ? 2 : 1)
-                }
-            }
-
-            let marks = HomeLensFocusMarks()
-            ZStack {
-                marks.stroke(Color.black.opacity(0.44), lineWidth: 2.6)
-                marks.stroke(.white, lineWidth: 1.35)
-            }
-            .frame(width: diameter * 0.58, height: diameter * 0.115)
-            .scaleEffect(x: isPressed && !reduceMotion ? 0.88 : 1, y: 1)
-            .animation(
-                reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.88),
-                value: isPressed
-            )
-            .offset(y: -diameter * 0.16)
-        }
-        .frame(width: diameter, height: diameter)
-        .accessibilityHidden(true)
-        .allowsHitTesting(false)
-    }
-}
-
-@available(iOS 16.0, *)
-private struct HomeLensAliveLens: View {
-    let isPressed: Bool
-    let motionReady: Bool
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.layoutDirection) private var layoutDirection
 
-    @State private var isVisible = false
-    @State private var isAppActive = UIApplication.shared.applicationState == .active
-    @State private var accumulatedBreathTime: TimeInterval = 0
-    @State private var activeWindowStart: Date?
-    @State private var focusLockProgress: CGFloat = 0
-
-    private var isForegroundActive: Bool {
-        isAppActive || scenePhase == .active
-    }
-
-    private var isAmbientPaused: Bool {
-        !(motionReady && isVisible && isForegroundActive && !reduceMotion && !isPressed)
+    private var activePressFeedback: Bool {
+        isPressed && motionReady && !reduceMotion
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: isAmbientPaused)) { timeline in
-            let breathTime: TimeInterval = {
-                guard !reduceMotion else { return 0 }
-                let liveDelta: TimeInterval
-                if !isAmbientPaused, let start = activeWindowStart {
-                    liveDelta = max(0, timeline.date.timeIntervalSince(start))
-                } else {
-                    liveDelta = 0
-                }
-                return accumulatedBreathTime + liveDelta
-            }()
+        let shape = RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
+        let focusScale: CGFloat = activePressFeedback
+            ? 0.88
+            : (hasAcquiredFocus ? 1.0 : 1.07)
 
-            HomeLensOpticalCanvas(
-                breathTime: breathTime,
-                focusLockProgress: focusLockProgress,
-                reduceMotion: reduceMotion,
-                reduceTransparency: reduceTransparency,
-                colorScheme: colorScheme,
-                contrast: contrast
+        Image(decorative: "homeLensFalcon")
+            .resizable()
+            .scaledToFill()
+            .scaleEffect(
+                activePressFeedback
+                    ? 1.04
+                    : (hasAcquiredFocus ? 1.0 : 1.05)
             )
-            .onChange(of: timeline.date) { date in
-                if !isAmbientPaused && activeWindowStart == nil {
-                    activeWindowStart = date
-                }
-            }
-        }
-        .onAppear {
-            isVisible = true
-            isAppActive = UIApplication.shared.applicationState == .active
-            focusLockProgress = isPressed ? 1 : 0
-            syncAmbientClock()
-        }
-        .onDisappear {
-            isVisible = false
-            syncAmbientClock()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            isAppActive = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
-            isAppActive = false
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
-            isAppActive = false
-        }
-        .onChange(of: scenePhase) { newPhase in
-            if newPhase == .active {
-                isAppActive = true
-            } else {
-                isAppActive = UIApplication.shared.applicationState == .active
-            }
-        }
-        .onChange(of: isAmbientPaused) { _ in
-            syncAmbientClock()
-        }
-        .onChange(of: isPressed) { pressed in
-            let target: CGFloat = pressed ? 1 : 0
-            if reduceMotion {
-                focusLockProgress = target
-            } else {
-                withAnimation(.spring(response: 0.22, dampingFraction: 0.88)) {
-                    focusLockProgress = target
-                }
-            }
-        }
-    }
-
-    private func syncAmbientClock(now: Date = Date()) {
-        if isAmbientPaused {
-            if let start = activeWindowStart {
-                accumulatedBreathTime += max(0, now.timeIntervalSince(start))
-                activeWindowStart = nil
-            }
-        } else if activeWindowStart == nil {
-            activeWindowStart = now
-        }
-    }
-}
-
-@available(iOS 16.0, *)
-private struct HomeLensOpticalCanvas: View, Animatable {
-    let breathTime: TimeInterval
-    var focusLockProgress: CGFloat
-    let reduceMotion: Bool
-    let reduceTransparency: Bool
-    let colorScheme: ColorScheme
-    let contrast: ColorSchemeContrast
-
-    var animatableData: CGFloat {
-        get { focusLockProgress }
-        set { focusLockProgress = newValue }
-    }
-
-    var body: some View {
-        Canvas { context, size in
-            let side = min(size.width, size.height)
-            let radius = side / 2
-            guard radius > 4 else { return }
-
-            let center = CGPoint(x: size.width / 2, y: size.height / 2)
-            let clampedLock = max(0, min(1, focusLockProgress))
-            let primaryBreath = sin(breathTime * (2 * .pi / 3.2))
-            let microHunt = 0.28 * sin(breathTime * (2 * .pi / 1.45) + 0.65)
-            let organicWave = reduceMotion ? 0 : (primaryBreath + microHunt) / 1.28
-            let breathAttenuated = organicWave * Double(1 - clampedLock)
-            let orbitAngle: CGFloat = reduceMotion ? 0 : CGFloat(breathTime * (2 * .pi / 6.4)) * (1 - clampedLock)
-            let pulseWave = reduceMotion ? 0.5 : (0.5 + 0.5 * sin(breathTime * (2 * .pi / 2.2)))
-
-            let isDark = colorScheme == .dark
-            let isHighContrast = contrast == .increased
-            let showFineVernier = side >= 72
-
-            // 1. Stepped satin platinum-titanium barrel (light mode) / gunmetal-titanium (dark mode)
-            let barrelRect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
-            let barrelPath = Path(ellipseIn: barrelRect)
-            context.fill(
-                barrelPath,
-                with: .radialGradient(
-                    Gradient(colors: [
-                        isDark ? Color(red: 0.34, green: 0.34, blue: 0.39) : Color(red: 0.87, green: 0.86, blue: 0.88),
-                        isDark ? Color(red: 0.21, green: 0.21, blue: 0.26) : Color(red: 0.67, green: 0.66, blue: 0.71)
-                    ]),
-                    center: CGPoint(x: center.x - radius * 0.24, y: center.y - radius * 0.24),
-                    startRadius: radius * 0.12,
-                    endRadius: radius
+            .frame(width: diameter, height: diameter)
+            .clipShape(shape)
+            .overlay {
+                // Depth vignette framing the falcon eye center
+                RadialGradient(
+                    colors: [
+                        Color.clear,
+                        Color.black.opacity(0.08),
+                        Color.black.opacity(0.36)
+                    ],
+                    center: .center,
+                    startRadius: diameter * 0.24,
+                    endRadius: diameter * 0.68
                 )
-            )
-            context.stroke(
-                barrelPath,
-                with: .color(
-                    isDark
-                        ? Color.white.opacity(isHighContrast ? 0.68 : 0.34)
-                        : Color.ppTextSecondary.opacity(isHighContrast ? 0.68 : 0.32)
-                ),
-                lineWidth: isHighContrast ? 1.5 : 1.0
-            )
-
-            // 2. Coupled optical collar ticks & top Pure Pets crimson index
-            let collarOuter = radius * 0.94
-            let collarInner = radius * (showFineVernier ? 0.87 : 0.85)
-            let collarRotation = CGFloat(breathAttenuated) * (.pi / 22) - CGFloat(clampedLock) * (.pi / 13)
-            let tickCount = showFineVernier ? 24 : 12
-            for index in 0..<tickCount {
-                let angle = CGFloat(index) * (2 * .pi / CGFloat(tickCount)) - .pi / 2 + collarRotation
-                let isCardinal = index.isMultiple(of: showFineVernier ? 6 : 3)
-                let innerR = isCardinal ? collarInner - radius * 0.015 : collarInner
-                var tick = Path()
-                tick.move(to: CGPoint(x: center.x + cos(angle) * innerR, y: center.y + sin(angle) * innerR))
-                tick.addLine(to: CGPoint(x: center.x + cos(angle) * collarOuter, y: center.y + sin(angle) * collarOuter))
-                let defaultTickColor: Color = isDark
-                    ? Color.white.opacity(isCardinal ? (isHighContrast ? 0.72 : 0.44) : (isHighContrast ? 0.42 : 0.22))
-                    : Color.ppTextPrimary.opacity(isCardinal ? (isHighContrast ? 0.82 : 0.56) : (isHighContrast ? 0.52 : 0.28))
-                let tickColor: Color = index == 0 ? Color.ppPrimary : defaultTickColor
-                context.stroke(tick, with: .color(tickColor), lineWidth: index == 0 ? 1.8 : (isCardinal ? 1.1 : 0.75))
+                .clipShape(shape)
+                .allowsHitTesting(false)
             }
-
-            // Inner chamfer shoulder ring
-            let shoulderR = radius * 0.82
-            let shoulderRect = CGRect(x: center.x - shoulderR, y: center.y - shoulderR, width: shoulderR * 2, height: shoulderR * 2)
-            context.stroke(
-                Path(ellipseIn: shoulderRect),
-                with: .color(
-                    isDark
-                        ? Color.white.opacity(isHighContrast ? 0.32 : 0.16)
-                        : Color.white.opacity(isHighContrast ? 0.78 : 0.62)
-                ),
-                lineWidth: 0.9
-            )
-
-            // 3. Curved deep optical sapphire glass pupil & T* anti-reflective substrate
-            let boreR = radius * 0.76
-            let boreRect = CGRect(x: center.x - boreR, y: center.y - boreR, width: boreR * 2, height: boreR * 2)
-            let borePath = Path(ellipseIn: boreRect)
-            context.fill(
-                borePath,
-                with: .radialGradient(
-                    Gradient(colors: [
-                        isDark ? Color(red: 0.12, green: 0.16, blue: 0.26) : Color(red: 0.22, green: 0.30, blue: 0.46),
-                        isDark ? Color(red: 0.06, green: 0.08, blue: 0.14) : Color(red: 0.13, green: 0.18, blue: 0.30)
-                    ]),
-                    center: CGPoint(x: center.x - boreR * 0.14, y: center.y - boreR * 0.14),
-                    startRadius: boreR * 0.04,
-                    endRadius: boreR
-                )
-            )
-
-            context.drawLayer { boreContext in
-                boreContext.clip(to: borePath)
-
-                // Deep sapphire & crimson thin-film optical well tint gliding subtly across glass curvature
-                if !reduceTransparency {
-                    let coatAngle = orbitAngle - .pi * 0.75
-                    let coatCenter = CGPoint(
-                        x: center.x + cos(coatAngle) * boreR * 0.22,
-                        y: center.y + sin(coatAngle) * boreR * 0.22
+            .overlay {
+                // Finite one-shot diagonal optical glass sheen on viewport arrival
+                if !reduceMotion && !reduceTransparency && scanBeamProgress > 0.01 && scanBeamProgress < 0.99 {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0.0),
+                            .init(color: .white.opacity(0.28), location: 0.45),
+                            .init(color: Color.ppPrimary.opacity(0.22), location: 0.56),
+                            .init(color: .clear, location: 1.0)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
                     )
-                    boreContext.fill(
-                        borePath,
-                        with: .radialGradient(
-                            Gradient(colors: [
-                                Color.ppInfo.opacity(isDark ? 0.34 : 0.46),
-                                Color.ppPrimary.opacity(isDark ? 0.18 : 0.24),
-                                Color.clear
-                            ]),
-                            center: coatCenter,
-                            startRadius: boreR * 0.05,
-                            endRadius: boreR * 0.98
-                        )
-                    )
+                    .frame(width: diameter * 0.48, height: diameter * 1.5)
+                    .rotationEffect(.degrees(layoutDirection == .rightToLeft ? -22 : 22))
+                    .offset(x: (scanBeamProgress - 0.5) * diameter * 1.65)
+                    .clipShape(shape)
+                    .allowsHitTesting(false)
                 }
-
-                // 4. Seven overlapping beveled iris blades framing the live heptagonal aperture
-                let bladeCount = 7
-                let baseOpenRatio = 0.36 + 0.095 * CGFloat(breathAttenuated)
-                let lockedOpenRatio = 0.21
-                let openRatio = baseOpenRatio * (1 - clampedLock) + lockedOpenRatio * clampedLock
-                let apertureR = boreR * openRatio
-                let halfSectorCos: Double = cos(Double.pi / Double(bladeCount))
-                let vertexR = apertureR / CGFloat(halfSectorCos)
-                let apertureSpin = CGFloat(breathAttenuated) * 0.26 + clampedLock * 0.34
-                let stepAngle = 2 * .pi / CGFloat(bladeCount)
-
-                for i in 0..<bladeCount {
-                    let a0 = apertureSpin + CGFloat(i) * stepAngle
-                    let a1 = apertureSpin + CGFloat(i + 1) * stepAngle
-                    let p0 = CGPoint(x: center.x + cos(a0) * vertexR, y: center.y + sin(a0) * vertexR)
-                    let p1 = CGPoint(x: center.x + cos(a1) * vertexR, y: center.y + sin(a1) * vertexR)
-
-                    let dx = p1.x - p0.x
-                    let dy = p1.y - p0.y
-                    let edgeLength = max(0.001, hypot(dx, dy))
-                    let ux = dx / edgeLength
-                    let uy = dy / edgeLength
-                    let outerExtend = boreR * 1.18
-                    let tailPoint = CGPoint(x: p0.x + ux * outerExtend, y: p0.y + uy * outerExtend)
-                    let rootPoint = CGPoint(x: p0.x - ux * (boreR * 0.22), y: p0.y - uy * (boreR * 0.22))
-                    let outwardNormal = CGPoint(
-                        x: cos(a0 + stepAngle * 0.5) * boreR * 1.15,
-                        y: sin(a0 + stepAngle * 0.5) * boreR * 1.15
-                    )
-                    let outerCap = CGPoint(x: center.x + outwardNormal.x, y: center.y + outwardNormal.y)
-
-                    var blade = Path()
-                    blade.move(to: p0)
-                    blade.addLine(to: tailPoint)
-                    blade.addLine(to: outerCap)
-                    blade.addLine(to: rootPoint)
-                    blade.closeSubpath()
-
-                    let shadeDelta = Double(i % 2) * 0.032
-                    let bladeStart = isDark
-                        ? Color(red: 0.28 + shadeDelta, green: 0.30 + shadeDelta, blue: 0.36 + shadeDelta)
-                        : Color(red: 0.56 + shadeDelta, green: 0.59 + shadeDelta, blue: 0.67 + shadeDelta)
-                    let bladeEnd = isDark
-                        ? Color(red: 0.18 + shadeDelta * 0.5, green: 0.20 + shadeDelta * 0.5, blue: 0.25 + shadeDelta * 0.5)
-                        : Color(red: 0.36 + shadeDelta * 0.5, green: 0.40 + shadeDelta * 0.5, blue: 0.49 + shadeDelta * 0.5)
-                    boreContext.fill(
-                        blade,
-                        with: .linearGradient(
-                            Gradient(colors: [bladeStart, bladeEnd]),
-                            startPoint: p0,
-                            endPoint: outerCap
-                        )
-                    )
-
-                    // Overlapping blade bevel highlight
-                    var bevel = Path()
-                    bevel.move(to: p0)
-                    bevel.addLine(to: tailPoint)
-                    boreContext.stroke(
-                        bevel,
-                        with: .color(
-                            Color.white.opacity(
-                                isDark
-                                    ? (isHighContrast ? 0.56 : 0.28)
-                                    : (isHighContrast ? 0.72 : 0.48)
+            }
+            .overlay {
+                // Inner optical calibration reticle + central aperture lock ring
+                ZStack {
+                    if diameter >= 80 {
+                        Circle()
+                            .strokeBorder(
+                                (activePressFeedback ? Color.ppPrimary : Color.white)
+                                    .opacity(activePressFeedback ? 0.85 : 0.42),
+                                style: StrokeStyle(lineWidth: 0.9, dash: [3, 4])
                             )
-                        ),
-                        lineWidth: isHighContrast ? 1.15 : 0.8
-                    )
+                            .frame(width: diameter * 0.48, height: diameter * 0.48)
+                            .scaleEffect(activePressFeedback ? 0.90 : 1.0)
+                    }
+
+                    HomeLensCalibratedReticleShape()
+                        .stroke(
+                            Color.black.opacity(0.35),
+                            style: StrokeStyle(
+                                lineWidth: diameter >= 80 ? 3.2 : 2.6,
+                                lineCap: .round,
+                                lineJoin: .round
+                            )
+                        )
+                        .padding(diameter * 0.14)
+
+                    HomeLensCalibratedReticleShape()
+                        .stroke(
+                            activePressFeedback ? Color.white : Color.white.opacity(0.95),
+                            style: StrokeStyle(
+                                lineWidth: contrast == .increased ? 2.6 : (diameter >= 80 ? 2.1 : 1.7),
+                                lineCap: .round,
+                                lineJoin: .round
+                            )
+                        )
+                        .padding(diameter * 0.14)
                 }
-
-                // 5. Living recognition core inside the open pupil (shifts toward PureLens emerald on focus lock)
-                let corePulseScale = 1.0 + 0.11 * CGFloat(pulseWave) * (1 - clampedLock)
-                let coreRingR = apertureR * 0.58 * corePulseScale
-                let coreRect = CGRect(
-                    x: center.x - coreRingR,
-                    y: center.y - coreRingR,
-                    width: coreRingR * 2,
-                    height: coreRingR * 2
-                )
-                let beaconOpacity = reduceTransparency
-                    ? (clampedLock > 0.35 ? 0.92 : 0.62)
-                    : (0.38 + 0.34 * pulseWave * Double(1 - clampedLock) + Double(clampedLock) * 0.52)
-                let beaconColor: Color = clampedLock > 0.35 ? Color.ppSuccess : Color.ppInfo
-                boreContext.stroke(
-                    Path(ellipseIn: coreRect),
-                    with: .color(beaconColor.opacity(beaconOpacity)),
-                    lineWidth: isHighContrast ? 1.5 : 1.15
-                )
-
-                if !reduceMotion {
-                    var opticalSweep = Path()
-                    opticalSweep.addArc(
-                        center: center,
-                        radius: coreRingR * 1.24,
-                        startAngle: Angle(radians: Double(orbitAngle) - 0.55),
-                        endAngle: Angle(radians: Double(orbitAngle) + 0.68),
-                        clockwise: false
-                    )
-                    boreContext.stroke(
-                        opticalSweep,
-                        with: .color(beaconColor.opacity(0.42 + 0.45 * Double(clampedLock))),
-                        style: StrokeStyle(lineWidth: max(1.1, boreR * 0.04), lineCap: .round)
-                    )
+                .scaleEffect(focusScale)
+                .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.74), value: isPressed)
+                .allowsHitTesting(false)
+            }
+            .overlay(alignment: .topLeading) {
+                // Optical focus lock indicator pip
+                if diameter >= 76 {
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(hasAcquiredFocus ? Color.ppPrimary : Color.white.opacity(0.75))
+                            .frame(width: 6, height: 6)
+                            .overlay {
+                                Circle()
+                                    .stroke(Color.white.opacity(0.85), lineWidth: 1)
+                            }
+                    }
+                    .padding(diameter * 0.10)
+                    .scaleEffect(activePressFeedback ? 1.25 : 1.0)
+                    .allowsHitTesting(false)
                 }
-
-                let centerDotR = max(1.6, boreR * (0.044 + 0.016 * CGFloat(pulseWave) * (1 - clampedLock) + 0.025 * clampedLock))
-                boreContext.fill(
-                    Path(ellipseIn: CGRect(
-                        x: center.x - centerDotR,
-                        y: center.y - centerDotR,
-                        width: centerDotR * 2,
-                        height: centerDotR * 2
-                    )),
-                    with: .color((clampedLock > 0.35 ? Color.ppSuccess : Color.ppPrimary).opacity(0.70 + 0.25 * pulseWave * Double(1 - clampedLock) + 0.30 * Double(clampedLock)))
-                )
-
-                // 6. Curved T* multi-coating glass meniscus catchlight
-                let glintAngle = CGFloat(breathAttenuated) * 0.26 - .pi * 0.72 + sin(orbitAngle) * 0.14
-                let arcR = boreR * 0.80
-                var topMeniscus = Path()
-                topMeniscus.addArc(
-                    center: center,
-                    radius: arcR,
-                    startAngle: Angle(radians: Double(glintAngle - 0.55)),
-                    endAngle: Angle(radians: Double(glintAngle + 0.42)),
-                    clockwise: false
-                )
-                if reduceTransparency {
-                    boreContext.stroke(
-                        topMeniscus,
-                        with: .color(Color.ppInfo),
-                        style: StrokeStyle(lineWidth: max(1.5, boreR * 0.075), lineCap: .round)
-                    )
-                } else {
-                    boreContext.stroke(
-                        topMeniscus,
-                        with: .linearGradient(
-                            Gradient(colors: [
-                                Color.white.opacity(isDark ? 0.68 : 0.86),
-                                Color.ppInfo.opacity(isDark ? 0.45 : 0.55),
-                                Color.clear
-                            ]),
-                            startPoint: CGPoint(x: center.x - boreR * 0.65, y: center.y - boreR * 0.65),
-                            endPoint: CGPoint(x: center.x + boreR * 0.35, y: center.y - boreR * 0.15)
-                        ),
-                        style: StrokeStyle(lineWidth: max(2.0, boreR * 0.11), lineCap: .round)
-                    )
-                }
-
-                // Subtle crimson counter-glint on opposite glass curvature
-                var counterArc = Path()
-                counterArc.addArc(
-                    center: center,
-                    radius: boreR * 0.66,
-                    startAngle: Angle(radians: Double(glintAngle + .pi - 0.38)),
-                    endAngle: Angle(radians: Double(glintAngle + .pi + 0.38)),
-                    clockwise: false
-                )
-                boreContext.stroke(
-                    counterArc,
-                    with: .color(Color.ppPrimary.opacity(reduceTransparency ? 0.75 : (isDark ? 0.40 : 0.48))),
-                    style: StrokeStyle(lineWidth: max(1.2, boreR * 0.055), lineCap: .round)
+            }
+            .overlay {
+                shape.strokeBorder(
+                    activePressFeedback
+                        ? Color.ppPrimary.opacity(0.78)
+                        : Color.white.opacity(contrast == .increased ? 0.85 : 0.34),
+                    lineWidth: activePressFeedback || contrast == .increased ? 1.5 : 0.9
                 )
             }
-
-            // Crisp bore inner lip ring
-            context.stroke(
-                borePath,
-                with: .color(isDark ? Color.black.opacity(0.55) : Color.ppTextPrimary.opacity(0.28)),
-                lineWidth: 1.15
+            .shadow(
+                color: Color.ppPrimary.opacity(activePressFeedback ? 0.22 : 0.10),
+                radius: activePressFeedback ? 10 : 8,
+                x: 0,
+                y: 4
             )
-        }
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
     }
 }
 
-private struct HomeLensFocusMarks: Shape {
+private struct HomeLensCalibratedReticleShape: Shape {
     func path(in rect: CGRect) -> Path {
-        let tip = rect.height * 0.42
+        let arm = min(rect.width, rect.height) * 0.24
         var path = Path()
-        for (edge, direction) in [(rect.minX, CGFloat(1)), (rect.maxX, CGFloat(-1))] {
-            path.move(to: CGPoint(x: edge + direction * tip, y: rect.minY))
-            path.addLine(to: CGPoint(x: edge, y: rect.minY))
-            path.addLine(to: CGPoint(x: edge, y: rect.maxY))
-            path.addLine(to: CGPoint(x: edge + direction * tip, y: rect.maxY))
-        }
+
+        // Top-left L bracket
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY + arm))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.minX + arm, y: rect.minY))
+
+        // Top-right L bracket
+        path.move(to: CGPoint(x: rect.maxX - arm, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + arm))
+
+        // Bottom-right L bracket
+        path.move(to: CGPoint(x: rect.maxX, y: rect.maxY - arm))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.maxX - arm, y: rect.maxY))
+
+        // Bottom-left L bracket
+        path.move(to: CGPoint(x: rect.minX + arm, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY - arm))
+
         return path
     }
 }

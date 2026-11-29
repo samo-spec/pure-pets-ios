@@ -577,12 +577,11 @@ final class PPHomePresentationResolverTests: XCTestCase {
         )
         let plan = PPHomePresentationResolver.plan(for: value)
         XCTAssertTrue(plan.modules(in: .ecosystemLauncher).isEmpty)
-        XCTAssertEqual(
+        XCTAssertTrue(
             PPHomePresentationResolver.ecosystemLauncherActions(
                 for: value,
                 plan: plan
-            ),
-            []
+            ).isEmpty
         )
         XCTAssertNil(
             PPHomePresentationResolver

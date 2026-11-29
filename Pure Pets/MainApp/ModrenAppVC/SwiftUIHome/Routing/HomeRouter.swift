@@ -56,6 +56,9 @@ final class HomeRouter: NSObject {
     func openVeterinaryCare(mainKind: NSObject?) { owner?.pp_homeOpenCareSection(1, mainKind: mainKind) }
     func openPharmacy(mainKind: NSObject?) { owner?.pp_homeOpenCareSection(0, mainKind: mainKind) }
     func openAdoption() { owner?.pp_homeOpenAdoption() }
+    func openCommunity() {
+        performOnce("community") { [weak self] in self?.owner?.pp_homeOpenCommunity() }
+    }
     func openProviderCategory(identifier: String, titleKey: String?, subtitleKey: String?) { owner?.pp_homeOpenProviderCategoryIdentifier(identifier, titleKey: titleKey, subtitleKey: subtitleKey) }
 
     func openHeroAction(_ action: HomeHeroAction) {

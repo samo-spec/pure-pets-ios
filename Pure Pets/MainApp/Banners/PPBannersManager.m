@@ -835,18 +835,9 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
     BOOL hasFreshProjection = self.lastSuccessfulFetchAt > 0.0 &&
         now - self.lastSuccessfulFetchAt < kPPHomePromoCarouselFreshInterval;
     if (hasFreshProjection) {
-        if (cachedCards.count == 0 && completion) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                completion(@[], nil);
-            });
-        }
-        return;
-    }
-
-    if (self.retryNotBefore > now) {
         if (completion) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                completion(nil, PPHomePromoCooldownError());
+                completion(cachedCards ?: @[], nil);
             });
         }
         return;
@@ -856,6 +847,15 @@ static PPHomePromoCarouselCard *PPHomePromoCardFromRemoteDictionary(NSDictionary
         dispatch_async(dispatch_get_main_queue(), ^{
             completion(cachedCards, nil);
         });
+    }
+
+    if (self.retryNotBefore > now) {
+        if (completion) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                completion(nil, PPHomePromoCooldownError());
+            });
+        }
+        return;
     }
 
     [self enqueueCompletion:completion];

@@ -236,6 +236,42 @@ public final class PPPetProfileEditorSwiftUIHostingController: UIViewController 
         host.didMove(toParent: self)
     }
 
+    @objc(configurePassportWithActualBreed:onBreedChanged:onFieldsChanged:onRetry:onDestination:)
+    public func configurePassport(actualBreed: String,
+                                  onBreedChanged: @escaping (String) -> Void,
+                                  onFieldsChanged: @escaping ([String: String]) -> Void,
+                                  onRetry: @escaping () -> Void,
+                                  onDestination: @escaping (String) -> Void) {
+        store.actualBreed = actualBreed
+        store.onActualBreedChanged = onBreedChanged
+        store.onPassportFieldsChanged = onFieldsChanged
+        store.onPassportRetry = onRetry
+        store.onPassportDestination = onDestination
+        store.onPassportAgeChanged = onAgeChanged
+    }
+
+    @objc(setPassportContextWithOwnerUID:petID:)
+    public func setPassportContext(ownerUID: String, petID: String) {
+        store.configurePassportSession(ownerUID: ownerUID, petID: petID)
+    }
+
+    @objc public func hasUnsavedPassportChanges() -> Bool { store.hasUnsavedPassportChanges }
+
+    @objc(setActualBreedPicker:)
+    public func setActualBreedPicker(_ action: @escaping () -> Void) {
+        store.onActualBreedPicker = action
+    }
+
+    @objc public func beginPassportLoad() { store.beginPassportLoad() }
+
+    @objc(setActualBreed:)
+    public func setActualBreed(_ breed: String) { store.actualBreed = breed }
+
+    @objc(setPassportFields:error:)
+    public func setPassportFields(_ fields: [String: String], error: Bool) {
+        store.receivePassport(fields, error: error)
+    }
+
     @objc(updateName:breed:age:isDefault:vaccinations:selectedImage:remoteImage:isSaving:saveSucceeded:)
     public func update(
         name: String,

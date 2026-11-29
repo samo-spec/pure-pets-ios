@@ -614,18 +614,24 @@ private struct CommunityGatewayHeader: View {
     let onClose: () -> Void
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: 14) {
             Button(action: {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 onClose()
             }) {
                 Image(systemName: direction == .rightToLeft ? "chevron.right" : "chevron.left")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Color.ppTextPrimary)
                     .frame(width: 44, height: 44)
-                    .background(Color.ppSurface, in: Circle())
-                    .overlay { Circle().stroke(Color.ppBorder.opacity(0.7), lineWidth: 0.8) }
-                    .shadow(color: Color.black.opacity(0.04), radius: 6, x: 0, y: 3)
+                    .background(
+                        Color.ppSurface,
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(Color.ppBorder.opacity(0.75), lineWidth: 0.8)
+                    }
+                    .shadow(color: Color.black.opacity(0.04), radius: 8, x: 0, y: 3)
             }
             .buttonStyle(CommunityPressStyle())
             .accessibilityLabel(PPAdoptLang("Close"))
@@ -634,27 +640,35 @@ private struct CommunityGatewayHeader: View {
                 Text(PPAdoptLang("community_title"))
                     .font(CommunityFont.bold(22, relativeTo: .title2))
                     .foregroundStyle(Color.ppTextPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(PPAdoptLang("community_subtitle"))
-                    .font(CommunityFont.regular(12, relativeTo: .caption))
+                    .font(CommunityFont.regular(12.5, relativeTo: .caption))
                     .foregroundStyle(Color.ppTextSecondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            HStack(spacing: 5) {
+            HStack(spacing: 6) {
                 Circle()
-                    .fill(Color.green)
+                    .fill(CommunityPalette.safe)
                     .frame(width: 6, height: 6)
                 Text(PPAdoptLang("community_verified_network"))
-                    .font(CommunityFont.medium(11, relativeTo: .caption2))
-                    .foregroundStyle(Color.green)
+                    .font(CommunityFont.medium(11.5, relativeTo: .caption2))
+                    .foregroundStyle(CommunityPalette.safe)
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 11)
             .padding(.vertical, 6)
-            .background(Color.green.opacity(0.1), in: Capsule())
-            .overlay { Capsule().stroke(Color.green.opacity(0.2), lineWidth: 0.7) }
+            .background(
+                CommunityPalette.safe.opacity(0.10),
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(CommunityPalette.safe.opacity(0.22), lineWidth: 0.7)
+            }
         }
-        .padding(.top, 6)
+        .padding(.top, 8)
     }
 }
 
@@ -664,113 +678,60 @@ private struct CommunitySanctuaryHero: View {
     let onExploreAdoption: () -> Void
     let onQuickReport: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             ZStack(alignment: .topLeading) {
+                heroBackground
+
+                VStack(alignment: .leading, spacing: isPad ? 18 : 14) {
+                    HStack(alignment: .top, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(PPAdoptLang("community_hero_title"))
+                                .font(CommunityFont.bold(isPad ? 32 : 26, relativeTo: .title))
+                                .foregroundStyle(Color.white)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            Text(PPAdoptLang("community_hero_message"))
+                                .font(CommunityFont.regular(14.5, relativeTo: .subheadline))
+                                .foregroundStyle(Color.white.opacity(0.86))
+                                .lineSpacing(4)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        if !dynamicTypeSize.isAccessibilitySize {
+                            sanctuaryEmblem
+                        }
+                    }
+
+                    actionDock
+                        .padding(.top, 2)
+                }
+                .padding(isPad ? 26 : 22)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .overlay {
                 RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .fill(
+                    .stroke(
                         LinearGradient(
                             colors: [
-                                Color(hex: "CB2654").opacity(0.96),
-                                Color(hex: "D9644A").opacity(0.92),
-                                Color(hex: "7E3F98").opacity(0.88)
+                                Color.white.opacity(0.28),
+                                Color.white.opacity(0.06)
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
-                        )
+                        ),
+                        lineWidth: 0.9
                     )
-                    .overlay {
-                        GeometryReader { proxy in
-                            ZStack {
-                                Circle()
-                                    .fill(Color.white.opacity(0.12))
-                                    .frame(width: 170, height: 170)
-                                    .blur(radius: 20)
-                                    .offset(x: proxy.size.width - 90, y: -40)
-
-                                Image(systemName: "pawprint.fill")
-                                    .font(.system(size: 130))
-                                    .foregroundStyle(Color.white.opacity(0.065))
-                                    .rotationEffect(.degrees(-15))
-                                    .offset(x: proxy.size.width - 100, y: proxy.size.height - 100)
-                            }
-                        }
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-                    .shadow(color: Color(hex: "CB2654").opacity(0.22), radius: 18, x: 0, y: 10)
-
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "heart.fill")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(Color.white)
-                        Text(PPAdoptLang("community_verified_network"))
-                            .font(CommunityFont.medium(12, relativeTo: .caption))
-                            .foregroundStyle(Color.white)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Color.white.opacity(0.2), in: Capsule())
-                    .overlay { Capsule().stroke(Color.white.opacity(0.32), lineWidth: 0.6) }
-
-                    Text(PPAdoptLang("community_hero_title"))
-                        .font(CommunityFont.bold(isPad ? 32 : 25, relativeTo: .title))
-                        .foregroundStyle(.white)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .shadow(color: Color.black.opacity(0.12), radius: 3, x: 0, y: 2)
-
-                    Text(PPAdoptLang("community_hero_message"))
-                        .font(CommunityFont.regular(14, relativeTo: .subheadline))
-                        .foregroundStyle(Color.white.opacity(0.92))
-                        .lineSpacing(3)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    HStack(spacing: 10) {
-                        Button(action: {
-                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                            onExploreAdoption()
-                        }) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "sparkles")
-                                    .font(.system(size: 13, weight: .bold))
-                                Text(PPAdoptLang("community_explore_pets"))
-                                    .font(CommunityFont.bold(14, relativeTo: .subheadline))
-                            }
-                            .foregroundStyle(Color(hex: "CB2654"))
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                            .background(Color.white, in: Capsule())
-                            .shadow(color: Color.black.opacity(0.08), radius: 8, x: 0, y: 4)
-                        }
-                        .buttonStyle(CommunityPressStyle())
-
-                        Button(action: {
-                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                            onQuickReport()
-                        }) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "exclamationmark.shield.fill")
-                                    .font(.system(size: 13, weight: .bold))
-                                Text(PPAdoptLang("community_quick_report_title"))
-                                    .font(CommunityFont.bold(14, relativeTo: .subheadline))
-                            }
-                            .foregroundStyle(Color.white)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                            .background(Color.white.opacity(0.2), in: Capsule())
-                            .overlay { Capsule().stroke(Color.white.opacity(0.35), lineWidth: 0.8) }
-                        }
-                        .buttonStyle(CommunityPressStyle())
-                    }
-                    .padding(.top, 4)
-                }
-                .padding(22)
             }
-            .accessibilityElement(children: .combine)
+            .shadow(color: Color(hex: "6B1937").opacity(0.22), radius: 20, x: 0, y: 12)
+            .accessibilityElement(children: .contain)
 
-            HStack(spacing: 7) {
+            HStack(spacing: 8) {
                 Image(systemName: "lock.shield.fill")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(CommunityPalette.safe)
                 Text(PPAdoptLang("community_privacy_note"))
                     .font(CommunityFont.medium(12, relativeTo: .footnote))
@@ -778,7 +739,143 @@ private struct CommunitySanctuaryHero: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 4)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(
+                Color.ppSurface,
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Color.ppBorder.opacity(0.65), lineWidth: 0.7)
+            }
+        }
+    }
+
+    private var heroBackground: some View {
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(hex: "2B1220"),
+                    Color(hex: "7B1E41"),
+                    Color(hex: "C22854")
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+
+            GeometryReader { proxy in
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                Color(hex: "FF8A65").opacity(0.28),
+                                Color.clear
+                            ],
+                            center: .center,
+                            startRadius: 10,
+                            endRadius: 160
+                        )
+                    )
+                    .frame(width: 280, height: 280)
+                    .offset(x: proxy.size.width - 150, y: -90)
+
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                Color(hex: "CB2654").opacity(0.32),
+                                Color.clear
+                            ],
+                            center: .center,
+                            startRadius: 8,
+                            endRadius: 140
+                        )
+                    )
+                    .frame(width: 240, height: 240)
+                    .offset(x: -70, y: proxy.size.height - 130)
+            }
+        }
+    }
+
+    private var sanctuaryEmblem: some View {
+        ZStack {
+            Circle()
+                .stroke(Color.white.opacity(0.10), lineWidth: 1)
+                .frame(width: 68, height: 68)
+            Circle()
+                .fill(Color.white.opacity(0.12))
+                .frame(width: 52, height: 52)
+                .overlay {
+                    Circle().stroke(Color.white.opacity(0.24), lineWidth: 0.8)
+                }
+            Image(systemName: "pawprint.fill")
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(Color.white)
+        }
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private var actionDock: some View {
+        let exploreButton = Button(action: {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            onExploreAdoption()
+        }) {
+            HStack(spacing: 7) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 13.5, weight: .bold))
+                Text(PPAdoptLang("community_explore_pets"))
+                    .font(CommunityFont.bold(14, relativeTo: .subheadline))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(Color(hex: "8F1B40"))
+            .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, minHeight: 44)
+            .padding(.horizontal, 18)
+            .background(
+                Color.white,
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+            )
+            .shadow(color: Color.black.opacity(0.12), radius: 10, x: 0, y: 4)
+        }
+        .buttonStyle(CommunityPressStyle())
+
+        let reportButton = Button(action: {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            onQuickReport()
+        }) {
+            HStack(spacing: 7) {
+                Image(systemName: "exclamationmark.shield.fill")
+                    .font(.system(size: 13.5, weight: .bold))
+                Text(PPAdoptLang("community_quick_report_title"))
+                    .font(CommunityFont.bold(14, relativeTo: .subheadline))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(Color.white)
+            .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, minHeight: 44)
+            .padding(.horizontal, 16)
+            .background(
+                Color.white.opacity(0.16),
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Color.white.opacity(0.30), lineWidth: 0.8)
+            }
+        }
+        .buttonStyle(CommunityPressStyle())
+
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(spacing: 10) {
+                exploreButton
+                reportButton
+            }
+        } else {
+            HStack(spacing: 10) {
+                exploreButton
+                reportButton
+                Spacer(minLength: 0)
+            }
         }
     }
 }
@@ -1114,7 +1211,7 @@ private struct CommunityStateView: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 24)
                         .frame(minHeight: 48)
-                        .background(CommunityPalette.adoption, in: Capsule())
+                        .background(CommunityPalette.adoption, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .buttonStyle(CommunityPressStyle())
             }
@@ -1381,8 +1478,12 @@ private struct CommunityScreenHeader: View {
                 Image(systemName: direction == .rightToLeft ? "chevron.right" : "chevron.left")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(Color.ppTextPrimary)
-                    .frame(width: 42, height: 42)
-                    .background(Color.ppSurface, in: Circle())
+                    .frame(width: 44, height: 44)
+                    .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(Color.ppBorder.opacity(0.75), lineWidth: 0.8)
+                    }
             }
             .buttonStyle(CommunityPressStyle())
             .accessibilityLabel(PPAdoptLang("Back"))
@@ -5253,7 +5354,7 @@ private struct CommunityActivityRow: View {
                 rowSummary
             }
             if canMessage {
-                Button { openChat() } label: { Image(systemName: "bubble.left.and.bubble.right.fill").foregroundStyle(tint).frame(width: 40, height: 40).background(tint.opacity(0.1), in: Circle()) }.accessibilityLabel(PPAdoptLang("community_safe_message"))
+                Button { openChat() } label: { Image(systemName: "bubble.left.and.bubble.right.fill").foregroundStyle(tint).frame(width: 40, height: 40).background(tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous)) }.accessibilityLabel(PPAdoptLang("community_safe_message"))
             }
         }
         .padding(14).background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 18)).overlay { RoundedRectangle(cornerRadius: 18).stroke(Color.ppBorder.opacity(0.6), lineWidth: 0.8) }
@@ -5769,6 +5870,7 @@ private struct CommunityConfiguredQuestionField: View {
 @objc(PPCommunityViewController)
 final class PPCommunityViewController: UIViewController {
     private var hosting: UIHostingController<AnyView>?
+    private var previousNavigationBarHidden = false
     @objc var initialRoute: String = ""
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -5804,6 +5906,15 @@ final class PPCommunityViewController: UIViewController {
         navigationController?.view.semanticContentAttribute = attr
         navigationController?.navigationBar.semanticContentAttribute = attr
         hosting?.view.semanticContentAttribute = attr
+        previousNavigationBarHidden = navigationController?.isNavigationBarHidden ?? false
+        navigationController?.setNavigationBarHidden(true, animated: animated)
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if !previousNavigationBarHidden {
+            navigationController?.setNavigationBarHidden(false, animated: animated)
+        }
     }
     private func openDetails(_ pet: AdoptPetModel) { let controller = AdoptPetDetailsViewController(model: pet); if let nav = navigationController { nav.pushViewController(controller, animated: true) } else { controller.modalPresentationStyle = .fullScreen; present(controller, animated: true) } }
     private func openCreateAdoption() { guard UserManager.shared().isUserLoggedIn() else { UserManager.showPromptOnTopController(); return }; let controller = AddAdoptPetHostingController(pet: nil, onDismiss: nil, onSuccess: nil); controller.modalPresentationStyle = .fullScreen; present(controller, animated: true) }

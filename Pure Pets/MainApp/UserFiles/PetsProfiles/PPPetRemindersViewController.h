@@ -9,5 +9,6 @@
 #import <UIKit/UIKit.h>
 
 @interface PPPetRemindersViewController : UIViewController
+@property (nonatomic, copy, nullable) NSString *scopedPetID;
 - (void)pp_addReminder;
 @end

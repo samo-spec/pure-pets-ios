@@ -396,6 +396,15 @@ static NSArray<MainKindsModel *> *PPHomeShellMainKinds(void)
                                   animated:YES];
 }
 
+- (void)pp_homeOpenCommunity
+{
+    PPCommunityViewController *destination = [PPCommunityViewController new];
+    destination.hidesBottomBarWhenPushed = YES;
+    [PPHomeHelper pushViewControllerSafely:destination
+                                      from:self
+                                  animated:YES];
+}
+
 - (void)pp_homeOpenAdoption
 {
     AdoptPetsViewController *destination =

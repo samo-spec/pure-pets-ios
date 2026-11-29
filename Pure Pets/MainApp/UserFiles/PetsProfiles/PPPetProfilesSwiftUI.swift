@@ -99,6 +99,34 @@ extension View {
     ) -> some View {
         modifier(PPPetProfileSurfaceModifier(radius: radius, tint: tint, elevation: elevation))
     }
+
+    func ppBeirutiNavBar() -> some View {
+        self.onAppear {
+            let titleFont = UIFont(name: "Beiruti-Bold", size: 17) ?? .boldSystemFont(ofSize: 17)
+            let appearance = UINavigationBarAppearance()
+            appearance.configureWithDefaultBackground()
+            appearance.titleTextAttributes = [.font: titleFont]
+            appearance.largeTitleTextAttributes = [.font: UIFont(name: "Beiruti-Bold", size: 34) ?? .boldSystemFont(ofSize: 34)]
+
+            let buttonAppearance = UIBarButtonItemAppearance(style: .plain)
+            let buttonFont = UIFont(name: "Beiruti-Medium", size: 15) ?? .systemFont(ofSize: 15, weight: .medium)
+            buttonAppearance.normal.titleTextAttributes = [.font: buttonFont]
+            buttonAppearance.highlighted.titleTextAttributes = [.font: buttonFont]
+            buttonAppearance.disabled.titleTextAttributes = [.font: buttonFont]
+            appearance.buttonAppearance = buttonAppearance
+
+            let doneAppearance = UIBarButtonItemAppearance(style: .done)
+            let doneFont = UIFont(name: "Beiruti-Bold", size: 15) ?? .boldSystemFont(ofSize: 15)
+            doneAppearance.normal.titleTextAttributes = [.font: doneFont]
+            doneAppearance.highlighted.titleTextAttributes = [.font: doneFont]
+            doneAppearance.disabled.titleTextAttributes = [.font: doneFont]
+            appearance.doneButtonAppearance = doneAppearance
+
+            UINavigationBar.appearance().standardAppearance = appearance
+            UINavigationBar.appearance().compactAppearance = appearance
+            UINavigationBar.appearance().scrollEdgeAppearance = appearance
+        }
+    }
 }
 
 private struct PPPetProfileGlassModifier: ViewModifier {
@@ -476,7 +504,7 @@ private struct PPPetFolioRecord: View {
     private var editButton: some View {
         Button(action: onEdit) {
             HStack(spacing: 10) {
-                Text(PPPetLang("pet_folio_edit_profile"))
+                Text(PPPetLang("passport_profile_edit"))
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Image(systemName: "pencil")
@@ -512,7 +540,10 @@ private struct PPPetFolioRecord: View {
                 .accessibilityAddTraits(.isHeader)
 
             VStack(alignment: .leading, spacing: 6) {
-                identityField(PPPetLang("pet_folio_breed"), value: pet.ppDisplayBreed)
+                identityField(PPPetLang("passport_species"), value: (pet.categoryName?.isEmpty == false ? pet.categoryName : nil) ?? PPPetLang("passport_unknown"))
+                if let breed = pet.breed, !breed.isEmpty, breed != pet.categoryName {
+                    identityField(PPPetLang("pet_folio_breed"), value: breed)
+                }
                 identityField(PPPetLang("pet_folio_age"), value: pet.displayAgeText())
             }
         }
@@ -1078,7 +1109,7 @@ struct PPPetProfilesListScreen: View {
 
     private var introduction: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(PPPetLang("pet_folio_title"))
+            Text(PPPetLang("passportTitle"))
                 .font(.custom("Beiruti-Bold", size: 34, relativeTo: .largeTitle))
                 .foregroundStyle(Color.ppTextPrimary)
                 .fixedSize(horizontal: false, vertical: true)

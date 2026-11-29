@@ -1074,7 +1074,12 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
                 [PPHUD showError:(kLang(@"SomethingWentWrong") ?: @"Error") subtitle:reminderError.localizedDescription];
             }
         } else {
-            ws.reminders = loaded;
+            if (ws.scopedPetID.length) {
+                NSString *petID = ws.scopedPetID;
+                ws.reminders = [loaded filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(PPPetReminder *reminder, NSDictionary *bindings) {
+                    return [reminder.petID isEqualToString:petID];
+                }]];
+            } else { ws.reminders = loaded; }
         }
         [ws pp_rebuildAgendaSections];
         [ws pp_refreshSummaryHeaderContent];
@@ -1100,12 +1105,14 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
 }
 
 - (void)pp_addReminder {
-    PPReminderEditorViewController *ed = [[PPReminderEditorViewController alloc] initWithReminder:nil];
+    PPReminderEditorViewController *ed = self.scopedPetID.length
+      ? [[PPReminderEditorViewController alloc] initWithNewReminderType:PPPetReminderTypeVaccination petID:self.scopedPetID]
+      : [[PPReminderEditorViewController alloc] initWithReminder:nil];
     [self.navigationController pushViewController:ed animated:YES];
 }
 
 - (void)pp_startReminderType:(PPPetReminderType)type {
-    PPReminderEditorViewController *editor = [[PPReminderEditorViewController alloc] initWithNewReminderType:type];
+    PPReminderEditorViewController *editor = [[PPReminderEditorViewController alloc] initWithNewReminderType:type petID:self.scopedPetID];
     [self.navigationController pushViewController:editor animated:YES];
 }
 
