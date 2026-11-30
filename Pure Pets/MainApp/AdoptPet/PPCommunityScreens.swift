@@ -3275,11 +3275,7 @@ private struct CommunityCaseFormScreen: View {
             }
 
             // Date & Time Picker
-            DatePicker(
-                PPAdoptLang(kind == .missing ? "community_lost_at" : "community_found_at"),
-                selection: $store.eventDate,
-                in: ...Date()
-            )
+            PPPetDateField(title: PPAdoptLang(kind == .missing ? "community_lost_at" : "community_found_at"), selection: $store.eventDate, maximum: Date(), includesTime: true)
             .font(CommunityFont.medium(14))
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -4314,7 +4310,7 @@ private struct CommunitySightingFormScreen: View {
         NavigationView {
             Form {
                 Section(header: Text(PPAdoptLang("community_sighting_details"))) {
-                    DatePicker(PPAdoptLang("community_seen_at"), selection: $store.seenAt, in: ...Date())
+                    PPPetDateField(title: PPAdoptLang("community_seen_at"), selection: $store.seenAt, maximum: Date(), includesTime: true)
                     TextEditor(text: $store.descriptionText).frame(minHeight: 120).accessibilityLabel(PPAdoptLang("community_sighting_details"))
                     VStack(alignment: .leading) { Text(PPAdoptLang("community_confidence")); Slider(value: $store.confidence, in: 0...1, step: 0.1); Text(String(format: PPAdoptLang("community_confidence_value"), Int(store.confidence * 100))).font(CommunityFont.regular(12)).foregroundStyle(Color.ppTextSecondary) }
                 }

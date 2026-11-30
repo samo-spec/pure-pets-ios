@@ -221,11 +221,21 @@ struct HomeHeroV2View: View {
         .padding(.vertical, PPSpace.md)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
-            heroShape.fill(Color.ppSurfaceElevated)
-                .overlay { heroShape.fill(Color(uiColor: sourceAccent(page)).opacity(colorScheme == .dark ? 0.10 : 0.045)) }
+            if page.kind == .marketplace && selectedCategoryID == nil {
+                heroShape.fill(colorScheme == .dark ? Color.ppSurfaceElevated : Color.white)
+            } else {
+                heroShape.fill(Color.ppSurfaceElevated)
+                    .overlay { heroShape.fill(Color(uiColor: sourceAccent(page)).opacity(colorScheme == .dark ? 0.10 : 0.045)) }
+            }
         }
         .overlay {
-            HomeLiquidSectionBorder(shape: heroShape)
+            // A barely visible category-tinted hairline; the surface remains the primary boundary.
+            heroShape.strokeBorder(
+                contrast == .increased ? Color.ppTextPrimary : Color(uiColor: sourceAccent(page)).opacity(colorScheme == .dark ? 0.065 : 0.045),
+                lineWidth: contrast == .increased ? 1.5 : 0.5
+            )
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: page.id)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: selectedCategoryID)

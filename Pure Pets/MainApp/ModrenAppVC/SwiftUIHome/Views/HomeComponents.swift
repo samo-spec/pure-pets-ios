@@ -5848,7 +5848,7 @@ struct HomePureLensSection: View {
             onMotionSettled: onMotionSettled,
             action: action
         )
-        .tint(HomePureLensColors.signal)
+        .tint(HomeLensPalette.accent)
     }
 }
 
@@ -6160,6 +6160,14 @@ struct PureLensCardV2: View {
     }
 }
 
+/// Original Pure Lens brand palette, scoped to the Home camera entry.
+private enum HomeLensPalette {
+    static let accent = Color.ppPrimary
+    static let pressed = Color.ppPrimary
+    static let lightSurface = Color(red: 0.974, green: 0.967, blue: 0.971)
+    static let darkSurface = Color(red: 0.10, green: 0.10, blue: 0.12)
+}
+
 @available(iOS 16.0, *)
 private struct HomeLensCardLabel: View {
     let eyebrow: String
@@ -6189,7 +6197,7 @@ private struct HomeLensCardLabel: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner + 4, style: .continuous)
         Group {
             if typeSize.isAccessibilitySize {
                 copy
@@ -6259,19 +6267,19 @@ private struct HomeLensCardLabel: View {
     private var opticalEyebrow: some View {
         HStack(spacing: 6) {
             Circle()
-                .fill(contrast == .increased ? Color.ppTextPrimary : Color.ppPrimary)
+                .fill(contrast == .increased ? Color.ppTextPrimary : HomeLensPalette.accent)
                 .frame(width: 6, height: 6)
                 .overlay {
                     if !reduceTransparency && contrast != .increased {
                         Circle()
-                            .stroke(Color.ppPrimary.opacity(0.35), lineWidth: 3)
+                            .stroke(HomeLensPalette.accent.opacity(0.35), lineWidth: 3)
                             .scaleEffect(hasAcquiredFocus ? 1.15 : 0.7)
                     }
                 }
             if !eyebrow.isEmpty {
                 Text(verbatim: eyebrow)
                     .font(HomeFont.bold(11))
-                    .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppPrimary)
+                    .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : HomeLensPalette.accent)
                     .lineLimit(1)
             }
         }
@@ -6314,24 +6322,24 @@ private struct HomeLensCardLabel: View {
         .foregroundStyle(
             activePressFeedback
                 ? Color.white
-                : (emphasized ? Color.ppTextPrimary : Color.ppPrimary)
+                : (emphasized ? Color.ppTextPrimary : HomeLensPalette.accent)
         )
         .padding(.horizontal, PPSpace.md)
         .padding(.vertical, PPSpace.sm)
         .background {
             if activePressFeedback {
-                pillShape.fill(Color.ppPrimary)
+                pillShape.fill(HomeLensPalette.pressed)
             } else if reduceTransparency || contrast == .increased {
                 pillShape.fill(Color.ppSecondarySurface)
             } else {
-                pillShape.fill(Color.ppPrimary.opacity(isDark ? 0.20 : 0.09))
+                pillShape.fill(HomeLensPalette.accent.opacity(isDark ? 0.20 : 0.09))
             }
         }
         .overlay {
             pillShape.strokeBorder(
                 contrast == .increased
                     ? Color.ppTextPrimary
-                    : Color.ppPrimary.opacity(activePressFeedback ? 0.0 : (isDark ? 0.36 : 0.24)),
+                    : HomeLensPalette.accent.opacity(activePressFeedback ? 0.0 : (isDark ? 0.36 : 0.24)),
                 lineWidth: contrast == .increased ? 1.5 : 0.85
             )
         }
@@ -6349,11 +6357,11 @@ private struct HomeLensCardLabel: View {
                         colors: isDark
                             ? [
                                 Color.ppSurfaceElevated,
-                                Color(red: 0.10, green: 0.10, blue: 0.12)
+                                HomeLensPalette.darkSurface
                             ]
                             : [
                                 Color.ppSurfaceElevated,
-                                Color(red: 0.974, green: 0.967, blue: 0.971)
+                                HomeLensPalette.lightSurface
                             ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
@@ -6363,8 +6371,8 @@ private struct HomeLensCardLabel: View {
                 .overlay(alignment: .trailing) {
                     RadialGradient(
                         colors: [
-                            Color.ppPrimary.opacity(activePressFeedback ? 0.16 : (isDark ? 0.14 : 0.085)),
-                            Color.ppPrimary.opacity(isDark ? 0.04 : 0.02),
+                            HomeLensPalette.accent.opacity(activePressFeedback ? 0.16 : (isDark ? 0.14 : 0.085)),
+                            HomeLensPalette.accent.opacity(isDark ? 0.04 : 0.02),
                             Color.clear
                         ],
                         center: .center,
@@ -6392,22 +6400,22 @@ private struct HomeLensCardLabel: View {
         ZStack {
             shape.strokeBorder(
                 isPressed || contrast == .increased
-                    ? (contrast == .increased ? Color.ppTextPrimary : Color.ppPrimary.opacity(0.65))
-                    : Color.ppPrimary.opacity(isDark ? 0.22 : 0.12),
-                lineWidth: (isPressed || contrast == .increased) ? 1.5 : 0.85
+                    ? (contrast == .increased ? Color.ppTextPrimary : HomeLensPalette.accent.opacity(0.15))
+                    : HomeLensPalette.accent.opacity(0.045),
+                lineWidth: contrast == .increased ? 1.5 : 0.5
             )
             if !reduceTransparency && contrast != .increased {
                 shape.strokeBorder(
                     LinearGradient(
                         colors: [
-                            Color.white.opacity(isDark ? 0.18 : 0.75),
-                            Color.white.opacity(isDark ? 0.05 : 0.18),
+                            Color.white.opacity(isDark ? 0.035 : 0.07),
+                            Color.white.opacity(isDark ? 0.01 : 0.025),
                             Color.clear
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: 0.9
+                    lineWidth: 0.5
                 )
             }
         }
@@ -6433,7 +6441,7 @@ private struct HomeLensRangefinder: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: PPCorner.medium + 4, style: .continuous)
         let focusScale: CGFloat = activePressFeedback
             ? 0.88
             : (hasAcquiredFocus ? 1.0 : 1.07)
@@ -6470,7 +6478,7 @@ private struct HomeLensRangefinder: View {
                         stops: [
                             .init(color: .clear, location: 0.0),
                             .init(color: .white.opacity(0.28), location: 0.45),
-                            .init(color: Color.ppPrimary.opacity(0.22), location: 0.56),
+                            .init(color: HomeLensPalette.accent.opacity(0.22), location: 0.56),
                             .init(color: .clear, location: 1.0)
                         ],
                         startPoint: .topLeading,
@@ -6489,7 +6497,7 @@ private struct HomeLensRangefinder: View {
                     if diameter >= 80 {
                         Circle()
                             .strokeBorder(
-                                (activePressFeedback ? Color.ppPrimary : Color.white)
+                                (activePressFeedback ? HomeLensPalette.accent : Color.white)
                                     .opacity(activePressFeedback ? 0.85 : 0.42),
                                 style: StrokeStyle(lineWidth: 0.9, dash: [3, 4])
                             )
@@ -6528,7 +6536,7 @@ private struct HomeLensRangefinder: View {
                 if diameter >= 76 {
                     HStack(spacing: 4) {
                         Circle()
-                            .fill(hasAcquiredFocus ? Color.ppPrimary : Color.white.opacity(0.75))
+                            .fill(hasAcquiredFocus ? HomeLensPalette.accent : Color.white.opacity(0.75))
                             .frame(width: 6, height: 6)
                             .overlay {
                                 Circle()
@@ -6543,13 +6551,13 @@ private struct HomeLensRangefinder: View {
             .overlay {
                 shape.strokeBorder(
                     activePressFeedback
-                        ? Color.ppPrimary.opacity(0.78)
+                        ? HomeLensPalette.accent.opacity(0.78)
                         : Color.white.opacity(contrast == .increased ? 0.85 : 0.34),
                     lineWidth: activePressFeedback || contrast == .increased ? 1.5 : 0.9
                 )
             }
             .shadow(
-                color: Color.ppPrimary.opacity(activePressFeedback ? 0.22 : 0.10),
+                color: HomeLensPalette.accent.opacity(activePressFeedback ? 0.22 : 0.10),
                 radius: activePressFeedback ? 10 : 8,
                 x: 0,
                 y: 4

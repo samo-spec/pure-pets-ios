@@ -6202,3 +6202,10 @@
 "home_community_gateway_title" = "مجتمع بيور بيتس";
 "home_community_gateway_detail" = "فرصة للتبني، والبحث عن الحيوانات المفقودة، ولمّ الشمل.";
 "home_community_gateway_action" = "استكشف المجتمع";
+
+// Custom date composer
+"passport_date_year" = "السنة";
+"passport_date_month" = "الشهر";
+"passport_date_day" = "اليوم";
+"passport_date_hour" = "الساعة";
+"passport_date_minute" = "الدقيقة";

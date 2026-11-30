@@ -6217,3 +6217,10 @@
 "home_community_gateway_title" = "Pure Pets Community";
 "home_community_gateway_detail" = "Find a home. Find a lost pet. Bring them together.";
 "home_community_gateway_action" = "Explore Community";
+
+// Custom date composer
+"passport_date_year" = "Year";
+"passport_date_month" = "Month";
+"passport_date_day" = "Day";
+"passport_date_hour" = "Hour";
+"passport_date_minute" = "Minute";

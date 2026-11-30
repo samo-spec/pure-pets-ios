@@ -50,6 +50,18 @@ class HomePureLensContract(unittest.TestCase):
         self.assertIn(".clipShape(shape)", background)
         self.assertIn(".frame(width: 240, height: 240)", background)
 
+    def test_home_only_optical_palette(self):
+        self.assertIn("private enum HomeLensPalette", self.card)
+        for token in ("static let accent = Color.ppPrimary", "static let pressed = Color.ppPrimary", "Color(red: 0.974, green: 0.967, blue: 0.971)", "Color(red: 0.10, green: 0.10, blue: 0.12)"):
+            self.assertIn(token, self.card)
+        for token in ("14606B", "91D5DD", "E8F4F5", "102C35"):
+            self.assertNotIn(token, self.card)
+        self.assertIn("HomeVisualTokens.cardCorner + 4", self.card)
+        self.assertIn("PPCorner.medium + 4", self.card)
+        self.assertIn("HomeLensPalette.accent.opacity(0.045)", self.card)
+        self.assertIn("pillShape.fill(HomeLensPalette.pressed)", self.card)
+        self.assertIn("shape.fill(Color.ppSurfaceElevated)", self.card)
+
     def test_press_is_the_only_source_of_viewfinder_motion(self):
         self.assertIn("isPressed && motionReady && !reduceMotion", self.card)
         self.assertIn("reduceMotion ? nil :", self.card)

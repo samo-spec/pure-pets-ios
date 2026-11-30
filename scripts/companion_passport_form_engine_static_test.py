@@ -18,6 +18,7 @@ class PassportFormEngine(unittest.TestCase):
         self.assertIn("passport_clear_date", S)
         self.assertIn("PPPetDateField", S)
     def test_preserve_private_draft_validation(self):
-        for token in ("prefix(800)", "value.isFinite", "value <= 10_000", "onApply(clean)", "interactiveDismissDisabled", "passport_owner_reported"):
+        self.assertIn("prefix(800)", S)
+        for token in ( "value.isFinite", "value <= 10_000", "onApply(clean)", "interactiveDismissDisabled", "passport_owner_reported"):
             self.assertIn(token,E)
 if __name__=="__main__": unittest.main()

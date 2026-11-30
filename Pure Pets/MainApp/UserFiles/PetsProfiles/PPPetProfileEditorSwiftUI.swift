@@ -600,7 +600,7 @@ private struct PPPetEditorNavigationBar: View {
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(Color.ppTextPrimary)
                         .frame(width: 44, height: 44)
-                        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .buttonStyle(PPPetProfilePressStyle())
                 .disabled(store.isSaving || store.saveSucceeded)
@@ -628,7 +628,7 @@ private struct PPPetEditorNavigationBar: View {
                     .padding(.horizontal, 20)
                     .padding(.vertical, 8)
                     .frame(minWidth: 64, minHeight: 44)
-                    .background(store.canSave ? Color.ppPrimary : Color.ppSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(store.canSave ? Color.ppPrimary : Color.ppSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .buttonStyle(PPPetProfilePressStyle())
                 .disabled(!store.canSave)
@@ -1902,11 +1902,7 @@ struct PPPetVaccinationEditorScreen: View {
 
                                 Divider().overlay(Color.ppSurfaceBorder.opacity(0.72))
 
-                                DatePicker(
-                                    PPPetLang("pet_vaccine_applied"),
-                                    selection: $appliedDate,
-                                    displayedComponents: .date
-                                )
+                                PPPetDateField(title: PPPetLang("pet_vaccine_applied"), selection: $appliedDate)
                                 .font(PPPetProfileFont.medium())
                                 .foregroundStyle(Color.ppTextPrimary)
                                 .tint(.ppPrimary)
@@ -1948,11 +1944,7 @@ struct PPPetVaccinationEditorScreen: View {
                                 .frame(minHeight: 52)
 
                                 if nextDueEnabled {
-                                    DatePicker(
-                                        PPPetLang("pet_vaccine_next_due"),
-                                        selection: $nextDueDate,
-                                        displayedComponents: .date
-                                    )
+                                    PPPetDateField(title: PPPetLang("pet_vaccine_next_due"), selection: $nextDueDate)
                                     .font(PPPetProfileFont.medium())
                                     .foregroundStyle(Color.ppTextPrimary)
                                     .tint(.ppPrimary)
@@ -2198,6 +2190,371 @@ private struct PPCompanionPassportSection: View {
     }
 }
 
+// Shared passport sheet chrome; bypasses native circular toolbar capsules.
+struct PPPetSheetHeader: View {
+    let title: String
+    let primaryTitle: String
+    let onCancel: () -> Void
+    let onDone: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                action(PPPetLang("Cancel"), primary: false, onCancel)
+                Spacer(minLength: 0)
+                if !typeSize.isAccessibilitySize { heading }
+                Spacer(minLength: 0)
+                action(primaryTitle, primary: true, onDone)
+            }
+            if typeSize.isAccessibilitySize { heading }
+        }
+        .padding(.horizontal, 20).padding(.vertical, 10)
+        .background(Color.ppBackground)
+    }
+    private var heading: some View {
+        Text(title).font(PPPetProfileFont.headline())
+            .foregroundStyle(Color.ppTextPrimary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+    private func action(_ text: String, primary: Bool, _ perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            Text(text).font(PPPetProfileFont.headline())
+                .foregroundStyle(primary ? Color.white : Color.ppAccentText)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .frame(minWidth: 64, minHeight: 44)
+                .background(primary ? Color.ppPrimary : Color.ppSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Color.ppSurfaceBorder.opacity(0.6), lineWidth: 0.8)
+                        .allowsHitTesting(false)
+                }
+        }
+        .buttonStyle(PPPetProfilePressStyle())
+    }
+}
+
+/// Gregorian date editing math, also used for event timestamps. Retains
+/// the existing local timezone and clamps the day before forming a new date.
+enum PPPetDateSelection {
+    static func replacing(_ date: Date, component: Calendar.Component, value: Int,
+                          calendar: Calendar, maximum: Date?) -> Date {
+        var parts = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        let oldDay = parts.day ?? 1
+        parts.setValue(value, for: component)
+        if component == .year || component == .month {
+            parts.day = 1
+            if let first = calendar.date(from: parts),
+               let range = calendar.range(of: .day, in: .month, for: first) {
+                parts.day = min(oldDay, range.count)
+            }
+        }
+        let candidate = calendar.date(from: parts) ?? date
+        return maximum.map { min(candidate, $0) } ?? candidate
+    }
+}
+
+/// NextGen date composer: custom labeled month/day/year selectors, explicit
+/// commit, optional clearing, and time controls for timestamp-based flows.
+struct PPPetDateComposer: View {
+    let title: String
+    let maximum: Date?
+    let includesTime: Bool
+    let onCancel: () -> Void
+    let onApply: (Date) -> Void
+    var onClear: (() -> Void)?
+    @State private var draft: Date
+    @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    init(title: String, initial: Date, maximum: Date? = nil, includesTime: Bool = false,
+         onCancel: @escaping () -> Void, onApply: @escaping (Date) -> Void, onClear: (() -> Void)? = nil) {
+        self.title = title; self.maximum = maximum; self.includesTime = includesTime
+        self.onCancel = onCancel; self.onApply = onApply; self.onClear = onClear
+        _draft = State(initialValue: maximum.map { min(initial, $0) } ?? initial)
+    }
+
+    private var calendar: Calendar {
+        var value = Calendar(identifier: .gregorian)
+        value.timeZone = .current
+        value.locale = locale
+        return value
+    }
+    private func selected(_ component: Calendar.Component) -> Int { calendar.component(component, from: draft) }
+    private var years: [Int] {
+        let current = calendar.component(.year, from: Date())
+        let last = maximum.map { calendar.component(.year, from: $0) } ?? max(current + 100, selected(.year))
+        return Array((min(current - 150, selected(.year))...last).reversed())
+    }
+    private var months: [Int] {
+        if let maximum, selected(.year) == calendar.component(.year, from: maximum) {
+            return Array(1...calendar.component(.month, from: maximum))
+        }
+        return Array(1...12)
+    }
+    private var days: [Int] {
+        let count = calendar.range(of: .day, in: .month, for: draft)?.count ?? 28
+        if let maximum, calendar.isDate(draft, equalTo: maximum, toGranularity: .month) {
+            return Array(1...min(count, calendar.component(.day, from: maximum)))
+        }
+        return Array(1...count)
+    }
+    private var hours: [Int] {
+        guard let maximum, calendar.isDate(draft, inSameDayAs: maximum) else { return Array(0...23) }
+        return Array(0...calendar.component(.hour, from: maximum))
+    }
+    private var minutes: [Int] {
+        guard let maximum, calendar.isDate(draft, equalTo: maximum, toGranularity: .hour) else { return Array(0...59) }
+        return Array(0...calendar.component(.minute, from: maximum))
+    }
+    private func number(_ value: Int) -> String { value.formatted(.number.grouping(.never).locale(locale)) }
+    private func monthName(_ month: Int) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale; formatter.calendar = calendar
+        return formatter.shortStandaloneMonthSymbols[month - 1]
+    }
+    private var summary: String {
+        let formatter = DateFormatter()
+        formatter.locale = locale; formatter.calendar = calendar
+        formatter.dateStyle = .long; formatter.timeStyle = includesTime ? .short : .none
+        return formatter.string(from: draft)
+    }
+    var body: some View {
+        VStack(spacing: 0) {
+            PPPetSheetHeader(title: title, primaryTitle: PPPetLang("Done"), onCancel: onCancel,
+                             onDone: { onApply(draft) })
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Label(summary, systemImage: "calendar")
+                        .font(PPPetProfileFont.title())
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    if typeSize.isAccessibilitySize {
+                        VStack(spacing: 12) { dateColumns }
+                    } else {
+                        HStack(alignment: .top, spacing: 8) { dateColumns }
+                    }
+                    if includesTime {
+                        HStack(alignment: .top, spacing: 8) {
+                            column(PPPetLang("passport_date_hour"), .hour, hours, number)
+                            column(PPPetLang("passport_date_minute"), .minute, minutes, number)
+                        }
+                    }
+                    if let onClear {
+                        Button(action: onClear) {
+                            Text(PPPetLang("passport_clear_date")).font(PPPetProfileFont.headline())
+                                .foregroundStyle(Color.ppAccentText)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }.buttonStyle(PPPetProfilePressStyle())
+                    }
+                }
+                .padding(20).frame(maxWidth: 640).frame(maxWidth: .infinity)
+            }
+        }
+        .background(Color.ppBackground.ignoresSafeArea())
+    }
+    @ViewBuilder private var dateColumns: some View {
+        column(PPPetLang("passport_date_year"), .year, years, number)
+        column(PPPetLang("passport_date_month"), .month, months, monthName)
+        column(PPPetLang("passport_date_day"), .day, days, number)
+    }
+    private func column(_ label: String, _ component: Calendar.Component, _ values: [Int],
+                        _ text: @escaping (Int) -> String) -> some View {
+        VStack(spacing: 6) {
+            Text(label).font(PPPetProfileFont.headline()).foregroundStyle(Color.ppTextPrimary)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 3) {
+                        ForEach(values, id: \.self) { value in
+                            let isSelected = selected(component) == value
+                            Button {
+                                draft = PPPetDateSelection.replacing(draft, component: component, value: value,
+                                                                       calendar: calendar, maximum: maximum)
+                            } label: {
+                                Text(text(value)).font(PPPetProfileFont.body())
+                                    .foregroundStyle(isSelected ? Color.ppAccentText : Color.ppTextPrimary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .background(isSelected ? Color.ppSoftRose : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            }
+                            .buttonStyle(PPPetProfilePressStyle())
+                            .accessibilityLabel(label + " " + text(value))
+                            .accessibilityAddTraits(isSelected ? .isSelected : [])
+                            .id(value)
+                        }
+                    }.padding(4)
+                }
+                .frame(height: typeSize.isAccessibilitySize ? 210 : 230)
+                .onAppear { proxy.scrollTo(selected(component), anchor: .center) }
+                .onChange(of: selected(component)) { proxy.scrollTo($0, anchor: .center) }
+            }
+            .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }.frame(maxWidth: .infinity)
+    }
+}
+
+/// Reusable binding adapter for existing date-only and date-time forms.
+struct PPPetDateField: View {
+    let title: String
+    @Binding var selection: Date
+    var maximum: Date? = nil
+    var includesTime = false
+    @State private var presented = false
+    @Environment(\.locale) private var locale
+
+    init(title: String, selection: Binding<Date>, maximum: Date? = nil, includesTime: Bool = false) {
+        self.title = title
+        _selection = selection
+        self.maximum = maximum
+        self.includesTime = includesTime
+    }
+
+    private var display: String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.dateStyle = .medium
+        formatter.timeStyle = includesTime ? .short : .none
+        return formatter.string(from: selection)
+    }
+    var body: some View {
+        Button { presented = true } label: {
+            HStack(spacing: 8) {
+                Text(title).font(PPPetProfileFont.medium()).foregroundStyle(Color.ppTextPrimary)
+                Spacer(minLength: 8)
+                Text(display).font(PPPetProfileFont.body()).foregroundStyle(Color.ppAccentText)
+                    .multilineTextAlignment(.trailing)
+                Image(systemName: "calendar").foregroundStyle(Color.ppAccentText).accessibilityHidden(true)
+            }.frame(minHeight: 44)
+        }
+        .buttonStyle(PPPetProfilePressStyle())
+        .accessibilityLabel(title).accessibilityValue(display)
+        .sheet(isPresented: $presented) {
+            PPPetDateComposer(title: title, initial: selection, maximum: maximum, includesTime: includesTime,
+                              onCancel: { presented = false },
+                              onApply: { selection = $0; presented = false })
+                .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
+                .environment(\.locale, Locale(identifier: Language.isRTL() ? "ar_QA" : "en_QA"))
+        }
+    }
+}
+
+private struct PPPassportGroupForm: UIViewRepresentable {
+    let group: PPCompanionPassportGroup
+    @Binding var draft: [String: String]
+    @Binding var height: CGFloat
+    let onPick: (PPCompanionPassportField) -> Void
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.layoutDirection) private var direction
+
+    final class Coordinator {
+        var parent: PPPassportGroupForm
+        var key = ""
+        init(_ parent: PPPassportGroupForm) { self.parent = parent }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    private var key: String { "\(group.id)-\(scheme)-\(contrast)-\(typeSize)-\(direction)" }
+    private func style() -> PPFormStyle {
+        let style = PPPetEditorFormStyleFactory.detailsStyle(colorScheme: scheme, contrast: contrast)
+        style.minimumTextViewFieldHeight = 100
+        return style
+    }
+    private func display(_ field: PPCompanionPassportField) -> String {
+        let value = draft[field.id] ?? ""
+        switch field.kind {
+        case .choice: return value.isEmpty ? PPPetLang("passport_no_data") : PPPetLang("passport_choice_" + value)
+        case .date, .futureDate: return PPCompanionPassportDate.date(value).map(PPPetDateText) ?? PPPetLang("passport_date_set")
+        default: return value
+        }
+    }
+    func makeUIView(context: Context) -> PPFormEngineHostContainerView {
+        let container = PPFormEngineHostContainerView(formView: PPFormEngineView(style: style()))
+        connect(container, context.coordinator)
+        rebuild(container.formView, context.coordinator)
+        return container
+    }
+    func updateUIView(_ container: PPFormEngineHostContainerView, context: Context) {
+        let coordinator = context.coordinator
+        connect(container, coordinator)
+        let form = container.formView
+        if coordinator.key != key {
+            form.endEditing(true); form.style = style(); rebuild(form, coordinator); container.refreshHeight()
+        } else {
+            for field in group.fields {
+                let row = form.row(forIdentifier: field.id)
+                guard row?.textField?.markedTextRange == nil, row?.textView?.markedTextRange == nil else { continue }
+                let text = display(field)
+                if form.value(forIdentifier: field.id) != text { form.setValue(text, forIdentifier: field.id) }
+                row?.pickerButton?.accessibilityValue = text
+            }
+        }
+    }
+    @available(iOS 16.0, *)
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: PPFormEngineHostContainerView, context: Context) -> CGSize? {
+        guard let width = proposal.width ?? (uiView.bounds.width > 0 ? uiView.bounds.width : nil), width > 0 else { return nil }
+        return CGSize(width: width, height: uiView.fittingHeight(forWidth: width))
+    }
+    private func connect(_ container: PPFormEngineHostContainerView, _ coordinator: Coordinator) {
+        coordinator.parent = self
+        container.onHeightChange = { [weak coordinator] size in
+            guard let coordinator, abs(coordinator.parent.height - size) > 0.5 else { return }
+            coordinator.parent.height = size
+        }
+    }
+    private func rebuild(_ form: PPFormEngineView, _ coordinator: Coordinator) {
+        coordinator.key = key
+        form.validatesOnChange = false
+        let configs = group.fields.map { field -> PPFormFieldConfig in
+            let type: PPFormInputType
+            switch field.kind {
+            case .choice, .date, .futureDate: type = .picker
+            case .note: type = .textView
+            case .weight: type = .number
+            case .text: type = .text
+            }
+            let config = PPFormFieldConfig.field(withIdentifier: field.id, title: field.title,
+                                                  placeholder: PPPetLang("passport_optional"), inputType: type)
+            config.value = display(field)
+            if case .weight = field.kind { config.keyboardType = .decimalPad }
+            if type == .picker {
+                config.pickerTapBlock = { [weak coordinator, weak form] _, _ in
+                    form?.endEditing(true); coordinator?.parent.onPick(field)
+                }
+            } else {
+                config.textChangeBlock = { [weak coordinator] _, text in
+                    coordinator?.parent.draft[field.id] = String(text.prefix(800))
+                }
+            }
+            return config
+        }
+        form.setFields(configs)
+        for field in group.fields {
+            guard let row = form.row(forIdentifier: field.id) else { continue }
+            row.titleLabel.numberOfLines = 0
+            row.titleLabel.isAccessibilityElement = false
+            row.titleLabel.adjustsFontForContentSizeCategory = true
+            row.textField?.adjustsFontForContentSizeCategory = true
+            row.textView?.adjustsFontForContentSizeCategory = true
+            if let button = row.pickerButton {
+                row.textField?.isAccessibilityElement = false
+                button.accessibilityLabel = field.title
+                button.accessibilityValue = display(field)
+                button.accessibilityIdentifier = "petPassport." + field.id
+            } else {
+                row.textField?.accessibilityLabel = field.title
+                row.textView?.accessibilityLabel = field.title
+                row.textField?.accessibilityIdentifier = "petPassport." + field.id
+                row.textView?.accessibilityIdentifier = "petPassport." + field.id
+            }
+        }
+    }
+}
+
 private struct PPCompanionPassportEditorSheet: View {
     let group: PPCompanionPassportGroup
     let initial: [String: String]
@@ -2214,106 +2571,100 @@ private struct PPCompanionPassportEditorSheet: View {
         _draft = State(initialValue: initial)
     }
 
+    @State private var measuredHeight: CGFloat = 600
+    @State private var selectionField: PPCompanionPassportField?
+
+    @ViewBuilder private var engine: some View {
+        let form = PPPassportGroupForm(group: group, draft: $draft, height: $measuredHeight,
+                                       onPick: { selectionField = $0 })
+        if #available(iOS 16.0, *) { form }
+        else { form.frame(height: measuredHeight) }
+    }
+
     var body: some View {
-        NavigationView {
+        VStack(spacing: 0) {
+            PPPetSheetHeader(title: group.title, primaryTitle: PPPetLang("Done"),
+                             onCancel: { if draft == initial { dismiss() } else { showDiscard = true } },
+                             onDone: apply)
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 14) {
                     Label(PPPetLang("passport_owner_reported"), systemImage: "lock.shield")
                         .font(PPPetProfileFont.footnote()).foregroundStyle(Color.ppTextSecondary)
-                    ForEach(group.fields) { field in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(field.title).font(PPPetProfileFont.headline()).foregroundStyle(Color.ppTextPrimary)
-                            fieldView(field)
-                            if field.id == "nextCheckup" {
-                                Text(PPPetLang("passport_future_checkup")).font(PPPetProfileFont.footnote()).foregroundStyle(Color.ppTextSecondary)
-                            }
-                        }
-                        .padding(14)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .ppPetSurface(radius: 16, tint: .ppSurface, elevation: false)
+                        .fixedSize(horizontal: false, vertical: true)
+                    engine
+                    if group.fields.contains(where: { $0.id == "nextCheckup" }) {
+                        Text(PPPetLang("passport_future_checkup")).font(PPPetProfileFont.footnote())
+                            .foregroundStyle(Color.ppTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .padding(20)
-                .frame(maxWidth: 600)
-                .frame(maxWidth: .infinity)
-            }
-            .background(Color.ppBackground.ignoresSafeArea())
-            .navigationTitle(group.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(PPPetLang("Cancel")) { if draft == initial { dismiss() } else { showDiscard = true } }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(PPPetLang("Done"), action: apply)
-                        .font(PPPetProfileFont.headline())
-                }
-            }
-            .confirmationDialog(PPPetLang("passport_discard"), isPresented: $showDiscard, titleVisibility: .visible) {
-                Button(PPPetLang("passport_discard_action"), role: .destructive) { dismiss() }
-                Button(PPPetLang("passport_keep_editing"), role: .cancel) {}
-            }
-            .alert(PPPetLang("passport_invalid_weight"), isPresented: $invalidWeight) {
-                Button(PPPetLang("Done"), role: .cancel) {}
+                .padding(20).frame(maxWidth: 600).frame(maxWidth: .infinity)
             }
         }
-        .navigationViewStyle(.stack)
+        .background(Color.ppBackground.ignoresSafeArea())
+        .font(PPPetProfileFont.body())
+        .sheet(item: $selectionField) { field in
+            picker(field)
+                .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
+                .environment(\.locale, Locale(identifier: Language.isRTL() ? "ar_QA" : "en_QA"))
+        }
+        .confirmationDialog(PPPetLang("passport_discard"), isPresented: $showDiscard, titleVisibility: .visible) {
+            Button(PPPetLang("passport_discard_action"), role: .destructive) { dismiss() }
+            Button(PPPetLang("passport_keep_editing"), role: .cancel) {}
+        }
+        .alert(PPPetLang("passport_invalid_weight"), isPresented: $invalidWeight) {
+            Button(PPPetLang("Done"), role: .cancel) {}
+        }
         .interactiveDismissDisabled(draft != initial)
         .tint(.ppAccentText)
     }
 
-    private func binding(_ key: String) -> Binding<String> {
-        Binding(get: { draft[key] ?? "" }, set: { draft[key] = String($0.prefix(800)) })
-    }
-
-    @ViewBuilder private func fieldView(_ field: PPCompanionPassportField) -> some View {
+    @ViewBuilder private func picker(_ field: PPCompanionPassportField) -> some View {
         switch field.kind {
         case let .choice(options):
-            Picker(field.title, selection: binding(field.id)) {
-                Text(PPPetLang("passport_no_data")).tag("")
-                ForEach(options, id: \.self) { value in
-                    Text(PPPetLang("passport_choice_" + value)).tag(value)
+            VStack(spacing: 0) {
+                PPPetSheetHeader(title: field.title, primaryTitle: PPPetLang("Done"),
+                                 onCancel: { selectionField = nil }, onDone: { selectionField = nil })
+                ScrollView {
+                    VStack(spacing: 8) {
+                        ForEach([""] + options, id: \.self) { option in
+                            let selected = (draft[field.id] ?? "") == option
+                            Button {
+                                draft[field.id] = option
+                                selectionField = nil
+                            } label: {
+                                HStack {
+                                    Text(option.isEmpty ? PPPetLang("passport_no_data") : PPPetLang("passport_choice_" + option))
+                                        .font(PPPetProfileFont.body()).fixedSize(horizontal: false, vertical: true)
+                                    Spacer(minLength: 8)
+                                    if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
+                                }
+                                .foregroundStyle(selected ? Color.ppAccentText : Color.ppTextPrimary)
+                                .padding(12).frame(minHeight: 48)
+                                .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
+                            .buttonStyle(PPPetProfilePressStyle())
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                        }
+                    }.padding(20).frame(maxWidth: 600).frame(maxWidth: .infinity)
                 }
-            }
-            .pickerStyle(.menu)
-            .frame(minHeight: 44)
+            }.background(Color.ppBackground.ignoresSafeArea())
         case .date, .futureDate:
-            let existing = PPCompanionPassportDate.date(draft[field.id])
-            if let existing {
-                if case .futureDate = field.kind {
-                    DatePicker(field.title, selection: dateBinding(field.id, fallback: existing), displayedComponents: .date)
-                        .labelsHidden()
-                } else {
-                    DatePicker(field.title, selection: dateBinding(field.id, fallback: existing), in: ...Date(), displayedComponents: .date)
-                        .labelsHidden()
-                }
-                Button(PPPetLang("passport_clear_date")) { draft.removeValue(forKey: field.id) }
-                    .font(PPPetProfileFont.footnote()).frame(minHeight: 44)
-            } else {
-                Button(PPPetLang("passport_date_set")) {
-                    draft[field.id] = PPCompanionPassportDate.formatter().string(from: Date())
-                }
-                .frame(minHeight: 44)
-            }
-        case .note:
-            TextEditor(text: binding(field.id))
-                .font(PPPetProfileFont.body())
-                .frame(minHeight: 100)
-                .accessibilityLabel(field.title)
-        case .weight:
-            TextField(PPPetLang("passport_optional"), text: binding(field.id))
-                .font(PPPetProfileFont.body()).keyboardType(.decimalPad)
-                .frame(minHeight: 44).accessibilityLabel(field.title)
-        case .text:
-            TextField(PPPetLang("passport_optional"), text: binding(field.id))
-                .font(PPPetProfileFont.body())
-                .frame(minHeight: 44).accessibilityLabel(field.title)
+            let maxDate: Date? = {
+                if case .futureDate = field.kind { return nil }
+                return Date()
+            }()
+            PPPetDateComposer(title: field.title, initial: PPCompanionPassportDate.date(draft[field.id]) ?? Date(),
+                              maximum: maxDate, onCancel: { selectionField = nil },
+                              onApply: {
+                                  draft[field.id] = PPCompanionPassportDate.formatter().string(from: $0)
+                                  selectionField = nil
+                              }, onClear: {
+                                  draft.removeValue(forKey: field.id)
+                                  selectionField = nil
+                              })
+        default: EmptyView()
         }
-    }
-
-    private func dateBinding(_ key: String, fallback: Date) -> Binding<Date> {
-        Binding(get: { PPCompanionPassportDate.date(draft[key]) ?? fallback },
-                set: { draft[key] = PPCompanionPassportDate.formatter().string(from: $0) })
     }
 
     private func apply() {
@@ -3006,9 +3357,9 @@ private struct PPCompanionCareRecordEditor: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
                 .frame(minWidth: 68, minHeight: 44)
-                .background(primary && enabled ? Color.ppPrimary : Color.ppSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(primary && enabled ? Color.ppPrimary : Color.ppSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .strokeBorder(Color.ppSurfaceBorder.opacity(0.6), lineWidth: 0.8)
                         .allowsHitTesting(false)
                 }
@@ -3090,7 +3441,12 @@ private struct PPCompanionCareRecordEditor: View {
         }
     }
 
-    private func pickerSheet(_ target: PickerTarget) -> some View {
+    @ViewBuilder private func pickerSheet(_ target: PickerTarget) -> some View {
+        if target == .date {
+            PPPetDateComposer(title: PPPetLang("passport_record_date"), initial: date, maximum: Date(),
+                              onCancel: { activePicker = nil },
+                              onApply: { date = $0; activePicker = nil })
+        } else {
         VStack(spacing: 12) {
             HStack {
                 Text(PPPetLang(target == .kind ? "passport_record_kind" : "passport_record_date"))
@@ -3124,10 +3480,7 @@ private struct PPCompanionCareRecordEditor: View {
                             .accessibilityAddTraits(kind == option ? .isSelected : [])
                         }
                     } else {
-                        DatePicker(PPPetLang("passport_record_date"), selection: $date, in: ...Date(), displayedComponents: .date)
-                            .datePickerStyle(.graphical)
-                            .font(PPPetProfileFont.body())
-                            .labelsHidden()
+                        EmptyView()
                     }
                 }
                 .frame(maxWidth: 560)
@@ -3137,6 +3490,7 @@ private struct PPCompanionCareRecordEditor: View {
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.ppBackground.ignoresSafeArea())
+        }
     }
 
     private func save() {
