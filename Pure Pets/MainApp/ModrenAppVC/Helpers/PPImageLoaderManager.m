@@ -13,6 +13,9 @@
 #import "PPImageLoaderManager.h"
 #import <SDWebImage/SDWebImage.h>
 #import <os/signpost.h>
+#import <objc/runtime.h>
+
+static const void *PPImageRequestIdentityKey = &PPImageRequestIdentityKey;
 
 static os_log_t PPImagePerformanceLog(void) {
     static os_log_t log;
@@ -115,6 +118,8 @@ static os_log_t PPImagePerformanceLog(void) {
         @"contents": [NSNull null]
     };
     [self cancelImageLoadForImageView:imageView];
+    NSObject *requestIdentity = [NSObject new];
+    objc_setAssociatedObject(imageView, PPImageRequestIdentityKey, requestIdentity, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
     if (urlString.length == 0) {
         imageView.image = placeholder;
@@ -144,7 +149,7 @@ static os_log_t PPImagePerformanceLog(void) {
 
     os_log_t log = PPImagePerformanceLog();
     os_signpost_id_t imageSignpostID = os_signpost_id_generate(log);
-    os_signpost_interval_begin(log, imageSignpostID, "image.fetch", "url=%{public}@", urlString ?: @"");
+    os_signpost_interval_begin(log, imageSignpostID, "image.fetch");
 
     SDWebImageOptions options =
         SDWebImageRetryFailed |
@@ -165,27 +170,19 @@ static os_log_t PPImagePerformanceLog(void) {
         os_signpost_interval_end(log, imageSignpostID, "image.fetch", "cached=%d error=%d", (cacheType != SDImageCacheTypeNone), (error != nil));
         NSString *completedURLString = imageURL.absoluteString ?: urlString;
 
-        if (!image || !weakImageView) {
-            if (complation) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    complation(image, completedURLString);
-                });
-            }
-            return;
-        }
-
-        os_signpost_id_t displaySignpostID = os_signpost_id_generate(log);
-        os_signpost_interval_begin(log, displaySignpostID, "image.display", "width=%f height=%f", image.size.width, image.size.height);
-
         dispatch_async(dispatch_get_main_queue(), ^{
-            [self applyImage:image
-                 toImageView:weakImageView
-               transitionStyle:transitionStyle
-                     fromCache:(cacheType != SDImageCacheTypeNone)];
-            os_signpost_interval_end(log, displaySignpostID, "image.display");
-            if (complation) {
-                complation(image, completedURLString);
+            UIImageView *boundView = weakImageView;
+            if (!boundView || objc_getAssociatedObject(boundView, PPImageRequestIdentityKey) != requestIdentity) return;
+            if (!image) {
+                if (complation) complation(nil, completedURLString);
+                return;
             }
+            os_signpost_id_t displaySignpostID = os_signpost_id_generate(log);
+            os_signpost_interval_begin(log, displaySignpostID, "image.display", "width=%f height=%f", image.size.width, image.size.height);
+            [self applyImage:image toImageView:boundView transitionStyle:transitionStyle
+                   fromCache:(cacheType != SDImageCacheTypeNone)];
+            os_signpost_interval_end(log, displaySignpostID, "image.display");
+            if (complation) complation(image, completedURLString);
         });
     }];
 }
@@ -213,6 +210,7 @@ static os_log_t PPImagePerformanceLog(void) {
 }
 
 - (void)cancelImageLoadForImageView:(UIImageView *)imageView {
+    objc_setAssociatedObject(imageView, PPImageRequestIdentityKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [imageView sd_cancelCurrentImageLoad];
 }
 

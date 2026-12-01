@@ -1153,7 +1153,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
             return;
         }
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (![self isRefreshGenerationCurrent:generation]) {
+            if (![self isRefreshGenerationCurrent:generation] || ![[self currentUserID] isEqualToString:uid]) {
                 return;
             }
             if (error) {
@@ -1187,7 +1187,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
             return;
         }
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (![self isRefreshGenerationCurrent:generation]) {
+            if (![self isRefreshGenerationCurrent:generation] || ![[self currentUserID] isEqualToString:uid]) {
                 return;
             }
             if (error) {

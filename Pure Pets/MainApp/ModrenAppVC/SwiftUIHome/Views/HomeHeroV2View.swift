@@ -476,6 +476,8 @@ private struct HomeHeroV2PlateRenderer: UIViewRepresentable {
         private var usesStaticShape = false
         private var lastSize: CGSize = .zero
         private var applicationActive = false
+        private var motionUpdateScheduled = false
+        private var motionSettleWork: DispatchWorkItem?
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -564,16 +566,28 @@ private struct HomeHeroV2PlateRenderer: UIViewRepresentable {
                     observedScrollView = scroll
                     scrollObservations = [
                         scroll.observe(\.contentOffset, options: [.new]) { [weak self] _, _ in
-                            Task { @MainActor [weak self] in self?.updateMotion() }
-                        },
-                        scroll.observe(\.bounds, options: [.new]) { [weak self] _, _ in
-                            Task { @MainActor [weak self] in self?.updateMotion() }
+                            Task { @MainActor [weak self] in self?.scheduleMotionUpdate() }
                         }
                     ]
                     return
                 }
                 ancestor = view.superview
             }
+        }
+
+        private func scheduleMotionUpdate() {
+            if !motionUpdateScheduled {
+                motionUpdateScheduled = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+                    guard let self else { return }
+                    self.motionUpdateScheduled = false
+                    self.updateMotion()
+                }
+            }
+            motionSettleWork?.cancel()
+            let settle = DispatchWorkItem { [weak self] in self?.updateMotion() }
+            motionSettleWork = settle
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: settle)
         }
 
         private var isInViewport: Bool {
@@ -595,7 +609,8 @@ private struct HomeHeroV2PlateRenderer: UIViewRepresentable {
                 membrane.removeAnimation(forKey: "home.plate.contour")
                 return
             }
-            let shouldRun = motionEnabled && applicationActive && isInViewport
+            let scrolling = observedScrollView.map { $0.isDragging || $0.isDecelerating || $0.isTracking } ?? false
+            let shouldRun = motionEnabled && applicationActive && !scrolling && !ProcessInfo.processInfo.isLowPowerModeEnabled && isInViewport
             if shouldRun, !hasPlayedContour, membrane.animation(forKey: "home.plate.contour") == nil {
                 hasPlayedContour = true
                 // Integer harmonics close exactly after one revolution. Sampling
@@ -621,6 +636,8 @@ private struct HomeHeroV2PlateRenderer: UIViewRepresentable {
         }
 
         func stop() {
+            motionSettleWork?.cancel()
+            motionSettleWork = nil
             scrollObservations.removeAll()
             lifecycleObservers.forEach(NotificationCenter.default.removeObserver)
             lifecycleObservers.removeAll()
@@ -674,9 +691,7 @@ struct HomeHeroV2ArtworkAsset {
     }
 }
 
-/// SwiftUI bridge for the exact category-artwork pipeline owned by
-/// `PPMainKindsCell`. It reuses `PPImageLoaderManager`'s SDWebImage cache,
-/// retry/scale-down policy, request cancellation, and no-transition behavior.
+/// Home category artwork shares the SwiftUI and product image cache.
 @available(iOS 15.0, *)
 private struct HomeHeroV2MainKindArtwork: UIViewRepresentable {
     let urlString: String
@@ -686,6 +701,7 @@ private struct HomeHeroV2MainKindArtwork: UIViewRepresentable {
         weak var imageView: UIImageView?
         var boundURL: String?
         var generation: UInt = 0
+        var task: AppRemoteImageTask?
     }
 
     func makeCoordinator() -> Coordinator {
@@ -732,19 +748,14 @@ private struct HomeHeroV2MainKindArtwork: UIViewRepresentable {
         let expectedGeneration = context.coordinator.generation
         context.coordinator.boundURL = urlString
 
-        PPImageLoaderManager.shared().setImage(
-            on: imageView,
-            url: urlString,
-            placeholder: resolvedPlaceholder,
-            transitionStyle: .none
-        ) { [weak imageView, weak coordinator = context.coordinator] image, _ in
-            guard let imageView,
-                  let coordinator,
+        context.coordinator.task?.cancel()
+        imageView.image = resolvedPlaceholder
+        context.coordinator.task = AppRemoteImagePipeline.load(
+            urlString: urlString, displaySize: CGSize(width: 320, height: 320)
+        ) { [weak imageView, weak coordinator = context.coordinator] image in
+            guard let imageView, let coordinator,
                   coordinator.generation == expectedGeneration,
-                  coordinator.boundURL == urlString,
-                  let image else {
-                return
-            }
+                  coordinator.boundURL == urlString, let image else { return }
             imageView.image = image.withRenderingMode(.alwaysOriginal)
         }
     }
@@ -756,7 +767,8 @@ private struct HomeHeroV2MainKindArtwork: UIViewRepresentable {
         coordinator.generation &+= 1
         coordinator.boundURL = nil
         if let imageView = coordinator.imageView {
-            PPImageLoaderManager.shared().cancelImageLoad(for: imageView)
+            coordinator.task?.cancel()
+            coordinator.task = nil
             imageView.image = nil
         }
         coordinator.imageView = nil
@@ -818,7 +830,7 @@ private struct HomeHeroV2Artwork: View {
             HomeRemoteImage(
                 urlString: remoteImageURL,
                 placeholder: asset.localImage,
-                contentMode: .scaleAspectFit
+                contentMode: .scaleAspectFit, displaySize: CGSize(width: side, height: side)
             )
             .clipShape(Circle())
             .overlay {

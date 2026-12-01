@@ -18,6 +18,8 @@ struct HomePreparedProductImage: UIViewRepresentable {
 
     func updateUIView(_ view: UIImageView, context: Context) {
         guard !context.coordinator.loaded || context.coordinator.url != url else { return }
+        context.coordinator.generation &+= 1
+        let generation = context.coordinator.generation
         context.coordinator.loaded = true
         context.coordinator.url = url
         context.coordinator.task?.cancel()
@@ -28,18 +30,20 @@ struct HomePreparedProductImage: UIViewRepresentable {
         coordinator.task = AppRemoteImagePipeline.load(
             urlString: url, cacheKey: url, displaySize: CGSize(width: 240, height: 144)
         ) { [weak view, weak coordinator] image in
-            guard let image, coordinator?.url == url else { return }
+            guard let image, coordinator?.url == url, coordinator?.generation == generation else { return }
             view?.image = image
         }
     }
 
     static func dismantleUIView(_ view: UIImageView, coordinator: Coordinator) {
+        coordinator.generation &+= 1
         coordinator.url = nil
         coordinator.task?.cancel()
     }
 
     final class Coordinator {
         var loaded = false
+        var generation: UInt = 0
         var url: String?
         var task: AppRemoteImageTask?
     }

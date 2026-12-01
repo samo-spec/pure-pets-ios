@@ -1,6 +1,28 @@
 import SwiftUI
 import UIKit
 import Kingfisher
+import CryptoKit
+import FirebaseAuth
+
+/// Exact URL identity (including authorization/version query items), scoped
+/// to the signed-in user. Presentation IDs are not content versions.
+private enum PPImageIdentity {
+    static var scope: String {
+        Auth.auth().currentUser.map { "user:" + $0.uid } ?? "guest"
+    }
+    // Kingfisher defaults to an unbounded disk cache. Bound the shared cache
+    // and keep decoded thumbnails warm for common back-navigation sessions.
+    static let configureCache: Void = {
+        ImageCache.default.memoryStorage.config.totalCostLimit = 80 * 1024 * 1024
+        ImageCache.default.memoryStorage.config.expiration = .seconds(600)
+        ImageCache.default.diskStorage.config.sizeLimit = 300 * 1024 * 1024
+    }()
+    static func cacheKey(_ url: URL, scope: String) -> String {
+        let material = "\(scope.utf8.count):\(scope)\(url.absoluteString)"
+        return "pp.image.v1." + SHA256.hash(data: Data(material.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
 
 /// The single SwiftUI owner for remote-image retrieval, processing, caching,
 /// placeholders, retry, transitions, and cancellation.
@@ -147,6 +169,7 @@ struct AppRemoteImage: View {
     @ViewBuilder
     var body: some View {
         if let resource {
+            let scope = PPImageIdentity.scope
             KFImage(source: resource.convertToSource())
                 .placeholder { loadingPlaceholder }
                 .onFailureView { retryableFailurePlaceholder }
@@ -158,12 +181,13 @@ struct AppRemoteImage: View {
                 .fade(duration: reduceMotion ? 0 : fadeDuration)
                 .cancelOnDisappear(true)
                 .onSuccess { result in
+                    guard PPImageIdentity.scope == scope else { return }
                     onImageLoaded?(result.image)
                 }
                 .resizable()
                 .interpolation(.high)
                 .aspectRatio(contentMode: contentMode)
-                .id(loadIdentity)
+                .id("\(resource.cacheKey)|\(retryID.uuidString)")
         } else {
             failurePlaceholder
         }
@@ -171,9 +195,10 @@ struct AppRemoteImage: View {
 
     private var resource: KF.ImageResource? {
         guard let url else { return nil }
+        _ = PPImageIdentity.configureCache
         return KF.ImageResource(
             downloadURL: url,
-            cacheKey: cacheKey ?? url.absoluteString
+            cacheKey: PPImageIdentity.cacheKey(url, scope: PPImageIdentity.scope)
         )
     }
 
@@ -182,10 +207,6 @@ struct AppRemoteImage: View {
             return DefaultImageProcessor.default
         }
         return DownsamplingImageProcessor(size: displaySize)
-    }
-
-    private var loadIdentity: String {
-        "\(url?.absoluteString ?? "invalid")|\(cacheKey ?? "")|\(retryID.uuidString)"
     }
 
     @ViewBuilder
@@ -278,8 +299,18 @@ struct AppRemoteImage: View {
 /// Kingfisher cache and request policy as ``AppRemoteImage``.
 final class AppRemoteImageTask {
     fileprivate var task: DownloadTask?
+    private let lock = NSLock()
+    private var cancelled = false
+
+    fileprivate var isCancelled: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return cancelled
+    }
 
     func cancel() {
+        lock.lock()
+        cancelled = true
+        lock.unlock()
         task?.cancel()
         task = nil
     }
@@ -301,9 +332,11 @@ enum AppRemoteImagePipeline {
             return nil
         }
 
+        _ = PPImageIdentity.configureCache
+        let scope = PPImageIdentity.scope
         let resource = KF.ImageResource(
             downloadURL: url,
-            cacheKey: normalized(cacheKey) ?? url.absoluteString
+            cacheKey: PPImageIdentity.cacheKey(url, scope: scope)
         )
         var options: KingfisherOptionsInfo = [
             .scaleFactor(UIScreen.main.scale),
@@ -327,6 +360,8 @@ enum AppRemoteImagePipeline {
             options: options
         ) { result in
             DispatchQueue.main.async {
+                request.task = nil
+                guard !request.isCancelled, PPImageIdentity.scope == scope else { return }
                 completion(try? result.get().image)
             }
         }

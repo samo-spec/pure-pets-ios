@@ -535,12 +535,20 @@ static const CFTimeInterval kPPNavRetryDelay = 0.20;
         return NO;
     }
 
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self pushViewControllerSafely:viewController from:sourceVC animated:animated];
+        });
+        return NO;
+    }
     UINavigationController *nav = [self currentNavigationControllerFor:sourceVC];
+    UIViewController *expectedTop = nav.topViewController;
+    if (!expectedTop) return NO;
     if (![self pp_canNavigateWithNavigationController:nav]) {
         // Retry once after transient transitions (e.g. just-dismissed sheet).
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kPPNavRetryDelay * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
-            if (![self pp_canNavigateWithNavigationController:nav]) {
+            if (nav.topViewController != expectedTop || ![self pp_canNavigateWithNavigationController:nav]) {
                 return;
             }
             if (viewController.navigationController || viewController.parentViewController || viewController.presentingViewController) {
@@ -551,13 +559,7 @@ static const CFTimeInterval kPPNavRetryDelay = 0.20;
         return NO;
     }
 
-    if (![NSThread isMainThread]) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [nav pushViewController:viewController animated:animated];
-        });
-    } else {
-        [nav pushViewController:viewController animated:animated];
-    }
+    [nav pushViewController:viewController animated:animated];
     return YES;
 }
 

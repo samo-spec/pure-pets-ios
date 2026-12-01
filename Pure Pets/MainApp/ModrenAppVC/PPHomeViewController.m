@@ -152,6 +152,7 @@ static NSArray<MainKindsModel *> *PPHomeShellMainKinds(void)
 - (void)viewWillDisappear:(BOOL)animated
 {
     [super viewWillDisappear:animated];
+    [self.homeHostingController homeWillDisappear];
     [self.navigationController setNavigationBarHidden:NO animated:animated];
 }
 

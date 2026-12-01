@@ -110,6 +110,11 @@ final class HomeStore: ObservableObject {
     private var initialMainKindID: Int?
     private var orderResolutionGeneration = 0
     private var started = false
+    private static let visibilityRefreshInterval: TimeInterval = 60
+    private var lastAcceptedRefresh: TimeInterval?
+    private var pendingPublicEvents: [HomeRepositoryEvent] = []
+    private var pendingPublicFlush: DispatchWorkItem?
+
     private var visible = false
     private var sceneActive = true
     private var heroInteractionActive = false
@@ -179,6 +184,7 @@ final class HomeStore: ObservableObject {
         heroRotationTask?.cancel()
         promotionRotationTask?.cancel()
         refreshTimeoutTask?.cancel()
+        pendingPublicFlush?.cancel()
         pendingCategoryNavigationWorkItem?.cancel()
         observers.forEach(NotificationCenter.default.removeObserver)
     }
@@ -194,6 +200,7 @@ final class HomeStore: ObservableObject {
         started = true
         state.phase = state.config.cameFromCache ? .warmLoading : .coldLoading
         repository.start()
+        lastAcceptedRefresh = ProcessInfo.processInfo.systemUptime
         restartHeroRotation()
         restartPromotionRotation()
     }
@@ -211,7 +218,7 @@ final class HomeStore: ObservableObject {
         visible = value
         if value {
             state.bottomContentClearance = router.bottomContentClearance()
-            repository.refresh()
+            refreshOnVisibilityIfNeeded()
             broadcastActiveAccentColorIfNeeded()
         }
         restartHeroRotation()
@@ -222,10 +229,17 @@ final class HomeStore: ObservableObject {
         guard sceneActive != active else { return }
         sceneActive = active
         if active && visible {
-            repository.refresh()
+            refreshOnVisibilityIfNeeded()
         }
         restartHeroRotation()
         restartPromotionRotation()
+    }
+
+    private func refreshOnVisibilityIfNeeded() {
+        guard !refreshCompletionPending else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if let lastAcceptedRefresh, now - lastAcceptedRefresh < Self.visibilityRefreshInterval { return }
+        if repository.refresh() { lastAcceptedRefresh = now }
     }
 
     func setReduceMotion(_ enabled: Bool) {
@@ -245,6 +259,7 @@ final class HomeStore: ObservableObject {
     func setSwitchControlRunning(_ enabled: Bool) {
         guard switchControlRunning != enabled else { return }
         switchControlRunning = enabled
+        restartHeroRotation()
         restartPromotionRotation()
     }
 
@@ -828,12 +843,57 @@ final class HomeStore: ObservableObject {
     }
 
     private func handle(_ event: HomeRepositoryEvent) {
-        let settledSource = sourceRawValue(for: event)
-        let affectedSectionIDs = settledSource.map(sectionIDsAffected) ?? []
-        let previousFingerprints = sectionPresentationFingerprints(
-            for: affectedSectionIDs
-        )
+        // Only public catalog events may wait for a frame. Account, location,
+        // connectivity and error events keep their original delivery order.
+        switch event {
+        case .mainKinds, .promotions, .accessories, .food, .medicines,
+             .advertisements, .services:
+            pendingPublicEvents.append(event)
+            guard pendingPublicFlush == nil else { return }
+            let work = DispatchWorkItem { [weak self] in self?.flushPublicEvents() }
+            pendingPublicFlush = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.016, execute: work)
+        default:
+            flushPublicEvents()
+            handleBatch([event])
+        }
+    }
 
+    private func flushPublicEvents() {
+        pendingPublicFlush?.cancel()
+        pendingPublicFlush = nil
+        guard !pendingPublicEvents.isEmpty else { return }
+        let events = pendingPublicEvents
+        pendingPublicEvents.removeAll(keepingCapacity: true)
+        handleBatch(events)
+    }
+
+    private func handleBatch(_ events: [HomeRepositoryEvent]) {
+        let sources = Set(events.compactMap { sourceRawValue(for: $0) })
+        let affected = sources.reduce(into: Set<Int>()) { result, source in
+            result.formUnion(sectionIDsAffected(by: source))
+        }
+        let previous = sectionPresentationFingerprints(for: affected)
+        var needsBuyAgain = false
+        let signpostID = OSSignpostID(log: Self.refreshLog)
+        os_signpost(.begin, log: Self.refreshLog, name: "home.event.batch", signpostID: signpostID, "events=%d", events.count)
+        defer { os_signpost(.end, log: Self.refreshLog, name: "home.event.batch", signpostID: signpostID) }
+        for event in events { applyEvent(event, needsBuyAgain: &needsBuyAgain) }
+        let count = PPHomeDataBridge.currentCartItemCount()
+        if state.cartCount != count { state.cartCount = count }
+        let language = Language.currentLanguageCode() ?? "ar"
+        if state.languageCode != language { state.languageCode = language }
+        let rtl = Language.isRTL()
+        if state.isRightToLeft != rtl { state.isRightToLeft = rtl }
+        if needsBuyAgain { resolveBuyAgain() }
+        rebuildState()
+        for source in sources.sorted() {
+            let sectionIDs = sectionIDsAffected(by: source)
+            publishOrQueueSectionReloads(for: source, changedSectionIDs: changedSectionIDs(in: sectionIDs, comparedWith: previous))
+        }
+    }
+
+    private func applyEvent(_ event: HomeRepositoryEvent, needsBuyAgain: inout Bool) {
         switch event {
         case let .mainKinds(models):
             mainKinds = models
@@ -844,7 +904,7 @@ final class HomeStore: ObservableObject {
         case let .accessories(models):
             accessories = models
             markLoaded(PPHomeBridgeSource.accessories.rawValue)
-            resolveBuyAgain()
+            needsBuyAgain = true
         case let .food(models):
             food = models
             markLoaded(PPHomeBridgeSource.food.rawValue)
@@ -870,7 +930,7 @@ final class HomeStore: ObservableObject {
         case let .orders(models):
             recentOrders = models
             markLoaded(PPHomeBridgeSource.orders.rawValue)
-            resolveBuyAgain()
+            needsBuyAgain = true
         case let .homeConfig(
             sections,
             titleViewMode,
@@ -894,17 +954,19 @@ final class HomeStore: ObservableObject {
             }
             markLoaded(PPHomeBridgeSource.homeConfig.rawValue)
         case let .location(locationState, areaName, coordinate, manual):
-            state.location = HomeLocationModel(
+            let location = HomeLocationModel(
                 presentation: locationPresentation(locationState),
                 areaName: areaName,
                 latitude: coordinate?.latitude,
                 longitude: coordinate?.longitude,
                 isManual: manual
             )
+            if state.location != location { state.location = location }
             markLoaded(PPHomeBridgeSource.location.rawValue)
         case let .connectivity(connectivity):
-            state.connectivity = connectivity
-            state.hasStaleContent = connectivity == .offline && hasAnyContent
+            if state.connectivity != connectivity { state.connectivity = connectivity }
+            let stale = connectivity == .offline && hasAnyContent
+            if state.hasStaleContent != stale { state.hasStaleContent = stale }
         case let .failure(sourceRawValue, error):
             sourceErrors[sourceRawValue] = error.localizedDescription
             if sourceRawValue != PPHomeBridgeSource.homeConfig.rawValue {
@@ -912,19 +974,6 @@ final class HomeStore: ObservableObject {
             }
         }
 
-        state.cartCount = PPHomeDataBridge.currentCartItemCount()
-        state.languageCode = Language.currentLanguageCode() ?? "ar"
-        state.isRightToLeft = Language.isRTL()
-        rebuildState()
-        if let settledSource {
-            publishOrQueueSectionReloads(
-                for: settledSource,
-                changedSectionIDs: changedSectionIDs(
-                    in: affectedSectionIDs,
-                    comparedWith: previousFingerprints
-                )
-            )
-        }
     }
 
     private func markLoaded(_ source: Int) {
@@ -971,6 +1020,7 @@ final class HomeStore: ObservableObject {
             return nil
         }
 
+        lastAcceptedRefresh = ProcessInfo.processInfo.systemUptime
         refreshTimeoutTask?.cancel()
         refreshTimeoutTask = Task { [weak self] in
             try? await Task<Never, Never>.sleep(
@@ -1324,6 +1374,7 @@ final class HomeStore: ObservableObject {
             HomeLegacySectionID.buyAgain.rawValue,
         ]
         guard !itemIDs.isEmpty else {
+            guard !buyAgainAccessories.isEmpty else { return }
             let previousFingerprints = sectionPresentationFingerprints(
                 for: affectedSectionIDs
             )
@@ -2766,6 +2817,9 @@ final class HomeStore: ObservableObject {
         guard visible,
               sceneActive,
               !heroInteractionActive,
+              !reduceMotion,
+              !voiceOverRunning,
+              !switchControlRunning,
               state.heroPages.count > 1
         else {
             return
@@ -2844,8 +2898,8 @@ final class HomeStore: ObservableObject {
                 ) { [weak self] _ in
                     Task { @MainActor [weak self] in
                         guard let self else { return }
-                        self.state.cartCount =
-                            PPHomeDataBridge.currentCartItemCount()
+                        let count = PPHomeDataBridge.currentCartItemCount()
+                        if self.state.cartCount != count { self.state.cartCount = count }
                     }
                 }
             )

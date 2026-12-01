@@ -13,7 +13,6 @@
 #import "PPPetProfilesViewController.h"
 #import "PPModernAvatarRenderer.h"
 #import "PPRootTabBarController.h"
-#import "PPBackgroundView.h"
 
 
 #import "PPProfileTextFieldCell.h"
@@ -82,6 +81,9 @@ static CGFloat PPProfileBottomBarClearance(void) {
     _currentFormEngineView = formEngineView;
 
     formEngineView.translatesAutoresizingMaskIntoConstraints = NO;
+    formEngineView.backgroundColor = AppForgroundColr;
+    formEngineView.layer.cornerRadius = PPCornerCard;
+    formEngineView.layer.cornerCurve = kCACornerCurveContinuous;
     [self.contentView addSubview:formEngineView];
 
     [NSLayoutConstraint activateConstraints:@[
@@ -118,9 +120,9 @@ static CGFloat PPProfileBottomBarClearance(void) {
 @property (nonatomic, copy) NSDictionary<NSString *, id> *profileDraftBaseline;
 
 @property (nonatomic, strong) UIView *headerRoot;
+@property (nonatomic, strong) UIStackView *headerIdentityRow;
+@property (nonatomic, strong) NSLayoutConstraint *headerIdentityFullWidth;
 @property (nonatomic, strong) UIView *headerCardView;
-@property (nonatomic, strong) PPWaveCardBGHostingController *waveCardBackgroundController;
-@property (nonatomic, strong) PPBackgroundView *headerBackgroundView;
 @property (nonatomic, strong) UILabel *headerEyebrowLabel;
 @property (nonatomic, strong) UILabel *headerNameLabel;
 @property (nonatomic, strong) UILabel *headerHandleLabel;
@@ -172,9 +174,8 @@ static CGFloat PPProfileBottomBarClearance(void) {
 
 - (void)pp_applyProfileHeroBackgroundPalette
 {
-    [self.headerBackgroundView reapplyPalette];
 
-    self.headerCardView.backgroundColor = UIColor.clearColor;
+    self.headerCardView.backgroundColor = AppForgroundColr;
     self.headerCardView.layer.borderWidth = 0.0;
     [self.headerCardView pp_setBorderColor:UIColor.clearColor];
     [self.headerCardView pp_setShadowColor:UIColor.clearColor];
@@ -182,18 +183,6 @@ static CGFloat PPProfileBottomBarClearance(void) {
     self.headerCardView.layer.shadowRadius = 0.0f;
     self.headerCardView.layer.shadowOffset = CGSizeZero;
     self.headerCardView.layer.shadowPath = nil;
-}
-
-- (void)pp_startProfileHeroBackgroundMotionIfNeeded
-{
-    self.waveCardBackgroundController.animationEnabled = YES;
-    [self.headerBackgroundView startAnimations];
-}
-
-- (void)pp_stopProfileHeroBackgroundMotion
-{
-    self.waveCardBackgroundController.animationEnabled = NO;
-    [self.headerBackgroundView stopAnimations];
 }
 
 - (void)pp_applyProfileCanvasBackground
@@ -292,7 +281,6 @@ static CGFloat PPProfileBottomBarClearance(void) {
     [self BellowIos26Buttons];
     [self pp_applyProfileCanvasBackground];
     [self pp_applyProfileHeroBackgroundPalette];
-    [self pp_startProfileHeroBackgroundMotionIfNeeded];
     [self pp_refreshAvatarImageView];
     [self.tableView reloadData];
 
@@ -324,7 +312,6 @@ static CGFloat PPProfileBottomBarClearance(void) {
     [super viewWillDisappear:animated];
     self.isRunningProfileEntranceAnimation = NO;
     self.allowsCellDisplayAnimation = NO;
-    [self pp_stopProfileHeroBackgroundMotion];
     [PPHUD dismiss];
     if ((self.isMovingFromParentViewController || self.isBeingDismissed) &&
         [self.tabBarController respondsToSelector:@selector(setPremiumTabDockViewHidden:animation:)]) {
@@ -340,8 +327,17 @@ static CGFloat PPProfileBottomBarClearance(void) {
     if (headerWidth <= 0.0) {
         headerWidth = CGRectGetWidth(self.view.bounds);
     }
+    BOOL stackVertically = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory) || headerWidth < 330.0;
+    UILayoutConstraintAxis nextAxis = stackVertically ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+    if (self.headerIdentityRow.axis != nextAxis) {
+        self.headerIdentityFullWidth.active = NO;
+        self.headerIdentityRow.axis = nextAxis;
+        self.headerIdentityRow.alignment = stackVertically ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
+        self.headerIdentityFullWidth.active = stackVertically;
+    }
     CGRect headerBounds = self.headerRoot.bounds;
-    if (ABS(headerBounds.size.width - headerWidth) > 0.5) {
+    BOOL headerWidthChanged = fabs(headerBounds.size.width - headerWidth) > 0.5;
+    if (headerWidthChanged) {
         headerBounds.size.width = headerWidth;
         self.headerRoot.bounds = headerBounds;
     }
@@ -353,9 +349,12 @@ static CGFloat PPProfileBottomBarClearance(void) {
     CGRect frame = self.headerRoot.frame;
     frame.size.width = headerWidth;
     frame.size.height = headerHeight;
-    self.headerRoot.frame = frame;
-    self.tableView.tableHeaderView = self.headerRoot;
-    [Styling addLiquidGlassBorderToView:self.avatarIMV cornerRadius:40.0];
+    if (fabs(self.headerRoot.frame.size.height - headerHeight) > 0.5 ||
+        headerWidthChanged) {
+        self.headerRoot.frame = frame;
+        self.tableView.tableHeaderView = self.headerRoot;
+    }
+
     
 }
 
@@ -365,7 +364,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
 
     [self pp_applyProfileCanvasBackground];
 
-    self.avatarIMV.layer.borderWidth = 3.0;
+    self.avatarIMV.layer.borderWidth = 0.5;
     UIColor *avatarBorderDynamic = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
         CGFloat a = (tc.userInterfaceStyle == UIUserInterfaceStyleDark) ? 0.86 * 0.18 : 0.86;
         return [[UIColor whiteColor] colorWithAlphaComponent:a];
@@ -380,7 +379,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
     }];
     [self.addPhotoBtn pp_setBorderColor:editBadgeBorderDynamic];
     [self.addPhotoBtn pp_setShadowColor:[UIColor colorWithWhite:0.0 alpha:1.0]];
-    self.addPhotoBtn.layer.shadowOpacity = (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark) ? 0.06 : 0.18;
+    self.addPhotoBtn.layer.shadowOpacity = 0.0;
     self.addPhotoBtn.layer.shadowRadius = 6.0;
     self.addPhotoBtn.layer.shadowOffset = CGSizeMake(0.0, 2.0);
     self.tableView.backgroundView = nil;
@@ -391,7 +390,6 @@ static CGFloat PPProfileBottomBarClearance(void) {
 
 - (void)dealloc
 {
-    [self pp_stopProfileHeroBackgroundMotion];
     [self.addressListener remove];
     self.addressListener = nil;
 }
@@ -573,33 +571,36 @@ static CGFloat PPProfileBottomBarClearance(void) {
 - (PPFormStyle *)pp_profileFormStyle
 {
     PPFormStyle *style = [PPFormStyle defaultStyle];
-    style.cardBackgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        return tc.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithRed:0.16 green:0.16 blue:0.18 alpha:1.0]
-            : UIColor.whiteColor;
-    }];
-    style.fieldBackgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        return tc.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithRed:0.12 green:0.12 blue:0.13 alpha:1.0]
-            : [UIColor colorWithRed:0.973 green:0.974 blue:0.978 alpha:1.0];
-    }];
-    style.fieldBorderColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        return tc.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithWhite:1.0 alpha:0.06]
-            : [UIColor colorWithRed:0.42 green:0.43 blue:0.46 alpha:0.055];
-    }];
-    style.accentColor = AppPrimaryClr ?: UIColor.systemOrangeColor;
+    // Keep standard error sizing; the host supplies a single section surface.
+    style.groupedMode = NO;
+    style.hideAccentStrip = YES;
+    style.cardBackgroundColor = UIColor.clearColor;
+    style.cardBorderColor = UIColor.clearColor;
+    style.cardBorderWidth = 0.0;
+    style.fieldBackgroundColor = AppBackgroundClr;
+    style.fieldBorderColor = [self pp_profileSurfaceBorderColor];
+    style.fieldBorderWidth = 0.5;
+    style.accentColor = AppPrimaryClr;
     style.primaryTextColor = AppPrimaryTextClr ?: UIColor.labelColor;
     style.secondaryTextColor = UIColor.secondaryLabelColor;
-    style.titleFont = [GM boldFontWithSize:13.0] ?: [UIFont systemFontOfSize:13.0 weight:UIFontWeightSemibold];
-    style.inputFont = [GM MidFontWithSize:15.0] ?: [UIFont systemFontOfSize:15.0 weight:UIFontWeightMedium];
-    style.placeholderFont = [GM MidFontWithSize:14.0] ?: [UIFont systemFontOfSize:14.0 weight:UIFontWeightMedium];
-    style.cardCornerRadius = 24.0;
-    style.fieldCornerRadius = 14.0;
-    style.stackSpacing = 12.0;
-    style.shadowOpacity = (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark) ? 0.01 : 0.03;
-    style.shadowRadius = 16.0;
-    style.shadowOffset = CGSizeMake(0.0, 6.0);
+    style.titleFont = [GM boldFontWithSize:PPFontSubheadline];
+    style.inputFont = [GM MidFontWithSize:PPFontBody];
+    style.placeholderFont = [GM MidFontWithSize:PPFontBody];
+    style.errorFont = [GM MidFontWithSize:PPFontFootnote];
+    style.fieldCornerRadius = PPCornerSmall;
+    style.fieldLeading = PPSpaceBase;
+    style.fieldTrailing = PPSpaceBase;
+    style.accentTop = PPSpaceMD;
+    style.titleToFieldSpacing = PPSpaceMDHalf;
+    style.fieldHorizontalInset = PPSpaceMD;
+    style.fieldTopInset = PPSpaceSM;
+    style.fieldBottomInset = PPSpaceSM;
+    style.rowBottomInset = PPSpaceXS;
+    style.stackSpacing = PPSpaceXS;
+    style.minimumSingleLineFieldHeight = PPTouchTargetMin;
+    style.shadowOpacity = 0.0;
+    style.shadowRadius = 0.0;
+    style.shadowOffset = CGSizeZero;
     return style;
 }
 
@@ -958,220 +959,109 @@ static CGFloat PPProfileBottomBarClearance(void) {
 {
     self.headerRoot = [[UIView alloc] init];
     self.headerRoot.backgroundColor = UIColor.clearColor;
-
-    UIColor *brandColor = AppPrimaryClr ?: UIColor.systemOrangeColor;
+    UIColor *brandColor = AppPrimaryClr;
 
     UIView *cardView = [[UIView alloc] init];
     cardView.translatesAutoresizingMaskIntoConstraints = NO;
-    cardView.backgroundColor = UIColor.clearColor;
+    cardView.layer.cornerRadius = PPCornerCard;
+    cardView.layer.cornerCurve = kCACornerCurveContinuous;
     cardView.accessibilityIdentifier = @"profile_edit_hero_card";
     [self.headerRoot addSubview:cardView];
 
-    if (@available(iOS 15.0, *)) {
-        self.waveCardBackgroundController =
-            [[PPWaveCardBGHostingController alloc] initWithAnimationEnabled:YES
-                                                                        shape:PPWaveCardBGShapeRounded
-                                                                 cornerRadius:28.0
-                                                          accentColorOverride:nil];
-        [self addChildViewController:self.waveCardBackgroundController];
-        UIView *bgView = self.waveCardBackgroundController.view;
-        bgView.translatesAutoresizingMaskIntoConstraints = NO;
-        bgView.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-        [cardView insertSubview:bgView atIndex:0];
-        [NSLayoutConstraint activateConstraints:@[
-            [bgView.topAnchor constraintEqualToAnchor:cardView.topAnchor],
-            [bgView.leadingAnchor constraintEqualToAnchor:cardView.leadingAnchor],
-            [bgView.trailingAnchor constraintEqualToAnchor:cardView.trailingAnchor],
-            [bgView.bottomAnchor constraintEqualToAnchor:cardView.bottomAnchor]
-        ]];
-        [self.waveCardBackgroundController didMoveToParentViewController:self];
-    } else {
-        PPBackgroundView *backgroundView = [PPBackgroundView new];
-        backgroundView.translatesAutoresizingMaskIntoConstraints = NO;
-        backgroundView.hidden = NO;
-        backgroundView.alpha = 1.0;
-        [cardView insertSubview:backgroundView atIndex:0];
-        self.headerBackgroundView = backgroundView;
-        [NSLayoutConstraint activateConstraints:@[
-            [backgroundView.topAnchor constraintEqualToAnchor:cardView.topAnchor],
-            [backgroundView.leadingAnchor constraintEqualToAnchor:cardView.leadingAnchor],
-            [backgroundView.trailingAnchor constraintEqualToAnchor:cardView.trailingAnchor],
-            [backgroundView.bottomAnchor constraintEqualToAnchor:cardView.bottomAnchor]
-        ]];
-    }
+    UILabel *(^makeLabel)(UIFont *, UIColor *, NSTextAlignment) = ^UILabel *(UIFont *font, UIColor *color, NSTextAlignment alignment) {
+        UILabel *label = [[UILabel alloc] init];
+        label.font = font;
+        label.textColor = color;
+        label.textAlignment = alignment;
+        label.numberOfLines = 0;
+        label.adjustsFontForContentSizeCategory = YES;
+        return label;
+    };
+    UILabel *eyebrowLabel = makeLabel([[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote] scaledFontForFont:[GM MidFontWithSize:PPFontFootnote]], UIColor.secondaryLabelColor, Language.alignmentForCurrentLanguage);
+    UILabel *nameLabel = makeLabel([[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle2] scaledFontForFont:[GM boldFontWithSize:PPFontTitle2]], AppPrimaryTextClr ?: UIColor.labelColor, Language.alignmentForCurrentLanguage);
+    nameLabel.accessibilityTraits |= UIAccessibilityTraitHeader;
+    UILabel *handleLabel = makeLabel([[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline] scaledFontForFont:[GM MidFontWithSize:PPFontSubheadline]], UIColor.secondaryLabelColor, Language.alignmentForCurrentLanguage);
+    UILabel *metaLabel = makeLabel([[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote] scaledFontForFont:[GM MidFontWithSize:PPFontFootnote]], UIColor.secondaryLabelColor, Language.alignmentForCurrentLanguage);
+    metaLabel.lineBreakMode = NSLineBreakByCharWrapping;
 
-    UIView *eyebrowPill = [[UIView alloc] init];
-    eyebrowPill.translatesAutoresizingMaskIntoConstraints = NO;
-    eyebrowPill.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        CGFloat a = (tc.userInterfaceStyle == UIUserInterfaceStyleDark) ? 0.74 * 0.18 : 0.74;
-        return [[UIColor whiteColor] colorWithAlphaComponent:a];
-    }];
-    eyebrowPill.layer.cornerRadius = 14.0;
-    eyebrowPill.layer.borderWidth = 1.0;
-    [eyebrowPill pp_setBorderColor:[brandColor colorWithAlphaComponent:0.10]];
-    eyebrowPill.layer.masksToBounds = YES;
-    [cardView addSubview:eyebrowPill];
-
-    PPInsetLabel *eyebrowLabel = [[PPInsetLabel alloc] init];
-    eyebrowLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    eyebrowLabel.font = [GM boldFontWithSize:11.0] ?: [UIFont systemFontOfSize:11.0 weight:UIFontWeightSemibold];
-    eyebrowLabel.textColor = [brandColor colorWithAlphaComponent:0.92];
-    eyebrowLabel.textAlignment = NSTextAlignmentCenter;
-   // eyebrowLabel.textInsets = UIEdgeInsetsMake(0, 0, 0, 0);
-    [eyebrowPill addSubview:eyebrowLabel];
-
-    UIView *avatarHalo = [[UIView alloc] init];
-    avatarHalo.translatesAutoresizingMaskIntoConstraints = NO;
-    avatarHalo.backgroundColor = [brandColor colorWithAlphaComponent:0.12];
-    avatarHalo.layer.cornerRadius = 46.0;
-    avatarHalo.layer.borderWidth = 0.0;
-    UIColor *avatarHaloBorderColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        CGFloat a = (tc.userInterfaceStyle == UIUserInterfaceStyleDark) ? 0.48 * 0.18 : 0.48;
-        return [[UIColor whiteColor] colorWithAlphaComponent:a];
-    }];
-    [avatarHalo pp_setBorderColor:avatarHaloBorderColor];
-    [avatarHalo pp_setShadowColor:[brandColor colorWithAlphaComponent:0.30]];
-    avatarHalo.layer.shadowOpacity = 0.12;
-    avatarHalo.layer.shadowRadius = 22.0;
-    avatarHalo.layer.shadowOffset = CGSizeMake(0.0, 10.0);
-    [cardView addSubview:avatarHalo];
-
+    UIView *avatarContainer = [[UIView alloc] init];
+    avatarContainer.translatesAutoresizingMaskIntoConstraints = NO;
     RoundedImageViewWithShadow *avatarView = [[RoundedImageViewWithShadow alloc] initWithImage:[PPModernAvatarRenderer avatarImageForName:PPCurrentUser.UserName size:72]];
-    avatarView.userInteractionEnabled = YES;
-    if (PPCurrentUser.UserImageUrl) {
-        [GM setImageFromUrlString:PPSafeString(PPCurrentUser.UserImageUrl.absoluteString)
-                        imageView:avatarView.imageView
-                          phImage:@"person.crop.circle.fill"];
-    }
-    else
-    {
-        avatarView.imageView.image =
-        [PPModernAvatarRenderer avatarImageForName:PPCurrentUser.UserName size:72];
-    }
+    avatarView.translatesAutoresizingMaskIntoConstraints = NO;
     avatarView.layer.cornerRadius = 40.0;
     avatarView.layer.masksToBounds = YES;
-    avatarView.translatesAutoresizingMaskIntoConstraints = NO;
-    avatarView.isAccessibilityElement = YES;
-    avatarView.accessibilityLabel = kLang(@"Add profile photo");
-    avatarView.accessibilityTraits = UIAccessibilityTraitButton | UIAccessibilityTraitImage;
-    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(didTapAddPhoto)];
-    [avatarView addGestureRecognizer:tap];
-    [avatarHalo addSubview:avatarView];
+    avatarView.userInteractionEnabled = YES;
+    avatarView.isAccessibilityElement = NO; // The adjacent button owns the equivalent accessible action.
+    [avatarView addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(didTapAddPhoto)]];
+    [avatarContainer addSubview:avatarView];
+    if (PPCurrentUser.UserImageUrl) {
+        [GM setImageFromUrlString:PPSafeString(PPCurrentUser.UserImageUrl.absoluteString)
+                        imageView:avatarView.imageView phImage:@"person.crop.circle.fill"];
+    }
     self.avatarIMV = avatarView;
 
-    UILabel *nameLabel = [[UILabel alloc] init];
-    nameLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    nameLabel.font = [GM boldFontWithSize:25.0] ?: [UIFont systemFontOfSize:25.0 weight:UIFontWeightBold];
-    nameLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
-    nameLabel.textAlignment = Language.alignmentForCurrentLanguage;
-    nameLabel.numberOfLines = 2;
-    [cardView addSubview:nameLabel];
-
-    PPInsetLabel *handleLabel = [[PPInsetLabel alloc] init];
-    handleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    handleLabel.font = [GM MidFontWithSize:14.0] ?: [UIFont systemFontOfSize:14.0 weight:UIFontWeightSemibold];
-    handleLabel.textColor = [UIColor secondaryLabelColor];
-    handleLabel.textAlignment = Language.alignmentForCurrentLanguage;
-    handleLabel.numberOfLines = 1;
-    handleLabel.textInsets = UIEdgeInsetsMake(6, 12, 6, 12);
-    [cardView addSubview:handleLabel];
-
-    PPInsetLabel *metaLabel = [[PPInsetLabel alloc] init];
-    metaLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    metaLabel.font = [GM MidFontWithSize:12.0] ?: [UIFont systemFontOfSize:12.0 weight:UIFontWeightMedium];
-    metaLabel.textColor = [brandColor colorWithAlphaComponent:0.92];
-    metaLabel.textAlignment = Language.alignmentForCurrentLanguage;
-    metaLabel.numberOfLines = 2;
-    metaLabel.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        CGFloat a = (tc.userInterfaceStyle == UIUserInterfaceStyleDark) ? 0.78 * 0.18 : 0.78;
-        return [[UIColor whiteColor] colorWithAlphaComponent:a];
-    }];
-    metaLabel.layer.cornerRadius = 17.0;
-    metaLabel.layer.borderWidth = 1.0;
-    [metaLabel pp_setBorderColor:[brandColor colorWithAlphaComponent:0.10]];
-    metaLabel.layer.masksToBounds = YES;
-    metaLabel.textInsets = UIEdgeInsetsMake(6, 12, 6, 12);
-    [cardView addSubview:metaLabel];
-
-    // Pencil edit badge on avatar corner
     UIButton *editBadge = [UIButton buttonWithType:UIButtonTypeSystem];
     editBadge.translatesAutoresizingMaskIntoConstraints = NO;
     editBadge.accessibilityLabel = kLang(@"Add profile photo");
-    UIImageSymbolConfiguration *pencilConfig = [UIImageSymbolConfiguration configurationWithPointSize:13.0 weight:UIImageSymbolWeightSemibold];
-    [editBadge setImage:[[UIImage systemImageNamed:@"pencil" withConfiguration:pencilConfig] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate] forState:UIControlStateNormal];
-    editBadge.tintColor = UIColor.whiteColor;
-    editBadge.backgroundColor = brandColor;
-    editBadge.layer.cornerRadius = 14.0;
-    editBadge.layer.borderWidth = 2.5;
-    [editBadge pp_setBorderColor:[UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        if (tc.userInterfaceStyle == UIUserInterfaceStyleDark) {
-            return AppBackgroundClrDarker;
-        }
-        return UIColor.whiteColor;
-    }]];
-    [editBadge pp_setShadowColor:[UIColor colorWithWhite:0.0 alpha:1.0]];
-    editBadge.layer.shadowOpacity = (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark) ? 0.06 : 0.18;
-    editBadge.layer.shadowRadius = 6.0;
-    editBadge.layer.shadowOffset = CGSizeMake(0.0, 2.0);
+    [editBadge setImage:[UIImage systemImageNamed:@"pencil" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIImageSymbolWeightSemibold]] forState:UIControlStateNormal];
+    editBadge.tintColor = brandColor;
+    editBadge.backgroundColor = AppForgroundColr;
+    editBadge.layer.cornerRadius = PPCornerSmall;
+    editBadge.layer.cornerCurve = kCACornerCurveContinuous;
+    editBadge.layer.borderWidth = 0.5;
     [editBadge addTarget:self action:@selector(didTapAddPhoto) forControlEvents:UIControlEventTouchUpInside];
-    [avatarHalo addSubview:editBadge];
+    [avatarContainer addSubview:editBadge];
     self.addPhotoBtn = editBadge;
 
+    UIStackView *identity = [[UIStackView alloc] initWithArrangedSubviews:@[eyebrowLabel, nameLabel, handleLabel]];
+    identity.axis = UILayoutConstraintAxisVertical;
+    identity.spacing = PPSpaceXS;
+    identity.alignment = UIStackViewAlignmentFill;
+    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[avatarContainer, identity]];
+    row.axis = UILayoutConstraintAxisHorizontal;
+    row.alignment = UIStackViewAlignmentCenter;
+    row.spacing = PPSpaceBase;
+    row.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    self.headerIdentityRow = row;
+    self.headerIdentityFullWidth = [identity.widthAnchor constraintEqualToAnchor:row.widthAnchor];
+
+    UIView *divider = [[UIView alloc] init];
+    divider.backgroundColor = [self pp_profileSurfaceBorderColor];
+    [divider.heightAnchor constraintEqualToConstant:0.5].active = YES;
+    UIStackView *content = [[UIStackView alloc] initWithArrangedSubviews:@[row, divider, metaLabel]];
+    content.translatesAutoresizingMaskIntoConstraints = NO;
+    content.axis = UILayoutConstraintAxisVertical;
+    content.spacing = PPSpaceMD;
+    [cardView addSubview:content];
+
     [NSLayoutConstraint activateConstraints:@[
-        [cardView.topAnchor constraintEqualToAnchor:self.headerRoot.topAnchor constant:10.0],
-        [cardView.leadingAnchor constraintEqualToAnchor:self.headerRoot.leadingAnchor constant:20.0],
-        [cardView.trailingAnchor constraintEqualToAnchor:self.headerRoot.trailingAnchor constant:-20.0],
-        [cardView.bottomAnchor constraintEqualToAnchor:self.headerRoot.bottomAnchor constant:-14.0],
-
-        [eyebrowPill.topAnchor constraintEqualToAnchor:cardView.topAnchor constant:20.0],
-        [eyebrowPill.leadingAnchor constraintEqualToAnchor:cardView.leadingAnchor constant:24.0],
-        [eyebrowPill.trailingAnchor constraintLessThanOrEqualToAnchor:cardView.trailingAnchor constant:-24.0],
-        [eyebrowPill.heightAnchor constraintGreaterThanOrEqualToConstant:26.0],
-
-        [eyebrowLabel.topAnchor constraintEqualToAnchor:eyebrowPill.topAnchor constant:6.0],
-        [eyebrowLabel.leadingAnchor constraintEqualToAnchor:eyebrowPill.leadingAnchor constant:12.0],
-        [eyebrowLabel.trailingAnchor constraintEqualToAnchor:eyebrowPill.trailingAnchor constant:-12.0],
-        [eyebrowLabel.bottomAnchor constraintEqualToAnchor:eyebrowPill.bottomAnchor constant:-6.0],
-
-        [avatarHalo.leadingAnchor constraintEqualToAnchor:cardView.leadingAnchor constant:24.0],
-        [avatarHalo.topAnchor constraintEqualToAnchor:eyebrowPill.bottomAnchor constant:14.0],
-        [avatarHalo.widthAnchor constraintEqualToConstant:92.0],
-        [avatarHalo.heightAnchor constraintEqualToConstant:92.0],
-
-        [avatarView.centerXAnchor constraintEqualToAnchor:avatarHalo.centerXAnchor],
-        [avatarView.centerYAnchor constraintEqualToAnchor:avatarHalo.centerYAnchor],
+        [cardView.topAnchor constraintEqualToAnchor:self.headerRoot.topAnchor constant:PPSpaceXS],
+        [cardView.leadingAnchor constraintEqualToAnchor:self.headerRoot.leadingAnchor constant:PPSpaceBase],
+        [cardView.trailingAnchor constraintEqualToAnchor:self.headerRoot.trailingAnchor constant:-PPSpaceBase],
+        [cardView.bottomAnchor constraintEqualToAnchor:self.headerRoot.bottomAnchor constant:-PPSpaceSM],
+        [content.topAnchor constraintEqualToAnchor:cardView.topAnchor constant:PPSpaceBase],
+        [content.leadingAnchor constraintEqualToAnchor:cardView.leadingAnchor constant:PPSpaceBase],
+        [content.trailingAnchor constraintEqualToAnchor:cardView.trailingAnchor constant:-PPSpaceBase],
+        [content.bottomAnchor constraintEqualToAnchor:cardView.bottomAnchor constant:-PPSpaceBase],
+        [avatarContainer.widthAnchor constraintEqualToConstant:88.0],
+        [avatarContainer.heightAnchor constraintEqualToConstant:92.0],
+        [avatarView.topAnchor constraintEqualToAnchor:avatarContainer.topAnchor],
+        [avatarView.leadingAnchor constraintEqualToAnchor:avatarContainer.leadingAnchor],
         [avatarView.widthAnchor constraintEqualToConstant:80.0],
         [avatarView.heightAnchor constraintEqualToConstant:80.0],
-
-        [nameLabel.topAnchor constraintEqualToAnchor:avatarHalo.topAnchor constant:2.0],
-        [nameLabel.leadingAnchor constraintEqualToAnchor:avatarHalo.trailingAnchor constant:16.0],
-        [nameLabel.trailingAnchor constraintEqualToAnchor:cardView.trailingAnchor constant:-24.0],
-
-        [handleLabel.topAnchor constraintEqualToAnchor:nameLabel.bottomAnchor constant:6.0],
-        [handleLabel.leadingAnchor constraintEqualToAnchor:nameLabel.leadingAnchor],
-        [handleLabel.trailingAnchor constraintEqualToAnchor:nameLabel.trailingAnchor],
-
-        [metaLabel.topAnchor constraintEqualToAnchor:handleLabel.bottomAnchor constant:8.0],
-        [metaLabel.leadingAnchor constraintEqualToAnchor:nameLabel.leadingAnchor],
-        [metaLabel.trailingAnchor constraintLessThanOrEqualToAnchor:cardView.trailingAnchor constant:-24.0],
-        [metaLabel.bottomAnchor constraintEqualToAnchor:cardView.bottomAnchor constant:-18.0],
-        [avatarHalo.bottomAnchor constraintLessThanOrEqualToAnchor:cardView.bottomAnchor constant:-18.0],
-
-        [editBadge.widthAnchor constraintEqualToConstant:28.0],
-        [editBadge.heightAnchor constraintEqualToConstant:28.0],
-        [editBadge.trailingAnchor constraintEqualToAnchor:avatarHalo.trailingAnchor constant:-1.0],
-        [editBadge.bottomAnchor constraintEqualToAnchor:avatarHalo.bottomAnchor constant:-1.0],
+        [editBadge.widthAnchor constraintEqualToConstant:PPTouchTargetMin],
+        [editBadge.heightAnchor constraintEqualToConstant:PPTouchTargetMin],
+        [editBadge.trailingAnchor constraintEqualToAnchor:avatarContainer.trailingAnchor],
+        [editBadge.bottomAnchor constraintEqualToAnchor:avatarContainer.bottomAnchor]
     ]];
-
+    [identity setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     self.headerCardView = cardView;
     self.headerEyebrowLabel = eyebrowLabel;
     self.headerNameLabel = nameLabel;
     self.headerHandleLabel = handleLabel;
     self.headerMetaLabel = metaLabel;
-
-    CGSize fittingSize = [self.headerRoot systemLayoutSizeFittingSize:UILayoutFittingCompressedSize];
-    self.headerRoot.frame = CGRectMake(0, 0, CGRectGetWidth(self.view.bounds), fittingSize.height);
     [self pp_applyProfileHeroBackgroundPalette];
+    self.headerRoot.frame = CGRectMake(0, 0, CGRectGetWidth(self.view.bounds), 160);
     self.tableView.tableHeaderView = self.headerRoot;
 }
 
@@ -1233,7 +1123,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
     self.headerEyebrowLabel.text = [self pp_localizedProfileStringForKey:@"account" fallback:@"Account"];
     self.headerNameLabel.text = fullName;
     self.headerHandleLabel.text = handle;
-    self.headerMetaLabel.text = [NSString stringWithFormat:@"  %@  ", meta];
+    self.headerMetaLabel.text = meta;
 }
 
 #pragma mark - Table Data
@@ -1564,7 +1454,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
         case PPProfileSectionContact:
         case PPProfileSectionAddresses:
         case PPProfileSectionPets:
-            return 73.0;
+            return UITableViewAutomaticDimension;
         case PPProfileSectionLogout:
             return 24.0;
         default:
@@ -1614,7 +1504,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
 
 - (CGFloat)tableView:(UITableView *)tableView estimatedHeightForHeaderInSection:(NSInteger)section
 {
-    return [self tableView:tableView heightForHeaderInSection:section];
+    return section == PPProfileSectionLogout ? 24.0 : 60.0;
 }
 
 
@@ -1650,47 +1540,34 @@ static CGFloat PPProfileBottomBarClearance(void) {
 - (UIView *)pp_profileSectionHeaderViewWithTitle:(NSString *)title subtitle:(NSString *)subtitle
 {
     UIView *container = [[UIView alloc] init];
-    container.backgroundColor = UIColor.clearColor;
-
-    UIView *accentBar = [[UIView alloc] init];
-    accentBar.translatesAutoresizingMaskIntoConstraints = NO;
-    accentBar.backgroundColor = AppPrimaryClr ?: UIColor.systemOrangeColor;
-    accentBar.layer.cornerRadius = 2.0;
-    [container addSubview:accentBar];
-
     UILabel *titleLabel = [[UILabel alloc] init];
-    titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    titleLabel.font = [GM boldFontWithSize:14.0] ?: [UIFont systemFontOfSize:14.0 weight:UIFontWeightSemibold];
+    titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleHeadline] scaledFontForFont:[GM boldFontWithSize:PPFontHeadline]];
+    titleLabel.adjustsFontForContentSizeCategory = YES;
     titleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
     titleLabel.text = title ?: @"";
+    titleLabel.numberOfLines = 0;
+    titleLabel.accessibilityTraits |= UIAccessibilityTraitHeader;
     titleLabel.textAlignment = Language.alignmentForCurrentLanguage;
-    [container addSubview:titleLabel];
 
     UILabel *subtitleLabel = [[UILabel alloc] init];
-    subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    subtitleLabel.font = [GM MidFontWithSize:11.0] ?: [UIFont systemFontOfSize:11.0 weight:UIFontWeightMedium];
-    subtitleLabel.textColor = [UIColor.secondaryLabelColor colorWithAlphaComponent:0.9];
+    subtitleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote] scaledFontForFont:[GM MidFontWithSize:PPFontFootnote]];
+    subtitleLabel.adjustsFontForContentSizeCategory = YES;
+    subtitleLabel.textColor = UIColor.secondaryLabelColor;
     subtitleLabel.text = subtitle ?: @"";
+    subtitleLabel.numberOfLines = 0;
     subtitleLabel.textAlignment = Language.alignmentForCurrentLanguage;
-    subtitleLabel.numberOfLines = 2;
-    [container addSubview:subtitleLabel];
 
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[titleLabel, subtitleLabel]];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = PPSpaceXS;
+    [container addSubview:stack];
     [NSLayoutConstraint activateConstraints:@[
-        [accentBar.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:20.0],
-        [accentBar.topAnchor constraintEqualToAnchor:container.topAnchor constant:14.0],
-        [accentBar.widthAnchor constraintEqualToConstant:28.0],
-        [accentBar.heightAnchor constraintEqualToConstant:4.0],
-
-        [titleLabel.topAnchor constraintEqualToAnchor:accentBar.bottomAnchor constant:9.0],
-        [titleLabel.leadingAnchor constraintEqualToAnchor:accentBar.leadingAnchor],
-        [titleLabel.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-20.0],
-
-        [subtitleLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:4.0],
-        [subtitleLabel.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
-        [subtitleLabel.trailingAnchor constraintEqualToAnchor:titleLabel.trailingAnchor],
-        [subtitleLabel.bottomAnchor constraintLessThanOrEqualToAnchor:container.bottomAnchor constant:-8.0]
+        [stack.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:PPSpaceLG],
+        [stack.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-PPSpaceLG],
+        [stack.topAnchor constraintEqualToAnchor:container.topAnchor constant:PPSpaceMD],
+        [stack.bottomAnchor constraintEqualToAnchor:container.bottomAnchor constant:-PPSpaceSM]
     ]];
-
     return container;
 }
 

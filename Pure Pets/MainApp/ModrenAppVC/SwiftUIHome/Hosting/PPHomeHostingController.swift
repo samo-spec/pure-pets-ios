@@ -71,6 +71,7 @@ public final class PPHomeHostingController: UIViewController {
 
     public override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        store.setVisible(true)
         scheduleInitialContentReveal()
     }
 
@@ -79,7 +80,11 @@ public final class PPHomeHostingController: UIViewController {
     }
 
     @objc public func homeWillAppear() {
-        store.setVisible(true)
+        // Keep navigation free of a broad refresh; viewDidAppear resumes work.
+    }
+
+    @objc public func homeWillDisappear() {
+        store.setVisible(false)
     }
 
     @objc public func homeDidDisappear() {

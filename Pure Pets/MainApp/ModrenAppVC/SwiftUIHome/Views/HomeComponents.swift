@@ -5582,7 +5582,8 @@ struct HomeRemoteImage: View {
             urlString: urlString,
             cacheKey: cacheKey,
             displaySize: displaySize,
-            contentMode: swiftUIContentMode
+            contentMode: swiftUIContentMode,
+            fadeDuration: 0
         ) {
             placeholderView
         } failurePlaceholder: {
