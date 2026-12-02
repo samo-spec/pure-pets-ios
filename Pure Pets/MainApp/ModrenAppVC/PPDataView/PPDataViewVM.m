@@ -610,7 +610,7 @@ static dispatch_queue_t PPDataViewVMBuildQueue(void)
 
 - (void)fetchNextPage
 {
-    // Current data sources are one-shot snapshots (up to 50 items), not true paged cursors.
+    // Current data sources are snapshots, not true paged cursors.
     // Prevent duplicate inserts when UI asks for "next page".
     self.hasMore = NO;
 }
@@ -729,102 +729,18 @@ static dispatch_queue_t PPDataViewVMBuildQueue(void)
             break;
         }
 
-        case PPDataSectionAccessories: {
-
-            BOOL isGlobal =
-            (self.currentDeepLinkTarget == PPDeepLinkTargetAllCategories || !self.mainKind);
-
-            if (isGlobal) {
-
-                [[PetAccessoryManager sharedManager]
-                 fetchAccessoriesForAllMainKinds:^(NSArray<PetAccessory *> *items) {
-                    if (completion) completion(items, nil);
-                }];
-
-            } else {
-                if (breedID > 0) {
-                    [[PetAccessoryManager sharedManager]
-                     fetchAccessoriesOfKind:AccessTypeAccessory
-                     MainCategory:speciesID
-                     subKindID:breedID
-                     completion:^(NSArray<PetAccessory *> * _Nonnull accessories) {
-                        if (completion) completion(accessories, nil);
-                     }];
-                } else {
-                    [[PetAccessoryManager sharedManager]
-                     fetchAccessoriesOfKind:AccessTypeAccessory
-                     MainCategory:speciesID
-                     completion:^(NSArray<PetAccessory *> * _Nonnull accessories) {
-                        if (completion) completion(accessories, nil);
-                     }];
-                }
-            }
-
-            break;
-        }
-         
-            
-            
-        case PPDataSectionFood: {
-            
-            BOOL isGlobal =
-            (self.currentDeepLinkTarget == PPDeepLinkTargetAllCategories || !self.mainKind);
-            
-            if (isGlobal) {
-
-                [[PetAccessoryManager sharedManager]
-                 fetchFoodForAllMainKinds:^(NSArray<PetAccessory *> *items) {
-                    if (completion) completion(items, nil);
-                }];
-
-            } else {
-                if (breedID > 0) {
-                    [[PetAccessoryManager sharedManager]
-                     fetchAccessoriesOfKind:AccessTypeFood
-                     MainCategory:speciesID
-                     subKindID:breedID
-                     completion:^(NSArray<PetAccessory *> * _Nonnull accessories) {
-                        if(completion) completion(accessories,nil);
-                    }];
-                } else {
-                    [[PetAccessoryManager sharedManager]
-                     fetchAccessoriesOfKind:AccessTypeFood
-                     MainCategory:speciesID
-                     completion:^(NSArray<PetAccessory *> * _Nonnull accessories) {
-                        if(completion) completion(accessories,nil);
-                    }];
-                }
-            }
-           
-            break;
-        }
+        case PPDataSectionAccessories:
+        case PPDataSectionFood:
         case PPDataSectionMedicines: {
-            BOOL isGlobal =
-            (self.currentDeepLinkTarget == PPDeepLinkTargetAllCategories || !self.mainKind);
-
-            if (isGlobal) {
-                [PetAccessoryManager fetchPublicPharmacyAccessoriesWithCompletion:^(NSArray<PetAccessory *> *items, NSError *error) {
+            BOOL isGlobal = (self.currentDeepLinkTarget == PPDeepLinkTargetAllCategories || !self.mainKind);
+            AccessKindType kind = section == PPDataSectionAccessories ? AccessTypeAccessory :
+                (section == PPDataSectionFood ? AccessTypeFood : AccessTypePetMedicine);
+            [[PetAccessoryManager sharedManager] fetchMarketplaceSnapshotOfKind:kind
+                mainCategoryID:isGlobal ? 0 : speciesID
+                subKindID:isGlobal ? 0 : breedID
+                completion:^(NSArray<PetAccessory *> *items, NSError *error) {
                     if (completion) completion(items ?: @[], error);
                 }];
-            } else {
-                if (breedID > 0) {
-                    [[PetAccessoryManager sharedManager]
-                     fetchAccessoriesOfKind:AccessTypePetMedicine
-                     MainCategory:speciesID
-                     subKindID:breedID
-                     completion:^(NSArray<PetAccessory *> * _Nonnull accessories) {
-                        if (completion) completion(accessories ?: @[], nil);
-                     }];
-                } else {
-                    [[PetAccessoryManager sharedManager]
-                     fetchAccessoriesOfKind:AccessTypePetMedicine
-                     MainCategory:speciesID
-                     completion:^(NSArray<PetAccessory *> * _Nonnull accessories) {
-                        if (completion) completion(accessories ?: @[], nil);
-                     }];
-                }
-            }
-
             break;
         }
 

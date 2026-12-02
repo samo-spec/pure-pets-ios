@@ -113,12 +113,15 @@ struct HomeHeroV2View: View {
     var categories: [HomeCategoryModel] = []
     var selectedCategoryID: Int? = nil
     var discloseCampaign = false
+    var promotionMotionDirection: Int = 0
+    var onAdvance: ((Int) -> Void)? = nil
     let onSelect: (Int) -> Void
     let onPrimaryAction: () -> Void
     let onSecondaryAction: () -> Void
     let onInteractionChanged: (Bool) -> Void
     var onSelectCategory: ((HomeCategoryModel?) -> Void)? = nil
     var embeddedInCompanionSurface = false
+    var onCompanionSignal: ((HomeHeroPage) -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -136,6 +139,28 @@ struct HomeHeroV2View: View {
 
     private var isRightToLeft: Bool { layoutDirection == .rightToLeft }
     private var allowsPaging: Bool { pages.count > 1 }
+    // SOV12: companion and marketplace are two views of one stable surface.
+    // Campaign carousels retain their existing disclosure and layout.
+    private var usesStableContextLayout: Bool {
+        !discloseCampaign && !pages.isEmpty &&
+            pages.allSatisfy { $0.kind == .pet || $0.kind == .marketplace }
+    }
+
+    // Temporary presentation-only switch. Keep the signal model and routes
+    // intact, but omit the Smart Bill from BOTH live and measured context pages.
+    private var showsContextSmartBill: Bool { false }
+
+    private var hasContextSignal: Bool {
+        showsContextSmartBill && onCompanionSignal != nil &&
+            pages.contains { $0.kind == .pet && $0.companionSignal != nil }
+    }
+    // One compact inset governs the context card perimeter and Smart Bill gap.
+    private var contextCardInset: CGFloat { PPSpace.md }
+
+    private func showsContextSignal(_ page: HomeHeroPage) -> Bool {
+        hasContextSignal && page.kind == .pet && page.companionSignal != nil
+    }
+
     @State private var availableWidth: CGFloat = 0
 
     private var usesStackedLayout: Bool {
@@ -143,8 +168,13 @@ struct HomeHeroV2View: View {
     }
 
     private var artworkSide: CGFloat {
-        let contentWidth = max(280, availableWidth) - PPSpace.base * 2
-        return min(horizontalSizeClass == .regular ? 164 : 128, max(100, contentWidth * 0.34))
+        let contentWidth = max(280, availableWidth) - (usesStableContextLayout ? contextCardInset : PPSpace.base) * 2
+        if usesStableContextLayout {
+            let cap: CGFloat = horizontalSizeClass == .regular ? 132 : 96
+            return min(cap, max(80, contentWidth * 0.29))
+        }
+        let cap: CGFloat = horizontalSizeClass == .regular ? 164 : 128
+        return min(cap, max(100, contentWidth * 0.34))
     }
 
     private var paletteTraits: UITraitCollection {
@@ -185,59 +215,87 @@ struct HomeHeroV2View: View {
         .onDisappear { onInteractionChanged(false) }
     }
 
-    /// Copy and its action share one column beside the animal. No independent
-    /// footer or fixed card height can introduce an empty band below the copy.
+    /// Keep the page envelope independent of the selected index. Only the
+    /// selected page creates artwork, live image requests and real controls.
     private func hero(_ page: HomeHeroPage) -> some View {
-        VStack(alignment: .leading, spacing: PPSpace.sm) {
-            Group {
-                if usesStackedLayout {
-                    // Decorative artwork yields its space to readable content
-                    // at accessibility sizes; no text is clipped or scaled down.
+        let pageContent = VStack(alignment: .leading, spacing: page.kind == .pet ? PPSpace.xs : PPSpace.sm) {
+            if usesStableContextLayout {
+                contextPage(page, measuring: false)
+            } else if usesStackedLayout {
+                VStack(alignment: .leading, spacing: PPSpace.sm) {
+                    heroCopy(page)
+                    heroActions(page)
+                }
+            } else {
+                HStack(alignment: .center, spacing: PPSpace.md) {
                     VStack(alignment: .leading, spacing: PPSpace.sm) {
                         heroCopy(page)
                         heroActions(page)
                     }
-                } else {
-                    HStack(alignment: .center, spacing: PPSpace.md) {
-                        VStack(alignment: .leading, spacing: PPSpace.sm) {
-                            heroCopy(page)
-                            heroActions(page)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .layoutPriority(1)
-                        artwork(page)
-                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .layoutPriority(1)
+                    artwork(page)
                 }
             }
-            .id(page.id)
-            .transition(.opacity)
-
-            if allowsPaging {
-                PPHomePageControl(count: pages.count, selectedIndex: selectedIndex)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            if !usesStableContextLayout, page.kind == .pet, let signal = page.companionSignal, let onCompanionSignal {
+                companionSignalRow(signal) { onCompanionSignal(page) }
             }
         }
-        .padding(.horizontal, PPSpace.base)
-        .padding(.vertical, PPSpace.md)
+
+        return VStack(alignment: .leading, spacing: usesStableContextLayout ? PPSpace.xs : PPSpace.sm) {
+            if usesStableContextLayout {
+                // A fixed top-leading rail stays still while carousel pages move.
+                if allowsPaging {
+                    PPHomePageControl(count: pages.count, selectedIndex: selectedIndex)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                // Text-only sizing supplies the entire shared page envelope.
+                // The active page consumes the envelope instead of leaving a
+                // permanently empty signal strip on marketplace pages.
+                ZStack { contextStageSizing }
+                    .overlay(alignment: .topLeading) {
+                        ZStack(alignment: .topLeading) {
+                            pageContent
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                                .id(page.presentationID)
+                                .transition(allowsPaging && onAdvance != nil ? promotionPageTransition : .opacity)
+                        }
+                        .clipped()
+                    }
+            } else {
+                ZStack(alignment: .leading) {
+                    if allowsPaging && onAdvance != nil {
+                        ZStack(alignment: .leading) {
+                            pageContent
+                                .id(page.presentationID)
+                                .transition(promotionPageTransition)
+                        }
+                        .clipped()
+                    } else {
+                        pageContent
+                            .id(page.presentationID)
+                            .transition(.opacity)
+                    }
+                }
+                if allowsPaging {
+                    PPHomePageControl(count: pages.count, selectedIndex: selectedIndex)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .padding(.horizontal, usesStableContextLayout ? contextCardInset : PPSpace.base)
+        .padding(.vertical, usesStableContextLayout ? contextCardInset : PPSpace.md)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
-            if page.kind == .marketplace {
-                HomeMarketplaceHeroSurface(
-                    shape: heroShape,
-                    accent: sourceAccent(page)
-                )
+            if page.kind == .marketplace || page.kind == .pet {
+                HomeHeroPorcelainSurface(shape: heroShape)
             } else {
                 heroShape.fill(Color.ppSurfaceElevated)
                     .overlay { heroShape.fill(Color(uiColor: sourceAccent(page)).opacity(colorScheme == .dark ? 0.10 : 0.045)) }
             }
         }
         .overlay {
-            if page.kind == .marketplace {
-                HomeMarketplaceHeroPerimeter(
-                    shape: heroShape,
-                    accent: sourceAccent(page)
-                )
-            } else {
+            if page.kind != .marketplace && page.kind != .pet {
                 // Preserve the existing perimeter for every other page kind.
                 heroShape.strokeBorder(
                     contrast == .increased ? Color.ppTextPrimary : Color(uiColor: sourceAccent(page)).opacity(colorScheme == .dark ? 0.065 : 0.045),
@@ -247,22 +305,126 @@ struct HomeHeroV2View: View {
                 .accessibilityHidden(true)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: page.id)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: selectedCategoryID)
+        .animation(reduceMotion || (discloseCampaign && promotionMotionDirection == 0)
+                   ? nil : .easeOut(duration: onAdvance != nil && promotionMotionDirection != 0 ? 0.28 : 0.22), value: page.presentationID)
+        .animation(reduceMotion || discloseCampaign ? nil : .easeOut(duration: 0.22), value: selectedCategoryID)
         .modifier(HomeHeroV2PagingGestureModifier(
             isEnabled: allowsPaging,
             selectedIndex: selectedIndex,
             pageCount: pages.count,
             layoutDirection: layoutDirection,
             onSelect: onSelect,
+            onAdvance: onAdvance,
             onInteractionChanged: onInteractionChanged
         ))
         .modifier(HomeHeroV2PagingAccessibilityModifier(
             isEnabled: allowsPaging,
             selectedIndex: selectedIndex,
             pageCount: pages.count,
-            onSelect: onSelect
+            onSelect: onSelect,
+            onAdvance: onAdvance
         ))
+    }
+
+    // Text-only envelope: exact intrinsic copy and CTA label measurements,
+    // no hidden menus, buttons, image requests, or animated artwork.
+    private var contextStageSizing: some View {
+        ZStack(alignment: .leading) {
+            ForEach(pages) { page in
+                contextPage(page, measuring: true)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .hidden()
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+
+    private var artworkPlaceholder: some View {
+        Color.clear.frame(width: artworkSide, height: artworkSide)
+    }
+
+    // Compact field guide: artwork and the entire narrative/action stack
+    // share one stage. The optional Smart Bill retains its own fixed gap.
+    private func contextPage(_ page: HomeHeroPage, measuring: Bool) -> some View {
+        VStack(alignment: .leading, spacing: contextCardInset) {
+            contextStage(page, measuring: measuring)
+                .fixedSize(horizontal: false, vertical: true)
+            if showsContextSignal(page) {
+                contextFooter(page, measuring: measuring)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func contextStage(_ page: HomeHeroPage, measuring: Bool) -> some View {
+        if usesStackedLayout {
+            contextCopyAndActions(page, measuring: measuring)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            HStack(alignment: .center, spacing: PPSpace.sm) {
+                contextCopyAndActions(page, measuring: measuring)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .layoutPriority(1)
+                Group {
+                    if measuring {
+                        artworkPlaceholder
+                    } else {
+                        artwork(page)
+                            .frame(width: artworkSide, height: artworkSide)
+                    }
+                }
+                .frame(width: artworkSide)
+            }
+        }
+    }
+
+    private func contextCopyAndActions(_ page: HomeHeroPage, measuring: Bool) -> some View {
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
+            heroCopy(page, measuring: measuring)
+            if measuring {
+                HStack(alignment: .center, spacing: PPSpace.xs) {
+                    primaryActionLabel(page)
+                        .layoutPriority(1)
+                    contextActionSeparation(page)
+                    secondaryControl(page, measuring: true)
+                }
+            } else {
+                heroActions(page)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder
+    private func contextFooter(_ page: HomeHeroPage, measuring: Bool) -> some View {
+        // Real companion intelligence occupies its own lane; no fake signal,
+        // duplicate destination, or invisible hit target on marketplace pages.
+        if hasContextSignal, page.kind == .pet, let signal = page.companionSignal {
+            if measuring {
+                companionSignalContent(signal, measuring: true)
+            } else if let onCompanionSignal {
+                companionSignalRow(signal) { onCompanionSignal(page) }
+            }
+        }
+    }
+
+    /// A short directional arrival and fading departure preserve the card's
+    /// surface, keep rapid reversals coherent, and never move the vertical feed.
+    private var promotionPageTransition: AnyTransition {
+        guard !reduceMotion else { return .identity }
+        guard onAdvance != nil, allowsPaging, promotionMotionDirection != 0 else {
+            return .opacity
+        }
+        let sign = HomePromotionPaging.physicalSign(
+            direction: promotionMotionDirection, isRTL: isRightToLeft
+        )
+        return .asymmetric(
+            insertion: .offset(x: CGFloat(sign) * 48).combined(with: .opacity),
+            removal: .opacity
+        )
     }
 
     private var heroShape: RoundedRectangle {
@@ -270,85 +432,180 @@ struct HomeHeroV2View: View {
     }
 
     private func artwork(_ page: HomeHeroPage) -> some View {
-        HomeHeroV2Artwork(
-            asset: heroArtworkAsset(for: page),
-            accent: Color(uiColor: sourceAccent(page)),
-            side: artworkSide
-        )
-        .frame(width: artworkSide, height: artworkSide)
-        .background(HomeHeroV2LivingPlate(accent: sourceAccent(page)))
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        HomeHeroV2PageArtwork(page: page, accent: sourceAccent(page), side: artworkSide, onOpen: onPrimaryAction)
+    }
+
+    private func companionSignalRow(_ signal: HomeCompanionSignal, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            companionSignalContent(signal, measuring: false)
+        }
+        .buttonStyle(HomeHeroV2PressStyle(reduceMotion: reduceMotion))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func companionSignalContent(_ signal: HomeCompanionSignal, measuring: Bool) -> some View {
+            HStack(spacing: PPSpace.sm) {
+                if measuring {
+                    Color.clear.frame(width: signal.card?.viewModel.imageURL?.isEmpty == false && !dynamicTypeSize.isAccessibilitySize ? 38 : 36,
+                                      height: signal.card?.viewModel.imageURL?.isEmpty == false && !dynamicTypeSize.isAccessibilitySize ? 38 : 36)
+                } else if let imageURL = signal.card?.viewModel.imageURL, !imageURL.isEmpty, !dynamicTypeSize.isAccessibilitySize {
+                    HomeRemoteImage(urlString: imageURL, placeholder: signal.card?.viewModel.placeholder,
+                                    contentMode: .scaleAspectFit, displaySize: CGSize(width: 38, height: 38))
+                        .frame(width: 38, height: 38)
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                } else {
+                    Image(systemName: signal.symbol)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Color.ppAccentText)
+                        .frame(width: 36, height: 36)
+                        .accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(signal.title)
+                        .font(HomeFont.bold(11))
+                        .foregroundStyle(Color.ppAccentText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(signal.detail)
+                        .font(HomeFont.medium(13))
+                        .foregroundStyle(Color.homeTextPrimary)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.forward")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.homeTextSecondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, PPSpace.sm)
+            .padding(.vertical, usesStableContextLayout ? PPSpace.xxs : PPSpace.xs + PPSpace.xxs)
+            .frame(minHeight: HomeVisualTokens.minimumTouchTarget)
+            .background(Color.ppSoftRose.opacity(reduceTransparency || contrast == .increased ? 1 : 0.42),
+                        in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .contentShape(Rectangle())
     }
 
     private func heroCopy(_ page: HomeHeroPage) -> some View {
+        heroCopy(page, measuring: false)
+    }
+
+    private func heroCopy(_ page: HomeHeroPage, measuring: Bool) -> some View {
         VStack(alignment: .leading, spacing: PPSpace.xs + PPSpace.xxs) {
-            if discloseCampaign {
-                PPHomeDisclosureChip()
+            if discloseCampaign { PPHomeDisclosureChip() }
+            HStack(alignment: .top, spacing: PPSpace.xs) {
+                VStack(alignment: .leading, spacing: usesStableContextLayout ? PPSpace.xs : PPSpace.xs + PPSpace.xxs) {
+                    Text(page.title)
+                        .font(HomeFont.bold(horizontalSizeClass == .regular ? 24 : (usesStableContextLayout ? 22 : 20)))
+                        .foregroundStyle(Color.homeTextPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    if !page.subtitle.isEmpty {
+                        Text(page.subtitle)
+                            .font(HomeFont.regular(14))
+                            .foregroundStyle(Color.homeTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Text(page.title)
-                .font(HomeFont.bold(horizontalSizeClass == .regular ? 24 : 20))
-                .foregroundStyle(Color.homeTextPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-
-            if !page.subtitle.isEmpty {
-                Text(page.subtitle)
-                    .font(HomeFont.regular(14))
-                    .foregroundStyle(Color.homeTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
         }
         .multilineTextAlignment(.leading)
+    }
+
+    private func primaryActionLabel(_ page: HomeHeroPage) -> some View {
+        HStack(spacing: PPSpace.xs) {
+            Text(page.primaryTitle)
+                .font(HomeFont.medium(14))
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : (usesStableContextLayout ? 2 : 1))
+                .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1.0 : 0.85)
+                .fixedSize(horizontal: false, vertical: true)
+            Image(systemName: "chevron.forward")
+                .font(.system(size: 11, weight: .semibold))
+                .accessibilityHidden(true)
+        }
+        .foregroundStyle(Color.ppAccentText)
+        .padding(.horizontal, PPSpace.md)
+        .frame(minHeight: HomeVisualTokens.minimumTouchTarget)
+        .background(Color.ppSoftRose, in: RoundedRectangle(
+            cornerRadius: HomeVisualTokens.primaryActionCorner, style: .continuous
+        ))
+    }
+
+    @ViewBuilder
+    private func secondaryControl(_ page: HomeHeroPage, measuring: Bool) -> some View {
+        if let secondaryTitle = page.secondaryTitle,
+           !secondaryTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if measuring {
+                Color.clear.frame(width: 44, height: 44)
+            } else {
+                Menu {
+                    Button(secondaryTitle, action: onSecondaryAction)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 16, weight: usesStableContextLayout ? .semibold : .medium))
+                        .foregroundStyle(usesStableContextLayout ? Color.homeTextSecondary : Color.homeTextPrimary)
+                        .frame(width: 30, height: 30)
+                        .background(Color.ppSoftRose.opacity(usesStableContextLayout ? 0.5 : 0), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(secondaryTitle)
+                .accessibilityIdentifier("home.hero.secondaryAction")
+            }
+        }
+    }
+
+    // Keep the CTA's label and chevron together; only the space between
+    // actions may expand. Measurement and live rows use the same policy.
+    @ViewBuilder
+    private func contextActionSeparation(_ page: HomeHeroPage) -> some View {
+        if usesStableContextLayout {
+            Spacer(minLength: 0)
+        }
     }
 
     private func heroActions(_ page: HomeHeroPage) -> some View {
         HStack(alignment: .center, spacing: PPSpace.xs) {
             Button(action: onPrimaryAction) {
-                HStack(spacing: PPSpace.xs) {
-                    Text(page.primaryTitle)
-                        .font(HomeFont.medium(14))
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                        .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1.0 : 0.85)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    Image(systemName: "chevron.forward")
-                        .font(.system(size: 11, weight: .semibold))
-                        .accessibilityHidden(true)
-                }
-                .foregroundStyle(Color.ppAccentText)
-                .padding(.horizontal, PPSpace.md)
-                .frame(minHeight: HomeVisualTokens.minimumTouchTarget)
-                .background(Color.ppSoftRose, in: RoundedRectangle(
-                    cornerRadius: HomeVisualTokens.primaryActionCorner,
-                    style: .continuous
-                ))
+                primaryActionLabel(page)
             }
             .buttonStyle(HomeHeroV2PressStyle(reduceMotion: reduceMotion))
             .accessibilityHint(HomeModelAdapter.localized(
-                "home_pulse_opens_destination_a11y",
-                fallback: "Opens this destination"
+                "home_pulse_opens_destination_a11y", fallback: "Opens this destination"
             ))
-
-            // Preserve every secondary route without a competing CTA.
-            if let secondaryTitle = page.secondaryTitle,
-               !secondaryTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Menu {
-                    Button(secondaryTitle, action: onSecondaryAction)
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(Color.homeTextPrimary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel(secondaryTitle)
-            }
+            .layoutPriority(usesStableContextLayout ? 1 : 0)
+            contextActionSeparation(page)
+            secondaryControl(page, measuring: false)
         }
     }
 
-    // MARK: Artwork resolution (unchanged contract from V1)
+}
+
+/// Both Home compositions use the same living plate, species artwork treatment and pet-photo mask.
+@available(iOS 15.0, *)
+struct HomeHeroV2PageArtwork: View {
+    let page: HomeHeroPage
+    let accent: UIColor
+    let side: CGFloat
+    var category: HomeCategoryModel? = nil
+    let onOpen: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if page.kind == .pet, let imageURL = normalizedHeroImageURL(page.imageURL) {
+            Button(action: onOpen) {
+                HomeCompanionPortrait(urlString: imageURL, accent: Color(uiColor: accent), side: side)
+            }
+            .buttonStyle(HomeHeroV2PressStyle(reduceMotion: reduceMotion))
+            .accessibilityHidden(true)
+        } else {
+            HomeHeroV2Artwork(asset: heroArtworkAsset(for: page), accent: Color(uiColor: accent), side: side)
+                .frame(width: side, height: side)
+                .background(HomeHeroV2LivingPlate(accent: accent))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
 
     private func heroArtworkAsset(
         for page: HomeHeroPage
@@ -384,15 +641,22 @@ struct HomeHeroV2View: View {
             } else {
                 selectedCategoryID = nil
             }
-            let resolvedImageURL = normalizedHeroImageURL(page.imageURL)
-                ?? (selectedCategoryID == nil ? allKindsHeroImageURL : nil)
+            // The legacy page can carry the all-animals URL when a species has no image.
+            // A known species keeps its own local artwork or symbol through that fallback.
+            let resolvedImageURL: String?
+            if let category {
+                resolvedImageURL = normalizedHeroImageURL(category.heroImageURL) ?? normalizedHeroImageURL(category.imageURL)
+            } else {
+                resolvedImageURL = normalizedHeroImageURL(page.imageURL) ?? (selectedCategoryID == nil ? allKindsHeroImageURL : nil)
+            }
             let hasSelectedCategory = selectedCategoryID != nil
             let hasPageArtwork = page.localImage != nil
                 || resolvedImageURL != nil
             if homeHeroV2ShowsSelectedMainKindArtwork
                 && (hasSelectedCategory || hasPageArtwork) {
-                let categoryImage = page.localImage
-                let fallbackImage = categoryImage
+                let fallbackImage = category?.localImage ?? page.localImage ?? category.flatMap {
+                    UIImage(systemName: HomeCategoryModel.indicatorSymbol(for: $0))?.withTintColor(.ppTextSecondary, renderingMode: .alwaysOriginal)
+                }
                 return HomeHeroV2ArtworkAsset(
                     imageName: nil,
                     localImage: fallbackImage,
@@ -898,6 +1162,82 @@ private struct HomeHeroV2Artwork: View {
     }
 }
 
+// MARK: - Companion portrait
+/// A sculpted, asymmetric photographic window. The pet photo is never mirrored.
+private struct HomeCompanionPortraitShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + rect.width * x, y: rect.minY + rect.height * y)
+        }
+        var path = Path()
+        path.move(to: p(0.34, 0.045))
+        path.addCurve(to: p(0.96, 0.33), control1: p(0.74, -0.02), control2: p(1.00, 0.02))
+        path.addCurve(to: p(0.72, 0.84), control1: p(0.92, 0.59), control2: p(0.77, 0.69))
+        path.addCurve(to: p(0.26, 0.97), control1: p(0.64, 1.04), control2: p(0.37, 1.01))
+        path.addCurve(to: p(0.055, 0.51), control1: p(0.07, 0.91), control2: p(0.015, 0.74))
+        path.addCurve(to: p(0.34, 0.045), control1: p(0.11, 0.28), control2: p(0.13, 0.10))
+        path.closeSubpath()
+        return path
+    }
+}
+
+@available(iOS 15.0, *)
+private struct HomeCompanionPortrait: View {
+    let urlString: String
+    let accent: Color
+    let side: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var revealed = false
+
+    var body: some View {
+        let mask = HomeCompanionPortraitShape()
+        let portraitHeight = side * 0.84
+        ZStack {
+            if !reduceTransparency {
+                mask.fill(accent.opacity(0.09))
+                    .rotationEffect(.degrees(-11))
+                    .scaleEffect(1.05)
+            }
+            HomeRemoteImage(urlString: urlString, placeholder: nil, contentMode: .scaleAspectFill,
+                            displaySize: CGSize(width: side, height: side))
+                .frame(width: side, height: side)
+                .frame(width: side, height: portraitHeight, alignment: .top)
+                .clipShape(mask)
+                .overlay {
+                    mask.stroke(Color.white.opacity(0.85), lineWidth: 1)
+                }
+                .scaleEffect(reduceMotion || revealed ? 1 : 0.97)
+                .rotationEffect(.degrees(reduceMotion || revealed ? 0 : 3))
+            if !reduceTransparency {
+                mask.trim(from: 0.02, to: 0.24)
+                    .stroke(accent.opacity(0.65), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                    .scaleEffect(1.035)
+            }
+        }
+        .frame(width: side, height: portraitHeight)
+        .contentShape(mask)
+        .onAppear {
+            if reduceMotion || scenePhase != .active { revealed = true }
+            else { withAnimation(.spring(response: 0.52, dampingFraction: 0.83)) { revealed = true } }
+        }
+        .onChange(of: reduceMotion) { value in
+            if value { settlePortrait() }
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase != .active { settlePortrait() }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func settlePortrait() {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { revealed = true }
+    }
+}
+
 // MARK: - Swipe grip
 
 /// Quiet paging affordance attached to the card edge. It remains decorative;
@@ -942,7 +1282,7 @@ private struct HomeHeroV2SwipeGrip: View {
 // MARK: - Skeleton
 
 @available(iOS 15.0, *)
-private struct HomeHeroV2Skeleton: View {
+struct HomeHeroV2Skeleton: View {
     let height: CGFloat
 
     var body: some View {
@@ -1014,51 +1354,172 @@ private struct HomeHeroV2PageMotionModifier: ViewModifier {
     }
 }
 
-private struct HomeHeroV2PagingGestureModifier: ViewModifier {
+/// Owns the horizontal pan independently of SwiftUI's vertical ScrollView
+/// recognizer. Its passive probe measures the card region; it does not cover
+/// buttons, replace the scroll delegate, or install a competing gesture overlay.
+struct HomeHeroPagingPan: UIViewRepresentable {
+    let isRTL: Bool
+    let onInteractionChanged: (Bool) -> Void
+    let onAdvance: (Int) -> Void
+
+    func makeUIView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        view.isUserInteractionEnabled = false
+        view.accessibilityElementsHidden = true
+        view.configure(isRTL: isRTL, onInteractionChanged: onInteractionChanged, onAdvance: onAdvance)
+        return view
+    }
+
+    func updateUIView(_ view: ProbeView, context: Context) {
+        view.configure(isRTL: isRTL, onInteractionChanged: onInteractionChanged, onAdvance: onAdvance)
+        view.attachIfNeeded()
+    }
+
+    static func dismantleUIView(_ view: ProbeView, coordinator: ()) {
+        view.detach()
+    }
+
+    final class ProbeView: UIView, UIGestureRecognizerDelegate {
+        private weak var scroll: UIScrollView?
+        private var isRTL = false
+        private var interaction: ((Bool) -> Void)?
+        private var advance: ((Int) -> Void)?
+        private var interacting = false
+        private lazy var pan: UIPanGestureRecognizer = {
+            let gesture = UIPanGestureRecognizer(target: self, action: #selector(panChanged(_:)))
+            gesture.delegate = self
+            gesture.minimumNumberOfTouches = 1
+            gesture.maximumNumberOfTouches = 1
+            gesture.cancelsTouchesInView = true
+            gesture.delaysTouchesBegan = false
+            gesture.delaysTouchesEnded = false
+            return gesture
+        }()
+
+        func configure(isRTL: Bool, onInteractionChanged: @escaping (Bool) -> Void, onAdvance: @escaping (Int) -> Void) {
+            self.isRTL = isRTL
+            interaction = onInteractionChanged
+            advance = onAdvance
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window == nil { detach() } else { attachIfNeeded() }
+        }
+
+        override func didMoveToSuperview() {
+            super.didMoveToSuperview()
+            if superview == nil { detach() } else { attachIfNeeded() }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            attachIfNeeded()
+        }
+
+        func attachIfNeeded() {
+            guard window != nil else { return }
+            var ancestor = superview
+            while let view = ancestor {
+                if let candidate = view as? UIScrollView {
+                    guard scroll !== candidate else { return }
+                    detach()
+                    scroll = candidate
+                    candidate.addGestureRecognizer(pan)
+                    return
+                }
+                ancestor = view.superview
+            }
+            detach()
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            // Reject touches elsewhere in the feed before recognizing a pan.
+            guard window != nil, !bounds.isEmpty else { return false }
+            return bounds.contains(touch.location(in: self))
+        }
+
+        override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard gestureRecognizer === pan, let scroll else { return false }
+            let velocity = pan.velocity(in: scroll)
+            let translation = pan.translation(in: scroll)
+            let delta = abs(velocity.x) + abs(velocity.y) > 1 ? velocity : translation
+            return abs(delta.x) > abs(delta.y) * 1.2
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            // The native vertical pan may track the same touch. We never
+            // recognize vertical movement and do not disable navigation gestures.
+            guard let scroll else { return false }
+            return gestureRecognizer === pan && otherGestureRecognizer === scroll.panGestureRecognizer
+        }
+
+        @objc private func panChanged(_ gesture: UIPanGestureRecognizer) {
+            guard let scroll else { return }
+            switch gesture.state {
+            case .began:
+                setInteracting(true)
+            case .ended:
+                let translation = gesture.translation(in: scroll)
+                let velocity = gesture.velocity(in: scroll)
+                let direction = HomePromotionPaging.swipeDirection(
+                    dx: Double(translation.x), dy: Double(translation.y),
+                    vx: Double(velocity.x), vy: Double(velocity.y), isRTL: isRTL
+                )
+                // Advance from the current store cursor, before resuming rotation.
+                if direction != 0 { advance?(direction) }
+                setInteracting(false)
+            case .cancelled, .failed:
+                setInteracting(false)
+            default: break
+            }
+        }
+
+        private func setInteracting(_ value: Bool) {
+            guard interacting != value else { return }
+            interacting = value
+            interaction?(value)
+        }
+
+        func detach() {
+            scroll?.removeGestureRecognizer(pan)
+            scroll = nil
+            setInteracting(false)
+        }
+    }
+}
+
+struct HomeHeroV2PagingGestureModifier: ViewModifier {
     let isEnabled: Bool
     let selectedIndex: Int
     let pageCount: Int
     let layoutDirection: LayoutDirection
     let onSelect: (Int) -> Void
+    let onAdvance: ((Int) -> Void)?
     let onInteractionChanged: (Bool) -> Void
-    @GestureState private var hasHorizontalIntent = false
 
     func body(content: Content) -> some View {
-        Group {
+        content.background {
             if isEnabled && pageCount > 1 {
-                content.simultaneousGesture(
-                    DragGesture(minimumDistance: 24)
-                        .updating($hasHorizontalIntent) { value, active, _ in
-                            let dx = abs(value.translation.width)
-                            let dy = abs(value.translation.height)
-                            active = dx > 24 && dx > dy * 1.5
-                        }
-                        .onEnded { value in
-                            let dx = abs(value.translation.width)
-                            let dy = abs(value.translation.height)
-                            guard dx > 44, dx > dy * 1.5 else { return }
-                            let physicalDirection = value.translation.width < 0 ? 1 : -1
-                            let logicalDirection = layoutDirection == .rightToLeft ? -physicalDirection : physicalDirection
-                            onSelect((selectedIndex + logicalDirection + pageCount) % pageCount)
-                        }
-                )
-            } else {
-                content
+                HomeHeroPagingPan(
+                    isRTL: layoutDirection == .rightToLeft,
+                    onInteractionChanged: onInteractionChanged
+                ) { direction in
+                    if let onAdvance { onAdvance(direction) }
+                    else { onSelect(HomePromotionPaging.next(index: selectedIndex, direction: direction, count: pageCount)) }
+                }
             }
         }
-        // GestureState resets on cancellation as well as completion. A vertical
-        // scroll can now cancel paging without leaving hero rotation paused.
-        .onChange(of: hasHorizontalIntent) { onInteractionChanged($0) }
-        .onChange(of: isEnabled) { if !$0 { onInteractionChanged(false) } }
         .onDisappear { onInteractionChanged(false) }
     }
 }
 
-private struct HomeHeroV2PagingAccessibilityModifier: ViewModifier {
+struct HomeHeroV2PagingAccessibilityModifier: ViewModifier {
     let isEnabled: Bool
     let selectedIndex: Int
     let pageCount: Int
     let onSelect: (Int) -> Void
+    let onAdvance: ((Int) -> Void)?
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -1077,12 +1538,13 @@ private struct HomeHeroV2PagingAccessibilityModifier: ViewModifier {
                 .accessibilityAdjustableAction { direction in
                     switch direction {
                     case .increment:
-                        onSelect((selectedIndex + 1) % max(pageCount, 1))
+                        if let onAdvance { onAdvance(1) } else { onSelect((selectedIndex + 1) % max(pageCount, 1)) }
                     case .decrement:
-                        onSelect(
-                            (selectedIndex - 1 + max(pageCount, 1))
-                                % max(pageCount, 1)
-                        )
+                        if let onAdvance {
+                            onAdvance(-1)
+                        } else {
+                            onSelect((selectedIndex - 1 + max(pageCount, 1)) % max(pageCount, 1))
+                        }
                     @unknown default:
                         break
                     }
@@ -1174,7 +1636,7 @@ enum HomeHeroV2Palette {
         return nil
     }
 
-    private static func contrastRatio(
+    fileprivate static func contrastRatio(
         _ first: UIColor,
         _ second: UIColor
     ) -> CGFloat {
@@ -1206,111 +1668,36 @@ enum HomeHeroV2Palette {
     }
 }
 
-// MARK: - Sovereign V11 Marketplace surface
+// MARK: - Hero porcelain surface
 
-/// A source-bound, opaque optical enamel palette. A small neutral anchor
-/// prevents very pale category colors from disappearing into the Home canvas.
-/// No extra animation, material sampling, blur, shadow, or layout measurement.
+/// A solid white card in light appearance, with the existing dark surface
+/// in dark appearance. One neutral physical-pixel edge; no category wash.
 @available(iOS 15.0, *)
-private struct HomeMarketplaceHeroSurface: View {
+private struct HomeHeroPorcelainSurface: View {
     let shape: RoundedRectangle
-    let accent: UIColor
-
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    var body: some View {
-        let palette = HomeMarketplaceHeroSurfacePalette(
-            accent: accent,
-            isDark: colorScheme == .dark
-        )
-        shape.fill(Color.ppSurfaceElevated)
-            .overlay {
-                if reduceTransparency {
-                    shape.fill(Color(uiColor: palette.copyField))
-                } else {
-                    shape.fill(LinearGradient(
-                        colors: [
-                            Color(uiColor: palette.copyField),
-                            Color(uiColor: palette.middleField),
-                            Color(uiColor: palette.artworkField)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ))
-                }
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
-}
-
-@available(iOS 15.0, *)
-private struct HomeMarketplaceHeroPerimeter: View {
-    let shape: RoundedRectangle
-    let accent: UIColor
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.displayScale) private var displayScale
 
     private var increasedContrast: Bool { contrast == .increased }
 
     var body: some View {
-        let palette = HomeMarketplaceHeroSurfacePalette(
-            accent: accent,
-            isDark: colorScheme == .dark
-        )
-        Group {
-            if increasedContrast || reduceTransparency {
+        let isDark = colorScheme == .dark
+        shape.fill(isDark ? Color.ppSurfaceElevated : Color.white)
+            .shadow(
+                color: Color.black.opacity(reduceTransparency || increasedContrast ? 0 : (isDark ? 0.06 : 0.015)),
+                radius: 2, x: 0, y: 1
+            )
+            .overlay {
                 shape.strokeBorder(
-                    increasedContrast ? Color.ppTextPrimary : Color(uiColor: palette.edgeAnchor),
-                    lineWidth: increasedContrast ? 1.5 : 1
-                )
-            } else {
-                shape.strokeBorder(
-                    LinearGradient(
-                        colors: [
-                            Color(uiColor: palette.edgeHighlight),
-                            Color(uiColor: palette.edgeAnchor),
-                            Color(uiColor: palette.edgeDeep)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1
+                    increasedContrast ? Color.ppTextPrimary : Color.ppSurfaceBorder.opacity(isDark ? 0.62 : 0.46),
+                    lineWidth: increasedContrast ? 1.5 : 1 / max(displayScale, 2)
                 )
             }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-}
-
-private struct HomeMarketplaceHeroSurfacePalette {
-    let copyField: UIColor
-    let middleField: UIColor
-    let artworkField: UIColor
-    let edgeHighlight: UIColor
-    let edgeAnchor: UIColor
-    let edgeDeep: UIColor
-
-    init(accent: UIColor, isDark: Bool) {
-        let traits = UITraitCollection(userInterfaceStyle: isDark ? .dark : .light)
-        let base = UIColor.ppSurfaceElevated.resolvedColor(with: traits)
-        let ink = UIColor.ppTextPrimary.resolvedColor(with: traits)
-        let tint = HomeHeroV2Palette.sourceAccent(accent, traits: traits)
-        let neutral = HomeHeroV2Palette.blend(ink, with: base, ratio: isDark ? 0.045 : 0.035)
-        copyField = HomeHeroV2Palette.blend(tint, with: neutral, ratio: isDark ? 0.12 : 0.09)
-        middleField = HomeHeroV2Palette.blend(tint, with: neutral, ratio: isDark ? 0.16 : 0.14)
-        artworkField = HomeHeroV2Palette.blend(tint, with: neutral, ratio: isDark ? 0.21 : 0.19)
-
-        // The edge has a neutral contrast floor rather than a low-opacity
-        // category-only stroke, so even nearly-white species colors remain legible.
-        let edgeBase = HomeHeroV2Palette.blend(ink, with: base, ratio: isDark ? 0.35 : 0.28)
-        edgeAnchor = HomeHeroV2Palette.blend(tint, with: edgeBase, ratio: isDark ? 0.34 : 0.38)
-        edgeHighlight = HomeHeroV2Palette.blend(edgeAnchor, with: edgeBase, ratio: 0.74)
-        edgeDeep = HomeHeroV2Palette.blend(ink, with: edgeAnchor, ratio: 0.12)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

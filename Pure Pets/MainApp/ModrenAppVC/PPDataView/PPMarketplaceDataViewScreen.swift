@@ -1,7 +1,112 @@
 import SwiftUI
 import UIKit
 
+// Only the seam and canopy subscribe to per-frame changes; the feed does not.
 @available(iOS 15.0, *)
+@MainActor
+private final class PPMarketplaceSeamLifetime {
+    let driver = PPMarketplaceSeamDriver()
+}
+
+@available(iOS 15.0, *)
+private struct PPMarketplaceScrollActivityProbe: UIViewRepresentable {
+    let onChange: (Bool) -> Void
+
+    func makeUIView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        view.isUserInteractionEnabled = false
+        view.onChange = onChange
+        return view
+    }
+
+    func updateUIView(_ view: ProbeView, context: Context) {
+        view.onChange = onChange
+        view.attachIfNeeded()
+    }
+
+    static func dismantleUIView(_ view: ProbeView, coordinator: ()) {
+        view.detach()
+    }
+
+    final class ProbeView: UIView {
+        var onChange: ((Bool) -> Void)?
+        private weak var scroll: UIScrollView?
+        private var settleWork: DispatchWorkItem?
+        private var active = false
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window == nil { detach() }
+            else { attachIfNeeded() }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            attachIfNeeded()
+        }
+
+        func attachIfNeeded() {
+            guard window != nil else { return }
+            var ancestor = superview
+            while let view = ancestor {
+                if let candidate = view as? UIScrollView {
+                    guard scroll !== candidate else { return }
+                    detach()
+                    scroll = candidate
+                    candidate.panGestureRecognizer.addTarget(self, action: #selector(panChanged(_:)))
+                    return
+                }
+                ancestor = view.superview
+            }
+        }
+
+        @objc private func panChanged(_ gesture: UIPanGestureRecognizer) {
+            switch gesture.state {
+            case .began:
+                settleWork?.cancel()
+                publish(true)
+            case .ended, .cancelled, .failed:
+                scheduleSettle()
+            default: break
+            }
+        }
+
+        private func scheduleSettle() {
+            settleWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                if let scroll = self.scroll, scroll.isTracking || scroll.isDragging || scroll.isDecelerating {
+                    self.scheduleSettle()
+                } else {
+                    self.publish(false)
+                }
+            }
+            settleWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.10, execute: work)
+        }
+
+        private func publish(_ value: Bool) {
+            guard active != value else { return }
+            active = value
+            // Avoid mutating SwiftUI state during representable layout/teardown.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.active == value else { return }
+                self.onChange?(value)
+            }
+        }
+
+        func detach() {
+            settleWork?.cancel()
+            settleWork = nil
+            scroll?.panGestureRecognizer.removeTarget(self, action: #selector(panChanged(_:)))
+            scroll = nil
+            publish(false)
+        }
+    }
+}
+
+@available(iOS 15.0, *)
+@MainActor
 struct PPMarketplaceDataViewScreen: View {
     @ObservedObject var store: PPMarketplaceDataViewStore
 
@@ -12,11 +117,11 @@ struct PPMarketplaceDataViewScreen: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var hasPresentedEntrance = false
     @State private var dockIsPinned = false
-    @GestureState private var scrollGestureIsActive = false
     @State private var bridgeScrollInteractionIsActive = false
     @State private var measuredScrollContentHeight: CGFloat = 0
     @State private var retainedScrollContentHeight: CGFloat = 0
-    @StateObject private var seamDriver = PPMarketplaceSeamDriver()
+    @State private var seamLifetime = PPMarketplaceSeamLifetime()
+    private var seamDriver: PPMarketplaceSeamDriver { seamLifetime.driver }
 
     var body: some View {
         GeometryReader { proxy in
@@ -161,6 +266,10 @@ struct PPMarketplaceDataViewScreen: View {
                             .accessibilityHidden(true)
                         }
                         .background {
+                            PPMarketplaceScrollActivityProbe(onChange: updateBridgeScrollInteraction)
+                                .allowsHitTesting(false)
+                        }
+                        .background {
                             GeometryReader { contentProxy in
                                 Color.clear
                                     .preference(
@@ -236,15 +345,7 @@ struct PPMarketplaceDataViewScreen: View {
                     .refreshable {
                         await store.refresh()
                     }
-                    .simultaneousGesture(
-                        DragGesture(minimumDistance: 3)
-                            .updating($scrollGestureIsActive) { _, isActive, _ in
-                                isActive = true
-                            }
-                    )
-                    .onChange(of: scrollGestureIsActive) { isActive in
-                        updateBridgeScrollInteraction(isActive: isActive)
-                    }
+
                 }
             }
             .overlay(alignment: .bottom) {
@@ -295,6 +396,7 @@ struct PPMarketplaceDataViewScreen: View {
         .onDisappear {
             endScrollGestureIfNeeded()
             retainedScrollContentHeight = 0
+            store.cancelMarketplacePrefetch()
         }
     }
 
@@ -785,6 +887,7 @@ private struct PPMarketplaceContent: View {
                 .transition(stateTransition)
             }
         }
+        .environment(\.marketplaceThumbnailSize, thumbnailSize)
         .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.84), value: store.contentRevision)
         .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.84), value: store.currentSection.rawValue)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: store.loadState)
@@ -837,7 +940,7 @@ private struct PPMarketplaceContent: View {
                         bridge: store.bridge
                     )
                     .onAppear {
-                        store.fetchNextPageIfNeeded(for: record)
+                        store.prefetchMarketplaceImages(after: record, targetSize: thumbnailSize)
                     }
                 }
             }
@@ -852,7 +955,7 @@ private struct PPMarketplaceContent: View {
                         bridge: store.bridge
                     )
                     .onAppear {
-                        store.fetchNextPageIfNeeded(for: record)
+                        store.prefetchMarketplaceImages(after: record, targetSize: thumbnailSize)
                     }
                 }
             }
@@ -871,7 +974,7 @@ private struct PPMarketplaceContent: View {
                             bridge: store.bridge
                         )
                         .onAppear {
-                            store.fetchNextPageIfNeeded(for: record)
+                            store.prefetchMarketplaceImages(after: record, targetSize: thumbnailSize)
                         }
                     }
                 }
@@ -882,7 +985,7 @@ private struct PPMarketplaceContent: View {
                 PPMarketplaceFocusCarousel(
                     records: store.records,
                     bridge: store.bridge,
-                    loadMore: store.fetchNextPageIfNeeded
+                    loadMore: { store.prefetchMarketplaceImages(after: $0, targetSize: thumbnailSize) }
                 )
             }
         }
@@ -898,6 +1001,13 @@ private struct PPMarketplaceContent: View {
             repeating: GridItem(.flexible(), spacing: PPMarketplaceContentGeometry.mosaicCellSpacing),
             count: count
         )
+    }
+
+    private var thumbnailSize: CGSize {
+        let width = store.layout == .pinterest || store.layout == .mosaic
+            ? pinterestColumnWidth : availableWidth
+        let dimension: CGFloat = [CGFloat(256), 384, 512, 768, 1024].first { $0 >= width * 1.2 } ?? 1024
+        return CGSize(width: dimension, height: dimension)
     }
 
     private var pinterestColumnCount: Int {
@@ -935,7 +1045,7 @@ private struct PPMarketplaceContent: View {
                         )
                         .accessibilitySortPriority(-Double(item.sourceIndex))
                         .onAppear {
-                            store.fetchNextPageIfNeeded(for: item.record)
+                            store.prefetchMarketplaceImages(after: item.record, targetSize: thumbnailSize)
                         }
                     }
                 }
@@ -947,17 +1057,16 @@ private struct PPMarketplaceContent: View {
     }
 
     private func pinterestHeight(for record: PPMarketplaceItemRecord, width: CGFloat) -> CGFloat {
-        if #available(iOS 16.0, *), record.section == .ads || record.section == .food || record.section == .accessories {
-            return PPUniversalCardHostingCell.discoveryFittingHeight(
-                for: record.viewModel,
-                width: width,
-                contentSizeCategory: pinterestContentSizeCategory.rawValue,
-                dataViewPresentation: true
-            )
-        }
-        // iOS 15 keeps its existing compatibility renderer. This deterministic
-        // estimate only chooses a column; it never fixes or truncates card height.
-        return width + (dynamicTypeSize.isAccessibilitySize ? 320 : 160)
+        // Packing is an estimate only. The card itself retains its native
+        // intrinsic height; no offscreen UIHostingController is constructed.
+        let model = record.viewModel
+        let ratio = model.preferredAspectRatio.isFinite && model.preferredAspectRatio > 0
+            ? min(max(model.preferredAspectRatio, 0.84), 1.20) : 1
+        let charsPerLine = max(10, Int(width / (dynamicTypeSize.isAccessibilitySize ? 12 : 8)))
+        let titleLines = max(1, (model.title.count + charsPerLine - 1) / charsPerLine)
+        let lines = dynamicTypeSize.isAccessibilitySize ? titleLines : min(2, titleLines)
+        return width * ratio + (dynamicTypeSize.isAccessibilitySize ? 280 : 125)
+            + CGFloat(lines) * (dynamicTypeSize.isAccessibilitySize ? 32 : 22)
     }
 
     private var pinterestContentSizeCategory: UIContentSizeCategory {
@@ -994,6 +1103,8 @@ private final class PPMarketplacePinterestPartition {
     private var geometryKey = ""
     private var recordIDs: [String] = []
     private var assignments: [String: Int] = [:]
+    private var recordObjects: [ObjectIdentifier] = []
+    private var cachedColumns: [[PPMarketplacePinterestItem]] = []
 
     func columns(
         records: [PPMarketplaceItemRecord],
@@ -1004,6 +1115,10 @@ private final class PPMarketplacePinterestPartition {
     ) -> [[PPMarketplacePinterestItem]] {
         let key = "\(count)|\(width)|\(context)"
         let incomingIDs = records.map(\.id)
+        let incomingObjects = records.map { ObjectIdentifier($0.viewModel) }
+        if geometryKey == key, recordIDs == incomingIDs, recordObjects == incomingObjects {
+            return cachedColumns
+        }
         let extendsCurrentRecords = incomingIDs.count >= recordIDs.count &&
             Array(incomingIDs.prefix(recordIDs.count)) == recordIDs
         if geometryKey != key || !extendsCurrentRecords {
@@ -1011,6 +1126,7 @@ private final class PPMarketplacePinterestPartition {
         }
         geometryKey = key
         recordIDs = incomingIDs
+        recordObjects = incomingObjects
 
         var columns = Array(repeating: [PPMarketplacePinterestItem](), count: count)
         var heights = Array(repeating: CGFloat.zero, count: count)
@@ -1024,6 +1140,7 @@ private final class PPMarketplacePinterestPartition {
             columns[column].append(PPMarketplacePinterestItem(record: record, sourceIndex: sourceIndex))
             heights[column] += safeHeight + PPMarketplaceContentGeometry.mosaicLineSpacing
         }
+        cachedColumns = columns
         return columns
     }
 }

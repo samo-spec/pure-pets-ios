@@ -303,6 +303,10 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     private var awaitsBridgeContentTransition = false
     private var bridgeContextCommitPending = false
     private var allowsEmptyAdsFallback = true
+    private var imagePrefetchTasks: [String: AppRemoteImageTask] = [:]
+    private var prefetchedImageKeys = Set<String>()
+    private var prefetchGeneration = 0
+    private var providerIdentityRefreshScheduled = false
 
     init(
         bridge: PPMarketplaceDataViewBridge,
@@ -524,10 +528,34 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         bridge.reload()
     }
 
-    func fetchNextPageIfNeeded(for record: PPMarketplaceItemRecord) {
-        guard !bridge.isLoading,
-              record.id == records.last?.id else { return }
-        bridge.fetchNextPage()
+    // The existing query is a snapshot, not a cursor. Warm only the next
+    // few image variants instead of requesting a fictitious next data page.
+    func prefetchMarketplaceImages(after record: PPMarketplaceItemRecord, targetSize: CGSize) {
+        guard !isReplacingContext, !bridge.isLoading,
+              records.indices.contains(record.ordinal),
+              records[record.ordinal].id == record.id else { return }
+        let generation = prefetchGeneration
+        for candidate in records.dropFirst(record.ordinal + 1).prefix(6) {
+            guard imagePrefetchTasks.count < 4 else { break }
+            guard let url = candidate.viewModel.imageURL, !url.isEmpty else { continue }
+            let key = "\(url)|\(targetSize.width)|\(targetSize.height)"
+            guard prefetchedImageKeys.insert(key).inserted else { continue }
+            if let task = AppRemoteImagePipeline.load(urlString: url, displaySize: targetSize, retryCount: 0, isPrefetch: true, completion: { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.prefetchGeneration == generation else { return }
+                    self.imagePrefetchTasks.removeValue(forKey: key)
+                }
+            }) {
+                imagePrefetchTasks[key] = task
+            }
+        }
+    }
+
+    func cancelMarketplacePrefetch() {
+        prefetchGeneration &+= 1
+        imagePrefetchTasks.values.forEach { $0.cancel() }
+        imagePrefetchTasks.removeAll()
+        prefetchedImageKeys.removeAll()
     }
 
     func selectSection(_ descriptor: PPMarketplaceSectionDescriptor) {
@@ -934,15 +962,23 @@ final class PPMarketplaceDataViewStore: ObservableObject {
             }
         }
         bridge.providerIdentitiesDidChange = { [weak self] in
-            Task { @MainActor in
-                self?.rebuildProviderOptions()
-                self?.rebuildNavigationContext()
-            }
+            Task { @MainActor in self?.scheduleProviderIdentityRefresh() }
         }
         bridge.presentationStateDidChange = { [weak self] in
             Task { @MainActor in
                 self?.schedulePresentationStateRefresh()
             }
+        }
+    }
+
+    private func scheduleProviderIdentityRefresh() {
+        guard !providerIdentityRefreshScheduled else { return }
+        providerIdentityRefreshScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+            guard let self else { return }
+            self.providerIdentityRefreshScheduled = false
+            self.rebuildProviderOptions()
+            self.rebuildNavigationContext()
         }
     }
 
@@ -1002,7 +1038,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         }
 
         bridgeContextCommitPending = false
-        currentSection = bridge.currentSection
+        if previousSection != bridge.currentSection.rawValue { currentSection = bridge.currentSection }
         if previousSection != currentSection.rawValue {
             selectedProviderID = selectedProviderIDs[currentSection.rawValue]
             providerOptions = []
@@ -1109,10 +1145,13 @@ final class PPMarketplaceDataViewStore: ObservableObject {
             selectedProviderID = nil
             return
         }
-        providerOptions = bridge.providerOptions(
-            items: rawItems,
-            section: currentSection
-        )
+        let nextOptions = bridge.providerOptions(items: rawItems, section: currentSection)
+        if nextOptions.count != providerOptions.count || !zip(nextOptions, providerOptions).allSatisfy({ pair in
+            pair.0.providerID == pair.1.providerID && pair.0.title == pair.1.title &&
+            pair.0.photoURL == pair.1.photoURL && pair.0.itemCount == pair.1.itemCount
+        }) {
+            providerOptions = nextOptions
+        }
         bridge.hydrateProviderIdentities(
             items: rawItems,
             section: currentSection
@@ -1127,6 +1166,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     }
 
     private func rebuildPresentedRecords() {
+        cancelMarketplacePrefetch()
         let presented = bridge.items(
             rawItems,
             matchingProviderID: selectedProviderID
@@ -1187,6 +1227,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     private func prepareBridgeContentTransition(
         _ intent: PPMarketplaceContentTransitionIntent
     ) {
+        cancelMarketplacePrefetch()
         contentTransitionIntent = intent
         awaitsBridgeContentTransition = true
         bridgeContextCommitPending = true

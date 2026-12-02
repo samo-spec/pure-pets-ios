@@ -1,24 +1,41 @@
 from pathlib import Path
 import unittest
+
 source = (Path(__file__).resolve().parents[1] / 'Pure Pets/MainApp/ModrenAppVC/SwiftUIHome/Views/HomeHeroV2View.swift').read_text()
+
 class MarketplaceSurfaceContract(unittest.TestCase):
-    def test_surface_is_only_for_marketplace(self):
-        hero = source.split('private func hero(_ page: HomeHeroPage)',1)[1].split('private var heroShape',1)[0]
-        self.assertIn('if page.kind == .marketplace {', hero)
-        self.assertIn('HomeMarketplaceHeroSurface(', hero)
-        self.assertIn('HomeMarketplaceHeroPerimeter(', hero)
-        self.assertIn('colorScheme == .dark ? 0.10 : 0.045', hero)
-        self.assertIn('HomeHeroV2PagingGestureModifier', hero)
-        self.assertIn('HomeHeroV2PagingAccessibilityModifier', hero)
-    def test_surface_is_static_and_noninteractive(self):
-        section = source.split('private struct HomeMarketplaceHeroSurface:',1)[1].split('// MARK: - Living Species Dock',1)[0]
-        for token in ['LinearGradient', 'strokeBorder', 'allowsHitTesting(false)', 'accessibilityHidden(true)', 'reduceTransparency', 'increasedContrast', 'HomeHeroV2Palette.blend', 'Color.ppSurfaceElevated']:
-            self.assertIn(token, section)
-        for token in ['repeatForever', 'TimelineView', '.blur(', '.shadow(', 'GeometryReader', '.glassEffect(', '@State']:
-            self.assertNotIn(token, section)
-    def test_category_identity_has_a_visible_edge(self):
-        self.assertIn('ratio: isDark ? 0.34 : 0.38', source)
-        self.assertIn('lineWidth: increasedContrast ? 1.5 : 1', source)
-        self.assertIn('HomeHeroV2Palette.sourceAccent', source)
+    def setUp(self):
+        self.hero = source.split('private func hero(_ page: HomeHeroPage)',1)[1].split('private var heroShape',1)[0]
+        self.surface = source.split('// MARK: - Hero porcelain surface',1)[1].split('// MARK: - Living Species Dock',1)[0]
+
+    def test_shared_marketplace_and_companion_surface(self):
+        self.assertIn('page.kind == .marketplace || page.kind == .pet', self.hero)
+        self.assertIn('HomeHeroPorcelainSurface(', self.hero)
+        self.assertIn('if page.kind != .marketplace && page.kind != .pet', self.hero)
+        self.assertIn('colorScheme == .dark ? 0.10 : 0.045', self.hero)
+
+    def test_solid_white_and_single_neutral_hairline(self):
+        for token in ['Color.white', 'Color.ppSurfaceElevated', 'Color.ppSurfaceBorder', 'displayScale', 'lineWidth: increasedContrast ? 1.5 : 1 / max(displayScale, 2)']:
+            self.assertIn(token, self.surface)
+        self.assertNotIn('LinearGradient', self.surface)
+        self.assertNotIn('sourceAccent(page)', self.hero.split('HomeHeroPorcelainSurface(',1)[1].split(')',1)[0])
+        self.assertEqual(self.surface.count('strokeBorder('), 1)
+        self.assertNotIn('shape.inset', self.surface)
+
+    def test_static_accessible_surface(self):
+        for token in ['allowsHitTesting(false)', 'accessibilityHidden(true)', 'reduceTransparency', 'increasedContrast']:
+            self.assertIn(token, self.surface)
+        for token in ['repeatForever', 'TimelineView', '.blur(', 'GeometryReader', '.glassEffect(', '@State']:
+            self.assertNotIn(token, self.surface)
+        self.assertEqual(self.surface.count('.shadow('), 1)
+
+    def test_shadow_is_quiet(self):
+        self.assertIn('isDark ? 0.06 : 0.015', self.surface)
+        self.assertIn('radius: 2, x: 0, y: 1', self.surface)
+
+    def test_existing_page_behavior_stays_intact(self):
+        for token in ['heroCopy(page)', 'heroActions(page)', 'artwork(page)', 'PPHomePageControl', 'HomeHeroV2PagingGestureModifier', 'HomeHeroV2PagingAccessibilityModifier']:
+            self.assertIn(token, self.hero)
+
 if __name__ == '__main__':
     unittest.main()

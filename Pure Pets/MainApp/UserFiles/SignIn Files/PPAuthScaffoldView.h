@@ -12,6 +12,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong, readonly) UIView *topAccentView;
 @property (nonatomic, strong, readonly) UIView *bottomAccentView;
 
++ (UIColor *)identityCanvasColor;
 + (NSArray<NSString *> *)defaultStepTitles;
 + (UIStackView *)headerStackWithTitle:(NSString *)title
                               subtitle:(NSString *)subtitle

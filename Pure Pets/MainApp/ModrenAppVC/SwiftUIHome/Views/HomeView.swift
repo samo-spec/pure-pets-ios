@@ -117,11 +117,14 @@ private struct HomeHeroV2Stage: View {
     let pages: [HomeHeroPage]
     let selectedIndex: Int
     let discloseCampaign: Bool
+    let promotionMotionDirection: Int
+    let onAdvance: ((Int) -> Void)?
     var categories: [HomeCategoryModel] = []
     var selectedCategoryID: Int? = nil
     let onSelect: (Int) -> Void
     let onPrimary: (HomeHeroPage) -> Void
     let onSecondary: (HomeHeroPage) -> Void
+    let onCompanionSignal: (HomeHeroPage) -> Void
     let onInteractionChanged: (Bool) -> Void
     var onSelectCategory: ((HomeCategoryModel?) -> Void)? = nil
 
@@ -129,6 +132,8 @@ private struct HomeHeroV2Stage: View {
         pages: [HomeHeroPage],
         selectedIndex: Int,
         discloseCampaign: Bool,
+        promotionMotionDirection: Int = 0,
+        onAdvance: ((Int) -> Void)? = nil,
         categories: [HomeCategoryModel] = [],
         selectedCategoryID: Int? = nil,
         marketplaceSignals: HomeMarketplaceSignals = HomeMarketplaceSignals(),
@@ -137,16 +142,20 @@ private struct HomeHeroV2Stage: View {
         onSecondary: @escaping (HomeHeroPage) -> Void,
         onInteractionChanged: @escaping (Bool) -> Void,
         onSelectCategory: ((HomeCategoryModel?) -> Void)? = nil,
-        onMarketplaceSignal: @escaping (HomeMarketplaceSignalKind) -> Void = { _ in }
+        onMarketplaceSignal: @escaping (HomeMarketplaceSignalKind) -> Void = { _ in },
+        onCompanionSignal: @escaping (HomeHeroPage) -> Void = { _ in }
     ) {
         self.pages = pages
         self.selectedIndex = selectedIndex
         self.discloseCampaign = discloseCampaign
+        self.promotionMotionDirection = promotionMotionDirection
+        self.onAdvance = onAdvance
         self.categories = categories
         self.selectedCategoryID = selectedCategoryID
         self.onSelect = onSelect
         self.onPrimary = onPrimary
         self.onSecondary = onSecondary
+        self.onCompanionSignal = onCompanionSignal
         self.onInteractionChanged = onInteractionChanged
         self.onSelectCategory = onSelectCategory
     }
@@ -167,12 +176,15 @@ private struct HomeHeroV2Stage: View {
             categories: categories,
             selectedCategoryID: selectedCategoryID,
             discloseCampaign: discloseCampaign,
+            promotionMotionDirection: promotionMotionDirection,
+            onAdvance: onAdvance,
             onSelect: onSelect,
             onPrimaryAction: performPrimaryAction,
             onSecondaryAction: performSecondaryAction,
             onInteractionChanged: onInteractionChanged,
             onSelectCategory: onSelectCategory,
-            embeddedInCompanionSurface: true
+            embeddedInCompanionSurface: true,
+            onCompanionSignal: { page in onCompanionSignal(page) }
         )
     }
 
@@ -251,6 +263,7 @@ struct HomeView: View {
                         HomeScrollActivityProbe { active in
                             store.setVerticalScrollActive(active)
                             if verticalScrollActive != active { verticalScrollActive = active }
+                            if active { settleLoadedEntrance() }
                         }
                         .allowsHitTesting(false)
                     }
@@ -279,6 +292,8 @@ struct HomeView: View {
         )
         .environment(\.homeEntranceMotionStopped, loadedEntranceStopped)
         .environment(\.homeVerticalScrollActive, verticalScrollActive)
+        // Images arriving during a fling must not start independent fades.
+        .environment(\.homeImageTransitionsDisabled, true)
         .sheet(item: $presentedOrder) { order in
             HomeOrderContextSheet(
                 order: order,
@@ -424,17 +439,22 @@ struct HomeView: View {
     ) -> some View {
         switch row.content {
         case let .module(module):
-            VStack(alignment: .leading, spacing: PPSpace.sm) {
-                if case .commerceRail = module.kind {
-                    EmptyView() // Existing feed heading owns the shared title.
-                } else {
-                    Text(catalogTitle(module))
-                        .font(HomeFont.medium(15))
-                        .foregroundStyle(Color.homeTextSecondary)
-                        .accessibilityAddTraits(.isHeader)
-                        .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
+            if PPHomeHeroFlags.UseHeroV2 && module.kind == .marketingStage(.petContext) {
+                companionIndex
+                    .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
+            } else {
+                VStack(alignment: .leading, spacing: PPSpace.sm) {
+                    if case .commerceRail = module.kind {
+                        EmptyView() // Existing feed heading owns the shared title.
+                    } else {
+                        Text(catalogTitle(module))
+                            .font(HomeFont.medium(15))
+                            .foregroundStyle(Color.homeTextSecondary)
+                            .accessibilityAddTraits(.isHeader)
+                            .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
+                    }
+                    moduleView(module, plan: resolvedPlan, sectionIndex: sectionIndex)
                 }
-                moduleView(module, plan: resolvedPlan, sectionIndex: sectionIndex)
             }
         case .exploreMore:
             PPHomeExploreMoreRow(entries: exploreMoreEntries(for: resolvedPlan))
@@ -468,6 +488,7 @@ struct HomeView: View {
         case 11: return "NearbyServices"
         case 13: return "Adopt"
         case 22: return "Community"
+        case 23: return "SmartShortcuts"
         case 14: return "BuyAgain"
         case 8: return "PetProfile"
         default: return ""
@@ -586,6 +607,19 @@ struct HomeView: View {
             careGateway(variant)
                 .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
 
+        case .smartShortcuts:
+            HomeSmartShortcutDeck(
+                routes: HomeSmartShortcutPolicy.routes(
+                    signedIn: store.state.isUserLoggedIn,
+                    hasCart: store.state.cartCount > 0,
+                    hasActiveOrder: store.state.featuredOrder != nil,
+                    hasPet: !store.state.pets.isEmpty,
+                    hasLocation: store.state.location.hasCoordinate
+                ),
+                onSelect: store.openSmartShortcut
+            )
+            .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
+
         case .communityGateway:
             HomeCommunityGateway(action: store.openCommunity)
                 .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
@@ -628,14 +662,73 @@ struct HomeView: View {
 
     // MARK: Zone 2
 
+    /// Section 0 keeps the Home scope and companion stationary when its page changes.
+    /// Sections 4 (promotions) and 17 (marketplace) have their own presentation.
+    private var companionIndex: some View {
+        let outline = RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner, style: .continuous)
+        return VStack(alignment: .leading, spacing: 0) {
+            companionScope
+                .padding(.horizontal, PPSpace.base)
+                .padding(.top, PPSpace.md)
+            HomeSelectedCarousel(selection: store.heroSelection) { index in
+                HomeCompanionIndexPages(
+                    pages: store.state.heroPages,
+                    selectedIndex: index,
+                    selectedCategory: store.selectedCategory,
+                    direction: store.heroSelection.direction,
+                    onSelect: store.selectHero,
+                    onAdvance: store.advanceHero,
+                    onPrimary: store.performHeroAction,
+                    onSecondary: { page in
+                        let pages = store.state.heroPages
+                        let index = store.heroSelection.index
+                        guard pages.indices.contains(index), pages[index].presentationID == page.presentationID else { return }
+                        store.performHeroSecondaryAction(pages[index])
+                    },
+                    onInteractionChanged: store.setHeroInteractionActive
+                )
+            }
+            .padding(.horizontal, PPSpace.base)
+            Divider().accessibilityHidden(true)
+            companionIdentity(compact: true)
+                .padding(.horizontal, PPSpace.base)
+                .padding(.vertical, PPSpace.sm)
+                .background(Color.ppWarmPorcelain.opacity(0.45))
+        }
+        .background(Color.ppSurfaceElevated)
+        .clipShape(outline)
+        .overlay {
+            outline.strokeBorder(
+                contrast == .increased ? Color.ppTextPrimary : Color.ppSurfaceBorder,
+                lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast)
+            )
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
     private var companionHeader: some View {
-        HomeHeroPetContext(
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
+            companionIdentity(compact: false)
+            companionScope
+        }
+    }
+
+    private var companionScope: some View {
+        HomeCompanionScopeLine(
+            detail: store.heroPetContextDetail,
+            restoreTitle: store.restorePetContextTitle,
+            onRestore: store.restorePetContext
+        )
+    }
+
+    private func companionIdentity(compact: Bool) -> some View {
+        HomeCompanionIdentity(
             pets: store.state.pets,
             selectedPet: store.selectedPriorityPet,
-            detail: store.heroPetContextDetail,
             accent: companionCategoryAccent,
-            restoreTitle: store.restorePetContextTitle,
-            onRestore: store.restorePetContext,
+            compact: compact,
             onSelect: store.selectPet,
             onEdit: store.editSelectedPet,
             onOpenProfiles: store.openPetProfiles
@@ -661,6 +754,8 @@ struct HomeView: View {
                     pages: store.state.heroPages,
                     selectedIndex: index,
                     discloseCampaign: false,
+                    promotionMotionDirection: store.heroSelection.direction,
+                    onAdvance: store.advanceHero,
                     categories: store.state.categories,
                     selectedCategoryID: store.state.selectedMainKindID,
                     onSelect: store.selectHero,
@@ -677,6 +772,8 @@ struct HomeView: View {
                     pages: store.state.promotionPages,
                     selectedIndex: index,
                     discloseCampaign: true,
+                    promotionMotionDirection: store.promotionSelection.direction,
+                    onAdvance: store.advancePromotion,
                     categories: store.state.categories,
                     selectedCategoryID: store.state.selectedMainKindID,
                     onSelect: store.selectPromotion,
@@ -686,6 +783,8 @@ struct HomeView: View {
                     onSelectCategory: store.selectCategory
                 )
             }
+            .onAppear { store.setPromotionStageVisible(true) }
+            .onDisappear { store.setPromotionStageVisible(false) }
 
         case .marketplace:
             let page = store.state.marketplaceHeroPage ?? store.fallbackMarketplaceHeroPage
@@ -718,6 +817,8 @@ struct HomeView: View {
         pages: [HomeHeroPage],
         selectedIndex: Int,
         discloseCampaign: Bool,
+        promotionMotionDirection: Int = 0,
+        onAdvance: ((Int) -> Void)? = nil,
         categories: [HomeCategoryModel] = [],
         selectedCategoryID: Int? = nil,
         marketplaceSignals: HomeMarketplaceSignals = HomeMarketplaceSignals(),
@@ -733,6 +834,8 @@ struct HomeView: View {
                 pages: pages,
                 selectedIndex: selectedIndex,
                 discloseCampaign: discloseCampaign,
+                promotionMotionDirection: promotionMotionDirection,
+                onAdvance: onAdvance,
                 categories: categories,
                 selectedCategoryID: selectedCategoryID,
                 marketplaceSignals: marketplaceSignals,
@@ -741,13 +844,16 @@ struct HomeView: View {
                 onSecondary: onSecondary,
                 onInteractionChanged: onInteractionChanged,
                 onSelectCategory: onSelectCategory,
-                onMarketplaceSignal: onMarketplaceSignal
+                onMarketplaceSignal: onMarketplaceSignal,
+                onCompanionSignal: store.performCompanionSignal
             )
         } else {
             PPHomeMarketingStage(
                 pages: pages,
                 selectedIndex: selectedIndex,
                 discloseCampaign: discloseCampaign,
+                promotionMotionDirection: promotionMotionDirection,
+                onAdvance: onAdvance,
                 marketplaceSignals: marketplaceSignals,
                 onSelect: onSelect,
                 onPrimary: onPrimary,
@@ -1036,7 +1142,7 @@ struct HomeView: View {
             return .ppQuickActionCommunity
         case .adoptionGateway:
             return Color.ppAdoptionAccent
-        case .pureLensFeature, .discoveryPrompt:
+        case .pureLensFeature, .discoveryPrompt, .smartShortcuts:
             return .homeBrand
         }
     }
@@ -1090,6 +1196,7 @@ struct HomeView: View {
                  .livePriorityCare,
                  .adoptionGateway,
                  .communityGateway,
+                 .smartShortcuts,
                  .pureLensFeature:
                 return false
             }
@@ -1152,7 +1259,7 @@ struct HomeView: View {
         case .coldLoading, .warmLoading, .failed:
             return
         }
-        guard !reduceMotion, !voiceOverEnabled, !switchControlEnabled,
+        guard !verticalScrollActive, !reduceMotion, !voiceOverEnabled, !switchControlEnabled,
               contrast != .increased,
               UIApplication.shared.applicationState == .active else {
             completeLoadedEntranceWithoutMotion()
@@ -2174,6 +2281,10 @@ private struct HomeScrollActivityProbe: UIViewRepresentable {
                     detach()
                     scroll = candidate
                     candidate.panGestureRecognizer.addTarget(self, action: #selector(panChanged(_:)))
+                    if candidate.isTracking || candidate.isDragging || candidate.isDecelerating {
+                        publish(true)
+                        scheduleSettle()
+                    }
                     return
                 }
                 ancestor = view.superview
@@ -2182,9 +2293,11 @@ private struct HomeScrollActivityProbe: UIViewRepresentable {
 
         @objc private func panChanged(_ gesture: UIPanGestureRecognizer) {
             switch gesture.state {
-            case .began:
-                settleWork?.cancel()
-                publish(true)
+            case .began, .changed:
+                if !active {
+                    settleWork?.cancel()
+                    publish(true)
+                }
             case .ended, .cancelled, .failed:
                 scheduleSettle()
             default: break
@@ -2230,4 +2343,151 @@ private struct HomeSelectedCarousel<Content: View>: View {
     @ObservedObject var selection: HomeCarouselSelection
     @ViewBuilder let content: (Int) -> Content
     var body: some View { content(selection.index) }
+}
+
+
+// MARK: - Sovereign V12 contextual shortcut deck
+
+private struct HomeSmartShortcutDeck: View {
+    let routes: [HomeSmartShortcut]
+    let onSelect: (HomeSmartShortcut) -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let primary = routes.first {
+                Button { onSelect(primary) } label: {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text(copy("home_shortcuts_suggested", "Suggested for you"))
+                                .font(HomeFont.medium(13))
+                                .foregroundStyle(Color.homeTextSecondary)
+                            Spacer(minLength: 0)
+                            Image(systemName: "arrow.up.forward")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Color.homeBrand)
+                                .accessibilityHidden(true)
+                        }
+                        if typeSize.isAccessibilitySize {
+                            VStack(alignment: .leading, spacing: 10) {
+                                icon(primary, featured: true)
+                                routeCopy(primary, featured: true)
+                            }
+                        } else {
+                            HStack(alignment: .center, spacing: 12) {
+                                icon(primary, featured: true)
+                                routeCopy(primary, featured: true)
+                                Spacer(minLength: 0)
+                            }
+                        }
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .background(Color.homeBrand.opacity(0.075), in: RoundedRectangle(cornerRadius: HomeVisualTokens.quickActionCorner, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: HomeVisualTokens.quickActionCorner, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("home.shortcuts.\(primary.rawValue)")
+            }
+
+            let alternatives = Array(routes.dropFirst())
+            VStack(spacing: 0) {
+                ForEach(alternatives) { route in
+                    if route != alternatives.first {
+                        Divider().padding(.horizontal, 12).accessibilityHidden(true)
+                    }
+                    Button { onSelect(route) } label: {
+                        Group {
+                            if typeSize.isAccessibilitySize {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack {
+                                        icon(route, featured: false)
+                                        Spacer(minLength: 0)
+                                        routeChevron
+                                    }
+                                    routeCopy(route, featured: false)
+                                }
+                            } else {
+                                HStack(spacing: 11) {
+                                    icon(route, featured: false)
+                                    routeCopy(route, featured: false)
+                                    Spacer(minLength: 0)
+                                    routeChevron
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("home.shortcuts.\(route.rawValue)")
+                }
+            }
+            .background(Color.homeSurface, in: RoundedRectangle(cornerRadius: HomeVisualTokens.quickActionCorner, style: .continuous))
+        }
+        .padding(12)
+        .background(Color.homeRaisedSurface, in: RoundedRectangle(cornerRadius: HomeVisualTokens.quickActionCorner, style: .continuous))
+        .accessibilityElement(children: .contain)
+    }
+
+    private var routeChevron: some View {
+        Image(systemName: "chevron.forward")
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(Color.homeTextSecondary)
+            .accessibilityHidden(true)
+    }
+
+    private func routeCopy(_ route: HomeSmartShortcut, featured: Bool) -> some View {
+        VStack(alignment: .leading, spacing: featured ? 3 : 2) {
+            Text(title(route))
+                .font(featured ? HomeFont.bold(20) : HomeFont.medium(16))
+                .foregroundStyle(Color.homeTextPrimary)
+            Text(detail(route))
+                .font(HomeFont.regular(featured ? 14 : 13))
+                .foregroundStyle(Color.homeTextSecondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func icon(_ route: HomeSmartShortcut, featured: Bool) -> some View {
+        Image(systemName: symbol(route))
+            .font(.system(size: featured ? 23 : 17, weight: .semibold))
+            .foregroundStyle(Color.homeBrand)
+            .frame(width: featured ? 52 : 38, height: featured ? 52 : 38)
+            .background(Color.homeBrand.opacity(0.10), in: RoundedRectangle(cornerRadius: HomeVisualTokens.quickActionIconCorner, style: .continuous))
+            .accessibilityHidden(true)
+    }
+
+    private func copy(_ key: String, _ fallback: String) -> String {
+        HomeModelAdapter.localized(key, fallback: fallback)
+    }
+
+    private func title(_ route: HomeSmartShortcut) -> String {
+        copy("home_shortcuts_\(route.rawValue)_title", route.rawValue)
+    }
+
+    private func detail(_ route: HomeSmartShortcut) -> String {
+        copy("home_shortcuts_\(route.rawValue)_detail", "")
+    }
+
+    private func symbol(_ route: HomeSmartShortcut) -> String {
+        switch route {
+        case .trackOrder: return "truck.box"
+        case .cart: return "cart"
+        case .pets: return "pawprint"
+        case .care: return "heart.text.square"
+        case .orders: return "shippingbox"
+        case .search: return "magnifyingglass"
+        case .shop: return "bag"
+        case .community: return "heart.circle"
+        case .nearby: return "mappin.and.ellipse"
+        case .services: return "cross.case"
+        case .categories: return "square.grid.2x2"
+        }
+    }
 }

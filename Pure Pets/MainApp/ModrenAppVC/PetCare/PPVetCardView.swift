@@ -157,12 +157,12 @@ struct PPVetCardView: View {
                 .padding(.bottom, PPSpace.base)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .ppElevatedSurface))
+        .background(Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .ppElevatedSurface : .white }))
         .clipShape(RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
-                .strokeBorder(contrast == .increased ? Color.ppTextSecondary : Color.ppSurfaceBorder,
-                              lineWidth: contrast == .increased ? 1.5 : 0.75)
+                .strokeBorder(contrast == .increased ? Color.ppTextSecondary : Color.ppCareAccent.opacity(0.16),
+                              lineWidth: contrast == .increased ? 1.5 : 0.5)
                 .allowsHitTesting(false)
         }
         .foregroundStyle(Color.ppTextPrimary)

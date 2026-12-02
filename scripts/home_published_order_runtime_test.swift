@@ -20,7 +20,7 @@ struct HomeViewState {
 }
 @main struct HomePublishedOrderTests {
     static func main() {
-        let baseline = [20,15,17,16,0,5,9,1,2,7,18,19,6,4,10,21,12,11,13,22,14,8]
+        let baseline = [20,15,17,16,0,5,9,1,2,7,18,19,6,4,10,21,12,11,13,22,14,8,23]
         var checks = 0
         func verify(_ ids: [Int], hidden: Set<Int> = [], lens: Bool = true) {
             let rows = ids.map { HomeConfigSection(id: $0, type: "section-\($0)", isVisible: !hidden.contains($0)) }
@@ -47,6 +47,55 @@ struct HomeViewState {
         verify(baseline, lens: false)
         verify([999] + baseline + [20, 8])
         verify([], hidden: [])
-        print("PASS \(checks) executable Swift ordering, visibility, identity, duplicate and unknown-ID cases")
+        // A guest has no private pets, but the published public hero remains.
+        var guestHome = HomeViewState(config: HomeConfigModel(sections: [
+            HomeConfigSection(id: 0, type: "hero", isVisible: true)
+        ]))
+        guestHome.pets = []
+        guestHome.featuredOrder = nil
+        guestHome.heroPages = [HomeHeroPage(kind: .other)]
+        precondition(PPHomePresentationResolver.plan(for: guestHome).containsModule(rawID: 0),
+                     "Guest marketplace hero must remain visible after private pets are removed")
+        guestHome.config = HomeConfigModel(sections: [HomeConfigSection(id: 0, type: "hero", isVisible: false)])
+        precondition(!PPHomePresentationResolver.plan(for: guestHome).containsModule(rawID: 0),
+                     "Admin visibility still controls public hero")
+        // Contextual route policy: no account-only recommendation to guests.
+        let guest = HomeSmartShortcutPolicy.routes(signedIn: false, hasCart: true, hasActiveOrder: true, hasPet: true, hasLocation: false)
+        precondition(guest.first == .search)
+        precondition(!guest.contains(.cart) && !guest.contains(.trackOrder) && !guest.contains(.pets) && !guest.contains(.orders))
+        let active = HomeSmartShortcutPolicy.routes(signedIn: true, hasCart: true, hasActiveOrder: true, hasPet: true, hasLocation: true)
+        precondition(active.first == .trackOrder && active.contains(.cart) && active.contains(.care))
+        let empty = HomeSmartShortcutPolicy.routes(signedIn: true, hasCart: false, hasActiveOrder: false, hasPet: false, hasLocation: false)
+        precondition(empty.first == .pets && !empty.contains(.cart) && !empty.contains(.nearby))
+        for result in [guest, active, empty] {
+            precondition(result.count == 5 && Set(result).count == result.count)
+        }
+        var contexts = 0
+        for mask in 0..<32 {
+            let signedIn = mask & 1 != 0
+            let cart = mask & 2 != 0
+            let activeOrder = mask & 4 != 0
+            let pet = mask & 8 != 0
+            let location = mask & 16 != 0
+            let routes = HomeSmartShortcutPolicy.routes(signedIn: signedIn, hasCart: cart, hasActiveOrder: activeOrder, hasPet: pet, hasLocation: location)
+            precondition(routes.count == 5 && Set(routes).count == 5)
+            precondition(routes == HomeSmartShortcutPolicy.routes(signedIn: signedIn, hasCart: cart, hasActiveOrder: activeOrder, hasPet: pet, hasLocation: location))
+            precondition(!routes.contains(.nearby) || location)
+            precondition(!routes.contains(.care) || (signedIn && pet))
+            precondition(!routes.contains(.cart) || (signedIn && cart))
+            precondition(!routes.contains(.trackOrder) || (signedIn && activeOrder))
+            if !signedIn {
+                precondition(routes.first == .search)
+                precondition(!routes.contains(.pets) && !routes.contains(.orders))
+            } else if activeOrder {
+                precondition(routes.first == .trackOrder)
+            } else if cart {
+                precondition(routes.first == .cart)
+            } else {
+                precondition(routes.first == (pet ? .care : .pets))
+            }
+            contexts += 1
+        }
+        print("PASS \(checks) executable Swift ordering, visibility, identity, duplicate and unknown-ID cases; \(contexts) shortcut context combinations")
     }
 }

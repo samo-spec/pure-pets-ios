@@ -8,50 +8,49 @@ struct PPMedicineViewerScreen: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var colorScheme
     @ScaledMetric(relativeTo: .body) private var accessibleImageHeight: CGFloat = 120
 
     private var snapshot: PPMedicineViewerSnapshot { presentation.snapshot }
 
+    // A single reading route: identity, package/price, safety, supplied record.
+    private var medicineStudioCanvas: Color {
+        colorScheme == .dark ? .ppBackground : .white
+    }
+
+    private var medicineStudioCard: Color {
+        colorScheme == .dark ? .ppSecondarySurface : Color(red: 0.956, green: 0.972, blue: 0.973)
+    }
+
     var body: some View {
         GeometryReader { geometry in
             let wide = geometry.size.width >= 700 && !dynamicTypeSize.isAccessibilitySize
-            let margin = geometry.size.width < 380 ? PPSpace.base : PPSpace.xl
-
+            let margin: CGFloat = geometry.size.width < 380 ? 16 : 20
+            let contentWidth = min(920, max(1, geometry.size.width - 2 * margin))
             ScrollView(.vertical, showsIndicators: true) {
-                VStack(alignment: .leading, spacing: PPSpace.xxl) {
+                VStack(alignment: .leading, spacing: 22) {
+                    identity
                     if wide {
-                        HStack(alignment: .top, spacing: PPSpace.xxxl) {
-                            packageImage(width: min(360, geometry.size.width * 0.4))
-                                .frame(width: min(360, geometry.size.width * 0.4))
-                            VStack(alignment: .leading, spacing: PPSpace.xl) {
-                                identity
-                                priceAndAvailability
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        HStack(alignment: .center, spacing: 24) {
+                            packageImage(width: min(360, contentWidth * 0.46))
+                                .frame(width: min(360, contentWidth * 0.46))
+                            priceAndAvailability
                         }
                     } else {
-                        identity
-                        if dynamicTypeSize.isAccessibilitySize {
-                            priceAndAvailability
-                        }
-                        packageImage(width: max(1, geometry.size.width - margin * 2))
-                        if !dynamicTypeSize.isAccessibilitySize {
-                            priceAndAvailability
-                        }
+                        packageImage(width: contentWidth)
+                        priceAndAvailability
                     }
-
-                    recordRule
+                    guidanceSection
                     descriptionSection
                     factsSection(stacked: dynamicTypeSize.isAccessibilitySize || geometry.size.width < 380)
-                    guidanceSection
                 }
-                .frame(maxWidth: 960, alignment: .leading)
+                .frame(maxWidth: 920, alignment: .leading)
                 .padding(.horizontal, margin)
-                .padding(.top, PPSpace.xl)
-                .padding(.bottom, PPSpace.xxl)
+                .padding(.top, 12)
+                .padding(.bottom, 24)
                 .frame(maxWidth: .infinity, alignment: .top)
             }
-            .background(Color.ppBackground)
+            .background(medicineStudioCanvas)
         }
         .foregroundStyle(Color.ppTextPrimary)
         .multilineTextAlignment(.leading)
@@ -61,22 +60,19 @@ struct PPMedicineViewerScreen: View {
     }
 
     private var identity: some View {
-        VStack(alignment: .leading, spacing: PPSpace.md) {
-            HStack(spacing: PPSpace.sm) {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
                 Image(systemName: "pills")
                     .foregroundStyle(Color.ppCareAccent)
                     .accessibilityHidden(true)
                 Text(PPMedicineViewerL10n.text("medicine_record_eyebrow"))
                     .font(medicineFont(14, style: .subheadline, bold: true))
-                    .foregroundStyle(Color.ppTextSecondary)
-                Rectangle()
-                    .fill(separatorColor)
-                    .frame(maxWidth: PPSpace.xxxxl, minHeight: 1, maxHeight: 1)
-                    .accessibilityHidden(true)
+                    .foregroundStyle(Color.ppCareAccent)
+
             }
 
             Text(verbatim: snapshot.title)
-                .font(medicineFont(32, style: .largeTitle, bold: true))
+                .font(medicineFont(30, style: .largeTitle, bold: true))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
@@ -93,7 +89,7 @@ struct PPMedicineViewerScreen: View {
 
     private func packageImage(width: CGFloat) -> some View {
         let height: CGFloat = dynamicTypeSize.isAccessibilitySize
-            ? max(176, accessibleImageHeight) : (width < 350 ? 212 : 256)
+            ? max(160, accessibleImageHeight) : min(220, max(170, width * 0.55))
         return VStack(spacing: 0) {
             Group {
                 if snapshot.imageURL.isEmpty {
@@ -101,7 +97,7 @@ struct PPMedicineViewerScreen: View {
                 } else {
                     AppRemoteImage(
                         urlString: snapshot.imageURL,
-                        displaySize: CGSize(width: max(1, width - PPSpace.xxl * 2), height: height),
+                        displaySize: CGSize(width: max(1, width - 32), height: height),
                         contentMode: .fit,
                         fadeDuration: 0.18,
                         showsRetryAction: true
@@ -121,7 +117,7 @@ struct PPMedicineViewerScreen: View {
             }
             .frame(maxWidth: .infinity)
             .frame(height: height)
-            .padding(PPSpace.xl)
+            .padding(12)
 
             HStack(alignment: .firstTextBaseline, spacing: PPSpace.sm) {
                 Image(systemName: "photo")
@@ -134,14 +130,14 @@ struct PPMedicineViewerScreen: View {
             .foregroundStyle(Color.ppTextSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, PPSpace.lg)
-            .padding(.vertical, PPSpace.md)
-            .background(Color.ppSecondarySurface)
+            .padding(.vertical, 8)
+            .background(medicineStudioCard)
         }
-        .background(Color.ppSurface)
-        .clipShape(RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
+        .background(medicineStudioCanvas)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
-                .strokeBorder(separatorColor, lineWidth: contrast == .increased ? 1.5 : 1)
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(separatorColor, lineWidth: contrast == .increased ? 1.5 : 0.5)
                 .allowsHitTesting(false)
         }
         .accessibilityIdentifier("medicine_record.package")
@@ -164,57 +160,70 @@ struct PPMedicineViewerScreen: View {
     }
 
     private var priceAndAvailability: some View {
-        VStack(alignment: .leading, spacing: PPSpace.lg) {
-            VStack(alignment: .leading, spacing: PPSpace.xs) {
-                Text(PPMedicineViewerL10n.text("medicine_record_unit_price"))
-                    .font(medicineFont(14, style: .subheadline))
-                    .foregroundStyle(Color.ppTextSecondary)
-                Text(verbatim: PPMedicineViewerL10n.isolated(snapshot.displayPrice))
-                    .font(medicineFont(28, style: .title, bold: true))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("medicine_record.price")
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 16) {
+                priceBlock
+                Spacer(minLength: 8)
+                availabilityBlock
             }
-            .accessibilityElement(children: .combine)
-
-            HStack(alignment: .top, spacing: PPSpace.md) {
-                Image(systemName: availabilitySymbol)
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(snapshot.availability == .available ? Color.ppCareAccent : Color.ppTextSecondary)
-                    .padding(.top, PPSpace.xs)
-                    .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: PPSpace.xs) {
-                    Text(availabilityTitle)
-                        .font(medicineFont(18, style: .headline, bold: true))
-                    if let detail = availabilityDetail {
-                        Text(verbatim: detail)
-                            .font(medicineFont(16, style: .callout))
-                            .foregroundStyle(Color.ppTextSecondary)
-                    }
-                    if !snapshot.cartText.isEmpty {
-                        Text(verbatim: snapshot.cartText)
-                            .font(medicineFont(15, style: .footnote, bold: true))
-                            .foregroundStyle(Color.ppTextSecondary)
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 14) {
+                priceBlock
+                availabilityBlock
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("medicine_record.availability")
         }
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(medicineStudioCard, in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    private var priceBlock: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(PPMedicineViewerL10n.text("medicine_record_unit_price"))
+                .font(medicineFont(13, style: .caption))
+                .foregroundStyle(Color.ppTextSecondary)
+            Text(verbatim: PPMedicineViewerL10n.isolated(snapshot.displayPrice))
+                .font(medicineFont(28, style: .title, bold: true))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("medicine_record.price")
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var availabilityBlock: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: availabilitySymbol)
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(snapshot.availability == .available ? Color.ppCarePrimaryAction : Color.ppTextSecondary)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(availabilityTitle)
+                    .font(medicineFont(17, style: .headline, bold: true))
+                if let detail = availabilityDetail {
+                    Text(verbatim: detail)
+                        .font(medicineFont(14, style: .footnote))
+                        .foregroundStyle(Color.ppTextSecondary)
+                }
+                if !snapshot.cartText.isEmpty {
+                    Text(verbatim: snapshot.cartText)
+                        .font(medicineFont(14, style: .footnote, bold: true))
+                        .foregroundStyle(Color.ppTextSecondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("medicine_record.availability")
     }
 
     private var descriptionSection: some View {
         VStack(alignment: .leading, spacing: PPSpace.md) {
-            sectionTitle("medicine_record_description")
+            sectionHeading("medicine_record_description", icon: "text.alignleading")
             Text(verbatim: snapshot.descriptionText.isEmpty
                  ? PPMedicineViewerL10n.text("medicine_record_description_missing")
                  : snapshot.descriptionText)
-                .font(medicineFont(18, style: .body))
+                .font(medicineFont(17, style: .body))
                 .foregroundStyle(snapshot.descriptionText.isEmpty ? Color.ppTextSecondary : Color.ppTextPrimary)
-                .lineSpacing(PPSpace.xs)
+                .lineSpacing(5)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -224,7 +233,7 @@ struct PPMedicineViewerScreen: View {
 
     private func factsSection(stacked: Bool) -> some View {
         VStack(alignment: .leading, spacing: PPSpace.lg) {
-            sectionTitle("medicine_record_details")
+            sectionHeading("medicine_record_details", icon: "list.bullet.rectangle")
             VStack(spacing: 0) {
                 factRow("pet_care_viewer_category", value: snapshot.category, stacked: stacked)
                 recordRule
@@ -238,6 +247,8 @@ struct PPMedicineViewerScreen: View {
                     factRow("pet_care_viewer_added_date", value: snapshot.addedDateText, stacked: stacked)
                 }
             }
+            .padding(.horizontal, 14)
+            .background(medicineStudioCard, in: RoundedRectangle(cornerRadius: 18))
         }
     }
 
@@ -290,7 +301,7 @@ struct PPMedicineViewerScreen: View {
                             .font(medicineFont(17, style: .headline, bold: true))
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: PPSpace.sm)
-                        Image(systemName: "chevron.backward")
+                        Image(systemName: "chevron.forward")
                             .font(.system(size: 14, weight: .semibold))
                             .accessibilityHidden(true)
                     }
@@ -305,8 +316,23 @@ struct PPMedicineViewerScreen: View {
         }
         .padding(PPSpace.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.ppSecondarySurface)
-        .clipShape(RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
+        .background(medicineStudioCard)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(Color.ppCareAccent.opacity(contrast == .increased ? 0.8 : 0.18), lineWidth: contrast == .increased ? 1.5 : 0.5)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func sectionHeading(_ key: String, icon: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(Color.ppCareAccent)
+                .accessibilityHidden(true)
+            sectionTitle(key)
+        }
     }
 
     private func sectionTitle(_ key: String) -> some View {
@@ -321,7 +347,7 @@ struct PPMedicineViewerScreen: View {
     }
 
     private var separatorColor: Color {
-        contrast == .increased ? Color.ppTextSecondary : Color.ppSeparator
+        contrast == .increased ? Color.ppTextSecondary : Color.ppCareAccent.opacity(0.16)
     }
 
     private var availabilitySymbol: String {

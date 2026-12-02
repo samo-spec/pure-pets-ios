@@ -134,6 +134,13 @@ struct HomeMarketplaceSignals: Equatable {
     }
 }
 
+struct HomeCompanionSignal {
+    let title: String
+    let detail: String
+    let symbol: String
+    let card: HomeCardModel?
+}
+
 struct HomeHeroPage: Identifiable {
     let id: String
     let kind: HomeHeroKind
@@ -150,6 +157,15 @@ struct HomeHeroPage: Identifiable {
     let autoScrollInterval: TimeInterval
     let usesHeroImageURL: Bool
     let endsHeightAfterSubtitle: Bool
+    let companionSignal: HomeCompanionSignal?
+
+    /// Stable model identity is independent of the visual category transition.
+    /// A marketplace scope change replaces the rendered content even at the same index.
+    var presentationID: String {
+        guard case let .openMarketplace(category) = action else { return id }
+        let scope = category.map { HomeModelAdapter.mainKindID($0) } ?? 0
+        return "\(id):\(scope)"
+    }
 
     /// Clearance in points after the subtitle when the hero card height ends after the subtitle.
     static let subtitleBottomClearance: CGFloat = 8
@@ -174,7 +190,8 @@ struct HomeHeroPage: Identifiable {
         accessibilityLabel: String? = nil,
         autoScrollInterval: TimeInterval = 4.8,
         usesHeroImageURL: Bool = false,
-        endsHeightAfterSubtitle: Bool = false
+        endsHeightAfterSubtitle: Bool = false,
+        companionSignal: HomeCompanionSignal? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -191,6 +208,7 @@ struct HomeHeroPage: Identifiable {
         self.autoScrollInterval = autoScrollInterval
         self.usesHeroImageURL = usesHeroImageURL
         self.endsHeightAfterSubtitle = endsHeightAfterSubtitle
+        self.companionSignal = companionSignal
     }
 }
 
@@ -444,6 +462,7 @@ struct HomeConfigModel {
             HomeConfigSection(id: 22, type: "PPHomeSectionCommunity", isVisible: true, metadata: [:]),
             HomeConfigSection(id: 14, type: "PPHomeSectionBuyAgain", isVisible: true, metadata: [:]),
             HomeConfigSection(id: 8, type: "PPHomeSectionPetProfile", isVisible: true, metadata: [:]),
+            HomeConfigSection(id: 23, type: "PPHomeSectionSmartShortcuts", isVisible: true, metadata: [:]),
         ],
         titleViewMode: "location",
         premiumCareVisible: true,

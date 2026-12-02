@@ -42,30 +42,47 @@ class HomePureLensContract(unittest.TestCase):
         self.assertTrue(any(item.get("filename") == "falcon.jpg" for item in images))
         self.assertTrue((imageset / "falcon.jpg").is_file())
 
-    def test_optical_aura_does_not_expand_card_background(self):
+    def test_card_background_is_a_solid_white_surface_with_optical_contours(self):
         background = self.card.split("private func cardBackground(shape: RoundedRectangle)", 1)[1].split("private func cardBorderOverlay", 1)[0]
-        # Overlay inherits the card fill's bounds, unlike a ZStack with a 240pt child.
-        self.assertNotIn("ZStack {", background)
-        self.assertIn(".overlay(alignment: .trailing) {", background)
-        self.assertIn(".clipShape(shape)", background)
-        self.assertIn(".frame(width: 240, height: 240)", background)
+        for token in ("LinearGradient", "RadialGradient", "AngularGradient", ".overlay(", "ZStack", ".opacity(activePressFeedback"):
+            self.assertNotIn(token, background)
+        self.assertIn("isDark ? HomeLensPalette.darkSurface : HomeLensPalette.lightSurface", background)
+        self.assertIn("shape.fill(Color.ppSurfaceElevated)", background)
+        self.assertNotIn("HomeLensOpticalBackground(", background)
+        self.assertIn("HomeLensOpticalBackground(", self.card)
+        border = self.card.split("private func cardBorderOverlay", 1)[1].split("private struct HomeLensRangefinder", 1)[0]
+        self.assertNotIn("Gradient", border)
+        self.assertEqual(border.count("strokeBorder("), 1)
 
     def test_home_only_optical_palette(self):
         self.assertIn("private enum HomeLensPalette", self.card)
-        for token in ("static let accent = Color.ppPrimary", "static let pressed = Color.ppPrimary", "Color(red: 0.974, green: 0.967, blue: 0.971)", "Color(red: 0.10, green: 0.10, blue: 0.12)"):
+        for token in ("static let accent = Color.ppPrimary", "static let pressed = Color.ppPrimary", "static let lightSurface = Color.white", "static let darkSurface = Color.ppSurfaceElevated"):
             self.assertIn(token, self.card)
         for token in ("14606B", "91D5DD", "E8F4F5", "102C35"):
             self.assertNotIn(token, self.card)
         self.assertIn("HomeVisualTokens.cardCorner + 4", self.card)
-        self.assertIn("PPCorner.medium + 4", self.card)
+        self.assertIn("let aperture = Circle()", self.card)
         self.assertIn("HomeLensPalette.accent.opacity(0.045)", self.card)
-        self.assertIn("pillShape.fill(HomeLensPalette.pressed)", self.card)
+        self.assertIn("HomeLensPalette.pressed", self.card)
         self.assertIn("shape.fill(Color.ppSurfaceElevated)", self.card)
 
-    def test_press_is_the_only_source_of_viewfinder_motion(self):
+    def test_camera_entry_has_distinct_footer_and_optical_aperture(self):
+        label = self.card.split("private struct HomeLensCardLabel: View", 1)[1].split("private struct HomeLensOpticalBackground: View", 1)[0]
+        self.assertIn("private var cameraFooter", label)
+        self.assertIn("private var titleBlock", label)
+        self.assertIn("cameraFooter", label.split("private var titleBlock", 1)[0])
+        self.assertIn("Color.ppPrimary", self.card)
+        self.assertNotIn("pillShape", label)
+        self.assertNotIn("Gradient", self.card)
+        self.assertIn("HomeLensOpticalBackground(motionReady: motionReady)", self.card)
+        self.assertIn("let aperture = Circle()", self.card)
+
+    def test_motion_is_bounded_and_accessible(self):
         self.assertIn("isPressed && motionReady && !reduceMotion", self.card)
         self.assertIn("reduceMotion ? nil :", self.card)
         self.assertIn(".allowsHitTesting(false)", self.card)
+        for token in ("private struct HomeLensOpticalBackground", "private struct HomeLensOpticalContour: Shape", "var animatableData: CGFloat", ".task(id: canAnimate)", "scenePhase == .active", "!reduceMotion", "!reduceTransparency", ".onDisappear", "Task.isCancelled"):
+            self.assertIn(token, self.card)
         for clock in ("TimelineView(", "repeatForever(", "Timer.", "CADisplayLink"):
             self.assertNotIn(clock, self.card)
 

@@ -27,6 +27,7 @@
 #import "PPPetProfile.h"
 #import "PPPetProfileEditorViewController.h"
 #import "PPPetProfilesViewController.h"
+#import "UserManager.h"
 #import "PPRootTabBarController.h"
 #import "PPSaveForLaterManager.h"
 #import "PPSearchViewController.h"
@@ -329,6 +330,10 @@ static NSArray<MainKindsModel *> *PPHomeShellMainKinds(void)
 
 - (void)pp_homeOpenPetProfiles
 {
+    if (!UserManager.sharedManager.isUserLoggedIn) {
+        [UserManager showPromptOnTopController];
+        return;
+    }
     UIViewController *destination = [PPPetProfilesViewController new];
     [PPHomeHelper pushViewControllerSafely:destination
                                       from:self
@@ -342,6 +347,10 @@ static NSArray<MainKindsModel *> *PPHomeShellMainKinds(void)
 
 - (void)pp_homeOpenPetEditor:(NSObject *)object
 {
+    if (!UserManager.sharedManager.isUserLoggedIn) {
+        [UserManager showPromptOnTopController];
+        return;
+    }
     PPPetProfile *pet =
         [object isKindOfClass:PPPetProfile.class]
             ? (PPPetProfile *)object

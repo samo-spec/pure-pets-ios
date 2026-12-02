@@ -10,11 +10,11 @@ class CommunityGatewayContract(unittest.TestCase):
         plan = (HOME / "Presentation/PPHomePresentationPlan.swift").read_text()
         self.assertNotIn('id: "community-gateway"', source)
         self.assertEqual(plan.count("case PPHomeSectionRegistry.community:"), 1)
-        self.assertIn("kind: .communityGateway", plan)
+        self.assertIn("kind = .communityGateway; zone = .commerceDiscovery", plan)
         self.assertIn("case .communityGateway:", source)
         self.assertIn("guard section.isVisible else", plan)
         self.assertIn("HomeCommunityGateway(action: store.openCommunity)", source)
-        self.assertIn("for rawID in store.state.config.orderedSectionIDs", source)
+        self.assertIn("publishedModulesInOrder(store.state.config.orderedSectionIDs)", source)
     def test_route_uses_existing_hub_and_safe_push(self):
         router = (HOME / "Routing/HomeRouter.swift").read_text()
         store = (HOME / "State/HomeStore.swift").read_text()

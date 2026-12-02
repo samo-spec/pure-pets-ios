@@ -87,7 +87,7 @@ static NSString * const PPAuthStepHaloOpacityKey = @"pp_auth_step_halo_opacity";
 }
 
 - (CGSize)intrinsicContentSize {
-    return CGSizeMake(UIViewNoIntrinsicMetric, 64.0);
+    return CGSizeMake(UIViewNoIntrinsicMetric, 38.0);
 }
 
 - (void)didMoveToWindow {
@@ -230,124 +230,32 @@ static NSString * const PPAuthStepHaloOpacityKey = @"pp_auth_step_halo_opacity";
 
     NSInteger count = self.stepTitles.count;
     if (count <= 0) return;
-
-    UIColor *pendingColor = [UIColor tertiarySystemFillColor];
-    UIColor *pendingBorder = [UIColor quaternaryLabelColor];
-    CGFloat maxDotSize = 32.0;
-    CGFloat doneDotSize = 26.0;
-    CGFloat pendingDotSize = 24.0;
-    CGFloat dotY = 4.0;
-    CGFloat labelTop = dotY + maxDotSize + 9.0;
-    CGFloat labelHeight = MAX(22.0, CGRectGetHeight(self.bounds) - labelTop);
-    BOOL shouldAnimate = (self.window != nil && !UIAccessibilityIsReduceMotionEnabled());
-
-    NSMutableArray<NSNumber *> *centersX = [NSMutableArray arrayWithCapacity:count];
-    NSMutableArray<NSNumber *> *dotSizes = [NSMutableArray arrayWithCapacity:count];
-    NSMutableArray<NSNumber *> *visualCenters = [NSMutableArray arrayWithCapacity:count];
-    for (NSInteger index = 0; index < count; index++) {
-        [visualCenters addObject:@0.0];
-        [dotSizes addObject:@(pendingDotSize)];
-    }
+    CGFloat gap = 6.0;
+    CGFloat width = MAX(0.0, (CGRectGetWidth(self.bounds) - gap * (count - 1)) / count);
+    UIColor *brand = AppPrimaryClr ?: UIColor.labelColor;
     for (NSInteger index = 0; index < count; index++) {
         NSInteger visualIndex = [self pp_visualIndexForLogicalIndex:index];
-        visualCenters[visualIndex] = @([self pp_centerXForVisualIndex:visualIndex]);
-    }
-
-    for (NSInteger index = 0; index < count; index++) {
-        NSInteger visualIndex = [self pp_visualIndexForLogicalIndex:index];
-        CGFloat centerX = [self pp_centerXForVisualIndex:visualIndex];
-        [centersX addObject:@(centerX)];
-
+        CGFloat x = visualIndex * (width + gap);
+        BOOL completed = index <= self.completedStepIndex;
+        BOOL current = index == self.currentStepIndex;
+        UIView *segment = self.dotViews[index];
         UIView *halo = self.haloViews[index];
-        UIView *dot = self.dotViews[index];
-        UIImageView *icon = self.iconViews[index];
         UILabel *label = self.labelViews[index];
-        BOOL completed = (index <= self.completedStepIndex);
-        BOOL current = (index == self.currentStepIndex);
-        BOOL pending = (!completed && !current);
-        UIColor *stepColor = [self pp_primaryColorForStepIndex:index];
-        UIColor *stepCompanionColor = [self pp_companionColorForStepIndex:index];
-        CGFloat dotSize = current ? maxDotSize : (completed ? doneDotSize : pendingDotSize);
-        CGFloat dotOriginY = dotY + ((maxDotSize - dotSize) * 0.5);
-        dotSizes[index] = @(dotSize);
-
-        CGFloat leftBoundary = (visualIndex == 0) ? 0.0 : (([visualCenters[visualIndex - 1] doubleValue] + centerX) * 0.5);
-        CGFloat rightBoundary = (visualIndex == count - 1) ? CGRectGetWidth(self.bounds) : ((centerX + [visualCenters[visualIndex + 1] doubleValue]) * 0.5);
-        CGFloat labelX = leftBoundary + 3.0;
-        CGFloat labelWidth = MAX(32.0, rightBoundary - leftBoundary - 6.0);
-        label.frame = CGRectMake(labelX, labelTop, labelWidth, labelHeight);
-
-        dot.frame = CGRectMake(centerX - (dotSize * 0.5), dotOriginY, dotSize, dotSize);
-        dot.layer.cornerRadius = dotSize * 0.5;
-        dot.layer.borderWidth = current ? 1.4 : 1.0;
-        icon.frame = CGRectInset(dot.bounds, current ? 7.0 : 5.0, current ? 7.0 : 5.0);
-
-        [self pp_removeMotionFromDot:dot halo:halo];
-        halo.hidden = !current;
-        halo.frame = CGRectZero;
-
-        if (completed) {
-            dot.backgroundColor = stepColor;
-            [dot pp_setBorderColor:stepColor];
-            icon.image = [UIImage systemImageNamed:@"checkmark"];
-            icon.tintColor = UIColor.whiteColor;
-            label.textColor = stepColor;
-            label.font = [GM MidFontWithSize:11.0] ?: [UIFont systemFontOfSize:11.0 weight:UIFontWeightMedium];
-            label.alpha = 0.92;
-        } else if (current) {
-            dot.backgroundColor = stepColor;
-            [dot pp_setBorderColor:stepColor];
-            icon.image = [UIImage systemImageNamed:@"smallcircle.filled.circle.fill"];
-            icon.tintColor = UIColor.whiteColor;
-            label.textColor = stepColor;
-            label.font = [GM boldFontWithSize:12.0] ?: [UIFont systemFontOfSize:12.0 weight:UIFontWeightSemibold];
-            label.alpha = 1.0;
-
-            CGFloat haloSize = dotSize + 14.0;
-            halo.frame = CGRectMake(centerX - (haloSize * 0.5),
-                                    dotOriginY - ((haloSize - dotSize) * 0.5),
-                                    haloSize,
-                                    haloSize);
-            halo.layer.cornerRadius = haloSize * 0.5;
-            halo.backgroundColor = [stepColor colorWithAlphaComponent:0.16];
-            halo.layer.borderWidth = 1.2;
-            [halo pp_setBorderColor:[stepCompanionColor colorWithAlphaComponent:0.26]];
-            halo.layer.shadowColor = stepCompanionColor.CGColor;
-            halo.layer.shadowOpacity = shouldAnimate ? 0.18 : 0.08;
-            halo.layer.shadowRadius = shouldAnimate ? 9.0 : 4.0;
-            halo.layer.shadowOffset = CGSizeZero;
-            halo.hidden = NO;
-
-            if (shouldAnimate) {
-                [self pp_applyCurrentMotionToDot:dot halo:halo];
-            }
-        } else if (pending) {
-            dot.backgroundColor = pendingColor;
-            [dot pp_setBorderColor:pendingBorder];
-            icon.image = nil;
-            label.textColor = UIColor.secondaryLabelColor;
-            label.font = [GM MidFontWithSize:11.0] ?: [UIFont systemFontOfSize:11.0 weight:UIFontWeightMedium];
-            label.alpha = 0.58;
-        }
+        [self pp_removeMotionFromDot:segment halo:halo];
+        halo.hidden = YES;
+        self.iconViews[index].hidden = YES;
+        segment.frame = CGRectMake(x, current ? 0.0 : 1.0, width, current ? 5.0 : 3.0);
+        segment.layer.cornerRadius = 2.0;
+        segment.layer.borderWidth = 0.0;
+        segment.backgroundColor = current ? brand : (completed ? [brand colorWithAlphaComponent:0.75] : UIColor.tertiarySystemFillColor);
+        label.frame = CGRectMake(x, 10.0, width, MAX(0.0, CGRectGetHeight(self.bounds) - 10.0));
+        label.font = current ? [GM boldFontWithSize:12.0] : [GM MidFontWithSize:11.0];
+        label.textColor = current ? UIColor.labelColor : UIColor.secondaryLabelColor;
+        label.alpha = 1.0;
+        label.isAccessibilityElement = YES;
+        label.accessibilityTraits = UIAccessibilityTraitStaticText | (current ? UIAccessibilityTraitSelected : 0);
     }
-
-    for (NSInteger index = 0; index < self.connectorViews.count; index++) {
-        UIView *connector = self.connectorViews[index];
-        CGFloat leftCenter = [centersX[index] doubleValue];
-        CGFloat rightCenter = [centersX[index + 1] doubleValue];
-        CGFloat leftDotSize = [dotSizes[index] doubleValue];
-        CGFloat rightDotSize = [dotSizes[index + 1] doubleValue];
-        CGFloat minX = MIN(leftCenter, rightCenter) + (leftDotSize * 0.5) + 5.0;
-        CGFloat maxX = MAX(leftCenter, rightCenter) - (rightDotSize * 0.5) - 5.0;
-        connector.frame = CGRectMake(minX,
-                                     dotY + (maxDotSize * 0.5) - 1.0,
-                                     MAX(0.0, maxX - minX),
-                                     2.0);
-        BOOL progressed = (index < self.currentStepIndex || index <= self.completedStepIndex);
-        connector.backgroundColor = progressed
-            ? [[self pp_primaryColorForStepIndex:index] colorWithAlphaComponent:0.86]
-            : [UIColor quaternarySystemFillColor];
-    }
+    for (UIView *connector in self.connectorViews) connector.hidden = YES;
 }
 
 - (void)pp_stopCurrentStepMotion {

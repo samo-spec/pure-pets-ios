@@ -29,6 +29,12 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)fetchSimilarAccessoriesForAd:(PetAccessory *)ad
                           completion:(void (^)(NSArray<PetAccessory *> *accessories))completion;
 
+/// Marketplace-only error-aware read using the same eligibility and query limits.
+- (void)fetchMarketplaceSnapshotOfKind:(AccessKindType)kind
+                         mainCategoryID:(NSInteger)mainCategoryID
+                              subKindID:(NSInteger)subKindID
+                             completion:(void (^)(NSArray<PetAccessory *> *items, NSError * _Nullable error))completion;
+
 - (void)fetchAccessoriesOfKind:(AccessKindType)kind
                   MainCategory:(NSInteger)mainCategoryID
                      subKindID:(NSInteger)subKindID

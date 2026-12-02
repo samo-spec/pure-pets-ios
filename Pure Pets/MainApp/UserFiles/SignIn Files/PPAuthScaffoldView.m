@@ -17,12 +17,7 @@
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
     if (self) {
-        self.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-            if (tc.userInterfaceStyle == UIUserInterfaceStyleDark) {
-                return [UIColor colorWithRed:0.075 green:0.070 blue:0.078 alpha:1.0];
-            }
-            return PPBackgroundColorForIOS26([AppForgroundColr colorWithAlphaComponent:0.94] ?: UIColor.systemBackgroundColor);
-        }];
+        self.backgroundColor = [PPAuthScaffoldView identityCanvasColor];
         self.userInteractionEnabled = NO;
 
         _topAccentView = [[UIView alloc] initWithFrame:CGRectZero];
@@ -42,6 +37,9 @@
         _bottomAccentView.layer.shadowRadius = 64.0;
         _bottomAccentView.layer.shadowOffset = CGSizeZero;
         [self addSubview:_bottomAccentView];
+        // Pure Identity uses a quiet, opaque canvas instead of ambient artwork.
+        _topAccentView.hidden = YES;
+        _bottomAccentView.hidden = YES;
     }
     return self;
 }
@@ -75,6 +73,14 @@
     self.bottomAccentView.transform = CGAffineTransformIdentity;
     self.topAccentView.alpha = 0.34;
     self.bottomAccentView.alpha = 0.28;
+}
+
++ (UIColor *)identityCanvasColor {
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
+        return tc.userInterfaceStyle == UIUserInterfaceStyleDark
+            ? [UIColor colorWithWhite:0.08 alpha:1.0]
+            : [UIColor colorWithRed:0.980 green:0.973 blue:0.969 alpha:1.0];
+    }];
 }
 
 + (NSArray<NSString *> *)defaultStepTitles {
@@ -129,7 +135,7 @@
         }
         return [UIColor colorWithWhite:1.0 alpha:0.96];
     }];
-    view.layer.cornerRadius = 26.0;
+    view.layer.cornerRadius = 20.0;
     view.layer.masksToBounds = NO;
     view.layer.borderWidth = 1.0;
     [view pp_setBorderColor:[UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
@@ -138,16 +144,16 @@
             : [UIColor colorWithWhite:0.0 alpha:0.05];
     }]];
     [view pp_setShadowColor:UIColor.blackColor];
-    view.layer.shadowOpacity = 0.07;
-    view.layer.shadowRadius = 22.0;
-    view.layer.shadowOffset = CGSizeMake(0.0, 12.0);
+    view.layer.shadowOpacity = 0.0;
+    view.layer.shadowRadius = 0.0;
+    view.layer.shadowOffset = CGSizeZero;
     if (@available(iOS 13.0, *)) {
         view.layer.cornerCurve = kCACornerCurveContinuous;
     }
 }
 
 + (void)applyPrimaryButtonStyleToButton:(UIButton *)button enabled:(BOOL)enabled loading:(BOOL)loading {
-    CGFloat buttonCorner = 18.0;
+    CGFloat buttonCorner = 14.0;
     button.layer.cornerRadius = buttonCorner;
     if (@available(iOS 13.0, *)) {
         button.layer.cornerCurve = kCACornerCurveContinuous;
@@ -158,18 +164,18 @@
     button.alpha = 1.0;
     UIColor *backgroundColor = enabled && !loading
         ? (AppPrimaryClr ?: UIColor.systemPinkColor)
-        : [(AppPrimaryClr ?: UIColor.systemPinkColor) colorWithAlphaComponent:0.18];
+        : UIColor.tertiarySystemFillColor;
     UIColor *titleColor = enabled && !loading
         ? UIColor.whiteColor
-        : [(AppPrimaryClr ?: UIColor.systemPinkColor) colorWithAlphaComponent:0.72];
+        : UIColor.secondaryLabelColor;
     button.backgroundColor = backgroundColor;
     [button setTitleColor:titleColor forState:UIControlStateNormal];
     [button setTitleColor:titleColor forState:UIControlStateDisabled];
     button.titleLabel.font = [GM boldFontWithSize:16.0] ?: [UIFont systemFontOfSize:16.0 weight:UIFontWeightSemibold];
     [button pp_setShadowColor:UIColor.blackColor];
-    button.layer.shadowOpacity = enabled && !loading ? 0.12 : 0.0;
-    button.layer.shadowRadius = enabled && !loading ? 16.0 : 0.0;
-    button.layer.shadowOffset = CGSizeMake(0.0, enabled && !loading ? 8.0 : 0.0);
+    button.layer.shadowOpacity = 0.0;
+    button.layer.shadowRadius = 0.0;
+    button.layer.shadowOffset = CGSizeZero;
     if (@available(iOS 15.0, *)) {
         UIButtonConfiguration *config = button.configuration ?: [UIButtonConfiguration filledButtonConfiguration];
         config.cornerStyle = UIButtonConfigurationCornerStyleFixed;
@@ -178,7 +184,7 @@
         config.baseForegroundColor = titleColor;
         config.showsActivityIndicator = loading;
         config.titleAlignment = UIButtonConfigurationTitleAlignmentCenter;
-        NSString *title = config.title ?: button.currentTitle ?: @"";
+        NSString *title = config.attributedTitle.string ?: config.title ?: button.currentTitle ?: @"";
         if (title.length > 0) {
             config.attributedTitle = [[NSAttributedString alloc] initWithString:title
                                                                      attributes:@{
@@ -208,7 +214,7 @@
         }
         return [UIColor colorWithWhite:0.97 alpha:1.0];
     }];
-    view.layer.cornerRadius = 16.0;
+    view.layer.cornerRadius = 12.0;
     if (@available(iOS 13.0, *)) {
         view.layer.cornerCurve = kCACornerCurveContinuous;
     }
@@ -217,7 +223,7 @@
     [view pp_setBorderColor:[UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
         return tc.userInterfaceStyle == UIUserInterfaceStyleDark
             ? [UIColor colorWithWhite:1.0 alpha:0.08]
-            : [UIColor colorWithWhite:0.0 alpha:0.06];
+            : [UIColor colorWithWhite:0.0 alpha:0.14];
     }]];
 }
 
@@ -231,7 +237,7 @@
     UIColor *restingBorder = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
         return tc.userInterfaceStyle == UIUserInterfaceStyleDark
             ? [UIColor colorWithWhite:1.0 alpha:0.08]
-            : [UIColor colorWithWhite:0.0 alpha:0.06];
+            : [UIColor colorWithWhite:0.0 alpha:0.14];
     }];
     UIColor *focusedBorder = [(AppPrimaryClr ?: UIColor.systemPinkColor) colorWithAlphaComponent:0.62];
     UIColor *errorBorder = [UIColor.systemRedColor colorWithAlphaComponent:0.78];

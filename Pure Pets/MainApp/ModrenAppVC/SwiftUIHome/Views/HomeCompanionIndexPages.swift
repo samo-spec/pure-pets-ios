@@ -1,0 +1,294 @@
+import SwiftUI
+import UIKit
+
+/// The page control, swipe and automatic advance all read the Home store's cursor.
+@available(iOS 15.0, *)
+struct HomeCompanionIndexPages: View {
+    let pages: [HomeHeroPage]
+    let selectedIndex: Int
+    let selectedCategory: HomeCategoryModel?
+    let direction: Int
+    let onSelect: (Int) -> Void
+    let onAdvance: (Int) -> Void
+    let onPrimary: (HomeHeroPage) -> Void
+    let onSecondary: (HomeHeroPage) -> Void
+    let onInteractionChanged: (Bool) -> Void
+
+    @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var width: CGFloat = 0
+
+    private var artSide: CGFloat {
+        let available = width > 0 ? width : 320
+        return min(sizeClass == .regular ? 144 : 104, max(86, available * 0.315))
+    }
+
+    private var showsArtwork: Bool {
+        !typeSize.isAccessibilitySize && (width == 0 || width >= 256)
+    }
+
+    var body: some View {
+        if let page = pages.indices.contains(selectedIndex) ? pages[selectedIndex] : pages.first {
+            VStack(alignment: .leading, spacing: 0) {
+                if pages.count > 1 {
+                    pageIndex(active: page)
+                }
+                spread(page)
+                    .padding(.vertical, PPSpace.md)
+                    .modifier(HomeHeroV2PagingGestureModifier(
+                        isEnabled: pages.count > 1, selectedIndex: selectedIndex,
+                        pageCount: pages.count, layoutDirection: layoutDirection,
+                        onSelect: onSelect, onAdvance: onAdvance,
+                        onInteractionChanged: onInteractionChanged
+                    ))
+                Divider().accessibilityHidden(true)
+                routeLine(page)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                GeometryReader { bounds in
+                    Color.clear
+                        .onAppear { width = bounds.size.width }
+                        .onChange(of: bounds.size.width) { width = $0 }
+                }
+            }
+            .onDisappear { onInteractionChanged(false) }
+        } else {
+            HomeHeroV2Skeleton(height: 160)
+                .redacted(reason: .placeholder)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func pageIndex(active: HomeHeroPage) -> some View {
+        HStack(alignment: .bottom, spacing: PPSpace.lg) {
+            ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
+                let selected = active.id == page.id
+                let title = page.kind == .pet
+                    ? HomeModelAdapter.localized("home_index_page_companion", fallback: "Companion")
+                    : HomeModelAdapter.localized("home_index_page_shop", fallback: "Shop")
+                Button { onSelect(index) } label: {
+                    Text(verbatim: title)
+                        .font(HomeFont.semiBold(16))
+                        .foregroundStyle(selected ? Color.ppTextPrimary : Color.ppTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                        .overlay(alignment: .bottomLeading) {
+                            if selected {
+                                Capsule().fill(Color.ppAccentText)
+                                    .frame(width: 23, height: contrast == .increased ? 3 : 2)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(HomeCardPressStyle())
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier(page.kind == .pet ? "home.hero.page.pet" : "home.hero.page.shop")
+                .modifier(HomeHeroV2PagingAccessibilityModifier(
+                    isEnabled: selected, selectedIndex: index, pageCount: pages.count,
+                    onSelect: onSelect, onAdvance: onAdvance
+                ))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func spread(_ page: HomeHeroPage) -> some View {
+        // Text reserves the height of the longest page. Only the visible page loads artwork.
+        ZStack(alignment: .leading) {
+            ZStack {
+                ForEach(pages) { candidate in
+                    spreadBody(candidate) { Color.clear }
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .hidden()
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
+
+            spreadBody(page) {
+                HomeHeroV2PageArtwork(
+                    page: page, accent: artworkAccent(page), side: artSide,
+                    category: selectedCategory, onOpen: { onPrimary(page) }
+                )
+            }
+            .modifier(HomeIndexArrival(direction: direction, isRTL: layoutDirection == .rightToLeft))
+            .id(page.presentationID)
+            .transition(.identity)
+        }
+    }
+
+    private func artworkAccent(_ page: HomeHeroPage) -> UIColor {
+        HomeHeroV2Palette.sourceAccent(
+            selectedCategory?.accent ?? UIColor(Color(hex: page.accentHex)),
+            traits: UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
+        )
+    }
+
+    private func spreadBody<Artwork: View>(_ page: HomeHeroPage, @ViewBuilder artwork: () -> Artwork) -> some View {
+        HStack(alignment: .center, spacing: PPSpace.md) {
+            VStack(alignment: .leading, spacing: PPSpace.xs) {
+                Text(verbatim: page.title)
+                    .font(HomeFont.bold(sizeClass == .regular ? 32 : 28))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                if !page.subtitle.isEmpty {
+                    Text(verbatim: page.subtitle)
+                        .font(HomeFont.regular(16))
+                        .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .layoutPriority(1)
+            if showsArtwork {
+                artwork().frame(width: artSide, height: artSide)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func primaryTitle(_ page: HomeHeroPage) -> String {
+        page.kind == .marketplace
+            ? HomeModelAdapter.localized("home_index_browse_stores", fallback: "Browse stores")
+            : page.primaryTitle
+    }
+
+    private func secondaryTitle(_ page: HomeHeroPage) -> String? {
+        guard let supplied = page.secondaryTitle,
+              !supplied.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        switch page.kind {
+        case .marketplace:
+            return HomeModelAdapter.localized("home_index_browse_services", fallback: "Browse services")
+        case .pet:
+            return HomeModelAdapter.localized("home_index_browse_supplies", fallback: "Browse supplies")
+        default:
+            return supplied
+        }
+    }
+
+    private func routeLabel(_ page: HomeHeroPage) -> some View {
+        HStack(spacing: PPSpace.sm) {
+            Text(verbatim: primaryTitle(page))
+                .font(HomeFont.semiBold(18))
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            Image(systemName: "arrow.forward")
+                .font(.footnote.weight(.semibold))
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func routeLine(_ page: HomeHeroPage) -> some View {
+        HStack(spacing: PPSpace.sm) {
+            Button { onPrimary(page) } label: {
+                ZStack(alignment: .leading) {
+                    ForEach(pages) { alternate in
+                        routeLabel(alternate).hidden().accessibilityHidden(true)
+                    }
+                    routeLabel(page)
+                }
+                .foregroundStyle(Color.ppAccentText)
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(HomeCardPressStyle())
+            .accessibilityLabel(Text(verbatim: primaryTitle(page)))
+            .accessibilityIdentifier("home.hero.primaryAction")
+            if let title = secondaryTitle(page) {
+                HomeIndexMoreMenu(title: title, action: { onSecondary(page) },
+                                  onInteractionChanged: onInteractionChanged)
+                    .frame(width: 44, height: 44)
+            }
+        }
+        .padding(.vertical, PPSpace.xxs)
+        .id(page.presentationID)
+    }
+}
+
+/// UIKit exposes when a menu opens and closes, so the store can pause its seven-second timer
+/// for the entire selection, including time spent reading the action.
+@available(iOS 15.0, *)
+private struct HomeIndexMoreMenu: UIViewRepresentable {
+    let title: String
+    let action: () -> Void
+    let onInteractionChanged: (Bool) -> Void
+
+    func makeUIView(context: Context) -> MenuButton {
+        let button = MenuButton(type: .system)
+        button.showsMenuAsPrimaryAction = true
+        button.setImage(UIImage(systemName: "ellipsis"), for: .normal)
+        button.setPreferredSymbolConfiguration(
+            UIImage.SymbolConfiguration(textStyle: .body, scale: .medium), forImageIn: .normal
+        )
+        button.tintColor = .ppTextPrimary
+        button.accessibilityIdentifier = "home.hero.secondaryAction"
+        return button
+    }
+
+    func updateUIView(_ button: MenuButton, context: Context) {
+        button.onInteractionChanged = onInteractionChanged
+        button.activateItem = action
+        button.accessibilityLabel = HomeModelAdapter.localized("home_provider_category_more", fallback: "More")
+        button.accessibilityHint = title
+        if button.menu?.children.first?.title != title {
+            button.menu = UIMenu(children: [UIAction(title: title) { [weak button] _ in button?.activateItem?() }])
+        }
+    }
+
+    static func dismantleUIView(_ button: MenuButton, coordinator: ()) {
+        button.setMenuOpen(false)
+        button.onInteractionChanged = nil
+        button.activateItem = nil
+    }
+
+    final class MenuButton: UIButton {
+        var onInteractionChanged: ((Bool) -> Void)?
+        var activateItem: (() -> Void)?
+        private var menuOpen = false
+
+        func setMenuOpen(_ open: Bool) {
+            guard open != menuOpen else { return }
+            menuOpen = open
+            onInteractionChanged?(open)
+        }
+
+        override func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                             willDisplayMenuFor configuration: UIContextMenuConfiguration,
+                                             animator: UIContextMenuInteractionAnimating?) {
+            super.contextMenuInteraction(interaction, willDisplayMenuFor: configuration, animator: animator)
+            setMenuOpen(true)
+        }
+
+        override func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                             willEndFor configuration: UIContextMenuConfiguration,
+                                             animator: UIContextMenuInteractionAnimating?) {
+            super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
+            setMenuOpen(false)
+        }
+    }
+}
+
+private struct HomeIndexArrival: ViewModifier {
+    let direction: Int
+    let isRTL: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
+    @State private var arrived = false
+
+    func body(content: Content) -> some View {
+        let entering = direction != 0 && !arrived && !reduceMotion && !voiceOver && !switchControl
+        content
+            .offset(x: entering ? CGFloat(isRTL ? -direction : direction) * 8 : 0)
+            .opacity(entering ? 0.78 : 1)
+            .onAppear {
+                withAnimation(entering ? .easeOut(duration: 0.16) : nil) { arrived = true }
+            }
+    }
+}

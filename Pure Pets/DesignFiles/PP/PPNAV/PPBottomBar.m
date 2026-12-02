@@ -19,6 +19,20 @@
 
 static BOOL PPBBCartUsesLegacyIPadBelowIOS18(void);
 
+static UIColor *PPBBCartMedicineAccent(void) {
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
+            ? [UIColor colorWithRed:43.0/255 green:105.0/255 blue:113.0/255 alpha:1]
+            : [UIColor colorWithRed:31.0/255 green:86.0/255 blue:94.0/255 alpha:1];
+    }];
+}
+
+static UIColor *PPBBCartMedicineSurface(void) {
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        return traits.userInterfaceStyle == UIUserInterfaceStyleDark ? UIColor.secondarySystemBackgroundColor : UIColor.whiteColor;
+    }];
+}
+
 static CGFloat PPBBCartBadgeCartButtonSize(void) {
     return 46.0;
 }
@@ -625,7 +639,7 @@ static NSDictionary *PPBBCartRetintedLottieJSON(NSDictionary *jsonDict) {
     if (side <= 0.0) {
         side = PPBBCartUtilityButtonSize();
     }
-    button.layer.cornerRadius = side * 0.5;
+    button.layer.cornerRadius = [self pp_isMedicineDock] ? MIN(14.0, side * 0.35) : side * 0.5;
     button.layer.masksToBounds = YES;
     button.clipsToBounds = YES;
 }
@@ -1916,7 +1930,7 @@ static NSDictionary *PPBBCartRetintedLottieJSON(NSDictionary *jsonDict) {
 {
     NSString *resolvedTitle = title.length ? title : kLang(@"addToCart");
     UIColor *ink = foreground ?: UIColor.whiteColor;
-    UIColor *fill = background ?: AppPrimaryClr;
+    UIColor *fill = [background isEqual:UIColor.systemGrayColor] ? UIColor.systemGrayColor : PPBBCartMedicineAccent();
     UIImage *image = imageName.length ? PPBBCartSymbol(imageName, 18.0, UIImageSymbolWeightSemibold, ink) : nil;
     self.addToCartButton.accessibilityLabel = resolvedTitle;
     self.addToCartButton.titleLabel.numberOfLines = 0;
@@ -1929,6 +1943,7 @@ static NSDictionary *PPBBCartRetintedLottieJSON(NSDictionary *jsonDict) {
         config.cornerStyle = UIButtonConfigurationCornerStyleFixed;
         config.background.cornerRadius = PPCorner16;
         config.baseBackgroundColor = fill;
+        config.background.backgroundColor = fill;
         config.baseForegroundColor = ink;
         config.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceMD, PPSpaceBase, PPSpaceMD, PPSpaceBase);
         config.title = resolvedTitle;
@@ -1958,7 +1973,7 @@ static NSDictionary *PPBBCartRetintedLottieJSON(NSDictionary *jsonDict) {
 
 - (void)pp_applyMedicineChrome
 {
-    UIColor *surface = PPBBCartColor(AppForgroundColr, UIColor.systemBackgroundColor);
+    UIColor *surface = PPBBCartMedicineSurface();
     self.BackgroundB.backgroundColor = [surface colorWithAlphaComponent:1.0];
     self.BackgroundB.layer.borderWidth = 0.0;
     self.layer.shadowOpacity = 0.0;
@@ -1982,7 +1997,7 @@ static NSDictionary *PPBBCartRetintedLottieJSON(NSDictionary *jsonDict) {
     }
     self.totalContainer.backgroundColor = UIColor.clearColor;
     self.totalContainer.layer.borderWidth = 0.0;
-    self.qtyContainer.backgroundColor = PPBBCartColor(AppBackgroundClr, UIColor.secondarySystemBackgroundColor);
+    self.qtyContainer.backgroundColor = [PPBBCartMedicineAccent() colorWithAlphaComponent:0.07];
     self.qtyContainer.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
     [self.qtyContainer pp_setBorderColor:UIColor.separatorColor];
     self.countLabel.textColor = PPBBCartColor(AppPrimaryTextClr, UIColor.labelColor);
@@ -2004,7 +2019,7 @@ static NSDictionary *PPBBCartRetintedLottieJSON(NSDictionary *jsonDict) {
         } else {
             [button setImage:image forState:UIControlStateNormal];
         }
-        button.backgroundColor = UIColor.clearColor;
+        button.backgroundColor = index >= 2 ? [PPBBCartMedicineAccent() colorWithAlphaComponent:0.07] : UIColor.clearColor;
         button.tintColor = self.countLabel.textColor;
         button.layer.borderWidth = 0.0;
         button.layer.shadowOpacity = 0.0;

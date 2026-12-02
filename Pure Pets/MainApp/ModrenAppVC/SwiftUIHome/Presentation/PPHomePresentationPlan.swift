@@ -31,6 +31,7 @@ enum PPHomeSectionRegistry {
     static let pureLens = 20
     static let medicines = 21
     static let community = 22
+    static let smartShortcuts = 23
 
     /// Every identifier this renderer can present. Anything else is retained
     /// with its original identity and deliberately not rendered.
@@ -39,7 +40,7 @@ enum PPHomeSectionRegistry {
         accessories, petProfile, premiumCare, lastFood, nearbyServices,
         adsNearby, adopt, buyAgain, premiumSearch, providerCategoryNav,
         marketplaceHero, suggestionAds, suggestionAccessories, pureLens,
-        medicines, community,
+        medicines, community, smartShortcuts,
     ]
 
     /// Identifiers that can legitimately own the single Marketing Stage.
@@ -145,6 +146,7 @@ enum PPHomeModuleKind: Equatable {
     case careGateway(PPHomeCareGatewayVariant)
     case adoptionGateway
     case communityGateway
+    case smartShortcuts
     case petContext
     case pureLensFeature
 }
@@ -349,6 +351,8 @@ enum PPHomePresentationResolver {
             case PPHomeSectionRegistry.premiumCare, PPHomeSectionRegistry.providerCategoryNav:
                 kind = .careGateway(section.id == PPHomeSectionRegistry.premiumCare ? .premiumCare : .providerNavigation)
                 zone = .commerceDiscovery
+            case PPHomeSectionRegistry.smartShortcuts:
+                kind = .smartShortcuts; zone = .commerceDiscovery
             case PPHomeSectionRegistry.community:
                 kind = .communityGateway; zone = .commerceDiscovery
             case PPHomeSectionRegistry.adopt:
@@ -428,7 +432,9 @@ enum PPHomePresentationResolver {
     ) -> Bool {
         switch rawID {
         case PPHomeSectionRegistry.hero:
-            return !state.pets.isEmpty && !state.heroPages.isEmpty
+            // The context carousel always contains a public marketplace page.
+            // Private pet eligibility belongs to the page builder, not this section.
+            return !state.heroPages.isEmpty
         case PPHomeSectionRegistry.carousel:
             return !state.promotionPages.isEmpty
         case PPHomeSectionRegistry.marketplaceHero:
@@ -512,5 +518,34 @@ enum PPHomePresentationResolver {
             }
             return nil
         }
+    }
+}
+
+
+// MARK: - Contextual Home shortcuts
+
+enum HomeSmartShortcut: String, Hashable, Identifiable {
+    case trackOrder, cart, pets, care, orders, search, shop, community, nearby, services, categories
+    var id: String { rawValue }
+}
+
+/// Deterministic, device-local recommendations. No history collection, requests,
+/// inferred medical needs, or account-specific routes offered to guests.
+enum HomeSmartShortcutPolicy {
+    static func routes(signedIn: Bool, hasCart: Bool, hasActiveOrder: Bool, hasPet: Bool, hasLocation: Bool) -> [HomeSmartShortcut] {
+        var candidates: [HomeSmartShortcut] = []
+        if signedIn {
+            if hasActiveOrder { candidates.append(.trackOrder) }
+            if hasCart { candidates.append(.cart) }
+            candidates.append(hasPet ? .care : .pets)
+            candidates.append(hasPet ? .pets : .community)
+            candidates.append(.orders)
+        } else {
+            candidates.append(.search)
+        }
+        if hasLocation { candidates.append(.nearby) }
+        candidates += [.shop, .services, .community, .categories, .search]
+        var seen = Set<HomeSmartShortcut>()
+        return Array(candidates.filter { seen.insert($0).inserted }.prefix(5))
     }
 }

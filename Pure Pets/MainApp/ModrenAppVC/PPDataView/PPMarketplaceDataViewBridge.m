@@ -132,6 +132,7 @@ static NSString *PPMarketplaceTrimmedString(id value)
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, PPFilterState *> *filterStates;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *providerIdentityCache;
 @property (nonatomic, strong) NSMutableSet<NSString *> *providerIdentityFetchesInFlight;
+@property (nonatomic, strong) NSMutableOrderedSet<NSString *> *pendingProviderIdentityIDs;
 @property (nonatomic, strong) NSMutableSet<NSString *> *hydratedProviderIDs;
 @property (nonatomic, assign) BOOL started;
 @property (nonatomic, assign) NSTimeInterval lastOpenItemTime;
@@ -163,6 +164,7 @@ static NSString *PPMarketplaceTrimmedString(id value)
     _filterStates = [NSMutableDictionary dictionary];
     _providerIdentityCache = [NSMutableDictionary dictionary];
     _providerIdentityFetchesInFlight = [NSMutableSet set];
+    _pendingProviderIdentityIDs = [NSMutableOrderedSet orderedSet];
     _hydratedProviderIDs = [NSMutableSet set];
 
     _viewModel = [[PPDataViewVM alloc] initWithMainKind:_input.mainKind
@@ -203,8 +205,7 @@ static NSString *PPMarketplaceTrimmedString(id value)
         }
         if (self.itemsDidAppend) {
             self.itemsDidAppend(indexPaths ?: @[]);
-        }
-        if (self.itemsDidChange) {
+        } else if (self.itemsDidChange) {
             self.itemsDidChange();
         }
     };
@@ -1411,13 +1412,26 @@ static NSString *PPMarketplaceTrimmedString(id value)
         if (self.providerIdentitiesDidChange) {
             self.providerIdentitiesDidChange();
         }
+        [self pp_drainProviderIdentityQueue];
     });
+}
+
+- (void)pp_drainProviderIdentityQueue
+{
+    // Four provider identities at a time, instead of two reads for every
+    // provider racing the initial product image downloads.
+    while (self.providerIdentityFetchesInFlight.count < 4 && self.pendingProviderIdentityIDs.count > 0) {
+        NSString *providerID = self.pendingProviderIdentityIDs.firstObject;
+        [self.pendingProviderIdentityIDs removeObjectAtIndex:0];
+        [self pp_hydrateProviderID:providerID];
+    }
 }
 
 - (void)hydrateProviderIdentitiesForItems:(NSArray<PPUniversalCellViewModel *> *)items
                                    section:(PPDataSection)section
 {
     if (![self sectionSupportsProviderFilter:section]) {
+        [self.pendingProviderIdentityIDs removeAllObjects];
         return;
     }
     NSMutableOrderedSet<NSString *> *providerIDs = [NSMutableOrderedSet orderedSet];
@@ -1427,9 +1441,14 @@ static NSString *PPMarketplaceTrimmedString(id value)
             [providerIDs addObject:providerID];
         }
     }
+    [self.pendingProviderIdentityIDs removeAllObjects];
     for (NSString *providerID in providerIDs) {
-        [self pp_hydrateProviderID:providerID];
+        if (![self.hydratedProviderIDs containsObject:providerID] &&
+            ![self.providerIdentityFetchesInFlight containsObject:providerID]) {
+            [self.pendingProviderIdentityIDs addObject:providerID];
+        }
     }
+    [self pp_drainProviderIdentityQueue];
 }
 
 #pragma mark - Navigation

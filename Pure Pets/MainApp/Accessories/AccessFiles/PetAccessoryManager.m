@@ -451,6 +451,55 @@ static NSError *PPAccessoryCreatePermissionError(NSString *message) {
     }];
 }
 
+- (void)fetchMarketplaceSnapshotOfKind:(AccessKindType)kind
+                         mainCategoryID:(NSInteger)mainCategoryID
+                              subKindID:(NSInteger)subKindID
+                             completion:(void (^)(NSArray<PetAccessory *> *, NSError *))completion
+{
+    AccessKindType normalizedKind = PPAccessKindTypeNormalize(kind);
+    if (mainCategoryID > 0) {
+        [self pp_fetchAccessoriesForMainCategoryID:mainCategoryID
+                                     subCategoryID:subKindID
+                                              kind:normalizedKind
+                                      filterByKind:YES
+                       requiresAppMarketVisibility:normalizedKind != AccessTypePetMedicine
+                                             limit:0
+                                        completion:completion];
+        return;
+    }
+    if (normalizedKind == AccessTypePetMedicine) {
+        [PetAccessoryManager fetchPublicPharmacyAccessoriesWithCompletion:completion];
+        return;
+    }
+    // Same global query and 250-item limit as the existing catalogue.
+    FIRFirestore *db = self.firestore ?: [FIRFirestore firestore];
+    FIRQuery *query = [[db collectionWithPath:@"petAccessories"]
+        queryWhereField:@"accessKindType" isEqualTo:@(normalizedKind)];
+    query = PPAccessoryRequirePublicMarketVisibility(query);
+    query = [[query queryOrderedByField:@"createdAt" descending:YES] queryLimitedTo:250];
+    [query getDocumentsWithCompletion:^(FIRQuerySnapshot *snapshot, NSError *error) {
+        if (error || !snapshot) {
+            NSError *failure = error ?: [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCannotParseResponse userInfo:nil];
+            dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(@[], failure); });
+            return;
+        }
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            NSMutableArray<PetAccessory *> *results = [NSMutableArray arrayWithCapacity:snapshot.documents.count];
+            for (FIRDocumentSnapshot *doc in snapshot.documents) {
+                @autoreleasepool {
+                    PetAccessory *item = [[PetAccessory alloc] initWithDictionary:doc.data documentID:doc.documentID];
+                    if (item) {
+                        item.accessoryID = doc.documentID;
+                        [results addObject:item];
+                    }
+                }
+            }
+            NSArray *visible = [PetAccessoryManager pp_filterVisibleItems:results matchingKind:normalizedKind];
+            dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(visible ?: @[], nil); });
+        });
+    }];
+}
+
 /// Fetch accessories filtered by kind, main category, and subKind (if >0).
 - (void)fetchAccessoriesOfKind:(AccessKindType)kind
                   MainCategory:(NSInteger)mainCategoryID

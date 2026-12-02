@@ -5664,6 +5664,11 @@
 "home_context_selected_format" = "Companion: %@";
 "home_context_change_hint" = "Choose a companion to browse its category or open its profile";
 "home_context_add_pet" = "Add your companion";
+"home_index_page_companion" = "Companion";
+"home_index_page_shop" = "Shop";
+"home_index_browse_stores" = "Browse stores";
+"home_index_browse_services" = "Browse services";
+"home_index_browse_supplies" = "Browse supplies";
 "home_context_category_matched" = "Home follows your companion’s category";
 "home_context_browsing_format" = "Browsing %@";
 "home_context_browsing_all" = "Browsing all animals";
@@ -6255,3 +6260,36 @@
 "HomeControl_Section_PetProfile_Label" = "Your pet context";
 "HomeControl_Section_PureLens_Label" = "PureLens Vision";
 "HomeControl_Section_Community_Label" = "Pure Pets Community";
+
+/* Smart shortcuts */
+"HomeControl_Section_SmartShortcuts_Label" = "Smart shortcuts";
+"HomeControl_Section_SmartShortcuts_Description" = "Contextual destinations based on the user’s current activity.";
+"home_shortcuts_suggested" = "Suggested for you";
+"home_shortcuts_trackOrder_title" = "Track your order";
+"home_shortcuts_trackOrder_detail" = "Follow your current delivery";
+"home_shortcuts_cart_title" = "Continue shopping";
+"home_shortcuts_cart_detail" = "Return to your cart";
+"home_shortcuts_pets_title" = "My pets";
+"home_shortcuts_pets_detail" = "Manage companion profiles";
+"home_shortcuts_care_title" = "Companion care";
+"home_shortcuts_care_detail" = "Open your pet profile and care";
+"home_shortcuts_orders_title" = "Order history";
+"home_shortcuts_orders_detail" = "Review your previous orders";
+"home_shortcuts_search_title" = "Find something";
+"home_shortcuts_search_detail" = "Search Pure Pets";
+"home_shortcuts_shop_title" = "Explore the shop";
+"home_shortcuts_shop_detail" = "Browse essentials for your companion";
+"home_shortcuts_community_title" = "Pure Pets Community";
+"home_shortcuts_community_detail" = "Explore adoption and missing pets";
+"home_shortcuts_nearby_title" = "Near you";
+"home_shortcuts_nearby_detail" = "Discover listings around your area";
+"home_shortcuts_services_title" = "Care services";
+"home_shortcuts_services_detail" = "Explore available providers";
+"home_shortcuts_categories_title" = "All animals";
+"home_shortcuts_categories_detail" = "Browse by species";
+
+/* Home companion intelligence */
+"home_companion_signal_food" = "Recently listed food";
+"home_companion_signal_accessory" = "Recently listed accessories";
+"home_companion_signal_repeat" = "From your recent orders · matching category";
+"home_companion_signal_care" = "Care reminder";

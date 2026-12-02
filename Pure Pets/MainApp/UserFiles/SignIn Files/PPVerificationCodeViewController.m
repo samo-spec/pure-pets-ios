@@ -199,7 +199,7 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
 
     [PPAuthScaffoldView applyPrimaryButtonStyleToButton:self.continueButton enabled:self.continueButton.enabled loading:self.isVerifyingCode];
 
-    self.resendButton.backgroundColor = [UIColor colorWithWhite:1.0 alpha:PPIOS26() ? 0.10 : 0.90];
+    self.resendButton.backgroundColor = UIColor.clearColor;
     self.resendButton.layer.cornerRadius = 18.0;
 }
 
@@ -248,7 +248,7 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
     self.heroIconWrapView = [[UIView alloc] init];
     self.heroIconWrapView.translatesAutoresizingMaskIntoConstraints = NO;
     self.heroIconWrapView.backgroundColor = [AppPrimaryClr colorWithAlphaComponent:PPIOS26() ? 0.18 : 0.12];
-    self.heroIconWrapView.layer.cornerRadius = 21.0;
+    self.heroIconWrapView.layer.cornerRadius = 14.0;
     self.heroIconWrapView.layer.masksToBounds = YES;
     [self.cardView addSubview:self.heroIconWrapView];
 
@@ -272,11 +272,14 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
     self.titleLabel.font =  [GM boldFontWithSize:27];
     self.titleLabel.textAlignment = [Language alignmentForCurrentLanguage];
     self.titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    self.titleLabel.numberOfLines = 1;
+    self.titleLabel.adjustsFontSizeToFitWidth = YES;
+    self.titleLabel.minimumScaleFactor = 0.72;
     self.titleLabel.textColor = UIColor.labelColor;
 
     self.subtitleLabel = [[UILabel alloc] init];
     self.subtitleLabel.text =
-        [NSString stringWithFormat:kLang(@"verification_sent_to"), self.phone];
+        [NSString stringWithFormat:kLang(@"verification_sent_to"), [NSString stringWithFormat:@"\u2066%@\u2069", self.phone ?: @""]];
     self.subtitleLabel.font = [GM MidFontWithSize:15];
     self.subtitleLabel.textColor = UIColor.secondaryLabelColor;
     self.subtitleLabel.numberOfLines = 0;
@@ -297,7 +300,7 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
     self.instructionLabel.text = kLang(@"otp_enter_code_instruction");
     self.instructionLabel.font = [GM MidFontWithSize:14];
     self.instructionLabel.textAlignment = NSTextAlignmentCenter;
-    self.instructionLabel.textColor = UIColor.tertiaryLabelColor;
+    self.instructionLabel.textColor = UIColor.secondaryLabelColor;
 
     [self.cardView addSubview:self.titleLabel];
     [self.cardView addSubview:self.subtitleLabel];
@@ -363,6 +366,8 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
     self.codeField.font =  [GM boldFontWithSize:1];
     self.codeField.delegate = self;
     self.codeField.textColor = UIColor.clearColor;
+    self.codeField.accessibilityLabel = kLang(@"otp_enter_code_instruction");
+    self.codeField.accessibilityIdentifier = @"pp.auth.otpField";
     self.codeField.layer.cornerRadius = 12;
     self.codeField.backgroundColor = UIColor.clearColor;
     self.codeField.clipsToBounds = YES;
@@ -374,7 +379,7 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
     self.digitStackView = [[UIStackView alloc] init];
     self.digitStackView.translatesAutoresizingMaskIntoConstraints = NO;
     self.digitStackView.axis = UILayoutConstraintAxisHorizontal;
-    self.digitStackView.spacing = 10.0;
+    self.digitStackView.spacing = 6.0;
     self.digitStackView.distribution = UIStackViewDistributionFillEqually;
     self.digitStackView.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
 
@@ -382,9 +387,8 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
         UIView *digitView = [[UIView alloc] init];
         digitView.translatesAutoresizingMaskIntoConstraints = NO;
         [PPAuthScaffoldView applyInputStyleToView:digitView];
-        digitView.layer.cornerRadius = 17.0;
+        digitView.layer.cornerRadius = 12.0;
         [digitView.heightAnchor constraintEqualToConstant:54].active = YES;
-        [digitView.widthAnchor constraintLessThanOrEqualToConstant:52.0].active = YES;
 
         UILabel *digitLabel = [[UILabel alloc] init];
         digitLabel.translatesAutoresizingMaskIntoConstraints = NO;
@@ -412,12 +416,7 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
 }
 
 - (void)setupButtons {
-    UIButtonConfiguration *config;
-    if (@available(iOS 26.0, *)) {
-        config = [UIButtonConfiguration glassButtonConfiguration];
-    } else {
-        config = [UIButtonConfiguration filledButtonConfiguration];
-    }
+    UIButtonConfiguration *config = [UIButtonConfiguration filledButtonConfiguration];
     config.baseBackgroundColor = AppPrimaryClr;
     config.cornerStyle = UIButtonConfigurationCornerStyleFixed;
 
@@ -459,7 +458,7 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
     self.resendButton.translatesAutoresizingMaskIntoConstraints = NO;
     self.resendButton.titleLabel.font = [GM boldFontWithSize:13];
     [ self.resendButton setTitleColor:AppButtonMixColorClr forState:UIControlStateNormal];
-    self.resendButton.backgroundColor = [UIColor colorWithWhite:1.0 alpha:PPIOS26() ? 0.10 : 0.88];
+    self.resendButton.backgroundColor = UIColor.clearColor;
     self.resendButton.layer.cornerRadius = 18.0;
     self.resendButton.layer.masksToBounds = YES;
     self.resendButton.contentEdgeInsets = UIEdgeInsetsMake(10, 16, 10, 16);
@@ -489,7 +488,7 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
         stepTrailing,
         [self.stepIndicatorView.centerXAnchor constraintEqualToAnchor:self.contentView.centerXAnchor],
         [self.stepIndicatorView.widthAnchor constraintLessThanOrEqualToConstant:560.0],
-        [self.stepIndicatorView.heightAnchor constraintEqualToConstant:64.0],
+        [self.stepIndicatorView.heightAnchor constraintEqualToConstant:38.0],
 
         [self.cardView.topAnchor constraintEqualToAnchor:self.stepIndicatorView.bottomAnchor constant:18],
         cardLeading,
@@ -513,29 +512,31 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
 
         [self.changeNumberButton.topAnchor constraintEqualToAnchor:self.subtitleLabel.bottomAnchor constant:2],
         [self.changeNumberButton.centerXAnchor constraintEqualToAnchor:self.cardView.centerXAnchor],
+        [self.changeNumberButton.heightAnchor constraintGreaterThanOrEqualToConstant:44.0],
 
         [self.instructionLabel.topAnchor constraintEqualToAnchor:self.changeNumberButton.bottomAnchor constant:14],
         [self.instructionLabel.leadingAnchor constraintEqualToAnchor:self.cardView.leadingAnchor constant:24],
         [self.instructionLabel.trailingAnchor constraintEqualToAnchor:self.cardView.trailingAnchor constant:-24],
 
-        [self.digitStackView.topAnchor constraintEqualToAnchor:self.instructionLabel.bottomAnchor constant:20],
+        [self.digitStackView.topAnchor constraintEqualToAnchor:self.instructionLabel.bottomAnchor constant:12],
         [self.digitStackView.centerXAnchor constraintEqualToAnchor:self.cardView.centerXAnchor],
         digitLeading,
         digitTrailing,
-        [self.digitStackView.widthAnchor constraintLessThanOrEqualToConstant:354.0],
+        [self.digitStackView.widthAnchor constraintLessThanOrEqualToConstant:360.0],
 
         [self.codeField.topAnchor constraintEqualToAnchor:self.digitStackView.bottomAnchor constant:2],
         [self.codeField.leadingAnchor constraintEqualToAnchor:self.cardView.leadingAnchor constant:30],
         [self.codeField.trailingAnchor constraintEqualToAnchor:self.cardView.trailingAnchor constant:-30],
         [self.codeField.heightAnchor constraintEqualToConstant:1],
 
-        [self.continueButton.topAnchor constraintEqualToAnchor:self.digitStackView.bottomAnchor constant:24],
+        [self.continueButton.topAnchor constraintEqualToAnchor:self.digitStackView.bottomAnchor constant:16],
         [self.continueButton.leadingAnchor constraintEqualToAnchor:self.cardView.leadingAnchor constant:16],
         [self.continueButton.trailingAnchor constraintEqualToAnchor:self.cardView.trailingAnchor constant:-16],
         [self.continueButton.heightAnchor constraintEqualToConstant:54],
 
-        [self.resendButton.topAnchor constraintEqualToAnchor:self.continueButton.bottomAnchor constant:18],
+        [self.resendButton.topAnchor constraintEqualToAnchor:self.continueButton.bottomAnchor constant:8],
         [self.resendButton.centerXAnchor constraintEqualToAnchor:self.cardView.centerXAnchor],
+        [self.resendButton.heightAnchor constraintGreaterThanOrEqualToConstant:44.0],
         [self.resendButton.bottomAnchor constraintEqualToAnchor:self.cardView.bottomAnchor constant:-22]
     ]];
 }
@@ -624,14 +625,15 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
 
         NSString *character = filled ? [self.codeField.text substringWithRange:NSMakeRange(index, 1)] : @"";
         digitLabel.text = character;
+        digitView.isAccessibilityElement = NO;
         digitLabel.textColor = filled ? UIColor.labelColor : UIColor.tertiaryLabelColor;
         digitView.backgroundColor = filled
         ? [AppPrimaryClr colorWithAlphaComponent:PPIOS26() ? 0.16 : 0.10]
-        : [UIColor colorWithWhite:1.0 alpha:PPIOS26() ? 0.08 : 0.82];
+        : UIColor.secondarySystemBackgroundColor;
         digitView.layer.borderWidth = current ? 1.4 : 1.0;
-        [digitView pp_setBorderColor:(current ? [AppPrimaryClr colorWithAlphaComponent:0.70] : [UIColor colorWithWhite:1.0 alpha:0.14])];
+        [digitView pp_setBorderColor:(current ? AppPrimaryClr : (filled ? [AppPrimaryClr colorWithAlphaComponent:0.55] : UIColor.separatorColor))];
 
-        if (animated && filled) {
+        if (animated && filled && !UIAccessibilityIsReduceMotionEnabled()) {
             digitView.transform = CGAffineTransformMakeScale(0.94, 0.94);
             [UIView animateWithDuration:0.20
                                   delay:0.0
@@ -943,15 +945,8 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
     self.backgroundTopGlowView.backgroundColor = [AppPrimaryClr colorWithAlphaComponent:PPIOS26() ? 0.16 : 0.10];
     self.backgroundBottomGlowView.backgroundColor = [[UIColor systemBlueColor] colorWithAlphaComponent:PPIOS26() ? 0.10 : 0.07];
 
-    if (!CGRectIsEmpty(self.cardView.bounds)) {
-        [Styling addLiquidGlassBorderToView:self.cardView cornerRadius:32];
-        [Styling addLiquidGlassBorderToView:self.heroIconWrapView cornerRadius:28 color:[[UIColor whiteColor] colorWithAlphaComponent:0.18]];
-        [Styling addLiquidGlassBorderToView:self.continueButton cornerRadius:22 color:[[UIColor whiteColor] colorWithAlphaComponent:0.10]];
-        [Styling addLiquidGlassBorderToView:self.resendButton cornerRadius:18 color:[[UIColor whiteColor] colorWithAlphaComponent:0.14]];
-        for (UIView *digitView in self.digitViews) {
-            [Styling addLiquidGlassBorderToView:digitView cornerRadius:16 color:[[UIColor whiteColor] colorWithAlphaComponent:0.14]];
-        }
-    }
+    // Shared opaque surfaces preserve visible digit borders on iOS 26.
+
 }
 
 -(void)viewDidLayoutSubviews

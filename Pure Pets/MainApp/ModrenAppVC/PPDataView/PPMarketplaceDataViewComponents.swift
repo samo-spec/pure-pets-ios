@@ -598,6 +598,12 @@ private enum PPMarketplaceLivingApertureGeometry {
             : max(6.5, (14.0 - (6.5 * underflow)) + (6.0 * overscroll))
     }
 
+    // Keep the edge fixed during scroll, overscroll and category changes.
+    // The fill and all stroke layers use the same physical baseline.
+    static func seamY(in rect: CGRect) -> CGFloat {
+        rect.maxY - min(6.0, max(0, rect.height * 0.45))
+    }
+
     static func archPath(
         in rect: CGRect,
         isRightToLeft: Bool,
@@ -606,24 +612,11 @@ private enum PPMarketplaceLivingApertureGeometry {
     ) -> Path {
         var path = Path()
         guard rect.width > 0, rect.height > 0 else { return path }
-
-        path.move(
-            to: archPoint(
-                in: rect,
-                isRightToLeft: isRightToLeft,
-                amplitude: amplitude,
-                phaseShift: phaseShift,
-                p: 0.0,
-                lift: 0.72
-            )
-        )
-        addArchCurves(
-            to: &path,
-            in: rect,
-            isRightToLeft: isRightToLeft,
-            amplitude: amplitude,
-            phaseShift: phaseShift
-        )
+        let leadingX = isRightToLeft ? rect.maxX : rect.minX
+        let trailingX = isRightToLeft ? rect.minX : rect.maxX
+        let y = seamY(in: rect)
+        path.move(to: CGPoint(x: leadingX, y: y))
+        path.addLine(to: CGPoint(x: trailingX, y: y))
         return path
     }
 
@@ -635,78 +628,15 @@ private enum PPMarketplaceLivingApertureGeometry {
     ) -> Path {
         var path = Path()
         guard rect.width > 0, rect.height > 0 else { return path }
-
-        let leadingX: CGFloat = isRightToLeft ? rect.maxX : rect.minX
-        let trailingX: CGFloat = isRightToLeft ? rect.minX : rect.maxX
+        let leadingX = isRightToLeft ? rect.maxX : rect.minX
+        let trailingX = isRightToLeft ? rect.minX : rect.maxX
+        let y = seamY(in: rect)
         path.move(to: CGPoint(x: leadingX, y: rect.minY))
-        path.addLine(
-            to: archPoint(
-                in: rect,
-                isRightToLeft: isRightToLeft,
-                amplitude: amplitude,
-                phaseShift: phaseShift,
-                p: 0.0,
-                lift: 0.72
-            )
-        )
-        addArchCurves(
-            to: &path,
-            in: rect,
-            isRightToLeft: isRightToLeft,
-            amplitude: amplitude,
-            phaseShift: phaseShift
-        )
+        path.addLine(to: CGPoint(x: leadingX, y: y))
+        path.addLine(to: CGPoint(x: trailingX, y: y))
         path.addLine(to: CGPoint(x: trailingX, y: rect.minY))
         path.closeSubpath()
         return path
-    }
-
-    private static func addArchCurves(
-        to path: inout Path,
-        in rect: CGRect,
-        isRightToLeft: Bool,
-        amplitude: CGFloat,
-        phaseShift: CGFloat
-    ) {
-        func pt(_ p: CGFloat, _ lift: CGFloat) -> CGPoint {
-            archPoint(
-                in: rect,
-                isRightToLeft: isRightToLeft,
-                amplitude: amplitude,
-                phaseShift: phaseShift,
-                p: p,
-                lift: lift
-            )
-        }
-
-        path.addCurve(
-            to: pt(0.46, 0.22),
-            control1: pt(0.16, 0.78),
-            control2: pt(0.31, 0.16)
-        )
-        path.addCurve(
-            to: pt(1.0, 0.54),
-            control1: pt(0.68, 0.28),
-            control2: pt(0.86, 0.58)
-        )
-    }
-
-    private static func archPoint(
-        in rect: CGRect,
-        isRightToLeft: Bool,
-        amplitude: CGFloat,
-        phaseShift: CGFloat,
-        p: CGFloat,
-        lift: CGFloat
-    ) -> CGPoint {
-        let safeAmp = min(max(0, amplitude), rect.height * 0.45)
-        let clamped = min(1, max(0, p))
-        let x = isRightToLeft
-            ? rect.maxX - (rect.width * clamped)
-            : rect.minX + (rect.width * clamped)
-        let drift = sin((clamped * .pi * 2.0) + phaseShift) * (safeAmp * 0.12)
-        let y = rect.maxY - (safeAmp * lift) + drift
-        return CGPoint(x: x, y: min(rect.maxY, max(rect.minY, y)))
     }
 }
 
@@ -868,12 +798,12 @@ private struct PPMarketplaceLiveDockBackgroundContent: View {
         GeometryReader { proxy in
             let isPinned = collapseProgress >= 0.92
             let topExtension = isPinned ? max(0, statusBarHeight) + PPCorner.hero : 0
-            let skirtHeight: CGFloat = 28
+            let skirtHeight: CGFloat = 12
             let canopyHeight = proxy.size.height + topExtension
             let isIncreasedContrast = contrast == .increased
             let motionDisabled = reduceMotion || isLowPower || scenePhase != .active
 
-            // Canopy arch breathes open slightly on overscroll and tautens during scroll
+            // Preserve the existing glow and veil response without changing the straight seam geometry.
             let dynamicAmplitude = PPMarketplaceLivingApertureGeometry.amplitude(
                 underflow: underflowProgress,
                 overscroll: overscrollStretch,
@@ -891,17 +821,17 @@ private struct PPMarketplaceLiveDockBackgroundContent: View {
             )
 
             ZStack(alignment: .bottom) {
-                // 1. Optical Scroll-Edge Mist Veil below the curved threshold so
+                // 1. Optical Scroll-Edge Mist Veil below the straight threshold so
                 // passing product cards dissolve into canvas atmosphere rather than hitting a guillotine.
                 if !isIncreasedContrast && veilStrength > 0.01 {
                     LinearGradient(
                         stops: [
                             .init(
-                                color: Color.ppBackground.opacity((colorScheme == .dark ? 0.92 : 0.88) * veilStrength),
+                                color: Color.ppBackground.opacity((colorScheme == .dark ? 0.55 : 0.48) * veilStrength),
                                 location: 0.0
                             ),
                             .init(
-                                color: Color.ppBackground.opacity((colorScheme == .dark ? 0.45 : 0.40) * veilStrength),
+                                color: Color.ppBackground.opacity((colorScheme == .dark ? 0.22 : 0.18) * veilStrength),
                                 location: 0.48
                             ),
                             .init(color: Color.clear, location: 1.0)
@@ -910,7 +840,7 @@ private struct PPMarketplaceLiveDockBackgroundContent: View {
                         endPoint: .bottom
                     )
                     .frame(height: skirtHeight)
-                    .offset(y: skirtHeight - dynamicAmplitude * 0.35)
+                    .offset(y: skirtHeight - 6.0)
                 }
 
                 // 2. Frosted/Porcelain Aperture Canopy backing — translucent depth blooms as cards glide under.
@@ -933,7 +863,7 @@ private struct PPMarketplaceLiveDockBackgroundContent: View {
                 .frame(width: proxy.size.width, height: canopyHeight)
                 .clipShape(canopyClip)
 
-                // 3. Living Luminous Horizon Filament along the arch contour (replaces muddy dark double line).
+                // 3. Living Luminous Horizon Filament along the straight edge.
                 ZStack {
                     if isIncreasedContrast {
                         horizonCurve
@@ -946,28 +876,6 @@ private struct PPMarketplaceLiveDockBackgroundContent: View {
                                 )
                             )
                     } else {
-                        // Subtle kinetic aura underneath the seam that intensifies smoothly during active scroll-under, pull-down, or section pulse.
-                        if !reduceTransparency {
-                            let activePulseBoost: CGFloat = (!motionDisabled && pulseProgress > 0.01 && pulseProgress < 0.99)
-                                ? 0.10 * sin(pulseProgress * .pi)
-                                : 0.0
-                            horizonCurve
-                                .stroke(
-                                    accent.opacity(
-                                        (colorScheme == .dark ? 0.22 : 0.12)
-                                            + (0.20 * underflowProgress)
-                                            + (0.08 * overscrollStretch)
-                                            + activePulseBoost
-                                    ),
-                                    style: StrokeStyle(
-                                        lineWidth: 5.5 + (3.0 * underflowProgress),
-                                        lineCap: .round,
-                                        lineJoin: .round
-                                    )
-                                )
-                                .blur(radius: 4.5)
-                        }
-
                         // Quiet keyline anchor
                         horizonCurve
                             .stroke(
@@ -985,7 +893,7 @@ private struct PPMarketplaceLiveDockBackgroundContent: View {
                             .stroke(
                                 horizonSignalGradient,
                                 style: StrokeStyle(
-                                    lineWidth: 1.25 + (0.35 * underflowProgress),
+                                    lineWidth: 1.0,
                                     lineCap: .round,
                                     lineJoin: .round
                                 )
@@ -1010,13 +918,13 @@ private struct PPMarketplaceLiveDockBackgroundContent: View {
                                 endPoint: isRightToLeft ? .leading : .trailing
                             )
                             .frame(width: beamWidth, height: dynamicAmplitude + 10)
-                            .position(x: beamX, y: canopyHeight - (dynamicAmplitude * 0.45))
+                            .position(x: beamX, y: PPMarketplaceLivingApertureGeometry.seamY(in: CGRect(x: 0, y: 0, width: proxy.size.width, height: canopyHeight)))
                             .mask {
                                 horizonCurve
                                     .stroke(
                                         Color.white,
                                         style: StrokeStyle(
-                                            lineWidth: 2.2,
+                                            lineWidth: 1.0,
                                             lineCap: .round,
                                             lineJoin: .round
                                         )

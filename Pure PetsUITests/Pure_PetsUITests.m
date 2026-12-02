@@ -100,6 +100,31 @@
     [self attachScreen:app name:@"Home after repeated vertical scrolling"];
 }
 
+- (void)testHomeFastVerticalScrollPerformance {
+    XCUIApplication *app = [self launchHomeWithArguments:@[]];
+    XCUIElement *scroll = app.scrollViews[@"home.verticalScroll"];
+    XCTAssertTrue([scroll waitForExistenceWithTimeout:20], @"Measure the actual vertical Home feed, not a horizontal shelf.");
+    if (!scroll.exists) return;
+
+    // Warm once before the measured flings. Fast swipes exercise deceleration,
+    // reverse direction and lazy row creation on the same real device.
+    [scroll swipeUpWithVelocity:XCUIGestureVelocityFast];
+    [scroll swipeDownWithVelocity:XCUIGestureVelocityFast];
+    XCTMeasureOptions *options = [[XCTMeasureOptions alloc] init];
+    options.iterationCount = 3;
+    [self measureWithMetrics:@[XCTOSSignpostMetric.scrollingAndDecelerationMetric]
+                     options:options block:^{
+        for (NSInteger pass = 0; pass < 4; pass++) {
+            [scroll swipeUpWithVelocity:XCUIGestureVelocityFast];
+        }
+        for (NSInteger pass = 0; pass < 4; pass++) {
+            [scroll swipeDownWithVelocity:XCUIGestureVelocityFast];
+        }
+    }];
+    XCTAssertTrue(app.buttons[@"home.search.open"].exists);
+    [self attachScreen:app name:@"Home after fast vertical flings"];
+}
+
 - (void)testLaunchPerformance {
     if (@available(macOS 10.15, iOS 13.0, tvOS 13.0, watchOS 7.0, *)) {
         // This measures how long it takes to launch your application.

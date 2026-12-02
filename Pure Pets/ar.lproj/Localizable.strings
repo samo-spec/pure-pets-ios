@@ -5648,6 +5648,11 @@
 "home_context_selected_format" = "رفيقك: %@";
 "home_context_change_hint" = "اختر رفيقًا لعرض فئته أو افتح ملفه";
 "home_context_add_pet" = "أضف رفيقك";
+"home_index_page_companion" = "رفيقي";
+"home_index_page_shop" = "المتجر";
+"home_index_browse_stores" = "تصفّح المتاجر";
+"home_index_browse_services" = "تصفّح الخدمات";
+"home_index_browse_supplies" = "تصفّح المستلزمات";
 "home_context_category_matched" = "اختيارات من فئة رفيقك";
 "home_context_browsing_format" = "تتصفّح %@";
 "home_context_browsing_all" = "تتصفّح كل الحيوانات";
@@ -6240,3 +6245,36 @@
 "HomeControl_Section_PetProfile_Label" = "سياق حيوانك";
 "HomeControl_Section_PureLens_Label" = "استكشاف PureLens";
 "HomeControl_Section_Community_Label" = "مجتمع بيور بيتس";
+
+/* Smart shortcuts */
+"HomeControl_Section_SmartShortcuts_Label" = "اختصارات ذكية";
+"HomeControl_Section_SmartShortcuts_Description" = "وجهات ملائمة حسب نشاط المستخدم الحالي.";
+"home_shortcuts_suggested" = "مقترح لك";
+"home_shortcuts_trackOrder_title" = "تتبّع طلبك";
+"home_shortcuts_trackOrder_detail" = "تابع حالة طلبك الحالي";
+"home_shortcuts_cart_title" = "أكمل التسوق";
+"home_shortcuts_cart_detail" = "ارجع إلى سلة مشترياتك";
+"home_shortcuts_pets_title" = "حيواناتي";
+"home_shortcuts_pets_detail" = "إدارة ملفات حيواناتك";
+"home_shortcuts_care_title" = "رعاية رفيقك";
+"home_shortcuts_care_detail" = "افتح ملف حيوانك ورعايته";
+"home_shortcuts_orders_title" = "سجل الطلبات";
+"home_shortcuts_orders_detail" = "راجع طلباتك السابقة";
+"home_shortcuts_search_title" = "ابحث عن احتياجاتك";
+"home_shortcuts_search_detail" = "ابحث في بيور بيتس";
+"home_shortcuts_shop_title" = "استكشف المتجر";
+"home_shortcuts_shop_detail" = "تصفح مستلزمات رفيقك";
+"home_shortcuts_community_title" = "مجتمع بيور بيتس";
+"home_shortcuts_community_detail" = "استكشف التبني والحيوانات المفقودة";
+"home_shortcuts_nearby_title" = "بالقرب منك";
+"home_shortcuts_nearby_detail" = "اكتشف الإعلانات في منطقتك";
+"home_shortcuts_services_title" = "خدمات الرعاية";
+"home_shortcuts_services_detail" = "استكشف مقدمي الخدمات";
+"home_shortcuts_categories_title" = "كل الحيوانات";
+"home_shortcuts_categories_detail" = "تصفح حسب النوع";
+
+/* Home companion intelligence */
+"home_companion_signal_food" = "أطعمة أضيفت مؤخرًا";
+"home_companion_signal_accessory" = "مستلزمات أضيفت مؤخرًا";
+"home_companion_signal_repeat" = "من طلباتك الأخيرة · من نفس الفئة";
+"home_companion_signal_care" = "تذكير بالعناية";

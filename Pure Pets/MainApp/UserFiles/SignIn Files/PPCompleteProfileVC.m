@@ -228,6 +228,8 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
 @property (nonatomic, strong) UILabel *headerHandleLabel;
 @property (nonatomic, strong) UILabel *headerSubtitleLabel;
 @property (nonatomic, strong) UIView *progressPillView;
+@property (nonatomic, strong) UIProgressView *identityProgressView;
+@property (nonatomic, strong) UIView *profileSaveFooter;
 @property (nonatomic, strong) UILabel *progressPillLabel;
 @property (nonatomic, strong) UIImageView *avatarIMV;
 @property (nonatomic, strong) UIButton *addPhotoBtn;
@@ -272,12 +274,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
 
 - (UIColor *)pp_canvasColor
 {
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        if (tc.userInterfaceStyle == UIUserInterfaceStyleDark) {
-            return [UIColor colorWithRed:0.11 green:0.11 blue:0.12 alpha:1.0];
-        }
-        return [UIColor colorWithRed:0.969 green:0.961 blue:0.949 alpha:1.0];
-    }];
+    return [PPAuthScaffoldView identityCanvasColor];
 }
 
 - (UIColor *)pp_surfaceColor
@@ -286,7 +283,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
         if (tc.userInterfaceStyle == UIUserInterfaceStyleDark) {
             return [UIColor colorWithRed:0.17 green:0.17 blue:0.19 alpha:0.92];
         }
-        return [[UIColor whiteColor] colorWithAlphaComponent:0.82];
+        return UIColor.whiteColor;
     }];
 }
 
@@ -566,18 +563,16 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
 
     self.topBarView.hidden = YES;
     self.skipBTN.hidden = YES;
-    self.saveBTN.hidden = YES;
+    if (!self.profileSaveFooter) self.saveBTN.hidden = YES;
 
     UIButton *skipButton = [self pp_actionButtonWithTitle:kLang(@"Skip")
                                            systemImageName:nil
                                                     filled:NO
                                                     action:@selector(onDismiss)];
-    UIButton *saveButton = [self pp_actionButtonWithTitle:kLang(@"Save")
-                                           systemImageName:nil
-                                                    filled:YES
-                                                    action:@selector(saveTapped)];
     self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:skipButton];
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:saveButton];
+    self.navigationItem.rightBarButtonItem = nil;
+    self.skipBTN = skipButton;
+    [self pp_setSaving:self.isSavingProfile];
 }
 
 - (void)pp_buildAuthStepIndicator
@@ -593,7 +588,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     stepTrailing.priority = UILayoutPriorityDefaultHigh;
 
     NSLayoutConstraint *stepTop = self.navigationController
-        ? [stepView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:20.0]
+        ? [stepView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:8.0]
         : [stepView.topAnchor constraintEqualToAnchor:self.topBarView.bottomAnchor constant:12.0];
 
     [NSLayoutConstraint activateConstraints:@[
@@ -602,7 +597,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
         stepTrailing,
         [stepView.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
         [stepView.widthAnchor constraintLessThanOrEqualToConstant:560.0],
-        [stepView.heightAnchor constraintEqualToConstant:64.0]
+        [stepView.heightAnchor constraintEqualToConstant:38.0]
     ]];
 }
 
@@ -671,7 +666,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
 
 - (void)pp_buildTableView
 {
-    UITableView *tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
+    UITableView *tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleGrouped];
     tableView.translatesAutoresizingMaskIntoConstraints = NO;
     tableView.delegate = self;
     tableView.dataSource = self;
@@ -682,7 +677,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     tableView.delaysContentTouches = NO;
     tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
     tableView.rowHeight = UITableViewAutomaticDimension;
-    tableView.estimatedRowHeight = 84.0;
+    tableView.estimatedRowHeight = 64.0;
     tableView.contentInset = UIEdgeInsetsMake(0.0, 0.0, self.baseBottomContentInset, 0.0);
     tableView.scrollIndicatorInsets = tableView.contentInset;
     tableView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
@@ -697,6 +692,36 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     [tableView registerClass:PPProfileSelectorCell.class forCellReuseIdentifier:@"PPProfileSelectorCell"];
 
     [self.view addSubview:tableView];
+    self.saveBTN.hidden = YES;
+    UIView *footer = [[UIView alloc] init];
+    footer.translatesAutoresizingMaskIntoConstraints = NO;
+    footer.backgroundColor = [PPAuthScaffoldView identityCanvasColor];
+    [self.view addSubview:footer];
+    self.profileSaveFooter = footer;
+    UIButton *saveAction = [self pp_actionButtonWithTitle:kLang(@"Save") systemImageName:nil filled:YES action:@selector(saveTapped)];
+    saveAction.accessibilityIdentifier = @"pp.auth.profileSave";
+    [footer addSubview:saveAction];
+    self.saveBTN = saveAction;
+    NSLayoutYAxisAnchor *footerBottom = self.view.safeAreaLayoutGuide.bottomAnchor;
+    if (@available(iOS 15.0, *)) {
+        footerBottom = self.view.keyboardLayoutGuide.topAnchor;
+    }
+    [NSLayoutConstraint activateConstraints:@[
+        [footer.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
+        [footer.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
+        [footer.bottomAnchor constraintEqualToAnchor:footerBottom],
+        [saveAction.topAnchor constraintEqualToAnchor:footer.topAnchor constant:8.0],
+        [saveAction.bottomAnchor constraintEqualToAnchor:footer.bottomAnchor constant:-8.0],
+        [saveAction.centerXAnchor constraintEqualToAnchor:footer.centerXAnchor],
+        [saveAction.leadingAnchor constraintGreaterThanOrEqualToAnchor:footer.leadingAnchor constant:18.0],
+        [saveAction.trailingAnchor constraintLessThanOrEqualToAnchor:footer.trailingAnchor constant:-18.0],
+        [saveAction.widthAnchor constraintLessThanOrEqualToConstant:564.0],
+        [saveAction.heightAnchor constraintGreaterThanOrEqualToConstant:50.0]
+    ]];
+    NSLayoutConstraint *preferredSaveWidth = [saveAction.widthAnchor constraintEqualToAnchor:footer.widthAnchor constant:-36.0];
+    preferredSaveWidth.priority = UILayoutPriorityDefaultHigh;
+    preferredSaveWidth.active = YES;
+    [self pp_setSaving:self.isSavingProfile];
     NSLayoutConstraint *tableLeading = [tableView.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor];
     NSLayoutConstraint *tableTrailing = [tableView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor];
     tableLeading.priority = UILayoutPriorityDefaultHigh;
@@ -708,7 +733,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
         tableTrailing,
         [tableView.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
         [tableView.widthAnchor constraintLessThanOrEqualToConstant:600.0],
-        [tableView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
+        [tableView.bottomAnchor constraintEqualToAnchor:footer.topAnchor]
     ]];
     self.tableView = tableView;
 }
@@ -718,6 +743,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     UIView *root = [[UIView alloc] init];
     root.backgroundColor = UIColor.clearColor;
     self.headerRoot = root;
+    root.semanticContentAttribute = PPCompleteProfileCurrentSemanticAttribute();
 
     UIView *cardView = [[UIView alloc] init];
     cardView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -726,10 +752,10 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
         if (tc.userInterfaceStyle == UIUserInterfaceStyleDark) {
             return [UIColor colorWithWhite:1.0 alpha:0.075];
         }
-        return [AppForgroundColr colorWithAlphaComponent:PPIOS26() ? 0.62 : 0.78];
+        return [AppPrimaryClr colorWithAlphaComponent:0.055];
     }];
-    cardView.layer.cornerRadius = 30.0;
-    cardView.layer.shadowOpacity = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark ? 0.04 : 0.10;
+    cardView.layer.cornerRadius = 18.0;
+    cardView.layer.shadowOpacity = 0.0;
     cardView.layer.shadowRadius = 28.0;
     cardView.layer.shadowOffset = CGSizeMake(0.0, 18.0);
     [root addSubview:cardView];
@@ -746,12 +772,14 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     tintView.layer.cornerRadius = 30.0;
     tintView.layer.masksToBounds = YES;
     [cardView addSubview:tintView];
+    tintView.hidden = YES;
 
     UIView *accentBar = [[UIView alloc] init];
     accentBar.translatesAutoresizingMaskIntoConstraints = NO;
     accentBar.backgroundColor = [self pp_brandColor];
     accentBar.layer.cornerRadius = 2.5;
     [cardView addSubview:accentBar];
+    accentBar.hidden = YES;
 
     UILabel *eyebrowLabel = [[UILabel alloc] init];
     eyebrowLabel.translatesAutoresizingMaskIntoConstraints = NO;
@@ -766,13 +794,14 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     eyebrowLabel.layer.masksToBounds = YES;
     [cardView addSubview:eyebrowLabel];
     self.headerEyebrowLabel = eyebrowLabel;
+    eyebrowLabel.hidden = YES;
 
     UIView *avatarHalo = [[UIView alloc] init];
     avatarHalo.translatesAutoresizingMaskIntoConstraints = NO;
     avatarHalo.backgroundColor = [[self pp_brandColor] colorWithAlphaComponent:0.10];
-    avatarHalo.layer.cornerRadius = 58.0;
+    avatarHalo.layer.cornerRadius = 38.0;
     [avatarHalo pp_setShadowColor:[[self pp_brandColor] colorWithAlphaComponent:0.26]];
-    avatarHalo.layer.shadowOpacity = 0.16;
+    avatarHalo.layer.shadowOpacity = 0.0;
     avatarHalo.layer.shadowRadius = 28.0;
     avatarHalo.layer.shadowOffset = CGSizeMake(0.0, 14.0);
     [cardView addSubview:avatarHalo];
@@ -783,7 +812,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     avatarView.userInteractionEnabled = YES;
     avatarView.contentMode = UIViewContentModeScaleAspectFill;
     avatarView.clipsToBounds = YES;
-    avatarView.layer.cornerRadius = 48.0;
+    avatarView.layer.cornerRadius = 31.0;
     avatarView.layer.borderWidth = 3.0;
     [avatarView pp_setBorderColor:[[UIColor whiteColor] colorWithAlphaComponent:0.62]];
     [avatarHalo addSubview:avatarView];
@@ -798,7 +827,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     [editBadge setImage:[[UIImage systemImageNamed:@"camera.fill" withConfiguration:cameraConfig] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate] forState:UIControlStateNormal];
     editBadge.tintColor = UIColor.whiteColor;
     editBadge.backgroundColor = [self pp_brandColor];
-    editBadge.layer.cornerRadius = 16.0;
+    editBadge.layer.cornerRadius = 22.0;
     editBadge.layer.borderWidth = 2.5;
     editBadge.accessibilityLabel = kLang(@"Add_Photo");
     [editBadge addTarget:self action:@selector(didTapAddPhoto) forControlEvents:UIControlEventTouchUpInside];
@@ -807,7 +836,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
 
     UILabel *titleLabel = [[UILabel alloc] init];
     titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    titleLabel.font = [GM boldFontWithSize:30.0] ?: [UIFont systemFontOfSize:30.0 weight:UIFontWeightBold];
+    titleLabel.font = [GM boldFontWithSize:20.0] ?: [UIFont systemFontOfSize:30.0 weight:UIFontWeightBold];
     titleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
     titleLabel.textAlignment = NSTextAlignmentCenter;
     titleLabel.numberOfLines = 2;
@@ -831,6 +860,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     subtitleLabel.numberOfLines = 3;
     [cardView addSubview:subtitleLabel];
     self.headerSubtitleLabel = subtitleLabel;
+    subtitleLabel.hidden = YES;
 
     UIView *progressPill = [[UIView alloc] init];
     progressPill.translatesAutoresizingMaskIntoConstraints = NO;
@@ -846,7 +876,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     [cardView addSubview:progressPill];
     self.progressPillView = progressPill;
 
-    UIImageView *progressIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"checkmark.seal.fill"]];
+    UIImageView *progressIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"list.bullet.rectangle"]];
     progressIcon.translatesAutoresizingMaskIntoConstraints = NO;
     progressIcon.tintColor = [self pp_brandColor];
     progressIcon.contentMode = UIViewContentModeScaleAspectFit;
@@ -860,6 +890,14 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     progressLabel.numberOfLines = 1;
     [progressPill addSubview:progressLabel];
     self.progressPillLabel = progressLabel;
+    UIProgressView *identityProgress = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
+    identityProgress.translatesAutoresizingMaskIntoConstraints = NO;
+    identityProgress.progressTintColor = [self pp_brandColor];
+    identityProgress.trackTintColor = [[self pp_brandColor] colorWithAlphaComponent:0.15];
+    identityProgress.isAccessibilityElement = NO;
+    identityProgress.semanticContentAttribute = PPCompleteProfileCurrentSemanticAttribute();
+    [cardView addSubview:identityProgress];
+    self.identityProgressView = identityProgress;
 
     [NSLayoutConstraint activateConstraints:@[
         [cardView.topAnchor constraintEqualToAnchor:root.topAnchor constant:12.0],
@@ -872,50 +910,48 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
         [tintView.trailingAnchor constraintEqualToAnchor:cardView.trailingAnchor],
         [tintView.bottomAnchor constraintEqualToAnchor:cardView.bottomAnchor],
 
-        [accentBar.topAnchor constraintEqualToAnchor:cardView.topAnchor constant:28.0],
-        [accentBar.trailingAnchor constraintEqualToAnchor:cardView.trailingAnchor constant:-28.0],
-        [accentBar.widthAnchor constraintEqualToConstant:96.0],
-        [accentBar.heightAnchor constraintEqualToConstant:5.0],
+        [accentBar.topAnchor constraintEqualToAnchor:cardView.topAnchor],
+        [accentBar.leadingAnchor constraintEqualToAnchor:cardView.leadingAnchor],
+        [accentBar.widthAnchor constraintEqualToConstant:0.0],
+        [accentBar.heightAnchor constraintEqualToConstant:0.0],
+        [eyebrowLabel.topAnchor constraintEqualToAnchor:cardView.topAnchor],
+        [eyebrowLabel.leadingAnchor constraintEqualToAnchor:cardView.leadingAnchor],
+        [eyebrowLabel.widthAnchor constraintEqualToConstant:0.0],
+        [eyebrowLabel.heightAnchor constraintEqualToConstant:0.0],
 
-        [eyebrowLabel.topAnchor constraintEqualToAnchor:accentBar.bottomAnchor constant:22.0],
-        [eyebrowLabel.centerXAnchor constraintEqualToAnchor:cardView.centerXAnchor],
-        [eyebrowLabel.widthAnchor constraintGreaterThanOrEqualToConstant:96.0],
-        [eyebrowLabel.heightAnchor constraintEqualToConstant:28.0],
-
-        [avatarHalo.centerXAnchor constraintEqualToAnchor:cardView.centerXAnchor],
-        [avatarHalo.topAnchor constraintEqualToAnchor:eyebrowLabel.bottomAnchor constant:24.0],
-        [avatarHalo.widthAnchor constraintEqualToConstant:116.0],
-        [avatarHalo.heightAnchor constraintEqualToConstant:116.0],
-
+        [avatarHalo.leadingAnchor constraintEqualToAnchor:cardView.leadingAnchor constant:16.0],
+        [avatarHalo.topAnchor constraintEqualToAnchor:cardView.topAnchor constant:16.0],
+        [avatarHalo.widthAnchor constraintEqualToConstant:76.0],
+        [avatarHalo.heightAnchor constraintEqualToConstant:76.0],
+        [avatarHalo.bottomAnchor constraintLessThanOrEqualToAnchor:cardView.bottomAnchor constant:-16.0],
         [avatarView.centerXAnchor constraintEqualToAnchor:avatarHalo.centerXAnchor],
         [avatarView.centerYAnchor constraintEqualToAnchor:avatarHalo.centerYAnchor],
-        [avatarView.widthAnchor constraintEqualToConstant:96.0],
-        [avatarView.heightAnchor constraintEqualToConstant:96.0],
+        [avatarView.widthAnchor constraintEqualToConstant:62.0],
+        [avatarView.heightAnchor constraintEqualToConstant:62.0],
+        [editBadge.widthAnchor constraintEqualToConstant:44.0],
+        [editBadge.heightAnchor constraintEqualToConstant:44.0],
+        [editBadge.trailingAnchor constraintEqualToAnchor:avatarHalo.trailingAnchor constant:8.0],
+        [editBadge.bottomAnchor constraintEqualToAnchor:avatarHalo.bottomAnchor constant:4.0],
 
-        [editBadge.widthAnchor constraintEqualToConstant:32.0],
-        [editBadge.heightAnchor constraintEqualToConstant:32.0],
-        [editBadge.trailingAnchor constraintEqualToAnchor:avatarHalo.trailingAnchor constant:-2.0],
-        [editBadge.bottomAnchor constraintEqualToAnchor:avatarHalo.bottomAnchor constant:-2.0],
-
-        [titleLabel.topAnchor constraintEqualToAnchor:avatarHalo.bottomAnchor constant:18.0],
-        [titleLabel.leadingAnchor constraintEqualToAnchor:cardView.leadingAnchor constant:24.0],
-        [titleLabel.trailingAnchor constraintEqualToAnchor:cardView.trailingAnchor constant:-24.0],
-
-        [handleLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:8.0],
+        [titleLabel.topAnchor constraintEqualToAnchor:cardView.topAnchor constant:16.0],
+        [titleLabel.leadingAnchor constraintEqualToAnchor:avatarHalo.trailingAnchor constant:18.0],
+        [titleLabel.trailingAnchor constraintEqualToAnchor:cardView.trailingAnchor constant:-16.0],
+        [handleLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:2.0],
         [handleLabel.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
         [handleLabel.trailingAnchor constraintEqualToAnchor:titleLabel.trailingAnchor],
+        [subtitleLabel.topAnchor constraintEqualToAnchor:handleLabel.bottomAnchor],
+        [subtitleLabel.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
+        [subtitleLabel.trailingAnchor constraintEqualToAnchor:titleLabel.trailingAnchor],
+        [subtitleLabel.heightAnchor constraintEqualToConstant:0.0],
 
-        [subtitleLabel.topAnchor constraintEqualToAnchor:handleLabel.bottomAnchor constant:10.0],
-        [subtitleLabel.leadingAnchor constraintEqualToAnchor:cardView.leadingAnchor constant:30.0],
-        [subtitleLabel.trailingAnchor constraintEqualToAnchor:cardView.trailingAnchor constant:-30.0],
-
-        [progressPill.topAnchor constraintEqualToAnchor:subtitleLabel.bottomAnchor constant:16.0],
-        [progressPill.centerXAnchor constraintEqualToAnchor:cardView.centerXAnchor],
-        [progressPill.widthAnchor constraintGreaterThanOrEqualToConstant:132.0],
-        [progressPill.heightAnchor constraintGreaterThanOrEqualToConstant:34.0],
-        [progressPill.leadingAnchor constraintGreaterThanOrEqualToAnchor:cardView.leadingAnchor constant:28.0],
-        [progressPill.trailingAnchor constraintLessThanOrEqualToAnchor:cardView.trailingAnchor constant:-28.0],
-        [progressPill.bottomAnchor constraintEqualToAnchor:cardView.bottomAnchor constant:-26.0],
+        [progressPill.topAnchor constraintEqualToAnchor:handleLabel.bottomAnchor constant:8.0],
+        [progressPill.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
+        [progressPill.trailingAnchor constraintLessThanOrEqualToAnchor:titleLabel.trailingAnchor],
+        [progressPill.heightAnchor constraintGreaterThanOrEqualToConstant:30.0],
+        [identityProgress.topAnchor constraintEqualToAnchor:progressPill.bottomAnchor constant:6.0],
+        [identityProgress.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
+        [identityProgress.trailingAnchor constraintEqualToAnchor:titleLabel.trailingAnchor],
+        [identityProgress.bottomAnchor constraintEqualToAnchor:cardView.bottomAnchor constant:-16.0],
 
         [progressIcon.leadingAnchor constraintEqualToAnchor:progressPill.leadingAnchor constant:12.0],
         [progressIcon.centerYAnchor constraintEqualToAnchor:progressPill.centerYAnchor],
@@ -996,9 +1032,10 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
         ? ([handle hasPrefix:@"@"] ? handle : [@"@" stringByAppendingString:handle])
         : kLang(@"profile_identity_hint");
     self.headerSubtitleLabel.text = kLang(@"auth_complete_profile_subtitle");
-    self.headerTitleLabel.textAlignment = NSTextAlignmentCenter;
-    self.headerHandleLabel.textAlignment = NSTextAlignmentCenter;
-    self.headerSubtitleLabel.textAlignment = NSTextAlignmentCenter;
+    self.headerTitleLabel.textAlignment = PPCompleteProfileCurrentTextAlignment();
+    self.headerTitleLabel.adjustsFontForContentSizeCategory = YES;
+    self.headerHandleLabel.textAlignment = PPCompleteProfileCurrentTextAlignment();
+    self.headerSubtitleLabel.textAlignment = PPCompleteProfileCurrentTextAlignment();
     [self pp_refreshAvatarImageView];
 }
 
@@ -1022,6 +1059,21 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     self.avatarIMV.image = self.avatarPlaceholderImage;
 }
 
+- (void)pp_applyVerifiedPhonePresentationToCell:(PPProfilePhoneCell *)cell
+{
+    if (!cell) return;
+    NSString *authenticated = [self pp_trimmedString:[FIRAuth auth].currentUser.phoneNumber];
+    NSString *draft = [self pp_trimmedString:self.draftMobileLocal];
+    NSString *dial = [self pp_normalizedDialCode:self.selectedCountry.phoneCode];
+    NSString *candidate = [draft hasPrefix:@"+"]
+        ? [self pp_normalizedE164FromInput:draft dialCode:dial]
+        : (dial.length && draft.length ? [dial stringByAppendingString:[self pp_digitsOnlyString:draft]] : @"");
+    BOOL verified = authenticated.length > 0 && [authenticated isEqualToString:candidate];
+    NSString *title = kLang(@"MobileNo_Palce");
+    cell.titleLabel.text = verified ? [NSString stringWithFormat:@"%@ · %@", title, kLang(@"verified")] : title;
+    cell.textField.accessibilityLabel = cell.titleLabel.text;
+}
+
 - (void)pp_updateProfileProgressUI
 {
     NSInteger completed = 0;
@@ -1036,6 +1088,13 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     if (self.selectedCountry.ID > 0) completed += 1;
 
     self.progressPillLabel.text = [NSString stringWithFormat:kLang(@"auth_profile_progress_format"), (long)completed, (long)total];
+    [self.identityProgressView setProgress:(float)completed / (float)total animated:!UIAccessibilityIsReduceMotionEnabled() && self.view.window != nil];
+    [self.headerRoot setNeedsLayout];
+    NSIndexPath *phonePath = [NSIndexPath indexPathForRow:PPCompleteProfileContactRowMobile inSection:PPCompleteProfileSectionContact];
+    UITableViewCell *phoneCell = [self.tableView cellForRowAtIndexPath:phonePath];
+    if ([phoneCell isKindOfClass:PPProfilePhoneCell.class]) {
+        [self pp_applyVerifiedPhonePresentationToCell:(PPProfilePhoneCell *)phoneCell];
+    }
 }
 
 #pragma mark - UITableView
@@ -1127,6 +1186,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
                               target:self
                               action:@selector(pp_textFieldEditingChanged:)
                             delegate:self];
+            [self pp_applyVerifiedPhonePresentationToCell:cell];
             return cell;
         }
 
@@ -1161,12 +1221,12 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     cell.clipsToBounds = NO;
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
     cell.contentView.backgroundColor = [self pp_surfaceColor];
-    cell.contentView.layer.cornerRadius = 20.0;
+    cell.contentView.layer.cornerRadius = 12.0;
     cell.contentView.layer.masksToBounds = YES;
     cell.contentView.layer.borderWidth = 1.0;
     [cell.contentView pp_setBorderColor:[self pp_surfaceBorderColor]];
     [cell pp_setShadowColor:UIColor.blackColor];
-    cell.layer.shadowOpacity = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark ? 0.02 : 0.05;
+    cell.layer.shadowOpacity = 0.0;
     cell.layer.shadowRadius = 12.0;
     cell.layer.shadowOffset = CGSizeMake(0.0, 6.0);
     cell.layer.masksToBounds = NO;
@@ -1192,7 +1252,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
 
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section
 {
-    return 73.0;
+    return 60.0;
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section
@@ -1228,7 +1288,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
 - (UIView *)pp_sectionHeaderViewWithTitle:(NSString *)title subtitle:(NSString *)subtitle
 {
     UIView *container = [[UIView alloc] init];
-    container.backgroundColor = UIColor.clearColor;
+    container.backgroundColor = [self pp_canvasColor];
 
     UIView *accentBar = [[UIView alloc] init];
     accentBar.translatesAutoresizingMaskIntoConstraints = NO;
@@ -1255,11 +1315,11 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
 
     [NSLayoutConstraint activateConstraints:@[
         [accentBar.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:20.0],
-        [accentBar.topAnchor constraintEqualToAnchor:container.topAnchor constant:14.0],
+        [accentBar.topAnchor constraintEqualToAnchor:container.topAnchor constant:6.0],
         [accentBar.widthAnchor constraintEqualToConstant:28.0],
         [accentBar.heightAnchor constraintEqualToConstant:4.0],
 
-        [titleLabel.topAnchor constraintEqualToAnchor:accentBar.bottomAnchor constant:9.0],
+        [titleLabel.topAnchor constraintEqualToAnchor:accentBar.bottomAnchor constant:5.0],
         [titleLabel.leadingAnchor constraintEqualToAnchor:accentBar.leadingAnchor],
         [titleLabel.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-20.0],
 
@@ -2143,7 +2203,13 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     CGRect keyboardFrame = [notification.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
     CGRect keyboardInView = [self.view convertRect:keyboardFrame fromView:nil];
     CGFloat overlap = MAX(0.0, CGRectGetMaxY(self.view.bounds) - CGRectGetMinY(keyboardInView));
-    CGFloat bottomInset = self.baseBottomContentInset + MAX(0.0, overlap - self.view.safeAreaInsets.bottom);
+    CGFloat bottomInset = self.baseBottomContentInset;
+    // The footer follows the keyboard guide on iOS 15+, so table height already excludes the keyboard.
+    if (@available(iOS 15.0, *)) {
+        if (!self.profileSaveFooter) bottomInset += MAX(0.0, overlap - self.view.safeAreaInsets.bottom);
+    } else {
+        bottomInset += MAX(0.0, overlap - self.view.safeAreaInsets.bottom);
+    }
     [self pp_animateTableInsets:UIEdgeInsetsMake(0.0, 0.0, bottomInset, 0.0) notification:notification];
 }
 

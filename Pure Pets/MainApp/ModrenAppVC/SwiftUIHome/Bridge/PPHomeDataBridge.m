@@ -1227,10 +1227,11 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
         userID = @"";
     }
     userID = [userID stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    if (userID.length == 0) {
-        userID = FIRAuth.auth.currentUser.uid ?: @"";
+    NSString *authUID = FIRAuth.auth.currentUser.uid ?: @"";
+    if (authUID.length == 0 || (userID.length > 0 && ![userID isEqualToString:authUID])) {
+        return @"";
     }
-    return userID;
+    return authUID;
 }
 
 - (void)refreshOrdersListenerIfNeededForce:(BOOL)force
@@ -1270,7 +1271,8 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
             __strong typeof(weakSelf) self = weakSelf;
             if (!self ||
                 !self.started ||
-                ![self.ordersListenerUserID isEqualToString:uid]) {
+                ![self.ordersListenerUserID isEqualToString:uid] ||
+                ![[self currentUserID] isEqualToString:uid]) {
                 return;
             }
             if (error) {
@@ -1318,6 +1320,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
         @(PPHomeSectionCommunity),
         @(PPHomeSectionBuyAgain),
         @(PPHomeSectionPetProfile),
+        @(PPHomeSectionSmartShortcuts),
     ];
 }
 
@@ -1337,6 +1340,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
         case PPHomeSectionLastFood: return @"PPHomeSectionLastFood";
         case PPHomeSectionMedicines: return @"PPHomeSectionMedicines";
         case PPHomeSectionCommunity: return @"PPHomeSectionCommunity";
+        case PPHomeSectionSmartShortcuts: return @"PPHomeSectionSmartShortcuts";
         case PPHomeSectionNearbyServices: return @"PPHomeSectionNearbyServices";
         case PPHomeSectionAdsNearBy: return @"PPHomeSectionAdsNearBy";
         case PPHomeSectionAdopt: return @"PPHomeSectionAdopt";
@@ -1391,6 +1395,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
             @"PPHomeSectionLastFood" : @(PPHomeSectionLastFood),
             @"PPHomeSectionMedicines" : @(PPHomeSectionMedicines),
             @"PPHomeSectionCommunity" : @(PPHomeSectionCommunity),
+            @"PPHomeSectionSmartShortcuts" : @(PPHomeSectionSmartShortcuts),
             @"PPHomeSectionNearbyServices" : @(PPHomeSectionNearbyServices),
             @"PPHomeSectionAdsNearBy" : @(PPHomeSectionAdsNearBy),
             @"PPHomeSectionAdopt" : @(PPHomeSectionAdopt),

@@ -107,14 +107,21 @@ public final class PPUserMenuState: ObservableObject {
 // MARK: - 4. CARD INTERACTION BUTTON STYLE
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+private enum PPMenuSurfaceTokens {
+    static let card: CGFloat = PPCorner.medium
+    static let icon: CGFloat = PPCorner.small
+    static let horizontal: CGFloat = 20
+}
+
 struct PPMenuCardButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var scaleAmount: CGFloat = 0.975
     
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? scaleAmount : 1.0)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? scaleAmount : 1.0)
             .opacity(configuration.isPressed ? 0.92 : 1.0)
-            .animation(.spring(response: 0.28, dampingFraction: 0.72), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: configuration.isPressed)
     }
 }
 
@@ -206,191 +213,53 @@ struct PPQuickAccessTile: View {
     let tint: Color
     let action: () -> Void
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        Button(action: {
+        Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             action()
-        }) {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(tint.opacity(0.14))
-                        .frame(width: 44, height: 44)
-                    
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
                     Image(systemName: icon)
-                        .font(.system(size: 19, weight: .semibold))
-                        .foregroundColor(tint)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(tint)
+                        .frame(width: 32, height: 32)
+                        .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: PPMenuSurfaceTokens.icon, style: .continuous))
+                        .accessibilityHidden(true)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.forward")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.ppTextSecondary)
+                        .accessibilityHidden(true)
                 }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(PPUserMenuFont.bold(size: 15, relativeTo: .subheadline))
-                        .foregroundColor(Color.ppTextPrimary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-
-                    Text(subtitle)
-                        .font(PPUserMenuFont.medium(size: 12, relativeTo: .caption))
-                        .foregroundColor(Color.ppTextSecondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: subtitle)
+                        .font(PPUserMenuFont.regular(size: 12, relativeTo: .caption))
+                        .foregroundStyle(Color.ppTextSecondary)
+                    Text(verbatim: title)
+                        .font(PPUserMenuFont.bold(size: 17, relativeTo: .headline))
+                        .foregroundStyle(Color.ppTextPrimary)
                 }
-                Spacer(minLength: 0)
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.leading)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(Color.ppSurfaceElevated)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .strokeBorder(Color.ppSurfaceBorder, lineWidth: 0.8)
-                    )
-                    .shadow(color: Color.black.opacity(0.04), radius: 10, x: 0, y: 4)
-            )
+            .padding(12)
+            .frame(maxWidth: .infinity, minHeight: 92, alignment: .leading)
+            .background(Color.ppSurfaceElevated, in: RoundedRectangle(cornerRadius: PPMenuSurfaceTokens.card, style: .continuous))
+            .overlay {
+                if contrast == .increased {
+                    RoundedRectangle(cornerRadius: PPMenuSurfaceTokens.card, style: .continuous)
+                        .strokeBorder(Color.ppTextSecondary, lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: PPMenuSurfaceTokens.card, style: .continuous))
         }
         .buttonStyle(PPMenuCardButtonStyle())
-    }
-}
-
-/// PureLens Vanguard AI Camera Portal Card
-struct PPPureLensVanguardCard: View {
-    let onLaunch: () -> Void
-
-    @State private var pulseAura: Bool = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        Button(action: {
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            onLaunch()
-        }) {
-            ZStack {
-                // Background surface
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color.ppSurfaceElevated,
-                                Color.ppPrimary.opacity(0.06)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 24, style: .continuous)
-                            .strokeBorder(
-                                LinearGradient(
-                                    colors: [
-                                        Color.ppPrimary.opacity(pulseAura ? 0.45 : 0.20),
-                                        Color.ppSurfaceBorder
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                lineWidth: 1.2
-                            )
-                    )
-                    .shadow(color: Color.ppPrimary.opacity(0.08), radius: 16, x: 0, y: 6)
-
-                VStack(spacing: 16) {
-                    HStack(spacing: 14) {
-                        // AI Camera Scanner Icon Plate
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .fill(
-                                    LinearGradient(
-                                        colors: [Color.ppPrimary, Color.ppPressedAction],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                                .frame(width: 48, height: 48)
-                                .shadow(color: Color.ppPrimary.opacity(0.35), radius: 8, x: 0, y: 4)
-
-                            Image(systemName: "camera.viewfinder")
-                                .font(.system(size: 22, weight: .bold))
-                                .foregroundColor(.white)
-                        }
-
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 6) {
-                                Text(loc("pure_lens_account_title"))
-                                    .font(PPUserMenuFont.bold(size: 19, relativeTo: .title3))
-                                    .foregroundColor(Color.ppTextPrimary)
-
-                                Text(loc("pure_lens_account_live_vision"))
-                                    .font(PPUserMenuFont.bold(size: 9.5, relativeTo: .caption2))
-                                    .foregroundColor(Color.ppPrimary)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(Capsule().fill(Color.ppPrimary.opacity(0.12)))
-                            }
-
-                            Text(loc("home_pure_lens_subtitle"))
-                                .font(PPUserMenuFont.regular(size: 13, relativeTo: .footnote))
-                                .foregroundColor(Color.ppTextSecondary)
-                                .lineLimit(2)
-                        }
-
-                        Spacer(minLength: 0)
-
-                        Image(systemName: "arrow.up.forward.circle.fill")
-                            .font(.system(size: 24, weight: .semibold))
-                            .foregroundColor(Color.ppPrimary)
-                    }
-
-                    // 3-step connected recognition pipeline
-                    HStack(spacing: 6) {
-                        stepPill(symbol: "camera.fill", titleKey: "pure_lens_account_camera", tint: Color.ppPrimary)
-                        connectorLine
-                        stepPill(symbol: "viewfinder", titleKey: "pure_lens_account_recognize", tint: Color.ppSuccess)
-                        connectorLine
-                        stepPill(symbol: "sparkles", titleKey: "pure_lens_account_discover", tint: Color.ppInfo)
-                    }
-                }
-                .padding(18)
-            }
-        }
-        .buttonStyle(PPMenuCardButtonStyle())
-        .onAppear {
-            if !reduceMotion {
-                withAnimation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true)) {
-                    pulseAura = true
-                }
-            }
-        }
-    }
-
-    private func stepPill(symbol: String, titleKey: String, tint: Color) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: symbol)
-                .font(.system(size: 11, weight: .bold))
-                .foregroundColor(tint)
-            Text(loc(titleKey))
-                .font(PPUserMenuFont.medium(size: 11.5, relativeTo: .caption))
-                .foregroundColor(Color.ppTextSecondary)
-                .lineLimit(1)
-        }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 5)
-        .fixedSize(horizontal: true, vertical: false)
-        .background(
-            Capsule()
-                .fill(Color.ppSurfaceBase.opacity(0.85))
-                .overlay(Capsule().strokeBorder(tint.opacity(0.25), lineWidth: 0.8))
-        )
-    }
-
-    private var connectorLine: some View {
-        Rectangle()
-            .fill(Color.ppPrimary.opacity(0.2))
-            .frame(height: 1.5)
-            .frame(minWidth: 6, maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -403,7 +272,11 @@ struct PPActivityMenuRow: View {
     var badgeCount: Int = 0
     var badgeText: String? = nil
     var isDestructive: Bool = false
+    var grouped = false
     let action: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         Button(action: {
@@ -413,9 +286,9 @@ struct PPActivityMenuRow: View {
             HStack(spacing: 14) {
                 // Icon Plate
                 ZStack {
-                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    RoundedRectangle(cornerRadius: PPMenuSurfaceTokens.icon, style: .continuous)
                         .fill(tint.opacity(isDestructive ? 0.12 : 0.13))
-                        .frame(width: 44, height: 44)
+                        .frame(width: 36, height: 36)
 
                     Image(systemName: icon)
                         .font(.system(size: 18, weight: .semibold))
@@ -427,13 +300,13 @@ struct PPActivityMenuRow: View {
                     Text(loc(titleKey))
                         .font(PPUserMenuFont.bold(size: 16, relativeTo: .headline))
                         .foregroundColor(isDestructive ? Color.ppError : Color.ppTextPrimary)
-                        .lineLimit(1)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                         .minimumScaleFactor(0.85)
 
                     Text(loc(subtitleKey))
                         .font(PPUserMenuFont.regular(size: 12.5, relativeTo: .footnote))
                         .foregroundColor(isDestructive ? Color.ppError.opacity(0.7) : Color.ppTextSecondary)
-                        .lineLimit(1)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                         .minimumScaleFactor(0.85)
                 }
 
@@ -462,24 +335,30 @@ struct PPActivityMenuRow: View {
 
                 // Directional Chevron
                 if !isDestructive {
-                    Image(systemName: Language.isRTL() ? "chevron.left" : "chevron.right")
+                    Image(systemName: "chevron.forward")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(Color.ppTextTertiary)
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            .background(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(Color.ppSurfaceElevated)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .strokeBorder(isDestructive ? Color.ppError.opacity(0.2) : Color.ppSurfaceBorder, lineWidth: 0.8)
-                    )
-                    .shadow(color: Color.black.opacity(0.035), radius: 8, x: 0, y: 3)
-            )
+            .padding(.vertical, 10)
+            .frame(minHeight: 56)
+            .background {
+                if !grouped {
+                    RoundedRectangle(cornerRadius: PPMenuSurfaceTokens.card, style: .continuous)
+                        .fill(Color.ppSurfaceElevated)
+                        .overlay {
+                            if contrast == .increased {
+                                RoundedRectangle(cornerRadius: PPMenuSurfaceTokens.card, style: .continuous)
+                                    .strokeBorder(Color.ppTextSecondary, lineWidth: 1)
+                            }
+                        }
+                }
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(PPMenuCardButtonStyle())
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -505,7 +384,7 @@ private struct PPUserMenuIdentityHeader: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PPSpace.base) {
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
             if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: PPSpace.md) {
                     portrait
@@ -518,17 +397,18 @@ private struct PPUserMenuIdentityHeader: View {
                 }
             }
 
+            Divider().accessibilityHidden(true)
             accountAction
         }
         .padding(PPSpace.base)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
-            RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
+            RoundedRectangle(cornerRadius: PPMenuSurfaceTokens.card, style: .continuous)
                 .fill(Color.ppSurfaceElevated)
         }
         .overlay {
             if contrast == .increased {
-                RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
+                RoundedRectangle(cornerRadius: PPMenuSurfaceTokens.card, style: .continuous)
                     .strokeBorder(Color.ppTextSecondary, lineWidth: 1)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -552,7 +432,7 @@ private struct PPUserMenuIdentityHeader: View {
                 portraitFallback
             }
         }
-        .frame(width: 72, height: 72)
+        .frame(width: 60, height: 60)
         .clipShape(shape)
         .accessibilityHidden(true)
     }
@@ -577,13 +457,13 @@ private struct PPUserMenuIdentityHeader: View {
     }
 
     private var identity: some View {
-        VStack(alignment: .leading, spacing: PPSpace.xs) {
+        VStack(alignment: .leading, spacing: 2) {
             Text(loc(state.isLoggedIn ? "user_menu_signed_in_eyebrow" : "user_menu_guest_eyebrow"))
                 .font(PPUserMenuFont.medium(size: 13, relativeTo: .caption))
                 .foregroundStyle(Color.ppTextSecondary)
 
             Text(verbatim: accountTitle)
-                .font(PPUserMenuFont.bold(size: 27, relativeTo: .title2))
+                .font(PPUserMenuFont.bold(size: 24, relativeTo: .title2))
                 .foregroundStyle(Color.ppTextPrimary)
                 .accessibilityAddTraits(.isHeader)
 
@@ -616,12 +496,12 @@ private struct PPUserMenuIdentityHeader: View {
                     .accessibilityHidden(true)
             }
             .foregroundStyle(Color.ppTextPrimary)
-            .padding(.horizontal, PPSpace.md)
-            .padding(.vertical, PPSpace.sm)
+            .padding(.horizontal, PPSpace.xs)
+            .padding(.vertical, PPSpace.xxs)
             .frame(minHeight: 44)
             .background {
                 RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
-                    .fill(Color.ppPrimary.opacity(0.10))
+                    .fill(Color.ppPrimary.opacity(0.04))
             }
             .overlay {
                 if contrast == .increased {
@@ -640,10 +520,18 @@ private struct PPUserMenuIdentityHeader: View {
 struct PPUserMenuPhoneView: View {
     @ObservedObject var state: PPUserMenuState
     let onAction: (PPUserMenuActionType) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var quickColumns: [GridItem] {
+        typeSize.isAccessibilitySize
+            ? [GridItem(.flexible())]
+            : [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+    }
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 20) {
+            VStack(spacing: 16) {
                 // Offline Notice Pill if applicable
                 if state.isOffline {
                     HStack(spacing: 8) {
@@ -673,12 +561,6 @@ struct PPUserMenuPhoneView: View {
                 // 2. Tactical Command Matrix (Quick Access 2x2)
                 quickAccessMatrix
 
-                // 3. PureLens Vanguard AI Portal
-                PPPureLensVanguardCard(onLaunch: {
-                    onAction(.pureLens)
-                })
-                .padding(.horizontal, 20)
-
                 // 4. Activity Ecosystem Section
                 activitySection
 
@@ -707,7 +589,7 @@ struct PPUserMenuPhoneView: View {
                 .foregroundColor(Color.ppTextSecondary)
                 .padding(.horizontal, 24)
 
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+            LazyVGrid(columns: quickColumns, spacing: 8) {
                 // Appearance Tile
                 PPQuickAccessTile(
                     icon: state.appearanceIcon,
@@ -731,9 +613,9 @@ struct PPUserMenuPhoneView: View {
                 // Notifications Tile
                 PPQuickAccessTile(
                     icon: "bell.fill",
-                    title: loc("user_menu_quick_access_alerts", alter: "Allow Alerts"),
+                    title: state.notificationsAuthorized ? loc("settings_studio_notifications_enabled") : loc("user_menu_quick_access_alerts", alter: "Allow Alerts"),
                     subtitle: loc("quick_access_desc_notifications"),
-                    tint: Color.ppError
+                    tint: state.notificationsAuthorized ? Color.ppSuccess : Color.ppError
                 ) {
                     onAction(.requestNotifications)
                 }
@@ -760,74 +642,82 @@ struct PPUserMenuPhoneView: View {
                 .foregroundColor(Color.ppTextSecondary)
                 .padding(.horizontal, 24)
 
-            VStack(spacing: 10) {
+            VStack(spacing: 0) {
                 // Cart
                 PPActivityMenuRow(
                     icon: "cart.fill",
                     titleKey: "Cart",
                     subtitleKey: "user_menu_cart_subtitle",
                     tint: Color.ppSuccess,
-                    badgeCount: state.cartCount
+                    badgeCount: state.cartCount,
+                    grouped: true
                 ) {
                     onAction(.cart)
                 }
-
+                menuRowDivider
                 // Order History
                 PPActivityMenuRow(
                     icon: "bag.fill",
                     titleKey: "OrderHistory",
                     subtitleKey: "user_menu_orders_subtitle",
                     tint: Color.ppPrimary,
-                    badgeCount: state.activeOrdersCount
+                    badgeCount: state.activeOrdersCount,
+                    grouped: true
                 ) {
                     onAction(.orders)
                 }
-
+                menuRowDivider
                 // Favorites
                 PPActivityMenuRow(
                     icon: "star.fill",
                     titleKey: "showfav",
                     subtitleKey: "user_menu_favorites_subtitle",
                     tint: Color.ppWarning,
-                    badgeCount: state.favoritesCount
+                    badgeCount: state.favoritesCount,
+                    grouped: true
                 ) {
                     onAction(.favorites)
                 }
-
+                menuRowDivider
                 // My Ads
                 PPActivityMenuRow(
                     icon: "circle.hexagonpath.fill",
                     titleKey: "myadsTitle",
                     subtitleKey: "user_menu_ads_subtitle",
                     tint: Color.purple,
-                    badgeCount: state.myAdsCount
+                    badgeCount: state.myAdsCount,
+                    grouped: true
                 ) {
                     onAction(.myAds)
                 }
-
+                menuRowDivider
                 // Purchased Items
                 PPActivityMenuRow(
                     icon: "bag.badge.plus",
                     titleKey: "purchased_profile_menu_title",
                     subtitleKey: "user_menu_purchased_subtitle",
-                    tint: Color.ppInfo
+                    tint: Color.ppInfo,
+                    grouped: true
                 ) {
                     onAction(.purchased)
                 }
 
                 // Production (if active)
                 if state.isProductionActive {
+                    menuRowDivider
                     PPActivityMenuRow(
                         icon: "doc.on.doc.fill",
                         titleKey: "showProdection",
                         subtitleKey: "user_menu_production_subtitle",
-                        tint: Color.orange
+                        tint: Color.orange,
+                        grouped: true
                     ) {
                         onAction(.production)
                     }
                 }
             }
-            .padding(.horizontal, 20)
+            .background { menuGroupedSurface }
+            .padding(.horizontal, PPMenuSurfaceTokens.horizontal)
         }
     }
 
@@ -839,42 +729,62 @@ struct PPUserMenuPhoneView: View {
                 .foregroundColor(Color.ppTextSecondary)
                 .padding(.horizontal, 24)
 
-            VStack(spacing: 10) {
+            VStack(spacing: 0) {
                 // Settings
                 PPActivityMenuRow(
                     icon: "gearshape.fill",
                     titleKey: "Setting",
                     subtitleKey: "user_menu_settings_subtitle",
-                    tint: Color.gray
+                    tint: Color.gray,
+                    grouped: true
                 ) {
                     onAction(.settings)
                 }
-
+                menuRowDivider
                 // Support & Location
                 PPActivityMenuRow(
                     icon: "person.crop.circle.badge.questionmark",
                     titleKey: "supprot",
                     subtitleKey: "user_menu_support_subtitle",
-                    tint: Color.ppCareAccent
+                    tint: Color.ppCareAccent,
+                    grouped: true
                 ) {
                     onAction(.support)
                 }
 
                 // Logout (if logged in)
                 if state.isLoggedIn {
+                    menuRowDivider
                     PPActivityMenuRow(
                         icon: "rectangle.portrait.and.arrow.right",
                         titleKey: "logout",
                         subtitleKey: "user_menu_logout_subtitle",
                         tint: Color.ppError,
-                        isDestructive: true
+                        isDestructive: true,
+                        grouped: true
                     ) {
                         onAction(.logout)
                     }
                 }
             }
-            .padding(.horizontal, 20)
+            .background { menuGroupedSurface }
+            .padding(.horizontal, PPMenuSurfaceTokens.horizontal)
         }
+    }
+    private var menuRowDivider: some View {
+        Divider().padding(.leading, 64).accessibilityHidden(true)
+    }
+
+    private var menuGroupedSurface: some View {
+        RoundedRectangle(cornerRadius: PPMenuSurfaceTokens.card, style: .continuous)
+            .fill(Color.ppSurfaceElevated)
+            .overlay {
+                if contrast == .increased {
+                    RoundedRectangle(cornerRadius: PPMenuSurfaceTokens.card, style: .continuous)
+                        .strokeBorder(Color.ppTextSecondary, lineWidth: 1)
+                }
+            }
+            .allowsHitTesting(false)
     }
 }
 
@@ -936,12 +846,6 @@ struct PPUserMenuPadView: View {
                     VStack(alignment: .leading, spacing: 22) {
                         // Workspace Header Bar
                         padWorkspaceHeader
-
-                        // PureLens Vanguard AI Camera Hero Banner
-                        PPPureLensVanguardCard(onLaunch: {
-                            onAction(.pureLens)
-                        })
-                        .hoverEffect(.lift)
 
                         // Telemetry Metric Deck (Adaptive: 2x2 or 4x1)
                         padTelemetryDeck(workspaceWidth: workspaceWidth)

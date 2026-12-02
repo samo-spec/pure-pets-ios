@@ -19,6 +19,9 @@ enum HomeVisualTokens {
 
     // Shared surfaces
     static let cardCorner: CGFloat = 20
+    // Shared semi-square geometry for Home destination quick actions only.
+    static let quickActionCorner: CGFloat = PPCorner.medium
+    static let quickActionIconCorner: CGFloat = PPCorner.small
     static let universalCardCorner = PPUniversalCardMetrics.cornerRadius
     static let compactCardCorner = PPCorner.small
     static let iconContainerSize: CGFloat = 44
@@ -615,15 +618,76 @@ struct HomeLocationContextButton: View {
 }
 
 @available(iOS 15.0, *)
+struct HomeCompanionScopeLine: View {
+    let detail: String
+    let restoreTitle: String?
+    let onRestore: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        if let restoreTitle, !restoreTitle.isEmpty {
+            if #available(iOS 16.0, *), !typeSize.isAccessibilitySize {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: PPSpace.md) {
+                        scope.fixedSize(horizontal: true, vertical: true)
+                        Spacer(minLength: 0)
+                        restore(restoreTitle).fixedSize(horizontal: true, vertical: true)
+                    }
+                    stacked(restoreTitle)
+                }
+            } else {
+                stacked(restoreTitle)
+            }
+        } else {
+            scope
+        }
+    }
+
+    private func stacked(_ title: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            scope
+            restore(title)
+        }
+    }
+
+    private var scope: some View {
+        Text(verbatim: detail)
+            .font(HomeFont.medium(15))
+            .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("home.hero.browsingScope")
+    }
+
+    private func restore(_ title: String) -> some View {
+        Button(action: onRestore) {
+            Label {
+                Text(verbatim: title)
+                    .font(HomeFont.semiBold(15))
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "arrow.uturn.backward")
+                    .font(.footnote.weight(.semibold))
+            }
+            .foregroundStyle(Color.ppAccentText)
+            .frame(minWidth: HomeVisualTokens.minimumTouchTarget, minHeight: HomeVisualTokens.minimumTouchTarget, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HomeCardPressStyle())
+        .accessibilityLabel(Text(verbatim: title))
+        .accessibilityIdentifier("home.hero.restorePetScope")
+    }
+}
+
+@available(iOS 15.0, *)
 /// Profile and context switching are distinct native controls. The real pet
 /// portrait anchors the shared hero surface; category art remains discovery art.
-struct HomeHeroPetContext: View {
+struct HomeCompanionIdentity: View {
     let pets: [HomePetModel]
     let selectedPet: HomePetModel?
-    let detail: String
     var accent: UIColor = .ppPrimary
-    var restoreTitle: String? = nil
-    var onRestore: (() -> Void)? = nil
+    var compact = false
     let onSelect: (HomePetModel) -> Void
     let onEdit: () -> Void
     let onOpenProfiles: () -> Void
@@ -659,49 +723,9 @@ struct HomeHeroPetContext: View {
                     identity(pet: nil)
                 }
                 .buttonStyle(HomeCardPressStyle())
+                .accessibilityIdentifier("home.hero.addPet")
                 .accessibilityLabel(addTitle)
                 .accessibilityHint(HomeModelAdapter.localized("home_companion_add_detail", fallback: "Their profile and everyday care, together"))
-            }
-
-            if !detail.isEmpty {
-                Label {
-                    Text(verbatim: detail)
-                        .font(HomeFont.medium(15))
-                        .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "line.3.horizontal.decrease.circle")
-                        .font(.body)
-                }
-                .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("home.hero.browsingScope")
-            }
-
-            if let restoreTitle, !restoreTitle.isEmpty, let onRestore {
-                Button(action: onRestore) {
-                    Label {
-                        Text(verbatim: restoreTitle)
-                            .font(HomeFont.medium(14))
-                            .fixedSize(horizontal: false, vertical: true)
-                    } icon: {
-                        Image(systemName: "arrow.uturn.backward")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .foregroundStyle(accentInk)
-                    .padding(.horizontal, PPSpace.md)
-                    .padding(.vertical, PPSpace.xs)
-                    .frame(minHeight: HomeVisualTokens.minimumTouchTarget)
-                    .background(Color.ppSurface, in: Capsule())
-                    .overlay {
-                        Capsule().strokeBorder(
-                            HomeVisualTokens.cardBorder(colorScheme: scheme, contrast: contrast),
-                            lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast)
-                        )
-                    }
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(HomeCardPressStyle())
-                .accessibilityIdentifier("home.hero.restorePetScope")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -776,13 +800,13 @@ struct HomeHeroPetContext: View {
             .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 0) {
-                if pet != nil {
+                if pet != nil && !compact {
                     Text(HomeModelAdapter.localized("home_launcher_companions_hero_eyebrow", fallback: "Your companion"))
                         .font(HomeFont.medium(14))
                         .foregroundStyle(Color.ppTextSecondary)
                 }
                 Text(verbatim: pet.map(displayName) ?? addTitle)
-                    .font(HomeFont.bold(pet == nil ? 24 : 30))
+                    .font(HomeFont.bold(compact ? 18 : (pet == nil ? 24 : 30)))
                     .foregroundStyle(Color.ppTextPrimary)
                 if let pet {
                     let species = pet.breedOrCategory.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -791,7 +815,7 @@ struct HomeHeroPetContext: View {
                             .font(HomeFont.subheadline())
                             .foregroundStyle(Color.ppTextSecondary)
                     }
-                } else {
+                } else if !compact {
                     Text(HomeModelAdapter.localized("home_companion_add_detail", fallback: "Their profile and everyday care, together"))
                         .font(HomeFont.subheadline())
                         .foregroundStyle(Color.ppTextSecondary)
@@ -2094,8 +2118,8 @@ struct HomeFeaturedPetCard: View {
 
     private var cardShape: HomeFeaturedCardShape {
         HomeFeaturedCardShape(
-            cornerRadius: HomeVisualTokens.compactCardCorner,
-            topTrailingDelta: 12,
+            cornerRadius: HomeVisualTokens.quickActionCorner,
+            topTrailingDelta: 0,
             isRightToLeft: layoutDirection == .rightToLeft
         )
     }
@@ -2228,7 +2252,7 @@ struct HomeFeaturedPetCard: View {
                 PPWaveCardBG(
                     animationEnabled: !reduceMotion,
                     shape: .rounded,
-                    cornerRadius: HomeVisualTokens.compactCardCorner,
+                    cornerRadius: HomeVisualTokens.quickActionCorner,
                     accentColorOverride: UIColor(actionAccent)
                 )
             }
@@ -2415,13 +2439,13 @@ struct HomeFeaturedPetCard: View {
             .background(
                 Color.homeRaisedSurface.opacity(0.8),
                 in: RoundedRectangle(
-                    cornerRadius: HomeVisualTokens.iconContainerCorner,
+                    cornerRadius: HomeVisualTokens.quickActionIconCorner,
                     style: .continuous
                 )
             )
             .overlay {
                 RoundedRectangle(
-                    cornerRadius: HomeVisualTokens.iconContainerCorner,
+                    cornerRadius: HomeVisualTokens.quickActionIconCorner,
                     style: .continuous
                 )
                 .stroke(
@@ -2452,7 +2476,7 @@ private struct HomeSecondaryActionCard: View {
 
     private var cardShape: RoundedRectangle {
         RoundedRectangle(
-            cornerRadius: HomeVisualTokens.compactCardCorner,
+            cornerRadius: HomeVisualTokens.quickActionCorner,
             style: .continuous
         )
     }
@@ -2587,13 +2611,13 @@ private struct HomeSecondaryActionCard: View {
                     colorScheme == .dark ? 0.20 : 0.11
                 ),
                 in: RoundedRectangle(
-                    cornerRadius: HomeVisualTokens.iconContainerCorner,
+                    cornerRadius: HomeVisualTokens.quickActionIconCorner,
                     style: .continuous
                 )
             )
             .overlay {
                 RoundedRectangle(
-                    cornerRadius: HomeVisualTokens.iconContainerCorner,
+                    cornerRadius: HomeVisualTokens.quickActionIconCorner,
                     style: .continuous
                 )
                 .stroke(
@@ -2802,6 +2826,7 @@ struct HomeCategoriesStripView: View {
     let reduceMotion: Bool
     let onSelect: (HomeCategoryModel?) -> Void
     var accessibilityPrefix = "home.mainKind"
+    var showsHeading = true
 
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -2830,12 +2855,14 @@ struct HomeCategoriesStripView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(HomeModelAdapter.localized("home_browse_by_category", fallback: "Browse by category"))
-                .font(HomeFont.medium(14))
-                .foregroundStyle(Color.homeTextSecondary)
-                .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
-                .padding(.bottom, PPSpace.xs)
-                .accessibilityAddTraits(.isHeader)
+            if showsHeading {
+                Text(HomeModelAdapter.localized("home_browse_by_category", fallback: "Browse by category"))
+                    .font(HomeFont.medium(14))
+                    .foregroundStyle(Color.homeTextSecondary)
+                    .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
+                    .padding(.bottom, PPSpace.xs)
+                    .accessibilityAddTraits(.isHeader)
+            }
 
             ScrollViewReader { proxy in
                 speciesRail
@@ -2954,7 +2981,8 @@ struct HomeCategoryRail: View {
             accent: selectedCategoryAccent,
             isRightToLeft: layoutDirection == .rightToLeft,
             reduceMotion: reduceMotion,
-            onSelect: onSelect
+            onSelect: onSelect,
+            showsHeading: false
         )
     }
 
@@ -5677,10 +5705,11 @@ private struct HomeSkeletonShimmer: View {
     let phaseOffset: Double
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.homeVerticalScrollActive) private var verticalScrollActive
     @State private var phase: CGFloat = 0
 
     var body: some View {
-        if reduceMotion {
+        if reduceMotion || verticalScrollActive {
             Color.clear
         } else {
             GeometryReader { geometry in
@@ -5699,6 +5728,7 @@ private struct HomeSkeletonShimmer: View {
                 .frame(width: shimmerWidth)
                 .offset(x: -shimmerWidth + (phase * (geometry.size.width + shimmerWidth)))
                 .onAppear {
+                    phase = 0
                     withAnimation(
                         .linear(duration: 1.6)
                         .repeatForever(autoreverses: false)
@@ -5721,6 +5751,7 @@ private struct HomeSkeletonShimmer: View {
 /// High-frequency horizontal browsing uses alpha only, at unchanged bounds.
 private struct HomeHorizontalCellReveal: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.homeVerticalScrollActive) private var verticalScrollActive
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
     @Environment(\.colorSchemeContrast) private var contrast
@@ -5735,10 +5766,11 @@ private struct HomeHorizontalCellReveal: ViewModifier {
         content
             .modifier(HomeCellOpacityPose(
                 progress: revealed ? 1 : 0,
-                isStatic: isStopped || reduceMotion || voiceOverEnabled
+                isStatic: isStopped || verticalScrollActive || reduceMotion || voiceOverEnabled
                     || switchControlEnabled || contrast == .increased
             ))
             .onAppear(perform: revealIfNeeded)
+            .onChange(of: verticalScrollActive) { if $0 { settleImmediately() } }
             .onChange(of: reduceMotion) { if $0 { settleImmediately() } }
             .onChange(of: voiceOverEnabled) { if $0 { settleImmediately() } }
             .onChange(of: switchControlEnabled) { if $0 { settleImmediately() } }
@@ -5751,7 +5783,7 @@ private struct HomeHorizontalCellReveal: ViewModifier {
 
     private func revealIfNeeded() {
         guard !revealed else { return }
-        guard !reduceMotion, !voiceOverEnabled, !switchControlEnabled,
+        guard !verticalScrollActive, !reduceMotion, !voiceOverEnabled, !switchControlEnabled,
               contrast != .increased,
               UIApplication.shared.applicationState == .active else {
             settleImmediately()
@@ -6165,8 +6197,9 @@ struct PureLensCardV2: View {
 private enum HomeLensPalette {
     static let accent = Color.ppPrimary
     static let pressed = Color.ppPrimary
-    static let lightSurface = Color(red: 0.974, green: 0.967, blue: 0.971)
-    static let darkSurface = Color(red: 0.10, green: 0.10, blue: 0.12)
+    // White optical paper: the contour strokes carry the brand, not the fill.
+    static let lightSurface = Color.white
+    static let darkSurface = Color.ppSurfaceElevated
 }
 
 @available(iOS 16.0, *)
@@ -6187,103 +6220,73 @@ private struct HomeLensCardLabel: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityShowButtonShapes) private var showButtonShapes
     @Environment(\.homePureLensIsPressed) private var isPressed
-    @ScaledMetric(relativeTo: .body) private var minimumCopyWidth: CGFloat = 148
+    @ScaledMetric(relativeTo: .body) private var minimumCopyWidth: CGFloat = 142
 
-    private var isDark: Bool {
-        scheme == .dark
-    }
-
-    private var activePressFeedback: Bool {
-        isPressed && motionReady && !reduceMotion
-    }
+    private var isDark: Bool { scheme == .dark }
+    private var activePressFeedback: Bool { isPressed && motionReady && !reduceMotion }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner + 4, style: .continuous)
-        Group {
+        VStack(alignment: .leading, spacing: PPSpace.md) {
             if typeSize.isAccessibilitySize {
-                copy
+                titleBlock
             } else {
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .center, spacing: PPSpace.base) {
-                        copy.frame(
-                            minWidth: minimumCopyWidth,
-                            idealWidth: minimumCopyWidth,
-                            maxWidth: .infinity,
-                            alignment: .leading
-                        )
-                        HomeLensRangefinder(
-                            diameter: widthClass == .regular ? 142 : 114,
-                            motionReady: motionReady,
-                            hasAcquiredFocus: hasAcquiredFocus,
-                            scanBeamProgress: scanBeamProgress
-                        )
+                    HStack(alignment: .center, spacing: PPSpace.md) {
+                        titleBlock
+                            .frame(minWidth: minimumCopyWidth, maxWidth: .infinity, alignment: .leading)
+                        aperture(diameter: widthClass == .regular ? 146 : 108)
                     }
-                    VStack(alignment: .leading, spacing: PPSpace.xs) {
-                        HStack(spacing: PPSpace.md) {
-                            VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: PPSpace.sm) {
+                        HStack(alignment: .center, spacing: PPSpace.sm) {
+                            VStack(alignment: .leading, spacing: 3) {
                                 opticalEyebrow
                                 heading
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            HomeLensRangefinder(
-                                diameter: 58,
-                                motionReady: motionReady,
-                                hasAcquiredFocus: hasAcquiredFocus,
-                                scanBeamProgress: scanBeamProgress
-                            )
+                            aperture(diameter: 58)
                         }
                         explanation
-                        cameraCommand
-                            .padding(.top, PPSpace.xs)
                     }
                 }
             }
+
+            Rectangle()
+                .fill(Color.ppTextSecondary.opacity(contrast == .increased ? 0.5 : 0.12))
+                .frame(height: 1 / 2.0)
+                .accessibilityHidden(true)
+
+            cameraFooter
         }
         .multilineTextAlignment(.leading)
         .padding(.horizontal, widthClass == .regular ? PPSpace.xxl : PPSpace.lg)
-        .padding(.vertical, PPSpace.base)
+        .padding(.vertical, PPSpace.md)
         .frame(maxWidth: .infinity, minHeight: HomeVisualTokens.minimumTouchTarget, alignment: .leading)
-        .background {
-            cardBackground(shape: shape)
-        }
-        .overlay {
-            cardBorderOverlay(shape: shape)
-                .allowsHitTesting(false)
-        }
+        .background { cardBackground(shape: shape) }
+        .overlay { cardBorderOverlay(shape: shape).allowsHitTesting(false) }
         .scaleEffect(activePressFeedback ? 0.986 : 1.0)
         .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.80), value: isPressed)
         .contentShape(shape)
     }
 
-    private var copy: some View {
+    private var titleBlock: some View {
         VStack(alignment: .leading, spacing: PPSpace.xs) {
             opticalEyebrow
             heading
             explanation
-            cameraCommand
-                .padding(.top, PPSpace.xs)
         }
     }
 
     private var opticalEyebrow: some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(contrast == .increased ? Color.ppTextPrimary : HomeLensPalette.accent)
-                .frame(width: 6, height: 6)
-                .overlay {
-                    if !reduceTransparency && contrast != .increased {
-                        Circle()
-                            .stroke(HomeLensPalette.accent.opacity(0.35), lineWidth: 3)
-                            .scaleEffect(hasAcquiredFocus ? 1.15 : 0.7)
-                    }
-                }
-            if !eyebrow.isEmpty {
-                Text(verbatim: eyebrow)
-                    .font(HomeFont.bold(11))
-                    .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : HomeLensPalette.accent)
-                    .lineLimit(1)
-            }
+        HStack(spacing: 5) {
+            Image(systemName: "viewfinder")
+                .font(.system(size: 11, weight: .semibold))
+                .accessibilityHidden(true)
+            Text(verbatim: eyebrow)
+                .font(HomeFont.bold(11))
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : HomeLensPalette.accent)
         .accessibilityHidden(true)
     }
 
@@ -6301,129 +6304,129 @@ private struct HomeLensCardLabel: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var cameraCommand: some View {
-        let pillShape = RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
-        let emphasized = isPressed || contrast == .increased
-        return HStack(spacing: PPSpace.xs) {
-            Label {
-                Text(verbatim: openCamera)
-                    .font(HomeFont.bold(14))
-                    .underline(showButtonShapes)
-                    .fixedSize(horizontal: false, vertical: true)
-            } icon: {
-                Image(systemName: "camera.viewfinder")
-                    .font(.system(size: 14, weight: .semibold))
-            }
-            .labelStyle(.titleAndIcon)
-
-            Image(systemName: "chevron.forward")
-                .font(.system(size: 10, weight: .bold))
-                .offset(x: activePressFeedback ? 2 : 0)
-        }
-        .foregroundStyle(
-            activePressFeedback
-                ? Color.white
-                : (emphasized ? Color.ppTextPrimary : HomeLensPalette.accent)
+    private func aperture(diameter: CGFloat) -> some View {
+        HomeLensRangefinder(
+            diameter: diameter,
+            motionReady: motionReady,
+            hasAcquiredFocus: hasAcquiredFocus,
+            scanBeamProgress: scanBeamProgress
         )
-        .padding(.horizontal, PPSpace.md)
-        .padding(.vertical, PPSpace.sm)
+    }
+
+    private var cameraFooter: some View {
+        HStack(spacing: PPSpace.sm) {
+            Image(systemName: "camera.viewfinder")
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : HomeLensPalette.accent)
+                .frame(width: 36, height: 36)
+                .background {
+                    RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
+                        .fill(reduceTransparency || contrast == .increased
+                              ? Color.ppSecondarySurface
+                              : HomeLensPalette.accent.opacity(isDark ? 0.19 : 0.075))
+                }
+            Text(verbatim: openCamera)
+                .font(HomeFont.bold(14))
+                .underline(showButtonShapes)
+                .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : HomeLensPalette.accent)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.forward")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : HomeLensPalette.accent)
+                .frame(width: 28, height: 32)
+        }
+        .frame(minHeight: HomeVisualTokens.minimumTouchTarget)
         .background {
-            if activePressFeedback {
-                pillShape.fill(HomeLensPalette.pressed)
-            } else if reduceTransparency || contrast == .increased {
-                pillShape.fill(Color.ppSecondarySurface)
-            } else {
-                pillShape.fill(HomeLensPalette.accent.opacity(isDark ? 0.20 : 0.09))
-            }
+            RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
+                .fill(HomeLensPalette.pressed.opacity(activePressFeedback ? 0.07 : 0))
         }
-        .overlay {
-            pillShape.strokeBorder(
-                contrast == .increased
-                    ? Color.ppTextPrimary
-                    : HomeLensPalette.accent.opacity(activePressFeedback ? 0.0 : (isDark ? 0.36 : 0.24)),
-                lineWidth: contrast == .increased ? 1.5 : 0.85
-            )
-        }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isPressed)
     }
 
     @ViewBuilder
     private func cardBackground(shape: RoundedRectangle) -> some View {
         Group {
-            if reduceTransparency || contrast == .increased {
+            if contrast == .increased {
                 shape.fill(Color.ppSurfaceElevated)
             } else {
-                shape.fill(
-                    LinearGradient(
-                        colors: isDark
-                            ? [
-                                Color.ppSurfaceElevated,
-                                HomeLensPalette.darkSurface
-                            ]
-                            : [
-                                Color.ppSurfaceElevated,
-                                HomeLensPalette.lightSurface
-                            ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                // The optical aura is decorative. An overlay cannot enlarge the card's layout.
-                .overlay(alignment: .trailing) {
-                    RadialGradient(
-                        colors: [
-                            HomeLensPalette.accent.opacity(activePressFeedback ? 0.16 : (isDark ? 0.14 : 0.085)),
-                            HomeLensPalette.accent.opacity(isDark ? 0.04 : 0.02),
-                            Color.clear
-                        ],
-                        center: .center,
-                        startRadius: 6,
-                        endRadius: 156
-                    )
-                    .frame(width: 240, height: 240)
-                    .offset(x: 24)
-                    .scaleEffect(hasAcquiredFocus ? (activePressFeedback ? 1.08 : 1.0) : 0.86)
-                    .allowsHitTesting(false)
-                }
+                shape.fill(isDark ? HomeLensPalette.darkSurface : HomeLensPalette.lightSurface)
             }
         }
-        .clipShape(shape)
-        .shadow(
-            color: Color.black.opacity(isDark ? 0.26 : 0.06),
-            radius: isDark ? 16 : 18,
-            x: 0,
-            y: isDark ? 8 : 9
-        )
+        .shadow(color: Color.black.opacity(isDark ? 0.19 : 0.035),
+                radius: 9, x: 0, y: 4)
     }
 
-    @ViewBuilder
     private func cardBorderOverlay(shape: RoundedRectangle) -> some View {
-        ZStack {
-            shape.strokeBorder(
-                isPressed || contrast == .increased
-                    ? (contrast == .increased ? Color.ppTextPrimary : HomeLensPalette.accent.opacity(0.15))
-                    : HomeLensPalette.accent.opacity(0.045),
-                lineWidth: contrast == .increased ? 1.5 : 0.5
-            )
-            if !reduceTransparency && contrast != .increased {
-                shape.strokeBorder(
-                    LinearGradient(
-                        colors: [
-                            Color.white.opacity(isDark ? 0.035 : 0.07),
-                            Color.white.opacity(isDark ? 0.01 : 0.025),
-                            Color.clear
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 0.5
-                )
-            }
-        }
+        shape.strokeBorder(
+            isPressed || contrast == .increased
+                ? (contrast == .increased ? Color.ppTextPrimary : HomeLensPalette.accent.opacity(0.15))
+                : HomeLensPalette.accent.opacity(0.045),
+            lineWidth: contrast == .increased ? 1.5 : 0.5
+        )
     }
 }
 
-/// The bundled falcon sits inside a calibrated optical chamber that locks focus on entry and compresses crisply on touch.
+/// Symmetric optical rings stay within the artwork's own footprint in either language.
+@available(iOS 16.0, *)
+private struct HomeLensOpticalBackground: View {
+    let motionReady: Bool
+
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @State private var phase: CGFloat = 0
+
+    private var canAnimate: Bool {
+        motionReady && scenePhase == .active && !reduceMotion && !reduceTransparency
+    }
+
+    var body: some View {
+        let ink = scheme == .dark ? Color.white : HomeLensPalette.accent
+        ZStack {
+            ForEach(0..<3, id: \.self) { index in
+                HomeLensOpticalContour(phase: phase, index: index)
+                    .stroke(ink.opacity(index == 0 ? 0.19 : 0.10),
+                            style: StrokeStyle(lineWidth: index == 0 ? 1.0 : 0.75, lineCap: .round))
+            }
+        }
+        .task(id: canAnimate) {
+            resetPhase()
+            guard canAnimate, !Task.isCancelled else { return }
+            // Finite, slow lens breathing. Its final artwork equals its resting pose.
+            withAnimation(.easeInOut(duration: 5.2)) { phase = 2 }
+        }
+        .onDisappear { resetPhase() }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    @MainActor
+    private func resetPhase() {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { phase = 0 }
+    }
+}
+
+private struct HomeLensOpticalContour: Shape {
+    var phase: CGFloat
+    let index: Int
+
+    var animatableData: CGFloat {
+        get { phase }
+        set { phase = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let angle = Double(phase) * 2 * Double.pi - Double(index) * 0.65
+        let breathing = CGFloat(sin(angle) - sin(-Double(index) * 0.65)) * 0.012
+        let inset = min(rect.width, rect.height) * (0.028 + CGFloat(index) * 0.036 + breathing)
+        return Path(ellipseIn: rect.insetBy(dx: inset, dy: inset))
+    }
+}
+
+/// The source falcon becomes the subject of a circular camera aperture, not a boxed thumbnail.
 @available(iOS 16.0, *)
 private struct HomeLensRangefinder: View {
     let diameter: CGFloat
@@ -6435,165 +6438,53 @@ private struct HomeLensRangefinder: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.layoutDirection) private var layoutDirection
 
-    private var activePressFeedback: Bool {
-        isPressed && motionReady && !reduceMotion
-    }
+    private var activePressFeedback: Bool { isPressed && motionReady && !reduceMotion }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: PPCorner.medium + 4, style: .continuous)
-        let focusScale: CGFloat = activePressFeedback
-            ? 0.88
-            : (hasAcquiredFocus ? 1.0 : 1.07)
+        let aperture = Circle()
+        let ringSpace: CGFloat = diameter >= 80 ? 12 : 7
+        let portrait = diameter - ringSpace * 2
+        ZStack {
+            if !reduceTransparency && contrast != .increased {
+                HomeLensOpticalBackground(motionReady: motionReady)
+            }
 
-        Image(decorative: "homeLensFalcon")
-            .resizable()
-            .scaledToFill()
-            .scaleEffect(
-                activePressFeedback
-                    ? 1.04
-                    : (hasAcquiredFocus ? 1.0 : 1.05)
-            )
-            .frame(width: diameter, height: diameter)
-            .clipShape(shape)
-            .overlay {
-                // Depth vignette framing the falcon eye center
-                RadialGradient(
-                    colors: [
-                        Color.clear,
-                        Color.black.opacity(0.08),
-                        Color.black.opacity(0.36)
-                    ],
-                    center: .center,
-                    startRadius: diameter * 0.24,
-                    endRadius: diameter * 0.68
-                )
-                .clipShape(shape)
-                .allowsHitTesting(false)
-            }
-            .overlay {
-                // Finite one-shot diagonal optical glass sheen on viewport arrival
-                if !reduceMotion && !reduceTransparency && scanBeamProgress > 0.01 && scanBeamProgress < 0.99 {
-                    LinearGradient(
-                        stops: [
-                            .init(color: .clear, location: 0.0),
-                            .init(color: .white.opacity(0.28), location: 0.45),
-                            .init(color: HomeLensPalette.accent.opacity(0.22), location: 0.56),
-                            .init(color: .clear, location: 1.0)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                    .frame(width: diameter * 0.48, height: diameter * 1.5)
-                    .rotationEffect(.degrees(layoutDirection == .rightToLeft ? -22 : 22))
-                    .offset(x: (scanBeamProgress - 0.5) * diameter * 1.65)
-                    .clipShape(shape)
-                    .allowsHitTesting(false)
+            Image(decorative: "homeLensFalcon")
+                .resizable()
+                .scaledToFill()
+                .scaleEffect(activePressFeedback ? 1.045 : 1)
+                .frame(width: portrait, height: portrait)
+                .clipShape(aperture)
+                .overlay {
+                    aperture.strokeBorder(Color.white.opacity(0.85), lineWidth: 1.2)
                 }
-            }
-            .overlay {
-                // Inner optical calibration reticle + central aperture lock ring
-                ZStack {
+                .overlay {
                     if diameter >= 80 {
-                        Circle()
-                            .strokeBorder(
-                                (activePressFeedback ? HomeLensPalette.accent : Color.white)
-                                    .opacity(activePressFeedback ? 0.85 : 0.42),
-                                style: StrokeStyle(lineWidth: 0.9, dash: [3, 4])
-                            )
-                            .frame(width: diameter * 0.48, height: diameter * 0.48)
-                            .scaleEffect(activePressFeedback ? 0.90 : 1.0)
+                        aperture
+                            .trim(from: 0.06, to: 0.24)
+                            .stroke(Color.white.opacity(0.92), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                            .rotationEffect(.degrees(reduceMotion ? 0 : Double(scanBeamProgress) * 28))
+                            .padding(5)
+                        aperture
+                            .trim(from: 0.56, to: 0.74)
+                            .stroke(Color.white.opacity(0.92), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                            .rotationEffect(.degrees(reduceMotion ? 0 : Double(scanBeamProgress) * 28))
+                            .padding(5)
                     }
-
-                    HomeLensCalibratedReticleShape()
-                        .stroke(
-                            Color.black.opacity(0.35),
-                            style: StrokeStyle(
-                                lineWidth: diameter >= 80 ? 3.2 : 2.6,
-                                lineCap: .round,
-                                lineJoin: .round
-                            )
-                        )
-                        .padding(diameter * 0.14)
-
-                    HomeLensCalibratedReticleShape()
-                        .stroke(
-                            activePressFeedback ? Color.white : Color.white.opacity(0.95),
-                            style: StrokeStyle(
-                                lineWidth: contrast == .increased ? 2.6 : (diameter >= 80 ? 2.1 : 1.7),
-                                lineCap: .round,
-                                lineJoin: .round
-                            )
-                        )
-                        .padding(diameter * 0.14)
                 }
-                .scaleEffect(focusScale)
-                .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.74), value: isPressed)
-                .allowsHitTesting(false)
-            }
-            .overlay(alignment: .topLeading) {
-                // Optical focus lock indicator pip
-                if diameter >= 76 {
-                    HStack(spacing: 4) {
-                        Circle()
-                            .fill(hasAcquiredFocus ? HomeLensPalette.accent : Color.white.opacity(0.75))
-                            .frame(width: 6, height: 6)
-                            .overlay {
-                                Circle()
-                                    .stroke(Color.white.opacity(0.85), lineWidth: 1)
-                            }
-                    }
-                    .padding(diameter * 0.10)
-                    .scaleEffect(activePressFeedback ? 1.25 : 1.0)
-                    .allowsHitTesting(false)
-                }
-            }
-            .overlay {
-                shape.strokeBorder(
-                    activePressFeedback
-                        ? HomeLensPalette.accent.opacity(0.78)
-                        : Color.white.opacity(contrast == .increased ? 0.85 : 0.34),
-                    lineWidth: activePressFeedback || contrast == .increased ? 1.5 : 0.9
-                )
-            }
-            .shadow(
-                color: HomeLensPalette.accent.opacity(activePressFeedback ? 0.22 : 0.10),
-                radius: activePressFeedback ? 10 : 8,
-                x: 0,
-                y: 4
-            )
-            .accessibilityHidden(true)
-            .allowsHitTesting(false)
-    }
-}
+                .scaleEffect(reduceMotion ? 1 : (activePressFeedback ? 0.94 : (hasAcquiredFocus ? 1 : 1.035)))
 
-private struct HomeLensCalibratedReticleShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let arm = min(rect.width, rect.height) * 0.24
-        var path = Path()
-
-        // Top-left L bracket
-        path.move(to: CGPoint(x: rect.minX, y: rect.minY + arm))
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.minX + arm, y: rect.minY))
-
-        // Top-right L bracket
-        path.move(to: CGPoint(x: rect.maxX - arm, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + arm))
-
-        // Bottom-right L bracket
-        path.move(to: CGPoint(x: rect.maxX, y: rect.maxY - arm))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.maxX - arm, y: rect.maxY))
-
-        // Bottom-left L bracket
-        path.move(to: CGPoint(x: rect.minX + arm, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY - arm))
-
-        return path
+            aperture
+                .trim(from: 0.78, to: 0.93)
+                .stroke(contrast == .increased ? Color.ppTextPrimary : HomeLensPalette.accent,
+                        style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+                .padding(2)
+        }
+        .frame(width: diameter, height: diameter)
+        .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.80), value: isPressed)
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
 }
 

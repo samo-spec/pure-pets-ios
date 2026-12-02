@@ -3864,7 +3864,7 @@ private struct PPUniversalCardRenderer: View {
         }
             .frame(width: size?.width, height: size?.height, alignment: .top)
             .ppElevation(
-                isHomeFeedShelf ? .flat : .raised,
+                (isHomeFeedShelf || store.usesCarePalette) ? .flat : .raised,
                 cornerRadius: cardRadius,
                 surface: cardSurface
             )
@@ -5444,6 +5444,7 @@ private struct PPUniversalCardRenderer: View {
     }
 
     private var cardSurface: Color {
+        if store.usesCarePalette && colorScheme != .dark { return .white }
         if isHomeFeedShelf { return .ppSurfaceElevated }
         return store.palette.cardColor.opacity(
             reduceTransparency || colorScheme == .dark ? 0.98 : 1.0
@@ -5481,6 +5482,9 @@ private struct PPUniversalCardRenderer: View {
 
     @ViewBuilder
     private var cardBorder: some View {
+        if store.usesCarePalette && !store.isSelected && colorSchemeContrast != .increased {
+            cardShape.strokeBorder(store.palette.accent.opacity(0.14), lineWidth: 0.5)
+        } else {
         switch store.borderMode {
         case .pordersDefault:
             if store.isSelected || colorSchemeContrast == .increased {
@@ -5515,6 +5519,7 @@ private struct PPUniversalCardRenderer: View {
                 )
             }
         }
+    }
     }
 
     private var ownerID: String? {
@@ -6274,6 +6279,17 @@ private func ppUniversalMediaCornerPath(
     return path
 }
 
+private struct PPMarketplaceThumbnailSizeKey: EnvironmentKey {
+    static let defaultValue: CGSize? = nil
+}
+
+extension EnvironmentValues {
+    var marketplaceThumbnailSize: CGSize? {
+        get { self[PPMarketplaceThumbnailSizeKey.self] }
+        set { self[PPMarketplaceThumbnailSizeKey.self] = newValue }
+    }
+}
+
 @available(iOS 16.0, *)
 private struct PPUniversalImageRepresentable: UIViewRepresentable {
     let references: PPUniversalUIKitReferences
@@ -6290,6 +6306,7 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
     let focusesPetFace: Bool
     let imageLoader: PPImageLoader?
     @Environment(\.isHomeFeedShelf) private var isHomeFeedShelf
+    @Environment(\.marketplaceThumbnailSize) private var marketplaceThumbnailSize
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     func makeCoordinator() -> Coordinator {
@@ -6407,10 +6424,11 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
         )
         context.coordinator.setImageBackgroundVisible(fillsEmptyArea)
 
-        guard context.coordinator.signature != signature else {
+        let requestSignature = "\(signature)|\(String(describing: marketplaceThumbnailSize))"
+        guard context.coordinator.signature != requestSignature else {
             return
         }
-        context.coordinator.signature = signature
+        context.coordinator.signature = requestSignature
         context.coordinator.task?.cancel()
         context.coordinator.task = nil
         context.coordinator.imageView = imageView
@@ -6430,19 +6448,19 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
             // Use bounded, stable Home thumbnail variants even in that case.
             let targetSize = isHomeFeedShelf
                 ? CGSize(width: dynamicTypeSize.isAccessibilitySize ? 320 : 240, height: 144)
-                : container.bounds.size
+                : (marketplaceThumbnailSize ?? container.bounds.size)
             coordinator.task = AppRemoteImagePipeline.load(
                 urlString: imageURL,
                 cacheKey: cacheKey,
                 displaySize: targetSize
             ) { [weak coordinator] image in
                 guard let coordinator,
-                      coordinator.signature == signature,
+                      coordinator.signature == requestSignature,
                       let image,
                       let targetView = coordinator.imageView else {
                     return
                 }
-                if isHomeFeedShelf {
+                if isHomeFeedShelf || marketplaceThumbnailSize != nil {
                     // Feed scrolling already supplies movement. Avoid starting
                     // a compositor transition for every asynchronously loaded thumbnail.
                     UIView.performWithoutAnimation { targetView.image = image }

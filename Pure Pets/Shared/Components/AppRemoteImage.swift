@@ -24,6 +24,17 @@ private enum PPImageIdentity {
 }
 
 
+private struct HomeImageTransitionsDisabledKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var homeImageTransitionsDisabled: Bool {
+        get { self[HomeImageTransitionsDisabledKey.self] }
+        set { self[HomeImageTransitionsDisabledKey.self] = newValue }
+    }
+}
+
 /// The single SwiftUI owner for remote-image retrieval, processing, caching,
 /// placeholders, retry, transitions, and cancellation.
 struct AppRemoteImage: View {
@@ -40,6 +51,7 @@ struct AppRemoteImage: View {
     private let onImageLoaded: ((UIImage) -> Void)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.homeImageTransitionsDisabled) private var homeImageTransitionsDisabled
     @State private var retryID = UUID()
 
     init(
@@ -168,8 +180,8 @@ struct AppRemoteImage: View {
 
     @ViewBuilder
     var body: some View {
-        if let resource {
-            let scope = PPImageIdentity.scope
+        let scope = PPImageIdentity.scope
+        if let resource = resource(scope: scope) {
             KFImage(source: resource.convertToSource())
                 .placeholder { loadingPlaceholder }
                 .onFailureView { retryableFailurePlaceholder }
@@ -178,7 +190,7 @@ struct AppRemoteImage: View {
                 .cacheOriginalImage()
                 .loadDiskFileSynchronously(false)
                 .retry(maxCount: retryCount, interval: .seconds(1))
-                .fade(duration: reduceMotion ? 0 : fadeDuration)
+                .fade(duration: reduceMotion || homeImageTransitionsDisabled ? 0 : fadeDuration)
                 .cancelOnDisappear(true)
                 .onSuccess { result in
                     guard PPImageIdentity.scope == scope else { return }
@@ -193,12 +205,12 @@ struct AppRemoteImage: View {
         }
     }
 
-    private var resource: KF.ImageResource? {
+    private func resource(scope: String) -> KF.ImageResource? {
         guard let url else { return nil }
         _ = PPImageIdentity.configureCache
         return KF.ImageResource(
             downloadURL: url,
-            cacheKey: PPImageIdentity.cacheKey(url, scope: PPImageIdentity.scope)
+            cacheKey: PPImageIdentity.cacheKey(url, scope: scope)
         )
     }
 
@@ -323,6 +335,7 @@ enum AppRemoteImagePipeline {
         cacheKey: String? = nil,
         displaySize: CGSize? = nil,
         retryCount: Int = 2,
+        isPrefetch: Bool = false,
         completion: @escaping (UIImage?) -> Void
     ) -> AppRemoteImageTask? {
         guard let url = normalizedURL(urlString) else {
@@ -348,6 +361,7 @@ enum AppRemoteImagePipeline {
                 )
             )
         ]
+        if isPrefetch { options.append(.downloadPriority(URLSessionTask.lowPriority)) }
         if let displaySize, displaySize.width > 0, displaySize.height > 0 {
             options.append(
                 .processor(DownsamplingImageProcessor(size: displaySize))

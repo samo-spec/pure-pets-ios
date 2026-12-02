@@ -58,7 +58,7 @@
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    self.view.backgroundColor = UIColor.ppBackground;
+    self.view.backgroundColor = PPPetCareDynamicHex(255, 255, 255, 1, 14, 11, 12, 1);
     self.view.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     [self pp_setupLayout];
     [self pp_syncBottomBarState];
@@ -133,7 +133,7 @@
     self.dockViewport.alwaysBounceVertical = NO;
     self.dockViewport.showsHorizontalScrollIndicator = NO;
     self.dockViewport.delaysContentTouches = NO;
-    self.dockViewport.backgroundColor = UIColor.ppBackground;
+    self.dockViewport.backgroundColor = PPPetCareDynamicHex(255, 255, 255, 1, 14, 11, 12, 1);
     self.dockViewport.accessibilityIdentifier = @"medicine_record.cart_dock";
     self.dockViewportHeightConstraint = [self.dockViewport.heightAnchor constraintEqualToConstant:108.0];
     [self.view addSubview:self.dockViewport];

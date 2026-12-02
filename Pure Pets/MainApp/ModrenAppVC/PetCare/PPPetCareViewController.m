@@ -24,7 +24,8 @@
 #import "PPHUD.h"
 #import "PPFunc.h"
 #import "PPPetCareVetCell.h"
-#import "PPMenuHelper.h"
+#import "PPSelectOptionViewController.h"
+#import "OptionModel.h"
  
 #import "PPPetCareViewerVC.h"
 #import "PPPetCareVetViewrVC.h"
@@ -272,6 +273,8 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     self.searchField = self.discoveryView.searchField;
     self.searchField.delegate = self;
     self.filterButton = self.discoveryView.filterButton;
+    [self.discoveryView.kindButton addTarget:self action:@selector(pp_presentCareKindPicker) forControlEvents:UIControlEventTouchUpInside];
+    [self.discoveryView.filterButton addTarget:self action:@selector(pp_presentCareFilterPicker) forControlEvents:UIControlEventTouchUpInside];
     [self.searchField addTarget:self action:@selector(pp_searchTextChanged:) forControlEvents:UIControlEventEditingChanged];
     [self.discoveryView.medicineButton addTarget:self action:@selector(pp_sectionTapped:) forControlEvents:UIControlEventTouchUpInside];
     [self.discoveryView.vetsButton addTarget:self action:@selector(pp_sectionTapped:) forControlEvents:UIControlEventTouchUpInside];
@@ -323,7 +326,7 @@ static NSString *PPPetCareNormalizedText(NSString *value)
 {
     self.view.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     self.collectionView.semanticContentAttribute = self.view.semanticContentAttribute;
-    self.view.backgroundColor = UIColor.ppBackground;
+    self.view.backgroundColor = PPPetCareDynamicHex(255, 255, 255, 1, 14, 11, 12, 1);
     self.collectionView.backgroundColor = UIColor.clearColor;
     self.title = nil;
     self.navigationItem.title = nil;
@@ -637,81 +640,92 @@ static NSString *PPPetCareNormalizedText(NSString *value)
 
 - (void)pp_updateFilterMenu
 {
-    if (@available(iOS 14.0, *)) {
-        NSMutableArray<UIAction *> *kindActions = [NSMutableArray array];
-        __weak typeof(self) weakSelf = self;
+    // The selection sheets take a fresh snapshot on presentation.
+    self.discoveryView.kindButton.menu = nil;
+    self.discoveryView.filterButton.menu = nil;
+}
 
-        UIAction *allKindAction = [UIAction actionWithTitle:PPPetCareLocalized(@"pet_care_all_pets", @"All pets") image:nil identifier:nil handler:^(__kindof UIAction * _Nonnull action) {
-            weakSelf.selectedMainKind = nil;
-            [weakSelf pp_applyFiltersAndReload];
-            [weakSelf pp_updateFilterMenu];
-        }];
-        allKindAction.state = self.selectedMainKind == nil ? UIMenuElementStateOn : UIMenuElementStateOff;
-        [PPMenuHelper applyFontPatternToAction:allKindAction];
-        [kindActions addObject:allKindAction];
-
-        for (MainKindsModel *kind in self.mainKinds) {
-            NSString *title = kind.KindName.length > 0 ? kind.KindName : kind.KindNameEn ?: kind.KindNameAr ?: @"";
-            UIAction *action = [UIAction actionWithTitle:title image:nil identifier:nil handler:^(__kindof UIAction * _Nonnull action) {
-                weakSelf.selectedMainKind = kind;
-                [weakSelf pp_applyFiltersAndReload];
-                [weakSelf pp_updateFilterMenu];
-            }];
-            action.state = (self.selectedMainKind && self.selectedMainKind.ID == kind.ID) ? UIMenuElementStateOn : UIMenuElementStateOff;
-            [PPMenuHelper applyFontPatternToAction:action];
-            [kindActions addObject:action];
-        }
-
-        UIMenu *kindMenu = [UIMenu menuWithTitle:PPPetCareLocalized(@"pet_care_kind_filter", @"Pet Kind") image:[UIImage systemImageNamed:@"pawprint.fill"] identifier:nil options:0 children:kindActions];
-
-        NSMutableArray<UIAction *> *modeActions = [NSMutableArray array];
-        NSArray<NSDictionary *> *items = self.selectedSection == PPPetCareInitialSectionMedicines
-            ? @[
-                @{@"title": PPPetCareLocalized(@"pet_care_filter_all", @"All"), @"tag": @(PPPetCareMedicineFilterAll)},
-                @{@"title": PPPetCareLocalized(@"pet_care_filter_available", @"Available"), @"tag": @(PPPetCareMedicineFilterAvailable)},
-                @{@"title": PPPetCareLocalized(@"pet_care_filter_in_stock", @"In stock"), @"tag": @(PPPetCareMedicineFilterInStock)},
-                @{@"title": PPPetCareLocalized(@"pet_care_filter_new", @"New"), @"tag": @(PPPetCareMedicineFilterNew)}
-            ]
-            : @[
-                @{@"title": PPPetCareLocalized(@"pet_care_filter_all", @"All"), @"tag": @(PPPetCareVetFilterAll)},
-                @{@"title": PPPetCareLocalized(@"pet_care_filter_with_phone", @"Contact ready"), @"tag": @(PPPetCareVetFilterWithPhone)}
-            ];
-
-        PPPetCareInitialSection menuSection = self.selectedSection;
-        for (NSDictionary *item in items) {
-            NSInteger tag = [item[@"tag"] integerValue];
-            BOOL isSelected = self.selectedSection == PPPetCareInitialSectionMedicines
-                ? tag == self.medicineFilter
-                : tag == [self pp_selectedProviderFilter];
-
-            UIAction *action = [UIAction actionWithTitle:item[@"title"] image:nil identifier:nil handler:^(__kindof UIAction * _Nonnull action) {
-                if (!weakSelf || weakSelf.selectedSection != menuSection) return;
-                if (weakSelf.selectedSection == PPPetCareInitialSectionMedicines) {
-                    weakSelf.medicineFilter = (PPPetCareMedicineFilter)tag;
-                } else if (weakSelf.selectedSection == PPPetCareInitialSectionClinics) {
-                    weakSelf.clinicFilter = (PPPetCareVetFilter)tag;
-                } else {
-                    weakSelf.vetFilter = (PPPetCareVetFilter)tag;
-                }
-                [weakSelf pp_applyFiltersAndReload];
-                [weakSelf pp_updateFilterMenu];
-            }];
-            action.state = isSelected ? UIMenuElementStateOn : UIMenuElementStateOff;
-            [PPMenuHelper applyFontPatternToAction:action];
-            [modeActions addObject:action];
-        }
-
-        UIMenu *modeMenu = [UIMenu menuWithTitle:PPPetCareLocalized(@"pet_care_filter_by", @"Filter By") image:[UIImage systemImageNamed:@"line.3.horizontal.decrease"] identifier:nil options:0 children:modeActions];
-
-        UIMenu *mainMenu = [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[kindMenu, modeMenu]];
-        [PPMenuHelper applyFontPatternToMenu:kindMenu];
-        [PPMenuHelper applyFontPatternToMenu:modeMenu];
-        [PPMenuHelper applyFontPatternToMenu:mainMenu];
-
-        self.filterButton.menu = mainMenu;
-        self.discoveryView.kindButton.menu = kindMenu;
-        self.discoveryView.filterButton.menu = modeMenu;
+- (void)pp_presentCareKindPicker
+{
+    if (self.presentedViewController) return;
+    [self.view endEditing:YES];
+    NSArray *kinds = [self.mainKinds copy] ?: @[];
+    NSMutableArray<OptionModel *> *options = [NSMutableArray array];
+    OptionModel *all = [OptionModel optionWithID:@"all" title:PPPetCareLocalized(@"pet_care_all_pets", @"All pets") systemImage:@"pawprint"];
+    [options addObject:all];
+    OptionModel *selected = self.selectedMainKind ? nil : all;
+    NSMutableDictionary<NSString *, MainKindsModel *> *mapping = [NSMutableDictionary dictionary];
+    for (MainKindsModel *kind in kinds) {
+        NSString *title = kind.KindName.length > 0 ? kind.KindName : kind.KindNameEn ?: kind.KindNameAr ?: @"";
+        if (!title.length) continue;
+        NSString *identifier = [NSString stringWithFormat:@"kind:%ld", (long)kind.ID];
+        OptionModel *option = [OptionModel optionWithID:identifier title:title systemImage:@"pawprint.fill"];
+        mapping[identifier] = kind;
+        [options addObject:option];
+        if (self.selectedMainKind && self.selectedMainKind.ID == kind.ID) selected = option;
     }
+    __weak typeof(self) weakSelf = self;
+    PPSelectOptionViewController *picker = [[PPSelectOptionViewController alloc]
+        initWithOptions:options title:PPPetCareLocalized(@"pet_care_kind_filter", @"Pet Kind")
+        row:nil presentationStyle:PPSelectOptionPresentationSheet completion:^(id object) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || ![object isKindOfClass:OptionModel.class]) return;
+        OptionModel *option = object;
+        if (![option.optID isEqualToString:@"all"] && !mapping[option.optID]) return;
+        self.selectedMainKind = mapping[option.optID];
+        [self pp_applyFiltersAndReload];
+    }];
+    picker.selectedOption = selected;
+    picker.showSearchBar = YES;
+    picker.usesCompactOptionIcons = YES;
+    picker.usesCompactPremiumHero = YES;
+    picker.premiumHeroAccentColor = PPPetCareAccentColor();
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)pp_presentCareFilterPicker
+{
+    if (self.presentedViewController) return;
+    [self.view endEditing:YES];
+    PPPetCareInitialSection menuSection = self.selectedSection;
+    BOOL medicines = menuSection == PPPetCareInitialSectionMedicines;
+    NSArray<NSDictionary *> *items = medicines
+        ? @[
+            @{@"title": PPPetCareLocalized(@"pet_care_filter_all", @"All"), @"tag": @(PPPetCareMedicineFilterAll), @"icon": @"square.grid.2x2"},
+            @{@"title": PPPetCareLocalized(@"pet_care_filter_available", @"Available"), @"tag": @(PPPetCareMedicineFilterAvailable), @"icon": @"checkmark.circle"},
+            @{@"title": PPPetCareLocalized(@"pet_care_filter_in_stock", @"In stock"), @"tag": @(PPPetCareMedicineFilterInStock), @"icon": @"shippingbox"},
+            @{@"title": PPPetCareLocalized(@"pet_care_filter_new", @"New"), @"tag": @(PPPetCareMedicineFilterNew), @"icon": @"sparkles"}
+        ] : @[
+            @{@"title": PPPetCareLocalized(@"pet_care_filter_all", @"All"), @"tag": @(PPPetCareVetFilterAll), @"icon": @"square.grid.2x2"},
+            @{@"title": PPPetCareLocalized(@"pet_care_filter_with_phone", @"Contact ready"), @"tag": @(PPPetCareVetFilterWithPhone), @"icon": @"phone"}
+        ];
+    NSInteger current = medicines ? self.medicineFilter : [self pp_selectedProviderFilter];
+    NSMutableArray<OptionModel *> *options = [NSMutableArray array];
+    OptionModel *selected = nil;
+    for (NSDictionary *item in items) {
+        NSNumber *tag = item[@"tag"];
+        OptionModel *option = [OptionModel optionWithID:tag.stringValue title:item[@"title"] systemImage:item[@"icon"]];
+        [options addObject:option];
+        if (tag.integerValue == current) selected = option;
+    }
+    __weak typeof(self) weakSelf = self;
+    PPSelectOptionViewController *picker = [[PPSelectOptionViewController alloc]
+        initWithOptions:options title:PPPetCareLocalized(@"pet_care_filter_by", @"Filter By")
+        row:nil presentationStyle:PPSelectOptionPresentationSheet completion:^(id object) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || self.selectedSection != menuSection || ![object isKindOfClass:OptionModel.class]) return;
+        NSInteger tag = [(OptionModel *)object optID].integerValue;
+        if (medicines) self.medicineFilter = (PPPetCareMedicineFilter)tag;
+        else if (menuSection == PPPetCareInitialSectionClinics) self.clinicFilter = (PPPetCareVetFilter)tag;
+        else self.vetFilter = (PPPetCareVetFilter)tag;
+        [self pp_applyFiltersAndReload];
+    }];
+    picker.selectedOption = selected;
+    picker.showSearchBar = NO;
+    picker.usesCompactOptionIcons = YES;
+    picker.usesCompactPremiumHero = YES;
+    picker.premiumHeroAccentColor = PPPetCareAccentColor();
+    [self presentViewController:picker animated:YES completion:nil];
 }
 
 #pragma mark - Data and recovery

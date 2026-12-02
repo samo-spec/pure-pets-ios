@@ -1,4 +1,5 @@
 import Foundation
+import FirebaseAuth
 import os
 import SwiftUI
 import UIKit
@@ -61,12 +62,72 @@ private struct HomeSectionCopy {
     let subtitle: String
 }
 
+// MARK: - Context hero selection policy
+enum HomeContextHeroPaging {
+    static func index(current: Int, pageIDs: [String], marketplaceID: String, focusMarketplace: Bool) -> Int {
+        if focusMarketplace, let destination = pageIDs.firstIndex(of: marketplaceID) {
+            return destination
+        }
+        return pageIDs.isEmpty ? 0 : min(max(current, 0), pageIDs.count - 1)
+    }
+}
+// MARK: - End context hero selection policy
+
+// MARK: - Promotion carousel paging policy
+enum HomePromotionPaging {
+    static func next(index: Int, direction: Int, count: Int) -> Int {
+        guard count > 1 else { return 0 }
+        let current = min(max(index, 0), count - 1)
+        if direction > 0 { return current == count - 1 ? 0 : current + 1 }
+        if direction < 0 { return current == 0 ? count - 1 : current - 1 }
+        return current
+    }
+
+    static func direction(from current: Int, to target: Int, count: Int) -> Int {
+        guard count > 1, (0..<count).contains(current),
+              (0..<count).contains(target), current != target else { return 0 }
+        let forward = target >= current ? target - current : count - (current - target)
+        return forward <= count - forward ? 1 : -1
+    }
+
+    static func reconciledIndex(previousIDs: [String], newIDs: [String], selectedIndex: Int) -> Int {
+        guard !newIDs.isEmpty else { return 0 }
+        if previousIDs.indices.contains(selectedIndex),
+           let preserved = newIDs.firstIndex(of: previousIDs[selectedIndex]) {
+            return preserved
+        }
+        return min(max(selectedIndex, 0), newIDs.count - 1)
+    }
+
+    // Evaluate displacement symmetrically; a short flick must agree with
+    // its final velocity. A vertical drag or canceled reversal never pages.
+    static func swipeDirection(dx: Double, dy: Double, vx: Double, vy: Double, isRTL: Bool) -> Int {
+        guard dx.isFinite, dy.isFinite, vx.isFinite, vy.isFinite,
+              abs(dx) > abs(dy) * 1.2 else { return 0 }
+        let deliberate = abs(dx) >= 30
+        let flick = abs(dx) >= 16 && abs(vx) >= 420 &&
+            abs(vx) > abs(vy) * 1.2 && (dx > 0) == (vx > 0)
+        guard deliberate || flick else { return 0 }
+        let physical = dx < 0 ? 1 : -1
+        return isRTL ? -physical : physical
+    }
+
+    static func physicalSign(direction: Int, isRTL: Bool) -> Int {
+        let sign = direction > 0 ? 1 : direction < 0 ? -1 : 0
+        return isRTL ? -sign : sign
+    }
+}
+// MARK: - End promotion carousel paging policy
+
 /// An independently observed page cursor: timer ticks do not publish a new feed.
 @MainActor
 final class HomeCarouselSelection: ObservableObject {
     @Published private(set) var index = 0
+    // Set before publishing the index so one cursor update owns the transition.
+    private(set) var direction = 0
 
-    func select(_ index: Int) {
+    func select(_ index: Int, direction: Int = 0) {
+        self.direction = direction
         guard self.index != index else { return }
         self.index = index
     }
@@ -123,6 +184,7 @@ final class HomeStore: ObservableObject {
     private var petReminders: [NSObject] = []
     private var recentOrders: [NSObject] = []
     private var buyAgainAccessories: [PetAccessory] = []
+    private var companionOrderOwnerUID: String?
     private static let categoryShelfSources: [PPHomeBridgeSource] = [.accessories, .food, .advertisements, .services]
     private var scopedShelves = HomeScopedShelfCache<HomeRepository.ScopedItems>()
     private var waitingForScopedRefresh = Set<Int>()
@@ -141,6 +203,7 @@ final class HomeStore: ObservableObject {
     private var observers: [NSObjectProtocol] = []
     private var heroRotationTask: Task<Void, Never>?
     private var promotionRotationTask: Task<Void, Never>?
+    private var categoryHeroFocusActive = false
     private var heroPauseGeneration = 0
     private var promotionPauseGeneration = 0
     private var promotionRotationGeneration = 0
@@ -151,12 +214,23 @@ final class HomeStore: ObservableObject {
     private var lastAcceptedRefresh: TimeInterval?
     private var pendingPublicEvents: [HomeRepositoryEvent] = []
     private var pendingPublicFlush: DispatchWorkItem?
+    // Bound catalog latency during long flings without rebuilding the whole
+    // feed at 20 Hz. User-initiated refresh and private events bypass this gate.
+    private static let publicScrollBatchDelay: TimeInterval = 0.45
+    private var shouldDeferPublicScrollBatch: Bool {
+        guard verticalScrollActive, !refreshCompletionPending else { return false }
+        switch state.phase {
+        case .loaded, .partial: return true
+        default: return false
+        }
+    }
 
     private var visible = false
     private var sceneActive = true
     private var verticalScrollActive = false
     private var heroInteractionActive = false
     private var promotionInteractionActive = false
+    private var promotionStageVisible = false
     private var voiceOverRunning = UIAccessibility.isVoiceOverRunning
     private var switchControlRunning = UIAccessibility.isSwitchControlRunning
     private var reduceMotion = UIAccessibility.isReduceMotionEnabled
@@ -305,6 +379,12 @@ final class HomeStore: ObservableObject {
     func setVerticalScrollActive(_ active: Bool) {
         guard verticalScrollActive != active else { return }
         verticalScrollActive = active
+        if !active { flushPublicEvents() }
+        else if shouldDeferPublicScrollBatch, !pendingPublicEvents.isEmpty {
+            pendingPublicFlush?.cancel()
+            pendingPublicFlush = nil
+            schedulePublicEventFlush()
+        }
         restartHeroRotation()
         restartPromotionRotation()
     }
@@ -314,6 +394,16 @@ final class HomeStore: ObservableObject {
         heroPauseGeneration += 1
         heroInteractionActive = active
         restartHeroRotation()
+    }
+
+    func setPromotionStageVisible(_ active: Bool) {
+        guard promotionStageVisible != active else { return }
+        promotionStageVisible = active
+        if !active {
+            promotionPauseGeneration += 1
+            promotionInteractionActive = false
+        }
+        restartPromotionRotation()
     }
 
     func setPromotionInteractionActive(_ active: Bool) {
@@ -415,15 +505,22 @@ final class HomeStore: ObservableObject {
 
     func selectHero(index: Int) {
         guard state.heroPages.indices.contains(index) else { return }
-        heroSelection.select(index)
+        categoryHeroFocusActive = false
+        let direction = HomePromotionPaging.direction(
+            from: heroSelection.index, to: index, count: state.heroPages.count
+        )
+        heroSelection.select(index, direction: direction)
         restartHeroRotation()
     }
 
     func advanceHero(direction: Int = 1) {
         guard state.heroPages.count > 1 else { return }
-        let count = state.heroPages.count
-        let next = (state.selectedHeroIndex + direction + count) % count
-        heroSelection.select(next)
+        categoryHeroFocusActive = false
+        let next = HomePromotionPaging.next(
+            index: heroSelection.index, direction: direction, count: state.heroPages.count
+        )
+        guard next != heroSelection.index else { return }
+        heroSelection.select(next, direction: direction > 0 ? 1 : -1)
     }
 
     func selectPromotion(index: Int) {
@@ -432,16 +529,20 @@ final class HomeStore: ObservableObject {
         else {
             return
         }
-        promotionSelection.select(index)
+        let direction = HomePromotionPaging.direction(
+            from: promotionIndex, to: index, count: state.promotionPages.count
+        )
+        promotionSelection.select(index, direction: direction)
         restartPromotionRotation()
     }
 
     func advancePromotion(direction: Int = 1) {
         guard state.promotionPages.count > 1 else { return }
-        let count = state.promotionPages.count
-        let next = (promotionIndex + direction + count) % count
+        let next = HomePromotionPaging.next(
+            index: promotionIndex, direction: direction, count: state.promotionPages.count
+        )
         guard next != promotionIndex else { return }
-        promotionSelection.select(next)
+        promotionSelection.select(next, direction: direction > 0 ? 1 : -1)
         restartPromotionRotation()
     }
 
@@ -460,6 +561,14 @@ final class HomeStore: ObservableObject {
     }
 
     func performHeroAction(_ page: HomeHeroPage) {
+        if page.kind == .pet || page.kind == .reminder || page.kind == .petOnboarding {
+            guard UserManager.shared().isUserLoggedIn() else {
+                router.openPetProfiles()
+                return
+            }
+            // An action from an old render must not open a former account's pet.
+            guard state.heroPages.contains(where: { $0.id == page.id }) else { return }
+        }
         pauseHeroForNavigation()
         if case .promotion = page.kind {
             pausePromotionForNavigation()
@@ -513,6 +622,34 @@ final class HomeStore: ObservableObject {
         router.openAdoption()
     }
 
+    func openSmartShortcut(_ route: HomeSmartShortcut) {
+        // Recheck current eligibility at tap time, not only at render time.
+        switch route {
+        case .trackOrder:
+            guard state.isUserLoggedIn else { return }
+            if let order = state.featuredOrder { openOrder(order) }
+            else { router.openOrderHistory() }
+        case .cart:
+            guard state.isUserLoggedIn else { return }
+            router.openCart()
+        case .pets:
+            guard state.isUserLoggedIn else { return }
+            openPetProfiles()
+        case .care:
+            guard state.isUserLoggedIn else { return }
+            openSelectedPetCare()
+        case .orders:
+            guard state.isUserLoggedIn else { return }
+            router.openOrderHistory()
+        case .search: router.openSearch()
+        case .shop: exploreMarketplace()
+        case .community: openCommunity()
+        case .nearby: seeAll(.nearbyAdvertisements)
+        case .services: seeAll(.services)
+        case .categories: router.openAllCategories()
+        }
+    }
+
     func openCommunity() {
         router.openCommunity()
     }
@@ -534,18 +671,19 @@ final class HomeStore: ObservableObject {
         pendingCategoryNavigationWorkItem?.cancel()
         pendingCategoryNavigationWorkItem = nil
 
+        let marketplaceWasVisible = state.heroPages.indices.contains(heroSelection.index)
+            && state.heroPages[heroSelection.index].kind == .marketplace
         let wasAlreadySelected: Bool
         if let category {
             let identifier = HomeModelAdapter.mainKindID(category.raw)
             guard identifier > 0 else { return }
             wasAlreadySelected = (state.selectedMainKindID == identifier)
-            state.selectedMainKindID = identifier
             categoryVisitCounters[identifier, default: 0] += 1
             UserDefaults.standard.set(
                 identifier,
                 forKey: Self.selectedMainKindKey
             )
-            rebuildState()
+            rebuildState(focusMarketplace: true)
             queueOrPublishSectionDataReload(
                 changedSectionIDs(
                     in: candidateSectionIDs,
@@ -556,7 +694,7 @@ final class HomeStore: ObservableObject {
 
             // Allow the selection change spring animation (response: 0.30s - 0.32s)
             // to complete and settle before pushing to the category marketplace list.
-            let delay: TimeInterval = reduceMotion ? 0.05 : (wasAlreadySelected ? 0.08 : 0.32)
+            let delay: TimeInterval = reduceMotion ? 0.05 : (wasAlreadySelected && marketplaceWasVisible ? 0.08 : 0.32)
             let workItem = DispatchWorkItem { [weak self] in
                 guard let self else { return }
                 self.pendingCategoryNavigationWorkItem = nil
@@ -568,10 +706,9 @@ final class HomeStore: ObservableObject {
             // The explicit All selection is distinct from an unset scope. Its
             // sentinel must prevent a default pet from silently re-scoping Home.
             wasAlreadySelected = (state.selectedMainKindID == nil)
-            state.selectedMainKindID = nil
             categoryVisitCounters[0, default: 0] += 1
             UserDefaults.standard.set(-1, forKey: Self.selectedMainKindKey)
-            rebuildState()
+            rebuildState(focusMarketplace: true)
             queueOrPublishSectionDataReload(
                 changedSectionIDs(
                     in: candidateSectionIDs,
@@ -580,7 +717,7 @@ final class HomeStore: ObservableObject {
             )
             UISelectionFeedbackGenerator().selectionChanged()
 
-            let delay: TimeInterval = reduceMotion ? 0.05 : (wasAlreadySelected ? 0.08 : 0.32)
+            let delay: TimeInterval = reduceMotion ? 0.05 : (wasAlreadySelected && marketplaceWasVisible ? 0.08 : 0.32)
             let workItem = DispatchWorkItem { [weak self] in
                 guard let self else { return }
                 self.pendingCategoryNavigationWorkItem = nil
@@ -597,6 +734,7 @@ final class HomeStore: ObservableObject {
         pendingCategoryNavigationWorkItem?.cancel()
         pendingCategoryNavigationWorkItem = nil
         guard state.pets.contains(where: { $0.id == pet.id }) else { return }
+        categoryHeroFocusActive = false
         // Reuse the same section set and fingerprint gate as a backend pet
         // change so a user-driven switch animates through one owner instead of
         // a second, competing reload path.
@@ -900,11 +1038,7 @@ final class HomeStore: ObservableObject {
             } else {
                 pendingPublicEvents.append(event)
             }
-            guard pendingPublicFlush == nil else { return }
-            let work = DispatchWorkItem { [weak self] in self?.flushPublicEvents() }
-            pendingPublicFlush = work
-            let delay = verticalScrollActive ? 0.050 : 0.016
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+            schedulePublicEventFlush()
         case let .connectivity(connectivity):
             flushPublicEvents()
             guard state.connectivity != connectivity else { return }
@@ -917,6 +1051,14 @@ final class HomeStore: ObservableObject {
             flushPublicEvents()
             handleBatch([event])
         }
+    }
+
+    private func schedulePublicEventFlush() {
+        guard pendingPublicFlush == nil else { return }
+        let delay = shouldDeferPublicScrollBatch ? Self.publicScrollBatchDelay : 0.016
+        let work = DispatchWorkItem { [weak self] in self?.flushPublicEvents() }
+        pendingPublicFlush = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     private func flushPublicEvents() {
@@ -992,6 +1134,7 @@ final class HomeStore: ObservableObject {
             petReminders = models
             markLoaded(PPHomeBridgeSource.petReminders.rawValue)
         case let .orders(models):
+            companionOrderOwnerUID = nil
             recentOrders = models
             markLoaded(PPHomeBridgeSource.orders.rawValue)
             needsBuyAgain = true
@@ -1265,12 +1408,13 @@ final class HomeStore: ObservableObject {
             return [HomeLegacySectionID.carousel.rawValue]
         case PPHomeBridgeSource.accessories.rawValue:
             return [
+                HomeLegacySectionID.hero.rawValue,
                 HomeLegacySectionID.suggestions.rawValue,
                 HomeLegacySectionID.accessories.rawValue,
                 HomeLegacySectionID.suggestionAccessories.rawValue,
             ]
         case PPHomeBridgeSource.food.rawValue:
-            return [HomeLegacySectionID.lastFood.rawValue]
+            return [HomeLegacySectionID.hero.rawValue, HomeLegacySectionID.lastFood.rawValue]
         case PPHomeBridgeSource.medicines.rawValue:
             return [HomeLegacySectionID.medicines.rawValue]
         case PPHomeBridgeSource.advertisements.rawValue:
@@ -1396,6 +1540,9 @@ final class HomeStore: ObservableObject {
                 $0.imageURL ?? "",
                 $0.accentHex,
                 String($0.usesHeroImageURL),
+                $0.companionSignal?.title ?? "",
+                $0.companionSignal?.detail ?? "",
+                $0.companionSignal?.card?.id ?? "",
             ].joined(separator: "|")
         }.joined(separator: "^")
     }
@@ -1433,11 +1580,14 @@ final class HomeStore: ObservableObject {
     private func resolveBuyAgain() {
         orderResolutionGeneration += 1
         let generation = orderResolutionGeneration
+        let ownerUID = Auth.auth().currentUser?.uid
         let itemIDs = HomeModelAdapter.orderItemIDs(from: recentOrders, limit: 8)
         let affectedSectionIDs: Set<Int> = [
             HomeLegacySectionID.buyAgain.rawValue,
+            HomeLegacySectionID.hero.rawValue,
         ]
-        guard !itemIDs.isEmpty else {
+        guard let ownerUID, UserManager.shared().isUserLoggedIn(), !itemIDs.isEmpty else {
+            companionOrderOwnerUID = nil
             guard !buyAgainAccessories.isEmpty else { return }
             let previousFingerprints = sectionPresentationFingerprints(
                 for: affectedSectionIDs
@@ -1451,7 +1601,9 @@ final class HomeStore: ObservableObject {
             return
         }
         repository.resolveAccessories(ids: itemIDs) { [weak self] resolved in
-            guard let self, generation == self.orderResolutionGeneration else {
+            guard let self, generation == self.orderResolutionGeneration,
+                  UserManager.shared().isUserLoggedIn(),
+                  ownerUID == Auth.auth().currentUser?.uid else {
                 return
             }
             let previousFingerprints = self.sectionPresentationFingerprints(
@@ -1461,6 +1613,7 @@ final class HomeStore: ObservableObject {
                 itemIDs.enumerated().map { ($1, $0) },
                 uniquingKeysWith: { first, _ in first }
             )
+            self.companionOrderOwnerUID = ownerUID
             self.buyAgainAccessories = resolved.sorted {
                 let lhs = order[$0.accessoryID] ?? Int.max
                 let rhs = order[$1.accessoryID] ?? Int.max
@@ -1498,17 +1651,29 @@ final class HomeStore: ObservableObject {
         return items
     }
 
-    private func rebuildState() {
-        withStateBatch { rebuildPresentationSnapshot() }
+    private func rebuildState(focusMarketplace: Bool = false) {
+        if focusMarketplace { categoryHeroFocusActive = true }
+        withStateBatch { rebuildPresentationSnapshot(focusMarketplace: focusMarketplace) }
     }
 
-    private func rebuildPresentationSnapshot() {
+    private func rebuildPresentationSnapshot(focusMarketplace: Bool) {
         let signpostID = OSSignpostID(log: Self.refreshLog)
         os_signpost(.begin, log: Self.refreshLog, name: "home.presentation.rebuild", signpostID: signpostID)
         defer { os_signpost(.end, log: Self.refreshLog, name: "home.presentation.rebuild", signpostID: signpostID) }
         let previousHeroIDs = state.heroPages.map(\.id)
         let previousPromotionIDs = state.promotionPages.map(\.id)
         state.isUserLoggedIn = UserManager.shared().isUserLoggedIn()
+        if !state.isUserLoggedIn {
+            // A guest rebuild must never briefly publish the previous account's
+            // pets, reminders, orders or resolved repeat purchases.
+            petProfiles.removeAll()
+            petReminders.removeAll()
+            recentOrders.removeAll()
+            buyAgainAccessories.removeAll()
+            companionOrderOwnerUID = nil
+            orderResolutionGeneration += 1
+            UserDefaults.standard.removeObject(forKey: Self.selectedPetKey)
+        }
         state.categories = HomeModelAdapter.categories(from: mainKinds)
         state.pets = HomeModelAdapter.pets(from: petProfiles)
 
@@ -1551,8 +1716,20 @@ final class HomeStore: ObservableObject {
         state.heroPages = buildContextHeroPages()
         state.promotionPages = buildPromotionHeroPages()
         state.marketplaceHeroPage = buildMarketplaceHeroPage()
-        heroSelection.clamp(toCount: state.heroPages.count)
-        promotionSelection.clamp(toCount: state.promotionPages.count)
+        // Resolve the destination only after rebuilding the pages for this exact scope.
+        heroSelection.select(HomeContextHeroPaging.index(
+            current: heroSelection.index, pageIDs: state.heroPages.map(\.id),
+            marketplaceID: HomeHeroPresentationMode.marketplaceHeroID,
+            focusMarketplace: categoryHeroFocusActive
+        ))
+        let newPromotionIDs = state.promotionPages.map(\.id)
+        if previousPromotionIDs != newPromotionIDs {
+            promotionSelection.select(HomePromotionPaging.reconciledIndex(
+                previousIDs: previousPromotionIDs, newIDs: newPromotionIDs, selectedIndex: promotionIndex
+            ))
+        } else if !state.promotionPages.indices.contains(promotionIndex) {
+            promotionSelection.clamp(toCount: state.promotionPages.count)
+        }
         state.priorityActions = buildPriorityActions()
         state.featuredOrder = HomeModelAdapter.featuredOrder(from: recentOrders)
         state.sections = buildSections()
@@ -1564,7 +1741,7 @@ final class HomeStore: ObservableObject {
             publishOrQueueSectionReloads(for: source, changedSectionIDs: [])
         }
         updateScreenPhase()
-        if previousHeroIDs != state.heroPages.map(\.id) {
+        if focusMarketplace || previousHeroIDs != state.heroPages.map(\.id) {
             restartHeroRotation()
         }
         if previousPromotionIDs != state.promotionPages.map(\.id) {
@@ -1624,42 +1801,8 @@ final class HomeStore: ObservableObject {
         let pet = selectedPet
 
         if let pet {
+            // Care reminders are now included in Companion Pulse, not a separate slide.
             pages.append(buildPetHeroPage(for: pet))
-
-            if let reminder = nextReminder(for: pet) {
-                let reminderPresentation =
-                    PPHomeDataBridge.reminderPresentation(for: reminder)
-                let reminderID =
-                    reminderPresentation["id"] as? String ?? "up-next"
-                let reminderTitle =
-                    reminderPresentation["title"] as? String ?? ""
-                pages.append(
-                    HomeHeroPage(
-                        id: "reminder-\(reminderID)",
-                        kind: .reminder,
-                        eyebrow: HomeModelAdapter.localized(
-                            "home_pulse_up_next",
-                            fallback: "UP NEXT"
-                        ),
-                        title: reminderTitle,
-                        subtitle: reminderSubtitle(reminder),
-                        primaryTitle: HomeModelAdapter.localized(
-                            "home_pulse_organize_care",
-                            fallback: "Organize care"
-                        ),
-                        secondaryTitle: HomeModelAdapter.localized(
-                            "home_pulse_browse_needs",
-                            fallback: "Browse needs"
-                        ),
-                        imageURL: pet.imageURL,
-                        localImage: nil,
-                        accentHex: selectedCategory == nil
-                            ? "3D7A76"
-                            : selectedCategoryHex,
-                        action: .editPet(pet.raw)
-                    )
-                )
-            }
         }
 
         pages.append(buildMarketplaceHeroPage())
@@ -1877,8 +2020,74 @@ final class HomeStore: ObservableObject {
             imageURL: pet.imageURL,
             localImage: selectedCategory?.localImage,
             accentHex: selectedCategoryHex,
-            action: .editPet(pet.raw)
+            action: .editPet(pet.raw),
+            companionSignal: buildCompanionSignal(for: pet)
         )
+    }
+
+    /// One evidence-backed idea at a time. Purchase history is account-level,
+    /// not proof that a particular pet ate or used a product.
+    private func buildCompanionSignal(for pet: HomePetModel) -> HomeCompanionSignal? {
+        var candidates: [HomeCompanionSignal] = []
+        if let reminder = nextReminder(for: pet) {
+            let presentation = PPHomeDataBridge.reminderPresentation(for: reminder)
+            let title = (presentation["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !title.isEmpty {
+                let signal = HomeCompanionSignal(
+                    title: HomeModelAdapter.localized("home_companion_signal_care", fallback: "Care reminder"),
+                    detail: [title, reminderSubtitle(reminder)].filter { !$0.isEmpty }.joined(separator: " · "),
+                    symbol: "calendar.badge.clock", card: nil
+                )
+                if let date = presentation["fireDate"] as? Date,
+                   date.timeIntervalSinceNow <= 48 * 3600 { return signal }
+                candidates.append(signal)
+            }
+        }
+        if let categoryID = validCategoryID(for: pet) {
+            func matching(_ items: [PetAccessory]) -> [PetAccessory] {
+                items.filter { $0.matchesMainCategoryID(categoryID) && $0.isPurchasable }
+            }
+            func appendProduct(_ items: [PetAccessory], key: String, fallback: String,
+                               symbol: String, kind: HomeCardKind, context: PPCellContext) {
+                guard let card = HomeModelAdapter.cards(from: items, context: context, kind: kind, limit: 1).first,
+                      !card.viewModel.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                candidates.append(HomeCompanionSignal(title: HomeModelAdapter.localized(key, fallback: fallback),
+                                                       detail: card.viewModel.title, symbol: symbol, card: card))
+            }
+            if state.isUserLoggedIn, let ownerUID = companionOrderOwnerUID,
+               ownerUID == Auth.auth().currentUser?.uid {
+                appendProduct(matching(buyAgainAccessories), key: "home_companion_signal_repeat",
+                              fallback: "From your recent orders · matching category", symbol: "arrow.clockwise",
+                              kind: .buyAgain, context: .forMarket)
+            }
+            appendProduct(matching(scopedInventory(.food, categoryID: categoryID)).sorted { $0.createdAt > $1.createdAt },
+                          key: "home_companion_signal_food", fallback: "Food to explore", symbol: "fork.knife",
+                          kind: .food, context: .forFood)
+            appendProduct(matching(scopedInventory(.accessories, categoryID: categoryID)).sorted { $0.createdAt > $1.createdAt },
+                          key: "home_companion_signal_accessory", fallback: "Accessories to explore", symbol: "sparkles",
+                          kind: .accessory, context: .forMarket)
+        }
+        guard !candidates.isEmpty else { return nil }
+        let day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
+        return candidates[day % candidates.count]
+    }
+
+    func performCompanionSignal(_ page: HomeHeroPage) {
+        guard page.kind == .pet,
+              page.id == selectedPet.map({ "pet-\($0.id)" }),
+              let signal = page.companionSignal else { return }
+        if let card = signal.card {
+            if card.kind == .buyAgain {
+                guard let ownerUID = companionOrderOwnerUID, ownerUID == Auth.auth().currentUser?.uid else { return }
+            }
+            guard let product = card.viewModel.modelObject as? PetAccessory,
+                  let categoryID = validCategoryID(for: selectedPet),
+                  product.matchesMainCategoryID(categoryID), product.isPurchasable else { return }
+            pauseHeroForNavigation()
+            router.openDetails(for: card)
+        } else {
+            performHeroAction(page)
+        }
     }
 
     private func buildPriorityActions() -> [HomePriorityAction] {
@@ -2798,7 +3007,7 @@ final class HomeStore: ObservableObject {
         }
     }
 
-    private var selectedCategory: HomeCategoryModel? {
+    var selectedCategory: HomeCategoryModel? {
         guard let selectedID = state.selectedMainKindID else { return nil }
         return state.categories.first {
             HomeModelAdapter.mainKindID($0.raw) == selectedID
@@ -2906,19 +3115,21 @@ final class HomeStore: ObservableObject {
         promotionRotationGeneration += 1
         let rotationGeneration = promotionRotationGeneration
         guard visible,
+              promotionStageVisible,
               sceneActive,
               !verticalScrollActive,
               !promotionInteractionActive,
               !voiceOverRunning,
               !switchControlRunning,
               !reduceMotion,
-              state.promotionPages.count > 1
+              state.promotionPages.count > 1,
+              state.promotionPages.indices.contains(promotionIndex)
         else {
             return
         }
 
         let page = state.promotionPages[promotionIndex]
-        let interval = max(2.0, page.autoScrollInterval)
+        let interval = page.autoScrollInterval.isFinite ? min(max(2.0, page.autoScrollInterval), 86_400) : 4.8
         promotionRotationTask = Task { @MainActor [weak self] in
             do {
                 try await Task<Never, Never>.sleep(
@@ -2931,6 +3142,7 @@ final class HomeStore: ObservableObject {
                   let self,
                   rotationGeneration == self.promotionRotationGeneration,
                   self.visible,
+                  self.promotionStageVisible,
                   self.sceneActive,
                   !self.verticalScrollActive,
                   !self.promotionInteractionActive,

@@ -361,6 +361,8 @@ struct PPHomeMarketingStage: View {
     let pages: [HomeHeroPage]
     let selectedIndex: Int
     let discloseCampaign: Bool
+    let promotionMotionDirection: Int
+    let onAdvance: ((Int) -> Void)?
     let marketplaceSignals: HomeMarketplaceSignals
     let onSelect: (Int) -> Void
     let onPrimary: (HomeHeroPage) -> Void
@@ -372,6 +374,8 @@ struct PPHomeMarketingStage: View {
         pages: [HomeHeroPage],
         selectedIndex: Int,
         discloseCampaign: Bool,
+        promotionMotionDirection: Int = 0,
+        onAdvance: ((Int) -> Void)? = nil,
         marketplaceSignals: HomeMarketplaceSignals = HomeMarketplaceSignals(),
         onSelect: @escaping (Int) -> Void,
         onPrimary: @escaping (HomeHeroPage) -> Void,
@@ -382,6 +386,8 @@ struct PPHomeMarketingStage: View {
         self.pages = pages
         self.selectedIndex = selectedIndex
         self.discloseCampaign = discloseCampaign
+        self.promotionMotionDirection = promotionMotionDirection
+        self.onAdvance = onAdvance
         self.marketplaceSignals = marketplaceSignals
         self.onSelect = onSelect
         self.onPrimary = onPrimary
@@ -430,10 +436,10 @@ struct PPHomeMarketingStage: View {
                 copyPlate(page)
             }
             .frame(maxWidth: .infinity, alignment: frameAlignment)
-            .id(page.id)
+            .id(page.presentationID)
             .transition(pageTransition)
         }
-        .animation(pageAnimation, value: page.id)
+        .animation(pageAnimation, value: page.presentationID)
         .frame(maxWidth: .infinity, alignment: frameAlignment)
         .background(
             LinearGradient(
@@ -729,6 +735,7 @@ struct PPHomeMarketingStage: View {
 
     private func advance(_ direction: Int) {
         guard pages.count > 1 else { return }
+        if let onAdvance { onAdvance(direction); return }
         let count = pages.count
         let next = ((selectedIndex + direction) % count + count) % count
         guard next != selectedIndex else { return }
@@ -737,6 +744,15 @@ struct PPHomeMarketingStage: View {
 
     private var pageTransition: AnyTransition {
         guard !reduceMotion else { return .identity }
+        if onAdvance != nil, promotionMotionDirection != 0 {
+            let sign = HomePromotionPaging.physicalSign(
+                direction: promotionMotionDirection, isRTL: layoutDirection == .rightToLeft
+            )
+            return .asymmetric(
+                insertion: .offset(x: CGFloat(sign) * 48).combined(with: .opacity),
+                removal: .opacity
+            )
+        }
         return .asymmetric(
             insertion: AnyTransition.opacity
                 .combined(with: .offset(y: 10))
@@ -746,7 +762,8 @@ struct PPHomeMarketingStage: View {
     }
 
     private var pageAnimation: Animation? {
-        reduceMotion ? nil : .easeOut(duration: 0.20)
+        reduceMotion || (discloseCampaign && promotionMotionDirection == 0)
+            ? nil : .easeOut(duration: discloseCampaign ? 0.28 : 0.20)
     }
 
     private var accessibilitySummary: String {
@@ -4020,33 +4037,17 @@ private struct PPHomeStagePagingGesture: ViewModifier {
     let onInteractionChanged: (Bool) -> Void
     let onAdvance: (Int) -> Void
 
-    private let threshold: CGFloat = 44
-
     func body(content: Content) -> some View {
-        if enabled {
-            content.gesture(
-                DragGesture(minimumDistance: 14)
-                    .onChanged { value in
-                        guard abs(value.translation.width)
-                            > abs(value.translation.height)
-                        else { return }
-                        onInteractionChanged(true)
-                    }
-                    .onEnded { value in
-                        onInteractionChanged(false)
-                        let horizontal = value.translation.width
-                        guard abs(horizontal) > abs(value.translation.height),
-                              abs(horizontal) >= threshold
-                        else { return }
-                        let forward = isRightToLeft
-                            ? horizontal > 0
-                            : horizontal < 0
-                        onAdvance(forward ? 1 : -1)
-                    }
-            )
-        } else {
-            content
+        content.background {
+            if enabled {
+                HomeHeroPagingPan(
+                    isRTL: isRightToLeft,
+                    onInteractionChanged: onInteractionChanged,
+                    onAdvance: onAdvance
+                )
+            }
         }
+        .onDisappear { onInteractionChanged(false) }
     }
 }
 
@@ -4189,7 +4190,7 @@ enum PPProvisionsCareLayout {
     static let gridColumns = [["food", "pharmacy"], ["vet", "services"]]
     static let compactRowCount = 2
     static let compactCardHeight: CGFloat = 112
-    static let compactCorner: CGFloat = 20
+    static let compactCorner: CGFloat = HomeVisualTokens.quickActionCorner
 
     // Preserve the featured card's original one-third width contract while
     // allowing the 2x2 quick-action section to breathe at 8pt internally.
@@ -4357,10 +4358,10 @@ private struct PPHomeQuickActionIcon: View {
         .frame(width: side, height: side)
         .background(
             accent.opacity(colorScheme == .dark ? 0.11 : 0.05),
-            in: RoundedRectangle(cornerRadius: isFeatured ? 16 : 12, style: .continuous)
+            in: RoundedRectangle(cornerRadius: HomeVisualTokens.quickActionIconCorner, style: .continuous)
         )
         .overlay {
-            RoundedRectangle(cornerRadius: isFeatured ? 16 : 12, style: .continuous)
+            RoundedRectangle(cornerRadius: HomeVisualTokens.quickActionIconCorner, style: .continuous)
                 .strokeBorder(accent.opacity(contrast == .increased ? 0.7 : 0), lineWidth: contrast == .increased ? 1.5 : 0.75)
         }
         .accessibilityHidden(true)
@@ -4611,7 +4612,7 @@ struct PPCompanionStewardCard: View {
     @State private var haloPulse = false
 
     private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
+        RoundedRectangle(cornerRadius: HomeVisualTokens.quickActionCorner, style: .continuous)
     }
 
     var body: some View {
@@ -4863,7 +4864,7 @@ struct PPCommunityExchangeCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
+        RoundedRectangle(cornerRadius: HomeVisualTokens.quickActionCorner, style: .continuous)
     }
 
     var body: some View {
@@ -5163,35 +5164,186 @@ struct PPHomeEcosystemLauncher: View {
         return actions.first { $0.id == "pet" }
     }
 
+    private var columns: [GridItem] {
+        if typeSize >= .xxLarge {
+            return [GridItem(.flexible(), alignment: .topLeading)]
+        }
+        return [GridItem(.adaptive(minimum: 136, maximum: 310),
+                         spacing: PPSpace.xs, alignment: .topLeading)]
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: PPSpace.sm) {
             PPHomeSectionHeading(title: PPHomeZoneCopy.launcherTitle)
+
             if let shop = destinations.first(where: { $0.id == "shop" }) {
-                HomeDestinationLine(title: shop.title, detail: shop.subtitle,
-                                    symbol: shop.systemImage, accent: mainKindAccent,
-                                    prominent: true, action: { onSelect(shop) })
-                    .accessibilityIdentifier("home_launcher_provisions")
+                PPExploreDestinationTile(
+                    title: shop.title, detail: shop.subtitle, symbol: shop.systemImage,
+                    accent: mainKindAccent, featured: true,
+                    action: { onSelect(shop) }
+                )
+                .accessibilityIdentifier("home_launcher_provisions")
             }
-            LazyVGrid(
-                columns: HomeDestinationLine.columns(for: typeSize, minimumColumnWidth: 136),
-                alignment: .leading,
-                spacing: PPSpace.sm
-            ) {
-                ForEach(destinations.filter { $0.id != "shop" }) { item in
-                    HomeDestinationLine(title: item.title, detail: item.subtitle, symbol: item.systemImage,
-                                        accent: Color(uiColor: item.accent), action: { onSelect(item) })
+
+            if destinations.contains(where: { $0.id != "shop" }) {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: PPSpace.xs) {
+                    ForEach(destinations.filter { $0.id != "shop" }) { item in
+                        PPExploreDestinationTile(
+                            title: item.title, detail: item.subtitle, symbol: item.systemImage,
+                            accent: PPMarketplaceQuickActionTone.accent(for: item.id),
+                            action: { onSelect(item) }
+                        )
                         .accessibilityIdentifier("home_launcher_\(item.id)")
+                    }
                 }
             }
-            .padding(.horizontal, PPSpace.md)
+
             if let companion {
-                HomeDestinationLine(title: featuredPet?.name ?? companion.title,
-                                    detail: featuredPet?.breedOrCategory ?? companion.subtitle,
-                                    symbol: "pawprint", accent: mainKindAccent,
-                                    action: { onSelect(companion) })
+                PPExploreDestinationTile(
+                    title: featuredPet?.name ?? companion.title,
+                    detail: featuredPet?.breedOrCategory ?? companion.subtitle,
+                    symbol: "pawprint", accent: mainKindAccent,
+                    action: { onSelect(companion) }
+                )
             }
         }
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// An editorial shop entry and quiet utility tiles share one compact visual grammar.
+/// Existing actions remain the only routing authority; the artwork is purely decorative.
+@available(iOS 15.0, *)
+private struct PPExploreDestinationTile: View {
+    let title: String
+    let detail: String
+    let symbol: String
+    let accent: Color
+    var featured = false
+    let action: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: HomeVisualTokens.quickActionCorner, style: .continuous)
+    }
+
+    private var iconInk: Color {
+        contrast == .increased ? Color.ppTextPrimary : accent
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Group {
+                if featured && dynamicTypeSize < .xxLarge {
+                    HStack(spacing: PPSpace.sm) {
+                        copy
+                        PPExploreShopArtwork(accent: iconInk, symbol: symbol)
+                            .frame(width: 76, height: 58)
+                            .accessibilityHidden(true)
+                            .allowsHitTesting(false)
+                        arrow
+                    }
+                } else {
+                    HStack(alignment: .center, spacing: PPSpace.xs) {
+                        iconPlate
+                        copy
+                        if featured { arrow }
+                    }
+                }
+            }
+            .padding(.horizontal, featured ? PPSpace.md : PPSpace.sm)
+            .padding(.vertical, PPSpace.sm)
+            .frame(maxWidth: .infinity, minHeight: featured ? 76 : 72, alignment: .leading)
+            .background {
+                ZStack {
+                    shape.fill(Color.ppSurfaceElevated)
+                    if featured {
+                        shape.fill(accent.opacity(colorScheme == .dark ? 0.14 : 0.055))
+                    }
+                }
+            }
+            .overlay {
+                if contrast == .increased {
+                    shape.strokeBorder(Color.ppTextSecondary, lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+            }
+            .contentShape(shape)
+        }
+        .buttonStyle(PPHomeSurfacePressStyle(reduceMotion: reduceMotion))
+        .accessibilityElement(children: .combine)
+    }
+
+    private var copy: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: title)
+                .font(featured ? HomeFont.bold(21) : HomeFont.bold(15))
+                .foregroundStyle(Color.ppTextPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            if !detail.isEmpty {
+                Text(verbatim: detail)
+                    .font(HomeFont.footnote())
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .layoutPriority(1)
+    }
+
+    private var iconPlate: some View {
+        Group {
+            if symbol == "pet-food" {
+                Image("pet-food").renderingMode(.template).resizable().scaledToFit()
+                    .frame(width: 19, height: 19)
+            } else {
+                Image(systemName: symbol).font(.system(size: 18, weight: .semibold))
+            }
+        }
+        .foregroundStyle(iconInk)
+        .frame(width: 34, height: 34)
+        .background(accent.opacity(colorScheme == .dark ? 0.19 : 0.09),
+                    in: RoundedRectangle(cornerRadius: HomeVisualTokens.quickActionIconCorner, style: .continuous))
+        .accessibilityHidden(true)
+    }
+
+    private var arrow: some View {
+        Image(systemName: "chevron.forward")
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(Color.ppTextSecondary)
+            .frame(width: 24, height: 24)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Lightweight, asset-free shop illustration. No recurring animation or remote images.
+@available(iOS 15.0, *)
+private struct PPExploreShopArtwork: View {
+    let accent: Color
+    let symbol: String
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(accent.opacity(0.10))
+                .frame(width: 52, height: 52)
+                .rotationEffect(.degrees(12))
+                .offset(x: 5, y: -1)
+            RoundedRectangle(cornerRadius: 17, style: .continuous)
+                .fill(accent.opacity(0.13))
+                .frame(width: 43, height: 43)
+                .rotationEffect(.degrees(-13))
+                .offset(x: -9, y: 4)
+            Image(systemName: symbol)
+                .font(.system(size: 27, weight: .semibold))
+                .foregroundStyle(accent)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -5246,7 +5398,7 @@ private struct HomeDestinationLine: View {
             .frame(maxWidth: .infinity, minHeight: prominent ? 64 : 52, alignment: .leading)
             .background {
                 if prominent {
-                    RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous).fill(Color.ppSurfaceElevated)
+                    RoundedRectangle(cornerRadius: HomeVisualTokens.quickActionCorner, style: .continuous).fill(Color.ppSurfaceElevated)
                 }
             }
             .overlay(alignment: .bottom) {
