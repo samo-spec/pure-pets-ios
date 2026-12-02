@@ -1352,10 +1352,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
 
 - (BOOL)defaultVisibilityForSectionID:(NSInteger)sectionID
 {
-    if (sectionID == PPHomeSectionMarketplaceHero) {
-        return YES;
-    }
-    return sectionID != PPHomeSectionProviderCategoryNav;
+    return sectionID != PPHomeSectionMarketplaceHero && sectionID != PPHomeSectionProviderCategoryNav;
 }
 
 - (NSInteger)sectionIDFromValue:(id)value
@@ -1443,10 +1440,9 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
                 preservedRow[key] = sanitizedValue;
             }
         }];
-        BOOL visible = PPHomeBridgeBoolValue(row[@"visible"], YES);
-        NSString *type = [row[@"type"] isKindOfClass:NSString.class]
-            ? row[@"type"]
-            : [self defaultTypeForSectionID:sectionID];
+        BOOL visible = PPHomeBridgeBoolValue(row[@"visible"], [self defaultVisibilityForSectionID:sectionID]);
+        NSString *canonicalType = [self defaultTypeForSectionID:sectionID];
+        NSString *type = canonicalType.length ? canonicalType : ([row[@"type"] isKindOfClass:NSString.class] ? row[@"type"] : @"");
         preservedRow[@"id"] = boxedID;
         preservedRow[@"visible"] = @(visible);
         preservedRow[@"type"] = type ?: @"";
@@ -1468,9 +1464,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
             continue;
         }
         BOOL visible = PPHomeBridgeBoolValue(row[@"visible"], YES);
-        if (sectionID.integerValue == PPHomeSectionPremiumCare) {
-            visible = visible && premiumCareVisible;
-        }
+
         [seen addObject:sectionID];
         NSMutableDictionary *preservedRow = [row mutableCopy];
         preservedRow[@"id"] = sectionID;
@@ -1479,21 +1473,6 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
             ? row[@"type"]
             : [self defaultTypeForSectionID:sectionID.integerValue];
         [merged addObject:preservedRow.copy];
-    }
-
-    if (![seen containsObject:@(PPHomeSectionMedicines)]) {
-        NSUInteger foodIndex = [merged indexOfObjectPassingTest:^BOOL(NSDictionary *obj, NSUInteger idx, BOOL *stop) {
-            return [obj[@"id"] isEqual:@(PPHomeSectionLastFood)];
-        }];
-        NSDictionary *medicinesRow = @{
-            @"id" : @(PPHomeSectionMedicines),
-            @"visible" : @([self defaultVisibilityForSectionID:PPHomeSectionMedicines]),
-            @"type" : [self defaultTypeForSectionID:PPHomeSectionMedicines],
-        };
-        if (foodIndex != NSNotFound) {
-            [merged insertObject:medicinesRow atIndex:foodIndex + 1];
-            [seen addObject:@(PPHomeSectionMedicines)];
-        }
     }
 
     for (NSNumber *sectionID in catalog) {

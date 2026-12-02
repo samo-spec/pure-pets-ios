@@ -208,44 +208,35 @@ private struct AdoptPetDetails_iPhone: View {
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
     var body: some View {
-        ZStack(alignment: .top) {
+        VStack(spacing: 0) {
+            topFloatingBar
+                .background(Color.ppBackground)
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 0) {
                     heroGallerySection
+                        .frame(maxWidth: .infinity)
                         .frame(height: heroHeight)
-
-                    VStack(alignment: .leading, spacing: PPSpace.xl) {
+                        .clipped()
+                    VStack(alignment: .leading, spacing: 24) {
                         profileIdentityCard
-                            .padding(.top, -PPSpace.xxl)
-
                         factsSection
-
                         storySection
-
                         ownerSection
-
                         trustStandardsCard
-
                         if !store.isOwner {
                             reportButton
                         }
                     }
                     .padding(.horizontal, PPSpace.screenMargin)
-                    .padding(.bottom, 120) // Space for bottom dock
+                    .padding(.top, 20)
+                    .padding(.bottom, 24)
                 }
             }
-            .ignoresSafeArea(edges: .top)
-
-            // Sticky Top Navigation Controls
-            topFloatingBar
-
-            // Sticky Bottom Decision Dock
-            VStack {
-                Spacer()
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 bottomContactDock
             }
-            .ignoresSafeArea(edges: .bottom)
         }
+        .background(Color.ppBackground.ignoresSafeArea())
     }
 
     private var heroHeight: CGFloat {
@@ -285,221 +276,133 @@ private struct AdoptPetDetails_iPhone: View {
             )
             .allowsHitTesting(false)
 
-            // Floating Badges on Hero Bottom
-            HStack(alignment: .bottom, spacing: PPSpace.sm) {
-                // Availability Beacon
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(Color.green)
-                        .frame(width: 8, height: 8)
-                    Text(PPAdoptLang("adopt_detail_available_now"))
-                        .font(AdoptFont.bold(12, relativeTo: .caption))
-                        .foregroundStyle(Color.white)
+            // Only show observable gallery position, never unconditional availability.
+            if galleryImages.count > 1 {
+                HStack {
+                    Spacer()
+                    Label("\(min(currentImageIndex + 1, galleryImages.count)) / \(galleryImages.count)", systemImage: "photo.stack")
+                        .font(AdoptFont.medium(13, relativeTo: .caption))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(Color.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Color.black.opacity(0.45), in: Capsule())
-                .overlay {
-                    Capsule().strokeBorder(Color.white.opacity(0.24), lineWidth: 0.8)
-                }
-
-                Spacer()
-
-                // Gallery Counter Indicator
-                if galleryImages.count > 1 {
-                    HStack(spacing: 4) {
-                        Image(systemName: "photo.stack.fill")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text("\(currentImageIndex + 1) / \(galleryImages.count)")
-                            .font(AdoptFont.bold(12, relativeTo: .caption))
-                    }
-                    .foregroundStyle(Color.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Color.black.opacity(0.45), in: Capsule())
-                    .overlay {
-                        Capsule().strokeBorder(Color.white.opacity(0.24), lineWidth: 0.8)
-                    }
-                }
+                .padding(16)
             }
-            .padding(.horizontal, PPSpace.screenMargin)
-            .padding(.bottom, PPSpace.xxxl)
         }
     }
 
     // MARK: - Top Floating Glass Bar
 
     private var topFloatingBar: some View {
-        HStack(spacing: PPSpace.sm) {
-            Button(action: {
+        HStack(spacing: 9) {
+            sovereignDetailAction(symbol: layoutDirection == .rightToLeft ? "chevron.right" : "chevron.left",
+                                  label: PPAdoptLang("Close")) {
                 AdoptHaptics.impactLight()
                 onClose()
-            }) {
-                Image(systemName: layoutDirection == .rightToLeft ? "chevron.right" : "chevron.left")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .frame(width: 42, height: 42)
-                    .background(Color.ppSurface.opacity(0.92), in: Circle())
-                    .overlay {
-                        Circle().strokeBorder(Color.ppBorder.opacity(0.8), lineWidth: 0.8)
-                    }
-                    .shadow(color: Color.black.opacity(0.12), radius: 8, y: 3)
             }
-            .buttonStyle(AdoptDetailsPressStyle())
-
-            Spacer()
-
-            HStack(spacing: PPSpace.sm) {
-                // Share Action
-                Button(action: {
-                    AdoptHaptics.impactLight()
-                    store.sharePet(from: hostViewControllerProvider())
-                }) {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Color.ppTextPrimary)
-                        .frame(width: 42, height: 42)
-                        .background(Color.ppSurface.opacity(0.92), in: Circle())
-                        .overlay {
-                            Circle().strokeBorder(Color.ppBorder.opacity(0.8), lineWidth: 0.8)
-                        }
-                        .shadow(color: Color.black.opacity(0.12), radius: 8, y: 3)
-                }
-                .buttonStyle(AdoptDetailsPressStyle())
-
-                // Favorite Action
-                Button(action: {
-                    AdoptHaptics.impactMedium()
-                    store.toggleFavorite()
-                }) {
-                    Image(systemName: store.isFavorited ? "heart.fill" : "heart")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(store.isFavorited ? Color.ppQuickActionAdoption : Color.ppTextPrimary)
-                        .frame(width: 42, height: 42)
-                        .background(Color.ppSurface.opacity(0.92), in: Circle())
-                        .overlay {
-                            Circle().strokeBorder(
-                                store.isFavorited ? Color.ppQuickActionAdoption.opacity(0.6) : Color.ppBorder.opacity(0.8),
-                                lineWidth: 0.8
-                            )
-                        }
-                        .shadow(color: Color.black.opacity(0.12), radius: 8, y: 3)
-                }
-                .buttonStyle(AdoptDetailsPressStyle())
+            Text(PPAdoptLang("adopt_detail_eyebrow"))
+                .font(AdoptFont.bold(21, relativeTo: .headline))
+                .foregroundStyle(Color.ppTextPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            sovereignDetailAction(symbol: "square.and.arrow.up", label: PPAdoptLang("community_sov11_share")) {
+                AdoptHaptics.impactLight()
+                store.sharePet(from: hostViewControllerProvider())
+            }
+            sovereignDetailAction(symbol: store.isFavorited ? "heart.fill" : "heart",
+                                  label: PPAdoptLang(store.isFavorited ? "community_sov11_remove_saved" : "community_sov11_save"),
+                                  selected: store.isFavorited) {
+                AdoptHaptics.impactMedium()
+                store.toggleFavorite()
             }
         }
         .padding(.horizontal, PPSpace.screenMargin)
-        .padding(.top, safeAreaTop + PPSpace.xs)
+        .padding(.vertical, 8)
     }
 
-    private var safeAreaTop: CGFloat {
-        UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows)
-            .first { $0.isKeyWindow }?
-            .safeAreaInsets.top ?? 44
+    private func sovereignDetailAction(symbol: String, label: String, selected: Bool = false,
+                                       action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(selected ? Color.ppQuickActionAdoption : Color.ppTextPrimary)
+                .frame(width: 44, height: 44)
+                .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.ppBorder.opacity(0.45), lineWidth: 0.75))
+        }
+        .buttonStyle(AdoptDetailsPressStyle())
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     // MARK: - Profile Identity Card
 
     private var profileIdentityCard: some View {
-        VStack(alignment: .leading, spacing: PPSpace.sm) {
-            HStack {
-                Text(PPAdoptLang("adopt_detail_eyebrow"))
-                    .font(AdoptFont.bold(12, relativeTo: .caption))
-                    .foregroundStyle(Color.ppQuickActionAdoption)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.ppQuickActionAdoption.opacity(0.12), in: Capsule())
-
-                Spacer()
-
-                HStack(spacing: 4) {
-                    Image(systemName: "mappin.and.ellipse")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.ppQuickActionAdoption)
-                    Text(store.pet.mCityName.isEmpty ? PPAdoptLang("Location") : store.pet.mCityName)
-                        .font(AdoptFont.medium(13, relativeTo: .caption))
-                        .foregroundStyle(Color.ppTextSecondary)
-                }
-            }
-
+        VStack(alignment: .leading, spacing: 9) {
             Text(store.pet.name.isEmpty ? PPAdoptLang("AdoptPet") : store.pet.name)
-                .font(AdoptFont.bold(28, relativeTo: .title))
+                .font(AdoptFont.bold(38, relativeTo: .largeTitle))
                 .foregroundStyle(Color.ppTextPrimary)
-                .lineLimit(2)
-
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
             let metadata = [store.pet.mBreedName, store.pet.mKindName]
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !$0.isEmpty && $0 != "-" }
                 .joined(separator: " • ")
-
             if !metadata.isEmpty {
                 Text(metadata)
-                    .font(AdoptFont.medium(15, relativeTo: .subheadline))
+                    .font(AdoptFont.medium(19, relativeTo: .title3))
                     .foregroundStyle(Color.ppTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            Label(store.pet.mCityName.isEmpty ? PPAdoptLang("Location") : store.pet.mCityName,
+                  systemImage: "mappin.and.ellipse")
+                .font(AdoptFont.medium(15, relativeTo: .subheadline))
+                .foregroundStyle(Color.ppTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 3)
+            Divider().padding(.top, 6)
         }
-        .padding(PPSpace.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: PPCorner.hero, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: PPCorner.hero, style: .continuous)
-                .strokeBorder(
-                    colorSchemeContrast == .increased ? Color.ppTextPrimary.opacity(0.6) : Color.ppBorder.opacity(0.78),
-                    lineWidth: colorSchemeContrast == .increased ? 1.5 : 0.8
-                )
-        }
-        .shadow(
-            color: Color.black.opacity(colorScheme == .dark ? 0.22 : 0.07),
-            radius: 18,
-            y: 8
-        )
     }
 
-    // MARK: - Facts Section
-
+    // MARK: - Compact information dossier
     private var factsSection: some View {
-        VStack(alignment: .leading, spacing: PPSpace.md) {
-            sectionHeader(
-                title: PPAdoptLang("adopt_detail_section_facts"),
-                subtitle: PPAdoptLang("adopt_detail_facts_caption"),
-                symbol: "sparkles"
-            )
-
+        VStack(alignment: .leading, spacing: 12) {
+            sectionHeader(title: PPAdoptLang("adopt_detail_section_facts"),
+                          subtitle: PPAdoptLang("adopt_detail_facts_caption"), symbol: "list.bullet.rectangle")
             let facts = resolvedFacts(for: store.pet)
-            LazyVGrid(
-                columns: [GridItem(.flexible(), spacing: PPSpace.sm), GridItem(.flexible(), spacing: PPSpace.sm)],
-                spacing: PPSpace.sm
-            ) {
+            let columns = dynamicTypeSize.isAccessibilitySize
+                ? [GridItem(.flexible(), alignment: .leading)]
+                : [GridItem(.adaptive(minimum: 142), spacing: 12, alignment: .leading)]
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
                 ForEach(facts) { fact in
-                    HStack(spacing: PPSpace.sm) {
+                    HStack(alignment: .top, spacing: 9) {
                         Image(systemName: fact.symbol)
-                            .font(.system(size: 15, weight: .bold))
+                            .font(.system(size: 17, weight: .medium))
                             .foregroundStyle(Color.ppQuickActionAdoption)
-                            .frame(width: 36, height: 36)
-                            .background(Color.ppQuickActionAdoption.opacity(0.12), in: Circle())
-
-                        VStack(alignment: .leading, spacing: 2) {
+                            .frame(width: 34, height: 34)
+                            .background(Color.ppQuickActionAdoption.opacity(0.10),
+                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 3) {
                             Text(fact.title)
-                                .font(AdoptFont.regular(11, relativeTo: .caption2))
+                                .font(AdoptFont.regular(13, relativeTo: .caption))
                                 .foregroundStyle(Color.ppTextSecondary)
-
                             Text(fact.value)
-                                .font(AdoptFont.bold(14, relativeTo: .subheadline))
+                                .font(AdoptFont.bold(17, relativeTo: .body))
                                 .foregroundStyle(Color.ppTextPrimary)
-                                .lineLimit(1)
                         }
-                        Spacer(minLength: 0)
+                        .fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(PPSpace.sm)
-                    .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
-                            .strokeBorder(Color.ppBorder.opacity(0.7), lineWidth: 0.8)
-                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .combine)
                 }
             }
+            .padding(16)
+            .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
     }
 
@@ -511,7 +414,7 @@ private struct AdoptPetDetails_iPhone: View {
         return VStack(alignment: .leading, spacing: PPSpace.md) {
             sectionHeader(
                 title: PPAdoptLang("adopt_detail_story_title"),
-                subtitle: PPAdoptLang("adopt_list_results_subtitle"),
+                subtitle: "",
                 symbol: "quote.bubble.fill"
             )
 
@@ -521,9 +424,9 @@ private struct AdoptPetDetails_iPhone: View {
                     .frame(width: 3.5)
 
                 Text(details.isEmpty ? PPAdoptLang("adopt_detail_no_details") : details)
-                    .font(AdoptFont.regular(15, relativeTo: .body))
+                    .font(AdoptFont.regular(18, relativeTo: .body))
                     .foregroundStyle(Color.ppTextPrimary)
-                    .lineSpacing(4)
+                    .lineSpacing(5)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -652,54 +555,36 @@ private struct AdoptPetDetails_iPhone: View {
     // MARK: - Bottom Contact Decision Dock
 
     private var bottomContactDock: some View {
-        VStack(spacing: 0) {
-            Divider().overlay(Color.ppSeparator.opacity(0.6))
-
-            HStack(spacing: PPSpace.sm) {
-                Label(PPAdoptLang("community_private_contact_notice"), systemImage: "lock.shield.fill")
-                    .font(AdoptFont.medium(12, relativeTo: .caption))
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                Button(action: {
-                    AdoptHaptics.impactMedium()
-                    store.presentApplication(from: hostViewControllerProvider())
-                }) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "doc.text.fill")
-                            .font(.system(size: 14, weight: .bold))
-                        Text(PPAdoptLang(store.isOwner ? "community_owner_listing" : (store.isApplicationAvailable ? "community_apply_action" : "community_application_unavailable")))
-                            .font(AdoptFont.bold(15, relativeTo: .subheadline))
-                    }
-                    .foregroundStyle(Color.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 50)
-                    .background(
-                        LinearGradient(
-                            colors: [Color.ppQuickActionAdoption, Color.ppQuickActionAdoption.opacity(0.88)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
-                    )
-                    .shadow(color: Color.ppQuickActionAdoption.opacity(0.28), radius: 8, y: 3)
+        VStack(spacing: 8) {
+            Button(action: {
+                AdoptHaptics.impactMedium()
+                store.presentApplication(from: hostViewControllerProvider())
+            }) {
+                HStack(spacing: 8) {
+                    Image(systemName: "doc.text")
+                        .font(.system(size: 16, weight: .semibold))
+                    Text(PPAdoptLang(store.isOwner ? "community_owner_listing" : (store.isApplicationAvailable ? "community_apply_action" : "community_application_unavailable")))
+                        .font(AdoptFont.bold(19, relativeTo: .headline))
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .buttonStyle(AdoptDetailsPressStyle())
-                .disabled(!store.isApplicationAvailable)
+                .foregroundStyle(Color.ppSurface)
+                .padding(.vertical, 12)
+                .padding(.horizontal, 14)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(Color.ppTextPrimary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
-            .padding(.horizontal, PPSpace.screenMargin)
-            .padding(.top, PPSpace.sm)
-            .padding(.bottom, safeAreaBottom + PPSpace.xs)
-            .background(Color.ppElevatedSurface)
+            .buttonStyle(AdoptDetailsPressStyle())
+            .disabled(!store.isApplicationAvailable)
+            Label(PPAdoptLang("community_private_contact_notice"), systemImage: "lock.shield")
+                .font(AdoptFont.medium(13, relativeTo: .caption))
+                .foregroundStyle(Color.ppTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.center)
         }
-    }
-
-    private var safeAreaBottom: CGFloat {
-        UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows)
-            .first { $0.isKeyWindow }?
-            .safeAreaInsets.bottom ?? 16
+        .padding(.horizontal, PPSpace.screenMargin)
+        .padding(.vertical, 10)
+        .background(Color.ppElevatedSurface.ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) { Divider() }
     }
 
     private var publicOwnerName: String {
@@ -718,9 +603,12 @@ private struct AdoptPetDetails_iPhone: View {
                     .font(AdoptFont.bold(17, relativeTo: .headline))
                     .foregroundStyle(Color.ppTextPrimary)
             }
-            Text(subtitle)
-                .font(AdoptFont.regular(12, relativeTo: .caption))
-                .foregroundStyle(Color.ppTextSecondary)
+            if !subtitle.isEmpty {
+                Text(subtitle)
+                    .font(AdoptFont.regular(14, relativeTo: .subheadline))
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }

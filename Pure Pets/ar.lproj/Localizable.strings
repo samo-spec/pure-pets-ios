@@ -5024,7 +5024,6 @@
 "home_marketing_stage_page_a11y" = "العرض %1$d من %2$d";
 "home_marketing_stage_next" = "العرض التالي";
 "home_marketing_stage_previous" = "العرض السابق";
-"home_partner_feature_title" = "عرض مختار";
 "home_ecosystem_launcher_title" = "استكشف بيور بتس";
 "home_ecosystem_launcher_subtitle" = "وجهاتك الأساسية";
 "home_launcher_domain_provisions" = "مستلزمات وعناية";
@@ -6209,3 +6208,35 @@
 "passport_date_day" = "اليوم";
 "passport_date_hour" = "الساعة";
 "passport_date_minute" = "الدقيقة";
+
+// Sovereign community presentation
+"community_sov11_explore" = "استكشف التبني";
+"community_sov11_share" = "مشاركة ملف الحيوان";
+"community_sov11_save" = "حفظ ملف الحيوان";
+"community_sov11_remove_saved" = "إزالة الملف من المحفوظات";
+"community_sov11_your_space" = "مساحتك في المجتمع";
+"community_sov11_browse_reports" = "تصفح بلاغات الحيوانات المفقودة والمعثور عليها";
+
+// Shared Admin Home Control section labels
+"HomeControl_Section_PremiumSearch_Label" = "ماذا تبحث عنه؟";
+"HomeControl_Section_MarketplaceHero_Label" = "المتجر";
+"HomeControl_Section_ProviderCategoryNav_Label" = "رعاية موثوقة";
+"HomeControl_Section_Hero_Label" = "البانر الرئيسي";
+"HomeControl_Section_MainKinds_Label" = "استكشف حسب الحيوان";
+"HomeControl_Section_PremiumCare_Label" = "مركز العناية البيطري";
+"HomeControl_Section_QuickActions_Label" = "الإجراءات السريعة";
+"HomeControl_Section_CurrentOrders_Label" = "الطلب الحالي";
+"HomeControl_Section_Accessories_Label" = "احتياجات مميزة";
+"HomeControl_Section_SuggestionAds_Label" = "إعلانات مناسبة لحيوانك";
+"HomeControl_Section_SuggestionAccessories_Label" = "مستلزمات لحيوانك الأليف";
+"HomeControl_Section_Suggestions_Label" = "أنسب لحيوانك";
+"HomeControl_Section_Carousel_Label" = "شريط العروض";
+"HomeControl_Section_LastFood_Label" = "الغذاء والتغذية";
+"HomeControl_Section_Medicines_Label" = "الأدوية والعلاجات";
+"HomeControl_Section_AdsNearBy_Label" = "بالقرب من منطقتك";
+"HomeControl_Section_NearbyServices_Label" = "الرعاية والخدمات";
+"HomeControl_Section_Adopt_Label" = "تعرّف إلى رفيقك القادم";
+"HomeControl_Section_BuyAgain_Label" = "اشترِ مجددًا";
+"HomeControl_Section_PetProfile_Label" = "سياق حيوانك";
+"HomeControl_Section_PureLens_Label" = "استكشاف PureLens";
+"HomeControl_Section_Community_Label" = "مجتمع بيور بيتس";

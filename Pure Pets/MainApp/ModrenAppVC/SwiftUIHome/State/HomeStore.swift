@@ -61,15 +61,52 @@ private struct HomeSectionCopy {
     let subtitle: String
 }
 
+/// An independently observed page cursor: timer ticks do not publish a new feed.
+@MainActor
+final class HomeCarouselSelection: ObservableObject {
+    @Published private(set) var index = 0
+
+    func select(_ index: Int) {
+        guard self.index != index else { return }
+        self.index = index
+    }
+
+    func clamp(toCount count: Int) {
+        select(count > 0 ? min(max(index, 0), count - 1) : 0)
+    }
+}
+
 @MainActor
 final class HomeStore: ObservableObject {
-    @Published private(set) var state: HomeViewState
+    // Publish a completed presentation snapshot, not every field mutation.
+    @Published private(set) var committedState: HomeViewState
+    private var stagedState: HomeViewState?
+    private(set) var state: HomeViewState {
+        get {
+            var snapshot = stagedState ?? committedState
+            snapshot.selectedHeroIndex = heroSelection.index
+            return snapshot
+        }
+        set {
+            if stagedState != nil { stagedState = newValue }
+            else { committedState = newValue }
+        }
+    }
+
+    private func withStateBatch(_ work: () -> Void) {
+        guard stagedState == nil else { work(); return }
+        stagedState = committedState
+        work()
+        if let finalState = stagedState {
+            stagedState = nil
+            committedState = finalState
+        }
+    }
     @Published private(set) var scrollToTopGeneration = 0
     @Published private(set) var sectionDataRevisions: [Int: Int] = [:]
-    /// The campaign lane has the same lifecycle authority as Home's contextual
-    /// hero. Keeping this published makes live banner updates and automatic
-    /// paging deterministic across SwiftUI view re-composition.
-    @Published private(set) var promotionIndex = 0
+    let heroSelection = HomeCarouselSelection()
+    let promotionSelection = HomeCarouselSelection()
+    var promotionIndex: Int { promotionSelection.index }
 
     let router: HomeRouter
 
@@ -117,6 +154,7 @@ final class HomeStore: ObservableObject {
 
     private var visible = false
     private var sceneActive = true
+    private var verticalScrollActive = false
     private var heroInteractionActive = false
     private var promotionInteractionActive = false
     private var voiceOverRunning = UIAccessibility.isVoiceOverRunning
@@ -171,7 +209,7 @@ final class HomeStore: ObservableObject {
         initial.cartCount = PPHomeDataBridge.currentCartItemCount()
         initial.isUserLoggedIn = UserManager.shared().isUserLoggedIn()
         initial.bottomContentClearance = router.bottomContentClearance()
-        self.state = initial
+        self.committedState = initial
 
         resolvedRepository.onEvent = { [weak self] event in
             self?.handle(event)
@@ -216,6 +254,7 @@ final class HomeStore: ObservableObject {
             pendingCategoryNavigationWorkItem = nil
         }
         visible = value
+        if !value { verticalScrollActive = false }
         if value {
             state.bottomContentClearance = router.bottomContentClearance()
             refreshOnVisibilityIfNeeded()
@@ -259,6 +298,13 @@ final class HomeStore: ObservableObject {
     func setSwitchControlRunning(_ enabled: Bool) {
         guard switchControlRunning != enabled else { return }
         switchControlRunning = enabled
+        restartHeroRotation()
+        restartPromotionRotation()
+    }
+
+    func setVerticalScrollActive(_ active: Bool) {
+        guard verticalScrollActive != active else { return }
+        verticalScrollActive = active
         restartHeroRotation()
         restartPromotionRotation()
     }
@@ -369,7 +415,7 @@ final class HomeStore: ObservableObject {
 
     func selectHero(index: Int) {
         guard state.heroPages.indices.contains(index) else { return }
-        state.selectedHeroIndex = index
+        heroSelection.select(index)
         restartHeroRotation()
     }
 
@@ -377,7 +423,7 @@ final class HomeStore: ObservableObject {
         guard state.heroPages.count > 1 else { return }
         let count = state.heroPages.count
         let next = (state.selectedHeroIndex + direction + count) % count
-        state.selectedHeroIndex = next
+        heroSelection.select(next)
     }
 
     func selectPromotion(index: Int) {
@@ -386,7 +432,7 @@ final class HomeStore: ObservableObject {
         else {
             return
         }
-        promotionIndex = index
+        promotionSelection.select(index)
         restartPromotionRotation()
     }
 
@@ -395,7 +441,7 @@ final class HomeStore: ObservableObject {
         let count = state.promotionPages.count
         let next = (promotionIndex + direction + count) % count
         guard next != promotionIndex else { return }
-        promotionIndex = next
+        promotionSelection.select(next)
         restartPromotionRotation()
     }
 
@@ -848,11 +894,25 @@ final class HomeStore: ObservableObject {
         switch event {
         case .mainKinds, .promotions, .accessories, .food, .medicines,
              .advertisements, .services:
-            pendingPublicEvents.append(event)
+            if let source = sourceRawValue(for: event),
+               let index = pendingPublicEvents.firstIndex(where: { sourceRawValue(for: $0) == source }) {
+                pendingPublicEvents[index] = event
+            } else {
+                pendingPublicEvents.append(event)
+            }
             guard pendingPublicFlush == nil else { return }
             let work = DispatchWorkItem { [weak self] in self?.flushPublicEvents() }
             pendingPublicFlush = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.016, execute: work)
+            let delay = verticalScrollActive ? 0.050 : 0.016
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        case let .connectivity(connectivity):
+            flushPublicEvents()
+            guard state.connectivity != connectivity else { return }
+            withStateBatch {
+                var ignored = false
+                applyEvent(event, needsBuyAgain: &ignored)
+                updateScreenPhase()
+            }
         default:
             flushPublicEvents()
             handleBatch([event])
@@ -869,6 +929,10 @@ final class HomeStore: ObservableObject {
     }
 
     private func handleBatch(_ events: [HomeRepositoryEvent]) {
+        withStateBatch { applyEventBatch(events) }
+    }
+
+    private func applyEventBatch(_ events: [HomeRepositoryEvent]) {
         let sources = Set(events.compactMap { sourceRawValue(for: $0) })
         let affected = sources.reduce(into: Set<Int>()) { result, source in
             result.formUnion(sectionIDsAffected(by: source))
@@ -1435,6 +1499,13 @@ final class HomeStore: ObservableObject {
     }
 
     private func rebuildState() {
+        withStateBatch { rebuildPresentationSnapshot() }
+    }
+
+    private func rebuildPresentationSnapshot() {
+        let signpostID = OSSignpostID(log: Self.refreshLog)
+        os_signpost(.begin, log: Self.refreshLog, name: "home.presentation.rebuild", signpostID: signpostID)
+        defer { os_signpost(.end, log: Self.refreshLog, name: "home.presentation.rebuild", signpostID: signpostID) }
         let previousHeroIDs = state.heroPages.map(\.id)
         let previousPromotionIDs = state.promotionPages.map(\.id)
         state.isUserLoggedIn = UserManager.shared().isUserLoggedIn()
@@ -1480,22 +1551,8 @@ final class HomeStore: ObservableObject {
         state.heroPages = buildContextHeroPages()
         state.promotionPages = buildPromotionHeroPages()
         state.marketplaceHeroPage = buildMarketplaceHeroPage()
-        if state.heroPages.isEmpty {
-            state.selectedHeroIndex = 0
-        } else {
-            state.selectedHeroIndex = min(
-                state.selectedHeroIndex,
-                state.heroPages.count - 1
-            )
-        }
-        if state.promotionPages.isEmpty {
-            promotionIndex = 0
-        } else {
-            promotionIndex = min(
-                max(promotionIndex, 0),
-                state.promotionPages.count - 1
-            )
-        }
+        heroSelection.clamp(toCount: state.heroPages.count)
+        promotionSelection.clamp(toCount: state.promotionPages.count)
         state.priorityActions = buildPriorityActions()
         state.featuredOrder = HomeModelAdapter.featuredOrder(from: recentOrders)
         state.sections = buildSections()
@@ -2238,7 +2295,10 @@ final class HomeStore: ObservableObject {
         } else if waiting && cards.isEmpty {
             renderState = .loading
         } else if cards.isEmpty && !hasItemsElsewhereOnHome {
-            guard kind == .food || kind == .medicines || kind == .accessories else { return nil }
+            // A configured shelf must retain its published slot even when
+            // there are no matching items. The optional child shelf and
+            // purchase-history-only Buy Again remain content-dependent.
+            guard rawID != HomeSuggestedServicesCompanionSectionID && kind != .buyAgain else { return nil }
             renderState = .empty(
                 title: HomeModelAdapter.localized("home_pulse_section_empty_title", fallback: "Nothing to show yet"),
                 message: HomeModelAdapter.localized("home_shelf_empty_scope", fallback: "Browse the full catalogue for this section."),
@@ -2816,6 +2876,7 @@ final class HomeStore: ObservableObject {
         heroRotationTask = nil
         guard visible,
               sceneActive,
+              !verticalScrollActive,
               !heroInteractionActive,
               !reduceMotion,
               !voiceOverRunning,
@@ -2830,7 +2891,7 @@ final class HomeStore: ObservableObject {
                 try? await Task<Never, Never>.sleep(
                     nanoseconds: 7_000_000_000
                 )
-                guard !Task.isCancelled, let self else { return }
+                guard !Task.isCancelled, let self, !self.verticalScrollActive else { return }
                 self.advanceHero()
             }
         }
@@ -2846,6 +2907,7 @@ final class HomeStore: ObservableObject {
         let rotationGeneration = promotionRotationGeneration
         guard visible,
               sceneActive,
+              !verticalScrollActive,
               !promotionInteractionActive,
               !voiceOverRunning,
               !switchControlRunning,
@@ -2870,6 +2932,7 @@ final class HomeStore: ObservableObject {
                   rotationGeneration == self.promotionRotationGeneration,
                   self.visible,
                   self.sceneActive,
+                  !self.verticalScrollActive,
                   !self.promotionInteractionActive,
                   !self.voiceOverRunning,
                   !self.switchControlRunning,

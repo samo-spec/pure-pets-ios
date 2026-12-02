@@ -18,8 +18,8 @@ extension PPExpandableChatCell {
                         pipeline: avatarPipeline
                     )
 
-                    VStack(alignment: .leading, spacing: 7) {
-                        identityRow
+                    VStack(alignment: .leading, spacing: 4) {
+                        displayName
 
                         PPChatActivityPreviewView(
                             activity: thread.lastActivity,
@@ -28,8 +28,10 @@ extension PPExpandableChatCell {
                             isUnread: effectiveUnreadCount > 0,
                             brand: style.brand,
                             animationsEnabled: animationsEnabled,
-                            lineLimit: dynamicTypeSize.isAccessibilitySize ? 2 : 1
+                            lineLimit: 2
                         )
+
+                        timestamp
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -53,12 +55,12 @@ extension PPExpandableChatCell {
 
             Button(action: toggleExpanded) {
                 ZStack {
-                    Circle()
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .fill(isExpanded ? style.brandSoft : style.quietFill)
                         .frame(width: 38, height: 38)
 
-                    Circle()
-                        .stroke(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(
                             isExpanded
                             ? style.brand.opacity(0.38)
                             : style.separator.opacity(borderOpacity),
@@ -67,7 +69,7 @@ extension PPExpandableChatCell {
                         .frame(width: 38, height: 38)
 
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 13, weight: .heavy))
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(isExpanded ? style.brand : Color.secondary)
                         .rotationEffect(.degrees(isExpanded ? 180 : 0))
                 }
@@ -82,35 +84,7 @@ extension PPExpandableChatCell {
         }
         .padding(.leading, style.horizontalPadding)
         .padding(.trailing, 10)
-        .padding(.vertical, 6)
-    }
-
-    @ViewBuilder
-    var identityRow: some View {
-        if #available(iOS 16.0, *) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) {
-                    displayName
-
-                    Spacer(minLength: 8)
-
-                    timestamp
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    displayName
-                    timestamp
-                }
-            }
-        } else {
-            HStack(spacing: 6) {
-                displayName
-
-                Spacer(minLength: 8)
-
-                timestamp
-            }
-        }
+        .padding(.vertical, 8)
     }
 
     var displayName: some View {
@@ -135,7 +109,7 @@ extension PPExpandableChatCell {
             .font(Font.ppBeirutiRegular(size: 12, relativeTo: .caption))
             .foregroundStyle(effectiveUnreadCount > 0 ? Color.primary : Color.secondary)
             .monospacedDigit()
-            .lineLimit(1)
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
     }
 
 }

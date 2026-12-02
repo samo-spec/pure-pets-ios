@@ -28,21 +28,21 @@ public struct PPChatCellStyle {
 
     public init(
         brand: Color,
-        cornerRadius: CGFloat = 26,
+        cornerRadius: CGFloat = 22,
         compactCornerRadius: CGFloat = 17,
-        collapsedCornerRadius: CGFloat = 22,
+        collapsedCornerRadius: CGFloat = 18,
         avatarSize: CGFloat = 54,
         outerHorizontalInset: CGFloat = 14,
-        outerVerticalInset: CGFloat = 7,
-        horizontalPadding: CGFloat = 16,
+        outerVerticalInset: CGFloat = 10,
+        horizontalPadding: CGFloat = 14,
         verticalPadding: CGFloat = 13,
-        rowSpacing: CGFloat = 12,
+        rowSpacing: CGFloat = 10,
         sectionSpacing: CGFloat = 16,
         minimumSummaryHeight: CGFloat = 78,
         minimumTouchTarget: CGFloat = 44,
         composerHeight: CGFloat = 48,
-        shadowRadius: CGFloat = 14,
-        shadowYOffset: CGFloat = 6
+        shadowRadius: CGFloat = 7,
+        shadowYOffset: CGFloat = 3
     ) {
         self.brand = brand
         self.cornerRadius = cornerRadius
@@ -131,7 +131,7 @@ extension PPChatCellStyle {
     /// Resting elevation opacity — a whisper of depth so collapsed rows read
     /// as floating cards without visual noise.
     func restingShadowOpacity(_ scheme: ColorScheme) -> Double {
-        scheme == .dark ? 0.22 : 0.055
+        scheme == .dark ? 0.15 : 0.025
     }
 
     /// Lifted elevation opacity while expanded. The delta from resting is what

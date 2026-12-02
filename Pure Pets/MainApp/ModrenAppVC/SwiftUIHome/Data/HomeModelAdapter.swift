@@ -159,7 +159,7 @@ enum HomeModelAdapter {
             }
             let configuredVisibility =
                 (row["visible"] as? NSNumber)?.boolValue ?? true
-            let isVisible = configuredVisibility && (identifier != 9 || premiumCareVisible)
+            let isVisible = configuredVisibility
             resolvedSections.append(
                 HomeConfigSection(
                     id: identifier,

@@ -239,11 +239,10 @@ extension HomeCategoryModel {
                 if let en, !en.isEmpty { textBag.append(en.lowercased()) }
                 let name: String? = mainKind.kindName
                 if let name, !name.isEmpty { textBag.append(name.lowercased()) }
-            } else {
-                if let ar = ((raw.value(forKey: "KindNameAr") as? String) ?? (raw.value(forKey: "kindNameAr") as? String))?.lowercased() { textBag.append(ar) }
-                if let en = ((raw.value(forKey: "KindNameEn") as? String) ?? (raw.value(forKey: "kindNameEn") as? String))?.lowercased() { textBag.append(en) }
-                if let name = ((raw.value(forKey: "KindName") as? String) ?? (raw.value(forKey: "kindName") as? String))?.lowercased() { textBag.append(name) }
             }
+            // A non-MainKindsModel may be a legacy or test object. Its
+            // presentation title remains authoritative; arbitrary KVC would
+            // raise NSUnknownKeyException rather than return nil.
             let joinedText = textBag.joined(separator: " ")
 
             func matchesAny(_ tokens: [String]) -> Bool {
@@ -300,11 +299,6 @@ extension HomeCategoryModel {
                 if !iconName.isEmpty, UIImage(systemName: iconName) != nil {
                     return iconName
                 }
-            }
-        } else if let rawIcon = (raw.value(forKey: "KindIconName") as? String) ?? (raw.value(forKey: "kindIconName") as? String) {
-            let iconName = rawIcon.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !iconName.isEmpty, UIImage(systemName: iconName) != nil {
-                return iconName
             }
         }
 
@@ -430,7 +424,7 @@ struct HomeConfigModel {
         sections: [
             HomeConfigSection(id: 20, type: "PPHomeSectionPureLens", isVisible: true, metadata: [:]),
             HomeConfigSection(id: 15, type: "PPHomeSectionPremiumSearch", isVisible: true, metadata: [:]),
-            HomeConfigSection(id: 17, type: "PPHomeSectionMarketplaceHero", isVisible: true, metadata: [:]),
+            HomeConfigSection(id: 17, type: "PPHomeSectionMarketplaceHero", isVisible: false, metadata: [:]),
             HomeConfigSection(id: 16, type: "PPHomeSectionProviderCategoryNav", isVisible: false, metadata: [:]),
             HomeConfigSection(id: 0, type: "PPHomeSectionHero", isVisible: true, metadata: [:]),
             HomeConfigSection(id: 5, type: "PPHomeSectionMainKinds", isVisible: true, metadata: [:]),

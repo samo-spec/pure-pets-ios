@@ -63,6 +63,43 @@
     [self attachScreen:app name:@"Home at accessibility type size"];
 }
 
+// Physical-device Home frame-pacing benchmark. Record comparable warm-cache
+// runs using the same account, data, device, orientation and build configuration.
+- (void)testHomeVerticalScrollPerformance {
+    XCUIApplication *app = [self launchHomeWithArguments:@[]];
+    XCUIElement *scroll = app.scrollViews[@"home.verticalScroll"];
+    CGFloat largestHeight = 0;
+    if (!scroll.exists) { scroll = nil;
+    for (XCUIElement *candidate in app.scrollViews.allElementsBoundByIndex) {
+        CGRect frame = candidate.frame;
+        if (candidate.exists && CGRectGetHeight(frame) > largestHeight &&
+            CGRectGetHeight(frame) >= CGRectGetHeight(app.frame) * 0.35) {
+            scroll = candidate;
+            largestHeight = CGRectGetHeight(frame);
+        }
+    }
+    }
+    XCTAssertNotNil(scroll, @"The vertical Home feed must be accessible");
+    if (!scroll) { return; }
+
+    // Warm the feed once before measuring steady-state scrolling.
+    [scroll swipeUp];
+    [scroll swipeDown];
+    XCTMeasureOptions *options = [[XCTMeasureOptions alloc] init];
+    options.iterationCount = 3;
+    [self measureWithMetrics:@[XCTOSSignpostMetric.scrollingAndDecelerationMetric]
+                     options:options block:^{
+        for (NSInteger pass = 0; pass < 3; pass++) {
+            [scroll swipeUp];
+        }
+        for (NSInteger pass = 0; pass < 3; pass++) {
+            [scroll swipeDown];
+        }
+    }];
+    XCTAssertTrue([app.buttons[@"home.search.open"] exists], @"Home chrome must remain reachable");
+    [self attachScreen:app name:@"Home after repeated vertical scrolling"];
+}
+
 - (void)testLaunchPerformance {
     if (@available(macOS 10.15, iOS 13.0, tvOS 13.0, watchOS 7.0, *)) {
         // This measures how long it takes to launch your application.

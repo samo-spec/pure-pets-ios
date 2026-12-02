@@ -54,7 +54,7 @@ public final class PPHomeHostingController: UIViewController {
         ])
         hostingController.didMove(toParent: self)
 
-        stateCancellable = store.$state
+        stateCancellable = store.$committedState
             .map(\.phase)
             .removeDuplicates()
             .sink { [weak self] phase in

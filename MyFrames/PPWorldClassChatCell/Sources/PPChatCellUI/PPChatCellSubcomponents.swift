@@ -25,17 +25,21 @@ struct PPChatAvatarView: View {
         _loader = StateObject(wrappedValue: PPAvatarImageLoader(pipeline: pipeline))
     }
 
+    private var avatarShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: 16, style: .continuous)
+    }
+
     var body: some View {
         ZStack {
-            Circle()
+            avatarShape
                 .fill(haloColor)
                 .frame(width: style.avatarSize + 6, height: style.avatarSize + 6)
 
             avatarContent
                 .frame(width: style.avatarSize, height: style.avatarSize)
-                .clipShape(Circle())
+                .clipShape(avatarShape)
                 .overlay {
-                    Circle()
+                    avatarShape
                         .stroke(
                             isUnread
                             ? style.brand.opacity(colorScheme == .dark ? 0.72 : 0.52)
@@ -82,7 +86,7 @@ struct PPChatAvatarView: View {
 
     private var fallback: some View {
         ZStack {
-            Circle()
+            avatarShape
                 .fill(style.brand.opacity(colorScheme == .dark ? 0.18 : 0.10))
 
             Text(thread.initials)

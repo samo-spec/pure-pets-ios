@@ -1,8 +1,27 @@
+import Combine
 import CoreLocation
 import XCTest
 @testable import Pure_Pets
 
 final class PPHomeSwiftUIMigrationTests: XCTestCase {
+    @MainActor
+    func testCarouselCursorPublishesOnlyChangesAndClampsAfterRefresh() {
+        let selection = HomeCarouselSelection()
+        var observed: [Int] = []
+        let subscription = selection.$index.dropFirst().sink { observed.append($0) }
+        defer { subscription.cancel() }
+
+        selection.select(0)
+        selection.select(4)
+        selection.select(4)
+        selection.clamp(toCount: 3)
+        selection.clamp(toCount: 3)
+        selection.clamp(toCount: 0)
+
+        XCTAssertEqual(observed, [4, 2, 0])
+        XCTAssertEqual(selection.index, 0)
+    }
+
     private func product(_ id: String) -> PetAccessory {
         let product = PetAccessory()
         product.accessoryID = id

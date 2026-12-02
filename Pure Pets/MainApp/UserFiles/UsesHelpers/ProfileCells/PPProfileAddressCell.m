@@ -59,16 +59,22 @@
     titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     titleLabel.font = [GM boldFontWithSize:15.0] ?: [UIFont systemFontOfSize:15.0 weight:UIFontWeightSemibold];
     titleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
-    titleLabel.numberOfLines = 1;
+    titleLabel.numberOfLines = 0;
+    titleLabel.adjustsFontForContentSizeCategory = YES;
+    titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleHeadline] scaledFontForFont:titleLabel.font];
     [self.contentView addSubview:titleLabel];
     self.titleLabel = titleLabel;
 
     UILabel *badgeLabel = [[UILabel alloc] init];
     badgeLabel.translatesAutoresizingMaskIntoConstraints = NO;
     badgeLabel.font = [GM boldFontWithSize:11.0] ?: [UIFont systemFontOfSize:11.0 weight:UIFontWeightSemibold];
-    badgeLabel.textColor = UIColor.whiteColor;
-    badgeLabel.backgroundColor = AppPrimaryClr ?: UIColor.systemOrangeColor;
+    badgeLabel.textColor = AppPrimaryClr ?: UIColor.labelColor;
+    badgeLabel.backgroundColor = [(AppPrimaryClr ?: UIColor.labelColor) colorWithAlphaComponent:0.12];
     badgeLabel.textAlignment = NSTextAlignmentCenter;
+    badgeLabel.adjustsFontForContentSizeCategory = YES;
+    badgeLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleCaption2] scaledFontForFont:badgeLabel.font];
+    [badgeLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [badgeLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     badgeLabel.layer.cornerRadius = 10.0;
     badgeLabel.layer.masksToBounds = YES;
     badgeLabel.text = kLang(@"Default");
@@ -80,6 +86,8 @@
     detailLabel.font = [GM MidFontWithSize:13.0] ?: [UIFont systemFontOfSize:13.0 weight:UIFontWeightRegular];
     detailLabel.textColor = [UIColor secondaryLabelColor];
     detailLabel.numberOfLines = 0;
+    detailLabel.adjustsFontForContentSizeCategory = YES;
+    detailLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline] scaledFontForFont:detailLabel.font];
     [self.contentView addSubview:detailLabel];
     self.detailLabel = detailLabel;
 
@@ -90,27 +98,53 @@
     [self.contentView addSubview:chevronView];
     self.chevronView = chevronView;
 
+    UIView *locationPlate = [UIView new];
+    locationPlate.translatesAutoresizingMaskIntoConstraints = NO;
+    locationPlate.backgroundColor = [(AppPrimaryClr ?: UIColor.labelColor) colorWithAlphaComponent:0.09];
+    locationPlate.layer.cornerRadius = 12.0;
+    locationPlate.layer.cornerCurve = kCACornerCurveContinuous;
+    locationPlate.accessibilityElementsHidden = YES;
+    UIImageView *location = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"mappin.and.ellipse"]];
+    location.translatesAutoresizingMaskIntoConstraints = NO;
+    location.tintColor = AppPrimaryClr;
+    location.contentMode = UIViewContentModeScaleAspectFit;
+    [locationPlate addSubview:location];
+    [self.contentView addSubview:locationPlate];
+    UIView *badgeSpacer = [UIView new];
+    [badgeSpacer setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    UIStackView *badgeRow = [[UIStackView alloc] initWithArrangedSubviews:@[badgeLabel, badgeSpacer]];
+    badgeRow.axis = UILayoutConstraintAxisHorizontal;
+    badgeRow.alignment = UIStackViewAlignmentCenter;
+    badgeRow.semanticContentAttribute = PPProfileCurrentSemanticAttribute();
+    badgeRow.distribution = UIStackViewDistributionFill;
+    UIStackView *addressIdentityStack = [[UIStackView alloc] initWithArrangedSubviews:@[titleLabel, detailLabel, badgeRow]];
+    addressIdentityStack.translatesAutoresizingMaskIntoConstraints = NO;
+    addressIdentityStack.axis = UILayoutConstraintAxisVertical;
+    addressIdentityStack.spacing = 5;
+    [self.contentView addSubview:addressIdentityStack];
     [NSLayoutConstraint activateConstraints:@[
+        [locationPlate.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:14],
+        [locationPlate.topAnchor constraintEqualToAnchor:addressIdentityStack.topAnchor],
+        [locationPlate.widthAnchor constraintEqualToConstant:38],
+        [locationPlate.heightAnchor constraintEqualToConstant:38],
+        [location.centerXAnchor constraintEqualToAnchor:locationPlate.centerXAnchor],
+        [location.centerYAnchor constraintEqualToAnchor:locationPlate.centerYAnchor],
+        [location.widthAnchor constraintEqualToConstant:20],
+        [location.heightAnchor constraintEqualToConstant:20],
+        [addressIdentityStack.leadingAnchor constraintEqualToAnchor:locationPlate.trailingAnchor constant:10],
+        [addressIdentityStack.trailingAnchor constraintEqualToAnchor:chevronView.leadingAnchor constant:-10],
+        [addressIdentityStack.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:14],
+        [addressIdentityStack.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-14],
+        [locationPlate.bottomAnchor constraintLessThanOrEqualToAnchor:self.contentView.bottomAnchor constant:-14],
+        [badgeLabel.widthAnchor constraintGreaterThanOrEqualToConstant:64],
+        [badgeLabel.heightAnchor constraintGreaterThanOrEqualToConstant:20],
         [chevronView.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
-        [chevronView.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-18.0],
-        [chevronView.widthAnchor constraintEqualToConstant:14.0],
-        [chevronView.heightAnchor constraintEqualToConstant:14.0],
-
-        [titleLabel.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:14.0],
-        [titleLabel.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:18.0],
-        [titleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:badgeLabel.leadingAnchor constant:-8.0],
-        [titleLabel.heightAnchor constraintGreaterThanOrEqualToConstant:12.0],
-        
-        [badgeLabel.centerYAnchor constraintEqualToAnchor:titleLabel.centerYAnchor],
-        [badgeLabel.trailingAnchor constraintEqualToAnchor:chevronView.leadingAnchor constant:-10.0],
-        [badgeLabel.widthAnchor constraintGreaterThanOrEqualToConstant:54.0],
-        [badgeLabel.heightAnchor constraintEqualToConstant:20.0],
-
-        [detailLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:8.0],
-        [detailLabel.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
-        [detailLabel.trailingAnchor constraintEqualToAnchor:chevronView.leadingAnchor constant:-10.0],
-        [detailLabel.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-14.0]
+        [chevronView.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-14],
+        [chevronView.widthAnchor constraintEqualToConstant:14],
+        [chevronView.heightAnchor constraintEqualToConstant:14]
     ]];
+    self.isAccessibilityElement = YES;
+    self.accessibilityTraits = UIAccessibilityTraitButton;
 }
 
 - (void)configureWithAddress:(PPAddressModel *)address
@@ -123,7 +157,9 @@
     self.detailLabel.text = address.displayName ?: @"";
     self.detailLabel.textAlignment = Language.alignmentForCurrentLanguage;
     self.badgeLabel.hidden = !address.isDefault;
-    self.titleLabel.textColor = address.isDefault ? (AppPrimaryClr ?: UIColor.labelColor) : (AppPrimaryTextClr ?: UIColor.labelColor);
+    self.badgeLabel.superview.hidden = !address.isDefault;
+    self.accessibilityLabel = [@[self.titleLabel.text ?: @"", self.detailLabel.text ?: @"", address.isDefault ? (kLang(@"Default") ?: @"") : @""] componentsJoinedByString:@", "];
+    self.titleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
     self.chevronView.image = [UIImage systemImageNamed:PPProfileForwardChevronSymbolName()];
 }
 

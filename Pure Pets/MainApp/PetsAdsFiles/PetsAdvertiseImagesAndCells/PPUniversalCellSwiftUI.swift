@@ -6007,7 +6007,8 @@ private final class PPUniversalMirroredImageView: UIImageView {
 
     override var image: UIImage? {
         didSet {
-            if let mirroredBackgroundImageView {
+            if let mirroredBackgroundImageView, !mirroredBackgroundImageView.isHidden,
+               mirroredBackgroundImageView.image !== image {
                 let duration: TimeInterval = image == nil ? 0.0 : 0.25
                 UIView.transition(
                     with: mirroredBackgroundImageView,
@@ -6288,6 +6289,8 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
     let fillsEmptyAreaWithImageBackground: Bool
     let focusesPetFace: Bool
     let imageLoader: PPImageLoader?
+    @Environment(\.isHomeFeedShelf) private var isHomeFeedShelf
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -6423,10 +6426,15 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
 
         if let imageURL, !imageURL.isEmpty {
             let coordinator = context.coordinator
+            // A representable's first update can precede UIKit layout.
+            // Use bounded, stable Home thumbnail variants even in that case.
+            let targetSize = isHomeFeedShelf
+                ? CGSize(width: dynamicTypeSize.isAccessibilitySize ? 320 : 240, height: 144)
+                : container.bounds.size
             coordinator.task = AppRemoteImagePipeline.load(
                 urlString: imageURL,
                 cacheKey: cacheKey,
-                displaySize: container.bounds.size
+                displaySize: targetSize
             ) { [weak coordinator] image in
                 guard let coordinator,
                       coordinator.signature == signature,
@@ -6434,12 +6442,18 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
                       let targetView = coordinator.imageView else {
                     return
                 }
-                UIView.transition(
+                if isHomeFeedShelf {
+                    // Feed scrolling already supplies movement. Avoid starting
+                    // a compositor transition for every asynchronously loaded thumbnail.
+                    UIView.performWithoutAnimation { targetView.image = image }
+                } else {
+                    UIView.transition(
                     with: targetView,
                     duration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.18,
                     options: [.transitionCrossDissolve, .allowAnimatedContent]
                 ) {
                     targetView.image = image
+                    }
                 }
                 if coordinator.backgroundImageView?.isHidden == false {
                     coordinator.backgroundImageView?.image = image
@@ -6468,7 +6482,11 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
         weak var backgroundImageView: UIImageView?
         weak var washView: UIView?
 
+        private var backgroundVisible: Bool?
+
         func setImageBackgroundVisible(_ visible: Bool) {
+            guard backgroundVisible != visible else { return }
+            backgroundVisible = visible
             backgroundImageView?.isHidden = !visible
             washView?.isHidden = !visible
             backgroundImageView?.alpha = visible ? 0.24 : 0

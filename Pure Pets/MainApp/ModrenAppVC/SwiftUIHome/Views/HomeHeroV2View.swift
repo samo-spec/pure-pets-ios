@@ -221,21 +221,31 @@ struct HomeHeroV2View: View {
         .padding(.vertical, PPSpace.md)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
-            if page.kind == .marketplace && selectedCategoryID == nil {
-                heroShape.fill(colorScheme == .dark ? Color.ppSurfaceElevated : Color.white)
+            if page.kind == .marketplace {
+                HomeMarketplaceHeroSurface(
+                    shape: heroShape,
+                    accent: sourceAccent(page)
+                )
             } else {
                 heroShape.fill(Color.ppSurfaceElevated)
                     .overlay { heroShape.fill(Color(uiColor: sourceAccent(page)).opacity(colorScheme == .dark ? 0.10 : 0.045)) }
             }
         }
         .overlay {
-            // A barely visible category-tinted hairline; the surface remains the primary boundary.
-            heroShape.strokeBorder(
-                contrast == .increased ? Color.ppTextPrimary : Color(uiColor: sourceAccent(page)).opacity(colorScheme == .dark ? 0.065 : 0.045),
-                lineWidth: contrast == .increased ? 1.5 : 0.5
-            )
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+            if page.kind == .marketplace {
+                HomeMarketplaceHeroPerimeter(
+                    shape: heroShape,
+                    accent: sourceAccent(page)
+                )
+            } else {
+                // Preserve the existing perimeter for every other page kind.
+                heroShape.strokeBorder(
+                    contrast == .increased ? Color.ppTextPrimary : Color(uiColor: sourceAccent(page)).opacity(colorScheme == .dark ? 0.065 : 0.045),
+                    lineWidth: contrast == .increased ? 1.5 : 0.5
+                )
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: page.id)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: selectedCategoryID)
@@ -477,7 +487,6 @@ private struct HomeHeroV2PlateRenderer: UIViewRepresentable {
         private var lastSize: CGSize = .zero
         private var applicationActive = false
         private var motionUpdateScheduled = false
-        private var motionSettleWork: DispatchWorkItem?
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -566,7 +575,7 @@ private struct HomeHeroV2PlateRenderer: UIViewRepresentable {
                     observedScrollView = scroll
                     scrollObservations = [
                         scroll.observe(\.contentOffset, options: [.new]) { [weak self] _, _ in
-                            Task { @MainActor [weak self] in self?.scheduleMotionUpdate() }
+                            MainActor.assumeIsolated { self?.scheduleMotionUpdate() }
                         }
                     ]
                     return
@@ -576,18 +585,17 @@ private struct HomeHeroV2PlateRenderer: UIViewRepresentable {
         }
 
         private func scheduleMotionUpdate() {
-            if !motionUpdateScheduled {
-                motionUpdateScheduled = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
-                    guard let self else { return }
-                    self.motionUpdateScheduled = false
-                    self.updateMotion()
+            guard !motionUpdateScheduled else { return }
+            motionUpdateScheduled = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+                guard let self else { return }
+                self.motionUpdateScheduled = false
+                self.updateMotion()
+                if let scroll = self.observedScrollView,
+                   scroll.isDragging || scroll.isDecelerating || scroll.isTracking {
+                    self.scheduleMotionUpdate()
                 }
             }
-            motionSettleWork?.cancel()
-            let settle = DispatchWorkItem { [weak self] in self?.updateMotion() }
-            motionSettleWork = settle
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: settle)
         }
 
         private var isInViewport: Bool {
@@ -636,8 +644,6 @@ private struct HomeHeroV2PlateRenderer: UIViewRepresentable {
         }
 
         func stop() {
-            motionSettleWork?.cancel()
-            motionSettleWork = nil
             scrollObservations.removeAll()
             lifecycleObservers.forEach(NotificationCenter.default.removeObserver)
             lifecycleObservers.removeAll()
@@ -1197,6 +1203,114 @@ enum HomeHeroV2Palette {
         return (0.2126 * linear(red))
             + (0.7152 * linear(green))
             + (0.0722 * linear(blue))
+    }
+}
+
+// MARK: - Sovereign V11 Marketplace surface
+
+/// A source-bound, opaque optical enamel palette. A small neutral anchor
+/// prevents very pale category colors from disappearing into the Home canvas.
+/// No extra animation, material sampling, blur, shadow, or layout measurement.
+@available(iOS 15.0, *)
+private struct HomeMarketplaceHeroSurface: View {
+    let shape: RoundedRectangle
+    let accent: UIColor
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        let palette = HomeMarketplaceHeroSurfacePalette(
+            accent: accent,
+            isDark: colorScheme == .dark
+        )
+        shape.fill(Color.ppSurfaceElevated)
+            .overlay {
+                if reduceTransparency {
+                    shape.fill(Color(uiColor: palette.copyField))
+                } else {
+                    shape.fill(LinearGradient(
+                        colors: [
+                            Color(uiColor: palette.copyField),
+                            Color(uiColor: palette.middleField),
+                            Color(uiColor: palette.artworkField)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ))
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+@available(iOS 15.0, *)
+private struct HomeMarketplaceHeroPerimeter: View {
+    let shape: RoundedRectangle
+    let accent: UIColor
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var increasedContrast: Bool { contrast == .increased }
+
+    var body: some View {
+        let palette = HomeMarketplaceHeroSurfacePalette(
+            accent: accent,
+            isDark: colorScheme == .dark
+        )
+        Group {
+            if increasedContrast || reduceTransparency {
+                shape.strokeBorder(
+                    increasedContrast ? Color.ppTextPrimary : Color(uiColor: palette.edgeAnchor),
+                    lineWidth: increasedContrast ? 1.5 : 1
+                )
+            } else {
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color(uiColor: palette.edgeHighlight),
+                            Color(uiColor: palette.edgeAnchor),
+                            Color(uiColor: palette.edgeDeep)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1
+                )
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct HomeMarketplaceHeroSurfacePalette {
+    let copyField: UIColor
+    let middleField: UIColor
+    let artworkField: UIColor
+    let edgeHighlight: UIColor
+    let edgeAnchor: UIColor
+    let edgeDeep: UIColor
+
+    init(accent: UIColor, isDark: Bool) {
+        let traits = UITraitCollection(userInterfaceStyle: isDark ? .dark : .light)
+        let base = UIColor.ppSurfaceElevated.resolvedColor(with: traits)
+        let ink = UIColor.ppTextPrimary.resolvedColor(with: traits)
+        let tint = HomeHeroV2Palette.sourceAccent(accent, traits: traits)
+        let neutral = HomeHeroV2Palette.blend(ink, with: base, ratio: isDark ? 0.045 : 0.035)
+        copyField = HomeHeroV2Palette.blend(tint, with: neutral, ratio: isDark ? 0.12 : 0.09)
+        middleField = HomeHeroV2Palette.blend(tint, with: neutral, ratio: isDark ? 0.16 : 0.14)
+        artworkField = HomeHeroV2Palette.blend(tint, with: neutral, ratio: isDark ? 0.21 : 0.19)
+
+        // The edge has a neutral contrast floor rather than a low-opacity
+        // category-only stroke, so even nearly-white species colors remain legible.
+        let edgeBase = HomeHeroV2Palette.blend(ink, with: base, ratio: isDark ? 0.35 : 0.28)
+        edgeAnchor = HomeHeroV2Palette.blend(tint, with: edgeBase, ratio: isDark ? 0.34 : 0.38)
+        edgeHighlight = HomeHeroV2Palette.blend(edgeAnchor, with: edgeBase, ratio: 0.74)
+        edgeDeep = HomeHeroV2Palette.blend(ink, with: edgeAnchor, ratio: 0.12)
     }
 }
 

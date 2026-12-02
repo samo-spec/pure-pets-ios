@@ -248,7 +248,7 @@ struct PPCommunityGatewayScreen: View {
     var body: some View {
         NavigationView {
             ZStack {
-                CommunityAmbientCanvas()
+                Color.ppBackground.ignoresSafeArea()
                 content
             }
             .background {
@@ -279,11 +279,15 @@ struct PPCommunityGatewayScreen: View {
                 isPresented: $showsQuickReportDialog,
                 titleVisibility: .visible
             ) {
-                Button(PPAdoptLang("community_report_missing")) {
-                    presentedQuickForm = .missing
+                if store.configuration?.missingPetsEnabled == true {
+                    Button(PPAdoptLang("community_report_missing")) {
+                        presentedQuickForm = .missing
+                    }
                 }
-                Button(PPAdoptLang("community_report_found")) {
-                    presentedQuickForm = .found
+                if store.configuration?.foundPetReportsEnabled == true {
+                    Button(PPAdoptLang("community_report_found")) {
+                        presentedQuickForm = .found
+                    }
                 }
                 Button(PPAdoptLang("Cancel"), role: .cancel) { }
             }
@@ -321,215 +325,241 @@ struct PPCommunityGatewayScreen: View {
         }
     }
 
+    // SOV11 — one welcoming story, a distinct recovery lane, and a personal workspace.
     private var gateway: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: isPad ? 26 : 18) {
-                CommunityGatewayHeader(onClose: onClose)
-
-                CommunitySanctuaryHero(
-                    isPad: isPad,
-                    onExploreAdoption: { opensAdoption = true },
-                    onQuickReport: { showsQuickReportDialog = true }
-                )
-
-                featureBentoGrid
-
-                quickEmergencyBanner
-
-                pillarsOfTrust
-            }
-            .frame(maxWidth: 1100)
-            .padding(.horizontal, isPad ? 32 : 18)
-            .padding(.bottom, 36)
-        }
-    }
-
-    // MARK: - Bento Grid
-    private var featureBentoGrid: some View {
-        VStack(spacing: 14) {
-            let hasLostFound = store.configuration?.missingPetsEnabled == true || store.configuration?.foundPetReportsEnabled == true
-
-            if isPad {
-                LazyVGrid(
-                    columns: [
-                        GridItem(.flexible(), spacing: 16),
-                        GridItem(.flexible(), spacing: 16)
-                    ],
-                    spacing: 16
-                ) {
-                    adoptionCard
-                    if hasLostFound {
-                        lostFoundCard
+        VStack(spacing: 0) {
+            sovereignGatewayHeader
+                .padding(.horizontal, isPad ? 32 : 18)
+                .padding(.vertical, 8)
+                .background(Color.ppBackground)
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 20) {
+                    sovereignAdoptionHero
+                    if store.configuration?.missingPetsEnabled == true || store.configuration?.foundPetReportsEnabled == true {
+                        sovereignReportPanel
                     }
-                    activityCard
-                    savedCard
-                    if store.configuration?.organizationsEnabled == true {
-                        organizationsCard
+                    Text(PPAdoptLang("community_sov11_your_space"))
+                        .font(CommunityFont.bold(23, relativeTo: .title2))
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                    VStack(spacing: 1) {
+                        NavigationLink {
+                            CommunityActivityScreen(messagingEnabled: store.configuration?.messagingEnabled ?? false)
+                        } label: {
+                            sovereignGatewayRow(symbol: "clock.arrow.circlepath", tint: .blue,
+                                title: PPAdoptLang("community_activity_title"), message: PPAdoptLang("community_activity_message"))
+                        }
+                        .buttonStyle(CommunityPressStyle())
+                        Divider().padding(.horizontal, 16)
+                        NavigationLink {
+                            CommunitySavedScreen(sightingsEnabled: store.configuration?.sightingsEnabled ?? false)
+                        } label: {
+                            sovereignGatewayRow(symbol: "bookmark", tint: .indigo,
+                                title: PPAdoptLang("community_saved_title"), message: PPAdoptLang("community_saved_message"))
+                        }
+                        .buttonStyle(CommunityPressStyle())
+                        if store.configuration?.organizationsEnabled == true {
+                            Divider().padding(.horizontal, 16)
+                            NavigationLink {
+                                CommunityOrganizationsScreen()
+                            } label: {
+                                sovereignGatewayRow(symbol: "checkmark.seal", tint: CommunityPalette.safe,
+                                    title: PPAdoptLang("community_organizations_title"), message: PPAdoptLang("community_organizations_message"))
+                            }
+                            .buttonStyle(CommunityPressStyle())
+                        }
                     }
+                    .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    pillarsOfTrust
                 }
-            } else {
-                if hasLostFound {
-                    adoptionCard
-                    lostFoundCard
-                    HStack(spacing: 12) {
-                        activityCard
-                        savedCard
-                    }
-                    if store.configuration?.organizationsEnabled == true {
-                        organizationsCard
-                    }
-                } else {
-                    adoptionCard
-                    HStack(spacing: 12) {
-                        activityCard
-                        savedCard
-                    }
-                    if store.configuration?.organizationsEnabled == true {
-                        organizationsCard
-                    }
-                }
+                .frame(maxWidth: 850)
+                .padding(.horizontal, isPad ? 32 : 18)
+                .padding(.top, 10)
+                .padding(.bottom, 30)
+                .frame(maxWidth: .infinity)
             }
         }
     }
 
-    // MARK: - Individual Feature Cards
-    private var adoptionCard: some View {
-        NavigationLink {
-            CommunityAdoptionDestination(onSelect: onSelectAdoption, onCreate: onCreateAdoption)
-        } label: {
-            CommunityAdoptionShowcaseCard()
-        }
-        .buttonStyle(CommunityPressStyle())
-    }
-
-    @ViewBuilder
-    private var lostFoundCard: some View {
-        if let config = store.configuration, config.missingPetsEnabled || config.foundPetReportsEnabled {
-            NavigationLink {
-                CommunityLostFoundScreen(configuration: config)
-            } label: {
-                CommunityLostFoundBeaconCard()
-            }
-            .buttonStyle(CommunityPressStyle())
-        }
-    }
-
-    private var activityCard: some View {
-        NavigationLink {
-            CommunityActivityScreen(messagingEnabled: store.configuration?.messagingEnabled ?? false)
-        } label: {
-            CommunityFeatureTile(
-                symbol: "clock.arrow.circlepath",
-                color: Color.blue,
-                title: PPAdoptLang("community_activity_title"),
-                message: PPAdoptLang("community_activity_message"),
-                tag: Language.isRTL() ? "محادثات مشفرة 🔒" : "Encrypted 🔒"
-            )
-        }
-        .buttonStyle(CommunityPressStyle())
-    }
-
-    private var savedCard: some View {
-        NavigationLink {
-            CommunitySavedScreen(sightingsEnabled: store.configuration?.sightingsEnabled ?? false)
-        } label: {
-            CommunityFeatureTile(
-                symbol: "bookmark.fill",
-                color: Color.indigo,
-                title: PPAdoptLang("community_saved_title"),
-                message: PPAdoptLang("community_saved_message"),
-                tag: Language.isRTL() ? "سجلات محفوظة" : "Saved"
-            )
-        }
-        .buttonStyle(CommunityPressStyle())
-    }
-
-    @ViewBuilder
-    private var organizationsCard: some View {
-        if store.configuration?.organizationsEnabled == true {
-            NavigationLink {
-                CommunityOrganizationsScreen()
-            } label: {
-                CommunityFeatureTile(
-                    symbol: "checkmark.seal.fill",
-                    color: CommunityPalette.safe,
-                    title: PPAdoptLang("community_organizations_title"),
-                    message: PPAdoptLang("community_organizations_message"),
-                    tag: Language.isRTL() ? "شركاء معتمدون" : "Verified"
-                )
-            }
-            .buttonStyle(CommunityPressStyle())
-        }
-    }
-
-    // MARK: - Quick Emergency Banner
-    private var quickEmergencyBanner: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Image(systemName: "bolt.shield.fill")
+    private var sovereignGatewayHeader: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Button(action: onClose) {
+                Image(systemName: layoutDirection == .rightToLeft ? "chevron.right" : "chevron.left")
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Color.orange)
-                    .accessibilityHidden(true)
-                Text(PPAdoptLang("community_quick_report_title"))
-                    .font(CommunityFont.bold(15, relativeTo: .headline))
                     .foregroundStyle(Color.ppTextPrimary)
-                Spacer()
+                    .frame(width: 44, height: 44)
+                    .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
+            .buttonStyle(CommunityPressStyle())
+            .accessibilityLabel(PPAdoptLang("Close"))
+            Text(PPAdoptLang("community_title"))
+                .font(CommunityFont.bold(26, relativeTo: .title2))
+                .foregroundStyle(Color.ppTextPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            Image(systemName: "pawprint")
+                .font(.system(size: 23, weight: .medium))
+                .foregroundStyle(CommunityPalette.adoption)
+                .accessibilityHidden(true)
+        }
+    }
 
-            Text(PPAdoptLang("community_quick_report_prompt"))
-                .font(CommunityFont.regular(13, relativeTo: .subheadline))
+    private var sovereignAdoptionHero: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            HStack {
+                Image(systemName: "heart.text.square")
+                    .font(.system(size: 26, weight: .medium))
+                    .foregroundStyle(CommunityPalette.adoption)
+                    .frame(width: 54, height: 54)
+                    .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+                    .accessibilityHidden(true)
+                Spacer(minLength: 0)
+                Image(systemName: "pawprint.fill")
+                    .font(.system(size: 36, weight: .light))
+                    .foregroundStyle(CommunityPalette.adoption.opacity(0.25))
+                    .accessibilityHidden(true)
+            }
+            Text(PPAdoptLang("community_hero_title"))
+                .font(CommunityFont.bold(32, relativeTo: .largeTitle))
+                .foregroundStyle(Color.ppTextPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Text(PPAdoptLang("community_subtitle"))
+                .font(CommunityFont.regular(16, relativeTo: .body))
                 .foregroundStyle(Color.ppTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-
-            HStack(spacing: 10) {
-                Button(action: {
-                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                    presentedQuickForm = .missing
-                }) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "pawprint.fill")
-                            .font(.system(size: 12, weight: .bold))
-                        Text(PPAdoptLang("community_report_missing"))
-                            .font(CommunityFont.bold(13, relativeTo: .footnote))
-                    }
-                    .foregroundStyle(Color.orange)
-                    .frame(maxWidth: .infinity, minHeight: 40)
-                    .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(Color.orange.opacity(0.24), lineWidth: 0.8)
-                    }
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                opensAdoption = true
+            } label: {
+                HStack(spacing: 12) {
+                    Text(PPAdoptLang("community_sov11_explore"))
+                        .font(CommunityFont.bold(18, relativeTo: .headline))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Image(systemName: layoutDirection == .rightToLeft ? "arrow.left" : "arrow.right")
+                        .font(.system(size: 15, weight: .semibold))
                 }
-                .buttonStyle(CommunityPressStyle())
+                .foregroundStyle(Color.ppSurface)
+                .padding(14)
+                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                .background(Color.ppTextPrimary, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+            }
+            .buttonStyle(CommunityPressStyle())
+        }
+        .padding(22)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            LinearGradient(colors: [CommunityPalette.adoption.opacity(0.15), Color.ppSurface],
+                           startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: RoundedRectangle(cornerRadius: 28, style: .continuous)
+        )
+        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous)
+            .strokeBorder(CommunityPalette.adoption.opacity(0.12), lineWidth: 0.75))
+    }
 
-                Button(action: {
-                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                    presentedQuickForm = .found
-                }) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "hand.raised.fill")
-                            .font(.system(size: 12, weight: .bold))
-                        Text(PPAdoptLang("community_report_found"))
-                            .font(CommunityFont.bold(13, relativeTo: .footnote))
+    @ViewBuilder
+    private var sovereignReportPanel: some View {
+        if let config = store.configuration, config.missingPetsEnabled || config.foundPetReportsEnabled {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center, spacing: 10) {
+                    Image(systemName: "bolt.shield")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(Color.orange)
+                        .accessibilityHidden(true)
+                    Text(PPAdoptLang("community_quick_report_title"))
+                        .font(CommunityFont.bold(23, relativeTo: .title2))
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                }
+                Text(PPAdoptLang("community_quick_report_prompt"))
+                    .font(CommunityFont.regular(15, relativeTo: .body))
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if store.configuration?.missingPetsEnabled == true {
+                    Button { presentedQuickForm = .missing } label: {
+                        sovereignReportAction(symbol: "pawprint.fill", title: PPAdoptLang("community_report_missing"), tint: .orange)
                     }
-                    .foregroundStyle(Color.teal)
-                    .frame(maxWidth: .infinity, minHeight: 40)
-                    .background(Color.teal.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(Color.teal.opacity(0.24), lineWidth: 0.8)
+                    .buttonStyle(CommunityPressStyle())
+                }
+                if store.configuration?.foundPetReportsEnabled == true {
+                    Button { presentedQuickForm = .found } label: {
+                        sovereignReportAction(symbol: "hand.raised.fill", title: PPAdoptLang("community_report_found"), tint: .teal)
                     }
+                    .buttonStyle(CommunityPressStyle())
+                }
+                NavigationLink {
+                    CommunityLostFoundScreen(configuration: config)
+                } label: {
+                    HStack {
+                        Text(PPAdoptLang("community_sov11_browse_reports"))
+                            .font(CommunityFont.bold(16, relativeTo: .body))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Image(systemName: layoutDirection == .rightToLeft ? "chevron.left" : "chevron.right")
+                            .font(.system(size: 13, weight: .semibold))
+                    }
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(CommunityPressStyle())
             }
+            .padding(18)
+            .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
-        .padding(16)
-        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(Color.ppBorder.opacity(0.65), lineWidth: 0.8)
+    }
+
+    private func sovereignReportAction(symbol: String, title: String, tint: Color) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 38, height: 38)
+                .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .accessibilityHidden(true)
+            Text(title)
+                .font(CommunityFont.bold(16, relativeTo: .body))
+                .foregroundStyle(Color.ppTextPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Image(systemName: layoutDirection == .rightToLeft ? "arrow.left" : "arrow.right")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.ppTextSecondary)
         }
-        .shadow(color: Color.black.opacity(0.025), radius: 10, x: 0, y: 4)
+        .padding(10)
+        .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+        .background(tint.opacity(0.085), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+    }
+
+    private func sovereignGatewayRow(symbol: String, tint: Color, title: String, message: String) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(tint)
+                .frame(width: 46, height: 46)
+                .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(CommunityFont.bold(19, relativeTo: .headline))
+                    .foregroundStyle(Color.ppTextPrimary)
+                Text(message)
+                    .font(CommunityFont.regular(14, relativeTo: .subheadline))
+                    .foregroundStyle(Color.ppTextSecondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Image(systemName: layoutDirection == .rightToLeft ? "chevron.left" : "chevron.right")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.ppTextSecondary)
+                .accessibilityHidden(true)
+        }
+        .padding(15)
+        .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
+        .contentShape(Rectangle())
     }
 
     // MARK: - Pillars of Trust
@@ -556,7 +586,7 @@ struct PPCommunityGatewayScreen: View {
                 Spacer(minLength: 0)
             }
 
-            HStack(spacing: 8) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 8)], spacing: 8) {
                 TrustPill(
                     icon: "location.slash.fill",
                     title: PPAdoptLang("community_trust_badge_location_title"),

@@ -992,8 +992,10 @@ private struct PPHomeStageArtwork: View {
         )
     }
 
+    @Environment(\.homeVerticalScrollActive) private var homeVerticalScrollActive
+
     private var referencePlateMotionSuppressed: Bool {
-        reduceMotion || scenePhase != .active
+        homeVerticalScrollActive || reduceMotion || scenePhase != .active
     }
 
     /// Accessibility and lifecycle suppression resolve synchronously so the
@@ -2246,7 +2248,10 @@ private struct PPHomeMarketplaceLivingLedger: View {
     @State private var lastPresentedIdentity: String?
     @State private var isInViewport = false
     @State private var viewportResolved = false
-    @State private var latestViewportFrame: CGRect = .null
+    // Geometry is only an input to a visibility transition, never published
+    // as view state on every scrolling frame.
+    @State private var viewportSample = ViewportSample()
+    private final class ViewportSample { var frame: CGRect = .null }
     @State private var isBubblePulsing = false
 
     private var portalShellOpacity: Double {
@@ -2291,7 +2296,7 @@ private struct PPHomeMarketplaceLivingLedger: View {
         .task(id: signals.categoryID) { requestIdleSignals() }
         .onChange(of: scenePhase) { newPhase in
             if newPhase == .active {
-                updateViewportVisibility(frame: latestViewportFrame)
+                updateViewportVisibility(frame: viewportSample.frame)
             } else {
                 settleForLifecycleExit()
             }
@@ -3345,13 +3350,15 @@ private struct PPHomeMarketplaceLivingLedger: View {
         )
     }
 
+    @Environment(\.homeVerticalScrollActive) private var homeVerticalScrollActive
+
     private var referencePlateMotionSuppressed: Bool {
-        false
+        homeVerticalScrollActive || reduceMotion || scenePhase != .active || (viewportResolved && !isInViewport)
     }
 
     @MainActor
     private func updateViewportVisibility(frame: CGRect) {
-        latestViewportFrame = frame
+        viewportSample.frame = frame
         // A missing window during scene activation is not proof that the hero
         // is offscreen. Keep the viewport unresolved until both coordinate
         // spaces are trustworthy, then let the existing motion key re-evaluate.
@@ -4054,230 +4061,6 @@ private struct PPHomeStagePlaceholder: View {
                     .strokeBorder(Color.homeSeparator, lineWidth: 1)
             }
             .accessibilityHidden(true)
-    }
-}
-
-// MARK: - Partner / campaign feature
-
-/// A demoted campaign lane. Smaller than the stage, still media-led, always
-/// one feature at a time, and it keeps every configured campaign reachable
-/// through its own paging affordance.
-@available(iOS 15.0, *)
-struct PPHomePartnerFeature: View {
-    let pages: [HomeHeroPage]
-    let discloseCampaign: Bool
-    let onPrimary: (HomeHeroPage) -> Void
-
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.layoutDirection) private var layoutDirection
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    @State private var index = 0
-
-    private var page: HomeHeroPage? {
-        guard pages.indices.contains(index) else { return pages.first }
-        return pages[index]
-    }
-
-    private var accent: Color {
-        Color(hex: page?.accentHex ?? "CB2654")
-    }
-
-    private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
-    }
-
-    var body: some View {
-        Group {
-            if let page {
-                feature(page)
-            } else {
-                EmptyView()
-            }
-        }
-        .onChange(of: pages.map(\.id)) { _ in
-            index = min(index, max(0, pages.count - 1))
-        }
-    }
-
-    private func feature(_ page: HomeHeroPage) -> some View {
-        VStack(alignment: .leading, spacing: PPSpace.md) {
-            PPHomeSectionHeading(
-                eyebrow: discloseCampaign
-                    ? PPHomeZoneCopy.campaignDisclosure
-                    : nil,
-                title: PPHomeZoneCopy.partnerFeatureTitle,
-                subtitle: nil
-            )
-            .padding(
-                .bottom,
-                PPHomeSectionHeaderMetrics.contentSpacing - PPSpace.md
-            )
-
-            ZStack {
-                Button { onPrimary(page) } label: {
-                    content(page)
-                }
-                .buttonStyle(PPHomeSurfacePressStyle(reduceMotion: reduceMotion))
-                .accessibilityLabel(accessibilityLabel(page))
-                .accessibilityHint(page.primaryTitle)
-                .id(page.id)
-                .transition(.opacity)
-            }
-            .animation(
-                reduceMotion
-                    ? .easeOut(duration: 0.14)
-                    : .easeOut(duration: 0.24),
-                value: page.id
-            )
-
-            if pages.count > 1 {
-                PPHomePageControl(
-                    count: pages.count,
-                    selectedIndex: index
-                )
-            }
-        }
-        .modifier(
-            PPHomeStagePagingGesture(
-                enabled: pages.count > 1,
-                isRightToLeft: layoutDirection == .rightToLeft,
-                onInteractionChanged: { _ in },
-                onAdvance: advance
-            )
-        )
-        .accessibilityAction(named: Text(PPHomeZoneCopy.stageNext)) {
-            advance(1)
-        }
-        .accessibilityAction(named: Text(PPHomeZoneCopy.stagePrevious)) {
-            advance(-1)
-        }
-    }
-
-    @ViewBuilder
-    private func content(_ page: HomeHeroPage) -> some View {
-        let stacked = dynamicTypeSize.isAccessibilitySize
-        Group {
-            if stacked {
-                VStack(alignment: .leading, spacing: PPSpace.md) {
-                    media(page)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: PPHomeZoneMetrics.stageMediaAccessibilityHeight)
-                    copy(page)
-                }
-            } else {
-                HStack(alignment: .center, spacing: PPSpace.base) {
-                    media(page)
-                        .frame(
-                            width: PPHomeZoneMetrics.partnerMediaSide,
-                            height: PPHomeZoneMetrics.partnerMediaSide
-                        )
-                    copy(page)
-                }
-            }
-        }
-        .padding(PPSpace.base)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.ppSurfaceElevated)
-        .clipShape(shape)
-        .overlay {
-            HomeLiquidSectionBorder(shape: shape)
-        }
-        .contentShape(shape)
-    }
-
-    private func media(_ page: HomeHeroPage) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
-                .fill(accent.opacity(colorScheme == .dark ? 0.20 : 0.10))
-
-            if let urlString = page.imageURL, !urlString.isEmpty {
-                HomeRemoteImage(
-                    urlString: urlString,
-                    placeholder: page.localImage,
-                    contentMode: .scaleAspectFill,
-                    cacheKey: "partner-\(page.id)",
-                    displaySize: CGSize(width: 320, height: 320)
-                )
-            } else if let localImage = page.localImage {
-                Image(uiImage: localImage)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-            } else {
-                Image(systemName: "tag.fill")
-                    .font(.system(size: 24, weight: .semibold))
-                    .foregroundStyle(accent)
-            }
-        }
-        .clipShape(
-            RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
-        )
-        .accessibilityHidden(true)
-    }
-
-    private func copy(_ page: HomeHeroPage) -> some View {
-        VStack(alignment: .leading, spacing: PPSpace.xs) {
-            if !page.eyebrow.isEmpty {
-                Text(page.eyebrow)
-                    .font(HomeFont.bold(11))
-                    .foregroundStyle(accent)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Text(page.title)
-                .font(HomeFont.headline())
-                .foregroundStyle(Color.homeTextPrimary)
-                .multilineTextAlignment(.leading)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if !page.subtitle.isEmpty {
-                Text(page.subtitle)
-                    .font(HomeFont.footnote())
-                    .foregroundStyle(Color.homeTextSecondary)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            HStack(spacing: PPSpace.xxs) {
-                Text(page.primaryTitle)
-                    .font(HomeFont.bold(14))
-                Image(systemName: "chevron.forward")
-                    .font(.system(size: 11, weight: .bold))
-                    .flipsForRightToLeftLayoutDirection(true)
-            }
-            .foregroundStyle(accent)
-            .padding(.top, PPSpace.xxs)
-            .accessibilityHidden(true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func advance(_ direction: Int) {
-        guard pages.count > 1 else { return }
-        let count = pages.count
-        index = ((index + direction) % count + count) % count
-    }
-
-    private func accessibilityLabel(_ page: HomeHeroPage) -> String {
-        var parts: [String] = []
-        if discloseCampaign { parts.append(PPHomeZoneCopy.campaignDisclosure) }
-        if !page.eyebrow.isEmpty { parts.append(page.eyebrow) }
-        parts.append(page.title)
-        if !page.subtitle.isEmpty { parts.append(page.subtitle) }
-        if pages.count > 1 {
-            parts.append(
-                String(
-                    format: PPHomeZoneCopy.stagePagePosition,
-                    index + 1,
-                    pages.count
-                )
-            )
-        }
-        return parts.joined(separator: ", ")
     }
 }
 
@@ -6443,13 +6226,6 @@ enum PPHomeZoneCopy {
         HomeModelAdapter.localized(
             "home_marketplace_signal_unavailable_retry",
             fallback: "Count unavailable. Tap to try again."
-        )
-    }
-
-    static var partnerFeatureTitle: String {
-        HomeModelAdapter.localized(
-            "home_partner_feature_title",
-            fallback: "Featured offer"
         )
     }
 

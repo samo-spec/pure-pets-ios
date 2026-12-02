@@ -142,7 +142,6 @@ enum PPHomeModuleKind: Equatable {
     case livePriorityCare
     case discoveryRail
     case commerceRail(HomeSectionID)
-    case partnerFeature(PPHomeMarketingSource)
     case careGateway(PPHomeCareGatewayVariant)
     case adoptionGateway
     case communityGateway
@@ -228,6 +227,12 @@ struct PPHomePresentationPlan: Equatable {
         zones.flatMap(\.modules)
     }
 
+    /// Stable publication order across all visual zones.
+    func publishedModulesInOrder(_ ids: [Int]) -> [PPHomeModule] {
+        var remaining = Dictionary(uniqueKeysWithValues: allModules.map { ($0.rawID, $0) })
+        return ids.compactMap { remaining.removeValue(forKey: $0) }
+    }
+
     func containsModule(rawID: Int) -> Bool {
         allModules.contains { $0.rawID == rawID }
     }
@@ -266,35 +271,9 @@ struct PPHomePresentationPlan: Equatable {
 ///   business mutation.
 /// - Identical input always produces identical zones and identical module IDs.
 ///
-/// Precedence, frozen before implementation and pinned by
-/// `PPHomePresentationResolverTests`:
-///  1. Remove hidden or unsupported modules without changing their raw model
-///     identity.
-///  2. Preserve the Console-provided order exactly *within* each zone. Zone
-///     precedence itself is the product hierarchy (command surface → marketing
-///     → ecosystem → live priority → commerce/discovery).
-///  3. Explicit backend priority metadata is *not* consulted: no field in
-///     `HomeConfig` has a proven ranking meaning in source, and none is
-///     invented here.
-///  4. User/application state is used only for eligibility (does a pet, order,
-///     campaign, coordinate, or card actually exist), never as a new ranking
-///     signal.
-///  5. Each bounded slot takes the first eligible candidate in server order.
-///  5a. The Live Priority slot prefers the operational order candidate over the
-///     care-reminder candidate. This is not a taste ranking: only the order
-///     represents a transaction the user has already committed to, and the
-///     reminder remains reachable through the pet context module.
-///  6. Every remaining eligible module keeps its stable identity and original
-///     relative order.
-///  7. Every bounded-out module is mapped to an existing reachable
-///     destination. When no valid destination exists the identifier is
-///     reported in `unmappedSuppressedModuleIDs`.
-///
-/// The partner slot applies one extra, invariant-derived rule: when more than
-/// one demoted marketing module competes for it, a candidate that has **no**
-/// alternative reachable destination is preferred, because suppressing it would
-/// otherwise violate rule 7. Ties break by server order. This is not a
-/// subjective reordering of product value.
+/// Visible, eligible configured rows are rendered in published order. Zones
+/// are stylistic only. Missing data is not synthesized; hidden/unknown IDs
+/// are retained for diagnostics and never silently remapped.
 enum PPHomePresentationResolver {
 
     static func plan(for state: HomeViewState) -> PPHomePresentationPlan {
@@ -338,225 +317,55 @@ enum PPHomePresentationResolver {
             }
         }
 
-        // 2. Marketing stage — first eligible marketing-capable module.
-        let marketingCandidates = eligibleOrder.filter {
-            PPHomeSectionRegistry.marketingCapable.contains($0.id)
-                && isMarketingEligible($0.id, state: state)
-        }
-        let stageSection = marketingCandidates.first
-        let demotedMarketing = marketingCandidates.dropFirst()
-
-        // 3. Partner slot among demoted campaign modules. Pet context is never
-        //    a partner treatment, so it is excluded from this competition.
-        let partnerSection = preferredPartnerSection(
-            from: demotedMarketing.filter {
-                $0.id != PPHomeSectionRegistry.hero
-            },
-            state: state
-        )
-
-        // 4. Live priority — operational order first, care reminder second, and
-        //    never the module that already owns the marketing stage.
-        let orderCandidate = eligibleOrder.first {
-            $0.id == PPHomeSectionRegistry.currentOrders
-                && $0.id != stageSection?.id
-                && isLivePriorityEligible($0.id, state: state)
-        }
-        let careCandidate = eligibleOrder.first {
-            $0.id == PPHomeSectionRegistry.hero
-                && $0.id != stageSection?.id
-                && isLivePriorityEligible($0.id, state: state)
-        }
-        let livePrioritySection = orderCandidate ?? careCandidate
-
-        // 5. Ecosystem launcher.
-        let launcherSection = eligibleOrder.first {
-            $0.id == PPHomeSectionRegistry.quickActions
-                && !state.priorityActions.isEmpty
-        }
-
-        // 6. Single care gateway among the duplicate care destinations.
-        let careSection = eligibleOrder.first {
-            PPHomeSectionRegistry.careGatewayCapable.contains($0.id)
-        }
-
-        // 7. Commerce rails, bounded, in server order.
-        let railSections = eligibleOrder.filter { section in
-            state.sections.contains { $0.id == section.id }
-        }
-        let presentedRailIDs = Set(
-            railSections
-                .prefix(PPHomePresentationLimits.commerceRails)
-                .map(\.id)
-        )
-
+        // Published section identity and order are authoritative. Zones only
+        // describe styling; never cap, merge, or demote configured sections.
         var commandModules: [PPHomeModule] = []
         var marketingModules: [PPHomeModule] = []
         var launcherModules: [PPHomeModule] = []
         var livePriorityModules: [PPHomeModule] = []
         var commerceModules: [PPHomeModule] = []
-
         for section in eligibleOrder {
+            let kind: PPHomeModuleKind
+            let zone: PPHomeZoneID
             switch section.id {
             case PPHomeSectionRegistry.premiumSearch:
-                commandModules.append(
-                    PPHomeModule(
-                        rawID: section.id,
-                        type: section.type,
-                        kind: .discoveryPrompt
-                    )
-                )
-
+                kind = .discoveryPrompt; zone = .commandSurface
             case PPHomeSectionRegistry.quickActions:
-                if section.id == launcherSection?.id {
-                    launcherModules.append(
-                        PPHomeModule(
-                            rawID: section.id,
-                            type: section.type,
-                            kind: .ecosystemLauncher
-                        )
-                    )
-                } else {
-                    suppress(section)
-                }
-
-            case PPHomeSectionRegistry.hero,
-                 PPHomeSectionRegistry.carousel,
-                 PPHomeSectionRegistry.marketplaceHero:
-                if section.id == stageSection?.id,
-                   let source = marketingSource(for: section.id) {
-                    marketingModules.append(
-                        PPHomeModule(
-                            rawID: section.id,
-                            type: section.type,
-                            kind: .marketingStage(source)
-                        )
-                    )
-                } else if section.id == livePrioritySection?.id {
-                    livePriorityModules.append(
-                        PPHomeModule(
-                            rawID: section.id,
-                            type: section.type,
-                            kind: .livePriorityCare
-                        )
-                    )
-                } else if section.id == partnerSection?.id,
-                          let source = marketingSource(for: section.id) {
-                    commerceModules.append(
-                        PPHomeModule(
-                            rawID: section.id,
-                            type: section.type,
-                            kind: .partnerFeature(source)
-                        )
-                    )
-                } else {
-                    suppress(section)
-                }
-
+                guard !state.priorityActions.isEmpty else { suppress(section); continue }
+                kind = .ecosystemLauncher; zone = .ecosystemLauncher
+            case PPHomeSectionRegistry.hero, PPHomeSectionRegistry.carousel, PPHomeSectionRegistry.marketplaceHero:
+                guard isMarketingEligible(section.id, state: state),
+                      let source = marketingSource(for: section.id) else { suppress(section); continue }
+                kind = .marketingStage(source); zone = .marketingStage
             case PPHomeSectionRegistry.currentOrders:
-                if section.id == livePrioritySection?.id {
-                    livePriorityModules.append(
-                        PPHomeModule(
-                            rawID: section.id,
-                            type: section.type,
-                            kind: .livePriorityOrder
-                        )
-                    )
-                } else {
-                    suppress(section)
-                }
-
+                guard state.featuredOrder != nil else { suppress(section); continue }
+                kind = .livePriorityOrder; zone = .livePriority
             case PPHomeSectionRegistry.mainKinds:
-                if state.categories.isEmpty {
-                    suppress(section)
-                } else {
-                    commerceModules.append(
-                        PPHomeModule(
-                            rawID: section.id,
-                            type: section.type,
-                            kind: .discoveryRail
-                        )
-                    )
-                }
-
+                guard !state.categories.isEmpty else { suppress(section); continue }
+                kind = .discoveryRail; zone = .commerceDiscovery
             case PPHomeSectionRegistry.pureLens:
-                if state.config.pureLensVisible {
-                    commerceModules.append(
-                        PPHomeModule(
-                            rawID: section.id,
-                            type: section.type,
-                            kind: .pureLensFeature
-                        )
-                    )
-                } else {
-                    hidden.append(section.id)
-                }
-
-            case PPHomeSectionRegistry.premiumCare,
-                 PPHomeSectionRegistry.providerCategoryNav:
-                if section.id == careSection?.id {
-                    commerceModules.append(
-                        PPHomeModule(
-                            rawID: section.id,
-                            type: section.type,
-                            kind: .careGateway(
-                                section.id == PPHomeSectionRegistry.premiumCare
-                                    ? .premiumCare
-                                    : .providerNavigation
-                            )
-                        )
-                    )
-                } else {
-                    suppress(section)
-                }
-
+                guard state.config.pureLensVisible else { hidden.append(section.id); continue }
+                kind = .pureLensFeature; zone = .commerceDiscovery
+            case PPHomeSectionRegistry.premiumCare, PPHomeSectionRegistry.providerCategoryNav:
+                kind = .careGateway(section.id == PPHomeSectionRegistry.premiumCare ? .premiumCare : .providerNavigation)
+                zone = .commerceDiscovery
             case PPHomeSectionRegistry.community:
-                commerceModules.append(
-                    PPHomeModule(rawID: section.id, type: section.type, kind: .communityGateway)
-                )
-
+                kind = .communityGateway; zone = .commerceDiscovery
             case PPHomeSectionRegistry.adopt:
-                commerceModules.append(
-                    PPHomeModule(
-                        rawID: section.id,
-                        type: section.type,
-                        kind: .adoptionGateway
-                    )
-                )
-
+                kind = .adoptionGateway; zone = .commerceDiscovery
             case PPHomeSectionRegistry.petProfile:
-                commerceModules.append(
-                    PPHomeModule(
-                        rawID: section.id,
-                        type: section.type,
-                        kind: .petContext
-                    )
-                )
-
+                kind = .petContext; zone = .commerceDiscovery
             default:
-                guard let rail = state.sections.first(where: {
-                    $0.id == section.id
-                }) else {
-                    suppress(section)
-                    continue
-                }
-                if presentedRailIDs.contains(section.id) {
-                    commerceModules.append(
-                        PPHomeModule(
-                            rawID: section.id,
-                            type: section.type,
-                            kind: .commerceRail(rail.kind)
-                        )
-                    )
-                } else {
-                    suppressed.append(
-                        PPHomeSuppressedModule(
-                            rawID: section.id,
-                            type: section.type,
-                            destination: .commerceSeeAll(rail.kind)
-                        )
-                    )
-                }
+                guard let rail = state.sections.first(where: { $0.id == section.id }) else { suppress(section); continue }
+                kind = .commerceRail(rail.kind); zone = .commerceDiscovery
+            }
+            let module = PPHomeModule(rawID: section.id, type: section.type, kind: kind)
+            switch zone {
+            case .commandSurface: commandModules.append(module)
+            case .marketingStage: marketingModules.append(module)
+            case .ecosystemLauncher: launcherModules.append(module)
+            case .livePriority: livePriorityModules.append(module)
+            case .commerceDiscovery: commerceModules.append(module)
             }
         }
 

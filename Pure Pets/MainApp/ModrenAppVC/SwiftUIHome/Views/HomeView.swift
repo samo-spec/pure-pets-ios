@@ -201,6 +201,7 @@ struct HomeView: View {
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
     @Environment(\.colorSchemeContrast) private var contrast
 
+    @State private var verticalScrollActive = false
     @State private var loadedEntranceVisible = false
     @State private var loadedEntranceStopped = false
     @State private var pureLensContentMotionReady = false
@@ -216,11 +217,12 @@ struct HomeView: View {
     }
 
     var body: some View {
+        let resolvedPlan = plan
         ScrollViewReader { proxy in
             VStack(spacing: 0) {
                 HomeCommandBar(
                     state: store.state,
-                    searchProminence: plan.searchProminence,
+                    searchProminence: resolvedPlan.searchProminence,
                     searchAction: store.router.openSearch,
                     cartAction: store.router.openCart,
                     locationAction: store.locationTapped,
@@ -230,17 +232,30 @@ struct HomeView: View {
                 .zIndex(10)
 
                 ScrollView {
-                    LazyVStack(spacing: 0) {
+                    // A single vertical virtualization boundary: each configured
+                    // row is a direct lazy child, not one giant VStack child.
+                    LazyVStack(alignment: .leading, spacing: 0) {
                         Color.clear
                             .frame(height: 1)
                             .id(topAnchor)
                             .accessibilityHidden(true)
-
-                        content
-                            .padding(.top, HomeVisualTokens.heroTopBreezeSpacing)
-                            .padding(.bottom, bottomPadding)
+                        Color.clear
+                            .frame(height: HomeVisualTokens.heroTopBreezeSpacing)
+                            .accessibilityHidden(true)
+                        content(resolvedPlan)
+                        Color.clear
+                            .frame(height: bottomPadding)
+                            .accessibilityHidden(true)
+                    }
+                    .background {
+                        HomeScrollActivityProbe { active in
+                            store.setVerticalScrollActive(active)
+                            if verticalScrollActive != active { verticalScrollActive = active }
+                        }
+                        .allowsHitTesting(false)
                     }
                 }
+                .accessibilityIdentifier("home.verticalScroll")
                 .scrollDismissesKeyboardCompat()
                 .refreshable {
                     await store.refresh()
@@ -263,6 +278,7 @@ struct HomeView: View {
             store.state.isRightToLeft ? .rightToLeft : .leftToRight
         )
         .environment(\.homeEntranceMotionStopped, loadedEntranceStopped)
+        .environment(\.homeVerticalScrollActive, verticalScrollActive)
         .sheet(item: $presentedOrder) { order in
             HomeOrderContextSheet(
                 order: order,
@@ -304,47 +320,49 @@ struct HomeView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
             settleLoadedEntrance()
         }
-        .onDisappear(perform: settleLoadedEntrance)
+        .onDisappear {
+            store.setVerticalScrollActive(false)
+            verticalScrollActive = false
+            settleLoadedEntrance()
+        }
     }
 
     // MARK: Content
 
     @ViewBuilder
-    private var content: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if store.state.connectivity == .offline || (store.state.isUserLoggedIn && store.state.phase == .partial) {
-                HomeStatusBanner(
-                    state: store.state,
-                    retry: store.retryAll
-                )
-                .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
-                .padding(.vertical, PPSpace.sm)
-            }
+    private func content(_ resolvedPlan: PPHomePresentationPlan) -> some View {
+        if store.state.connectivity == .offline || (store.state.isUserLoggedIn && store.state.phase == .partial) {
+            HomeStatusBanner(
+                state: store.state,
+                retry: store.retryAll
+            )
+            .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
+            .padding(.vertical, PPSpace.sm)
+        }
 
-            switch store.state.phase {
-            case .coldLoading, .warmLoading:
-                loadingContent
-            case let .failed(message):
-                HomeInlineState(
-                    symbol: "wifi.exclamationmark",
-                    title: HomeModelAdapter.localized(
-                        "home_pulse_failed_title",
-                        fallback: "Home could not load"
-                    ),
-                    message: message,
-                    actionTitle: HomeModelAdapter.localized(
-                        "Retry",
-                        fallback: "Retry"
-                    ),
-                    action: store.retryAll
-                )
-                .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
-                .padding(.vertical, PPSpace.xl)
-            case .empty:
-                emptyContent
-            case .loaded, .refreshing, .partial:
-                zonedContent(plan)
-            }
+        switch store.state.phase {
+        case .coldLoading, .warmLoading:
+            loadingContent
+        case let .failed(message):
+            HomeInlineState(
+                symbol: "wifi.exclamationmark",
+                title: HomeModelAdapter.localized(
+                    "home_pulse_failed_title",
+                    fallback: "Home could not load"
+                ),
+                message: message,
+                actionTitle: HomeModelAdapter.localized(
+                    "Retry",
+                    fallback: "Retry"
+                ),
+                action: store.retryAll
+            )
+            .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
+            .padding(.vertical, PPSpace.xl)
+        case .empty:
+            emptyContent
+        case .loaded, .refreshing, .partial:
+            zonedContent(resolvedPlan)
         }
     }
 
@@ -355,35 +373,34 @@ struct HomeView: View {
     ) -> some View {
         let rows = renderRows(for: resolvedPlan)
 
-        return LazyVStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                let previousRow = index > 0 ? rows[index - 1] : nil
-                renderRow(
-                    row,
-                    plan: resolvedPlan,
-                    sectionIndex: index
+        return ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+            let previousRow = index > 0 ? rows[index - 1] : nil
+            renderRow(
+                row,
+                plan: resolvedPlan,
+                sectionIndex: index
+            )
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(
+                    .top,
+                    topPadding(for: row, after: previousRow)
                 )
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(
-                        .top,
-                        topPadding(for: row, after: previousRow)
-                    )
-                    .padding(.bottom, verticalPadding(for: row))
-                    .background(rowBackground(for: row))
-                    .homeResolvedSectionEntrance(
-                        isVisible: loadedEntranceVisible,
-                        sectionIndex: index,
-                        reduceMotion: reduceMotion,
-                        usesEcosystemMotion: row.zone == .ecosystemLauncher,
-                        usesIndependentContentMotion:
-                            row.usesIndependentContentMotion
-                    )
-                    .id("home-row-\(row.id)")
-            }
+                .padding(.bottom, verticalPadding(for: row))
+                .background(rowBackground(for: row))
+                .homeResolvedSectionEntrance(
+                    isVisible: loadedEntranceVisible,
+                    sectionIndex: index,
+                    reduceMotion: reduceMotion,
+                    usesEcosystemMotion: row.zone == .ecosystemLauncher,
+                    usesIndependentContentMotion:
+                        row.usesIndependentContentMotion
+                )
+                .id("home-row-\(row.id)")
+                .environment(\.homeSectionBorderAccent, selectedMainKindAccent)
+                .onAppear(perform: startLoadedEntranceIfNeeded)
         }
-        .environment(\.homeSectionBorderAccent, selectedMainKindAccent)
-        .onAppear(perform: startLoadedEntranceIfNeeded)
     }
+
 
     /// `AppConfigCol/HomeConfig.sections` is the Console's persisted ordering
     /// authority. The resolver assigns a presentation zone for visual treatment
@@ -393,66 +410,10 @@ struct HomeView: View {
     private func renderRows(
         for resolvedPlan: PPHomePresentationPlan
     ) -> [HomeRenderRow] {
-        var rows: [HomeRenderRow] = []
-        var modulesByRawID: [
-            Int: (zone: PPHomeZoneID, module: PPHomeModule)
-        ] = [:]
-
-        for zone in resolvedPlan.zones where zone.id != .commandSurface {
-            for module in zone.modules {
-                modulesByRawID[module.rawID] = (zone.id, module)
-            }
+        resolvedPlan.publishedModulesInOrder(store.state.config.orderedSectionIDs).map { module in
+            let zone = resolvedPlan.zones.first { $0.modules.contains(module) }?.id ?? .commerceDiscovery
+            return HomeRenderRow(id: "section-\(module.rawID)", zone: zone, content: .module(module))
         }
-
-        // Removing the module as it is emitted preserves the resolver's
-        // duplicate suppression if malformed legacy configuration repeats an
-        // identifier.
-        for rawID in store.state.config.orderedSectionIDs {
-            guard let resolved = modulesByRawID.removeValue(forKey: rawID)
-            else { continue }
-            rows.append(
-                HomeRenderRow(
-                    id: "\(resolved.zone.rawValue)-\(resolved.module.rawID)",
-                    zone: resolved.zone,
-                    content: .module(resolved.module)
-                )
-            )
-
-            // When "Picked for you" (suggestions) is rendered, also render the separated suggested services companion section
-            if rawID == HomeLegacySectionID.suggestions.rawValue,
-               let companion = store.state.sections.first(where: {
-                   $0.id == HomeSuggestedServicesCompanionSectionID
-               }) {
-                rows.append(
-                    HomeRenderRow(
-                        id: "\(resolved.zone.rawValue)-\(companion.id)",
-                        zone: resolved.zone,
-                        content: .module(
-                            PPHomeModule(
-                                rawID: companion.id,
-                                type: "PPHomeSectionSuggestedServices",
-                                kind: .commerceRail(.services)
-                            )
-                        )
-                    )
-                )
-            }
-        }
-
-        // This is not a Home Control section: it is an in-app recovery surface
-        // for bounded modules. It therefore follows all operator-configured
-        // sections instead of being assigned a fabricated Console position.
-        if !exploreMoreEntries(for: resolvedPlan).isEmpty {
-            rows.append(
-                HomeRenderRow(
-                    id: "explore-more",
-                    zone: .commerceDiscovery,
-                    content: .exploreMore
-                )
-            )
-        }
-
-        return rows
     }
 
     @ViewBuilder
@@ -463,14 +424,53 @@ struct HomeView: View {
     ) -> some View {
         switch row.content {
         case let .module(module):
-            moduleView(
-                module,
-                plan: resolvedPlan,
-                sectionIndex: sectionIndex
-            )
+            VStack(alignment: .leading, spacing: PPSpace.sm) {
+                if case .commerceRail = module.kind {
+                    EmptyView() // Existing feed heading owns the shared title.
+                } else {
+                    Text(catalogTitle(module))
+                        .font(HomeFont.medium(15))
+                        .foregroundStyle(Color.homeTextSecondary)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
+                }
+                moduleView(module, plan: resolvedPlan, sectionIndex: sectionIndex)
+            }
         case .exploreMore:
             PPHomeExploreMoreRow(entries: exploreMoreEntries(for: resolvedPlan))
                 .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
+        }
+    }
+
+    private func catalogTitle(_ module: PPHomeModule) -> String {
+        HomeModelAdapter.localized("HomeControl_Section_\(Self.catalogLabelSuffix(module.rawID))_Label", fallback: module.type)
+    }
+
+    private static func catalogLabelSuffix(_ id: Int) -> String {
+        switch id {
+        case 20: return "PureLens"
+        case 15: return "PremiumSearch"
+        case 17: return "MarketplaceHero"
+        case 16: return "ProviderCategoryNav"
+        case 0: return "Hero"
+        case 5: return "MainKinds"
+        case 9: return "PremiumCare"
+        case 1: return "QuickActions"
+        case 2: return "CurrentOrders"
+        case 7: return "Accessories"
+        case 18: return "SuggestionAds"
+        case 19: return "SuggestionAccessories"
+        case 6: return "Suggestions"
+        case 4: return "Carousel"
+        case 10: return "LastFood"
+        case 21: return "Medicines"
+        case 12: return "AdsNearBy"
+        case 11: return "NearbyServices"
+        case 13: return "Adopt"
+        case 22: return "Community"
+        case 14: return "BuyAgain"
+        case 8: return "PetProfile"
+        default: return ""
         }
     }
 
@@ -482,27 +482,34 @@ struct HomeView: View {
     ) -> some View {
         switch module.kind {
         case .discoveryPrompt:
-            // Owned by the pinned command bar's search lane, never by a row.
-            EmptyView()
+            Button(action: store.router.openSearch) {
+                HStack(spacing: PPSpace.sm) {
+                    Image(systemName: "magnifyingglass").accessibilityHidden(true)
+                    Text(PPHomeZoneCopy.search).font(HomeFont.medium(16))
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.forward").accessibilityHidden(true)
+                }
+                .foregroundStyle(Color.homeTextSecondary)
+                .padding(PPSpace.base)
+                .frame(minHeight: 44)
+                .background(Color.homeSurface, in: RoundedRectangle(cornerRadius: PPCorner.card))
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
 
         case let .marketingStage(source):
             VStack(alignment: .leading, spacing: PPSpace.md) {
-                companionHeader
-                    .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
+                if source == .petContext {
+                    companionHeader
+                        .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
+                }
                 if PPHomeHeroFlags.UseHeroV2 {
                     marketingStage(source)
                         .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
                 } else {
                     marketingStage(source)
                 }
-                if presentsCategoryBrowsing(after: module, in: resolvedPlan) {
-                    HomeCategoryRail(
-                        categories: store.state.categories,
-                        selectedID: store.state.selectedMainKindID,
-                        entrancePresented: loadedEntranceVisible,
-                        onSelect: store.selectCategory
-                    )
-                }
+
             }
 
         case .ecosystemLauncher:
@@ -554,16 +561,26 @@ struct HomeView: View {
             if let feed = store.state.sections.first(where: {
                 $0.id == module.rawID
             }) {
-                HomeFeedSection(
-                    section: feed,
-                    store: store,
-                    entrancePresented: loadedEntranceVisible
-                )
+                VStack(alignment: .leading, spacing: PPSpace.md) {
+                    HomeFeedSection(
+                        section: HomeSectionModel(
+                            id: feed.id, kind: feed.kind,
+                            title: catalogTitle(module),
+                            subtitle: feed.title == catalogTitle(module) ? feed.subtitle : [feed.title, feed.subtitle].compactMap { $0 }.joined(separator: " · "),
+                            seeAllTitle: feed.seeAllTitle,
+                            rawConfigSectionID: feed.rawConfigSectionID,
+                            state: feed.state,
+                            showsRetryWithContent: feed.showsRetryWithContent
+                        ),
+                        store: store,
+                        entrancePresented: loadedEntranceVisible
+                    )
+                    if module.rawID == HomeLegacySectionID.suggestions.rawValue,
+                       let services = store.state.sections.first(where: { $0.id == HomeSuggestedServicesCompanionSectionID }) {
+                        HomeFeedSection(section: services, store: store, entrancePresented: loadedEntranceVisible)
+                    }
+                }
             }
-
-        case let .partnerFeature(source):
-            partnerFeature(source)
-                .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
 
         case let .careGateway(variant):
             careGateway(variant)
@@ -609,25 +626,6 @@ struct HomeView: View {
         }
     }
 
-    /// Move browsing out of the hero once, keeping Console ordering and
-    /// explicit category modules authoritative (never duplicate the rail).
-    private func presentsCategoryBrowsing(
-        after module: PPHomeModule,
-        in resolvedPlan: PPHomePresentationPlan
-    ) -> Bool {
-        guard PPHomeHeroFlags.UseHeroV2, !store.state.categories.isEmpty else { return false }
-        let modules = resolvedPlan.zones.flatMap(\.modules)
-        guard !modules.contains(where: {
-            if case .discoveryRail = $0.kind { return true }
-            return false
-        }) else { return false }
-        let marketingIDs = Set(modules.compactMap { candidate -> Int? in
-            if case .marketingStage = candidate.kind { return candidate.rawID }
-            return nil
-        })
-        return store.state.config.orderedSectionIDs.first(where: marketingIDs.contains) == module.rawID
-    }
-
     // MARK: Zone 2
 
     private var companionHeader: some View {
@@ -658,32 +656,36 @@ struct HomeView: View {
         case .petContext:
             // `HomeStore` already owns rotation for these pages, so the stage
             // never starts a second timer for them.
-            marketingStageComposition(
-                pages: store.state.heroPages,
-                selectedIndex: store.state.selectedHeroIndex,
-                discloseCampaign: false,
-                categories: store.state.categories,
-                selectedCategoryID: store.state.selectedMainKindID,
-                onSelect: store.selectHero,
-                onPrimary: store.performHeroAction,
-                onSecondary: store.performHeroSecondaryAction,
-                onInteractionChanged: store.setHeroInteractionActive,
-                onSelectCategory: store.selectCategory
-            )
+            HomeSelectedCarousel(selection: store.heroSelection) { index in
+                marketingStageComposition(
+                    pages: store.state.heroPages,
+                    selectedIndex: index,
+                    discloseCampaign: false,
+                    categories: store.state.categories,
+                    selectedCategoryID: store.state.selectedMainKindID,
+                    onSelect: store.selectHero,
+                    onPrimary: store.performHeroAction,
+                    onSecondary: store.performHeroSecondaryAction,
+                    onInteractionChanged: store.setHeroInteractionActive,
+                    onSelectCategory: store.selectCategory
+                )
+            }
 
         case .promotions:
-            marketingStageComposition(
-                pages: store.state.promotionPages,
-                selectedIndex: store.promotionIndex,
-                discloseCampaign: true,
-                categories: store.state.categories,
-                selectedCategoryID: store.state.selectedMainKindID,
-                onSelect: store.selectPromotion,
-                onPrimary: store.performHeroAction,
-                onSecondary: store.performHeroSecondaryAction,
-                onInteractionChanged: store.setPromotionInteractionActive,
-                onSelectCategory: store.selectCategory
-            )
+            HomeSelectedCarousel(selection: store.promotionSelection) { index in
+                marketingStageComposition(
+                    pages: store.state.promotionPages,
+                    selectedIndex: index,
+                    discloseCampaign: true,
+                    categories: store.state.categories,
+                    selectedCategoryID: store.state.selectedMainKindID,
+                    onSelect: store.selectPromotion,
+                    onPrimary: store.performHeroAction,
+                    onSecondary: store.performHeroSecondaryAction,
+                    onInteractionChanged: store.setPromotionInteractionActive,
+                    onSelectCategory: store.selectCategory
+                )
+            }
 
         case .marketplace:
             let page = store.state.marketplaceHeroPage ?? store.fallbackMarketplaceHeroPage
@@ -757,28 +759,6 @@ struct HomeView: View {
     }
 
     // MARK: Zone 5 helpers
-
-    @ViewBuilder
-    private func partnerFeature(_ source: PPHomeMarketingSource) -> some View {
-        switch source {
-        case .promotions:
-            PPHomePartnerFeature(
-                pages: store.state.promotionPages,
-                discloseCampaign: true,
-                onPrimary: store.performHeroAction
-            )
-        case .marketplace:
-            if let page = store.state.marketplaceHeroPage {
-                PPHomePartnerFeature(
-                    pages: [page],
-                    discloseCampaign: false,
-                    onPrimary: store.performHeroAction
-                )
-            }
-        case .petContext:
-            EmptyView()
-        }
-    }
 
     private func careGateway(
         _ variant: PPHomeCareGatewayVariant
@@ -1044,7 +1024,7 @@ struct HomeView: View {
     private func reloadAccent(for row: HomeRenderRow) -> Color {
         guard case let .module(module) = row.content else { return .homeBrand }
         switch module.kind {
-        case .discoveryRail, .commerceRail, .partnerFeature, .marketingStage:
+        case .discoveryRail, .commerceRail, .marketingStage:
             return selectedMainKindAccent
         case .petContext, .ecosystemLauncher:
             return .homeStatusSuccess
@@ -1100,7 +1080,6 @@ struct HomeView: View {
             switch module.kind {
             case .livePriorityOrder,
                  .commerceRail,
-                 .partnerFeature,
                  .careGateway,
                  .petContext,
                  .ecosystemLauncher:
@@ -2131,4 +2110,124 @@ extension Color {
     static var homeFocus: Color {
         .ppInfo
     }
+}
+
+
+// MARK: - Native scroll phase, independent of pixel offset
+
+private struct HomeVerticalScrollActiveKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var homeVerticalScrollActive: Bool {
+        get { self[HomeVerticalScrollActiveKey.self] }
+        set { self[HomeVerticalScrollActiveKey.self] = newValue }
+    }
+}
+
+/// Observes only the vertical scroll container's native gesture lifecycle.
+/// A bounded settle poll runs only after a pan ends; no offset publishing,
+/// delegate replacement, display link, or per-frame SwiftUI state mutation.
+private struct HomeScrollActivityProbe: UIViewRepresentable {
+    let onChange: (Bool) -> Void
+
+    func makeUIView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        view.isUserInteractionEnabled = false
+        view.onChange = onChange
+        return view
+    }
+
+    func updateUIView(_ view: ProbeView, context: Context) {
+        view.onChange = onChange
+        view.attachIfNeeded()
+    }
+
+    static func dismantleUIView(_ view: ProbeView, coordinator: ()) {
+        view.detach()
+    }
+
+    final class ProbeView: UIView {
+        var onChange: ((Bool) -> Void)?
+        private weak var scroll: UIScrollView?
+        private var settleWork: DispatchWorkItem?
+        private var active = false
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window == nil { detach() }
+            else { attachIfNeeded() }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            attachIfNeeded()
+        }
+
+        func attachIfNeeded() {
+            guard window != nil else { return }
+            var ancestor = superview
+            while let view = ancestor {
+                if let candidate = view as? UIScrollView {
+                    guard scroll !== candidate else { return }
+                    detach()
+                    scroll = candidate
+                    candidate.panGestureRecognizer.addTarget(self, action: #selector(panChanged(_:)))
+                    return
+                }
+                ancestor = view.superview
+            }
+        }
+
+        @objc private func panChanged(_ gesture: UIPanGestureRecognizer) {
+            switch gesture.state {
+            case .began:
+                settleWork?.cancel()
+                publish(true)
+            case .ended, .cancelled, .failed:
+                scheduleSettle()
+            default: break
+            }
+        }
+
+        private func scheduleSettle() {
+            settleWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                if let scroll = self.scroll, scroll.isTracking || scroll.isDragging || scroll.isDecelerating {
+                    self.scheduleSettle()
+                } else {
+                    self.publish(false)
+                }
+            }
+            settleWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.10, execute: work)
+        }
+
+        private func publish(_ value: Bool) {
+            guard active != value else { return }
+            active = value
+            // Avoid mutating SwiftUI state during representable layout/teardown.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.active == value else { return }
+                self.onChange?(value)
+            }
+        }
+
+        func detach() {
+            settleWork?.cancel()
+            settleWork = nil
+            scroll?.panGestureRecognizer.removeTarget(self, action: #selector(panChanged(_:)))
+            scroll = nil
+            publish(false)
+        }
+    }
+}
+
+/// The feed is not an observer of timer-driven page changes.
+private struct HomeSelectedCarousel<Content: View>: View {
+    @ObservedObject var selection: HomeCarouselSelection
+    @ViewBuilder let content: (Int) -> Content
+    var body: some View { content(selection.index) }
 }

@@ -5040,7 +5040,6 @@
 "home_marketing_stage_page_a11y" = "Story %1$d of %2$d";
 "home_marketing_stage_next" = "Next story";
 "home_marketing_stage_previous" = "Previous story";
-"home_partner_feature_title" = "Featured offer";
 "home_ecosystem_launcher_title" = "Explore Pure Pets";
 "home_ecosystem_launcher_subtitle" = "Your main destinations";
 "home_launcher_domain_provisions" = "Provisions & Care";
@@ -6224,3 +6223,35 @@
 "passport_date_day" = "Day";
 "passport_date_hour" = "Hour";
 "passport_date_minute" = "Minute";
+
+// Sovereign community presentation
+"community_sov11_explore" = "Explore adoption";
+"community_sov11_share" = "Share animal profile";
+"community_sov11_save" = "Save animal profile";
+"community_sov11_remove_saved" = "Remove saved animal profile";
+"community_sov11_your_space" = "Your community space";
+"community_sov11_browse_reports" = "Browse lost and found reports";
+
+// Shared Admin Home Control section labels
+"HomeControl_Section_PremiumSearch_Label" = "What are you looking for?";
+"HomeControl_Section_MarketplaceHero_Label" = "Marketplace";
+"HomeControl_Section_ProviderCategoryNav_Label" = "Trusted care";
+"HomeControl_Section_Hero_Label" = "Hero Banner";
+"HomeControl_Section_MainKinds_Label" = "Explore by pet";
+"HomeControl_Section_PremiumCare_Label" = "Medicines and vets";
+"HomeControl_Section_QuickActions_Label" = "Quick Actions";
+"HomeControl_Section_CurrentOrders_Label" = "Current order";
+"HomeControl_Section_Accessories_Label" = "Featured essentials";
+"HomeControl_Section_SuggestionAds_Label" = "Pet listings for you";
+"HomeControl_Section_SuggestionAccessories_Label" = "Essentials for your pet";
+"HomeControl_Section_Suggestions_Label" = "Relevant for your pet";
+"HomeControl_Section_Carousel_Label" = "Promo Carousel";
+"HomeControl_Section_LastFood_Label" = "Food and nutrition";
+"HomeControl_Section_Medicines_Label" = "Medicines and treatments";
+"HomeControl_Section_AdsNearBy_Label" = "Near your area";
+"HomeControl_Section_NearbyServices_Label" = "Care and services";
+"HomeControl_Section_Adopt_Label" = "Meet your next companion";
+"HomeControl_Section_BuyAgain_Label" = "Buy again";
+"HomeControl_Section_PetProfile_Label" = "Your pet context";
+"HomeControl_Section_PureLens_Label" = "PureLens Vision";
+"HomeControl_Section_Community_Label" = "Pure Pets Community";

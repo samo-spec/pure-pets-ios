@@ -280,7 +280,7 @@ final class PPHomePresentationResolverTests: XCTestCase {
 
     // MARK: Rule 2/5 — marketing stage arbitration by server order
 
-    func testMarketingStageTakesTheFirstEligibleCandidateInServerOrder() {
+    func testMarketingStagesFollowServerOrder() {
         let value = state(
             config: config([
                 (id: PPHomeSectionRegistry.carousel, visible: true),
@@ -295,7 +295,7 @@ final class PPHomePresentationResolverTests: XCTestCase {
         let plan = PPHomePresentationResolver.plan(for: value)
         let stage = plan.modules(in: .marketingStage)
 
-        XCTAssertEqual(stage.count, PPHomePresentationLimits.marketingStages)
+        XCTAssertEqual(stage.map(\.rawID), [4, 17, 0])
         XCTAssertEqual(stage.first?.rawID, PPHomeSectionRegistry.carousel)
         XCTAssertEqual(stage.first?.kind, .marketingStage(.promotions))
     }
@@ -354,63 +354,30 @@ final class PPHomePresentationResolverTests: XCTestCase {
         )
     }
 
-    // MARK: Partner bound and reachability
+    // MARK: Published marketing rows are independent
+    func testAllEnabledMarketingRowsRemainInPublishedOrder() {
+        var value = populatedState()
+        value.config = config([(0, true), (17, true), (4, true)])
+        let plan = PPHomePresentationResolver.plan(for: value)
+        XCTAssertEqual(plan.publishedModulesInOrder(value.config.orderedSectionIDs).map(\.rawID), [0, 17, 4])
+        XCTAssertEqual(plan.module(rawID: 17)?.kind, .marketingStage(.marketplace))
+        XCTAssertEqual(plan.module(rawID: 4)?.kind, .marketingStage(.promotions))
+        XCTAssertTrue(plan.suppressedModules.isEmpty)
+    }
 
-    func testOnlyOnePartnerFeatureIsPresentedAtATime() {
-        let plan = PPHomePresentationResolver.plan(for: populatedState())
-        let partners = plan.allModules.filter {
-            if case .partnerFeature = $0.kind { return true }
-            return false
+    func testEveryVisibleSectionCanMoveUpAndDown() {
+        var value = populatedState()
+        let baseline = HomeConfigModel.fallback.sections.map { ($0.id, true) }
+        for index in 0..<baseline.count - 1 {
+            var order = baseline
+            order.swapAt(index, index + 1)
+            value.config = config(order)
+            let plan = PPHomePresentationResolver.plan(for: value)
+            XCTAssertEqual(plan.publishedModulesInOrder(value.config.orderedSectionIDs).map(\.rawID), order.map { $0.0 })
+            order.swapAt(index, index + 1)
+            value.config = config(order)
+            XCTAssertEqual(PPHomePresentationResolver.plan(for: value).publishedModulesInOrder(value.config.orderedSectionIDs).map(\.rawID), baseline.map { $0.0 })
         }
-        XCTAssertLessThanOrEqual(
-            partners.count,
-            PPHomePresentationLimits.partnerFeatures
-        )
-    }
-
-    func testPartnerSlotPrefersTheCampaignWithNoAlternativeDestination() {
-        // Pet hero owns the stage; both campaign lanes are demoted. Promotions
-        // have no list destination, so suppressing them would break rule 7.
-        let value = state(
-            config: config([
-                (id: PPHomeSectionRegistry.hero, visible: true),
-                (id: PPHomeSectionRegistry.marketplaceHero, visible: true),
-                (id: PPHomeSectionRegistry.carousel, visible: true),
-            ]),
-            heroPages: [heroPage(id: "pet-1", kind: .pet)],
-            promotionPages: [heroPage(id: "promotion-1", kind: .promotion)],
-            marketplaceHeroPage: heroPage(id: "m", kind: .marketplace),
-            pets: [pet(id: "pet-1")]
-        )
-        let plan = PPHomePresentationResolver.plan(for: value)
-
-        XCTAssertEqual(
-            plan.module(rawID: PPHomeSectionRegistry.carousel)?.kind,
-            .partnerFeature(.promotions)
-        )
-        XCTAssertEqual(
-            plan.suppressedModules
-                .first { $0.rawID == PPHomeSectionRegistry.marketplaceHero }?
-                .destination,
-            .marketplaceCampaign
-        )
-        XCTAssertTrue(plan.unmappedSuppressedModuleIDs.isEmpty)
-    }
-
-    func testPetContextIsNeverPresentedAsAPartnerFeature() {
-        let value = state(
-            config: config([
-                (id: PPHomeSectionRegistry.carousel, visible: true),
-                (id: PPHomeSectionRegistry.hero, visible: true),
-            ]),
-            heroPages: [heroPage(id: "pet-1", kind: .pet)],
-            promotionPages: [heroPage(id: "promotion-1", kind: .promotion)],
-            pets: [pet(id: "pet-1")]
-        )
-        let plan = PPHomePresentationResolver.plan(for: value)
-        XCTAssertFalse(
-            plan.allModules.contains { $0.kind == .partnerFeature(.petContext) }
-        )
     }
 
     // MARK: Live priority bound
@@ -424,7 +391,7 @@ final class PPHomePresentationResolverTests: XCTestCase {
         XCTAssertEqual(live.first?.rawID, PPHomeSectionRegistry.currentOrders)
     }
 
-    func testCareReminderOwnsLivePriorityWhenNoOrderExists() {
+    func testCareReminderStaysInItsConfiguredHero() {
         let value = state(
             config: config([
                 (id: PPHomeSectionRegistry.carousel, visible: true),
@@ -442,8 +409,8 @@ final class PPHomePresentationResolverTests: XCTestCase {
         let plan = PPHomePresentationResolver.plan(for: value)
 
         XCTAssertEqual(
-            plan.modules(in: .livePriority).first?.kind,
-            .livePriorityCare
+            plan.module(rawID: PPHomeSectionRegistry.hero)?.kind,
+            .marketingStage(.petContext)
         )
         XCTAssertEqual(
             plan.suppressedModules
@@ -591,32 +558,14 @@ final class PPHomePresentationResolverTests: XCTestCase {
 
     // MARK: Commerce rail bound and reachability
 
-    func testCommerceRailsAreBoundedAndOverflowStaysReachable() {
-        let plan = PPHomePresentationResolver.plan(for: populatedState())
-        let rails = plan.allModules.filter {
+    func testAllNineCommerceRailsRemainRenderableInPublishedOrder() {
+        let value = populatedState()
+        let plan = PPHomePresentationResolver.plan(for: value)
+        let rails = plan.publishedModulesInOrder(value.config.orderedSectionIDs).filter {
             if case .commerceRail = $0.kind { return true }
             return false
         }
-
-        XCTAssertEqual(rails.count, PPHomePresentationLimits.commerceRails)
-        // Fallback order presents accessories 7, suggestion ads 18,
-        // suggestion accessories 19, then suggestions 6.
-        XCTAssertEqual(rails.map(\.rawID), [7, 18, 19, 6])
-
-        for overflow in [10, 21, 12, 11, 14] {
-            let suppressed = plan.suppressedModules.first {
-                $0.rawID == overflow
-            }
-            XCTAssertNotNil(
-                suppressed,
-                "Overflow rail \(overflow) must stay reachable"
-            )
-            if case .commerceSeeAll = suppressed?.destination {
-                // Correct: it maps onto the existing See All route.
-            } else {
-                XCTFail("Rail \(overflow) is not mapped to a See All route")
-            }
-        }
+        XCTAssertEqual(rails.map(\.rawID), [7, 18, 19, 6, 10, 21, 12, 11, 14])
     }
 
     func testRailWithNoResolvedSectionIsSuppressedNotRendered() {
@@ -641,7 +590,7 @@ final class PPHomePresentationResolverTests: XCTestCase {
 
     // MARK: Single care gateway
 
-    func testOnlyOneCareGatewayIsPresentedAndTheOtherStaysReachable() {
+    func testBothEnabledCareGatewaysArePresented() {
         let value = state(
             config: config([
                 (id: PPHomeSectionRegistry.premiumCare, visible: true),
@@ -654,17 +603,10 @@ final class PPHomePresentationResolverTests: XCTestCase {
             return false
         }
 
-        XCTAssertEqual(gateways.count, 1)
+        XCTAssertEqual(gateways.count, 2)
         XCTAssertEqual(gateways.first?.rawID, PPHomeSectionRegistry.premiumCare)
         XCTAssertEqual(gateways.first?.kind, .careGateway(.premiumCare))
-        XCTAssertEqual(
-            plan.suppressedModules
-                .first {
-                    $0.rawID == PPHomeSectionRegistry.providerCategoryNav
-                }?
-                .destination,
-            .careGateway
-        )
+        XCTAssertEqual(plan.module(rawID: PPHomeSectionRegistry.providerCategoryNav)?.kind, .careGateway(.providerNavigation))
     }
 
     func testProviderNavigationOwnsTheGatewayWhenItComesFirst() {
@@ -743,7 +685,21 @@ final class PPHomePresentationResolverTests: XCTestCase {
         XCTAssertTrue(
             plan.containsModule(rawID: PPHomeSectionRegistry.premiumCare)
         )
-        XCTAssertTrue(plan.unmappedSuppressedModuleIDs.isEmpty)
+        // This initial-state fixture intentionally contains no campaign or
+        // resolved commerce rails. The resolver's explicit no-silent-discard
+        // contract reports those unavailable lanes instead of inventing routes.
+        XCTAssertEqual(Set(plan.unmappedSuppressedModuleIDs), Set([
+            PPHomeSectionRegistry.carousel,
+            PPHomeSectionRegistry.suggestions,
+            PPHomeSectionRegistry.accessories,
+            PPHomeSectionRegistry.suggestionAds,
+            PPHomeSectionRegistry.suggestionAccessories,
+            PPHomeSectionRegistry.lastFood,
+            PPHomeSectionRegistry.medicines,
+            PPHomeSectionRegistry.adsNearby,
+            PPHomeSectionRegistry.nearbyServices,
+            PPHomeSectionRegistry.buyAgain,
+        ]))
     }
 
     // MARK: Rule 7 — no silent discard
