@@ -563,6 +563,7 @@ static NSString *PPHomeCanonicalMainCategoryImageURL(NSString *rawURL) {
 
 static NSString * const PPHomeBridgeConfigCacheKey = @"PPHomeConfig.cache.v1";
 static NSString * const PPHomeBridgeConfigSectionsKey = @"sections";
+static NSString * const PPHomeBridgeConfigVersionKey = @"configVersion";
 static NSString * const PPHomeBridgeConfigTitleModeKey = @"titleViewMode";
 static NSString * const PPHomeBridgeConfigPremiumCareVisibleKey = @"premiumCareVisible";
 static NSString * const PPHomeBridgeConfigNovaFloatingVisibleKey = @"novaFloatingVisible";
@@ -579,6 +580,28 @@ static CLLocationDistance const PPHomeBridgeLocationDistanceFilter = 75.0;
 static CLLocationDistance const PPHomeBridgeNearbyRadiusKM = 8.0;
 static NSInteger const PPHomeBridgeNearbyLimit = 30;
 static NSInteger const PPHomeBridgeOrderLimit = 12;
+
+// All clients share the published array order; cache freshness never depends on OS.
+static BOOL PPHomeShouldAcceptConfig(BOOL fromCache, BOOL serverConfirmed, BOOL hasLocal,
+                                     NSInteger currentVersion, NSInteger incomingVersion)
+{
+    if (fromCache) {
+        if (serverConfirmed) return NO;
+        if (!hasLocal) return YES;
+        return incomingVersion >= 0 && incomingVersion > currentVersion;
+    }
+    // A new server session is authoritative even if the backend was restored.
+    if (!serverConfirmed || currentVersion < 0) return YES;
+    return incomingVersion >= currentVersion;
+}
+// End HomeConfig precedence policy
+
+static NSInteger PPHomeConfigVersion(id value)
+{
+    if (![value isKindOfClass:NSNumber.class]) return -1;
+    NSInteger version = [value integerValue];
+    return version >= 0 ? version : -1;
+}
 
 static BOOL PPHomeBridgeBoolValue(id _Nullable value, BOOL fallback)
 {
@@ -668,6 +691,12 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
 @property (nonatomic, strong, nullable) id<FIRListenerRegistration> ordersListener;
 @property (nonatomic, copy) NSString *ordersListenerUserID;
 @property (nonatomic, assign) BOOL receivedServerHomeConfig;
+@property (nonatomic, assign) BOOL hasLocalHomeConfig;
+@property (nonatomic, assign) NSInteger appliedHomeConfigVersion;
+@property (nonatomic, assign) NSUInteger homeConfigListenerGeneration;
+@property (nonatomic, assign) NSUInteger homeConfigServerRevision;
+@property (nonatomic, assign) NSUInteger homeConfigReadGeneration;
+
 
 @end
 
@@ -759,6 +788,8 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
     NSInteger generation = [self advanceRefreshGeneration];
 
     [self publishCurrentMainKinds];
+    if (!self.homeConfigListener) [self startHomeConfigListener];
+    [self refreshHomeConfigFromServer];
     [self startPromotionListener];
     [self refreshAccessoriesForGeneration:generation];
     [self refreshFoodForGeneration:generation];
@@ -785,6 +816,8 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
     [self advanceNearbyGeneration];
     self.lastRefreshDate = nil;
     self.receivedServerHomeConfig = NO;
+    self.homeConfigListenerGeneration++;
+    self.homeConfigReadGeneration++;
     self.requestedAuthorization = NO;
 
     for (id token in self.notificationTokens.copy) {
@@ -1503,6 +1536,9 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
         [NSUserDefaults.standardUserDefaults dictionaryForKey:PPHomeBridgeConfigCacheKey];
     NSArray<NSDictionary *> *sanitized =
         [self sanitizedConfigSections:payload[PPHomeBridgeConfigSectionsKey]];
+    self.hasLocalHomeConfig = sanitized.count > 0;
+    self.appliedHomeConfigVersion = self.hasLocalHomeConfig
+        ? PPHomeConfigVersion(payload[PPHomeBridgeConfigVersionKey]) : -1;
     BOOL premiumCareVisible =
         PPHomeBridgeBoolValue(
             payload[PPHomeBridgeConfigPremiumCareVisibleKey],
@@ -1544,43 +1580,58 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
                                           forKey:@"pp_nova_use_genkit"];
     if (self.homeConfigDidChange) {
         self.homeConfigDidChange(merged, titleMode, premiumCareVisible,
-                                 novaVisible, glowsFaded, pureLensVisible, payload != nil);
+                                 novaVisible, glowsFaded, pureLensVisible, self.hasLocalHomeConfig);
     }
+}
+
+- (FIRDocumentReference *)homeConfigDocument
+{
+    FIRFirestore *database = AppManager.sharedInstance.dF ?: FIRFirestore.firestore;
+    return [[database collectionWithPath:@"AppConfigCol"] documentWithPath:@"HomeConfig"];
 }
 
 - (void)startHomeConfigListener
 {
     [self.homeConfigListener remove];
-    self.receivedServerHomeConfig = NO;
-
-    FIRFirestore *database = AppManager.sharedInstance.dF ?: FIRFirestore.firestore;
-    FIRDocumentReference *document =
-        [[database collectionWithPath:@"AppConfigCol"] documentWithPath:@"HomeConfig"];
+    NSUInteger generation = ++self.homeConfigListenerGeneration;
     __weak typeof(self) weakSelf = self;
     self.homeConfigListener =
-        [document addSnapshotListenerWithIncludeMetadataChanges:YES
+        [[self homeConfigDocument] addSnapshotListenerWithIncludeMetadataChanges:YES
                                                        listener:^(FIRDocumentSnapshot * _Nullable snapshot,
                                                                   NSError * _Nullable error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) self = weakSelf;
-            if (!self || !self.started) {
-                return;
-            }
+            if (!self || !self.started || generation != self.homeConfigListenerGeneration) return;
             if (error) {
+                [self.homeConfigListener remove];
+                self.homeConfigListener = nil;
+                self.homeConfigListenerGeneration++;
                 [self publishError:error source:PPHomeBridgeSourceHomeConfig];
                 return;
             }
-            if (!snapshot.exists) {
-                return;
-            }
-            BOOL fromCache = snapshot.metadata.isFromCache;
-            if (fromCache && self.receivedServerHomeConfig) {
-                return;
-            }
-            [self applyHomeConfigData:snapshot.data ?: @{} fromCache:fromCache];
-            if (!fromCache) {
-                self.receivedServerHomeConfig = YES;
-            }
+            if (!snapshot.exists || snapshot.metadata.hasPendingWrites) return;
+            [self applyHomeConfigData:snapshot.data ?: @{} fromCache:snapshot.metadata.isFromCache];
+        });
+    }];
+}
+
+// Pull-to-refresh and foreground refresh explicitly recover the published order.
+// A later accepted listener snapshot wins over an older in-flight read.
+- (void)refreshHomeConfigFromServer
+{
+    NSUInteger generation = ++self.homeConfigReadGeneration;
+    NSUInteger revision = self.homeConfigServerRevision;
+    __weak typeof(self) weakSelf = self;
+    [[self homeConfigDocument] getDocumentWithSource:FIRFirestoreSourceServer
+                                          completion:^(FIRDocumentSnapshot * _Nullable snapshot,
+                                                       NSError * _Nullable error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self || !self.started || generation != self.homeConfigReadGeneration ||
+                revision != self.homeConfigServerRevision) return;
+            if (error || !snapshot.exists || snapshot.metadata.isFromCache ||
+                snapshot.metadata.hasPendingWrites) return;
+            [self applyHomeConfigData:snapshot.data ?: @{} fromCache:NO];
         });
     }];
 }
@@ -1588,6 +1639,18 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
 - (void)applyHomeConfigData:(NSDictionary *)data fromCache:(BOOL)fromCache
 {
     NSArray<NSDictionary *> *sanitized = [self sanitizedConfigSections:data[@"sections"]];
+    // A malformed or absent document cannot replace a valid last-known order.
+    if (sanitized.count == 0) return;
+    NSInteger incomingVersion = PPHomeConfigVersion(data[PPHomeBridgeConfigVersionKey]);
+    if (!PPHomeShouldAcceptConfig(fromCache, self.receivedServerHomeConfig,
+                                 self.hasLocalHomeConfig, self.appliedHomeConfigVersion,
+                                 incomingVersion)) return;
+    self.hasLocalHomeConfig = YES;
+    self.appliedHomeConfigVersion = incomingVersion;
+    if (!fromCache) {
+        self.receivedServerHomeConfig = YES;
+        self.homeConfigServerRevision++;
+    }
     BOOL premiumCareVisible =
         PPHomeBridgeBoolValue(data[@"premiumCareVisible"], YES);
     BOOL novaVisible =
@@ -1610,7 +1673,9 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
 
     if (!fromCache) {
         NSDictionary *cachePayload = @{
-            PPHomeBridgeConfigSectionsKey : merged,
+            // Keep actual published rows, not synthetic catalog defaults.
+            PPHomeBridgeConfigSectionsKey : sanitized,
+            PPHomeBridgeConfigVersionKey : @(incomingVersion),
             PPHomeBridgeConfigTitleModeKey : titleMode,
             PPHomeBridgeConfigPremiumCareVisibleKey : @(premiumCareVisible),
             PPHomeBridgeConfigNovaFloatingVisibleKey : @(novaVisible),

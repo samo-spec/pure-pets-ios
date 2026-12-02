@@ -1,0 +1,55 @@
+"""Compact companion index spacing without reducing interaction targets."""
+import unittest
+from pathlib import Path
+D = Path(__file__).resolve().parents[1] / "Pure Pets/MainApp/ModrenAppVC/SwiftUIHome/Views"
+HOME = (D / "HomeView.swift").read_text()
+INDEX = (D / "HomeCompanionIndexPages.swift").read_text()
+COMPONENTS = (D / "HomeComponents.swift").read_text()
+class CompactIndex(unittest.TestCase):
+    def test_top_bar_to_hero_breeze(self):
+        self.assertIn("static let heroTopBreezeSpacing = PPSpace.md", COMPONENTS)
+        chrome = HOME.split("HomeCommandBar(", 1)[1].split("content(resolvedPlan)", 1)[0]
+        self.assertIn(".frame(height: HomeVisualTokens.heroTopBreezeSpacing)", chrome)
+        self.assertIn(".id(topAnchor)", chrome)
+
+    def test_scope_and_spread_padding(self):
+        card = HOME.split("private var companionIndex: some View",1)[1].split("private var companionHeader",1)[0]
+        self.assertIn(".padding(.top, store.state.pets.isEmpty ? PPSpace.md : PPSpace.sm)",card)
+        self.assertIn(".padding(.vertical, PPSpace.sm)",card)
+        self.assertIn(".padding(.top, PPSpace.xxs)",INDEX)
+        spread = INDEX.split("private func spread(",1)[1].split("private func artworkAccent",1)[0]
+        self.assertIn("HStack(alignment: .top, spacing: PPSpace.md)",spread)
+        self.assertNotIn(".padding(.top, showsArtwork",spread)
+        self.assertIn(".padding(.bottom, PPSpace.sm)",INDEX)
+        self.assertNotIn(".padding(.vertical, PPSpace.md)",INDEX)
+    def test_index_and_title_share_column_next_to_artwork(self):
+        spread = INDEX.split("private func spread(",1)[1].split("private func artworkAccent",1)[0]
+        self.assertIn("HStack(alignment: .top, spacing: PPSpace.md)", spread)
+        self.assertIn("VStack(alignment: .leading, spacing: PPSpace.xxs)", spread)
+        self.assertLess(spread.index("pageIndex(active: page)"), spread.index("spreadText(page)"))
+        self.assertLess(spread.index("spreadText(page)"), spread.index("HomeHeroV2PageArtwork("))
+        self.assertIn(".frame(maxWidth: .infinity, alignment: .leading)", spread)
+        self.assertIn(".frame(width: artSide, height: artSide)", spread)
+        body = INDEX.split("var body: some View",1)[1].split("private func pageIndex",1)[0]
+        self.assertNotIn("pageIndex(active: page)", body)
+        index = INDEX.split("private func pageIndex",1)[1].split("private func spread(",1)[0]
+        self.assertIn("HStack(alignment: .bottom, spacing: PPSpace.sm)", index)
+        self.assertIn(".frame(minWidth: 44, minHeight: 44, alignment: .leading)", index)
+        self.assertNotIn("minWidth: 44, maxWidth: .infinity", index)
+        self.assertIn(".frame(maxWidth: .infinity, alignment: .leading)", index)
+
+    def test_compact_profile_is_scoped_and_accessible(self):
+        identity = COMPONENTS.split("struct HomeCompanionIdentity: View",1)[1].split("struct HomePetSwitcher: View",1)[0]
+        self.assertIn("private var scaledCompactPortraitSide: CGFloat = 50",identity)
+        self.assertIn("compact ? min(scaledCompactPortraitSide, 68) : min(scaledPortraitSide, 84)",identity)
+        self.assertIn("minHeight: HomeVisualTokens.minimumTouchTarget",identity)
+        self.assertIn("onSelect(candidate)",identity)
+        self.assertIn("Button(action: onEdit)",identity)
+    def test_preserve_artwork_and_action_targets(self):
+        self.assertIn("minHeight: 44",INDEX)
+        self.assertIn("minHeight: 48",INDEX)
+        self.assertIn("HomeHeroV2PagingGestureModifier",INDEX)
+        self.assertIn(".frame(width: artSide, height: artSide)",INDEX)
+        self.assertIn("sizeClass == .regular ? 120 : 88",INDEX)
+if __name__ == "__main__":
+    unittest.main()

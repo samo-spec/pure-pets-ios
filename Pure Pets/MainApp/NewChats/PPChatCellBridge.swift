@@ -264,7 +264,8 @@ final class PPChatCellBridge: NSObject {
             : UIColor(red: 203 / 255, green: 38 / 255, blue: 84 / 255, alpha: 1)
         }
         let brand = UIColor(named: "AppPrimaryColor") ?? fallback
-        return PPChatCellStyle(brand: Color(uiColor: brand))
+        // Inbox rows meet at their outer insets: 5pt per edge, 10pt between cards.
+        return PPChatCellStyle(brand: Color(uiColor: brand), outerVerticalInset: 5)
     }
 
     // MARK: - Snapshot Mapping

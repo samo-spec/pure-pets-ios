@@ -786,33 +786,33 @@ private enum PPPetEditorFormStyleFactory {
         let highContrast = contrast == .increased
         let style = PPFormStyle.default()
         style.groupedMode = false
-        style.hideAccentStrip = false
-        style.cardBackgroundColor = .ppSurface
-        style.cardBorderColor = dynamicCardBorderColor(highContrast: highContrast)
-        style.cardBorderWidth = highContrast ? 1.5 : 0.85
-        style.cardCornerRadius = PPPetProfileMetrics.cardRadius
+        style.hideAccentStrip = true
+        style.cardBackgroundColor = .clear
+        style.cardBorderColor = .clear
+        style.cardBorderWidth = 0
+        style.cardCornerRadius = 0
         style.shadowColor = .black
-        style.shadowOpacity = (colorScheme == .dark || highContrast) ? 0 : 0.04
+        style.shadowOpacity = 0
         style.shadowRadius = 14
         style.shadowOffset = CGSize(width: 0, height: 6)
 
         style.accentColor = .ppPrimary
-        style.accentLeading = 16
-        style.accentTop = 16
+        style.accentLeading = 0
+        style.accentTop = 2
         style.accentWidth = 3
         style.accentHeight = 20
-        style.titleLeadingFromAccent = 9
-        style.titleTrailing = 16
-        style.titleToFieldSpacing = 10
+        style.titleLeadingFromAccent = 0
+        style.titleTrailing = 0
+        style.titleToFieldSpacing = 5
 
-        style.fieldBackgroundColor = dynamicFieldBackgroundColor()
+        style.fieldBackgroundColor = .ppSurface
         style.fieldBorderColor = dynamicFieldBorderColor(highContrast: highContrast)
-        style.fieldBorderWidth = highContrast ? 1.25 : 0.9
-        style.fieldCornerRadius = 15
-        style.fieldLeading = 14
-        style.fieldTrailing = 14
-        style.fieldTopInset = 11
-        style.fieldBottomInset = 11
+        style.fieldBorderWidth = highContrast ? 1.25 : 0.65
+        style.fieldCornerRadius = 13
+        style.fieldLeading = 0
+        style.fieldTrailing = 0
+        style.fieldTopInset = 9
+        style.fieldBottomInset = 9
         style.fieldHorizontalInset = 14
         style.minimumSingleLineFieldHeight = 48
 
@@ -845,8 +845,8 @@ private enum PPPetEditorFormStyleFactory {
             fallbackWeight: .regular
         )
 
-        style.stackSpacing = 12
-        style.rowBottomInset = 14
+        style.stackSpacing = 9
+        style.rowBottomInset = 4
         style.errorTopSpacing = 6
         return style
     }
@@ -2176,6 +2176,15 @@ private struct PPCompanionPassportSection: View {
                 Text(group.title).font(PPPetProfileFont.headline()).foregroundStyle(Color.ppTextPrimary)
                 Text(count == 0 ? PPPetLang("passport_no_data") : PPPetLang("passport_ready") + " · " + String(count))
                     .font(PPPetProfileFont.footnote()).foregroundStyle(Color.ppTextSecondary)
+                GeometryReader { geometry in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.ppSurfaceOverlay)
+                        Capsule().fill(Color.ppAccentText)
+                            .frame(width: geometry.size.width * CGFloat(count) / CGFloat(max(group.fields.count, 1)))
+                    }
+                }
+                .frame(width: 54, height: 3)
+                .accessibilityHidden(true)
             }
             Spacer(minLength: 4)
             Image(systemName: "chevron.forward")
@@ -2461,7 +2470,7 @@ private struct PPPassportGroupForm: UIViewRepresentable {
     private var key: String { "\(group.id)-\(scheme)-\(contrast)-\(typeSize)-\(direction)" }
     private func style() -> PPFormStyle {
         let style = PPPetEditorFormStyleFactory.detailsStyle(colorScheme: scheme, contrast: contrast)
-        style.minimumTextViewFieldHeight = 100
+        style.minimumTextViewFieldHeight = typeSize.isAccessibilitySize ? 112 : 76
         return style
     }
     private func display(_ field: PPCompanionPassportField) -> String {
@@ -2540,6 +2549,7 @@ private struct PPPassportGroupForm: UIViewRepresentable {
             row.titleLabel.adjustsFontForContentSizeCategory = true
             row.textField?.adjustsFontForContentSizeCategory = true
             row.textView?.adjustsFontForContentSizeCategory = true
+            row.textView?.textAlignment = direction == .rightToLeft ? .right : .left
             if let button = row.pickerButton {
                 row.textField?.isAccessibilityElement = false
                 button.accessibilityLabel = field.title
@@ -2588,9 +2598,21 @@ private struct PPCompanionPassportEditorSheet: View {
                              onDone: apply)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Label(PPPetLang("passport_owner_reported"), systemImage: "lock.shield")
-                        .font(PPPetProfileFont.footnote()).foregroundStyle(Color.ppTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(alignment: .center, spacing: 10) {
+                        Image(systemName: group.symbol)
+                            .font(.system(size: 21, weight: .medium))
+                            .foregroundStyle(Color.ppAccentText)
+                            .frame(width: 44, height: 44)
+                            .background(Color.ppSoftRose, in: RoundedRectangle(cornerRadius: 12))
+                            .accessibilityHidden(true)
+                        Label(PPPetLang("passport_owner_reported"), systemImage: "lock.shield")
+                            .font(PPPetProfileFont.footnote())
+                            .foregroundStyle(Color.ppTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(12)
+                    .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 14))
                     engine
                     if group.fields.contains(where: { $0.id == "nextCheckup" }) {
                         Text(PPPetLang("passport_future_checkup")).font(PPPetProfileFont.footnote())
@@ -2998,7 +3020,7 @@ private struct PPCompanionCareJournalView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .ppPetSurface(radius: 14, tint: .ppSurface, elevation: false)
                         } else if journal.records.isEmpty {
-                            Text(PPPetLang("passport_no_data")).font(PPPetProfileFont.body()).foregroundStyle(Color.ppTextSecondary)
+                            journalEmpty("passport_no_data", symbol: "book.closed")
                         }
                         ForEach(journal.records) { record in
                             HStack(spacing: 8) {
@@ -3043,7 +3065,7 @@ private struct PPCompanionCareJournalView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .ppPetSurface(radius: 14, tint: .ppSurface, elevation: false)
                         } else if journal.verified.isEmpty {
-                            Text(PPPetLang("passport_no_verified_records")).font(PPPetProfileFont.body()).foregroundStyle(Color.ppTextSecondary)
+                            journalEmpty("passport_no_verified_records", symbol: "checkmark.shield")
                         }
                         ForEach(journal.verified) { record in
                             recordRow(record).ppPetSurface(radius: 14, tint: .ppSurface, elevation: false)
@@ -3136,6 +3158,25 @@ private struct PPCompanionCareJournalView: View {
         .background(Color.ppBackground)
     }
 
+    private func journalEmpty(_ key: String, symbol: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(Color.ppTextSecondary)
+                .frame(width: 40, height: 40)
+                .background(Color.ppSurfaceOverlay, in: RoundedRectangle(cornerRadius: 11))
+                .accessibilityHidden(true)
+            Text(PPPetLang(key))
+                .font(PPPetProfileFont.body())
+                .foregroundStyle(Color.ppTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .ppPetSurface(radius: 14, tint: .ppSurface, elevation: false)
+    }
+
     private func sectionTitle(_ key: String, symbol: String) -> some View {
         Label(PPPetLang(key), systemImage: symbol)
             .font(PPPetProfileFont.title()).foregroundStyle(Color.ppTextPrimary)
@@ -3196,7 +3237,7 @@ private struct PPCompanionCareRecordForm: UIViewRepresentable {
 
     private func style() -> PPFormStyle {
         let style = PPPetEditorFormStyleFactory.detailsStyle(colorScheme: scheme, contrast: contrast)
-        style.minimumTextViewFieldHeight = 100
+        style.minimumTextViewFieldHeight = typeSize.isAccessibilitySize ? 112 : 76
         return style
     }
 

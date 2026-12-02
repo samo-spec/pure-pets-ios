@@ -27,6 +27,7 @@
 #import "GM.h"
 #import "PPImageLoaderManager.h"
 #import "PPPetAdViewerLegacyBridge.h"
+#import "PPRootTabBarController.h"
 #import <Pure_Pets-Swift.h>
 @import PhotosUI;
 @import FirebaseAuth;
@@ -540,8 +541,24 @@ typedef NS_ENUM(NSInteger, PPEditorFieldKind) {
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     if (self.swiftUIHost) {
-        CGFloat clearance = [PPPetAdViewerLegacyBridge bottomNavigationClearanceFromViewController:self];
         UIEdgeInsets insets = self.additionalSafeAreaInsets;
+        // The dock clearance is measured from the screen edge, not from our
+        // already-inset safe area. Reserve only the uncovered overlap.
+        CGFloat naturalBottomInset = MAX(0.0, self.view.safeAreaInsets.bottom - insets.bottom);
+        CGFloat naturalSafeBottomY = CGRectGetMaxY(self.view.bounds) - naturalBottomInset;
+        UITabBarController *tabs = self.tabBarController;
+        UIView *anchor = [tabs isKindOfClass:PPRootTabBarController.class]
+            ? [(PPRootTabBarController *)tabs pp_novaAmbientBottomNavigationAnchorView] : nil;
+        CGFloat clearance = 0.0;
+        if (anchor.window && anchor.window == self.view.window && !CGRectIsEmpty(anchor.bounds)) {
+            CGFloat dockTopY = CGRectGetMinY([anchor convertRect:anchor.bounds toView:self.view]);
+            clearance = MAX(0.0, naturalSafeBottomY - dockTopY);
+        } else {
+            // During dock transitions, the shared measurement is a fallback.
+            // UIKit already protects the system safe area (and native tab bar).
+            CGFloat measured = [PPPetAdViewerLegacyBridge bottomNavigationClearanceFromViewController:self];
+            clearance = MAX(0.0, measured - naturalBottomInset);
+        }
         if (fabs(insets.bottom - clearance) > 0.5) {
             insets.bottom = clearance;
             self.additionalSafeAreaInsets = insets;

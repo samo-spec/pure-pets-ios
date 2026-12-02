@@ -5776,7 +5776,48 @@ struct PPAdoptionApplicationScreen: View {
         .task { await store.loadQuestions() }
         .onChange(of: store.success) { if $0 { onFinished() } }
     }
-    private var applicationFields: some View { VStack(spacing: 14) { CommunityField(title: PPAdoptLang("community_application_message"), text: $store.message); CommunityField(title: PPAdoptLang("community_household_type"), text: $store.householdType); CommunityField(title: PPAdoptLang("community_household_members"), text: $store.householdMembers); CommunityField(title: PPAdoptLang("community_children"), text: $store.children); CommunityField(title: PPAdoptLang("community_existing_pets"), text: $store.existingPets); CommunityField(title: PPAdoptLang("community_pet_experience"), text: $store.petExperience); CommunityField(title: PPAdoptLang("community_housing_permission"), text: $store.housingPermission); CommunityField(title: PPAdoptLang("community_daily_routine"), text: $store.dailyRoutine); CommunityField(title: PPAdoptLang("community_care_plan"), text: $store.carePlan) }.padding(18).background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22)).overlay { RoundedRectangle(cornerRadius: 22).stroke(Color.ppBorder.opacity(0.6), lineWidth: 0.8) } }
+    private var applicationFields: some View {
+        VStack(spacing: 12) {
+            Text(PPAdoptLang("community_adopt_choice_intro"))
+                .font(CommunityFont.regular(14))
+                .foregroundStyle(Color.ppTextSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 4)
+            applicationSection("community_adopt_choice_home_group", symbol: "house") {
+                CommunityAdoptionChoiceField(title: PPAdoptLang("community_household_type"), answer: $store.householdType, optionKeys: ["community_adopt_choice_apt", "community_adopt_choice_house", "community_adopt_choice_shared"], required: true)
+                CommunityAdoptionChoiceField(title: PPAdoptLang("community_household_members"), answer: $store.householdMembers, optionKeys: ["community_adopt_choice_alone", "community_adopt_choice_two", "community_adopt_choice_three_four", "community_adopt_choice_five_plus"], required: false)
+                CommunityAdoptionChoiceField(title: PPAdoptLang("community_children"), answer: $store.children, optionKeys: ["community_adopt_choice_no_children", "community_adopt_choice_young_children", "community_adopt_choice_older_children", "community_adopt_choice_mixed_children"], required: false)
+                CommunityAdoptionChoiceField(title: PPAdoptLang("community_existing_pets"), answer: $store.existingPets, optionKeys: ["community_adopt_choice_no_pets", "community_adopt_choice_cats", "community_adopt_choice_dogs", "community_adopt_choice_other_pets", "community_adopt_choice_mixed_pets"], required: false)
+                CommunityAdoptionChoiceField(title: PPAdoptLang("community_housing_permission"), answer: $store.housingPermission, optionKeys: ["community_adopt_choice_owner", "community_adopt_choice_permission_yes", "community_adopt_choice_permission_pending", "community_adopt_choice_permission_no"], required: true)
+            }
+            applicationSection("community_adopt_choice_care_group", symbol: "heart.text.square") {
+                CommunityAdoptionChoiceField(title: PPAdoptLang("community_pet_experience"), answer: $store.petExperience, optionKeys: ["community_adopt_choice_first_time", "community_adopt_choice_some_exp", "community_adopt_choice_experienced"], required: true)
+                CommunityAdoptionChoiceField(title: PPAdoptLang("community_daily_routine"), answer: $store.dailyRoutine, optionKeys: ["community_adopt_choice_home_most", "community_adopt_choice_part_day", "community_adopt_choice_full_day", "community_adopt_choice_variable"], required: false)
+                CommunityAdoptionChoiceField(title: PPAdoptLang("community_care_plan"), answer: $store.carePlan, optionKeys: ["community_adopt_choice_self_care", "community_adopt_choice_shared_care", "community_adopt_choice_support_care", "community_adopt_choice_planning"], required: true)
+            }
+            applicationSection("community_adopt_choice_reason_group", symbol: "text.bubble") {
+                CommunityField(title: PPAdoptLang("community_application_message"), text: $store.message)
+            }
+        }
+    }
+
+    private func applicationSection<Content: View>(_ key: String, symbol: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label {
+                Text(PPAdoptLang(key)).font(CommunityFont.bold(17))
+            } icon: {
+                Image(systemName: symbol).font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(CommunityPalette.adoption)
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(Color.ppTextPrimary)
+            .accessibilityAddTraits(.isHeader)
+            content()
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 20))
+    }
     @ViewBuilder private var configuredQuestions: some View {
         if store.loadingQuestions {
             HStack(spacing: 10) {
@@ -5812,6 +5853,76 @@ struct PPAdoptionApplicationScreen: View {
     @ViewBuilder private var actionButtons: some View {
         Button { Task { await store.saveDraft() } } label: { Text(PPAdoptLang("community_save_draft")).font(CommunityFont.bold(15)).foregroundStyle(Color.ppTextPrimary).frame(maxWidth: .infinity, minHeight: 52).background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 16)) }
         Button { Task { await store.submit() } } label: { Text(PPAdoptLang("community_submit_application")).font(CommunityFont.bold(15)).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 52).background(CommunityPalette.adoption, in: RoundedRectangle(cornerRadius: 16)) }.disabled(!store.complete)
+    }
+}
+
+private struct CommunityAdoptionChoiceField: View {
+    let title: String
+    @Binding var answer: String
+    let optionKeys: [String]
+    let required: Bool
+    @State private var custom = false
+
+    private var hasAnswer: Bool { !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var isCustom: Bool { custom || (hasAnswer && !optionKeys.contains { PPAdoptLang($0) == answer }) }
+    private var displayTitle: String { required ? "\(title) \(PPAdoptLang("community_required_marker"))" : title }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(displayTitle)
+                .font(CommunityFont.medium(13, relativeTo: .caption))
+                .foregroundStyle(Color.ppTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Menu {
+                ForEach(optionKeys, id: \.self) { key in
+                    Button {
+                        custom = false
+                        answer = PPAdoptLang(key)
+                    } label: {
+                        if answer == PPAdoptLang(key) && !isCustom {
+                            Label(PPAdoptLang(key), systemImage: "checkmark")
+                        } else {
+                            Text(PPAdoptLang(key))
+                        }
+                    }
+                }
+                Button {
+                    if !isCustom { answer = "" }
+                    custom = true
+                } label: {
+                    Label(PPAdoptLang("community_adopt_choice_other"), systemImage: "pencil")
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    Text(isCustom ? PPAdoptLang("community_adopt_choice_other") : (hasAnswer ? answer : PPAdoptLang("community_adopt_choice_choose")))
+                        .font(CommunityFont.medium(15))
+                        .foregroundStyle(hasAnswer || isCustom ? Color.ppTextPrimary : Color.ppTextSecondary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Image(systemName: hasAnswer && !isCustom ? "checkmark.circle.fill" : "chevron.up.chevron.down")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(hasAnswer && !isCustom ? CommunityPalette.adoption : Color.ppTextSecondary)
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(minHeight: 46)
+                .background(hasAnswer && !isCustom ? CommunityPalette.adoption.opacity(0.09) : Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 13))
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel(displayTitle)
+            .accessibilityValue(hasAnswer ? answer : PPAdoptLang("community_adopt_choice_choose"))
+            if isCustom {
+                TextField(PPAdoptLang("community_adopt_choice_custom"), text: $answer)
+                    .font(CommunityFont.regular(15))
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 46)
+                    .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 13))
+                    .accessibilityLabel(displayTitle)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

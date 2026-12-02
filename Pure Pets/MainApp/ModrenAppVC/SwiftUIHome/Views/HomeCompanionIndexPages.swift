@@ -23,7 +23,7 @@ struct HomeCompanionIndexPages: View {
 
     private var artSide: CGFloat {
         let available = width > 0 ? width : 320
-        return min(sizeClass == .regular ? 144 : 104, max(86, available * 0.315))
+        return min(sizeClass == .regular ? 120 : 88, max(72, available * 0.265))
     }
 
     private var showsArtwork: Bool {
@@ -33,11 +33,9 @@ struct HomeCompanionIndexPages: View {
     var body: some View {
         if let page = pages.indices.contains(selectedIndex) ? pages[selectedIndex] : pages.first {
             VStack(alignment: .leading, spacing: 0) {
-                if pages.count > 1 {
-                    pageIndex(active: page)
-                }
                 spread(page)
-                    .padding(.vertical, PPSpace.md)
+                    .padding(.top, PPSpace.xxs)
+                    .padding(.bottom, PPSpace.sm)
                     .modifier(HomeHeroV2PagingGestureModifier(
                         isEnabled: pages.count > 1, selectedIndex: selectedIndex,
                         pageCount: pages.count, layoutDirection: layoutDirection,
@@ -64,7 +62,7 @@ struct HomeCompanionIndexPages: View {
     }
 
     private func pageIndex(active: HomeHeroPage) -> some View {
-        HStack(alignment: .bottom, spacing: PPSpace.lg) {
+        HStack(alignment: .bottom, spacing: PPSpace.sm) {
             ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
                 let selected = active.id == page.id
                 let title = page.kind == .pet
@@ -98,28 +96,42 @@ struct HomeCompanionIndexPages: View {
     }
 
     private func spread(_ page: HomeHeroPage) -> some View {
-        // Text reserves the height of the longest page. Only the visible page loads artwork.
-        ZStack(alignment: .leading) {
-            ZStack {
-                ForEach(pages) { candidate in
-                    spreadBody(candidate) { Color.clear }
-                        .fixedSize(horizontal: false, vertical: true)
+        // The index shares the text column; the artwork starts beside it instead
+        // of reserving a separate row. Logical anchors mirror automatically in RTL.
+        HStack(alignment: .top, spacing: PPSpace.md) {
+            VStack(alignment: .leading, spacing: PPSpace.xxs) {
+                if pages.count > 1 {
+                    pageIndex(active: page)
+                }
+                ZStack(alignment: .topLeading) {
+                    // Reserve the longest title/subtitle without loading hidden artwork.
+                    ForEach(pages) { candidate in
+                        spreadText(candidate)
+                            .hidden()
+                            .accessibilityHidden(true)
+                            .allowsHitTesting(false)
+                    }
+                    spreadText(page)
+                        .modifier(HomeIndexArrival(direction: direction, isRTL: layoutDirection == .rightToLeft))
+                        .id(page.presentationID)
+                        .transition(.identity)
                 }
             }
-            .hidden()
-            .accessibilityHidden(true)
-            .allowsHitTesting(false)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .layoutPriority(1)
 
-            spreadBody(page) {
+            if showsArtwork {
                 HomeHeroV2PageArtwork(
                     page: page, accent: artworkAccent(page), side: artSide,
                     category: selectedCategory, onOpen: { onPrimary(page) }
                 )
+                .frame(width: artSide, height: artSide)
+                .modifier(HomeIndexArrival(direction: direction, isRTL: layoutDirection == .rightToLeft))
+                .id(page.presentationID)
+                .transition(.identity)
             }
-            .modifier(HomeIndexArrival(direction: direction, isRTL: layoutDirection == .rightToLeft))
-            .id(page.presentationID)
-            .transition(.identity)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func artworkAccent(_ page: HomeHeroPage) -> UIColor {
@@ -129,27 +141,20 @@ struct HomeCompanionIndexPages: View {
         )
     }
 
-    private func spreadBody<Artwork: View>(_ page: HomeHeroPage, @ViewBuilder artwork: () -> Artwork) -> some View {
-        HStack(alignment: .center, spacing: PPSpace.md) {
-            VStack(alignment: .leading, spacing: PPSpace.xs) {
-                Text(verbatim: page.title)
-                    .font(HomeFont.bold(sizeClass == .regular ? 32 : 28))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                if !page.subtitle.isEmpty {
-                    Text(verbatim: page.subtitle)
-                        .font(HomeFont.regular(16))
-                        .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary)
-                }
-            }
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .layoutPriority(1)
-            if showsArtwork {
-                artwork().frame(width: artSide, height: artSide)
+    private func spreadText(_ page: HomeHeroPage) -> some View {
+        VStack(alignment: .leading, spacing: PPSpace.xs) {
+            Text(verbatim: page.title)
+                .font(HomeFont.bold(sizeClass == .regular ? 32 : 28))
+                .foregroundStyle(Color.ppTextPrimary)
+                .accessibilityAddTraits(.isHeader)
+            if !page.subtitle.isEmpty {
+                Text(verbatim: page.subtitle)
+                    .font(HomeFont.regular(16))
+                    .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary)
             }
         }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

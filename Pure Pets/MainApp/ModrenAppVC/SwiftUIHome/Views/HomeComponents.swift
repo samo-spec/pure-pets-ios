@@ -11,7 +11,7 @@ enum HomeVisualTokens {
     static let mediaRowSpacing = PPSpace.md
     static let sectionVerticalSpacing = PPSpace.xxl
     /// Breeze spacing between the top command surface and the leading hero card.
-    static let heroTopBreezeSpacing = PPSpace.sm
+    static let heroTopBreezeSpacing = PPSpace.md
     static let minimumTouchTarget: CGFloat = 44
     /// The shared Home marketplace shelf is compact and proportional.
     static let universalCardHeight: CGFloat = 276
@@ -697,7 +697,11 @@ struct HomeCompanionIdentity: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @ScaledMetric(relativeTo: .title) private var scaledPortraitSide: CGFloat = 68
 
-    private var portraitSide: CGFloat { min(scaledPortraitSide, 84) }
+    @ScaledMetric(relativeTo: .title) private var scaledCompactPortraitSide: CGFloat = 50
+
+    private var portraitSide: CGFloat {
+        compact ? min(scaledCompactPortraitSide, 68) : min(scaledPortraitSide, 84)
+    }
     private var traits: UITraitCollection {
         UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
     }
@@ -780,7 +784,7 @@ struct HomeCompanionIdentity: View {
 
     private func identity(pet: HomePetModel?) -> some View {
         HStack(alignment: .center, spacing: PPSpace.md) {
-            let shape = RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: compact ? PPCorner.medium : PPCorner.card, style: .continuous)
             ZStack {
                 shape.fill(Color.ppSurface)
                 if let pet, let url = pet.imageURL, !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -806,7 +810,7 @@ struct HomeCompanionIdentity: View {
                         .foregroundStyle(Color.ppTextSecondary)
                 }
                 Text(verbatim: pet.map(displayName) ?? addTitle)
-                    .font(HomeFont.bold(compact ? 18 : (pet == nil ? 24 : 30)))
+                    .font(HomeFont.bold(compact ? 16 : (pet == nil ? 24 : 30)))
                     .foregroundStyle(Color.ppTextPrimary)
                 if let pet {
                     let species = pet.breedOrCategory.trimmingCharacters(in: .whitespacesAndNewlines)

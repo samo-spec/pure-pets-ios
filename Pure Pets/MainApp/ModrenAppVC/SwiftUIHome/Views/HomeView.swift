@@ -669,7 +669,7 @@ struct HomeView: View {
         return VStack(alignment: .leading, spacing: 0) {
             companionScope
                 .padding(.horizontal, PPSpace.base)
-                .padding(.top, PPSpace.md)
+                .padding(.top, store.state.pets.isEmpty ? PPSpace.md : PPSpace.sm)
             HomeSelectedCarousel(selection: store.heroSelection) { index in
                 HomeCompanionIndexPages(
                     pages: store.state.heroPages,
