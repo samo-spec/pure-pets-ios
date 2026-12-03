@@ -183,7 +183,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     UIView *container = [[UIView alloc] init];
     container.translatesAutoresizingMaskIntoConstraints = NO;
     container.backgroundColor = UIColor.clearColor;
-    static CGFloat const kPPSavedForLaterDockCornerRadius = 24.0;
+    static CGFloat const kPPSavedForLaterDockCornerRadius = 18.0;
     container.layer.cornerRadius = kPPSavedForLaterDockCornerRadius;
     [container pp_setShadowColor:UIColor.blackColor];
     container.layer.shadowOpacity = 0.0;
@@ -196,11 +196,12 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     self.dockContainerView = container;
 
     UIVisualEffectView *materialView =
-    [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterial]];
+    [[UIVisualEffectView alloc] initWithEffect:nil];
     materialView.translatesAutoresizingMaskIntoConstraints = NO;
     materialView.clipsToBounds = YES;
     materialView.layer.cornerRadius = kPPSavedForLaterDockCornerRadius;
-    materialView.layer.borderWidth = 0.85;
+    materialView.backgroundColor = AppForgroundColr;
+    materialView.layer.borderWidth = 0;
     UIColor *borderColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
         return [UIColor.whiteColor colorWithAlphaComponent:(tc.userInterfaceStyle == UIUserInterfaceStyleDark) ? 0.13 : 0.58];
     }];
@@ -216,12 +217,28 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     tintView.userInteractionEnabled = NO;
     tintView.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
         if (tc.userInterfaceStyle == UIUserInterfaceStyleDark) {
-            return [UIColor colorWithRed:0.13 green:0.13 blue:0.15 alpha:0.58];
+            return [accentColor colorWithAlphaComponent:0.18];
         }
-        return [[UIColor whiteColor] colorWithAlphaComponent:0.54];
+        return [accentColor colorWithAlphaComponent:0.095];
     }];
     [materialView.contentView addSubview:tintView];
     self.tintView = tintView;
+
+    // Brand artwork already shipped with Pure Pets; deliberately non-interactive.
+    UIImageView *savedCollectionArt = [[UIImageView alloc] initWithImage:[[UIImage imageNamed:@"peeking_pets"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]];
+    savedCollectionArt.translatesAutoresizingMaskIntoConstraints = NO;
+    savedCollectionArt.contentMode = UIViewContentModeScaleAspectFit;
+    savedCollectionArt.tintColor = accentColor;
+    savedCollectionArt.alpha = 0.13;
+    savedCollectionArt.userInteractionEnabled = NO;
+    savedCollectionArt.accessibilityElementsHidden = YES;
+    [materialView.contentView addSubview:savedCollectionArt];
+    [NSLayoutConstraint activateConstraints:@[
+        [savedCollectionArt.trailingAnchor constraintEqualToAnchor:materialView.contentView.trailingAnchor constant:-4],
+        [savedCollectionArt.bottomAnchor constraintEqualToAnchor:materialView.contentView.bottomAnchor constant:9],
+        [savedCollectionArt.widthAnchor constraintEqualToConstant:94],
+        [savedCollectionArt.heightAnchor constraintEqualToConstant:66]
+    ]];
 
     UIView *accentLine = [[UIView alloc] init];
     accentLine.translatesAutoresizingMaskIntoConstraints = NO;
@@ -232,9 +249,9 @@ static UIFont *PPCartScaledFont(NSString *fontName,
 
     UIView *iconContainer = [[UIView alloc] init];
     iconContainer.translatesAutoresizingMaskIntoConstraints = NO;
-    iconContainer.backgroundColor = [accentColor colorWithAlphaComponent:0.13];
-    iconContainer.layer.cornerRadius = 18.0;
-    iconContainer.layer.borderWidth = 0.8;
+    iconContainer.backgroundColor = accentColor;
+    iconContainer.layer.cornerRadius = 12.0;
+    iconContainer.layer.borderWidth = 0;
     [iconContainer pp_setBorderColor:[accentColor colorWithAlphaComponent:0.20]];
     [materialView.contentView addSubview:iconContainer];
     self.iconContainerView = iconContainer;
@@ -246,7 +263,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
                                                                                 palette:@[accentColor, accentColor]
                                                                            makeTemplate:YES]];
     iconView.translatesAutoresizingMaskIntoConstraints = NO;
-    iconView.tintColor = accentColor;
+    iconView.tintColor = UIColor.whiteColor;
     iconView.contentMode = UIViewContentModeScaleAspectFit;
     [iconContainer addSubview:iconView];
     self.iconView = iconView;
@@ -254,7 +271,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     UILabel *titleLabel = [[UILabel alloc] init];
     titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     titleLabel.text = kLang(@"saved_for_later");
-    titleLabel.font = PPCartScaledFont(@"Beiruti-Bold", 18.0, UIFontWeightBold, UIFontTextStyleHeadline);
+    titleLabel.font = PPCartScaledFont(@"Beiruti-Bold", 22.0, UIFontWeightBold, UIFontTextStyleHeadline);
     titleLabel.textColor = primaryTextColor;
     titleLabel.textAlignment = Language.alignmentForCurrentLanguage;
     titleLabel.numberOfLines = 1;
@@ -270,9 +287,9 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     subtitleLabel.font = PPCartScaledFont(@"Beiruti-Medium", 12.5, UIFontWeightMedium, UIFontTextStyleFootnote);
     subtitleLabel.textColor = [UIColor.labelColor colorWithAlphaComponent:0.58];
     subtitleLabel.textAlignment = Language.alignmentForCurrentLanguage;
-    subtitleLabel.numberOfLines = 1;
+    subtitleLabel.numberOfLines = 2;
     subtitleLabel.adjustsFontForContentSizeCategory = YES;
-    subtitleLabel.adjustsFontSizeToFitWidth = YES;
+    subtitleLabel.adjustsFontSizeToFitWidth = NO;
     subtitleLabel.minimumScaleFactor = 0.78;
     [materialView.contentView addSubview:subtitleLabel];
     self.subtitleLabel = subtitleLabel;
@@ -287,16 +304,16 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     countBadge.adjustsFontSizeToFitWidth = YES;
     countBadge.minimumScaleFactor = 0.72;
     countBadge.backgroundColor = [accentColor colorWithAlphaComponent:0.11];
-    countBadge.layer.cornerRadius = 16.0;
+    countBadge.layer.cornerRadius = 9.0;
     countBadge.layer.masksToBounds = YES;
-    countBadge.layer.borderWidth = 0.75;
+    countBadge.layer.borderWidth = 0;
     [countBadge pp_setBorderColor:[accentColor colorWithAlphaComponent:0.18]];
     [materialView.contentView addSubview:countBadge];
     self.countBadgeLabel = countBadge;
 
     UIView *chevronContainer = [[UIView alloc] init];
     chevronContainer.translatesAutoresizingMaskIntoConstraints = NO;
-    chevronContainer.backgroundColor = [UIColor.labelColor colorWithAlphaComponent:0.055];
+    chevronContainer.backgroundColor = UIColor.clearColor;
     chevronContainer.layer.cornerRadius = 17.0;
     [materialView.contentView addSubview:chevronContainer];
     self.chevronContainerView = chevronContainer;
@@ -342,15 +359,15 @@ static UIFont *PPCartScaledFont(NSString *fontName,
         [tintView.leadingAnchor constraintEqualToAnchor:materialView.contentView.leadingAnchor],
         [tintView.trailingAnchor constraintEqualToAnchor:materialView.contentView.trailingAnchor],
 
-        [accentLine.leadingAnchor constraintEqualToAnchor:materialView.contentView.leadingAnchor constant:14.0],
+        [accentLine.leadingAnchor constraintEqualToAnchor:materialView.contentView.leadingAnchor constant:10.0],
         [accentLine.centerYAnchor constraintEqualToAnchor:materialView.contentView.centerYAnchor],
-        [accentLine.widthAnchor constraintEqualToConstant:4.0],
-        [accentLine.heightAnchor constraintEqualToConstant:34.0],
+        [accentLine.widthAnchor constraintEqualToConstant:2.0],
+        [accentLine.heightAnchor constraintEqualToConstant:22.0],
 
         [iconContainer.leadingAnchor constraintEqualToAnchor:accentLine.trailingAnchor constant:10.0],
         [iconContainer.centerYAnchor constraintEqualToAnchor:materialView.contentView.centerYAnchor],
-        [iconContainer.widthAnchor constraintEqualToConstant:40.0],
-        [iconContainer.heightAnchor constraintEqualToConstant:40.0],
+        [iconContainer.widthAnchor constraintEqualToConstant:36.0],
+        [iconContainer.heightAnchor constraintEqualToConstant:36.0],
 
         [iconView.centerXAnchor constraintEqualToAnchor:iconContainer.centerXAnchor],
         [iconView.centerYAnchor constraintEqualToAnchor:iconContainer.centerYAnchor],
@@ -359,22 +376,22 @@ static UIFont *PPCartScaledFont(NSString *fontName,
 
         [titleLabel.leadingAnchor constraintEqualToAnchor:iconContainer.trailingAnchor constant:12.0],
         [titleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:countBadge.leadingAnchor constant:-10.0],
-        [titleLabel.topAnchor constraintEqualToAnchor:materialView.contentView.topAnchor constant:16.0],
+        [titleLabel.topAnchor constraintEqualToAnchor:materialView.contentView.topAnchor constant:12.0],
 
         [subtitleLabel.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
-        [subtitleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:chevronContainer.leadingAnchor constant:-10.0],
+        [subtitleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:countBadge.leadingAnchor constant:-6.0],
         self.subtitleTopToTitleConstraint,
-        [subtitleLabel.bottomAnchor constraintLessThanOrEqualToAnchor:materialView.contentView.bottomAnchor constant:-14.0],
+        [subtitleLabel.bottomAnchor constraintLessThanOrEqualToAnchor:materialView.contentView.bottomAnchor constant:-8.0],
 
         self.countCenterToTitleConstraint,
-        [countBadge.heightAnchor constraintEqualToConstant:32.0],
-        [countBadge.widthAnchor constraintGreaterThanOrEqualToConstant:74.0],
-        [countBadge.widthAnchor constraintLessThanOrEqualToConstant:112.0],
+        [countBadge.heightAnchor constraintEqualToConstant:26.0],
+        [countBadge.widthAnchor constraintGreaterThanOrEqualToConstant:56.0],
+        [countBadge.widthAnchor constraintLessThanOrEqualToConstant:86.0],
 
         [chevronContainer.leadingAnchor constraintEqualToAnchor:countBadge.trailingAnchor constant:8.0],
         [chevronContainer.trailingAnchor constraintEqualToAnchor:materialView.contentView.trailingAnchor constant:-14.0],
         [chevronContainer.centerYAnchor constraintEqualToAnchor:materialView.contentView.centerYAnchor],
-        [chevronContainer.widthAnchor constraintEqualToConstant:34.0],
+        [chevronContainer.widthAnchor constraintEqualToConstant:24.0],
         [chevronContainer.heightAnchor constraintEqualToConstant:34.0],
 
         [chevronView.centerXAnchor constraintEqualToAnchor:chevronContainer.centerXAnchor],
@@ -416,13 +433,13 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     NSString *countText = [NSString stringWithFormat:kLang(@"saved_for_later_count_format"), (long)MAX(count, 0)];
     self.titleLabel.text = kLang(@"saved_for_later");
     self.subtitleLabel.text = expanded ? kLang(@"choose_items_to_move") : kLang(@"saved_for_later_open_hint");
-    self.titleLabel.hidden = expanded;
-    self.titleLabel.alpha = expanded ? 0.0 : 1.0;
-    self.titleCollapsedHeightConstraint.active = expanded;
-    self.subtitleTopToTitleConstraint.active = !expanded;
-    self.subtitleTopToMaterialConstraint.active = expanded;
-    self.countCenterToTitleConstraint.active = !expanded;
-    self.countCenterToMaterialConstraint.active = expanded;
+    self.titleLabel.hidden = NO;
+    self.titleLabel.alpha = 1.0;
+    self.titleCollapsedHeightConstraint.active = NO;
+    self.subtitleTopToMaterialConstraint.active = NO;
+    self.subtitleTopToTitleConstraint.active = YES;
+    self.countCenterToTitleConstraint.active = NO;
+    self.countCenterToMaterialConstraint.active = YES;
     self.countBadgeLabel.text = countText;
     self.chevronView.image = [UIImage pp_symbolNamed:expanded ? @"chevron.up" : @"chevron.down"
                                            pointSize:12
@@ -433,7 +450,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
                                         makeTemplate:YES];
     self.accessibilityLabel = kLang(@"saved_for_later");
     self.accessibilityValue = countText;
-    self.accessibilityHint = kLang(@"saved_for_later_open_hint");
+    self.accessibilityHint = kLang(expanded ? @"saved_for_later_close_accessibility" : @"saved_for_later_open_hint");
     self.accessibilityTraits = UIAccessibilityTraitButton | (expanded ? UIAccessibilityTraitSelected : 0);
 }
 
@@ -2263,6 +2280,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
         [self pp_configureActiveCartCell:(PPCartTableCell *)[self.cartTableView cellForRowAtIndexPath:path]
                                   item:items[path.row]];
     }
+    if (!self.isPerformingTableMutation) [self pp_remeasureCartRows];
     return YES;
 }
 
@@ -3394,6 +3412,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     CartItem *item = [self pp_savedForLaterItemAtIndexPath:indexPath];
     if ([cell isKindOfClass:PPCartTableCell.class] && item) {
         [self pp_configureSavedCartCell:cell item:item];
+        if (!self.isPerformingTableMutation) [self pp_remeasureCartRows];
     } else if ([self pp_savedForLaterGridMode]) {
         [self pp_configureSavedForLaterGridCell:[self pp_savedForLaterGridCell]];
     }
@@ -3502,6 +3521,24 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     return frame;
 }
 
+// Cross-mode rows have different intrinsic heights. Delete/insert asks UIKit
+// to configure and measure the new presentation rather than retaining the moved row.
+- (void)pp_replaceSavedRowAtIndexPath:(NSIndexPath *)sourcePath withCartRowAtIndexPath:(NSIndexPath *)targetPath
+{
+    [self.cartTableView deleteRowsAtIndexPaths:@[sourcePath] withRowAnimation:UITableViewRowAnimationNone];
+    [self.cartTableView insertRowsAtIndexPaths:@[targetPath] withRowAnimation:UITableViewRowAnimationNone];
+}
+
+- (void)pp_remeasureCartRows
+{
+    if (self.cartTableView.hasUncommittedUpdates) return;
+    [UIView performWithoutAnimation:^{
+        [self.cartTableView beginUpdates];
+        [self.cartTableView endUpdates];
+        [self.cartTableView layoutIfNeeded];
+    }];
+}
+
 - (void)pp_performSavedTransferTableUpdates:(dispatch_block_t)updates
                                   completion:(void (^)(BOOL finished))completion
 {
@@ -3557,8 +3594,11 @@ static UIFont *PPCartScaledFont(NSString *fontName,
         if (targetRow >= 0 && targetRow < (NSInteger)cartItems.count) {
             [self pp_configureActiveCartCell:targetCell item:cartItems[targetRow]];
         }
+        [self pp_remeasureCartRows];
+        targetCell = (PPCartTableCell *)[self.cartTableView cellForRowAtIndexPath:targetIndexPath];
         targetCell.alpha = 1.0;
         targetCell.transform = CGAffineTransformIdentity;
+        if ([targetCell isKindOfClass:PPCartTableCell.class]) {
         dispatch_group_enter(choreographyGroup);
         [targetCell playSavedForLaterArrivalAnimationWithCompletion:^{
             if (UIAccessibilityIsVoiceOverRunning()) {
@@ -3566,6 +3606,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
             }
             dispatch_group_leave(choreographyGroup);
         }];
+        }
     }
 
     if (savedCount > 0) {
@@ -3732,7 +3773,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
             NSIndexPath *targetIndexPath = [NSIndexPath indexPathForRow:targetRow inSection:0];
             [UIView performWithoutAnimation:^{
                 [self.cartTableView performBatchUpdates:^{
-                    [self.cartTableView moveRowAtIndexPath:sourceIndexPath toIndexPath:targetIndexPath];
+                    [self pp_replaceSavedRowAtIndexPath:sourceIndexPath withCartRowAtIndexPath:targetIndexPath];
                 } completion:^(__unused BOOL finished) {
                     finishReducedMotionUpdate();
                 }];
@@ -3789,7 +3830,6 @@ static UIFont *PPCartScaledFont(NSString *fontName,
         void (^finishWhenReady)(void) = ^{
             if (didFinish || !tableFinished || !visualFinished) return;
             didFinish = YES;
-            sourceCell.alpha = 1.0;
             [self pp_finishSavedForLaterArrivalAtRow:targetRow
                                          savedCount:newSavedCount
                                           completion:^{
@@ -3805,7 +3845,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
         }];
 
         [self pp_performSavedTransferTableUpdates:^{
-            [self.cartTableView moveRowAtIndexPath:sourceIndexPath toIndexPath:targetIndexPath];
+            [self pp_replaceSavedRowAtIndexPath:sourceIndexPath withCartRowAtIndexPath:targetIndexPath];
         } completion:^(__unused BOOL finished) {
             tableFinished = YES;
             finishWhenReady();
@@ -3837,7 +3877,6 @@ static UIFont *PPCartScaledFont(NSString *fontName,
         void (^finishWhenReady)(void) = ^{
             if (didFinish || !tableFinished || !visualFinished) return;
             didFinish = YES;
-            sourceCell.alpha = 1.0;
             [self pp_finishSavedForLaterArrivalAtRow:targetRow
                                          savedCount:newSavedCount
                                           completion:^{
@@ -3971,6 +4010,9 @@ static UIFont *PPCartScaledFont(NSString *fontName,
                     [self pp_configureActiveCartCell:targetCell item:cartItems[targetRow]];
                 }
             }
+
+            [self pp_remeasureCartRows];
+            targetCell = (PPCartTableCell *)[self.cartTableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:targetRow inSection:0]];
 
             void (^finishPartialFeedback)(void) = ^{
                 self.isPerformingTableMutation = NO;
@@ -4414,9 +4456,9 @@ static UIFont *PPCartScaledFont(NSString *fontName,
         BOOL hasActiveCartBoundary = [self pp_cartItemsCount] > 0;
         dockCell.boundaryLineView.hidden = !hasActiveCartBoundary;
         dockCell.boundaryAccentView.hidden = !hasActiveCartBoundary;
-        dockCell.boundaryTopConstraint.constant = hasActiveCartBoundary ? 24.0 : 8.0;
-        dockCell.dockTopConstraint.constant = hasActiveCartBoundary ? 48.0 : 10.0;
-        dockCell.dockBottomConstraint.constant = hasActiveCartBoundary ? -2.0 : -9.0;
+        dockCell.boundaryTopConstraint.constant = hasActiveCartBoundary ? 8.0 : 4.0;
+        dockCell.dockTopConstraint.constant = hasActiveCartBoundary ? 20.0 : 4.0;
+        dockCell.dockBottomConstraint.constant = -4.0;
         dockCell.layer.masksToBounds = NO;
         dockCell.clipsToBounds = NO;
         return dockCell;
@@ -4466,9 +4508,9 @@ static UIFont *PPCartScaledFont(NSString *fontName,
         UIContentSizeCategoryIsAccessibilityCategory(UIApplication.sharedApplication.preferredContentSizeCategory);
         BOOL hasActiveCartBoundary = [self pp_cartItemsCount] > 0;
         if (!hasActiveCartBoundary) {
-            return isAccessibilitySize ? 110.0 : 88.0;
+            return isAccessibilitySize ? 132.0 : 94.0;
         }
-        return isAccessibilitySize ? 142.0 : 100.0;
+        return isAccessibilitySize ? 148.0 : 110.0;
     }
 
     if ([self pp_isSavedForLaterGridIndexPath:indexPath]) {
@@ -4486,7 +4528,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     if ([self pp_savedForLaterItemAtIndexPath:indexPath]) {
         BOOL isAccessibilitySize =
         UIContentSizeCategoryIsAccessibilityCategory(UIApplication.sharedApplication.preferredContentSizeCategory);
-        return isAccessibilitySize ? 180.0 : 148.0;
+        return isAccessibilitySize ? 220.0 : 146.0;
     }
 
     BOOL isAccessibilitySize =
@@ -4502,9 +4544,9 @@ static UIFont *PPCartScaledFont(NSString *fontName,
         UIContentSizeCategoryIsAccessibilityCategory(UIApplication.sharedApplication.preferredContentSizeCategory);
         BOOL hasActiveCartBoundary = [self pp_cartItemsCount] > 0;
         if (!hasActiveCartBoundary) {
-            return isAccessibilitySize ? 110.0 : 88.0;
+            return isAccessibilitySize ? 132.0 : 94.0;
         }
-        return isAccessibilitySize ? 142.0 : 100.0;
+        return isAccessibilitySize ? 148.0 : 110.0;
     }
 
     if ([self pp_isSavedForLaterGridIndexPath:indexPath]) {
@@ -4714,12 +4756,11 @@ forRowAtIndexPath:(NSIndexPath *)indexPath {
     CGFloat footerHeight = (isAccessibilitySize ? 116.0 : 96.0) + boundarySpacing;
     CGFloat pillHeight = isAccessibilitySize ? 80.0 : 72.0;
     CGFloat availableCompactWidth = MAX(0.0, tableWidth - (isAccessibilitySize ? 56.0 : 104.0));
-    CGFloat pillWidth = MIN(MAX(isAccessibilitySize ? 318.0 : 282.0, availableCompactWidth),
-                            isAccessibilitySize ? 356.0 : 326.0);
+    CGFloat pillWidth = MIN(MAX(0.0, tableWidth - 36.0), MAX(isAccessibilitySize ? 318.0 : 282.0, MIN(availableCompactWidth, 480.0)));
     CGFloat iconSize = isAccessibilitySize ? 42.0 : 38.0;
     CGFloat countBadgeHeight = isAccessibilitySize ? 34.0 : 32.0;
     CGFloat chevronSize = isAccessibilitySize ? 32.0 : 30.0;
-    CGFloat cornerRadius = 24.0;
+    CGFloat cornerRadius = 18.0;
     UIColor *accentColor = PPSavedForLaterDeferredAccentColor();
     UIColor *primaryTextColor = AppPrimaryTextClr ?: UIColor.labelColor;
     NSString *countText = [NSString stringWithFormat:kLang(@"saved_for_later_count_format"), (long)saved.count];
@@ -4769,13 +4810,13 @@ forRowAtIndexPath:(NSIndexPath *)indexPath {
         pillButton.pointerInteractionEnabled = YES;
     }
 
-    UIBlurEffectStyle blurStyle = UIBlurEffectStyleSystemThinMaterial;
-    UIVisualEffectView *materialView = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:blurStyle]];
+    UIVisualEffectView *materialView = [[UIVisualEffectView alloc] initWithEffect:nil];
+    materialView.backgroundColor = AppForgroundColr;
     materialView.translatesAutoresizingMaskIntoConstraints = NO;
     materialView.userInteractionEnabled = NO;
     materialView.clipsToBounds = YES;
     materialView.layer.cornerRadius = cornerRadius;
-    materialView.layer.borderWidth = 0.8;
+    materialView.layer.borderWidth = 0;
     UIColor *borderColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
         return [UIColor.whiteColor colorWithAlphaComponent:(tc.userInterfaceStyle == UIUserInterfaceStyleDark) ? 0.10 : 0.62];
     }];
@@ -4790,9 +4831,9 @@ forRowAtIndexPath:(NSIndexPath *)indexPath {
     tintView.userInteractionEnabled = NO;
     tintView.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
         if (tc.userInterfaceStyle == UIUserInterfaceStyleDark) {
-            return [UIColor colorWithRed:0.12 green:0.12 blue:0.14 alpha:0.48];
+            return [accentColor colorWithAlphaComponent:0.08];
         }
-        return [[UIColor whiteColor] colorWithAlphaComponent:0.46];
+        return [accentColor colorWithAlphaComponent:0.045];
     }];
     [materialView.contentView addSubview:tintView];
 
@@ -4807,8 +4848,8 @@ forRowAtIndexPath:(NSIndexPath *)indexPath {
     iconContainer.translatesAutoresizingMaskIntoConstraints = NO;
     iconContainer.userInteractionEnabled = NO;
     iconContainer.backgroundColor = [accentColor colorWithAlphaComponent:(self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark) ? 0.20 : 0.12];
-    iconContainer.layer.cornerRadius = iconSize * 0.5;
-    iconContainer.layer.borderWidth = 0.75;
+    iconContainer.layer.cornerRadius = 12.0;
+    iconContainer.layer.borderWidth = 0;
     [iconContainer pp_setBorderColor:[accentColor colorWithAlphaComponent:0.18]];
     [materialView.contentView addSubview:iconContainer];
 
@@ -4864,9 +4905,9 @@ forRowAtIndexPath:(NSIndexPath *)indexPath {
     countBadge.adjustsFontSizeToFitWidth = YES;
     countBadge.minimumScaleFactor = 0.76;
     countBadge.backgroundColor = [accentColor colorWithAlphaComponent:(self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark) ? 0.18 : 0.10];
-    countBadge.layer.cornerRadius = countBadgeHeight * 0.5;
+    countBadge.layer.cornerRadius = 9.0;
     countBadge.layer.masksToBounds = YES;
-    countBadge.layer.borderWidth = 0.75;
+    countBadge.layer.borderWidth = 0;
     [countBadge pp_setBorderColor:[accentColor colorWithAlphaComponent:0.18]];
     [countBadge setContentHuggingPriority:UILayoutPriorityRequired
                                   forAxis:UILayoutConstraintAxisHorizontal];
@@ -4952,7 +4993,7 @@ forRowAtIndexPath:(NSIndexPath *)indexPath {
         [titleLabel.bottomAnchor constraintLessThanOrEqualToAnchor:materialView.contentView.bottomAnchor constant:-8.0],
 
         [subtitleLabel.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
-        [subtitleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:chevronContainer.leadingAnchor constant:-10.0],
+        [subtitleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:countBadge.leadingAnchor constant:-6.0],
         [subtitleLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:1.0],
         [subtitleLabel.bottomAnchor constraintLessThanOrEqualToAnchor:materialView.contentView.bottomAnchor constant:-10.0],
 

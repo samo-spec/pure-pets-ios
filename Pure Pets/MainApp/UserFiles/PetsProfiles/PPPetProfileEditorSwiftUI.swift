@@ -1997,6 +1997,9 @@ private struct PPCompanionPassportGroup: Identifiable {
     let symbol: String
     let fields: [PPCompanionPassportField]
     var title: String { PPPetLang("passport_section_" + id) }
+    static let guidedIDs = ["nutrition", "lifestyle", "preventive", "identification", "habitat"]
+    static var guidedGroups: [Self] { guidedIDs.compactMap { id in groups.first { $0.id == id } } }
+    static var standaloneGroups: [Self] { groups.filter { !guidedIDs.contains($0.id) } }
     static let groups: [Self] = [
         .init(id: "identity", symbol: "person.text.rectangle", fields: [
             .init(id: "sex", kind: .choice(["male","female","unknown"])),
@@ -2084,6 +2087,7 @@ private enum PPCompanionPassportDate {
 private struct PPCompanionPassportSection: View {
     @ObservedObject var store: PPPetProfileEditorStore
     @State private var activeGroup: PPCompanionPassportGroup?
+    @State private var guided = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -2136,7 +2140,7 @@ private struct PPCompanionPassportSection: View {
                     .padding(16)
             } else {
                 VStack(spacing: 0) {
-                    ForEach(PPCompanionPassportGroup.groups) { group in
+                    ForEach(PPCompanionPassportGroup.standaloneGroups) { group in
                         Button {
                             activeGroup = group
                         } label: {
@@ -2144,15 +2148,24 @@ private struct PPCompanionPassportSection: View {
                         }
                         .buttonStyle(PPPetProfilePressStyle())
                         .accessibilityIdentifier("petPassport.section." + group.id)
-                        if group.id != PPCompanionPassportGroup.groups.last?.id {
-                            Divider().padding(.leading, 60)
-                        }
+                        Divider().padding(.leading, 60)
                     }
                 }
                 .ppPetSurface(radius: 18, tint: .ppSurface, elevation: false)
+                Button { guided = true } label: { guidedEntry }
+                    .buttonStyle(PPPetProfilePressStyle())
+                    .accessibilityIdentifier("petPassport.guided")
             }
         }
-        .onChange(of: store.passportOwnerUID) { if $0.isEmpty { activeGroup = nil } }
+        .onChange(of: store.passportOwnerUID) { if $0.isEmpty { activeGroup = nil; guided = false } }
+        .sheet(isPresented: $guided) {
+            PPPassportGuidedSheet(initial: store.passportFields) { draft in
+                store.applyPassportFields(draft)
+                guided = false
+            }
+            .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
+            .environment(\.locale, Locale(identifier: Language.isRTL() ? "ar_QA" : "en_QA"))
+        }
         .sheet(item: $activeGroup) { group in
             PPCompanionPassportEditorSheet(group: group, initial: store.passportFields) { draft in
                 store.applyPassportFields(draft)
@@ -2161,6 +2174,37 @@ private struct PPCompanionPassportSection: View {
             .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
             .environment(\.locale, Locale(identifier: Language.isRTL() ? "ar_QA" : "en_QA"))
         }
+    }
+
+    private var guidedEntry: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Image(systemName: "list.bullet.rectangle")
+                    .font(.system(size: 22, weight: .medium)).foregroundStyle(Color.ppAccentText)
+                    .frame(width: 44, height: 44)
+                    .background(Color.ppSoftRose, in: RoundedRectangle(cornerRadius: 12))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(PPPetLang("passport_guided_title")).font(PPPetProfileFont.headline()).foregroundStyle(Color.ppTextPrimary)
+                    Text(PPPetLang("passport_guided_intro")).font(PPPetProfileFont.footnote()).foregroundStyle(Color.ppTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.forward").foregroundStyle(Color.ppAccentText).accessibilityHidden(true)
+            }
+            ForEach(PPCompanionPassportGroup.guidedGroups) { group in
+                let count = group.fields.filter { !(store.passportFields[$0.id] ?? "").isEmpty }.count
+                HStack {
+                    Label(group.title, systemImage: group.symbol).font(PPPetProfileFont.body()).foregroundStyle(Color.ppTextPrimary)
+                    Spacer(minLength: 0)
+                    Text("\(count)/\(group.fields.count)").font(PPPetProfileFont.footnote()).foregroundStyle(Color.ppTextSecondary)
+                }
+            }
+            Text(PPPetLang("passport_guided_edit")).font(PPPetProfileFont.headline()).foregroundStyle(Color.ppAccentText)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(Color.ppSoftRose, in: RoundedRectangle(cornerRadius: 12))
+        }
+        .padding(16).ppPetSurface(radius: 18, tint: .ppSurface, elevation: false)
     }
 
     private func groupRow(_ group: PPCompanionPassportGroup) -> some View {
@@ -2455,6 +2499,7 @@ private struct PPPassportGroupForm: UIViewRepresentable {
     let group: PPCompanionPassportGroup
     @Binding var draft: [String: String]
     @Binding var height: CGFloat
+    var selectionOnly = false
     let onPick: (PPCompanionPassportField) -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -2467,7 +2512,7 @@ private struct PPPassportGroupForm: UIViewRepresentable {
         init(_ parent: PPPassportGroupForm) { self.parent = parent }
     }
     func makeCoordinator() -> Coordinator { Coordinator(self) }
-    private var key: String { "\(group.id)-\(scheme)-\(contrast)-\(typeSize)-\(direction)" }
+    private var key: String { "\(group.id)-\(scheme)-\(contrast)-\(typeSize)-\(direction)-\(selectionOnly)" }
     private func style() -> PPFormStyle {
         let style = PPPetEditorFormStyleFactory.detailsStyle(colorScheme: scheme, contrast: contrast)
         style.minimumTextViewFieldHeight = typeSize.isAccessibilitySize ? 112 : 76
@@ -2478,7 +2523,7 @@ private struct PPPassportGroupForm: UIViewRepresentable {
         switch field.kind {
         case .choice: return value.isEmpty ? PPPetLang("passport_no_data") : PPPetLang("passport_choice_" + value)
         case .date, .futureDate: return PPCompanionPassportDate.date(value).map(PPPetDateText) ?? PPPetLang("passport_date_set")
-        default: return value
+        default: return selectionOnly && value.isEmpty ? PPPetLang("passport_no_data") : value
         }
     }
     func makeUIView(context: Context) -> PPFormEngineHostContainerView {
@@ -2520,11 +2565,13 @@ private struct PPPassportGroupForm: UIViewRepresentable {
         form.validatesOnChange = false
         let configs = group.fields.map { field -> PPFormFieldConfig in
             let type: PPFormInputType
-            switch field.kind {
-            case .choice, .date, .futureDate: type = .picker
-            case .note: type = .textView
-            case .weight: type = .number
-            case .text: type = .text
+            if selectionOnly { type = .picker } else {
+                switch field.kind {
+                case .choice, .date, .futureDate: type = .picker
+                case .note: type = .textView
+                case .weight: type = .number
+                case .text: type = .text
+                }
             }
             let config = PPFormFieldConfig.field(withIdentifier: field.id, title: field.title,
                                                   placeholder: PPPetLang("passport_optional"), inputType: type)
@@ -2702,6 +2749,270 @@ private struct PPCompanionPassportEditorSheet: View {
         }
         let clean = draft.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.value.isEmpty }
         onApply(clean)
+    }
+}
+
+private struct PPPassportGuidedSheet: View {
+    let initial: [String: String]
+    let onApply: ([String: String]) -> Void
+    private let groups = PPCompanionPassportGroup.guidedGroups
+    @State private var draft: [String: String]
+    @State private var step = 0
+    @State private var height: CGFloat = 600
+    @State private var selectionField: PPCompanionPassportField?
+    @State private var discard = false
+    @Environment(\.dismiss) private var dismiss
+
+    init(initial: [String: String], onApply: @escaping ([String: String]) -> Void) {
+        self.initial = initial
+        self.onApply = onApply
+        _draft = State(initialValue: initial)
+    }
+
+    private var group: PPCompanionPassportGroup { groups[step] }
+    private var stepLabel: String {
+        String(format: PPPetLang("passport_guided_step"), step + 1, groups.count)
+    }
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Button(PPPetLang("Cancel")) {
+                        if draft == initial { dismiss() } else { discard = true }
+                    }
+                    .font(PPPetProfileFont.headline())
+                    .foregroundStyle(Color.ppAccentText)
+                    .frame(minHeight: 44)
+                    Spacer()
+                    Text(stepLabel).font(PPPetProfileFont.footnote())
+                        .foregroundStyle(Color.ppTextSecondary)
+                }
+                Text(PPPetLang("passport_guided_title"))
+                    .font(PPPetProfileFont.title()).foregroundStyle(Color.ppTextPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                HStack(spacing: 5) {
+                    ForEach(groups.indices, id: \.self) { index in
+                        Capsule().fill(index <= step ? Color.ppPrimary : Color.ppSurfaceOverlay)
+                            .frame(height: 4)
+                    }
+                }.accessibilityHidden(true)
+                Label(PPPetLang("passport_owner_reported"), systemImage: "lock.shield")
+                    .font(PPPetProfileFont.footnote()).foregroundStyle(Color.ppTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 20).padding(.bottom, 12)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack(spacing: 12) {
+                            Image(systemName: group.symbol)
+                                .font(.system(size: 23, weight: .semibold))
+                                .foregroundStyle(Color.ppAccentText)
+                                .frame(width: 48, height: 48)
+                                .background(Color.ppSoftRose, in: RoundedRectangle(cornerRadius: 14))
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(group.title).font(PPPetProfileFont.title())
+                                    .foregroundStyle(Color.ppTextPrimary).accessibilityAddTraits(.isHeader)
+                                Text(PPPetLang("passport_guided_optional")).font(PPPetProfileFont.footnote())
+                                    .foregroundStyle(Color.ppTextSecondary)
+                            }
+                            Spacer(minLength: 0)
+                        }.id("guidedTop")
+                        let form = PPPassportGroupForm(group: group, draft: $draft, height: $height,
+                                                      selectionOnly: true, onPick: { selectionField = $0 })
+                        if #available(iOS 16.0, *) { form.id(group.id) }
+                        else { form.frame(height: height).id(group.id) }
+                        if group.id == "preventive" {
+                            Text(PPPetLang("passport_future_checkup"))
+                                .font(PPPetProfileFont.footnote()).foregroundStyle(Color.ppTextSecondary)
+                        }
+                    }
+                    .padding(20).frame(maxWidth: 600).frame(maxWidth: .infinity)
+                }
+                .onChange(of: step) { _ in proxy.scrollTo("guidedTop", anchor: .top) }
+            }
+            HStack(spacing: 12) {
+                if step > 0 {
+                    Button { step -= 1 } label: {
+                        Text(PPPetLang("passport_guided_back"))
+                            .font(PPPetProfileFont.headline())
+                            .foregroundStyle(Color.ppAccentText)
+                            .frame(minWidth: 78, minHeight: 52)
+                            .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 15))
+                    }.buttonStyle(PPPetProfilePressStyle())
+                }
+                Button(action: advance) {
+                    HStack {
+                        Spacer(minLength: 0)
+                        Text(PPPetLang(step == groups.count - 1 ? "passport_guided_finish" : "passport_guided_next"))
+                            .font(PPPetProfileFont.headline())
+                        Spacer(minLength: 0)
+                        Image(systemName: step == groups.count - 1 ? "checkmark" : "chevron.forward")
+                            .accessibilityHidden(true)
+                    }
+                    .foregroundStyle(Color.white).padding(.horizontal, 18)
+                    .frame(minHeight: 52)
+                    .background(Color.ppPrimary, in: RoundedRectangle(cornerRadius: 15))
+                }.buttonStyle(PPPetProfilePressStyle())
+                .accessibilityIdentifier("petPassport.guided.next")
+            }
+            .padding(.horizontal, 20).padding(.vertical, 10)
+            .background(Color.ppBackground)
+        }
+        .background(Color.ppBackground.ignoresSafeArea())
+        .sheet(item: $selectionField) { field in
+            picker(field)
+                .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
+                .environment(\.locale, Locale(identifier: Language.isRTL() ? "ar_QA" : "en_QA"))
+        }
+        .confirmationDialog(PPPetLang("passport_guided_discard"), isPresented: $discard, titleVisibility: .visible) {
+            Button(PPPetLang("passport_discard_action"), role: .destructive) { dismiss() }
+            Button(PPPetLang("passport_keep_editing"), role: .cancel) {}
+        }
+        .interactiveDismissDisabled(draft != initial)
+        .tint(.ppAccentText)
+    }
+
+    private func advance() {
+        if step < groups.count - 1 { step += 1 }
+        else { onApply(draft) }
+    }
+
+    @ViewBuilder private func picker(_ field: PPCompanionPassportField) -> some View {
+        switch field.kind {
+        case .date, .futureDate:
+            let maximum: Date? = { if case .futureDate = field.kind { return nil }; return Date() }()
+            PPPetDateComposer(title: field.title, initial: PPCompanionPassportDate.date(draft[field.id]) ?? Date(),
+                              maximum: maximum, onCancel: { selectionField = nil },
+                              onApply: { draft[field.id] = PPCompanionPassportDate.formatter().string(from: $0); selectionField = nil },
+                              onClear: { draft.removeValue(forKey: field.id); selectionField = nil })
+        default:
+            PPPassportGuidedChoices(field: field, current: draft[field.id] ?? "") { value in
+                if value.isEmpty { draft.removeValue(forKey: field.id) }
+                else { draft[field.id] = value }
+                selectionField = nil
+            } onCancel: { selectionField = nil }
+        }
+    }
+}
+
+private struct PPPassportGuidedChoices: View {
+    let field: PPCompanionPassportField
+    let current: String
+    let onSelect: (String) -> Void
+    let onCancel: () -> Void
+    @State private var pasteError = false
+    @State private var pasted: String?
+    private var isExactReference: Bool { ["microchip", "tag", "registration", "passportReference"].contains(field.id) }
+    private var isRawChoice: Bool { if case .choice = field.kind { return true }; return false }
+    private var supportsMultiple: Bool {
+        ["foodType", "dietRestrictions", "foodSensitivities", "temperament", "specialNeeds", "parasitePrevention", "careNotes"].contains(field.id)
+    }
+    @State private var selected: [String] = []
+    @State private var modified = false
+    private var options: [(String, String)] {
+        if case let .choice(values) = field.kind {
+            return values.map { ($0, PPPetLang("passport_choice_" + $0)) }
+        }
+        if field.id == "feedingQuantity" {
+            let quantities = [5, 10, 15, 20, 25, 30, 40, 50, 75, 100, 125, 150, 200, 250, 300, 400, 500, 750, 1000]
+            return quantities.map { ("\($0) g", "\($0) " + PPPetLang("passport_guided_unit_g")) }
+                + [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4].map { ("\($0) cup", "\($0) " + PPPetLang("passport_guided_unit_cup")) }
+        }
+        if field.id == "height" {
+            return stride(from: 10, through: 200, by: 5).map { ("\($0) cm", "\($0) " + PPPetLang("passport_guided_unit_cm")) }
+        }
+        return optionKeys.map {
+            let label = PPPetLang("passport_guided_option_" + $0)
+            return (label, label)
+        }
+    }
+    private var optionKeys: [String] {
+        switch field.id {
+        case "microchip", "tag", "registration", "passportReference": return []
+        case "foodType": return ["dry", "wet", "mixed", "fresh", "seeds", "pellets", "hay", "insects", "live_frozen", "not_known"]
+        case "foodBrand": return ["no_brand", "not_known"]
+        case "dietRestrictions": return ["none_known", "vet_diet", "limited_ingredient", "grain_free", "not_known"]
+        case "foodSensitivities": return ["none_known", "chicken", "beef", "fish", "dairy", "egg", "not_known"]
+        case "feedingSchedule": return ["once", "twice", "three", "frequent", "free_feed", "variable"]
+        case "temperament": return ["calm", "playful", "shy", "friendly", "reactive", "independent", "not_assessed"]
+        case "animalCompatibility": return ["compatible", "gradual", "separate", "not_assessed"]
+        case "training": return ["untrained", "basic", "in_progress", "advanced", "not_applicable"]
+        case "specialNeeds": return ["none_known", "mobility", "sensory", "behavior", "diet_support", "medical_support", "not_known"]
+        case "parasitePrevention": return ["topical", "oral", "collar", "vet_plan", "not_current", "not_known"]
+        case "careNotes": return ["routine_monitor", "follow_up", "home_care", "not_known"]
+        case "habitat": return ["cage", "aviary", "terrarium", "aquarium", "stable", "indoor_space", "outdoor_enclosure", "not_applicable"]
+        case "temperature": return ["controlled", "ambient", "range_vet", "not_applicable", "not_known"]
+        case "humidity": return ["controlled", "ambient", "range_vet", "not_applicable", "not_known"]
+        case "uvb": return ["uvb_present", "uvb_absent", "range_vet", "not_applicable", "not_known"]
+        case "flightStatus": return ["flighted", "limited_flight", "flight_training", "non_flighted", "not_applicable"]
+        case "discipline": return ["companion", "leisure", "sport", "working", "not_applicable"]
+        case "farrier": return ["regular_farrier", "farrier_due", "not_applicable", "not_known"]
+        default: return []
+        }
+    }
+    var body: some View {
+        VStack(spacing: 0) {
+            PPPetSheetHeader(title: field.title, primaryTitle: PPPetLang("Done"), onCancel: onCancel,
+                             onDone: { if supportsMultiple && modified { onSelect(selected.joined(separator: " · ")) } else { onCancel() } })
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    if supportsMultiple {
+                        Text(PPPetLang("passport_guided_multi_hint")).font(PPPetProfileFont.footnote())
+                            .foregroundStyle(Color.ppTextSecondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if !current.isEmpty {
+                        choiceRow(PPPetLang("passport_guided_keep") + ": " + (isRawChoice ? PPPetLang("passport_choice_" + current) : current), selected: !modified) { onCancel() }
+                    }
+                    choiceRow(PPPetLang("passport_guided_clear"), selected: current.isEmpty) { onSelect("") }
+                    ForEach(options.indices, id: \.self) { index in
+                        let option = options[index]
+                        choiceRow(option.1, selected: supportsMultiple ? selected.contains(option.0) : current == option.0) {
+                            if supportsMultiple {
+                                modified = true
+                                if let index = selected.firstIndex(of: option.0) { selected.remove(at: index) }
+                                else { selected.append(option.0) }
+                            } else { onSelect(option.0) }
+                        }
+                    }
+                    if !isRawChoice {
+                        Text(PPPetLang(isExactReference ? "passport_guided_reference_hint" : "passport_guided_paste_hint"))
+                            .font(PPPetProfileFont.footnote()).foregroundStyle(Color.ppTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true).padding(.top, 8)
+                        choiceRow(PPPetLang("passport_guided_paste"), selected: false) {
+                            guard let value = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+                                  !value.isEmpty, value.count <= 800 else { pasteError = true; return }
+                            pasted = value
+                        }
+                        if let pasted {
+                            choiceRow(pasted, selected: false) { onSelect(pasted) }
+                        }
+                    }
+                }.padding(20).frame(maxWidth: 600).frame(maxWidth: .infinity)
+            }
+        }
+        .background(Color.ppBackground.ignoresSafeArea())
+        .onAppear { selected = current.components(separatedBy: " · ").filter { !$0.isEmpty && options.map { $0.0 }.contains($0) } }
+        .alert(PPPetLang("passport_guided_paste_error"), isPresented: $pasteError) {
+            Button(PPPetLang("Done"), role: .cancel) {}
+        }
+    }
+    private func choiceRow(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Text(title).font(PPPetProfileFont.body()).fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 8)
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(selected ? Color.ppAccentText : Color.ppTextSecondary)
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(Color.ppTextPrimary)
+            .padding(12).frame(minHeight: 48)
+            .background(selected ? Color.ppSoftRose : Color.ppSurface, in: RoundedRectangle(cornerRadius: 13))
+        }.buttonStyle(PPPetProfilePressStyle())
+            .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

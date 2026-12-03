@@ -126,6 +126,7 @@ struct HomeCompanionIndexPages: View {
                     category: selectedCategory, onOpen: { onPrimary(page) }
                 )
                 .frame(width: artSide, height: artSide)
+                .padding(.top, page.kind == .marketplace ? -PPSpace.xs : 0)
                 .modifier(HomeIndexArrival(direction: direction, isRTL: layoutDirection == .rightToLeft))
                 .id(page.presentationID)
                 .transition(.identity)

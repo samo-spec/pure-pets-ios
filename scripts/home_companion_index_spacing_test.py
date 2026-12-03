@@ -14,7 +14,7 @@ class CompactIndex(unittest.TestCase):
 
     def test_scope_and_spread_padding(self):
         card = HOME.split("private var companionIndex: some View",1)[1].split("private var companionHeader",1)[0]
-        self.assertIn(".padding(.top, store.state.pets.isEmpty ? PPSpace.md : PPSpace.sm)",card)
+        self.assertIn(".padding(.top, store.state.pets.isEmpty ? PPSpace.lg : PPSpace.sm)",card)
         self.assertIn(".padding(.vertical, PPSpace.sm)",card)
         self.assertIn(".padding(.top, PPSpace.xxs)",INDEX)
         spread = INDEX.split("private func spread(",1)[1].split("private func artworkAccent",1)[0]
@@ -30,6 +30,7 @@ class CompactIndex(unittest.TestCase):
         self.assertLess(spread.index("spreadText(page)"), spread.index("HomeHeroV2PageArtwork("))
         self.assertIn(".frame(maxWidth: .infinity, alignment: .leading)", spread)
         self.assertIn(".frame(width: artSide, height: artSide)", spread)
+        self.assertIn(".padding(.top, page.kind == .marketplace ? -PPSpace.xs : 0)", spread)
         body = INDEX.split("var body: some View",1)[1].split("private func pageIndex",1)[0]
         self.assertNotIn("pageIndex(active: page)", body)
         index = INDEX.split("private func pageIndex",1)[1].split("private func spread(",1)[0]
