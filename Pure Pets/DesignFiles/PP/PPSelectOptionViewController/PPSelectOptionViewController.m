@@ -1029,66 +1029,6 @@ static BOOL PPSelectOptionTextContainsAny(NSString *text, NSArray<NSString *> *n
     } completion:nil];
 }
 
-/********** DID SELECT HELPERS **********
- - Normalizes incoming option to UserModel if possible
- - Updates XLForm row value with display text (STRING) to avoid XLForm NSString crashes
- - Calls onSelectOption callback (preserves previous behavior)
- - Returns the PPUserTokenID/device token if present (or nil)
-*****************************************/
-- (nullable NSString *)didSelectObjectAndReturnDevID:(id)obj {
-
-    // Normalize to UserModel where possible
-  
-    if ([obj isKindOfClass:[CountryCodeModel class]]) {
-        DLog(@"didSelectObject called with CountryCodeModel obj: %@", obj);
-
-    } else if ([obj isKindOfClass:[PPAddressModel class]]) {
-        DLog(@"didSelectObjectAndReturnDevID called with PPAddressModel obj: %@", obj);
-
-    } else if ([obj isKindOfClass:[XLFormOptionsObject class]]) {
-        // if the options object stored a UserModel in userInfo or value, try that
-       /*
-        XLFormOptionsObject *opt = (XLFormOptionsObject *)obj;
-        if ([opt.valueData isKindOfClass:[UserModel class]]) {
-            user = (UserModel *)opt.valueData;
-        } else if ([opt.userInfo isKindOfClass:[NSDictionary class]]) {
-            id maybeUser = opt.userInfo[@"user"];
-            if ([maybeUser isKindOfClass:[UserModel class]]) {
-                user = (UserModel *)maybeUser;
-            }
-        }
-        */
-    } else if ([obj isKindOfClass:[NSDictionary class]]) {
-        // sometimes you may be passing a dict (e.g. from some earlier mapping)
-        NSDictionary *d = (NSDictionary *)obj;
-        // attempt to create a user or extract dev id directly
-        NSString *dev = d[@"PPUserTokenID"] ?: d[@"deviceToken"] ?: d[@"token"];
-        if (dev) {
-            DLog(@"didSelect: got PPUserTokenID from NSDictionary: %@", dev);
-            // Update row with readable text if available
-            NSString *display = d[@"display"] ?: d[@"name"] ?: d[@"email"] ?: dev;
-            [self updateRowValue:display];
-            if (self.onSelectOption) self.onSelectOption(obj);
-            return dev;
-        }
-    } else if ([obj isKindOfClass:NSString.class]) {
-        // selected a plain string — nothing to parse to user
-        DLog(@"didSelect: got NSString -> %@", (NSString *)obj);
-        [self updateRowValue:(NSString *)obj]; // but make sure updateRowValue accepts string
-        if (self.onSelectOption) self.onSelectOption(obj);
-        return nil;
-    }
- 
-
-    // fallback: still update row and call callback
-    DLog(@"didSelect: couldn't resolve UserModel — calling callback with raw object");
-    NSString *displayFallback = [obj description] ?: @"";
-    [self updateRowValue:displayFallback];
-    if (self.onSelectOption) self.onSelectOption(obj);
-    return nil;
-}
-
-
 #pragma mark - Search header
 - (void)setupSearchView {
     CGFloat padding = 20.0;
@@ -1510,8 +1450,6 @@ static BOOL PPSelectOptionTextContainsAny(NSString *text, NSArray<NSString *> *n
     DLog(@"[PPSelectOption] didSelect option display='%@' index=%ld", display, (long)indexPath.row);
 
     
-    NSString *PPUserTokenID = [self didSelectObjectAndReturnDevID:option];
-    DLog(@"[PPSelectOption] didSelectRowAtIndexPath -> extracted PPUserTokenID: %@", PPUserTokenID ?: @"(nil)");
     // keep the original object
     self.selectedOption = option;
 
@@ -1528,7 +1466,7 @@ static BOOL PPSelectOptionTextContainsAny(NSString *text, NSArray<NSString *> *n
 
     // fire callback with the real model
     if (self.onSelectOption) {
-        DLog(@"[PPSelectOption] calling onSelectOption callback with model: %@", option);
+        DLog(@"[PPSelectOption] calling onSelectOption callback");
         self.onSelectOption(option);
     }
 
@@ -1579,6 +1517,16 @@ static BOOL PPSelectOptionTextContainsAny(NSString *text, NSArray<NSString *> *n
         if ([providedTitle isKindOfClass:NSString.class] && providedTitle.length > 0) {
             return providedTitle;
         }
+    }
+    if ([option isKindOfClass:NSDictionary.class]) {
+        NSDictionary *fields = (NSDictionary *)option;
+        for (NSString *key in @[@"display", @"name", @"title", @"email"]) {
+            id value = fields[key];
+            if ([value isKindOfClass:NSString.class] && [value length] > 0) {
+                return value;
+            }
+        }
+        return @"";
     }
     if ([option isKindOfClass:XLFormOptionsObject.class]) {
         return [(XLFormOptionsObject *)option displayText] ?: @"";

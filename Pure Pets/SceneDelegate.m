@@ -486,13 +486,11 @@ willConnectToSession:(UISceneSession *)session
             }
 
             NSString *authenticatedUID = PPSceneTrimmedString([FIRAuth auth].currentUser.uid);
-            if (authenticatedUID.length == 0) {
-                authenticatedUID = PPSceneTrimmedString(UserManager.sharedManager.currentUser.ID);
-            }
             NSDictionary *data = PPSceneSafeDictionary(snapshot.data);
-            NSString *orderOwnerUID = PPSceneFirstScalarForKeys(data, @[@"userId", @"uid", @"ownerUid", @"ownerUID", @"customerId", @"customerUid", @"customerUID", @"buyerUid", @"user_id"]);
+            NSString *orderOwnerUID = PPSceneFirstScalarForKeys(data, @[@"userId", @"uid"]);
             if (authenticatedUID.length == 0 ||
-                (orderOwnerUID.length > 0 && ![orderOwnerUID isEqualToString:authenticatedUID])) {
+                orderOwnerUID.length == 0 ||
+                ![orderOwnerUID isEqualToString:authenticatedUID]) {
                 NSLog(@"PPLAB Scene order route rejected | orderId=%@ hasAuth=%@ ownerMatch=no",
                       PPSceneTrimmedString(orderId),
                       authenticatedUID.length > 0 ? @"yes" : @"no");

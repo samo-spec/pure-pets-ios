@@ -259,11 +259,7 @@ static BOOL PPAppDelegateIsTargetedAwayFromUserApp(NSDictionary *userInfo) {
         ) lowercaseString] copy];
     }
     if (targetApp.length > 0) {
-        if ([targetApp isEqualToString:@"pro_ios"] ||
-            [targetApp isEqualToString:@"pro_android"] ||
-            [targetApp isEqualToString:@"admin_ios"]) {
-            return YES;
-        }
+        return ![targetApp isEqualToString:kPPNotificationV2UserAppID];
     }
     return NO;
 }
