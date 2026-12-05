@@ -1,4 +1,5 @@
 #import "PPMarketplaceDataViewBridge.h"
+#import "PPAccessoryViewerLegacyBridge.h"
 
 #import <FirebaseAuth/FirebaseAuth.h>
 #import <FirebaseFirestore/FirebaseFirestore.h>
@@ -838,6 +839,8 @@ static NSString *PPMarketplaceTrimmedString(id value)
 - (NSString *)pp_displayTitleForUser:(UserModel *)user
                           providerID:(NSString *)providerID
 {
+    NSString *officialName = [PPAccessoryViewerLegacyBridge officialMarketplaceNameForUserID:providerID];
+    if (officialName.length > 0) return officialName;
     if (![user isKindOfClass:UserModel.class]) {
         return @"";
     }
@@ -889,6 +892,8 @@ static NSString *PPMarketplaceTrimmedString(id value)
 - (NSString *)pp_providerTitleForViewModel:(PPUniversalCellViewModel *)viewModel
                                 providerID:(NSString *)providerID
 {
+    NSString *officialName = [PPAccessoryViewerLegacyBridge officialMarketplaceNameForUserID:providerID];
+    if (officialName.length > 0) return officialName;
     NSDictionary *cached = [self pp_cachedIdentityForProviderID:providerID];
     NSString *cachedTitle = PPMarketplaceTrimmedString(cached[PPMarketplaceProviderIdentityTitleKey]);
     if (cachedTitle.length > 0) {
@@ -1316,7 +1321,7 @@ static NSString *PPMarketplaceTrimmedString(id value)
     }
     NSMutableDictionary *identity =
         [self.providerIdentityCache[providerID] mutableCopy] ?: [NSMutableDictionary dictionary];
-    NSString *cleanTitle = PPMarketplaceTrimmedString(title);
+    NSString *cleanTitle = [PPAccessoryViewerLegacyBridge officialMarketplaceNameForUserID:providerID] ?: PPMarketplaceTrimmedString(title);
     NSString *cleanPhotoURL = PPMarketplaceTrimmedString(photoURL);
     if (cleanTitle.length > 0 && ![cleanTitle isEqualToString:providerID]) {
         identity[PPMarketplaceProviderIdentityTitleKey] = cleanTitle;

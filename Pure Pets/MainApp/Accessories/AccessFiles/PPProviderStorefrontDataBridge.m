@@ -1,4 +1,5 @@
 #import "PPProviderStorefrontDataBridge.h"
+#import "PPAccessoryViewerLegacyBridge.h"
 
 #import "PetAccessory.h"
 #import "PetAccessoryManager.h"
@@ -280,7 +281,8 @@ static NSArray<NSString *> *PPProviderStorefrontURLArray(id value)
     NSDictionary *form = [data[@"form"] isKindOfClass:NSDictionary.class] ? data[@"form"] : @{};
     NSDictionary *userSummary = [data[@"userSummary"] isKindOfClass:NSDictionary.class] ? data[@"userSummary"] : @{};
 
-    NSString *displayName = PPProviderStorefrontTrimmedString(form[@"fullName"]);
+    NSString *displayName = [PPAccessoryViewerLegacyBridge officialMarketplaceNameForUserID:record.ownerID]
+        ?: PPProviderStorefrontTrimmedString(form[@"fullName"]);
     if (displayName.length == 0) {
         displayName = PPProviderStorefrontTrimmedString(userSummary[@"displayName"]);
     }
@@ -316,7 +318,10 @@ static NSArray<NSString *> *PPProviderStorefrontURLArray(id value)
 + (void)pp_refreshRecordPresentation:(PPProviderStorefrontProviderRecord *)record
 {
     UserModel *user = record.user;
-    if (record.displayName.length == 0) {
+    NSString *officialName = [PPAccessoryViewerLegacyBridge officialMarketplaceNameForUserID:record.ownerID];
+    if (officialName.length > 0) {
+        record.displayName = officialName;
+    } else if (record.displayName.length == 0) {
         record.displayName = PPProviderStorefrontDisplayNameForUser(user);
     }
     record.aboutText = PPProviderStorefrontTrimmedString(user.UserAbout);

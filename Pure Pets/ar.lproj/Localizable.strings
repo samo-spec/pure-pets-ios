@@ -3447,7 +3447,7 @@
 "chat_accessibility_reply_format" = "رد على: %@";
 "chat_message_actions_hint" = "تتوفر إجراءات لهذه الرسالة.";
 "chat_header_back" = "رجوع";
-"chat_header_support" = "الدعم الفني";
+"chat_header_support" = "دعم بيور بتس";
 "chat_header_details" = "تفاصيل المحادثة";
 "chat_header_mute" = "كتم التنبيهات";
 "chat_header_report" = "إبلاغ";
@@ -5622,6 +5622,8 @@
 "home_pet_age_review" = "راجع العمر في ملف الحيوان";
 "home_pet_context_browse" = "اختر رفيقك لعرض اختيارات من فئته";
 "home_pet_context_active_format" = "اختيارات المنزل تتبع فئة %@";
+"home_pet_context_all_categories" = "تُعرض جميع الفئات مع بقاء رفيقك محددًا";
+"home_pet_context_other_category_format" = "تتصفح فئة %@ مع بقاء ملف رفيقك محددًا";
 "home_personal_hero_eyebrow" = "رفيقك في قلب بيوربتس";
 "home_personal_hero_title" = "عالم %@";
 "home_personal_hero_subtitle" = "طعام ومستلزمات ورعاية، من فئة رفيقك.";
@@ -5646,6 +5648,7 @@
 "home_search_direct_hint" = "ابحث عن منتجات وحيوانات وخدمات";
 "home_search_destinations" = "تصفّح أقسام بيوربتس";
 "home_context_manage_pets" = "إدارة رفاقك";
+"home_context_browse_all_categories" = "تصفّح جميع الفئات";
 "home_context_selected_format" = "رفيقك: %@";
 "home_context_change_hint" = "اختر رفيقًا لعرض فئته أو افتح ملفه";
 "home_context_add_pet" = "أضف رفيقك";
@@ -5656,7 +5659,7 @@
 "home_index_browse_supplies" = "تصفّح المستلزمات";
 "home_context_category_matched" = "اختيارات من فئة رفيقك";
 "home_context_browsing_format" = "تتصفّح %@";
-"home_context_browsing_all" = "تتصفّح كل الحيوانات";
+"home_context_browsing_all" = "تتصفّح جميع الفئات";
 "home_lens_camera_purpose" = "تعرّف على الحيوان، ثم استكشف عالمه.";
 
 /* Provider storefront — identity and catalog */
@@ -6491,3 +6494,19 @@
 "SearchDockChangeQuery" = "تغيير البحث";
 "SearchDockPhotoErrorTitle" = "البحث بالصورة غير متاح";
 "SearchDockPhotoLoading" = "نبحث عن إعلانات مطابقة. يمكنك بدء بحث نصي بدلاً من ذلك.";
+
+/* نظام ألوان موحّد للرئيسية والسوق */
+"user_menu_color_system_title" = "ألوان الرئيسية والسوق";
+"user_menu_color_system_scope" = "نظام ألوان واحد للتجربتين";
+"user_menu_color_system_saved" = "يُحفظ اختيارك ويُطبّق تلقائيًا.";
+"user_menu_color_system_selected" = "محدد";
+"user_menu_color_system_not_selected" = "غير محدد";
+"user_menu_color_system_hint" = "اختر نظام الألوان المستخدم في الرئيسية وقوائم السوق.";
+
+"provider_atlas_market_headline" = "اكتشف متجر حيوانك الأليف المفضل";
+"provider_atlas_pharmacy_headline" = "اعثر على صيدلية لحيوانك الأليف";
+"provider_atlas_open_catalog" = "استكشف المنتجات";
+"provider_atlas_catalog_preview" = "معاينة منتجات المزود";
+"provider_atlas_reset" = "مسح البحث والتصفية";
+"provider_atlas_review_comment" = "تجربتك (اختياري)";
+"provider_atlas_review_title" = "كيف كانت تجربتك؟";

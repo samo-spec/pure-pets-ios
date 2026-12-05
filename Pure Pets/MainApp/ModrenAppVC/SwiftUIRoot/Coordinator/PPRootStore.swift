@@ -107,8 +107,9 @@ public final class PPRootStore: ObservableObject {
         }
 
         if #available(iOS 17.0, *) {
-            // Measured dock height already includes its bottom safe-area
-            // surface. Only the pre-measurement fallback adds that inset.
+            // Measured floating dock height includes its vertical breathing
+            // margins and the separate empty bottom safe-area spacer. Only the
+            // pre-measurement fallback adds the physical inset.
             let fallbackClearance =
                 PPCommandDeckTabBar.minimumBottomContentClearance + activeSafeAreaBottom
             return ceil(max(bottomOverlayHeight, fallbackClearance))

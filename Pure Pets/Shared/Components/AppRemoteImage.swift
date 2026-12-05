@@ -310,21 +310,39 @@ struct AppRemoteImage: View {
 /// Shared imperative access for existing UIKit surfaces that consume the same
 /// Kingfisher cache and request policy as ``AppRemoteImage``.
 final class AppRemoteImageTask {
-    fileprivate var task: DownloadTask?
+    private var task: DownloadTask?
     private let lock = NSLock()
     private var cancelled = false
+    private var finished = false
 
-    fileprivate var isCancelled: Bool {
-        lock.lock(); defer { lock.unlock() }
-        return cancelled
+    fileprivate func install(_ download: DownloadTask?) {
+        lock.lock()
+        if cancelled || finished {
+            let shouldCancel = cancelled
+            lock.unlock()
+            if shouldCancel { download?.cancel() }
+            return
+        }
+        task = download
+        lock.unlock()
+    }
+
+    fileprivate func finish() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !cancelled, !finished else { return false }
+        finished = true
+        task = nil
+        return true
     }
 
     func cancel() {
         lock.lock()
         cancelled = true
-        lock.unlock()
-        task?.cancel()
+        let download = task
         task = nil
+        lock.unlock()
+        download?.cancel()
     }
 }
 
@@ -369,16 +387,22 @@ enum AppRemoteImagePipeline {
         }
 
         let request = AppRemoteImageTask()
-        request.task = KingfisherManager.shared.retrieveImage(
+        let download = KingfisherManager.shared.retrieveImage(
             with: resource,
             options: options
         ) { result in
             DispatchQueue.main.async {
-                request.task = nil
-                guard !request.isCancelled, PPImageIdentity.scope == scope else { return }
+                guard request.finish() else { return }
+                // A scope change is a failed warm-up, never a delivery of
+                // another user's image; allow the prefetch owner to release its slot.
+                guard PPImageIdentity.scope == scope else {
+                    if isPrefetch { completion(nil) }
+                    return
+                }
                 completion(try? result.get().image)
             }
         }
+        request.install(download)
         return request
     }
 

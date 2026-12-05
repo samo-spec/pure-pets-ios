@@ -97,11 +97,10 @@ enum PPMarketplaceCommandDockV3Metrics {
 
 @available(iOS 15.0, *)
 enum PPMarketplaceCommandDockV3Accessibility {
-    static let taxonomyIdentifier = "pp.marketplace.header.v2.taxonomy"
-    static let compactTaxonomyIdentifier =
-        "pp.marketplace.header.v2.taxonomy.compact"
-    static let speciesIdentifier = "pp.marketplace.header.v2.species"
-    static let breedIdentifier = "pp.marketplace.header.v2.breed"
+    static let taxonomyIdentifier = "pp.marketplace.category"
+    static let compactTaxonomyIdentifier = "pp.marketplace.category"
+    static let speciesIdentifier = "pp.marketplace.category.main-kind"
+    static let breedIdentifier = "pp.marketplace.category.subkind"
 }
 
 // MARK: - Context identity
@@ -110,7 +109,9 @@ enum PPMarketplaceCommandDockV3Accessibility {
 struct PPMarketplaceIdentityHeaderV3: View {
     @ObservedObject var store: PPMarketplaceDataViewStore
     let availableWidth: CGFloat
-    let isActiveRepresentation: Bool
+    @ObservedObject var seamDriver: PPMarketplaceSeamDriver
+
+    private var isActiveRepresentation: Bool { !seamDriver.isDockPinned }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -163,26 +164,48 @@ struct PPMarketplaceIdentityHeaderV3: View {
         }
     }
 
+    @ViewBuilder
     private var backControl: some View {
+        if isActiveRepresentation {
+            expandedBackButton
+                .transition(.identity)
+        } else {
+            Color.clear.frame(width: controlSize, height: controlSize)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var expandedBackButton: some View {
         PPMarketplaceCommandDockV3IconButton(
             symbol: store.isRightToLeft ? "chevron.right" : "chevron.left",
             size: controlSize,
             badge: 0,
             accessibilityLabel: PPMarketplaceText.localized("Back"),
             accessibilityHint: "",
-            accessibilityIdentifier: "pp.marketplace.header.v2.back.expanded",
+            accessibilityIdentifier: "pp.marketplace.back",
             action: store.goBack
         )
     }
 
+    @ViewBuilder
     private var cartControl: some View {
+        if isActiveRepresentation {
+            expandedCartButton
+                .transition(.identity)
+        } else {
+            Color.clear.frame(width: controlSize, height: controlSize)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var expandedCartButton: some View {
         PPMarketplaceCommandDockV3IconButton(
             symbol: "bag.fill",
             size: controlSize,
             badge: store.cartItemCount,
             accessibilityLabel: PPMarketplaceText.localized("Cart"),
             accessibilityHint: "",
-            accessibilityIdentifier: "pp.marketplace.header.v2.cart.expanded",
+            accessibilityIdentifier: "pp.marketplace.cart",
             action: store.openCart
         )
     }
@@ -191,7 +214,11 @@ struct PPMarketplaceIdentityHeaderV3: View {
         let textAlignment: TextAlignment = alignment == .center ? .center : .leading
         let frameAlignment: Alignment = alignment == .center ? .center : .leading
 
-        return Button(action: store.beginCategoryEditing) {
+        return Button {
+            guard !store.isReplacingContext else { return }
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            store.beginFilterEditing()
+        } label: {
             VStack(alignment: alignment, spacing: PPSpace.xxs) {
                 Text(store.navigationContext.title)
                     .font(HomeFont.title1())
@@ -218,10 +245,10 @@ struct PPMarketplaceIdentityHeaderV3: View {
         .disabled(store.isReplacingContext)
         .accessibilityLabel(store.contextAccessibilityLabel)
         .accessibilityHint(
-            PPMarketplaceText.localized("marketplace_category_open_hint")
+            PPMarketplaceText.localized("marketplace_filters_open_hint")
         )
         .accessibilityAddTraits(.isHeader)
-        .accessibilityIdentifier("pp.marketplace.header.v2.context.expanded")
+        .accessibilityIdentifier("pp.data.filters.smartDockedPill")
     }
 
     private var contextResultCount: String {
@@ -255,7 +282,7 @@ struct PPMarketplaceIdentityHeaderV3: View {
 struct PPMarketplaceCommandDockV3: View {
     @ObservedObject var store: PPMarketplaceDataViewStore
     let availableWidth: CGFloat
-    let collapseProgress: CGFloat
+    @ObservedObject var seamDriver: PPMarketplaceSeamDriver
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -266,6 +293,7 @@ struct PPMarketplaceCommandDockV3: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         VStack(spacing: railSpacing) {
@@ -308,19 +336,15 @@ struct PPMarketplaceCommandDockV3: View {
 
     // MARK: Command line
 
-    @ViewBuilder
     private var commandContainer: some View {
-#if compiler(>=6.2)
-        if #available(iOS 26.0, *), !reduceTransparency {
-            GlassEffectContainer(spacing: PPSpace.sm) {
-                commandLine
-            }
-        } else {
-            commandLine
-        }
-#else
+        // These controls reflow during scroll. Keep their individual glass
+        // surfaces independent rather than letting a shared container merge
+        // their presentation shapes across rows.
         commandLine
-#endif
+            .transaction { transaction in
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            }
     }
 
     @ViewBuilder
@@ -368,8 +392,11 @@ struct PPMarketplaceCommandDockV3: View {
                 .frame(maxWidth: .infinity)
 
             HStack(spacing: PPSpace.sm) {
-                compactBackControl
-                    .frame(width: controlHeight)
+                if seamDriver.isDockPinned {
+                    compactBackControl
+                        .frame(width: controlHeight)
+                        .transition(.identity)
+                }
 
                 compactCategoryControl
                     .frame(width: controlHeight)
@@ -379,98 +406,67 @@ struct PPMarketplaceCommandDockV3: View {
                 filterControl
                     .frame(width: controlHeight)
 
-                compactCartControl
-                    .frame(width: controlHeight)
+                if seamDriver.isDockPinned {
+                    compactCartControl
+                        .frame(width: controlHeight)
+                        .transition(.identity)
+                }
             }
             .frame(minHeight: controlHeight)
         }
     }
 
-    /// Search owns the expanded first line. Species and Breed receive a full
-    /// second line instead of competing for a few truncated points beside it.
-    /// As the real pinned-header geometry approaches the top, that taxonomy
-    /// line continuously folds into one compact category control while the
-    /// same search and filter controls remain on screen.
+    /// Scroll geometry drives the compression. Each interactive surface
+    /// exists only in its active representation, including the glass layer.
     private var collapsibleCommandStack: some View {
         VStack(spacing: taxonomyRowSpacing) {
-            HStack(spacing: 0) {
-                compactBackSlot
-                compactNavigationGap
-                compactCategorySlot
-                compactNavigationGap
+            HStack(spacing: PPMarketplaceCommandDockV3Metrics.interpolate(
+                expanded: PPSpace.sm,
+                compact: PPSpace.xs,
+                progress: compactNavigationVisibility
+            )) {
+                if seamDriver.isDockPinned {
+                    compactBackControl
+                        .frame(width: controlHeight)
+                        .transition(.identity)
+                }
+
+                if compactNavigationIsVisible {
+                    compactCategoryControl
+                        .frame(width: controlHeight)
+                        .transition(.identity)
+                }
 
                 searchControl
                     .frame(maxWidth: .infinity)
                     .layoutPriority(1)
 
-                adaptiveCommandGap
-
                 filterControl
                     .frame(width: controlHeight)
 
-                compactNavigationGap
-                compactCartSlot
+                if seamDriver.isDockPinned {
+                    compactCartControl
+                        .frame(width: controlHeight)
+                        .transition(.identity)
+                }
             }
             .frame(height: controlHeight)
 
-            categoryLauncher
-                .frame(height: taxonomyRowHeight, alignment: .top)
-                .clipped()
-                .opacity(compactNavigationIsVisible ? 0 : 1)
-                .allowsHitTesting(!compactNavigationIsVisible)
-                .accessibilityHidden(compactNavigationIsVisible)
+            if compactNavigationIsVisible {
+                // Preserve the continuously shrinking layout reservation,
+                // but never keep a hidden glass taxonomy surface mounted.
+                Color.clear
+                    .frame(height: taxonomyRowHeight)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+                    .transition(.identity)
+            } else {
+                categoryLauncher
+                    .frame(height: taxonomyRowHeight, alignment: .center)
+                    .clipped()
+                    .transition(.identity)
+            }
         }
-    }
-
-    private var compactBackSlot: some View {
-        compactBackControl
-            .frame(width: controlHeight)
-            .scaleEffect(0.88 + (0.12 * compactNavigationVisibility))
-            .opacity(compactNavigationVisibility)
-            .frame(width: compactNavigationSlotWidth)
-            .clipped()
-            .allowsHitTesting(compactNavigationIsVisible)
-            .accessibilityHidden(!compactNavigationIsVisible)
-    }
-
-    private var compactCartSlot: some View {
-        compactCartControl
-            .frame(width: controlHeight)
-            .scaleEffect(0.88 + (0.12 * compactNavigationVisibility))
-            .opacity(compactNavigationVisibility)
-            .frame(width: compactNavigationSlotWidth)
-            .clipped()
-            .allowsHitTesting(compactNavigationIsVisible)
-            .accessibilityHidden(!compactNavigationIsVisible)
-    }
-
-    private var compactCategorySlot: some View {
-        compactCategoryControl
-            .frame(width: controlHeight)
-            .scaleEffect(0.88 + (0.12 * compactNavigationVisibility))
-            .opacity(compactNavigationVisibility)
-            .frame(width: compactNavigationSlotWidth)
-            .clipped()
-            .allowsHitTesting(compactNavigationIsVisible)
-            .accessibilityHidden(!compactNavigationIsVisible)
-    }
-
-    private var compactNavigationGap: some View {
-        Color.clear
-            .frame(width: PPSpace.xs * compactNavigationVisibility)
-            .accessibilityHidden(true)
-    }
-
-    private var adaptiveCommandGap: some View {
-        Color.clear
-            .frame(
-                width: PPMarketplaceCommandDockV3Metrics.interpolate(
-                    expanded: PPSpace.sm,
-                    compact: PPSpace.xs,
-                    progress: compactNavigationVisibility
-                )
-            )
-            .accessibilityHidden(true)
     }
 
     private var compactBackControl: some View {
@@ -480,7 +476,7 @@ struct PPMarketplaceCommandDockV3: View {
             badge: 0,
             accessibilityLabel: PPMarketplaceText.localized("Back"),
             accessibilityHint: "",
-            accessibilityIdentifier: "pp.marketplace.header.v2.back.compact",
+            accessibilityIdentifier: "pp.marketplace.back.compact",
             action: store.goBack
         )
     }
@@ -492,7 +488,7 @@ struct PPMarketplaceCommandDockV3: View {
             badge: store.cartItemCount,
             accessibilityLabel: PPMarketplaceText.localized("Cart"),
             accessibilityHint: "",
-            accessibilityIdentifier: "pp.marketplace.header.v2.cart.compact",
+            accessibilityIdentifier: "pp.marketplace.cart.compact",
             action: store.openCart
         )
     }
@@ -559,12 +555,21 @@ struct PPMarketplaceCommandDockV3: View {
                     mainKindLauncher
                     taxonomyDivider(isVertical: false)
                     subKindLauncher
+                    if sortGroup != nil {
+                        taxonomyDivider(isVertical: false)
+                        sortLauncher
+                            .frame(maxWidth: .infinity)
+                    }
                 }
             } else {
                 HStack(spacing: 0) {
                     mainKindLauncher
                     taxonomyDivider(isVertical: true)
                     subKindLauncher
+                    if sortGroup != nil {
+                        taxonomyDivider(isVertical: true)
+                        sortLauncher
+                    }
                 }
             }
         }
@@ -579,9 +584,51 @@ struct PPMarketplaceCommandDockV3: View {
             fallback: Color.ppSurfaceRaised,
             stroke: Color.ppPrimary.opacity(contrast == .increased ? 0.72 : 0.22),
             lineWidth: contrast == .increased ? 2 : 1,
-            interactive: true
+            interactive: true,
+            usesNativeGlass: false
         )
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("pp.marketplace.category")
+    }
+
+    private var sortGroup: PPFilterGroup? {
+        store.currentFilterState.groups.first {
+            $0.filterID == PPFilterIDSort || $0.filterID == "sort"
+        }
+    }
+
+    @ViewBuilder
+    private var sortLauncher: some View {
+        if let group = sortGroup {
+            Menu {
+                ForEach(group.options, id: \.value) { option in
+                    Button {
+                        store.applyQuickFilter(groupID: group.filterID, value: option.value)
+                    } label: {
+                        if option.value == group.selectedValue {
+                            Label(option.title, systemImage: "checkmark")
+                        } else {
+                            Text(option.title)
+                        }
+                    }
+                }
+            } label: {
+                Image(systemName: "arrow.up.arrow.down")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .frame(
+                        width: taxonomyControlHeight,
+                        height: taxonomyControlHeight
+                    )
+                    .contentShape(Rectangle())
+            }
+            .menuOrderFixedCompat()
+            .buttonStyle(.plain)
+            .disabled(store.isReplacingContext)
+            .accessibilityLabel(group.title)
+            .accessibilityValue(resolvedFilterTitle(group))
+            .accessibilityIdentifier("pp.marketplace.sort")
+        }
     }
 
     @ViewBuilder
@@ -633,7 +680,7 @@ struct PPMarketplaceCommandDockV3: View {
         )
         .accessibilityInputLabels([resolvedSpeciesTitle])
         .accessibilityIdentifier(
-            PPMarketplaceCommandDockV3Accessibility.taxonomyIdentifier
+            PPMarketplaceCommandDockV3Accessibility.speciesIdentifier
         )
     }
 
@@ -781,11 +828,7 @@ struct PPMarketplaceCommandDockV3: View {
         .accessibilityHint(
             PPMarketplaceText.localized("marketplace_search_hint")
         )
-        .accessibilityIdentifier(
-            compactNavigationIsVisible
-                ? "pp.marketplace.header.v2.search.compact"
-                : "pp.marketplace.header.v2.search.expanded"
-        )
+        .accessibilityIdentifier("pp.marketplace.search")
     }
 
     private var filterControl: some View {
@@ -837,11 +880,7 @@ struct PPMarketplaceCommandDockV3: View {
         .accessibilityHint(
             PPMarketplaceText.localized("marketplace_filters_open_hint")
         )
-        .accessibilityIdentifier(
-            compactNavigationIsVisible
-                ? "pp.marketplace.header.v2.filter.compact"
-                : "pp.marketplace.header.v2.filter.expanded"
-        )
+        .accessibilityIdentifier("pp.marketplace.filters")
     }
 
     @ViewBuilder
@@ -854,26 +893,33 @@ struct PPMarketplaceCommandDockV3: View {
         }
 
         ForEach(store.currentFilterState.groups, id: \.filterID) { group in
-            Menu {
-                ForEach(group.options, id: \.value) { option in
-                    Button {
-                        store.applyQuickFilter(
-                            groupID: group.filterID,
-                            value: option.value
-                        )
-                    } label: {
-                        if option.value == group.selectedValue {
-                            Label(option.title, systemImage: "checkmark")
-                        } else {
-                            Text(option.title)
+            if group.filterID == PPFilterIDMedicineCategory {
+                medicineCategoryMenu(group: group)
+            } else {
+                Menu {
+                    ForEach(group.options, id: \.value) { option in
+                        Button {
+                            store.applyQuickFilter(
+                                groupID: group.filterID,
+                                value: option.value
+                            )
+                        } label: {
+                            if option.value == group.selectedValue {
+                                Label(option.title, systemImage: "checkmark")
+                            } else {
+                                Text(option.title)
+                            }
                         }
                     }
+                } label: {
+                    Label(
+                        resolvedFilterTitle(group),
+                        systemImage: group.chipIconName ?? "slider.horizontal.3"
+                    )
                 }
-            } label: {
-                Label(
-                    resolvedFilterTitle(group),
-                    systemImage: group.chipIconName ?? "slider.horizontal.3"
-                )
+                .accessibilityLabel(group.title)
+                .accessibilityValue(resolvedFilterTitle(group))
+                .accessibilityIdentifier("pp.marketplace.filter.\(group.filterID)")
             }
         }
 
@@ -882,6 +928,7 @@ struct PPMarketplaceCommandDockV3: View {
             Button(action: store.presentProviderFilter) {
                 Label(resolvedProviderTitle, systemImage: "storefront.fill")
             }
+            .accessibilityIdentifier("pp.marketplace.provider")
         }
 
         Divider()
@@ -905,26 +952,129 @@ struct PPMarketplaceCommandDockV3: View {
         }
     }
 
+    @ViewBuilder
+    private func medicineCategoryMenu(group: PPFilterGroup) -> some View {
+        let currentGroupValue = store.currentFilterState.value(forFilterID: PPFilterIDMedicineGroup)
+        let visibleOptions: [PPFilterOption] = {
+            if currentGroupValue == PPFilterMedicineGroup.veterinaryMedicines.rawValue {
+                return group.options.filter { $0.value == 0 || ($0.value >= 1 && $0.value <= 12) }
+            } else if currentGroupValue == PPFilterMedicineGroup.petCare.rawValue {
+                return group.options.filter { $0.value == 0 || ($0.value >= 13 && $0.value <= 22) }
+            }
+            return group.options
+        }()
+
+        Menu {
+            if currentGroupValue == PPFilterMedicineGroup.all.rawValue {
+                if let allOption = group.options.first(where: { $0.value == 0 }) {
+                    Button {
+                        store.applyQuickFilter(groupID: group.filterID, value: 0)
+                    } label: {
+                        if group.selectedValue == 0 {
+                            Label(allOption.title, systemImage: "checkmark")
+                        } else {
+                            Text(allOption.title)
+                        }
+                    }
+                }
+
+                Section(PPMarketplaceText.localized("MedicineCare_Group_Medicines")) {
+                    ForEach(group.options.filter { $0.value >= 1 && $0.value <= 12 }, id: \.value) { option in
+                        Button {
+                            store.applyQuickFilter(groupID: group.filterID, value: option.value)
+                        } label: {
+                            if option.value == group.selectedValue {
+                                Label(option.title, systemImage: "checkmark")
+                            } else {
+                                Text(option.title)
+                            }
+                        }
+                    }
+                }
+
+                Section(PPMarketplaceText.localized("MedicineCare_Group_Care")) {
+                    ForEach(group.options.filter { $0.value >= 13 && $0.value <= 22 }, id: \.value) { option in
+                        Button {
+                            store.applyQuickFilter(groupID: group.filterID, value: option.value)
+                        } label: {
+                            if option.value == group.selectedValue {
+                                Label(option.title, systemImage: "checkmark")
+                            } else {
+                                Text(option.title)
+                            }
+                        }
+                    }
+                }
+            } else {
+                ForEach(visibleOptions, id: \.value) { option in
+                    Button {
+                        store.applyQuickFilter(groupID: group.filterID, value: option.value)
+                    } label: {
+                        if option.value == group.selectedValue {
+                            Label(option.title, systemImage: "checkmark")
+                        } else {
+                            Text(option.title)
+                        }
+                    }
+                }
+            }
+        } label: {
+            Label(
+                resolvedFilterTitle(group),
+                systemImage: group.chipIconName ?? "slider.horizontal.3"
+            )
+        }
+        .menuOrderFixedCompat()
+        .buttonStyle(.plain)
+        .disabled(store.isReplacingContext)
+        .accessibilityLabel(group.title)
+        .accessibilityValue(resolvedFilterTitle(group))
+        .accessibilityIdentifier("pp.marketplace.filter.\(group.filterID)")
+    }
+
     // MARK: Marketplace section route
 
     private var sectionRail: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: PPSpace.xs) {
-                    ForEach(store.sections) { descriptor in
-                        sectionButton(descriptor)
-                            .id(descriptor.rawValue)
+        HStack(spacing: PPSpace.sm) {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: PPSpace.xs) {
+                        ForEach(store.sections) { descriptor in
+                            sectionButton(descriptor)
+                                .id(descriptor.rawValue)
+                        }
                     }
                 }
-                .padding(.horizontal, horizontalInset)
+                .onAppear {
+                    revealCurrentSection(using: proxy)
+                }
+                .onReceive(store.$currentSection.dropFirst()) { _ in
+                    revealCurrentSection(using: proxy)
+                }
             }
-            .onAppear {
-                revealCurrentSection(using: proxy)
+            .frame(maxWidth: .infinity)
+
+            HStack(spacing: PPSpace.xs) {
+                if store.isRefreshing {
+                    ProgressView()
+                        .tint(Color.ppPrimary)
+                        .scaleEffect(0.78)
+                        .frame(width: 14, height: 14)
+                        .accessibilityLabel(PPMarketplaceText.localized("marketplace_refreshing"))
+                }
+
+                Text(store.resultCountText)
+                    .font(HomeFont.medium(11))
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .accessibilityLabel(store.resultCountText)
+                    .accessibilityIdentifier("pp.marketplace.result-count")
             }
-            .onChange(of: store.currentSection.rawValue) { _ in
-                revealCurrentSection(using: proxy)
-            }
+            .frame(minWidth: 44, minHeight: 44, alignment: .center)
         }
+        .padding(.horizontal, horizontalInset)
         .frame(height: sectionRailHeight)
         .accessibilityElement(children: .contain)
     }
@@ -985,7 +1135,7 @@ struct PPMarketplaceCommandDockV3: View {
         )
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
         .accessibilityIdentifier(
-            "pp.marketplace.header.v2.section.\(descriptor.rawValue)"
+            "pp.marketplace.section.\(descriptor.rawValue)"
         )
     }
 
@@ -1065,7 +1215,8 @@ struct PPMarketplaceCommandDockV3: View {
     // MARK: Responsive geometry
 
     private var resolvedProgress: CGFloat {
-        let value = min(max(collapseProgress, 0), 1)
+        if seamDriver.isDockPinned { return 1 }
+        let value = min(max(seamDriver.collapseProgress, 0), 1)
         if interactionMotionIsDisabled {
             return value >= PPMarketplaceCommandDockV3Metrics.compactActivationProgress
                 ? 1
@@ -1092,10 +1243,6 @@ struct PPMarketplaceCommandDockV3: View {
         PPMarketplaceCommandDockV3Metrics.compactNavigationProgress(
             progress: resolvedProgress
         )
-    }
-
-    private var compactNavigationSlotWidth: CGFloat {
-        controlHeight * compactNavigationVisibility
     }
 
     private var expandedTaxonomyVisibility: CGFloat {
@@ -1181,7 +1328,7 @@ struct PPMarketplaceCommandDockV3: View {
     }
 
     private var interactionMotionIsDisabled: Bool {
-        reduceMotion || switchControlEnabled || voiceOverEnabled
+        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
     }
 }
 
@@ -1268,13 +1415,14 @@ private struct PPMarketplaceCommandDockV3SurfaceModifier<Surface: Shape>: ViewMo
     let stroke: Color
     let lineWidth: CGFloat
     let interactive: Bool
+    let usesNativeGlass: Bool
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     @ViewBuilder
     func body(content: Content) -> some View {
 #if compiler(>=6.2)
-        if #available(iOS 26.0, *), !reduceTransparency {
+        if #available(iOS 26.0, *), !reduceTransparency, usesNativeGlass {
             content
                 .glassEffect(
                     .regular.tint(tint).interactive(interactive),
@@ -1319,7 +1467,8 @@ private extension View {
         fallback: Color,
         stroke: Color,
         lineWidth: CGFloat,
-        interactive: Bool
+        interactive: Bool,
+        usesNativeGlass: Bool = true
     ) -> some View {
         modifier(
             PPMarketplaceCommandDockV3SurfaceModifier(
@@ -1328,7 +1477,8 @@ private extension View {
                 fallback: fallback,
                 stroke: stroke,
                 lineWidth: lineWidth,
-                interactive: interactive
+                interactive: interactive,
+                usesNativeGlass: usesNativeGlass
             )
         )
     }

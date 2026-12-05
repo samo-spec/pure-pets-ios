@@ -61,6 +61,9 @@ public struct PPRootBottomOverlayView: View {
 
     public var body: some View {
         GeometryReader { proxy in
+            // The outer geometry reads the system inset before the deck extends
+            // its layout into that region. Reserve it exactly once, as empty space.
+            let dockBottomSpacing = store.shouldShowDock ? max(0, proxy.safeAreaInsets.bottom) : 0
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
                     .passthroughTouches(true)
@@ -68,14 +71,23 @@ public struct PPRootBottomOverlayView: View {
                 ZStack(alignment: .bottomTrailing) {
                     if store.shouldShowDock {
                         if #available(iOS 17.0, *) {
-                            PPRootCommandDeck(store: store)
-                                .reportsBottomOverlayInteractiveFrame()
-                                // The dock owns its full-width surface and
-                                // extends that surface into the home-indicator area.
-                                // No host padding: the controls stay inside the safe area.
-                                .transition(
-                                    reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity)
-                                )
+                            VStack(spacing: 0) {
+                                PPRootCommandDeck(store: store)
+                                    .reportsBottomOverlayInteractiveFrame()
+                                    .padding(.horizontal, PPCommandDeckTabBar.hostHorizontalInset)
+                                    .padding(.top, PPCommandDeckTabBar.hostTopInset)
+                                    .padding(.bottom, PPCommandDeckTabBar.hostBottomInset)
+                                    .frame(maxWidth: PPCommandDeckTabBar.hostMaximumWidth)
+                                    .frame(maxWidth: .infinity, alignment: .center)
+
+                                Color.clear
+                                    .frame(height: dockBottomSpacing)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            }
+                            .transition(
+                                reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity)
+                            )
                         }
                     }
 
@@ -101,12 +113,16 @@ public struct PPRootBottomOverlayView: View {
                     GeometryReader { geo in
                         Color.clear.preference(
                             key: PPRootBottomOverlayHeightKey.self,
-                            value: geo.size.height + (store.shouldShowDock ? proxy.safeAreaInsets.bottom : 0)
+                            value: geo.size.height
                         )
                     }
                 }
             }
-            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottom)
+            .frame(
+                width: proxy.size.width,
+                height: proxy.size.height + dockBottomSpacing,
+                alignment: .bottom
+            )
             .onPreferenceChange(PPRootBottomOverlayHeightKey.self) { measuredHeight in
                 DispatchQueue.main.async {
                     store.updateMeasuredBottomOverlayHeight(

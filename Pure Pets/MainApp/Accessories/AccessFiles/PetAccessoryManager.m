@@ -252,6 +252,50 @@ static NSError *PPAccessoryCreatePermissionError(NSString *message) {
 
 #pragma mark - Multi-Category Parallel Query Engine
 
+// Bound individual category reads without truncating global filter/sort results.
+// A single branch keeps its native Firestore ordering and document cursor.
+static const NSInteger PPMarketplaceCatalogReadBatchSize = 64;
+
+static NSError *PPMarketplaceReadCancelled(void) {
+    return [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCancelled userInfo:nil];
+}
+
+static void PPMarketplaceReadQueryPages(
+    FIRQuery *baseQuery,
+    FIRDocumentSnapshot *cursor,
+    BOOL (^shouldContinue)(void),
+    void (^consumeDocuments)(NSArray<FIRQueryDocumentSnapshot *> *),
+    void (^finish)(NSError *)
+) {
+    if (!shouldContinue()) { finish(PPMarketplaceReadCancelled()); return; }
+    FIRQuery *page = [baseQuery queryLimitedTo:PPMarketplaceCatalogReadBatchSize];
+    if (cursor) { page = [page queryStartingAfterDocument:cursor]; }
+    [page getDocumentsWithCompletion:^(FIRQuerySnapshot *snapshot, NSError *error) {
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            if (!shouldContinue()) { finish(PPMarketplaceReadCancelled()); return; }
+            if (error || !snapshot) {
+                finish(error ?: [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCannotParseResponse userInfo:nil]);
+                return;
+            }
+            NSArray<FIRQueryDocumentSnapshot *> *documents = snapshot.documents;
+            @autoreleasepool { consumeDocuments(documents); }
+            if (!shouldContinue()) { finish(PPMarketplaceReadCancelled()); return; }
+            if (documents.count < PPMarketplaceCatalogReadBatchSize) {
+                finish(nil);
+                return;
+            }
+            FIRDocumentSnapshot *next = documents.lastObject;
+            if (!next || (cursor && [cursor.documentID isEqualToString:next.documentID])) {
+                finish([NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCannotParseResponse userInfo:nil]);
+                return;
+            }
+            PPMarketplaceReadQueryPages(baseQuery, next, shouldContinue, consumeDocuments, finish);
+        });
+    }];
+}
+
+
+
 - (void)pp_fetchAccessoriesForMainCategoryID:(NSInteger)mainCategoryID
                                subCategoryID:(NSInteger)subCategoryID
                                         kind:(AccessKindType)kind
@@ -273,6 +317,22 @@ static NSError *PPAccessoryCreatePermissionError(NSString *message) {
                  requiresAppMarketVisibility:(BOOL)requiresMarketVisibility
                                        limit:(NSInteger)limit
                               homeShelfRead:(BOOL)homeShelfRead
+                                  completion:(void (^)(NSArray<PetAccessory *> *accessories, NSError * _Nullable error))completion
+{
+    [self pp_fetchAccessoriesForMainCategoryID:mainCategoryID subCategoryID:subCategoryID
+                                          kind:kind filterByKind:filterByKind
+                   requiresAppMarketVisibility:requiresMarketVisibility limit:limit
+                                 homeShelfRead:homeShelfRead marketplaceReadGate:nil completion:completion];
+}
+
+- (void)pp_fetchAccessoriesForMainCategoryID:(NSInteger)mainCategoryID
+                               subCategoryID:(NSInteger)subCategoryID
+                                        kind:(AccessKindType)kind
+                                filterByKind:(BOOL)filterByKind
+                 requiresAppMarketVisibility:(BOOL)requiresMarketVisibility
+                                       limit:(NSInteger)limit
+                              homeShelfRead:(BOOL)homeShelfRead
+                         marketplaceReadGate:(BOOL (^ _Nullable)(void))marketplaceReadGate
                                   completion:(void (^)(NSArray<PetAccessory *> *accessories, NSError * _Nullable error))completion
 {
     [PetAccessoryManager pp_loadExpiryThresholdIfNeeded];
@@ -327,37 +387,45 @@ static NSError *PPAccessoryCreatePermissionError(NSString *message) {
 
     for (FIRQuery *query in queries) {
         dispatch_group_enter(group);
-        [query getDocumentsWithCompletion:^(FIRQuerySnapshot *snapshot, NSError *error) {
+        void (^consumeDocuments)(NSArray<FIRQueryDocumentSnapshot *> *) = ^(NSArray<FIRQueryDocumentSnapshot *> *documents) {
+            for (FIRQueryDocumentSnapshot *doc in documents) {
+                @autoreleasepool {
+                    PetAccessory *item = [[PetAccessory alloc] initWithDictionary:doc.data documentID:doc.documentID];
+                    if (!item) continue;
+                    item.accessoryID = doc.documentID;
+                    if (mainCategoryID > 0 && ![item matchesMainCategoryID:mainCategoryID]) continue;
+                    if (subCategoryID > 0 && ![item matchesSubCategoryID:subCategoryID]) continue;
+                    [lock lock];
+                    if (!uniqueMap[doc.documentID]) uniqueMap[doc.documentID] = item;
+                    [lock unlock];
+                }
+            }
+        };
+        void (^finish)(NSError *) = ^(NSError *error) {
             if (error) {
                 [lock lock];
                 lastError = error;
                 [lock unlock];
-            } else if (snapshot) {
-                for (FIRDocumentSnapshot *doc in snapshot.documents) {
-                    PetAccessory *item = [[PetAccessory alloc] initWithDictionary:doc.data documentID:doc.documentID];
-                    item.accessoryID = doc.documentID;
-                    if (!item) continue;
-
-                    // Verify category compatibility in memory
-                    if (mainCategoryID > 0 && ![item matchesMainCategoryID:mainCategoryID]) {
-                        continue;
-                    }
-                    if (subCategoryID > 0 && ![item matchesSubCategoryID:subCategoryID]) {
-                        continue;
-                    }
-
-                    [lock lock];
-                    if (!uniqueMap[doc.documentID]) {
-                        uniqueMap[doc.documentID] = item;
-                    }
-                    [lock unlock];
-                }
             }
             dispatch_group_leave(group);
-        }];
+        };
+        if (marketplaceReadGate && limit == 0 && !homeShelfRead) {
+            PPMarketplaceReadQueryPages(query, nil, marketplaceReadGate, consumeDocuments, finish);
+        } else {
+            [query getDocumentsWithCompletion:^(FIRQuerySnapshot *snapshot, NSError *error) {
+                // Home and other existing consumers retain their query semantics.
+                if (snapshot && !error) consumeDocuments(snapshot.documents);
+                finish(error);
+            }];
+        }
     }
 
     dispatch_group_notify(group, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        if (marketplaceReadGate && (!marketplaceReadGate() || lastError)) {
+            NSError *failure = marketplaceReadGate() ? lastError : PPMarketplaceReadCancelled();
+            dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(@[], failure); });
+            return;
+        }
         NSArray<PetAccessory *> *allCandidates = uniqueMap.allValues;
         NSArray<PetAccessory *> *sorted = [PetAccessoryManager pp_sortItemsByCreatedAtDescending:allCandidates];
 
@@ -372,7 +440,11 @@ static NSError *PPAccessoryCreatePermissionError(NSString *message) {
 
         dispatch_async(dispatch_get_main_queue(), ^{
             if (completion) {
-                completion(visible ?: @[], (homeShelfRead || uniqueMap.count == 0) ? lastError : nil);
+                if (marketplaceReadGate && !marketplaceReadGate()) {
+                    completion(@[], PPMarketplaceReadCancelled());
+                } else {
+                    completion(visible ?: @[], (homeShelfRead || uniqueMap.count == 0) ? lastError : nil);
+                }
             }
         });
     });
@@ -454,8 +526,13 @@ static NSError *PPAccessoryCreatePermissionError(NSString *message) {
 - (void)fetchMarketplaceSnapshotOfKind:(AccessKindType)kind
                          mainCategoryID:(NSInteger)mainCategoryID
                               subKindID:(NSInteger)subKindID
+                          shouldContinue:(BOOL (^)(void))shouldContinue
                              completion:(void (^)(NSArray<PetAccessory *> *, NSError *))completion
 {
+    NSString *uid = [FIRAuth auth].currentUser.uid ?: @"";
+    BOOL (^readGate)(void) = ^BOOL {
+        return shouldContinue() && [uid isEqualToString:([FIRAuth auth].currentUser.uid ?: @"")];
+    };
     AccessKindType normalizedKind = PPAccessKindTypeNormalize(kind);
     if (mainCategoryID > 0) {
         [self pp_fetchAccessoriesForMainCategoryID:mainCategoryID
@@ -464,6 +541,8 @@ static NSError *PPAccessoryCreatePermissionError(NSString *message) {
                                       filterByKind:YES
                        requiresAppMarketVisibility:normalizedKind != AccessTypePetMedicine
                                              limit:0
+                                     homeShelfRead:NO
+                                marketplaceReadGate:readGate
                                         completion:completion];
         return;
     }

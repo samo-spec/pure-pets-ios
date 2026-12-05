@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-// Only the seam and canopy subscribe to per-frame changes; the feed does not.
+// Only the deck and canopy subscribe to scroll progress; the feed does not.
 @available(iOS 15.0, *)
 @MainActor
 private final class PPMarketplaceSeamLifetime {
@@ -115,8 +115,8 @@ struct PPMarketplaceDataViewScreen: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.scenePhase) private var scenePhase
     @State private var hasPresentedEntrance = false
-    @State private var dockIsPinned = false
     @State private var bridgeScrollInteractionIsActive = false
     @State private var measuredScrollContentHeight: CGFloat = 0
     @State private var retainedScrollContentHeight: CGFloat = 0
@@ -138,10 +138,10 @@ struct PPMarketplaceDataViewScreen: View {
                                 .id("pp.marketplace.top.anchor")
                                 .accessibilityHidden(true)
 
-                            PPMarketplaceHero(
+                            PPMarketplaceIdentityHeaderV3(
                                 store: store,
                                 availableWidth: proxy.size.width,
-                                showsBackControl: !dockIsPinned
+                                seamDriver: seamDriver
                             )
                             .ppMarketplaceEntrance(
                                 isPresented: hasPresentedEntrance
@@ -161,16 +161,37 @@ struct PPMarketplaceDataViewScreen: View {
                                         : horizontalContentInset
                                 )
                                 .padding(.top, PPSpace.md)
-                                .opacity(store.isReplacingContext ? 0.42 : 1)
-                                .offset(y: (store.isReplacingContext && !contentMotionIsDisabled) ? 8 : 0)
+                                .opacity(
+                                    store.isReplacingContext
+                                        && !reduceMotion
+                                        && !switchControlEnabled
+                                        && !voiceOverEnabled
+                                        && scenePhase == .active ? 0.78 : 1
+                                )
+                                .offset(
+                                    x: store.isReplacingContext
+                                        && !reduceMotion
+                                        && !switchControlEnabled
+                                        && !voiceOverEnabled
+                                        && scenePhase == .active ? contentReplacementOffset.width : 0,
+                                    y: store.isReplacingContext
+                                        && !reduceMotion
+                                        && !switchControlEnabled
+                                        && !voiceOverEnabled
+                                        && scenePhase == .active ? contentReplacementOffset.height : 0
+                                )
                                 .scaleEffect(
-                                    (store.isReplacingContext && !contentMotionIsDisabled) ? 0.988 : 1,
+                                    store.isReplacingContext
+                                        && !reduceMotion
+                                        && !switchControlEnabled
+                                        && !voiceOverEnabled
+                                        && scenePhase == .active ? 0.994 : 1,
                                     anchor: .top
                                 )
                                 .animation(
-                                    contentMotionIsDisabled
+                                    reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
                                         ? nil
-                                        : .spring(response: 0.28, dampingFraction: 0.88),
+                                        : .spring(response: 0.32, dampingFraction: 0.90),
                                     value: store.isReplacingContext
                                 )
                                 .allowsHitTesting(!store.isReplacingContext)
@@ -196,10 +217,9 @@ struct PPMarketplaceDataViewScreen: View {
                                     )
                                     .accessibilityHidden(true)
                             } header: {
-                                PPMarketplaceCurrentDock(
+                                PPMarketplaceCommandDockV3(
                                     store: store,
-                                    showsPinnedBackControl: dockIsPinned,
-                                    statusBarHeight: proxy.safeAreaInsets.top,
+                                    availableWidth: proxy.size.width,
                                     seamDriver: seamDriver
                                 )
                                 .ppMarketplaceEntrance(
@@ -293,9 +313,6 @@ struct PPMarketplaceDataViewScreen: View {
                         PPMarketplaceDockMinYPreferenceKey.self
                     ) { minY in
                         seamDriver.update(dockMinY: minY)
-                        let nextPinned = minY <= 1
-                        guard dockIsPinned != nextPinned else { return }
-                        dockIsPinned = nextPinned
                     }
                     .onPreferenceChange(
                         PPMarketplaceScrollStackMinYPreferenceKey.self
@@ -336,11 +353,6 @@ struct PPMarketplaceDataViewScreen: View {
                     }
                     .onChange(of: store.contentRevision) { _ in
                         seamDriver.triggerPulse()
-                    }
-                    .onChange(of: dockIsPinned) { isPinned in
-                        if !isPinned && !store.isReplacingContext {
-                            retainedScrollContentHeight = 0
-                        }
                     }
                     .refreshable {
                         await store.refresh()
@@ -408,15 +420,37 @@ struct PPMarketplaceDataViewScreen: View {
         5
     }
 
+    private var contentReplacementOffset: CGSize {
+        guard store.isReplacingContext,
+              !reduceMotion,
+              !switchControlEnabled,
+              !voiceOverEnabled,
+              scenePhase == .active else { return .zero }
+        switch store.contentPresentationIntent {
+        case .sectionChange(let direction), .navigation(let direction):
+            let outgoingLogicalOffset: CGFloat = direction >= 0 ? -7 : 7
+            let outgoingPhysicalOffset = store.isRightToLeft
+                ? -outgoingLogicalOffset
+                : outgoingLogicalOffset
+            return CGSize(width: outgoingPhysicalOffset, height: 1)
+        case .refinement:
+            return CGSize(width: 0, height: 4)
+        case .initial:
+            return .zero
+        }
+    }
+
     private func endScrollGestureIfNeeded() {
         guard bridgeScrollInteractionIsActive else { return }
         bridgeScrollInteractionIsActive = false
+        store.setMarketplaceScrollActive(false)
         store.bridge.userDidEndScrolling()
     }
 
     private func updateBridgeScrollInteraction(isActive: Bool) {
         guard bridgeScrollInteractionIsActive != isActive else { return }
         bridgeScrollInteractionIsActive = isActive
+        store.setMarketplaceScrollActive(isActive)
         if isActive {
             store.bridge.userDidBeginScrolling()
         } else {
@@ -468,7 +502,7 @@ struct PPMarketplaceDataViewScreen: View {
     }
 
     private var contentMotionIsDisabled: Bool {
-        reduceMotion || switchControlEnabled || voiceOverEnabled
+        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
     }
 
     @MainActor
@@ -842,6 +876,9 @@ private struct PPMarketplaceContent: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.scenePhase) private var scenePhase
     @State private var pinterestPartition = PPMarketplacePinterestPartition()
 
     var body: some View {
@@ -858,6 +895,7 @@ private struct PPMarketplaceContent: View {
                 content
                     .id("content-\(store.currentSection.rawValue)-\(store.contentRevision)")
                     .transition(contentTransition)
+                    .opacity(store.isRefreshing && !store.isReplacingContext ? 0.94 : 1)
 
             case .empty:
                 PPMarketplaceEmptyState(
@@ -888,9 +926,31 @@ private struct PPMarketplaceContent: View {
             }
         }
         .environment(\.marketplaceThumbnailSize, thumbnailSize)
-        .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.84), value: store.contentRevision)
-        .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.84), value: store.currentSection.rawValue)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: store.loadState)
+        .environment(\.homeImageTransitionsDisabled, true)
+        .animation(
+            reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
+                ? nil
+                : contentRevisionAnimation,
+            value: store.contentRevision
+        )
+        .animation(
+            reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
+                ? nil
+                : .easeOut(duration: 0.20),
+            value: store.loadState
+        )
+        .animation(
+            reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
+                ? nil
+                : .easeOut(duration: 0.16),
+            value: store.isRefreshing
+        )
+        .transaction { transaction in
+            if reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active {
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            }
+        }
         .frame(
             maxWidth: .infinity,
             minHeight: contentMinHeight,
@@ -909,19 +969,50 @@ private struct PPMarketplaceContent: View {
         return nil
     }
 
+    private var contentMotionIsDisabled: Bool {
+        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
+    }
+
+    private var contentRevisionAnimation: Animation {
+        switch store.contentPresentationIntent {
+        case .sectionChange(_), .navigation(_):
+            return .spring(response: 0.34, dampingFraction: 0.90)
+        case .refinement:
+            return .easeInOut(duration: 0.20)
+        case .initial:
+            return .easeOut(duration: 0.18)
+        }
+    }
+
     private var stateTransition: AnyTransition {
-        reduceMotion ? .identity : .opacity
+        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
+            ? .identity
+            : .opacity
     }
 
     private var contentTransition: AnyTransition {
-        guard !reduceMotion else { return .identity }
-        return .asymmetric(
-            insertion: .opacity
-                .combined(with: .offset(y: 16))
-                .combined(with: .scale(scale: 0.976, anchor: .top)),
-            removal: .opacity
-                .combined(with: .scale(scale: 0.99, anchor: .top))
-        )
+        guard !reduceMotion,
+              !switchControlEnabled,
+              !voiceOverEnabled,
+              scenePhase == .active else { return .identity }
+        switch store.contentPresentationIntent {
+        case .sectionChange(let direction), .navigation(let direction):
+            let logicalDirection: CGFloat = direction >= 0 ? 1 : -1
+            let physicalDirection = store.isRightToLeft ? -logicalDirection : logicalDirection
+            let incomingOffset = physicalDirection * 14
+            return .asymmetric(
+                insertion: .opacity
+                    .combined(with: .offset(x: incomingOffset))
+                    .combined(with: .scale(scale: 0.994, anchor: .top)),
+                removal: .opacity
+                    .combined(with: .offset(x: -incomingOffset))
+                    .combined(with: .scale(scale: 0.997, anchor: .top))
+            )
+        case .refinement:
+            return .opacity.combined(with: .scale(scale: 0.994, anchor: .top))
+        case .initial:
+            return .opacity
+        }
     }
 
     @ViewBuilder

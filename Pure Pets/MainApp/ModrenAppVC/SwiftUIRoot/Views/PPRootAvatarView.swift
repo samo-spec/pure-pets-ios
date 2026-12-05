@@ -52,8 +52,8 @@ public struct PPRootAvatarView: View {
         .overlay {
             Circle().strokeBorder(
                 isSelected
-                    ? Color(uiColor: .systemBlue)
-                    : Color(uiColor: .secondaryLabel).opacity(0.28),
+                    ? Color.ppAccentText
+                    : Color.ppTextSecondary.opacity(0.32),
                 lineWidth: ringWidth
             )
         }

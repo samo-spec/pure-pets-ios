@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import UIKit
 
 @available(iOS 15.0, *)
@@ -520,9 +521,17 @@ struct PPMarketplaceTopDeckBackground: View {
 @available(iOS 15.0, *)
 @MainActor
 final class PPMarketplaceSeamDriver: ObservableObject {
-    @Published private(set) var collapseProgress: CGFloat = 0
-    @Published private(set) var underflowProgress: CGFloat = 0
-    @Published private(set) var overscrollStretch: CGFloat = 0
+    private struct ScrollProgress: Equatable {
+        var collapse: CGFloat = 0
+        var underflow: CGFloat = 0
+        var overscroll: CGFloat = 0
+        var isDockPinned = false
+    }
+    @Published private var progress = ScrollProgress()
+    var collapseProgress: CGFloat { progress.collapse }
+    var underflowProgress: CGFloat { progress.underflow }
+    var overscrollStretch: CGFloat { progress.overscroll }
+    var isDockPinned: Bool { progress.isDockPinned }
     @Published private(set) var pulseToken: Int = 0
 
     private var rawDockMinY: CGFloat = .greatestFiniteMagnitude
@@ -542,9 +551,8 @@ final class PPMarketplaceSeamDriver: ObservableObject {
 
     func resetScroll() {
         rawStackMinY = 0
-        collapseProgress = 0
-        underflowProgress = 0
-        overscrollStretch = 0
+        rawDockMinY = .greatestFiniteMagnitude
+        if progress != ScrollProgress() { progress = ScrollProgress() }
     }
 
     func triggerPulse() {
@@ -569,19 +577,23 @@ final class PPMarketplaceSeamDriver: ObservableObject {
 
             let heroSpan = max(44.0, self.inferredHeroHeight)
             let travel = max(0, -self.rawStackMinY)
-            let nextCollapse = min(max(travel / heroSpan, 0), 1)
+            // Actual pinned geometry, not a partial collapse estimate,
+            // owns the exclusive back/cart handoff. A one-point tolerance
+            // accounts for the top anchor and subpixel scroll coordinates.
+            let nextPinned = travel > 1 && self.rawDockMinY <= 1
+            let nextCollapse = nextPinned ? 1 : min(max(travel / heroSpan, 0), 1)
             let nextUnderflow = min(max((travel - heroSpan) / 34.0, 0), 1)
             let nextOverscroll = min(max(self.rawStackMinY / 68.0, 0), 1)
 
-            if abs(nextCollapse - self.collapseProgress) > 0.008 || (nextCollapse == 0 && self.collapseProgress != 0) || (nextCollapse == 1 && self.collapseProgress != 1) {
-                self.collapseProgress = nextCollapse
+            func significant(_ next: CGFloat, _ current: CGFloat) -> Bool {
+                abs(next - current) > 0.008 || ((next == 0 || next == 1) && next != current)
             }
-            if abs(nextUnderflow - self.underflowProgress) > 0.008 || (nextUnderflow == 0 && self.underflowProgress != 0) || (nextUnderflow == 1 && self.underflowProgress != 1) {
-                self.underflowProgress = nextUnderflow
-            }
-            if abs(nextOverscroll - self.overscrollStretch) > 0.008 || (nextOverscroll == 0 && self.overscrollStretch != 0) {
-                self.overscrollStretch = nextOverscroll
-            }
+            var next = self.progress
+            next.isDockPinned = nextPinned
+            if significant(nextCollapse, next.collapse) { next.collapse = nextCollapse }
+            if significant(nextUnderflow, next.underflow) { next.underflow = nextUnderflow }
+            if significant(nextOverscroll, next.overscroll) { next.overscroll = nextOverscroll }
+            if next != self.progress { self.progress = next }
         }
     }
 }
@@ -848,6 +860,15 @@ private struct PPMarketplaceLiveDockBackgroundContent: View {
                     if isIncreasedContrast || reduceTransparency {
                         Color.ppSurface
                             .opacity(isPinned ? 1.0 : collapseProgress)
+                    } else if isPinned {
+                        // At the fully collapsed state, the status-bar extension
+                        // must be the exact opaque deck surface. A material-only
+                        // canopy lets scrolled identity text bleed through the
+                        // system status area on newer iOS glass rendering.
+                        PPMarketplaceTopDeckBackground(
+                            accent: accent,
+                            isRightToLeft: isRightToLeft
+                        )
                     } else if collapseProgress > 0.02 || underflowProgress > 0.01 {
                         Rectangle()
                             .fill(.ultraThinMaterial)
@@ -1384,6 +1405,8 @@ struct PPMarketplaceHero: View {
     ) -> some View {
         HStack(spacing: PPSpace.xs) {
             Text(text)
+                .id(text)
+                .transition(.opacity)
                 .font(primary ? HomeFont.bold(26) : HomeFont.medium(15))
                 .foregroundStyle(
                     primary
@@ -1404,6 +1427,12 @@ struct PPMarketplaceHero: View {
         .padding(.vertical, primary ? 2 : 1)
         .frame(minHeight: 44)
         .contentShape(Rectangle())
+        .animation(
+            reduceMotion || switchControlEnabled || voiceOverEnabled
+                ? nil
+                : .easeInOut(duration: 0.18),
+            value: text
+        )
     }
 
     private func searchCommand(expanded: Bool) -> some View {
@@ -1576,6 +1605,18 @@ private struct PPMarketplaceSmartContextPill: View {
 }
 
 @available(iOS 15.0, *)
+private struct PPMarketplaceRailMeasurementsPreferenceKey: PreferenceKey {
+    static var defaultValue: [String: CGFloat] = [:]
+
+    static func reduce(
+        value: inout [String: CGFloat],
+        nextValue: () -> [String: CGFloat]
+    ) {
+        value.merge(nextValue(), uniquingKeysWith: { _, next in next })
+    }
+}
+
+@available(iOS 15.0, *)
 struct PPMarketplaceCurrentDock: View {
     @ObservedObject var store: PPMarketplaceDataViewStore
     let showsPinnedBackControl: Bool
@@ -1591,6 +1632,8 @@ struct PPMarketplaceCurrentDock: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
     @Namespace private var sectionSelection
+    @State private var railMeasurements: [String: CGFloat] = [:]
+    @State private var lastRefinementSignature = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: PPSpace.sm) {
@@ -1608,56 +1651,93 @@ struct PPMarketplaceCurrentDock: View {
             )
         }
         .zIndex(4)
+        .onPreferenceChange(PPMarketplaceRailMeasurementsPreferenceKey.self) { next in
+            guard next != railMeasurements else { return }
+            railMeasurements = next
+        }
     }
 
     private var sectionRail: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: PPSpace.base) {
-                ForEach(store.sections) { descriptor in
-                    let selected = descriptor.rawValue == store.currentSection.rawValue
-                    Button {
-                        store.selectSection(descriptor)
-                    } label: {
-                        HStack(spacing: PPSpace.xs) {
-                            Image(systemName: descriptor.iconName)
-                                .font(.system(size: 14, weight: .semibold))
-                                .accessibilityHidden(true)
-                            Text(PPMarketplaceText.localized(descriptor.titleKey))
-                                .font(selected ? HomeFont.bold(15) : HomeFont.medium(15))
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                        }
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(PPMarketplaceText.localized(descriptor.titleKey))
-                        .foregroundStyle(selected ? Color(uiColor: store.accentColor) : Color.ppTextSecondary)
-                        .padding(.horizontal, PPSpace.xs)
-                        .padding(.vertical, PPSpace.sm)
-                        .frame(minHeight: 44)
-                        .overlay(alignment: .bottom) {
-                            if selected {
-                                sectionSelectionIndicator
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: PPSpace.base) {
+                    ForEach(store.sections) { descriptor in
+                        let selected = descriptor.rawValue == store.currentSection.rawValue
+                        Button {
+                            store.selectSection(descriptor)
+                        } label: {
+                            HStack(spacing: PPSpace.xs) {
+                                Image(systemName: descriptor.iconName)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .accessibilityHidden(true)
+                                Text(PPMarketplaceText.localized(descriptor.titleKey))
+                                    .font(selected ? HomeFont.bold(15) : HomeFont.medium(15))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
                             }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(PPMarketplaceText.localized(descriptor.titleKey))
+                            .foregroundStyle(selected ? Color(uiColor: store.accentColor) : Color.ppTextSecondary)
+                            .padding(.horizontal, PPSpace.xs)
+                            .padding(.vertical, PPSpace.sm)
+                            .frame(minHeight: 44)
+                            .overlay(alignment: .bottom) {
+                                if selected {
+                                    sectionSelectionIndicator
+                                }
+                            }
+                            .contentShape(Rectangle())
                         }
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .disabled(store.isReplacingContext)
+                        .accessibilityLabel(PPMarketplaceText.localized(descriptor.titleKey))
+                        .accessibilityHint(PPMarketplaceText.localized("marketplace_section_select_hint"))
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityIdentifier("pp.marketplace.section.\(descriptor.rawValue)")
+                        .id(sectionRailID(for: descriptor))
                     }
-                    .buttonStyle(.plain)
-                    .disabled(store.isReplacingContext)
-                    .accessibilityHint(PPMarketplaceText.localized("marketplace_section_select_hint"))
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    .accessibilityIdentifier("pp.marketplace.section.\(descriptor.rawValue)")
+                }
+                .padding(.horizontal, horizontalInset)
+                .background {
+                    GeometryReader { geometry in
+                        Color.clear.preference(
+                            key: PPMarketplaceRailMeasurementsPreferenceKey.self,
+                            value: ["sections.content": geometry.size.width]
+                        )
+                    }
+                }
+                // Keep the committed selection response local and gently damped.
+                .animation(
+                    reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
+                        ? nil
+                        : .spring(response: 0.32, dampingFraction: 0.90),
+                    value: store.currentSection.rawValue
+                )
+                .transaction { transaction in
+                    if interactionMotionIsDisabled {
+                        transaction.animation = nil
+                        transaction.disablesAnimations = true
+                    }
                 }
             }
-            .padding(.horizontal, horizontalInset)
-            // Keep the committed selection response local and gently damped.
-            .animation(
-                interactionMotionIsDisabled ? nil : .spring(response: 0.28, dampingFraction: 0.90),
-                value: store.currentSection.rawValue
-            )
-            .transaction { transaction in
-                if interactionMotionIsDisabled {
-                    transaction.animation = nil
-                    transaction.disablesAnimations = true
+            .background {
+                GeometryReader { geometry in
+                    Color.clear.preference(
+                        key: PPMarketplaceRailMeasurementsPreferenceKey.self,
+                        value: ["sections.viewport": geometry.size.width]
+                    )
                 }
+            }
+            .overlay(alignment: .trailing) {
+                if sectionRailHasOverflow { railEdgeFade() }
+            }
+            .onAppear {
+                DispatchQueue.main.async {
+                    revealSelectedSection(using: proxy, animated: false)
+                }
+            }
+            .onReceive(store.$currentSection.dropFirst()) { _ in
+                revealSelectedSection(using: proxy, animated: !interactionMotionIsDisabled)
             }
         }
     }
@@ -1690,7 +1770,7 @@ struct PPMarketplaceCurrentDock: View {
     }
 
     private var actionRail: some View {
-        HStack(spacing: PPSpace.sm) {
+        HStack(spacing: PPSpace.xs) {
             if showsPinnedBackControl {
                 PPMarketplaceBackControl(
                     accent: .ppTextPrimary,
@@ -1700,7 +1780,7 @@ struct PPMarketplaceCurrentDock: View {
                 )
             }
 
-            // Full filters stay reachable while the contextual commands scroll.
+            // Advanced filters remain fixed while quick refinements scroll.
             filtersControl
 
             Rectangle()
@@ -1708,8 +1788,38 @@ struct PPMarketplaceCurrentDock: View {
                 .frame(width: 1, height: 20)
                 .accessibilityHidden(true)
 
+            refinementRail
+
+            Text(store.resultCountText)
+                .font(HomeFont.medium(11))
+                .foregroundStyle(Color.ppTextSecondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.76)
+                .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? 88 : 72, minHeight: 40)
+                .accessibilityLabel(store.resultCountText)
+
+            if store.isRefreshing {
+                ProgressView()
+                    .tint(Color(uiColor: store.accentColor))
+                    .frame(width: 18, height: 18)
+                    .accessibilityLabel(PPMarketplaceText.localized("marketplace_refreshing"))
+            }
+        }
+        .padding(.horizontal, horizontalInset)
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(PPMarketplaceText.localized("marketplace_browse_controls"))
+    }
+
+    private var refinementRail: some View {
+        ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: PPSpace.xs) {
+                    Color.clear
+                        .frame(width: 1, height: 1)
+                        .id("refinement-start")
+                        .accessibilityHidden(true)
+
                     ForEach(store.currentFilterState.groups, id: \.filterID) { group in
                         if group.filterID == PPFilterIDMedicineCategory {
                             medicineCategoryMenu(group: group)
@@ -1738,6 +1848,7 @@ struct PPMarketplaceCurrentDock: View {
                             .accessibilityLabel(group.title)
                             .accessibilityValue(filterChipTitle(group))
                             .accessibilityIdentifier("pp.marketplace.filter.\(group.filterID)")
+                            .id(refinementRailID(for: group))
                         }
                     }
 
@@ -1756,6 +1867,7 @@ struct PPMarketplaceCurrentDock: View {
                         .accessibilityLabel(PPMarketplaceText.localized("dataview_filter_by_provider"))
                         .accessibilityValue(selectedProviderTitle)
                         .accessibilityIdentifier("pp.marketplace.provider")
+                        .id("refinement-provider")
                     }
 
                     Menu {
@@ -1779,30 +1891,131 @@ struct PPMarketplaceCurrentDock: View {
                     }
                     .disabled(store.isReplacingContext)
                     .accessibilityIdentifier("pp.marketplace.layout")
-
-                    Text(store.resultCountText)
-                        .font(HomeFont.medium(12))
-                        .foregroundStyle(Color.ppTextSecondary)
-                        .lineLimit(1)
-                        .padding(.horizontal, PPSpace.md)
-                        .frame(minHeight: 40)
-                        .accessibilityLabel(store.resultCountText)
-
-                    if store.isRefreshing {
-                        ProgressView()
-                            .tint(Color(uiColor: store.accentColor))
-                            .frame(width: 40, height: 40)
-                            .accessibilityLabel(PPMarketplaceText.localized("marketplace_refreshing"))
+                    .id("refinement-layout")
+                }
+                .padding(.horizontal, 2)
+                .background {
+                    GeometryReader { geometry in
+                        Color.clear.preference(
+                            key: PPMarketplaceRailMeasurementsPreferenceKey.self,
+                            value: ["refinements.content": geometry.size.width]
+                        )
                     }
                 }
-                .padding(.trailing, horizontalInset)
             }
-            .frame(maxWidth: .infinity)
+            .background {
+                GeometryReader { geometry in
+                    Color.clear.preference(
+                        key: PPMarketplaceRailMeasurementsPreferenceKey.self,
+                        value: ["refinements.viewport": geometry.size.width]
+                    )
+                }
+            }
+            .overlay(alignment: .trailing) {
+                if refinementRailHasOverflow { railEdgeFade() }
+            }
+            .onAppear {
+                lastRefinementSignature = activeRefinementSignature
+                DispatchQueue.main.async {
+                    revealActiveRefinement(using: proxy, animated: false)
+                }
+            }
+            .onReceive(store.$contentRevision.dropFirst()) { _ in
+                // Defer until the bridge has committed its filter state so the
+                // selected refinement is revealed, not the previous section's chip.
+                DispatchQueue.main.async {
+                    let nextSignature = activeRefinementSignature
+                    guard nextSignature != lastRefinementSignature else { return }
+                    lastRefinementSignature = nextSignature
+                    if activeRefinementScrollID != nil {
+                        revealActiveRefinement(using: proxy, animated: !interactionMotionIsDisabled)
+                    } else {
+                        let reset = { proxy.scrollTo("refinement-start", anchor: .leading) }
+                        if reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active {
+                            reset()
+                        } else {
+                            withAnimation(.easeInOut(duration: 0.18), reset)
+                        }
+                    }
+                }
+            }
         }
-        .padding(.leading, horizontalInset)
-        .frame(minHeight: 44)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(PPMarketplaceText.localized("marketplace_browse_controls"))
+        .frame(maxWidth: .infinity)
+    }
+
+    private func sectionRailID(for descriptor: PPMarketplaceSectionDescriptor) -> String {
+        "marketplace-section-\(descriptor.rawValue)"
+    }
+
+    private func revealSelectedSection(using proxy: ScrollViewProxy, animated: Bool) {
+        let reveal = {
+            proxy.scrollTo(sectionRailID(for: store.currentSectionDescriptor), anchor: .center)
+        }
+        guard animated else {
+            reveal()
+            return
+        }
+        if reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active {
+            reveal()
+            return
+        }
+        withAnimation(.easeInOut(duration: 0.22), reveal)
+    }
+
+    private var activeRefinementSignature: String {
+        let filterValues = store.currentFilterState.groups
+            .map { "\($0.filterID)=\($0.selectedValue)" }
+            .joined(separator: "|")
+        return "\(store.currentSection.rawValue)|\(store.selectedProviderID ?? "all")|\(store.providerOptions.count)|\(filterValues)"
+    }
+
+    private var activeRefinementScrollID: String? {
+        if store.selectedProviderID != nil {
+            return "refinement-provider"
+        }
+        guard let activeGroup = store.currentFilterState.groups.first(where: { $0.isActive() }) else {
+            return nil
+        }
+        return refinementRailID(for: activeGroup)
+    }
+
+    private func refinementRailID(for group: PPFilterGroup) -> String {
+        "refinement-filter-\(group.filterID)"
+    }
+
+    private func revealActiveRefinement(using proxy: ScrollViewProxy, animated: Bool) {
+        guard let target = activeRefinementScrollID else { return }
+        let reveal = { proxy.scrollTo(target, anchor: .center) }
+        guard animated else {
+            reveal()
+            return
+        }
+        if reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active {
+            reveal()
+            return
+        }
+        withAnimation(.easeInOut(duration: 0.20), reveal)
+    }
+
+    private var sectionRailHasOverflow: Bool {
+        (railMeasurements["sections.content"] ?? 0)
+            > (railMeasurements["sections.viewport"] ?? 0) + 1
+    }
+
+    private var refinementRailHasOverflow: Bool {
+        (railMeasurements["refinements.content"] ?? 0)
+            > (railMeasurements["refinements.viewport"] ?? 0) + 1
+    }
+
+    private func railEdgeFade() -> some View {
+        LinearGradient(
+            colors: [.clear, Color.ppBackground.opacity(0.92)],
+            startPoint: .leading,
+            endPoint: .trailing
+        )
+        .frame(width: 18)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private var filterButtonVisualSize: CGFloat {
@@ -1958,6 +2171,7 @@ struct PPMarketplaceCurrentDock: View {
         .accessibilityLabel(group.title)
         .accessibilityValue(filterChipTitle(group))
         .accessibilityIdentifier("pp.marketplace.filter.\(group.filterID)")
+        .id(refinementRailID(for: group))
     }
 
     private var selectedProviderTitle: String {
@@ -1986,13 +2200,21 @@ private struct PPMarketplaceRefinementLabel: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         HStack(spacing: PPSpace.xs) {
             Image(systemName: selected ? "checkmark" : icon)
+                .id(selected ? "selected-checkmark" : icon)
+                .transition(.opacity)
                 .font(.system(size: 11, weight: .semibold))
                 .accessibilityHidden(true)
             Text(title)
+                .id(title)
+                .transition(.opacity)
                 .font(selected ? HomeFont.bold(13) : HomeFont.medium(13))
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                 .multilineTextAlignment(.leading)
@@ -2021,6 +2243,18 @@ private struct PPMarketplaceRefinementLabel: View {
                 )
         }
         .contentShape(Capsule(style: .continuous))
+        .animation(
+            motionIsDisabled ? nil : .easeInOut(duration: 0.16),
+            value: transitionKey
+        )
+    }
+
+    private var transitionKey: String {
+        "\(selected)|\(icon)|\(title)"
+    }
+
+    private var motionIsDisabled: Bool {
+        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
     }
 }
 

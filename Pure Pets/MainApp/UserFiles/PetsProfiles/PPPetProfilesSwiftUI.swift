@@ -34,6 +34,7 @@ enum PPPetProfileMetrics {
     static let smallRadius: CGFloat = 16
     static let controlHeight: CGFloat = 48
     static let minimumHitSize: CGFloat = 44
+    static let navigationControlRadius: CGFloat = 13
 }
 
 enum PPPetProfileFont {
@@ -186,6 +187,26 @@ struct PPPetProfilePressStyle: ButtonStyle {
     }
 }
 
+private struct PPPetProfileNavigationSurface: ViewModifier {
+    let fill: Color
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(
+            cornerRadius: PPPetProfileMetrics.navigationControlRadius,
+            style: .continuous
+        )
+        content
+            .background(shape.fill(fill))
+            .overlay(shape.strokeBorder(Color.ppSurfaceBorder, lineWidth: 1))
+    }
+}
+
+private extension View {
+    func ppPetNavigationSurface(fill: Color = .ppSurfaceElevated) -> some View {
+        modifier(PPPetProfileNavigationSurface(fill: fill))
+    }
+}
+
 struct PPPetProfilePrimaryButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
@@ -225,10 +246,15 @@ private struct PPPetProfileIconButton: View {
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(tint)
                 .frame(width: PPPetProfileMetrics.minimumHitSize, height: PPPetProfileMetrics.minimumHitSize)
-                .contentShape(Circle())
+                .ppPetNavigationSurface()
+                .contentShape(
+                    RoundedRectangle(
+                        cornerRadius: PPPetProfileMetrics.navigationControlRadius,
+                        style: .continuous
+                    )
+                )
         }
         .buttonStyle(PPPetProfilePressStyle())
-        .ppPetGlass(radius: PPPetProfileMetrics.minimumHitSize / 2, tint: tint, interactive: true)
         .accessibilityLabel(accessibilityLabel)
     }
 }
@@ -431,23 +457,29 @@ private struct PPPetFolioRecord: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     private var stacksIdentity: Bool {
-        dynamicTypeSize.isAccessibilitySize || availableWidth < 340
+        dynamicTypeSize.isAccessibilitySize || availableWidth < 390
     }
 
     private var usesSpread: Bool {
-        availableWidth >= 860 && !dynamicTypeSize.isAccessibilitySize
+        availableWidth >= 720 && !dynamicTypeSize.isAccessibilitySize
     }
 
     private var portraitSize: CGFloat {
-        usesSpread ? 220 : (stacksIdentity ? 112 : 100)
+        usesSpread ? 176 : (stacksIdentity ? 112 : 124)
+    }
+
+    private var nextDueDate: Date? {
+        pet.vaccinations.compactMap { $0.nextDueDate }.min()
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 14) {
             if usesSpread {
-                HStack(alignment: .top, spacing: 28) {
-                    identitySurface.frame(width: 300, alignment: .leading)
-                    careSurface.frame(maxWidth: .infinity, alignment: .leading)
+                HStack(alignment: .top, spacing: 14) {
+                    identitySurface
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    careSurface
+                        .frame(width: min(320, max(280, availableWidth * 0.34)), alignment: .leading)
                 }
             } else {
                 identitySurface
@@ -459,14 +491,15 @@ private struct PPPetFolioRecord: View {
     }
 
     private var identitySurface: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .top, spacing: 12) {
                 if pet.isDefaultPet {
                     PPPetFolioDefaultMark()
                 } else {
                     Text(PPPetLang("pet_folio_profile"))
                         .font(PPPetProfileFont.caption())
                         .foregroundStyle(Color.ppTextSecondary)
+                        .padding(.top, 9)
                 }
                 Spacer(minLength: 0)
                 PPPetFolioMenu(pet: pet, onEdit: onEdit, onMakeDefault: onMakeDefault, onDelete: onDelete)
@@ -484,11 +517,11 @@ private struct PPPetFolioRecord: View {
             }
             editButton
         }
-        .padding(16)
+        .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
                 .strokeBorder(contrast == .increased ? Color.ppTextSecondary : Color.ppSurfaceBorder,
                               lineWidth: contrast == .increased ? 1.5 : 0.75)
                 .allowsHitTesting(false)
@@ -497,8 +530,14 @@ private struct PPPetFolioRecord: View {
 
     private var careSurface: some View {
         vaccinationRecord
-            .padding(.vertical, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .strokeBorder(contrast == .increased ? Color.ppTextSecondary : Color.ppSurfaceBorder,
+                                  lineWidth: contrast == .increased ? 1.5 : 0.75)
+                    .allowsHitTesting(false)
+            }
     }
 
     private var editButton: some View {
@@ -510,15 +549,9 @@ private struct PPPetFolioRecord: View {
                 Image(systemName: "pencil")
                     .accessibilityHidden(true)
             }
-            .font(PPPetProfileFont.headline())
-            .foregroundStyle(Color.ppAccentText)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .frame(minHeight: 48)
-            .background(Color.ppSoftRose, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(Rectangle())
         }
-        .buttonStyle(PPPetProfilePressStyle())
+        .buttonStyle(PPPetProfilePrimaryButtonStyle())
         .accessibilityHint(PPPetLang("pet_folio_edit_hint"))
     }
 
@@ -549,6 +582,7 @@ private struct PPPetFolioRecord: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .multilineTextAlignment(.leading)
+        .accessibilitySortPriority(4)
     }
 
     private func identityField(_ label: String, value: String) -> some View {
@@ -566,32 +600,70 @@ private struct PPPetFolioRecord: View {
 
     private var vaccinationRecord: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(PPPetLang("pet_folio_care_title"))
-                    .font(PPPetProfileFont.headline())
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                Image(systemName: "cross.case")
-                    .foregroundStyle(Color.ppTextPrimary)
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "cross.case.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Color.ppPrimary)
+                    .frame(width: 42, height: 42)
+                    .background(Color.ppSoftRose, in: Circle())
                     .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(PPPetLang("pet_folio_care_title"))
+                        .font(PPPetProfileFont.headline())
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(PPPetLang("pet_folio_vaccines_detail"))
+                        .font(PPPetProfileFont.footnote())
+                        .foregroundStyle(Color.ppTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Text(pet.vaccinations.count, format: .number)
+                    .font(PPPetProfileFont.largeTitle())
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .monospacedDigit()
             }
 
-            VStack(alignment: .leading, spacing: 5) {
+            if let nextDueDate {
+                HStack(alignment: .center, spacing: 10) {
+                    Image(systemName: "calendar.badge.clock")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(Color.ppCareAccent)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(PPPetLang("pet_vaccine_next_due"))
+                            .font(PPPetProfileFont.caption())
+                            .foregroundStyle(Color.ppTextSecondary)
+                        Text(nextDueDate, style: .date)
+                            .font(PPPetProfileFont.body())
+                            .foregroundStyle(Color.ppTextPrimary)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            } else if pet.vaccinations.isEmpty {
+                Text(PPPetLang("pet_folio_vaccines_empty"))
+                    .font(PPPetProfileFont.body())
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            } else {
                 Text(PPPetCountText("pet_profiles_vaccine_count_format", count: pet.vaccinations.count))
                     .font(PPPetProfileFont.medium())
-                    .foregroundStyle(Color.ppTextPrimary)
-                if pet.vaccinations.isEmpty {
-                    Text(PPPetLang("pet_folio_vaccines_empty"))
-                        .font(PPPetProfileFont.body())
-                        .foregroundStyle(Color.ppTextSecondary)
-                }
+                    .foregroundStyle(Color.ppTextSecondary)
             }
-            .accessibilityElement(children: .combine)
 
             // A read-only preview, not a second route pretending to open a vaccine screen.
             // The existing editor remains the owner of every vaccination mutation.
-            ForEach(Array(pet.vaccinations.prefix(3).enumerated()), id: \.offset) { _, record in
+            ForEach(Array(pet.vaccinations.prefix(2).enumerated()), id: \.offset) { _, record in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(record.name.isEmpty ? PPPetLang("pet_vaccine_name") : record.name)
                         .font(PPPetProfileFont.body())
@@ -606,7 +678,7 @@ private struct PPPetFolioRecord: View {
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, 12)
+                .padding(.leading, 14)
                 .overlay(alignment: .leading) {
                     RoundedRectangle(cornerRadius: 1)
                         .fill(contrast == .increased ? Color.ppTextPrimary : Color.ppCareAccent)
@@ -615,17 +687,16 @@ private struct PPPetFolioRecord: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            if pet.vaccinations.count > 3 {
-                Text(PPPetCountText("pet_folio_more_records_format", count: pet.vaccinations.count - 3))
+            if pet.vaccinations.count > 2 {
+                Text(PPPetCountText("pet_folio_more_records_format", count: pet.vaccinations.count - 2))
                     .font(PPPetProfileFont.footnote())
                     .foregroundStyle(Color.ppTextSecondary)
             }
-            Text(PPPetLang("pet_folio_vaccines_detail"))
-                .font(PPPetProfileFont.footnote())
-                .foregroundStyle(Color.ppTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
+        .padding(18)
         .multilineTextAlignment(.leading)
+        .accessibilityElement(children: .contain)
+        .accessibilitySortPriority(2)
     }
 }
 
@@ -981,6 +1052,7 @@ struct PPPetProfilesListScreen: View {
 
     // Selection is a local browsing choice, never an optimistic default-pet write.
     @State private var selectedID: String?
+    @State private var refreshRequestID = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var selectedPet: PPPetProfile? {
@@ -1047,16 +1119,30 @@ struct PPPetProfilesListScreen: View {
         .environment(\.locale, Locale(identifier: Language.isRTL() ? "ar_QA" : "en_QA"))
         .onAppear { retainSelection() }
         .onChange(of: store.pets.map(\.ppStableIdentifier)) { _ in retainSelection() }
+        .task(id: refreshRequestID) {
+            guard refreshRequestID > 0 else { return }
+            await onRefresh()
+        }
+        .onDisappear { refreshRequestID = 0 }
     }
 
     private var navigation: some View {
         HStack(spacing: 8) {
             Button(action: onBack) {
                 Image(systemName: "chevron.backward")
-                    .font(.system(size: 20, weight: .medium))
-                    .frame(width: 48, height: 48)
-                    .background(Color.ppSurface, in: Circle())
-                    .contentShape(Circle())
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .frame(
+                        width: PPPetProfileMetrics.minimumHitSize,
+                        height: PPPetProfileMetrics.minimumHitSize
+                    )
+                    .ppPetNavigationSurface()
+                    .contentShape(
+                        RoundedRectangle(
+                            cornerRadius: PPPetProfileMetrics.navigationControlRadius,
+                            style: .continuous
+                        )
+                    )
             }
             .accessibilityLabel(PPPetLang("Back"))
 
@@ -1072,10 +1158,19 @@ struct PPPetProfilesListScreen: View {
                 }
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 19, weight: .semibold))
-                    .frame(width: 48, height: 48)
-                    .background(Color.ppSurface, in: Circle())
-                    .contentShape(Circle())
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .frame(
+                        width: PPPetProfileMetrics.minimumHitSize,
+                        height: PPPetProfileMetrics.minimumHitSize
+                    )
+                    .ppPetNavigationSurface()
+                    .contentShape(
+                        RoundedRectangle(
+                            cornerRadius: PPPetProfileMetrics.navigationControlRadius,
+                            style: .continuous
+                        )
+                    )
             }
             .accessibilityLabel(PPPetLang("pet_profiles_manage"))
 
@@ -1084,18 +1179,27 @@ struct PPPetProfilesListScreen: View {
                     Group {
                         if dynamicTypeSize.isAccessibilitySize {
                             Image(systemName: "plus")
-                                .font(.system(size: 20, weight: .medium))
-                                .frame(width: 48, height: 48)
+                                .font(.system(size: 17, weight: .semibold))
+                                .frame(
+                                    width: PPPetProfileMetrics.minimumHitSize,
+                                    height: PPPetProfileMetrics.minimumHitSize
+                                )
                         } else {
                             Label(PPPetLang("pet_add_title"), systemImage: "plus")
                                 .font(PPPetProfileFont.medium())
                                 .fixedSize(horizontal: false, vertical: true)
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 10)
-                                .frame(minHeight: 48)
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: PPPetProfileMetrics.minimumHitSize)
                         }
                     }
-                    .background(Color.ppSecondarySurface, in: Capsule())
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .ppPetNavigationSurface(fill: .ppSecondarySurface)
+                    .contentShape(
+                        RoundedRectangle(
+                            cornerRadius: PPPetProfileMetrics.navigationControlRadius,
+                            style: .continuous
+                        )
+                    )
                 }
                 .accessibilityLabel(PPPetLang("pet_add_title"))
             }
@@ -1109,7 +1213,7 @@ struct PPPetProfilesListScreen: View {
 
     private var introduction: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(PPPetLang("passportTitle"))
+            Text(PPPetLang("pet_folio_title"))
                 .font(.custom("Beiruti-Bold", size: 34, relativeTo: .largeTitle))
                 .foregroundStyle(Color.ppTextPrimary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1206,24 +1310,57 @@ struct PPPetProfilesListScreen: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.forward")
+                Image(systemName: Language.isRTL() ? "chevron.backward" : "chevron.forward")
                     .font(.system(size: 13, weight: .semibold))
                     .accessibilityHidden(true)
             }
             .foregroundStyle(Color.ppTextPrimary)
-            .padding(.vertical, 16)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
             .contentShape(Rectangle())
         }
         .buttonStyle(PPPetProfilePressStyle())
+        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(Color.ppSurfaceBorder, lineWidth: 0.75)
+                .allowsHitTesting(false)
+        }
+        .accessibilityHint(PPPetLang("pet_folio_reminders_detail"))
     }
 
     private var totals: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(PPPetCountText("pet_profiles_profile_count_accessibility_format", count: store.pets.count))
-            Text(PPPetCountText("pet_profiles_vaccine_count_format", count: vaccinationCount))
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 8) {
+                    totalItem("pet_profiles_profile_count_label", value: store.pets.count, symbol: "pawprint.fill")
+                    totalItem("pet_profiles_vaccination_count_label", value: vaccinationCount, symbol: "cross.case.fill")
+                }
+            } else {
+                HStack(spacing: 10) {
+                    totalItem("pet_profiles_profile_count_label", value: store.pets.count, symbol: "pawprint.fill")
+                    totalItem("pet_profiles_vaccination_count_label", value: vaccinationCount, symbol: "cross.case.fill")
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func totalItem(_ key: String, value: Int, symbol: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .accessibilityHidden(true)
+            Text(PPPetLang(key))
+            Text(value, format: .number)
+                .font(PPPetProfileFont.headline())
+                .monospacedDigit()
         }
         .font(PPPetProfileFont.footnote())
         .foregroundStyle(Color.ppTextSecondary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(Color.ppSecondarySurface, in: Capsule())
         .accessibilityElement(children: .combine)
     }
 
@@ -1232,6 +1369,6 @@ struct PPPetProfilesListScreen: View {
     }
 
     private func requestRefresh() {
-        Task { await onRefresh() }
+        refreshRequestID &+= 1
     }
 }

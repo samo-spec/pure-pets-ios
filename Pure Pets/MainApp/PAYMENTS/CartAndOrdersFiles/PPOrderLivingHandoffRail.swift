@@ -50,6 +50,7 @@ struct PPOrderLivingHandoffRail: View {
     let fallbackStatusSymbol: String
     let accent: Color
     let presentation: Presentation
+    private let companionForeground: Color
     let showsFooter: Bool
     /// Lists can retain status-change transitions without running a timeline per row.
     let animatesContinuously: Bool
@@ -62,6 +63,11 @@ struct PPOrderLivingHandoffRail: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
+    @State private var companionVisible = false
+    @State private var canonicalVisible = false
+    @Environment(\.colorScheme) private var colorScheme
 
     init(
         statusKey: String,
@@ -72,6 +78,7 @@ struct PPOrderLivingHandoffRail: View {
         accent: Color,
         isRightToLeft: Bool? = nil,
         presentation: Presentation = .hero,
+        companionForeground: Color = .white,
         showsFooter: Bool = true,
         animatesContinuously: Bool = true,
         titleForStep: ((String, String) -> String)? = nil
@@ -83,6 +90,7 @@ struct PPOrderLivingHandoffRail: View {
         self.fallbackStatusSymbol = fallbackStatusSymbol
         self.accent = accent
         self.presentation = presentation
+        self.companionForeground = companionForeground
         self.showsFooter = showsFooter
         self.animatesContinuously = animatesContinuously
         self.layoutDirectionOverride = isRightToLeft.map {
@@ -173,9 +181,9 @@ struct PPOrderLivingHandoffRail: View {
     var body: some View {
         Group {
             if presentation == .companion {
-                if let currentIndex { companionStages(currentIndex) }
+                if let currentIndex { visibleCompanionStages(currentIndex) }
             } else if let currentIndex {
-                canonicalRail(currentIndex: currentIndex)
+                visibleCanonicalRail(currentIndex)
             } else {
                 exceptionRail
             }
@@ -183,31 +191,101 @@ struct PPOrderLivingHandoffRail: View {
         .environment(\.layoutDirection, resolvedLayoutDirection)
     }
 
-    /// In the Home action, filled segments are past or current handoffs.
-    /// SwiftUI orders the segments in the active reading direction.
+    /// Bind the local timeline to actual scroll visibility on newer iOS.
+    /// Older systems use the lazy view lifecycle; the Home scroll gate
+    /// additionally suspends work during dragging and deceleration.
+    @ViewBuilder
+    private func visibleCompanionStages(_ current: Int) -> some View {
+        if #available(iOS 18.0, *) {
+            companionStages(current)
+                .onScrollVisibilityChange(threshold: 0.5) { visible in
+                    companionVisible = visible
+                }
+                .onDisappear { companionVisible = false }
+        } else {
+            companionStages(current)
+                .onAppear { companionVisible = true }
+                .onDisappear { companionVisible = false }
+        }
+    }
+
+    /// Filled segments are confirmed handoffs, not elapsed time. Only the
+    /// current marker breathes; future steps never animate or fill early.
     private func companionStages(_ current: Int) -> some View {
-        HStack(spacing: 5) {
+        let terminal = normalizedStatusKey == "delivered" || normalizedStatusKey == "completed"
+        let alive = animatesContinuously && companionVisible && !reduceMotion &&
+            !voiceOverEnabled && !switchControlEnabled && !terminal && scenePhase == .active
+
+        return HStack(spacing: 5) {
             ForEach(Self.journeySteps.indices, id: \.self) { index in
                 ZStack {
                     Capsule()
-                        .fill(index <= current ? Color.white : Color.clear)
+                        .fill(index <= current ? companionForeground : Color.clear)
                         .overlay {
-                            Capsule().strokeBorder(Color.white.opacity(contrast == .increased ? 1 : 0.75), lineWidth: 1)
+                            Capsule().strokeBorder(companionForeground.opacity(contrast == .increased ? 1 : 0.75), lineWidth: 1)
                         }
                         .frame(height: 4)
                     if index == current {
-                        Image(systemName: Self.journeySteps[index].symbol)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(accent)
-                            .frame(width: presentation.activeDiameter, height: presentation.activeDiameter)
-                            .background(Color.white, in: Circle())
+                        Group {
+                            if alive {
+                                TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { frame in
+                                    let phase = frame.date.timeIntervalSinceReferenceDate
+                                        .truncatingRemainder(dividingBy: 2.4) / 2.4
+                                    let breath = (1 - cos(phase * 2 * .pi)) / 2
+                                    companionMarker(index: index, breath: breath, terminal: false)
+                                }
+                            } else {
+                                companionMarker(index: index, breath: 0, terminal: terminal)
+                            }
+                        }
+                        .transition(.opacity)
                     }
                 }
                 .frame(maxWidth: .infinity)
             }
         }
         .frame(height: presentation.railHeight)
+        .animation(reduceMotion || !companionVisible || !animatesContinuously || scenePhase != .active || voiceOverEnabled || switchControlEnabled
+                   ? nil : .easeOut(duration: 0.22), value: current)
         .accessibilityHidden(true)
+    }
+
+    private func companionMarker(index: Int, breath: Double, terminal: Bool) -> some View {
+        let diameter = presentation.activeDiameter
+        return ZStack {
+            Circle().fill(accent)
+            Circle()
+                .strokeBorder(companionForeground.opacity(contrast == .increased ? 1 : 0.55 + 0.45 * breath),
+                              lineWidth: contrast == .increased ? 1.5 : 1)
+            Circle()
+                .fill(companionForeground)
+                .frame(width: diameter * 0.86, height: diameter * 0.86)
+                .scaleEffect(CGFloat((0.78 + 0.08 * breath) / 0.86))
+            Image(systemName: terminal ? "checkmark" : Self.journeySteps[index].symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(accent)
+        }
+        .frame(width: diameter, height: diameter)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func visibleCanonicalRail(_ current: Int) -> some View {
+        if #available(iOS 18.0, *) {
+            canonicalRail(currentIndex: current)
+                .onAppear { canonicalVisible = true }
+                .onScrollVisibilityChange(threshold: 0.5) { canonicalVisible = $0 }
+                .onDisappear { canonicalVisible = false }
+        } else {
+            canonicalRail(currentIndex: current)
+                .onAppear { canonicalVisible = true }
+                .onDisappear { canonicalVisible = false }
+        }
+    }
+
+    private var canonicalMotionAllowed: Bool {
+        animatesContinuously && canonicalVisible && !reduceMotion &&
+            !voiceOverEnabled && !switchControlEnabled && scenePhase == .active
     }
 
     /// Seven authoritative handoffs, fixed spatial addresses. Only the
@@ -227,7 +305,7 @@ struct PPOrderLivingHandoffRail: View {
                 let currentX = start + direction * stride * CGFloat(currentIndex)
                 let end = start + direction * stride * CGFloat(count - 1)
                 let terminal = normalizedStatusKey == "delivered" || normalizedStatusKey == "completed"
-                let alive = animatesContinuously && !reduceMotion && !terminal && scenePhase == .active
+                let alive = canonicalMotionAllowed && !terminal
 
                 ZStack {
                     connector(from: start, to: end, y: y, color: Color.ppSeparator.opacity(contrast == .increased ? 1 : 0.70), height: 3)
@@ -263,7 +341,7 @@ struct PPOrderLivingHandoffRail: View {
             .frame(height: presentation.railHeight)
             if showsFooter { footer(currentIndex: currentIndex) }
         }
-        .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.91), value: currentIndex)
+        .animation(canonicalMotionAllowed ? .spring(response: 0.42, dampingFraction: 0.91) : nil, value: currentIndex)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(statusTitle)
         .accessibilityValue(isRTL ? "\(currentIndex + 1) من \(Self.journeySteps.count)" : "\(currentIndex + 1) of \(Self.journeySteps.count)")
@@ -289,7 +367,9 @@ struct PPOrderLivingHandoffRail: View {
 
     private var contrastingInk: Color {
         // Match the actual semantic status color, including dark appearance.
-        Color(uiColor: PPOrderStatusContrastingForegroundColor(UIColor(accent), nil))
+        Color(uiColor: PPOrderStatusContrastingForegroundColor(
+            UIColor(accent), UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light)
+        ))
     }
 
     private func currentMarker(symbol: String, diameter: CGFloat, breath: Double, terminal: Bool) -> some View {

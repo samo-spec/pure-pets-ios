@@ -7,6 +7,7 @@
 #import "VetModel.h"
 #import "UserManager.h"
 #import "UserModel.h"
+#import "PPAccessoryViewerLegacyBridge.h"
 #import "PPHUD.h"
 #import "PPFunc.h"
 @import FirebaseFunctions;
@@ -636,7 +637,7 @@ static NSInteger PPUniversalFamilyCartQuantity(PetAccessory *accessory)
             return;
         }
 
-        NSString *name = user.userName;
+        NSString *name = [PPAccessoryViewerLegacyBridge officialMarketplaceNameForUserID:uid] ?: user.userName;
         NSString *avatarURL = [user userImageUrl].absoluteString;
         
         double rating = 0.0;

@@ -39,7 +39,7 @@ final class PPProviderProfileHeroStore: ObservableObject {
     func configure(from provider: UserModel?) {
         guard let provider = provider else { return }
         
-        self.providerName = provider.bestDisplayName()
+        self.providerName = PPAccessoryViewerLegacyBridge.officialMarketplaceName(forUserID: provider.id) ?? provider.bestDisplayName()
         self.avatarURL = provider.userImageUrl
         self.location = provider.hasPhone ? .phone : .video
         

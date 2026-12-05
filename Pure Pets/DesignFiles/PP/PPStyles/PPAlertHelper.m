@@ -201,6 +201,7 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
 @property (nonatomic, assign) BOOL didPreparePresentation;
 @property (nonatomic, assign) BOOL didRunPresentation;
 @property (nonatomic, assign) BOOL isDismissingAlert;
+@property (nonatomic, assign) CGSize lastContentViewportSize;
 
 @end
 
@@ -476,6 +477,14 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
         self.buttonStackView.distribution = vertical ? UIStackViewDistributionFill : UIStackViewDistributionFillEqually;
     }
     self.inputContainerView.layer.borderColor = [[SeconderyTextClr colorWithAlphaComponent:0.30] resolvedColorWithTraitCollection:self.traitCollection].CGColor;
+    CGSize viewport = self.contentScrollView.bounds.size;
+    if (!CGSizeEqualToSize(viewport, self.lastContentViewportSize)) {
+        self.lastContentViewportSize = viewport;
+        if (self.textField.isFirstResponder && !self.isDismissingAlert) {
+            CGRect field = [self.textField convertRect:self.textField.bounds toView:self.contentScrollView];
+            [self.contentScrollView scrollRectToVisible:CGRectInset(field, 0, -8) animated:NO];
+        }
+    }
 }
 
 - (void)applyStyling {
@@ -656,6 +665,7 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
 
     // Spring Animation Presentation
     if (UIAccessibilityIsReduceMotionEnabled()) {
+        self.cardContainerView.transform = CGAffineTransformIdentity;
         [UIView animateWithDuration:0.18 animations:^{
             self.dimmingView.alpha = 1.0;
             self.cardContainerView.alpha = 1.0;
@@ -698,16 +708,18 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
 - (void)dismissWithCompletion:(void(^ _Nullable)(void))completion {
     if (self.isDismissingAlert) return;
     self.isDismissingAlert = YES;
-    self.userInteractionEnabled = NO;
+    // Keep the modal hit-test shield active until removal; callbacks are guarded.
     [self endEditing:YES];
     [self resignFirstResponder];
 
     if (UIAccessibilityIsReduceMotionEnabled()) {
+        self.cardContainerView.transform = CGAffineTransformIdentity;
         [UIView animateWithDuration:0.15 animations:^{
-                    self.dimmingView.alpha = 0.0;
+            self.dimmingView.alpha = 0.0;
             self.cardContainerView.alpha = 0.0;
         } completion:^(BOOL finished) {
             [self removeFromSuperview];
+            UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, nil);
             if (completion) completion();
         }];
     } else {
@@ -715,11 +727,12 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
                               delay:0.0
                             options:UIViewAnimationOptionCurveEaseIn
                          animations:^{
-                    self.dimmingView.alpha = 0.0;
+            self.dimmingView.alpha = 0.0;
             self.cardContainerView.alpha = 0.0;
             self.cardContainerView.transform = CGAffineTransformMakeTranslation(0, 5);
         } completion:^(BOOL finished) {
             [self removeFromSuperview];
+            UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, nil);
             if (completion) completion();
         }];
     }

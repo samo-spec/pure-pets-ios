@@ -691,6 +691,8 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
 @property (nonatomic, strong, nullable) id<FIRListenerRegistration> homeConfigListener;
 @property (nonatomic, strong, nullable) id<FIRListenerRegistration> ordersListener;
 @property (nonatomic, copy) NSString *ordersListenerUserID;
+@property (nonatomic, assign) NSUInteger ordersListenerGeneration;
+@property (nonatomic, strong) dispatch_queue_t ordersDecodeQueue;
 @property (nonatomic, assign) BOOL receivedServerHomeConfig;
 @property (nonatomic, assign) BOOL hasLocalHomeConfig;
 @property (nonatomic, assign) NSInteger appliedHomeConfigVersion;
@@ -715,6 +717,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
     _selectedCoordinate = kCLLocationCoordinate2DInvalid;
     _locationState = PPHomeBridgeLocationStateNotDetermined;
     _ordersListenerUserID = @"";
+    _ordersDecodeQueue = dispatch_queue_create("com.purepets.home.orders.decode", DISPATCH_QUEUE_SERIAL);
     return self;
 }
 
@@ -830,6 +833,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
     self.homeConfigListener = nil;
     [self.ordersListener remove];
     self.ordersListener = nil;
+    self.ordersListenerGeneration++;
     self.ordersListenerUserID = @"";
 
     [[PPHomePromoCarouselManager sharedManager] stopListening];
@@ -891,6 +895,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
         }
         [self.ordersListener remove];
         self.ordersListener = nil;
+            self.ordersListenerGeneration++;
         self.ordersListenerUserID = @"";
         if (self.ordersDidChange) {
             self.ordersDidChange(@[]);
@@ -1274,6 +1279,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
     if (uid.length == 0) {
         [self.ordersListener remove];
         self.ordersListener = nil;
+        self.ordersListenerGeneration++;
         self.ordersListenerUserID = @"";
         if (self.ordersDidChange) {
             self.ordersDidChange(@[]);
@@ -1287,8 +1293,9 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
     }
 
     [self.ordersListener remove];
-    self.ordersListener = nil;
+     self.ordersListenerGeneration++;
     self.ordersListenerUserID = uid;
+    NSUInteger generation = self.ordersListenerGeneration;
 
     FIRFirestore *database = AppManager.sharedInstance.dF ?: FIRFirestore.firestore;
     FIRQuery *query =
@@ -1305,24 +1312,51 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
             __strong typeof(weakSelf) self = weakSelf;
             if (!self ||
                 !self.started ||
+                generation != self.ordersListenerGeneration ||
                 ![self.ordersListenerUserID isEqualToString:uid] ||
                 ![[self currentUserID] isEqualToString:uid]) {
                 return;
             }
             if (error) {
-                [self publishError:error source:PPHomeBridgeSourceOrders];
+                // Keep error delivery in the same ordered stream as decoding.
+                // A late successful decode must not erase a newer error.
+                dispatch_async(self.ordersDecodeQueue, ^{
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        __strong typeof(weakSelf) self = weakSelf;
+                        if (!self || !self.started ||
+                            generation != self.ordersListenerGeneration ||
+                            ![self.ordersListenerUserID isEqualToString:uid] ||
+                            ![[self currentUserID] isEqualToString:uid]) return;
+                        [self publishError:error source:PPHomeBridgeSourceOrders];
+                    });
+                });
                 return;
             }
-            NSMutableArray<PPOrder *> *orders = [NSMutableArray array];
-            for (FIRDocumentSnapshot *document in snapshot.documents ?: @[]) {
-                PPOrder *order = [PPOrder orderFromSnapshot:document];
-                if ([order isKindOfClass:PPOrder.class]) {
-                    [orders addObject:order];
+            // Snapshot documents are immutable. Parse on a serial queue to
+            // preserve listener ordering and hand off only newly-owned models.
+            NSArray<FIRDocumentSnapshot *> *documents = snapshot.documents ?: @[];
+            dispatch_async(self.ordersDecodeQueue, ^{
+                @autoreleasepool {
+                    NSMutableArray<PPOrder *> *orders = [NSMutableArray array];
+                    for (FIRDocumentSnapshot *document in documents) {
+                        PPOrder *order = [PPOrder orderFromSnapshot:document];
+                        if ([order isKindOfClass:PPOrder.class]) {
+                            [orders addObject:order];
+                        }
+                    }
+                    NSArray<PPOrder *> *decoded = orders.copy;
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        __strong typeof(weakSelf) self = weakSelf;
+                        if (!self || !self.started ||
+                            generation != self.ordersListenerGeneration ||
+                            ![self.ordersListenerUserID isEqualToString:uid] ||
+                            ![[self currentUserID] isEqualToString:uid]) {
+                            return;
+                        }
+                        if (self.ordersDidChange) self.ordersDidChange(decoded);
+                    });
                 }
-            }
-            if (self.ordersDidChange) {
-                self.ordersDidChange(orders.copy);
-            }
+            });
         });
     }];
 }

@@ -286,6 +286,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     @Published private(set) var updateErrorMessage: String?
     @Published private(set) var contentRevision = 0
     @Published private(set) var contentTransitionIntent: PPMarketplaceContentTransitionIntent = .initial
+    @Published private(set) var contentPresentationIntent: PPMarketplaceContentTransitionIntent = .initial
     @Published var layout: PPMarketplaceLayout
     @Published var activeSheet: PPMarketplaceSheet?
     @Published var filterDraft: PPFilterState?
@@ -305,6 +306,13 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     private var allowsEmptyAdsFallback = true
     private var imagePrefetchTasks: [String: AppRemoteImageTask] = [:]
     private var prefetchedImageKeys = Set<String>()
+    private var prefetchOrder: [String] = []
+    private var prefetchFailures: [String: Date] = [:]
+    private var prefetchTokens: [String: UUID] = [:]
+    private var lastPrefetchOrdinal: Int?
+    private var prefetchDirection = 1
+    private var scrollInteractionActive = false
+    private var providerIdentityRefreshPending = false
     private var prefetchGeneration = 0
     private var providerIdentityRefreshScheduled = false
 
@@ -339,6 +347,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     }
 
     deinit {
+        imagePrefetchTasks.values.forEach { $0.cancel() }
         observerTokens.forEach(NotificationCenter.default.removeObserver)
         bridge.itemsDidChange = nil
         bridge.itemsDidAppend = nil
@@ -528,22 +537,61 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         bridge.reload()
     }
 
-    // The existing query is a snapshot, not a cursor. Warm only the next
-    // few image variants instead of requesting a fictitious next data page.
+    // Warm a bounded window in the current travel direction. Failed or
+    // cancelled requests are eligible again, without a retry storm.
     func prefetchMarketplaceImages(after record: PPMarketplaceItemRecord, targetSize: CGSize) {
         guard !isReplacingContext, !bridge.isLoading,
               records.indices.contains(record.ordinal),
               records[record.ordinal].id == record.id else { return }
+        let previousDirection = prefetchDirection
+        let jump = lastPrefetchOrdinal.map { abs(record.ordinal - $0) > 8 } ?? false
+        if let last = lastPrefetchOrdinal {
+            if abs(record.ordinal - last) >= 2 {
+                prefetchDirection = record.ordinal > last ? 1 : -1
+                lastPrefetchOrdinal = record.ordinal
+            }
+        } else {
+            lastPrefetchOrdinal = record.ordinal
+        }
         let generation = prefetchGeneration
-        for candidate in records.dropFirst(record.ordinal + 1).prefix(6) {
-            guard imagePrefetchTasks.count < 4 else { break }
+        let offsets = (1...6).map { record.ordinal + $0 * prefetchDirection }
+        let candidates = offsets.compactMap { records.indices.contains($0) ? records[$0] : nil }
+        func key(for url: String) -> String { "\(url)|\(targetSize.width)|\(targetSize.height)" }
+        let desired = Set(candidates.compactMap { candidate in
+            candidate.viewModel.imageURL.flatMap { $0.isEmpty ? nil : key(for: $0) }
+        })
+        if previousDirection != prefetchDirection || jump {
+            for stale in Array(imagePrefetchTasks.keys) where !desired.contains(stale) {
+                prefetchTokens.removeValue(forKey: stale)
+                imagePrefetchTasks.removeValue(forKey: stale)?.cancel()
+            }
+        }
+        let now = Date()
+        prefetchFailures = prefetchFailures.filter { now.timeIntervalSince($0.value) < 15 }
+        for candidate in candidates {
+            guard prefetchTokens.count < 4 else { break }
             guard let url = candidate.viewModel.imageURL, !url.isEmpty else { continue }
-            let key = "\(url)|\(targetSize.width)|\(targetSize.height)"
-            guard prefetchedImageKeys.insert(key).inserted else { continue }
-            if let task = AppRemoteImagePipeline.load(urlString: url, displaySize: targetSize, retryCount: 0, isPrefetch: true, completion: { [weak self] _ in
+            let key = key(for: url)
+            guard !prefetchedImageKeys.contains(key), prefetchTokens[key] == nil,
+                  prefetchFailures[key] == nil else { continue }
+            let token = UUID()
+            prefetchTokens[key] = token
+            if let task = AppRemoteImagePipeline.load(urlString: url, displaySize: targetSize, retryCount: 0, isPrefetch: true, completion: { [weak self] image in
                 Task { @MainActor in
-                    guard let self, self.prefetchGeneration == generation else { return }
+                    guard let self, self.prefetchGeneration == generation,
+                          self.prefetchTokens[key] == token else { return }
+                    self.prefetchTokens.removeValue(forKey: key)
                     self.imagePrefetchTasks.removeValue(forKey: key)
+                    if image != nil {
+                        if self.prefetchedImageKeys.insert(key).inserted {
+                            self.prefetchOrder.append(key)
+                        }
+                        if self.prefetchOrder.count > 256 {
+                            self.prefetchedImageKeys.remove(self.prefetchOrder.removeFirst())
+                        }
+                    } else {
+                        self.prefetchFailures[key] = Date()
+                    }
                 }
             }) {
                 imagePrefetchTasks[key] = task
@@ -555,7 +603,21 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         prefetchGeneration &+= 1
         imagePrefetchTasks.values.forEach { $0.cancel() }
         imagePrefetchTasks.removeAll()
+        prefetchTokens.removeAll()
         prefetchedImageKeys.removeAll()
+        prefetchOrder.removeAll()
+        prefetchFailures.removeAll()
+        lastPrefetchOrdinal = nil
+        prefetchDirection = 1
+    }
+
+    func setMarketplaceScrollActive(_ active: Bool) {
+        guard scrollInteractionActive != active else { return }
+        scrollInteractionActive = active
+        if !active, providerIdentityRefreshPending {
+            providerIdentityRefreshPending = false
+            scheduleProviderIdentityRefresh()
+        }
     }
 
     func selectSection(_ descriptor: PPMarketplaceSectionDescriptor) {
@@ -628,7 +690,8 @@ final class PPMarketplaceDataViewStore: ObservableObject {
 
     func selectLayout(_ newLayout: PPMarketplaceLayout) {
         guard !isReplacingContext, layout != newLayout else { return }
-        contentTransitionIntent = .refinement
+        setContentTransitionIntent(.refinement)
+        cancelMarketplacePrefetch()
         layout = newLayout
         let defaults = UserDefaults.standard
         defaults.set(true, forKey: "PPLayoutModeChangedByUser")
@@ -796,7 +859,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         }
         group.selectedValue = value
         synchronizeMedicineFilters(in: state, changedGroupID: groupID, newValue: value)
-        contentTransitionIntent = .refinement
+        setContentTransitionIntent(.refinement)
         contentRevision &+= 1
         UISelectionFeedbackGenerator().selectionChanged()
         bridge.applyFilter(state, section: currentSection)
@@ -812,7 +875,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         guard !isReplacingContext, let draft = filterDraft else { return }
         activeSheet = nil
         filterDraft = nil
-        contentTransitionIntent = .refinement
+        setContentTransitionIntent(.refinement)
         contentRevision &+= 1
         UISelectionFeedbackGenerator().selectionChanged()
         bridge.applyFilter(draft, section: currentSection)
@@ -826,7 +889,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         state.resetAll()
         selectedProviderIDs[currentSection.rawValue] = nil
         selectedProviderID = nil
-        contentTransitionIntent = .refinement
+        setContentTransitionIntent(.refinement)
         contentRevision &+= 1
         UISelectionFeedbackGenerator().selectionChanged()
         bridge.applyFilter(state, section: currentSection)
@@ -850,8 +913,8 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         selectedProviderIDs[currentSection.rawValue] = providerID
         selectedProviderID = providerID
         activeSheet = nil
+        setContentTransitionIntent(.refinement)
         rebuildPresentedRecords()
-        contentTransitionIntent = .refinement
         contentRevision &+= 1
         rebuildNavigationContext()
         UISelectionFeedbackGenerator().selectionChanged()
@@ -972,11 +1035,19 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     }
 
     private func scheduleProviderIdentityRefresh() {
+        if scrollInteractionActive {
+            providerIdentityRefreshPending = true
+            return
+        }
         guard !providerIdentityRefreshScheduled else { return }
         providerIdentityRefreshScheduled = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
             guard let self else { return }
             self.providerIdentityRefreshScheduled = false
+            if self.scrollInteractionActive {
+                self.providerIdentityRefreshPending = true
+                return
+            }
             self.rebuildProviderOptions()
             self.rebuildNavigationContext()
         }
@@ -984,8 +1055,15 @@ final class PPMarketplaceDataViewStore: ObservableObject {
 
     private func installObservers() {
         let center = NotificationCenter.default
+        observerTokens.append(center.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.cancelMarketplacePrefetch() }
+        })
         let names = [
             "CartUpdated",
+            "PPMarketplaceAccentColorPreferenceDidChangeNotification",
             UIApplication.willEnterForegroundNotification.rawValue,
             UIApplication.didBecomeActiveNotification.rawValue
         ]
@@ -1224,11 +1302,18 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         }
     }
 
+    private func setContentTransitionIntent(
+        _ intent: PPMarketplaceContentTransitionIntent
+    ) {
+        contentTransitionIntent = intent
+        contentPresentationIntent = intent
+    }
+
     private func prepareBridgeContentTransition(
         _ intent: PPMarketplaceContentTransitionIntent
     ) {
         cancelMarketplacePrefetch()
-        contentTransitionIntent = intent
+        setContentTransitionIntent(intent)
         awaitsBridgeContentTransition = true
         bridgeContextCommitPending = true
         isReplacingContext = true

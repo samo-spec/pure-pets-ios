@@ -49,6 +49,35 @@ class AuthIdentityContract(unittest.TestCase):
         self.assertIn('constraintEqualToAnchor:footer.topAnchor',layout)
         self.assertIn('setProgress:(float)completed / (float)total',method(source,'pp_updateProfileProgressUI'))
         self.assertIn('self.saveBTN.enabled = !isSaving',method(source,'pp_setSaving'))
+    def test_order_details_navigation_parity(self):
+        reference = (ROOT / 'Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderDetailsMissionControlViews.swift').read_text()
+        reference = reference.split('private func navigationHeaderButton(', 1)[1].split('private var closeAccessibilityLabel', 1)[0]
+        for token in ('Color.ppSurfaceElevated', 'Color.ppSurfaceBorder', 'Color.ppTextPrimary',
+                      'width: 44, height: 44', 'cornerRadius: 13', 'size: 17', '.buttonStyle(.plain)'):
+            self.assertIn(token, reference)
+        scaffold = read('PPAuthScaffoldView')
+        style = scaffold.split('+ (void)applyNavigationButtonStyleToButton:', 1)[1].split('+ (UIBarButtonItem *)standaloneNavigationItemWithButton:', 1)[0]
+        for token in ('controlSize = 44.0', 'cornerRadius = 13.0', 'UIColor.ppTextPrimary',
+                      'UIColor.ppSurfaceElevated', 'UIColor.ppSurfaceBorder', 'kCACornerCurveContinuous',
+                      'borderWidth = 1.0', 'shadowOpacity = 0.0', 'configuration = nil',
+                      'configurationWithPointSize:17.0', 'UIImageSymbolWeightBold'):
+            self.assertIn(token, style)
+        self.assertNotIn('glassButtonConfiguration', style)
+        wrapper = scaffold.split('+ (UIBarButtonItem *)standaloneNavigationItemWithButton:', 1)[1].split('+ (void)applyInputStyleToView:', 1)[0]
+        self.assertIn('item.hidesSharedBackground = YES', wrapper)
+        self.assertIn('item.sharesBackground = NO', wrapper)
+        for name, button, selector in (
+            ('PPUserSigningController', 'laterButton', 'handleClose'),
+            ('PPVerificationCodeViewController', 'backBtn', 'didTapBack'),
+            ('PPCompleteProfileVC', 'skipButton', 'onDismiss'),
+        ):
+            chrome = method(read(name), 'pp_configureNavigationChrome')
+            self.assertIn('applyNavigationButtonStyleToButton:' + button, chrome)
+            self.assertIn('standaloneNavigationItemWithButton:' + button, chrome)
+            self.assertIn('@selector(' + selector + ')', chrome)
+        profile = read('PPCompleteProfileVC')
+        self.assertIn('standaloneNavigationItemWithButton:cancelButton', profile)
+        self.assertIn('self.skipBTN.enabled = !isSaving', method(profile, 'pp_setSaving'))
     def test_phone_verification_not_assumed(self):
         source = read('PPCompleteProfileVC')
         status = method(source,'pp_applyVerifiedPhonePresentationToCell')

@@ -33,6 +33,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)fetchMarketplaceSnapshotOfKind:(AccessKindType)kind
                          mainCategoryID:(NSInteger)mainCategoryID
                               subKindID:(NSInteger)subKindID
+                          shouldContinue:(BOOL (^)(void))shouldContinue
                              completion:(void (^)(NSArray<PetAccessory *> *items, NSError * _Nullable error))completion;
 
 - (void)fetchAccessoriesOfKind:(AccessKindType)kind

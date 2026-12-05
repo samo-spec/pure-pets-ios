@@ -77,6 +77,9 @@ final class PPSellerProfileStore: ObservableObject {
     }
 
     var sellerDisplayName: String {
+        if let officialName = PPAccessoryViewerLegacyBridge.officialMarketplaceName(forUserID: sellerID) {
+            return officialName
+        }
         guard let seller else {
             return PPProviderStorefrontL10n.text("premium_seller")
         }
@@ -631,8 +634,9 @@ private struct PPSellerProfileScreen: View {
                 onBack()
             } label: {
                 Image(systemName: "chevron.backward")
-                    .font(.system(size: 19, weight: .medium))
+                    .font(.system(size: 17, weight: .bold))
                     .frame(width: 44, height: 44)
+                    .modifier(PPStorefrontControlSurface())
                     .contentShape(Rectangle())
             }
             .buttonStyle(PPSellerProfileScaleButtonStyle())
@@ -654,8 +658,9 @@ private struct PPSellerProfileScreen: View {
                 onCart()
             } label: {
                 Image(systemName: "cart")
-                    .font(.system(size: 20, weight: .regular))
+                    .font(.system(size: 17, weight: .semibold))
                     .frame(width: 44, height: 44)
+                    .modifier(PPStorefrontControlSurface())
                     .contentShape(Rectangle())
                     .overlay(alignment: .topTrailing) {
                         if store.cartCount > 0 {
@@ -698,9 +703,9 @@ private struct PPSellerProfileScreen: View {
                 }
             } else {
                 HStack(alignment: .top, spacing: PPSpace.base) {
+                    sellerPortrait
                     identityCopy
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    sellerPortrait
                 }
             }
 
@@ -764,7 +769,13 @@ private struct PPSellerProfileScreen: View {
             }
         }
         .multilineTextAlignment(.leading)
+        .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(Color.ppSurfaceBorder, lineWidth: 1)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("storefront.identity")
     }
@@ -774,7 +785,7 @@ private struct PPSellerProfileScreen: View {
             if store.sellerIsVerified {
                 Label(PPProviderStorefrontL10n.text("storefront_verified_provider"), systemImage: "checkmark.seal.fill")
                     .font(.custom("Beiruti-Medium", size: 13, relativeTo: .subheadline))
-                    .foregroundStyle(Color.ppTextSecondary)
+                    .foregroundStyle(Color.ppSuccess)
                     .accessibilityElement(children: .combine)
             } else {
                 Text(PPProviderStorefrontL10n.text("storefront_on_pure_pets"))
@@ -787,6 +798,12 @@ private struct PPSellerProfileScreen: View {
                 .foregroundStyle(Color.ppTextPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
+
+            if store.sellerIsActive && store.isProviderStorefront {
+                Label(PPProviderStorefrontL10n.text("provider_company_status_active"), systemImage: "circle.fill")
+                    .font(.custom("Beiruti-Medium", size: 13, relativeTo: .caption))
+                    .foregroundStyle(Color.ppTextSecondary)
+            }
 
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: store.reviewCount > 0 ? "star.fill" : "star")
@@ -834,8 +851,12 @@ private struct PPSellerProfileScreen: View {
             failurePlaceholder: { portraitFallback }
         )
         .frame(width: 76, height: 76)
-        .background(Color.ppSurface)
-        .clipShape(RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
+        .background(Color.ppSecondarySurface)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.ppSurfaceBorder, lineWidth: 1)
+        }
         .accessibilityHidden(true)
     }
 
@@ -859,9 +880,9 @@ private struct PPSellerProfileScreen: View {
                 .padding(.horizontal, PPSpace.base)
                 .padding(.vertical, PPSpace.sm)
                 .frame(maxWidth: .infinity, minHeight: 48)
-                .foregroundStyle(Color.ppSurface)
-                .background(Color.ppTextPrimary, in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+                .foregroundStyle(Color.white)
+                .background(Color.ppPrimary, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
         }
         .buttonStyle(PPSellerProfileScaleButtonStyle())
         .disabled(store.seller == nil)
@@ -891,7 +912,8 @@ private struct PPSellerProfileScreen: View {
                 .padding(.horizontal, PPSpace.md)
                 .padding(.vertical, PPSpace.sm)
                 .frame(maxWidth: .infinity, minHeight: 48)
-                .foregroundStyle(Color.ppTextSecondary)
+                .foregroundStyle(Color.ppTextPrimary)
+                .modifier(PPStorefrontControlSurface())
                 .contentShape(Rectangle())
             }
             .buttonStyle(PPSellerProfileScaleButtonStyle())
@@ -903,11 +925,6 @@ private struct PPSellerProfileScreen: View {
 
     private func productsSection(width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: PPSpace.base) {
-            Rectangle()
-                .fill(Color(uiColor: .separator).opacity(contrast == .increased ? 1 : 0.3))
-                .frame(height: 0.5)
-                .accessibilityHidden(true)
-
             HStack(alignment: .firstTextBaseline, spacing: PPSpace.md) {
                 Text(store.itemsTitle)
                     .font(.custom("Beiruti-Bold", size: 23, relativeTo: .title2))
@@ -921,6 +938,9 @@ private struct PPSellerProfileScreen: View {
                         .foregroundStyle(Color.ppTextSecondary)
                         .monospacedDigit()
                         .fixedSize()
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .modifier(PPStorefrontControlSurface())
                         .accessibilityLabel(PPProviderStorefrontL10n.format("storefront_product_count_format", isolated(number(store.items.count))))
                 }
             }
@@ -961,12 +981,8 @@ private struct PPSellerProfileScreen: View {
             }
             .padding(.leading, PPSpace.md)
             .padding(.trailing, searchText.isEmpty ? PPSpace.md : 0)
-            .frame(minHeight: 48)
-            .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
-                    .strokeBorder(Color(uiColor: .separator).opacity(contrast == .increased ? 1 : 0.3), lineWidth: searchFocused ? 1 : 0.5)
-            }
+            .frame(minHeight: 52)
+            .modifier(PPStorefrontControlSurface(emphasized: searchFocused))
             if searchFocused {
                 Button(PPProviderStorefrontL10n.text("Cancel")) {
                     searchFocused = false
@@ -1199,6 +1215,8 @@ private struct PPSellerProfileCompatibilityProductCard: View {
 private struct PPSellerProfileRatingSheet: View {
     @ObservedObject var store: PPSellerProfileStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var ratingDescriptor: String {
         switch store.selectedRating {
@@ -1213,130 +1231,119 @@ private struct PPSellerProfileRatingSheet: View {
 
     var body: some View {
         if #available(iOS 16.0, *) {
-            NavigationStack {
-                ratingForm
-            }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            ratingForm
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
         } else {
-            NavigationView {
-                ratingForm
-            }
-            .navigationViewStyle(.stack)
+            ratingForm
         }
     }
 
     private var ratingForm: some View {
-        VStack(alignment: .center, spacing: PPSpace.base) {
-            // Header icon badge
-            ZStack {
-                Circle()
-                    .fill(Color.ppPremiumAccent.opacity(0.12))
-                    .frame(width: 60, height: 60)
-                Image(systemName: "star.circle.fill")
-                    .font(.system(size: 32, weight: .bold))
-                    .foregroundStyle(Color.ppPremiumAccent)
-            }
-            .padding(.top, PPSpace.xs)
-
-            Text(
-                PPProviderStorefrontL10n.format(
-                    "provider_rating_sheet_title_format",
-                    store.sellerDisplayName
-                )
-            )
-            .font(.custom("Beiruti-Bold", size: 22, relativeTo: .title2))
-            .foregroundStyle(Color.ppTextPrimary)
-            .multilineTextAlignment(.center)
-
-            Text(ratingDescriptor)
-                .font(.custom("Beiruti-Regular", size: 14, relativeTo: .body))
-                .foregroundStyle(store.selectedRating > 0 ? Color.ppPremiumAccent : Color.ppTextSecondary)
-                .multilineTextAlignment(.center)
-                .animation(.easeInOut(duration: 0.2), value: store.selectedRating)
-
-            // 5 Bouncy Interactive Stars
-            HStack(spacing: 12) {
-                ForEach(1...5, id: \.self) { value in
-                    Button {
-                        let impact = UIImpactFeedbackGenerator(style: .medium)
-                        impact.impactOccurred()
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) {
-                            store.selectedRating = value
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text(store.sellerDisplayName)
+                    .font(.custom("Beiruti-Medium", size: 15, relativeTo: .subheadline))
+                    .foregroundStyle(Color.ppTextSecondary)
+                Text(PPProviderStorefrontL10n.text("provider_atlas_review_title"))
+                    .font(.custom("Beiruti-Bold", size: 30, relativeTo: .largeTitle))
+                    .accessibilityAddTraits(.isHeader)
+                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(ratingDescriptor)
+                        .font(.custom("Beiruti-Bold", size: 19, relativeTo: .headline))
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6),
+                                            count: dynamicTypeSize.isAccessibilitySize ? 2 : 5), spacing: 8) {
+                        ForEach(1...5, id: \.self) { value in
+                            let selected = value <= store.selectedRating
+                            Button {
+                                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+                                    store.selectedRating = value
+                                }
+                            } label: {
+                                VStack(spacing: 4) {
+                                    Image(systemName: selected ? "star.fill" : "star")
+                                        .font(.system(size: 22, weight: .semibold))
+                                        .foregroundStyle(selected ? Color.ppPrimary : Color.ppTextSecondary)
+                                    Text(value.formatted())
+                                        .font(.custom("Beiruti-Bold", size: 15, relativeTo: .caption))
+                                        .foregroundStyle(Color.ppTextPrimary)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 60)
+                                .modifier(PPStorefrontControlSurface(emphasized: selected))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(store.isSubmittingProviderReview)
+                            .accessibilityLabel(PPProviderStorefrontL10n.format("provider_rating_star_accessibility_format", value))
+                            .accessibilityAddTraits(store.selectedRating == value ? .isSelected : [])
                         }
-                    } label: {
-                        Image(systemName: value <= store.selectedRating ? "star.fill" : "star")
-                            .font(.system(size: 32, weight: .bold))
-                            .foregroundStyle(Color.ppPremiumAccent)
-                            .scaleEffect(value <= store.selectedRating ? 1.12 : 1.0)
-                            .frame(width: 44, height: 44)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(
-                        PPProviderStorefrontL10n.format(
-                            "provider_rating_star_accessibility_format",
-                            value
-                        )
-                    )
+                }
+                .padding(15)
+                .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(Color.ppSurfaceBorder, lineWidth: 1)
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(PPProviderStorefrontL10n.text("provider_atlas_review_comment"))
+                        .font(.custom("Beiruti-Bold", size: 17, relativeTo: .headline))
+                    TextEditor(text: $store.reviewComment)
+                        .font(.custom("Beiruti-Regular", size: 16, relativeTo: .body))
+                        .frame(minHeight: 132)
+                        .padding(8)
+                        .modifier(PPStorefrontControlSurface())
+                        .disabled(store.isSubmittingProviderReview)
+                        .accessibilityLabel(PPProviderStorefrontL10n.text("provider_atlas_review_comment"))
                 }
             }
-            .padding(.vertical, PPSpace.xs)
-
-            // Review comment field
-            TextEditor(text: $store.reviewComment)
-                .font(.custom("Beiruti-Regular", size: 15, relativeTo: .body))
-                .frame(minHeight: 110)
-                .padding(PPSpace.sm)
-                .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(Color.ppSurfaceBorder, lineWidth: 1.0)
-                )
-                .accessibilityLabel(PPProviderStorefrontL10n.text("provider_rating_action"))
-
-            Spacer(minLength: 0)
-
-            // Submit Button
-            Button {
-                store.submitRating()
-            } label: {
+            .padding(PPSpace.base)
+            .frame(maxWidth: 620)
+            .frame(maxWidth: .infinity)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack {
+                Text(PPProviderStorefrontL10n.text("provider_rating_action"))
+                    .font(.custom("Beiruti-Bold", size: 19, relativeTo: .headline))
+                Spacer()
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 17, weight: .bold))
+                        .frame(width: 44, height: 44)
+                        .modifier(PPStorefrontControlSurface())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(PPProviderStorefrontL10n.text("cancel"))
+            }
+            .padding(.horizontal, PPSpace.base)
+            .padding(.vertical, PPSpace.sm)
+            .background(Color.ppBackground)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            Button { store.submitRating() } label: {
                 Group {
                     if store.isSubmittingProviderReview {
                         ProgressView().tint(Color.white)
                     } else {
                         Text(PPProviderStorefrontL10n.text("provider_rating_submit"))
-                            .font(.custom("Beiruti-Bold", size: 16, relativeTo: .headline))
+                            .font(.custom("Beiruti-Bold", size: 17, relativeTo: .headline))
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 52)
                 .foregroundStyle(Color.white)
-                .background(
-                    LinearGradient(
-                        colors: [Color.ppPrimary, Color.ppPrimary.opacity(0.88)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-                )
-                .shadow(color: Color.ppPrimary.opacity(0.25), radius: 8, y: 3)
+                .background(Color.ppPrimary, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
             }
-            .buttonStyle(PPSellerProfileScaleButtonStyle())
+            .buttonStyle(.plain)
             .disabled(store.selectedRating == 0 || store.isSubmittingProviderReview)
-            .opacity((store.selectedRating == 0 || store.isSubmittingProviderReview) ? 0.6 : 1.0)
+            .opacity(store.selectedRating == 0 || store.isSubmittingProviderReview ? 0.5 : 1)
+            .padding(PPSpace.base)
+            .background(Color.ppBackground)
         }
-        .padding(PPSpace.base)
-        .background(Color.ppBackground)
-        .navigationTitle(PPProviderStorefrontL10n.text("provider_rating_action"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button(PPProviderStorefrontL10n.text("cancel")) {
-                    dismiss()
-                }
-                .font(.custom("Beiruti-Bold", size: 15, relativeTo: .body))
-                .foregroundStyle(Color.ppTextSecondary)
-            }
-        }
+        .foregroundStyle(Color.ppTextPrimary)
+        .background(Color.ppBackground.ignoresSafeArea())
     }
 }
 

@@ -348,8 +348,16 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
     titleLabel.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     self.navigationItem.titleView = titleLabel;
 
-    UIButton *backBtn = [self pp_ButtonWithSystemName:([Language isRTL] ? @"arrow.right" : @"arrow.left") action:@selector(didTapBack)];
-    UIBarButtonItem *backItem = [[UIBarButtonItem alloc] initWithCustomView:backBtn];
+    // Keep the OTP back control identical to the Order Details navigation control.
+    UIButton *backBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    [backBtn setImage:[UIImage systemImageNamed:PPChevronName] forState:UIControlStateNormal];
+    [backBtn addTarget:self action:@selector(didTapBack) forControlEvents:UIControlEventTouchUpInside];
+    [PPAuthScaffoldView applyNavigationButtonStyleToButton:backBtn];
+    backBtn.accessibilityIdentifier = @"pp.auth.navigation.back";
+    backBtn.accessibilityLabel = kLang(@"Back").length > 0
+        ? kLang(@"Back")
+        : ([Language isRTL] ? @"رجوع" : @"Back");
+    UIBarButtonItem *backItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:backBtn];
     self.navigationItem.leftBarButtonItem = backItem;
 }
 

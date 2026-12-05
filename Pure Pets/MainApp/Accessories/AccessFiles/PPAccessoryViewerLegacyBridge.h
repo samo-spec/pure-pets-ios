@@ -198,6 +198,9 @@ typedef NS_ENUM(NSInteger, PPAccessoryLiveUpdateStatus) {
                              completion:(void (^)(PPAccessoryCartResultCode result))completion
     NS_SWIFT_NAME(beginDirectCheckout(_:quantity:from:completion:));
 
+/// Returns the localized official marketplace title only for the canonical account.
++ (nullable NSString *)officialMarketplaceNameForUserID:(nullable NSString *)userID
+    NS_SWIFT_NAME(officialMarketplaceName(forUserID:));
 + (NSString *)displayNameForUser:(UserModel *)user
     NS_SWIFT_NAME(displayName(for:));
 + (nullable NSString *)avatarURLForUser:(UserModel *)user

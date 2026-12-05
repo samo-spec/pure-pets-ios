@@ -1474,6 +1474,7 @@ private struct HomeHeroPageMotionModifier: ViewModifier {
             _ uiView: PPHomeHeroAnimationView,
             coordinator: Void
         ) {
+            uiView.isPlaybackEnabled = false
         }
     }
     

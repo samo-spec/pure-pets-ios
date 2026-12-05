@@ -57,6 +57,8 @@ private func loc(_ key: String, alter: String? = nil) -> String {
     case switchLanguage
     case requestNotifications
     case requestLocation
+    case setBrandAccentColors
+    case setCategoryAccentColors
 }
 
 @objc public protocol PPUserMenuHostingDelegate: AnyObject {
@@ -86,6 +88,7 @@ public final class PPUserMenuState: ObservableObject {
     @Published public var languageCode: String = "ar"
     @Published public var languageTitleKey: String = "English"
     @Published public var notificationsAuthorized: Bool = false
+    @Published public var usesCategoryAccentColors: Bool = false
     @Published public var countryCode: String = "QA"
     @Published public var countryFlag: String = "🇶🇦"
     
@@ -260,6 +263,156 @@ struct PPQuickAccessTile: View {
         }
         .buttonStyle(PPMenuCardButtonStyle())
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// One persisted accent choice shared by Home and marketplace surfaces.
+/// The selector is intentionally brand-led; category mode is previewed as a
+/// palette, while selected controls retain a stable Pure Pets interaction color.
+struct PPMarketplaceAccentModeControl: View {
+    let usesCategoryColors: Bool
+    let onSelect: (Bool) -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(loc("user_menu_color_system_title"))
+                        .font(PPUserMenuFont.bold(size: 16, relativeTo: .headline))
+                        .foregroundStyle(Color.ppTextPrimary)
+                    Text(loc("user_menu_color_system_scope"))
+                        .font(PPUserMenuFont.regular(size: 12.5, relativeTo: .footnote))
+                        .foregroundStyle(Color.ppTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "paintpalette.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Color.ppPrimary)
+                    .frame(width: 42, height: 42)
+                    .background(Color.ppPrimary.opacity(0.09), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .accessibilityHidden(true)
+            }
+
+            Group {
+                if typeSize.isAccessibilitySize {
+                    VStack(spacing: 8) {
+                        option(isCategory: false)
+                        option(isCategory: true)
+                    }
+                } else {
+                    HStack(spacing: 8) {
+                        option(isCategory: false)
+                        option(isCategory: true)
+                    }
+                }
+            }
+
+            HStack(alignment: .top, spacing: 7) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.ppPrimary)
+                    .padding(.top, 1)
+                    .accessibilityHidden(true)
+                Text(loc("user_menu_color_system_saved"))
+                    .font(PPUserMenuFont.regular(size: 11.5, relativeTo: .caption))
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(15)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.ppSurfaceElevated, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(
+                    Color.ppSurfaceBorder.opacity(contrast == .increased ? 1 : 0.78),
+                    lineWidth: contrast == .increased ? 1 : 0.8
+                )
+                .allowsHitTesting(false)
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: usesCategoryColors)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func option(isCategory: Bool) -> some View {
+        let selected = usesCategoryColors == isCategory
+        let titleKey = isCategory
+            ? "settings_marketplace_accent_main_kind"
+            : "settings_marketplace_accent_brand"
+        let detailKey = isCategory
+            ? "settings_marketplace_accent_main_kind_desc"
+            : "settings_marketplace_accent_brand_desc"
+
+        return Button {
+            guard !selected else { return }
+            onSelect(isCategory)
+        } label: {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 5) {
+                    if isCategory {
+                        categorySwatches
+                    } else {
+                        Circle()
+                            .fill(Color.ppPrimary)
+                            .frame(width: 11, height: 11)
+                            .accessibilityHidden(true)
+                    }
+                    Spacer(minLength: 0)
+                    if selected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Color.ppPrimary)
+                            .accessibilityHidden(true)
+                    }
+                }
+                Text(loc(titleKey))
+                    .font(PPUserMenuFont.bold(size: 14, relativeTo: .subheadline))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(loc(detailKey))
+                    .font(PPUserMenuFont.regular(size: 11.5, relativeTo: .caption))
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(11)
+            .frame(maxWidth: .infinity, minHeight: 90, alignment: .leading)
+            .background(
+                selected ? Color.ppPrimary.opacity(0.065) : Color.ppBackground.opacity(0.62),
+                in: RoundedRectangle(cornerRadius: 15, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .strokeBorder(
+                        selected ? Color.ppPrimary.opacity(0.52) : Color.ppSurfaceBorder,
+                        lineWidth: selected ? 1.35 : 0.8
+                    )
+                    .allowsHitTesting(false)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+        }
+        .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.985))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(loc(titleKey))
+        .accessibilityValue(selected
+            ? loc("user_menu_color_system_selected")
+            : loc("user_menu_color_system_not_selected"))
+        .accessibilityHint(loc("user_menu_color_system_hint"))
+    }
+
+    private var categorySwatches: some View {
+        HStack(spacing: 4) {
+            Circle().fill(Color.ppSoftRose)
+            Circle().fill(Color.ppQuickActionServices)
+            Circle().fill(Color.ppMineralBeige)
+            Circle().fill(Color.ppInfo)
+        }
+        .frame(width: 58, height: 11)
+        .accessibilityHidden(true)
     }
 }
 
@@ -558,7 +711,7 @@ struct PPUserMenuPhoneView: View {
                 // 1. Hero Identity Vitrine Card
                 heroProfileVitrine
 
-                // 2. Tactical Command Matrix (Quick Access 2x2)
+                // 2. Experience Controls + Quick Access Matrix
                 quickAccessMatrix
 
                 // 4. Activity Ecosystem Section
@@ -581,7 +734,7 @@ struct PPUserMenuPhoneView: View {
             .padding(.horizontal, PPSpace.lg)
     }
 
-    // Quick Access 2x2 Matrix
+    // Experience controls and compact quick actions
     private var quickAccessMatrix: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(loc("user_menu_quick_access_title"))
@@ -629,6 +782,13 @@ struct PPUserMenuPhoneView: View {
                 ) {
                     onAction(.requestLocation)
                 }
+            }
+            .padding(.horizontal, 20)
+
+            PPMarketplaceAccentModeControl(
+                usesCategoryColors: state.usesCategoryAccentColors
+            ) { usesCategoryColors in
+                onAction(usesCategoryColors ? .setCategoryAccentColors : .setBrandAccentColors)
             }
             .padding(.horizontal, 20)
         }
@@ -1046,6 +1206,12 @@ struct PPUserMenuPadView: View {
                 ) {
                     onAction(.requestLocation)
                 }
+            }
+
+            PPMarketplaceAccentModeControl(
+                usesCategoryColors: state.usesCategoryAccentColors
+            ) { usesCategoryColors in
+                onAction(usesCategoryColors ? .setCategoryAccentColors : .setBrandAccentColors)
             }
         }
     }
@@ -1704,6 +1870,11 @@ public final class PPUserMenuHostingController: UIViewController {
             state.appearanceIcon = "moon.fill"
             state.appearanceTint = .indigo
         }
+
+        // Shared Home + marketplace accent ownership.
+        state.usesCategoryAccentColors = UserDefaults.standard.bool(
+            forKey: "pp.marketplace.usesMainKindAccentColors"
+        )
 
         // Language
         let isArabic = Language.isRTL()

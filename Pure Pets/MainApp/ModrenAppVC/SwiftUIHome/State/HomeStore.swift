@@ -164,7 +164,7 @@ final class HomeStore: ObservableObject {
         }
     }
     @Published private(set) var scrollToTopGeneration = 0
-    @Published private(set) var sectionDataRevisions: [Int: Int] = [:]
+    private var sectionDataRevisions: [Int: Int] { state.sectionDataRevisions }
     let heroSelection = HomeCarouselSelection()
     let promotionSelection = HomeCarouselSelection()
     var promotionIndex: Int { promotionSelection.index }
@@ -214,9 +214,14 @@ final class HomeStore: ObservableObject {
     private var lastAcceptedRefresh: TimeInterval?
     private var pendingPublicEvents: [HomeRepositoryEvent] = []
     private var pendingPublicFlush: DispatchWorkItem?
-    // Bound catalog latency during long flings without rebuilding the whole
-    // feed at 20 Hz. User-initiated refresh and private events bypass this gate.
-    private static let publicScrollBatchDelay: TimeInterval = 0.45
+    // Public snapshots and scoped shelf completions share a bounded drain.
+    // Prefer the first idle boundary; a long uninterrupted gesture may still
+    // receive a freshness commit after two seconds. Private events bypass it.
+    private var pendingScopedSources = Set<HomeScopeKey>()
+    private var hasPendingPublicWork: Bool {
+        !pendingPublicEvents.isEmpty || !pendingScopedSources.isEmpty
+    }
+    private static let publicScrollBatchDelay: TimeInterval = 2.0
     private var shouldDeferPublicScrollBatch: Bool {
         guard verticalScrollActive, !refreshCompletionPending else { return false }
         switch state.phase {
@@ -328,7 +333,10 @@ final class HomeStore: ObservableObject {
             pendingCategoryNavigationWorkItem = nil
         }
         visible = value
-        if !value { verticalScrollActive = false }
+        if !value {
+            verticalScrollActive = false
+            flushPublicEvents()
+        }
         if value {
             state.bottomContentClearance = router.bottomContentClearance()
             refreshOnVisibilityIfNeeded()
@@ -341,6 +349,10 @@ final class HomeStore: ObservableObject {
     func setSceneActive(_ active: Bool) {
         guard sceneActive != active else { return }
         sceneActive = active
+        if !active {
+            verticalScrollActive = false
+            flushPublicEvents()
+        }
         if active && visible {
             refreshOnVisibilityIfNeeded()
         }
@@ -380,7 +392,7 @@ final class HomeStore: ObservableObject {
         guard verticalScrollActive != active else { return }
         verticalScrollActive = active
         if !active { flushPublicEvents() }
-        else if shouldDeferPublicScrollBatch, !pendingPublicEvents.isEmpty {
+        else if shouldDeferPublicScrollBatch, hasPendingPublicWork {
             pendingPublicFlush?.cancel()
             pendingPublicFlush = nil
             schedulePublicEventFlush()
@@ -797,6 +809,56 @@ final class HomeStore: ObservableObject {
         )
     }
 
+    /// Removes the pet/category filter from marketplace-backed Home sections
+    /// without changing the active companion profile. The explicit All sentinel
+    /// prevents a later refresh from silently restoring the selected pet's category.
+    func browseAllMarketplaceCategories() {
+        pendingCategoryNavigationWorkItem?.cancel()
+        pendingCategoryNavigationWorkItem = nil
+        initialMainKindID = nil
+        categoryHeroFocusActive = false
+
+        let candidateSectionIDs = sectionIDsAffected(
+            by: PPHomeBridgeSource.petProfiles.rawValue
+        )
+        let previousFingerprints = sectionPresentationFingerprints(
+            for: candidateSectionIDs
+        )
+
+        categoryVisitCounters[0, default: 0] += 1
+        UserDefaults.standard.set(-1, forKey: Self.selectedMainKindKey)
+
+        let clearMarketplaceScope = {
+            // Deliberately leave selectedPetID and its persisted profile untouched.
+            self.state.selectedMainKindID = nil
+            self.rebuildState()
+        }
+
+        if UIAccessibility.isReduceMotionEnabled {
+            clearMarketplaceScope()
+        } else {
+            withAnimation(Self.petContextSwitchAnimation) {
+                clearMarketplaceScope()
+            }
+        }
+
+        queueOrPublishSectionDataReload(
+            changedSectionIDs(
+                in: candidateSectionIDs,
+                comparedWith: previousFingerprints
+            )
+        )
+
+        UISelectionFeedbackGenerator().selectionChanged()
+        UIAccessibility.post(
+            notification: .announcement,
+            argument: HomeModelAdapter.localized(
+                "home_context_browsing_all",
+                fallback: "Browsing all animals"
+            )
+        )
+    }
+
     func openPetProfiles() {
         router.openPetProfiles()
     }
@@ -961,14 +1023,32 @@ final class HomeStore: ObservableObject {
         if let category = selectedCategory {
             return String(format: HomeModelAdapter.localized("home_context_browsing_format", fallback: "Browsing %@"), HomeModelAdapter.isolated(category.title))
         }
-        return HomeModelAdapter.localized("home_context_browsing_all", fallback: "Browsing all animals")
+        return HomeModelAdapter.localized("home_context_browsing_all", fallback: "Browsing all categories")
     }
 
     var petContextSubtitle: String {
-        guard let name = personalizedPetName else {
-            return HomeModelAdapter.localized("home_pet_context_browse", fallback: "Select a pet to browse its category")
+        if let name = personalizedPetName {
+            return String(format: HomeModelAdapter.localized(
+                "home_pet_context_active_format",
+                fallback: "Home recommendations follow %@’s category"
+            ), name)
         }
-        return String(format: HomeModelAdapter.localized("home_pet_context_active_format", fallback: "Recommendations follow %@’s category"), name)
+        guard selectedPet != nil else {
+            return HomeModelAdapter.localized(
+                "home_pet_context_browse",
+                fallback: "Select a pet to browse its category"
+            )
+        }
+        if let category = selectedCategory {
+            return String(format: HomeModelAdapter.localized(
+                "home_pet_context_other_category_format",
+                fallback: "Browsing %@; your companion profile stays selected"
+            ), HomeModelAdapter.isolated(category.title))
+        }
+        return HomeModelAdapter.localized(
+            "home_pet_context_all_categories",
+            fallback: "All categories are shown; your companion stays selected"
+        )
     }
 
     var careContextSubtitle: String? {
@@ -1039,9 +1119,18 @@ final class HomeStore: ObservableObject {
         case .pets: openPetProfiles()
         case .search: router.openSearch()
         case .stores:
-            if let page = state.heroPages.first(where: { $0.kind == .marketplace }) { performHeroAction(page) }
+            if let page = state.heroPages.first(where: { $0.kind == .marketplace }) {
+                performHeroAction(page)
+            } else {
+                pauseHeroForNavigation()
+                router.openHeroAction(.openMarketplace(selectedMainKind))
+            }
         case .services:
-            if let page = state.heroPages.first(where: { $0.kind == .marketplace }) { performHeroSecondaryAction(page) }
+            if let page = state.heroPages.first(where: { $0.kind == .marketplace }) {
+                performHeroSecondaryAction(page)
+            } else {
+                router.openServices(mainKind: selectedMainKind)
+            }
         case .supplies: exploreMarketplace()
         }
     }
@@ -1111,46 +1200,67 @@ final class HomeStore: ObservableObject {
             }
             schedulePublicEventFlush()
         case let .connectivity(connectivity):
-            flushPublicEvents()
             guard state.connectivity != connectivity else { return }
-            withStateBatch {
-                var ignored = false
-                applyEvent(event, needsBuyAgain: &ignored)
-                updateScreenPhase()
+            if hasPendingPublicWork {
+                flushPublicEvents(including: [event])
+            } else {
+                withStateBatch {
+                    var ignored = false
+                    applyEvent(event, needsBuyAgain: &ignored)
+                    updateScreenPhase()
+                }
             }
         default:
-            flushPublicEvents()
-            handleBatch([event])
+            // Preserve event ordering, but never publish two full rebuilds
+            // merely because a private/urgent event arrived before a drain.
+            flushPublicEvents(including: [event])
         }
     }
 
     private func schedulePublicEventFlush() {
-        guard pendingPublicFlush == nil else { return }
+        guard pendingPublicFlush == nil, hasPendingPublicWork else { return }
         let delay = shouldDeferPublicScrollBatch ? Self.publicScrollBatchDelay : 0.016
         let work = DispatchWorkItem { [weak self] in self?.flushPublicEvents() }
         pendingPublicFlush = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
-    private func flushPublicEvents() {
+    private func flushPublicEvents(including immediate: [HomeRepositoryEvent] = []) {
         pendingPublicFlush?.cancel()
         pendingPublicFlush = nil
-        guard !pendingPublicEvents.isEmpty else { return }
-        let events = pendingPublicEvents
+        let events = pendingPublicEvents + immediate
         pendingPublicEvents.removeAll(keepingCapacity: true)
-        handleBatch(events)
+        let currentCategory = state.selectedMainKindID
+        let scopedSources = Set(pendingScopedSources.filter {
+            $0.categoryID == currentCategory
+        }.map(\.source))
+        pendingScopedSources.removeAll(keepingCapacity: true)
+        guard !events.isEmpty || !scopedSources.isEmpty else { return }
+        handleBatch(events, scopedSources: scopedSources)
     }
 
-    private func handleBatch(_ events: [HomeRepositoryEvent]) {
-        withStateBatch { applyEventBatch(events) }
+    private func handleBatch(_ events: [HomeRepositoryEvent], scopedSources: Set<Int> = []) {
+        withStateBatch { applyEventBatch(events, scopedSources: scopedSources) }
     }
 
-    private func applyEventBatch(_ events: [HomeRepositoryEvent]) {
-        let sources = Set(events.compactMap { sourceRawValue(for: $0) })
+    private func applyEventBatch(_ events: [HomeRepositoryEvent], scopedSources: Set<Int> = []) {
+        let sources = Set(events.compactMap { sourceRawValue(for: $0) }).union(scopedSources)
         let affected = sources.reduce(into: Set<Int>()) { result, source in
             result.formUnion(sectionIDsAffected(by: source))
         }
-        let previous = sectionPresentationFingerprints(for: affected)
+        let canReuseIdentity = canReusePresentationIdentity
+        let promotionOnly = canReuseIdentity && scopedSources.isEmpty && !events.isEmpty &&
+            events.allSatisfy { if case .promotions = $0 { return true }; return false }
+        let shelfOnly = canReuseIdentity && !promotionOnly && events.allSatisfy {
+            switch $0 {
+            case .food, .medicines, .advertisements, .services: return true
+            default: return false
+            }
+        }
+        // Cross-rail exclusion can move an item to a later rail. Promotion
+        // updates cannot affect the shelf allocator and need no shelf scan.
+        let fingerprintIDs = promotionOnly ? affected : affected.union(state.sections.map(\.rawConfigSectionID))
+        let previous = sectionPresentationFingerprints(for: fingerprintIDs)
         var needsBuyAgain = false
         let signpostID = OSSignpostID(log: Self.refreshLog)
         os_signpost(.begin, log: Self.refreshLog, name: "home.event.batch", signpostID: signpostID, "events=%d", events.count)
@@ -1163,11 +1273,24 @@ final class HomeStore: ObservableObject {
         let rtl = Language.isRTL()
         if state.isRightToLeft != rtl { state.isRightToLeft = rtl }
         if needsBuyAgain { resolveBuyAgain() }
-        rebuildState()
-        for source in sources.sorted() {
-            let sectionIDs = sectionIDsAffected(by: source)
-            publishOrQueueSectionReloads(for: source, changedSectionIDs: changedSectionIDs(in: sectionIDs, comparedWith: previous))
+        if promotionOnly {
+            rebuildPromotionPresentation()
+        } else if shelfOnly {
+            rebuildShelfPresentation()
+        } else {
+            rebuildState()
         }
+        let changedCandidates = promotionOnly ? fingerprintIDs : fingerprintIDs.union(state.sections.map(\.rawConfigSectionID))
+        let allChanged = changedSectionIDs(in: changedCandidates, comparedWith: previous)
+        // Account/refresh bookkeeping still runs per source. Allocate each
+        // changed revision once, even when several sources share a shelf.
+        var remaining = allChanged
+        for source in sources.sorted() {
+            let changed = remaining.intersection(sectionIDsAffected(by: source))
+            remaining.subtract(changed)
+            publishOrQueueSectionReloads(for: source, changedSectionIDs: changed)
+        }
+        queueOrPublishSectionDataReload(remaining)
     }
 
     private func applyEvent(_ event: HomeRepositoryEvent, needsBuyAgain: inout Bool) {
@@ -1267,6 +1390,7 @@ final class HomeStore: ObservableObject {
     }
 
     private func beginTrackedRefresh() -> Int? {
+        flushPublicEvents()
         refreshRequestGeneration += 1
         let generation = refreshRequestGeneration
         refreshCompletionPending = true
@@ -1403,7 +1527,7 @@ final class HomeStore: ObservableObject {
             let current = revisions[rawSectionID, default: 0]
             revisions[rawSectionID] = current == Int.max ? 1 : current + 1
         }
-        sectionDataRevisions = revisions
+        state.sectionDataRevisions = revisions
 
         for rawSectionID in rawSectionIDs.sorted() {
             os_signpost(
@@ -1713,11 +1837,10 @@ final class HomeStore: ObservableObject {
             guard let token = scopedShelves.begin(key) else { continue }
             repository.loadShelf(source: source, categoryID: categoryID) { [weak self] result in
                 guard let self else { return }
-                let previous = self.sectionPresentationFingerprints(for: affected)
                 guard self.scopedShelves.finish(key, token: token, result: result),
                       self.state.selectedMainKindID == categoryID else { return }
-                self.rebuildState()
-                self.queueOrPublishSectionDataReload(self.changedSectionIDs(in: affected, comparedWith: previous))
+                self.pendingScopedSources.insert(key)
+                self.schedulePublicEventFlush()
             }
         }
     }
@@ -1726,6 +1849,46 @@ final class HomeStore: ObservableObject {
         let key = HomeScopeKey(categoryID: categoryID, source: source.rawValue)
         guard case let .inventory(items)? = scopedShelves[key].value else { return [] }
         return items
+    }
+
+    private var canReusePresentationIdentity: Bool {
+        guard !refreshCompletionPending,
+              state.isUserLoggedIn == UserManager.shared().isUserLoggedIn(),
+              state.languageCode == (Language.currentLanguageCode() ?? "ar"),
+              state.isRightToLeft == Language.isRTL() else { return false }
+        switch state.phase {
+        case .loaded, .partial: return true
+        default: return false
+        }
+    }
+
+    /// Promotion-only changes do not need to map pets, orders or shelf cards.
+    private func rebuildPromotionPresentation() {
+        let previousIDs = state.promotionPages.map(\.id)
+        state.promotionPages = buildPromotionHeroPages()
+        let newIDs = state.promotionPages.map(\.id)
+        if previousIDs != newIDs {
+            promotionSelection.select(HomePromotionPaging.reconciledIndex(
+                previousIDs: previousIDs, newIDs: newIDs, selectedIndex: promotionIndex
+            ))
+            restartPromotionRotation()
+        } else if !state.promotionPages.indices.contains(promotionIndex) {
+            promotionSelection.clamp(toCount: state.promotionPages.count)
+        }
+        updateScreenPhase()
+    }
+
+    /// Public shelf and scope-only results cannot change categories, pet identity, promotions,
+    /// navigation or orders. Rebuild the dependent context hero and ordered
+    /// shelves together, preserving global preview de-duplication.
+    private func rebuildShelfPresentation() {
+        let signpostID = OSSignpostID(log: Self.refreshLog)
+        os_signpost(.begin, log: Self.refreshLog, name: "home.presentation.shelves", signpostID: signpostID)
+        defer { os_signpost(.end, log: Self.refreshLog, name: "home.presentation.shelves", signpostID: signpostID) }
+        requestCategoryShelves(for: state.selectedMainKindID)
+        state.heroPages = buildContextHeroPages()
+        state.sections = buildSections()
+        updateScreenPhase()
     }
 
     private func rebuildState(focusMarketplace: Bool = false) {

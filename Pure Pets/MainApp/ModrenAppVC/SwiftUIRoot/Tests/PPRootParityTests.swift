@@ -140,6 +140,14 @@ final class PPRootParityTests: XCTestCase {
     }
     
     @available(iOS 17.0, *)
+    func testCommandDeckFloatingGeometryContract() {
+        XCTAssertEqual(PPCommandDeckTabBar.hostHorizontalInset, 16.0)
+        XCTAssertEqual(PPCommandDeckTabBar.hostTopInset, 8.0)
+        XCTAssertEqual(PPCommandDeckTabBar.hostBottomInset, 8.0)
+        XCTAssertEqual(PPCommandDeckTabBar.minimumBottomContentClearance, 80.0)
+    }
+
+    @available(iOS 17.0, *)
     func testPinnedDockClearanceIncludesPhysicalSafeAreaOnce() {
         store.setUsesLegacyBar(false)
         let row = PPCommandDeckTabBar.minimumBottomContentClearance

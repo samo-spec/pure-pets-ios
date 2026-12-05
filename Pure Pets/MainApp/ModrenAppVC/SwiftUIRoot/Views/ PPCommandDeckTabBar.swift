@@ -2,17 +2,19 @@
 //  PPCommandDeckTabBar.swift
 //  Pure Pets
 //
-//  PurePets Navigation OS — Pinned Dock
-//  Four destinations + one Create command on one quiet navigation surface.
+//  Pure Pets — Signal Rail Navigation
+//  Four persistent destinations + one independent Create command.
 //
 //  Deployment: iOS 17+
 //
 //  Design contract
 //  ---------------
-//  • A single opaque surface meets the screen edge and home-indicator area.
-//  • A brand seam and filled symbol mark the current destination, not Create.
-//  • The center command is distinct without creating a floating second surface.
-//  • UIKit measures the occupied height; no external dock margins.
+//  • A rounded, shadowed surface floats inside the screen edges.
+//  • The physical bottom safe area remains a separate, empty spacer.
+//  • A single matched-geometry signal rail follows the active destination.
+//  • The center Create medallion is distinct but never becomes selected.
+//  • The floating surface is centered and capped on iPad.
+//  • UIKit measures the complete floating dock and safe-area clearance once.
 //
 
 import Foundation
@@ -56,7 +58,7 @@ public enum PPCommandDeckTab: String, CaseIterable, Identifiable, Hashable, Send
         case .chats:
             "message"
         case .menu:
-            "square.grid.2x2"
+            "person.crop.circle"
         }
     }
 
@@ -69,7 +71,7 @@ public enum PPCommandDeckTab: String, CaseIterable, Identifiable, Hashable, Send
         case .chats:
             "message.fill"
         case .menu:
-            "square.grid.2x2.fill"
+            "person.crop.circle.fill"
         }
     }
 
@@ -93,7 +95,7 @@ public struct PPCommandDeckTheme {
 
     public init(
         accent: Color = .ppAccentText,
-        createTint: Color = .ppTextPrimary,
+        createTint: Color = .ppPrimary,
         surface: Color = .ppSurfaceElevated,
         selectedSurface: Color = .ppSoftRose,
         inactiveInk: Color = .ppTextSecondary,
@@ -138,34 +140,46 @@ private enum PPCommandDeckMetrics {
     /// Deck height drives the hosted content clearance, so it is the single
     /// source of vertical truth for the whole bottom system.
     static let deckHeight: CGFloat = 64
-    static let deckHorizontalPadding: CGFloat = 6
-    static let tileCornerRadius: CGFloat = PPCorner.small
+    static let deckHorizontalPadding: CGFloat = 8
     static let maximumRowWidth: CGFloat = 600
-    static let iconPointSize: CGFloat = 22
-    static let labelPointSize: CGFloat = 12
-    static let labelSpacing: CGFloat = 3
+    static let floatingHorizontalInset: CGFloat = 16
+    static let floatingVerticalInset: CGFloat = 8
+    static let floatingCornerRadius: CGFloat = 23
+    static let floatingShadowRadius: CGFloat = 18
+    static let floatingShadowYOffset: CGFloat = 8
+    static let minimumBottomContentClearance: CGFloat =
+        deckHeight + (floatingVerticalInset * 2)
+    static let iconPointSize: CGFloat = 21
+    static let labelPointSize: CGFloat = 11
+    static let labelSpacing: CGFloat = 2
     static let minimumTouchWidth: CGFloat = 44
-    static let activeRailWidth: CGFloat = 28
+    static let activeRailWidth: CGFloat = 30
     static let activeRailHeight: CGFloat = 3
+    static let createButtonSize: CGFloat = 38
     static var tileHeight: CGFloat { deckHeight }
 }
 
 // MARK: - Public Command Deck
 
-/// PurePets bottom navigation:
-/// - Home / Orders / Chats / Menu are destinations.
-/// - Create is an independent command and never becomes selected.
-/// - SwiftUI owns RTL mirroring; this component never reverses content manually.
-/// - The opaque surface remains legible with Reduce Transparency enabled.
+/// Pure Pets Signal Rail:
+/// - Home / My Ads / Chats / Menu are persistent destinations.
+/// - Create is an independent central command and never becomes selected.
+/// - The edge-to-edge surface stops above the host-owned home-indicator spacer.
+/// - SwiftUI owns RTL mirroring and the UIKit host owns route/state transitions.
 @available(iOS 17.0, *)
 public struct PPCommandDeckTabBar: View {
 
-    /// The deck owns its breathing space inside the measured overlay.
-    public static let hostHorizontalInset: CGFloat = 0
-    public static let hostTopInset: CGFloat = 0
-    public static let hostBottomInset: CGFloat = 0
+    /// Host-owned margins keep the rounded deck detached from screen edges.
+    public static let hostHorizontalInset: CGFloat =
+        PPCommandDeckMetrics.floatingHorizontalInset
+    public static let hostTopInset: CGFloat =
+        PPCommandDeckMetrics.floatingVerticalInset
+    public static let hostBottomInset: CGFloat =
+        PPCommandDeckMetrics.floatingVerticalInset
+    public static let hostMaximumWidth: CGFloat =
+        PPCommandDeckMetrics.maximumRowWidth
     public static let minimumBottomContentClearance: CGFloat =
-        PPCommandDeckMetrics.deckHeight + 14
+        PPCommandDeckMetrics.minimumBottomContentClearance
 
     @Binding private var selection: PPCommandDeckTab
 
@@ -178,14 +192,17 @@ public struct PPCommandDeckTabBar: View {
     @Environment(\.dynamicTypeSize)
     private var dynamicTypeSize
 
-    @Environment(\.colorSchemeContrast)
-    private var contrast
-
     @Environment(\.colorScheme)
     private var colorScheme
 
-    @Environment(\.displayScale)
-    private var displayScale
+    @Environment(\.colorSchemeContrast)
+    private var contrast
+
+    @Environment(\.accessibilityReduceMotion)
+    private var reduceMotion
+
+    @Namespace
+    private var selectionNamespace
 
     public init(
         selection: Binding<PPCommandDeckTab>,
@@ -215,7 +232,9 @@ public struct PPCommandDeckTabBar: View {
                 tab: .home,
                 isSelected: selection == .home,
                 unreadChats: unreadChats,
+                sessionState: sessionState,
                 theme: theme,
+                selectionNamespace: selectionNamespace,
                 onTap: { handleTap(on: .home) }
             )
 
@@ -223,7 +242,9 @@ public struct PPCommandDeckTabBar: View {
                 tab: .myAds,
                 isSelected: selection == .myAds,
                 unreadChats: unreadChats,
+                sessionState: sessionState,
                 theme: theme,
+                selectionNamespace: selectionNamespace,
                 onTap: { handleTap(on: .myAds) }
             )
 
@@ -234,7 +255,9 @@ public struct PPCommandDeckTabBar: View {
                 tab: .chats,
                 isSelected: selection == .chats,
                 unreadChats: unreadChats,
+                sessionState: sessionState,
                 theme: theme,
+                selectionNamespace: selectionNamespace,
                 onTap: { handleTap(on: .chats) }
             )
 
@@ -242,7 +265,9 @@ public struct PPCommandDeckTabBar: View {
                 tab: .menu,
                 isSelected: selection == .menu,
                 unreadChats: unreadChats,
+                sessionState: sessionState,
                 theme: theme,
+                selectionNamespace: selectionNamespace,
                 onTap: { handleTap(on: .menu) }
             )
         }
@@ -251,20 +276,43 @@ public struct PPCommandDeckTabBar: View {
         .frame(maxWidth: .infinity)
         .frame(height: PPCommandDeckMetrics.deckHeight)
         .contentShape(Rectangle())
+        .animation(
+            reduceMotion
+                ? nil
+                : .interpolatingSpring(mass: 1.0, stiffness: 386, damping: 36),
+            value: selection
+        )
     }
 
     private var deckSurface: some View {
         deckContent
-            .background(theme.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .strokeBorder(deckBorderColor, lineWidth: contrast == .increased ? 1.5 : 1)
+            .background {
+                RoundedRectangle(
+                    cornerRadius: PPCommandDeckMetrics.floatingCornerRadius,
+                    style: .continuous
+                )
+                .fill(theme.surface)
+                .overlay {
+                    RoundedRectangle(
+                        cornerRadius: PPCommandDeckMetrics.floatingCornerRadius,
+                        style: .continuous
+                    )
+                    .strokeBorder(
+                        deckBorderColor.opacity(contrast == .increased ? 1 : 0.72),
+                        lineWidth: contrast == .increased ? 1.5 : 0.8
+                    )
                     .allowsHitTesting(false)
+                }
             }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 14)
+            .shadow(
+                color: Color.black.opacity(colorScheme == .dark ? 0.32 : 0.13),
+                radius: PPCommandDeckMetrics.floatingShadowRadius,
+                x: 0,
+                y: PPCommandDeckMetrics.floatingShadowYOffset
+            )
             .accessibilityElement(children: .contain)
             .accessibilityLabel(copy.navigationLabel)
+            .accessibilityIdentifier("pp.commandDeck.floating")
     }
 
     private var deckBorderColor: Color {
@@ -279,12 +327,12 @@ public struct PPCommandDeckTabBar: View {
             onCreate()
         } label: {
             createLabel
-                .foregroundStyle(inactiveInk)
+                .foregroundStyle(Color.ppTextPrimary)
                 .frame(minWidth: PPCommandDeckMetrics.minimumTouchWidth, maxWidth: .infinity)
                 .frame(height: PPCommandDeckMetrics.tileHeight)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(PPCommandDeckPressStyle(pressedScale: 0.96))
+        .buttonStyle(PPCommandDeckPressStyle(pressedScale: 0.93))
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(copy.createLabel)
@@ -316,20 +364,16 @@ public struct PPCommandDeckTabBar: View {
 
     private var createIcon: some View {
         Image(systemName: "plus")
-            .font(.system(size: dynamicTypeSize.isAccessibilitySize ? 22 : 17, weight: .semibold))
-            .foregroundStyle(theme.surface)
-            .frame(width: 34, height: 30)
-            .background(
-                RoundedRectangle(cornerRadius: PPCommandDeckMetrics.tileCornerRadius, style: .continuous)
-                    .fill(theme.createTint)
-            )
-    }
-
-    private var inactiveInk: Color {
-        if contrast == .increased {
-            return colorScheme == .dark ? Color.white : Color.ppTextPrimary
-        }
-        return theme.inactiveInk
+            .font(.system(size: dynamicTypeSize.isAccessibilitySize ? 21 : 18, weight: .semibold))
+            .foregroundStyle(Color.white)
+            .frame(width: PPCommandDeckMetrics.createButtonSize, height: PPCommandDeckMetrics.createButtonSize)
+            .background(Circle().fill(theme.createTint))
+            .overlay {
+                Circle()
+                    .strokeBorder(Color.white.opacity(0.28), lineWidth: 1)
+                    .padding(1)
+                    .allowsHitTesting(false)
+            }
     }
 
     // MARK: Interaction
@@ -355,7 +399,9 @@ private struct PPCommandDeckTile: View {
     let tab: PPCommandDeckTab
     let isSelected: Bool
     let unreadChats: Int
+    let sessionState: PPRootSessionState
     let theme: PPCommandDeckTheme
+    let selectionNamespace: Namespace.ID
     let onTap: () -> Void
 
     @Environment(\.colorScheme)
@@ -376,17 +422,19 @@ private struct PPCommandDeckTile: View {
                 .frame(minWidth: PPCommandDeckMetrics.minimumTouchWidth, maxWidth: .infinity)
                 .frame(height: PPCommandDeckMetrics.tileHeight)
                 .overlay(alignment: .top) {
-                    UnevenRoundedRectangle(
-                        bottomLeadingRadius: 2,
-                        bottomTrailingRadius: 2
-                    )
-                    .fill(contrast == .increased ? Color.ppTextPrimary : theme.accent)
-                    .frame(width: PPCommandDeckMetrics.activeRailWidth,
-                           height: PPCommandDeckMetrics.activeRailHeight)
-                    .opacity(isSelected ? 1 : 0)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isSelected)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+                    if isSelected {
+                        Capsule()
+                            .fill(contrast == .increased ? Color.ppTextPrimary : theme.accent)
+                            .frame(width: PPCommandDeckMetrics.activeRailWidth,
+                                   height: PPCommandDeckMetrics.activeRailHeight)
+                            .matchedGeometryEffect(
+                                id: "pp.commandDeck.activeRail",
+                                in: selectionNamespace
+                            )
+                            .transition(.opacity)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                 }
                 .contentShape(Rectangle())
         }
@@ -438,23 +486,49 @@ private struct PPCommandDeckTile: View {
 
     @ViewBuilder
     private var iconBase: some View {
-        Image(
-            systemName: isSelected
-                ? tab.selectedSystemImage
-                : tab.systemImage
-        )
-        .font(
-            .system(
-                size: dynamicTypeSize.isAccessibilitySize ? 24 : PPCommandDeckMetrics.iconPointSize,
-                weight: isSelected ? .semibold : .regular
+        if tab == .menu {
+            // The profile destination carries the signed-in user's identity;
+            // guests retain the existing animated guest-profile treatment.
+            PPRootAvatarView(sessionState: sessionState, isSelected: isSelected)
+                .frame(width: 32, height: 32)
+                .accessibilityHidden(true)
+        } else {
+            let image = Image(
+                systemName: isSelected
+                    ? tab.selectedSystemImage
+                    : tab.systemImage
             )
-        )
+            if reduceMotion {
+                image
+                    .font(
+                        .system(
+                            size: dynamicTypeSize.isAccessibilitySize ? 24 : PPCommandDeckMetrics.iconPointSize,
+                            weight: isSelected ? .semibold : .regular
+                        )
+                    )
+                    .contentTransition(.opacity)
+            } else {
+                image
+                    .font(
+                        .system(
+                            size: dynamicTypeSize.isAccessibilitySize ? 24 : PPCommandDeckMetrics.iconPointSize,
+                            weight: isSelected ? .semibold : .regular
+                        )
+                    )
+                    .symbolEffect(.bounce, value: isSelected)
+            }
+        }
     }
 
     private var icon: some View {
         iconBase
-            .contentTransition(.opacity)
-            .frame(width: 28, height: 24)
+            .frame(width: 36, height: 32)
+            .background {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(theme.selectedSurface)
+                    .opacity(isSelected ? 1 : 0)
+                    .allowsHitTesting(false)
+            }
             .overlay(alignment: .topTrailing) {
                 if tab == .chats, unreadChats > 0 {
                     PPCommandDeckUnreadBadge(
@@ -479,8 +553,8 @@ private struct PPCommandDeckTile: View {
 
     private var ink: Color {
         if isSelected {
-            // The rail carries brand color; selected text uses the stronger
-            // semantic foreground for legibility in both appearances.
+            // The active rail and icon tile carry the accent; text keeps the
+            // stronger semantic foreground for consistent contrast.
             return Color.ppTextPrimary
         }
         if contrast == .increased {
@@ -603,6 +677,8 @@ private struct PPCommandDeckPreviewHost: View {
             .padding(.horizontal, PPCommandDeckTabBar.hostHorizontalInset)
             .padding(.top, PPCommandDeckTabBar.hostTopInset)
             .padding(.bottom, PPCommandDeckTabBar.hostBottomInset)
+            .frame(maxWidth: PPCommandDeckTabBar.hostMaximumWidth)
+            .frame(maxWidth: .infinity, alignment: .center)
         }
     }
 }

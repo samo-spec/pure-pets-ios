@@ -11,23 +11,33 @@ def extract(start):
         depth+=(s[j]=='{')-(s[j]=='}'); j+=1
     return s[i:j]
 constant=next(line.strip() for line in s.splitlines() if 'private static let publicScrollBatchDelay:' in line)
-methods='\n'.join(extract(t) for t in ('private var shouldDeferPublicScrollBatch:', 'func setVerticalScrollActive(', 'private func schedulePublicEventFlush()', 'private func flushPublicEvents()'))
+methods='\n'.join(extract(t) for t in ('private var hasPendingPublicWork:', 'private var shouldDeferPublicScrollBatch:', 'func setVerticalScrollActive(', 'private func schedulePublicEventFlush()', 'private func flushPublicEvents('))
 fixture="""
 import Foundation
 final class Harness {
     enum Phase { case coldLoading, warmLoading, loaded, refreshing, partial, empty, failed }
-    struct State { var phase = Phase.loaded }
+    typealias HomeRepositoryEvent = Int
+    struct ScopeKey: Hashable { let categoryID: Int; let source: Int }
+    struct State { var phase = Phase.loaded; var selectedMainKindID: Int? = 1 }
     var state = State()
     var verticalScrollActive = false
     var refreshCompletionPending = false
     var pendingPublicEvents: [Int] = []
     var pendingPublicFlush: DispatchWorkItem?
+    var pendingScopedSources = Set<ScopeKey>()
     var batches: [[Int]] = []
+    var scopeBatches: [Set<Int>] = []
     func restartHeroRotation() {}
     func restartPromotionRotation() {}
-    func handleBatch(_ events: [Int]) { batches.append(events) }
+    func handleBatch(_ events: [Int], scopedSources: Set<Int>) {
+        batches.append(events); scopeBatches.append(scopedSources)
+    }
     func enqueue(_ event: Int) { pendingPublicEvents.append(event); schedulePublicEventFlush() }
-    func drain() { flushPublicEvents() }
+    func enqueueScope(_ category: Int, _ source: Int) {
+        pendingScopedSources.insert(ScopeKey(categoryID: category, source: source))
+        schedulePublicEventFlush()
+    }
+    func drain(_ urgent: [Int] = []) { flushPublicEvents(including: urgent) }
     var deferred: Bool { shouldDeferPublicScrollBatch }
 """+constant+'\n'+methods+'\n}\n'+"""
 let h = Harness()
@@ -43,14 +53,23 @@ h.state.phase = .loaded
 h.refreshCompletionPending = true
 precondition(!h.deferred)
 h.refreshCompletionPending = false
-h.enqueue(1); h.enqueue(2)
+h.enqueue(1); h.enqueue(2); h.enqueueScope(1, 7); h.enqueueScope(1, 7); h.enqueueScope(2, 9)
 precondition(h.pendingPublicEvents == [1, 2] && h.batches.isEmpty)
+RunLoop.current.run(until: Date().addingTimeInterval(0.55))
+precondition(h.batches.isEmpty, "No 450ms fling-time commit")
 h.setVerticalScrollActive(false)
-precondition(h.batches == [[1, 2]] && h.pendingPublicEvents.isEmpty && h.pendingPublicFlush == nil)
-h.setVerticalScrollActive(true); h.enqueue(3); h.drain()
-precondition(h.batches == [[1, 2], [3]])
+precondition(h.batches == [[1, 2]] && h.scopeBatches == [Set([7])])
+precondition(h.pendingPublicEvents.isEmpty && h.pendingScopedSources.isEmpty && h.pendingPublicFlush == nil)
+h.setVerticalScrollActive(true); h.enqueue(3); h.enqueueScope(1, 8); h.drain([4])
+precondition(h.batches == [[1, 2], [3, 4]] && h.scopeBatches.last == Set([8]))
 h.setVerticalScrollActive(false)
 precondition(h.batches.count == 2)
-print("PASS actual HomeStore policy: scroll/phase/refresh guards, idle drain, urgent drain, no duplicate batches")
+h.setVerticalScrollActive(true); h.enqueueScope(1, 7); h.state.selectedMainKindID = 2
+h.setVerticalScrollActive(false); precondition(h.batches.count == 2, "Stale scope cannot republish")
+h.setVerticalScrollActive(true); h.enqueueScope(2, 9)
+RunLoop.current.run(until: Date().addingTimeInterval(2.2))
+precondition(h.batches.count == 3 && h.scopeBatches.last == Set([9]), "Bounded freshness")
+h.setVerticalScrollActive(false); precondition(h.batches.count == 3)
+print("PASS actual HomeStore scheduling: phase/refresh guards, 450ms no-flush, unified scoped/public idle drain, urgent merge, stale scope, duplicate suppression, 2s freshness ceiling")
 """
 subprocess.run(['swift','-'],input=fixture,text=True,check=True)

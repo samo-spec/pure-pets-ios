@@ -343,7 +343,7 @@ final class PPChatCellBridge: NSObject {
         return PPChatThreadSnapshot(
             id: conversationID,
             participantID: user?.id ?? "",
-            displayName: displayName,
+            displayName: isSupport ? (Language.get("chat_header_support", alter: "Pure Pets Support") ?? "Pure Pets Support") : displayName,
             avatarURL: avatarURL,
             isVerified: isVerified,
             presence: presence,

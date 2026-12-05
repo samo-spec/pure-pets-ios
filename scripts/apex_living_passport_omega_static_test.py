@@ -1,0 +1,64 @@
+"""Source-bound Living Passport checks; not native rendering or motion proof."""
+from pathlib import Path
+import unittest
+R = Path(__file__).resolve().parents[1] / 'Pure Pets/MainApp/ModrenAppVC/SwiftUIHome'
+H = (R/'Views/HomeView.swift').read_text()
+C = (R/'Views/HomeComponents.swift').read_text()
+S = (R/'State/HomeStore.swift').read_text()
+P = (R/'Presentation/PPHomePresentationPlan.swift').read_text()
+V = H.split('private struct HomeLivingCompanionSurface',1)[1].split('// MARK: - Sovereign V12 contextual shortcut deck',1)[0]
+PRIMARY = V.split('private var primaryAction:',1)[1].split('private func primaryDetail',1)[0]
+DECK = V.split('// MARK: - Discovery deck',1)[1].split('private func destinationName',1)[0]
+class PassportTests(unittest.TestCase):
+    def test_order_is_one_button_and_stage_is_visible(self):
+        self.assertEqual(PRIMARY.count('Button { onSelect(action) }'),1)
+        self.assertIn('PPOrderLivingHandoffRail.stageDescription(for:', PRIMARY)
+        self.assertIn('Text(verbatim: stage)', PRIMARY)
+        self.assertIn('primaryRouteLabel(actionTitle, action: action)', PRIMARY)
+        self.assertNotIn('.background(primaryInk, in: Circle())', PRIMARY)
+        self.assertIn('.id(order.id)', PRIMARY)
+        self.assertIn('home.hero.primaryAction', PRIMARY)
+    def test_causal_motion_only_on_confirmed_status(self):
+        self.assertIn('enabled: statusMotionAllowed && featured != nil', PRIMARY)
+        self.assertIn('allowsOrderMotion && !reduceMotion && !voiceOverEnabled && !switchControlEnabled && scenePhase == .active', V)
+        self.assertIn('.contentTransition(.opacity)', V)
+        self.assertIn('.animation(.easeInOut(duration: 0.18), value: value)', V)
+        self.assertIn('if #available(iOS 16.0, *), enabled', V)
+        self.assertNotIn('TimelineView', V)
+    def test_compact_identity_is_opt_in(self):
+        self.assertIn('passportStyle: true', H)
+        self.assertIn('var passportStyle = false', C)
+        self.assertIn('compactPassport: true', C)
+        self.assertIn('var compactPassport = false', C)
+        self.assertIn('compactPassport ? 54 : 64', C)
+        self.assertIn('onOpenProfiles: store.openPetProfiles', H)
+    def test_duplicate_is_removed_only_when_same_action_exists(self):
+        self.assertIn('if signedIn && !hasPet && order != nil', DECK)
+        self.assertIn('return plan.discovery.filter { $0 != .pets }', DECK)
+        self.assertIn('return plan.discovery', DECK)
+        self.assertIn('if hasPet || !signedIn || order != nil', V)
+        self.assertIn('Button(action: onOpenProfiles)', C)
+        self.assertIn('case .pets: openPetProfiles()', S)
+        self.assertIn('ForEach(visibleDiscovery)', DECK)
+    def test_semantic_care_and_scope(self):
+        self.assertIn('reminderTiming == .datePassed ? .ppWarning : .ppCareAccent', V)
+        self.assertIn('home_living_saved_activity', V)
+        self.assertIn('scopeAccent: store.usesCategoryAccentColors ? store.selectedCategory?.accent : nil', H)
+        self.assertIn('onRestore: store.restorePetContext', H)
+        self.assertIn('home.hero.restorePetScope', C)
+        self.assertIn('scopeAccent, traits: traits, on: UIColor.ppSecondarySurface', C)
+    def test_destinations_have_fallback_and_policy_unchanged(self):
+        self.assertIn('router.openHeroAction(.openMarketplace(selectedMainKind))', S)
+        self.assertIn('router.openServices(mainKind: selectedMainKind)', S.split('func performLivingCompanionAction',1)[1].split('func openSelectedPetCare',1)[0])
+        self.assertIn('guard state.selectedMainKindID == categoryID', S)
+        self.assertIn('if hasOrder { facts.append(.trackOrder) }', P)
+        self.assertIn('abs(interval) <= 48 * 3600', P)
+    def test_native_accessibility_reflow_and_distinct_destinations(self):
+        self.assertIn('typeSize >= .xxLarge', DECK)
+        self.assertIn('ForEach(visibleDiscovery)', DECK)
+        self.assertIn('case .services: return .ppCareAccent', DECK)
+        self.assertIn('case .supplies: return .ppQuickActionShopping', DECK)
+        self.assertIn('minHeight: HomeVisualTokens.minimumTouchTarget', V)
+        self.assertIn('chevron.forward', V)
+        self.assertIn('isRightToLeft: Language.isRTL()', PRIMARY)
+if __name__ == '__main__': unittest.main()

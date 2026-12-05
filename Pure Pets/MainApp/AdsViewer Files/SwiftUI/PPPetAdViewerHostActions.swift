@@ -202,7 +202,7 @@ private enum PPPetAdViewerSharePayloadFactory {
             attributes: attributes,
             imageURL: firstImageURL(for: ad),
             canonicalURL: canonicalURL,
-            sellerDisplayName: nonEmpty(ad.ownerName)
+            sellerDisplayName: PPAccessoryViewerLegacyBridge.officialMarketplaceName(forUserID: ad.ownerID) ?? nonEmpty(ad.ownerName)
         )
     }
 

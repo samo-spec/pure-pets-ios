@@ -90,7 +90,7 @@ static UserModel *PPSupportUserFromConfig(NSDictionary *config) {
 
     UserModel *supportUser = [UserModel new];
     supportUser.ID = supportUserId;
-    supportUser.UserName = kLang(@"Support") ?: @"Support";
+    supportUser.UserName = kLang(@"chat_header_support") ?: @"Pure Pets Support";
     supportUser.UserImageUrl = [NSURL URLWithString:kPPSupportAvatarToken];
     return supportUser;
 }
@@ -155,7 +155,7 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
                         UIViewController *retry = [PPOverlayCoordinator pp_resolvedPresenterFrom:controller];
                         if (retry && [PPOverlayCoordinator pp_canPresentFrom:retry]) {
                             [PPAlertHelper showErrorIn:retry
-                                                 title:(kLang(@"Support") ?: @"Support")
+                                                 title:(kLang(@"chat_header_support") ?: @"Pure Pets Support")
                                               subtitle:(message.length ? message : (kLang(@"Support chat is temporarily unavailable.") ?: @"Support chat is temporarily unavailable."))];
                         }
                     });
@@ -164,7 +164,7 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
             }
 
             [PPAlertHelper showErrorIn:presenter
-                                 title:(kLang(@"Support") ?: @"Support")
+                                 title:(kLang(@"chat_header_support") ?: @"Pure Pets Support")
                               subtitle:(message.length ? message : (kLang(@"Support chat is temporarily unavailable.") ?: @"Support chat is temporarily unavailable."))];
         };
         tryPresent(0);

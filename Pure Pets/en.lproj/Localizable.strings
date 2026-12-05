@@ -2250,7 +2250,7 @@
 "accessory_view_product_fallback" = "Accessory";
 "accessory_view_seller_title" = "Seller";
 "accessory_view_seller_pending" = "Loading seller";
-"accessory_view_store_name" = "Pure Pets Store";
+"accessory_view_store_name" = "Pure Pets Marketplace";
 "accessory_view_store_badge" = "Official store";
 "accessory_view_private_seller" = "Private seller";
 "accessory_view_seller_contact" = "Seller contact";
@@ -3695,7 +3695,7 @@
 "provider_companies_count_pharmacy_format" = "%ld pharmacies";
 "provider_companies_discovery_recommended" = "Recommended";
 "provider_companies_discovery_featured" = "Featured";
-"provider_companies_discovery_top_sellers" = "Top sellers";
+"provider_companies_discovery_top_sellers" = "Most products";
 "provider_companies_discovery_newest" = "Newest";
 "provider_companies_discovery_hint" = "Changes how providers are shown";
 "provider_companies_hero_eyebrow_marketplace" = "Marketplace";
@@ -5638,6 +5638,8 @@
 "home_pet_age_review" = "Review age in pet profile";
 "home_pet_context_browse" = "Select a pet to browse its category";
 "home_pet_context_active_format" = "Home recommendations follow %@’s category";
+"home_pet_context_all_categories" = "All categories are shown; your companion stays selected";
+"home_pet_context_other_category_format" = "Browsing %@; your companion profile stays selected";
 "home_personal_hero_eyebrow" = "Your companion, at the heart of Pure Pets";
 "home_personal_hero_title" = "%@’s world";
 "home_personal_hero_subtitle" = "Food, essentials and care for their category.";
@@ -5662,6 +5664,7 @@
 "home_search_direct_hint" = "Search products, pets and services";
 "home_search_destinations" = "Browse Pure Pets destinations";
 "home_context_manage_pets" = "Manage companions";
+"home_context_browse_all_categories" = "Browse all categories";
 "home_context_selected_format" = "Companion: %@";
 "home_context_change_hint" = "Choose a companion to browse its category or open its profile";
 "home_context_add_pet" = "Add your companion";
@@ -5672,7 +5675,7 @@
 "home_index_browse_supplies" = "Browse supplies";
 "home_context_category_matched" = "Home follows your companion’s category";
 "home_context_browsing_format" = "Browsing %@";
-"home_context_browsing_all" = "Browsing all animals";
+"home_context_browsing_all" = "Browsing all categories";
 "home_lens_camera_purpose" = "Identify an animal, then explore its world.";
 
 /* Provider storefront — identity and catalog */
@@ -6506,3 +6509,19 @@
 "SearchDockChangeQuery" = "Change search";
 "SearchDockPhotoErrorTitle" = "Photo search unavailable";
 "SearchDockPhotoLoading" = "Looking for matching listings. You can start a text search instead.";
+
+/* Shared Home + Marketplace Color System */
+"user_menu_color_system_title" = "Home & marketplace colors";
+"user_menu_color_system_scope" = "One color system across both experiences";
+"user_menu_color_system_saved" = "Your choice is saved and applied automatically.";
+"user_menu_color_system_selected" = "Selected";
+"user_menu_color_system_not_selected" = "Not selected";
+"user_menu_color_system_hint" = "Choose the accent color system used on Home and marketplace lists.";
+
+"provider_atlas_market_headline" = "Find your pet’s next favorite shop";
+"provider_atlas_pharmacy_headline" = "Find a pharmacy for your pet";
+"provider_atlas_open_catalog" = "Explore catalog";
+"provider_atlas_catalog_preview" = "Preview this provider’s catalog";
+"provider_atlas_reset" = "Clear search and filters";
+"provider_atlas_review_comment" = "Your experience (optional)";
+"provider_atlas_review_title" = "How was your experience?";

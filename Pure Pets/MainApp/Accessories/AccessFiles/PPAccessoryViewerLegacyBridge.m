@@ -139,6 +139,8 @@ static NSString *PPAccessoryBridgeProviderDisplayName(
 ) {
     NSString *cleanProviderID =
         PPAccessoryBridgeTrimmedString(providerID);
+    NSString *officialName = [PPAccessoryViewerLegacyBridge officialMarketplaceNameForUserID:cleanProviderID];
+    if (officialName.length > 0) return officialName;
     UserModel *user =
         cleanProviderID.length > 0
             ? [UserManager userModelForID:cleanProviderID]
@@ -622,7 +624,7 @@ static UIViewController *PPAccessoryResolvedPresenter(
     user.ID = PPAccessoryOfficialSupportUserID;
     user.UserName =
         [self localizedTextForKey:@"accessory_view_store_name"
-                         fallback:@"Pure Pets Store"];
+                         fallback:@"Pure Pets Marketplace"];
     user.UserImageUrl =
         [NSURL URLWithString:PPAccessorySupportAvatarToken];
     return user;
@@ -1316,8 +1318,19 @@ static UIViewController *PPAccessoryResolvedPresenter(
     commitPreparedItem();
 }
 
++ (nullable NSString *)officialMarketplaceNameForUserID:(nullable NSString *)userID
+{
+    if (![PPAccessoryBridgeTrimmedString(userID) isEqualToString:PPAccessoryOfficialSupportUserID]) {
+        return nil;
+    }
+    return [self localizedTextForKey:@"accessory_view_store_name"
+                           fallback:@"Pure Pets Marketplace"];
+}
+
 + (NSString *)displayNameForUser:(UserModel *)user
 {
+    NSString *officialName = [self officialMarketplaceNameForUserID:user.ID];
+    if (officialName.length > 0) return officialName;
     NSString *name = [user bestDisplayName];
     return name.length > 0
         ? name

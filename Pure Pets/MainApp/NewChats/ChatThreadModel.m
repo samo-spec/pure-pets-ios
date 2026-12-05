@@ -68,7 +68,7 @@ static UserModel *PPResolvedBaseOtherUser(ChatThreadModel *thread) {
 static UserModel *PPBrandedSupportUser(ChatThreadModel *thread, UserModel *baseUser) {
     UserModel *displayUser = [UserModel new];
     displayUser.ID = PPPurePetsOfficialSupportUserID;
-    displayUser.UserName = kLang(@"Support") ?: @"Support";
+    displayUser.UserName = kLang(@"chat_header_support") ?: @"Pure Pets Support";
     displayUser.UserImageUrl = [NSURL URLWithString:PPSupportAvatarToken];
     displayUser.isOnline = baseUser.isOnline;
     displayUser.lastSeen = baseUser.lastSeen;

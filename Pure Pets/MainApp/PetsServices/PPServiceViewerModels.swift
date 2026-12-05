@@ -139,7 +139,8 @@ public struct PPServiceViewerSnapshot: Equatable {
         self.ownerID = service.serviceOwnerID ?? ""
         let name = (owner?.bestDisplayName() ?? owner?.userName ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        self.ownerName = name.isEmpty ? PPServiceViewerL10n.text("service_view_owner") : name
+        self.ownerName = PPAccessoryViewerLegacyBridge.officialMarketplaceName(forUserID: service.serviceOwnerID)
+            ?? (name.isEmpty ? PPServiceViewerL10n.text("service_view_owner") : name)
         self.ownerAvatarURL = owner?.userImageUrl?.absoluteString
         self.ownerPhone = owner?.mobileNo
         self.ownerVerified = owner?.isVerified ?? false

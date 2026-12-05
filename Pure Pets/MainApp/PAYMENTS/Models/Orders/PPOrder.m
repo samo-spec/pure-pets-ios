@@ -816,7 +816,10 @@ static BOOL PPOrderIsUncapturedQIBCheckoutCancellation(PPOrder *order)
             formatter = [[NSISO8601DateFormatter alloc] init];
             formatter.formatOptions = NSISO8601DateFormatWithInternetDateTime | NSISO8601DateFormatWithFractionalSeconds;
         });
-        NSDate *date = [formatter dateFromString:value];
+        NSDate *date;
+        @synchronized (formatter) {
+            date = [formatter dateFromString:value];
+        }
         if (!date) {
             static NSISO8601DateFormatter *fallbackFormatter = nil;
             static dispatch_once_t fallbackOnceToken;
@@ -824,7 +827,9 @@ static BOOL PPOrderIsUncapturedQIBCheckoutCancellation(PPOrder *order)
                 fallbackFormatter = [[NSISO8601DateFormatter alloc] init];
                 fallbackFormatter.formatOptions = NSISO8601DateFormatWithInternetDateTime;
             });
-            date = [fallbackFormatter dateFromString:value];
+            @synchronized (fallbackFormatter) {
+                date = [fallbackFormatter dateFromString:value];
+            }
         }
         return date;
     }

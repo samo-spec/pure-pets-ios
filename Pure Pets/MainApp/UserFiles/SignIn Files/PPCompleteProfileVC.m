@@ -119,11 +119,12 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     self.tableView.rowHeight = 64.0;
     self.tableView.semanticContentAttribute = PPCompleteProfileCurrentSemanticAttribute();
 
-    self.navigationItem.leftBarButtonItem =
-    [[UIBarButtonItem alloc] initWithTitle:kLang(@"Cancel")
-                                     style:UIBarButtonItemStylePlain
-                                    target:self
-                                    action:@selector(pp_cancelTapped)];
+    UIButton *cancelButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [cancelButton setTitle:kLang(@"Cancel") forState:UIControlStateNormal];
+    cancelButton.semanticContentAttribute = PPCompleteProfileCurrentSemanticAttribute();
+    [cancelButton addTarget:self action:@selector(pp_cancelTapped) forControlEvents:UIControlEventTouchUpInside];
+    [PPAuthScaffoldView applyNavigationButtonStyleToButton:cancelButton];
+    self.navigationItem.leftBarButtonItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:cancelButton];
 
     UISearchController *searchController = [[UISearchController alloc] initWithSearchResultsController:nil];
     searchController.searchResultsUpdater = self;
@@ -565,11 +566,13 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     self.skipBTN.hidden = YES;
     if (!self.profileSaveFooter) self.saveBTN.hidden = YES;
 
-    UIButton *skipButton = [self pp_actionButtonWithTitle:kLang(@"Skip")
-                                           systemImageName:nil
-                                                    filled:NO
-                                                    action:@selector(onDismiss)];
-    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:skipButton];
+    UIButton *skipButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [skipButton setTitle:kLang(@"Skip") forState:UIControlStateNormal];
+    skipButton.semanticContentAttribute = PPCompleteProfileCurrentSemanticAttribute();
+    [skipButton addTarget:self action:@selector(onDismiss) forControlEvents:UIControlEventTouchUpInside];
+    [PPAuthScaffoldView applyNavigationButtonStyleToButton:skipButton];
+    skipButton.accessibilityIdentifier = @"pp.auth.navigation.skip";
+    self.navigationItem.leftBarButtonItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:skipButton];
     self.navigationItem.rightBarButtonItem = nil;
     self.skipBTN = skipButton;
     [self pp_setSaving:self.isSavingProfile];

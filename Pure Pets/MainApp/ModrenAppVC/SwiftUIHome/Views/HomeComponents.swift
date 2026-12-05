@@ -623,6 +623,8 @@ struct HomeCompanionScopeLine: View {
     let restoreTitle: String?
     let onRestore: () -> Void
     var reflowsInHero = false
+    var scopeAccent: UIColor? = nil
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -671,12 +673,35 @@ struct HomeCompanionScopeLine: View {
         .frame(minHeight: HomeVisualTokens.minimumTouchTarget)
     }
 
+    private var scopeInk: Color {
+        guard contrast != .increased, let scopeAccent else { return Color.ppTextPrimary }
+        let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
+        return Color(uiColor: HomeHeroV2Palette.identityAccent(scopeAccent, traits: traits, on: UIColor.ppSecondarySurface))
+    }
+
     private var scope: some View {
-        Text(verbatim: detail)
-            .font(HomeFont.medium(15))
-            .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary)
-            .lineLimit(reflowsInHero ? nil : 1)
-            .accessibilityIdentifier("home.hero.browsingScope")
+        Group {
+            if reflowsInHero {
+                HStack(spacing: PPSpace.xs) {
+                    Image(systemName: "square.grid.2x2")
+                        .font(.caption.weight(.semibold))
+                        .accessibilityHidden(true)
+                    Text(verbatim: detail)
+                        .font(HomeFont.semiBold(15))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(scopeInk)
+                .padding(.horizontal, PPSpace.sm)
+                .padding(.vertical, PPSpace.xs)
+                .background(Color.ppSecondarySurface.opacity(0.6), in: RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous))
+            } else {
+                Text(verbatim: detail)
+                    .font(HomeFont.medium(15))
+                    .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary)
+                    .lineLimit(1)
+            }
+        }
+        .accessibilityIdentifier("home.hero.browsingScope")
     }
 
     private func restore(_ title: String) -> some View {
@@ -691,7 +716,14 @@ struct HomeCompanionScopeLine: View {
                     .font(.footnote.weight(.semibold))
             }
             .foregroundStyle(Color.ppAccentText)
+            .padding(.horizontal, reflowsInHero ? PPSpace.sm : 0)
             .frame(minWidth: HomeVisualTokens.minimumTouchTarget, minHeight: HomeVisualTokens.minimumTouchTarget, alignment: .leading)
+            .background {
+                if reflowsInHero {
+                    RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
+                        .fill(Color.ppSoftRose.opacity(0.55))
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(HomeCardPressStyle())
@@ -709,9 +741,12 @@ struct HomeCompanionIdentity: View {
     var accent: UIColor = .ppPrimary
     var compact = false
     var showsIdentityTag = false
+    var passportStyle = false
     let onSelect: (HomePetModel) -> Void
     let onEdit: () -> Void
     let onOpenProfiles: () -> Void
+    var showsBrowseAllCategoriesAction = false
+    var onBrowseAllCategories: () -> Void = {}
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var scheme
@@ -764,6 +799,7 @@ struct HomeCompanionIdentity: View {
 
     private var nameSize: CGFloat {
         if compact { return 16 }
+        if passportStyle { return selectedPet == nil ? 21 : 23 }
         if showsIdentityTag { return selectedPet == nil ? 22 : 25 }
         return selectedPet == nil ? 24 : 30
     }
@@ -784,6 +820,16 @@ struct HomeCompanionIdentity: View {
                     Label(displayName(candidate), systemImage: candidate.id == pet.id ? "checkmark" : "pawprint")
                 }
             }
+            if showsBrowseAllCategoriesAction {
+                Divider()
+                Button(action: onBrowseAllCategories) {
+                    Label(
+                        HomeModelAdapter.localized("home_context_browse_all_categories", fallback: "Browse all categories"),
+                        systemImage: "square.grid.2x2"
+                    )
+                }
+                .accessibilityIdentifier("home.hero.switchPet.browseAllCategories")
+            }
             Divider()
             Button(action: onOpenProfiles) {
                 Label(HomeModelAdapter.localized("home_context_manage_pets", fallback: "Manage companions"), systemImage: "pawprint")
@@ -798,9 +844,9 @@ struct HomeCompanionIdentity: View {
             .foregroundStyle(accentInk)
             .padding(.horizontal, PPSpace.md)
             .frame(minWidth: HomeVisualTokens.minimumTouchTarget, minHeight: HomeVisualTokens.minimumTouchTarget)
-            .background(Color.ppSurface, in: Capsule())
+            .background(passportStyle ? Color.ppSecondarySurface : Color.ppSurface, in: Capsule())
             .overlay {
-                if !showsIdentityTag {
+                if !showsIdentityTag || passportStyle {
                     Capsule().strokeBorder(HomeVisualTokens.cardBorder(colorScheme: scheme, contrast: contrast),
                                           lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast))
                 }
@@ -816,7 +862,11 @@ struct HomeCompanionIdentity: View {
     private func identity(pet: HomePetModel?) -> some View {
         HStack(alignment: .center, spacing: PPSpace.md) {
             if showsIdentityTag {
-                HomeCompanionTag(pet: pet, accent: accentInk, showsAdd: pet == nil)
+                if passportStyle {
+                    HomeCompanionTag(pet: pet, accent: accentInk, showsAdd: pet == nil, compactPassport: true)
+                } else {
+                    HomeCompanionTag(pet: pet, accent: accentInk, showsAdd: pet == nil)
+                }
             } else {
                 let shape = RoundedRectangle(cornerRadius: compact ? PPCorner.medium : PPCorner.card, style: .continuous)
                 ZStack {
@@ -880,10 +930,11 @@ struct HomeCompanionTag: View {
     let pet: HomePetModel?
     let accent: Color
     let showsAdd: Bool
+    var compactPassport = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let side: CGFloat = typeSize.isAccessibilitySize ? 48 : 64
+        let side: CGFloat = typeSize.isAccessibilitySize ? 48 : (compactPassport ? 54 : 64)
         ZStack(alignment: .bottomTrailing) {
             ZStack {
                 Circle().fill(Color.ppSoftRose)
@@ -2909,6 +2960,7 @@ struct HomeCategoriesStripView: View {
     let categories: [HomeCategoryModel]
     let selectedCategoryID: Int?
     let accent: Color?
+    var selectionAccent: Color? = nil
     let isRightToLeft: Bool
     let reduceMotion: Bool
     let onSelect: (HomeCategoryModel?) -> Void
@@ -2916,11 +2968,33 @@ struct HomeCategoriesStripView: View {
     var showsHeading = true
 
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
     @ScaledMetric(relativeTo: .subheadline) private var railHeight: CGFloat = 48
     @Namespace private var focusNamespace
+
+    // Use the same selected accent for the entire pill. Choose its ink by
+    // relative luminance so light and dark category colors both remain legible.
+    private var selectionFill: Color {
+        selectionAccent ?? Color.ppAccentText
+    }
+
+    private var selectionInk: Color {
+        let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
+        let color = UIColor(selectionFill).resolvedColor(with: traits)
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        guard color.getRed(&red, green: &green, blue: &blue, alpha: &alpha) else {
+            return .white
+        }
+        func linear(_ component: CGFloat) -> CGFloat {
+            let value = min(max(component, 0), 1)
+            return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        let luminance = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+        return luminance >= 0.179 ? .black : .white
+    }
 
     private var motionIsDisabled: Bool {
         reduceMotion || voiceOverEnabled || switchControlEnabled
@@ -2998,13 +3072,23 @@ struct HomeCategoriesStripView: View {
             withAnimation(selectionAnimation) { onSelect(category) }
         } label: {
             HStack(spacing: PPSpace.xs) {
-                Image(systemName: isSelected ? "checkmark.circle.fill" : HomeCategoryModel.indicatorSymbol(for: category))
-                    .font(.subheadline.weight(isSelected ? .heavy : .semibold))
-                    .foregroundStyle(isSelected ? Color.ppAccentText : Color.homeTextSecondary)
-                    .accessibilityHidden(true)
+                if isSelected {
+                    // The filled circle contrasts with the pill, and the check
+                    // uses the pill color as a distinct second symbol layer.
+                    Image(systemName: "checkmark.circle.fill")
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(selectionFill, selectionInk)
+                        .font(.subheadline.weight(.heavy))
+                        .accessibilityHidden(true)
+                } else {
+                    Image(systemName: HomeCategoryModel.indicatorSymbol(for: category))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.homeTextSecondary)
+                        .accessibilityHidden(true)
+                }
                 Text(title)
                     .font(HomeFont.medium(15))
-                    .foregroundStyle(isSelected ? Color.ppTextPrimary : Color.ppTextSecondary)
+                    .foregroundStyle(isSelected ? selectionInk : Color.ppTextSecondary)
                     .fixedSize(horizontal: true, vertical: true)
             }
             .padding(.horizontal, PPSpace.md)
@@ -3027,8 +3111,8 @@ struct HomeCategoriesStripView: View {
     @ViewBuilder
     private var selectionSurface: some View {
         let shape = RoundedRectangle(cornerRadius: HomeVisualTokens.compactCardCorner + PPSpace.xs, style: .continuous)
-        let surface = shape.fill(Color.ppSoftRose)
-            .overlay { shape.strokeBorder(contrast == .increased ? Color.ppAccentText : Color.clear) }
+        let surface = shape.fill(selectionFill)
+            .overlay { shape.strokeBorder(contrast == .increased ? selectionInk : Color.clear) }
         if motionIsDisabled { surface }
         else { surface.matchedGeometryEffect(id: "home.category.selection", in: focusNamespace) }
     }
@@ -3067,6 +3151,7 @@ struct HomeCategoryRail: View {
             categories: categories,
             selectedCategoryID: selectedID,
             accent: selectedCategoryAccent,
+            selectionAccent: selectedCategoryAccent,
             isRightToLeft: layoutDirection == .rightToLeft,
             reduceMotion: reduceMotion,
             onSelect: onSelect,
@@ -3275,12 +3360,16 @@ struct HomeCategoryRail: View {
         "home-main-kind-all"
     }
 
+    /// Match the Shop card's existing preference exactly. The active marker
+    /// uses the species accent only when the shared category-accent setting is
+    /// enabled; otherwise it stays on the Pure Pets brand accent.
     private var selectedCategoryAccent: Color {
-        guard let selectedID,
+        guard UserDefaults.standard.bool(forKey: "pp.marketplace.usesMainKindAccentColors"),
+              let selectedID,
               let category = categories.first(where: {
                   HomeModelAdapter.mainKindID($0.raw) == selectedID
               }) else {
-            return Color.ppPrimary
+            return Color.ppAccentText
         }
         return Color(uiColor: category.accent)
     }

@@ -191,155 +191,214 @@ private struct AdoptPetList_iPhone: View {
 
     @FocusState private var searchIsFocused: Bool
 
+    private var availableCount: Int {
+        store.pets.filter { $0.visibility == 0 }.count
+    }
+
+    // The peach adoption token needs dark ink to maintain readable contrast.
+    private var adoptionAccentInk: Color {
+        colorScheme == .dark ? Color.ppBackground : Color.ppTextPrimary
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            navigationHeader
-                .zIndex(2)
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: PPSpace.lg) {
+                // One continuous deck, rather than isolated header, hero and filter cards.
+                discoveryDeck
 
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: PPSpace.lg) {
-                    editorialHeroDeck
-
-                    discoveryCockpit
-
-                    if store.shouldShowCachedBanner {
-                        cachedConnectionBanner
-                    }
-
-                    activeStateContent
+                if store.shouldShowCachedBanner {
+                    cachedConnectionBanner
                 }
-                .padding(.horizontal, PPSpace.screenMargin)
-                .padding(.top, PPSpace.md)
-                .padding(.bottom, PPSpace.xxxxl)
+
+                activeStateContent
             }
-            .adoptScrollDismissesKeyboardInteractively()
-            .refreshable {
-                await store.refresh()
-            }
+            .padding(.horizontal, PPSpace.screenMargin)
+            .padding(.top, PPSpace.md)
+            .padding(.bottom, PPSpace.xxxxl)
+        }
+        .adoptScrollDismissesKeyboardInteractively()
+        .refreshable {
+            await store.refresh()
         }
     }
 
-    // MARK: - iPhone Navigation Bar
+    // MARK: - Source-Bound Unified Adoption Discovery Deck
 
-    private var navigationHeader: some View {
-        HStack(spacing: PPSpace.sm) {
-            if let onClose {
-                Button(action: {
-                    AdoptHaptics.impactLight()
-                    onClose()
-                }) {
-                    Image(systemName: layoutDirection == .rightToLeft ? "chevron.right" : "chevron.left")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(Color.ppTextPrimary)
-                        .frame(width: 44, height: 44)
-                        .background(
-                            Color.ppSurface,
-                            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        )
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(
-                                    colorSchemeContrast == .increased
-                                        ? Color.ppTextPrimary.opacity(0.6)
-                                        : Color.ppBorder.opacity(0.72),
-                                    lineWidth: colorSchemeContrast == .increased ? 1.5 : 0.8
-                                )
-                        }
-                }
-                .buttonStyle(AdoptPressStyle())
-                .accessibilityLabel(PPAdoptLang("Back"))
-            }
+    private var discoveryDeck: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            navigationHeader
+                .padding(.bottom, PPSpace.lg)
 
-            // Center Brand Badge
-            AdoptHeartBadge()
+            editorialHeroDeck
+                .padding(.bottom, PPSpace.lg)
 
-            Spacer(minLength: PPSpace.xs)
+            Rectangle()
+                .fill(Color.ppBorder.opacity(0.74))
+                .frame(height: 1)
+                .accessibilityHidden(true)
+                .padding(.bottom, PPSpace.base)
 
-            // Primary Add Action
-            Button(action: {
-                AdoptHaptics.impactMedium()
-                onAddPet()
-            }) {
-                HStack(spacing: 5) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 13, weight: .bold))
-
-                    Text(PPAdoptLang("adopt_list_add_action"))
-                        .font(AdoptFont.bold(14, relativeTo: .subheadline))
-                        .lineLimit(1)
-                }
-                .foregroundStyle(Color.white)
-                .padding(.horizontal, PPSpace.md)
-                .frame(height: 40)
-                .background(
+            discoveryCockpit
+        }
+        .padding(PPSpace.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: PPCorner.hero, style: .continuous)
+                .fill(
                     LinearGradient(
                         colors: [
-                            Color.ppQuickActionAdoption,
-                            Color.ppQuickActionAdoption.opacity(0.88)
+                            Color.ppQuickActionAdoption.opacity(colorScheme == .dark ? 0.16 : 0.09),
+                            Color.ppSurface,
+                            Color.ppSurface
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
-                    ),
-                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    )
                 )
-                .shadow(
-                    color: Color.ppQuickActionAdoption.opacity(colorScheme == .dark ? 0.35 : 0.25),
-                    radius: 8,
-                    y: 3
-                )
-            }
-            .buttonStyle(AdoptPressStyle())
-            .accessibilityLabel(PPAdoptLang("adopt_list_add_action"))
         }
-        .padding(.horizontal, PPSpace.screenMargin)
-        .padding(.top, PPSpace.xs)
-        .padding(.bottom, PPSpace.sm)
+        .overlay {
+            RoundedRectangle(cornerRadius: PPCorner.hero, style: .continuous)
+                .strokeBorder(
+                    colorSchemeContrast == .increased
+                        ? Color.ppTextPrimary.opacity(0.5)
+                        : Color.ppBorder.opacity(0.8),
+                    lineWidth: colorSchemeContrast == .increased ? 1.5 : 0.8
+                )
+        }
     }
 
-    // MARK: - iPhone Warm Editorial Hero Deck
+    private var navigationHeader: some View {
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: PPSpace.sm) {
+                    HStack(spacing: PPSpace.sm) {
+                        backButton
+                        brandIdentity
+                        Spacer(minLength: 0)
+                    }
+                    addPetButton
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                HStack(spacing: PPSpace.sm) {
+                    backButton
+                    brandIdentity
+                    Spacer(minLength: PPSpace.xs)
+                    addPetButton
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var backButton: some View {
+        if let onClose {
+            Button(action: {
+                AdoptHaptics.impactLight()
+                onClose()
+            }) {
+                Image(systemName: layoutDirection == .rightToLeft ? "chevron.right" : "chevron.left")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .frame(width: 44, height: 44)
+                    .background(
+                        Color.ppSecondarySurface.opacity(0.8),
+                        in: RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
+                    )
+            }
+            .buttonStyle(AdoptPressStyle())
+            .accessibilityLabel(PPAdoptLang("Back"))
+        }
+    }
+
+    private var brandIdentity: some View {
+        HStack(spacing: PPSpace.xs) {
+            Image(systemName: "heart.fill")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(Color.ppQuickActionAdoption)
+                .frame(width: 32, height: 32)
+                .background(
+                    Color.ppQuickActionAdoption.opacity(0.14),
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                )
+                .accessibilityHidden(true)
+
+            Text(PPAdoptLang("adopt_list_eyebrow"))
+                .font(AdoptFont.bold(18, relativeTo: .headline))
+                .foregroundStyle(Color.ppTextPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var addPetButton: some View {
+        Button(action: {
+            AdoptHaptics.impactMedium()
+            onAddPet()
+        }) {
+            HStack(spacing: PPSpace.xs) {
+                Image(systemName: "plus")
+                    .font(.system(size: 15, weight: .bold))
+                    .accessibilityHidden(true)
+
+                Text(PPAdoptLang("adopt_list_add_action"))
+                    .font(AdoptFont.bold(15, relativeTo: .headline))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(adoptionAccentInk)
+            .padding(.horizontal, PPSpace.md)
+            .frame(minHeight: 44)
+            .background(
+                Color.ppQuickActionAdoption,
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+            )
+        }
+        .buttonStyle(AdoptPressStyle())
+        .accessibilityLabel(PPAdoptLang("adopt_list_add_action"))
+    }
 
     private var editorialHeroDeck: some View {
-        VStack(alignment: .leading, spacing: PPSpace.xs) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
+            HStack(spacing: PPSpace.xs) {
                 Circle()
-                    .fill(Color.green)
+                    .fill(availableCount > 0 ? Color.green : Color.ppTextTertiary)
                     .frame(width: 8, height: 8)
+                    .accessibilityHidden(true)
 
-                let availableCount = store.pets.filter { $0.visibility == 0 }.count
                 Text(String(format: PPAdoptLang("adopt_list_count_format"), availableCount))
-                    .font(AdoptFont.bold(12, relativeTo: .caption))
-                    .foregroundStyle(Color.ppQuickActionAdoption)
+                    .font(AdoptFont.bold(13, relativeTo: .caption))
+                    .foregroundStyle(Color.ppTextPrimary)
             }
             .padding(.horizontal, PPSpace.sm)
             .padding(.vertical, 4)
-            .background(Color.ppQuickActionAdoption.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(
+                Color.ppQuickActionAdoption.opacity(0.11),
+                in: Capsule()
+            )
 
             Text(PPAdoptLang("adopt_list_title"))
-                .font(AdoptFont.bold(32, relativeTo: .largeTitle))
+                .font(AdoptFont.bold(31, relativeTo: .largeTitle))
                 .foregroundStyle(Color.ppTextPrimary)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                .minimumScaleFactor(0.84)
+                .minimumScaleFactor(0.9)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
 
             Text(PPAdoptLang("adopt_list_subtitle"))
-                .font(AdoptFont.regular(14, relativeTo: .subheadline))
+                .font(AdoptFont.regular(15, relativeTo: .subheadline))
                 .foregroundStyle(Color.ppTextSecondary)
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(PPSpace.base)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Color.ppBorder, lineWidth: 0.75))
     }
 
-    // MARK: - iPhone Discovery Cockpit
-
     private var discoveryCockpit: some View {
-        VStack(alignment: .leading, spacing: PPSpace.sm) {
+        VStack(alignment: .leading, spacing: PPSpace.md) {
             AdoptSearchField(
                 searchText: $store.searchText,
-                isFocused: $searchIsFocused
+                isFocused: $searchIsFocused,
+                embeddedInDeck: true
             )
 
             speciesSelectorBar
@@ -355,17 +414,15 @@ private struct AdoptPetList_iPhone: View {
     private var speciesSelectorBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: PPSpace.xs) {
-                // All Chip
                 speciesChip(
                     title: PPAdoptLang("All"),
                     symbol: "square.grid.2x2.fill",
-                    count: store.pets.filter { $0.visibility == 0 }.count,
+                    count: availableCount,
                     isSelected: store.selectedKindID == 0
                 ) {
                     store.selectedKindID = 0
                 }
 
-                // Dynamic Kinds from MainKindsArrayManager
                 if let kinds = MainKindsArrayManager.shared().mainKindsArray as? [MainKindsModel] {
                     ForEach(kinds, id: \.id) { kind in
                         let name = kind.localizedName
@@ -383,8 +440,9 @@ private struct AdoptPetList_iPhone: View {
                     }
                 }
             }
-            .padding(.vertical, 2)
+            .padding(.vertical, 1)
         }
+        .accessibilityElement(children: .contain)
     }
 
     private func speciesChip(
@@ -398,82 +456,90 @@ private struct AdoptPetList_iPhone: View {
             AdoptHaptics.selection()
             action()
         }) {
-            HStack(spacing: 6) {
+            HStack(spacing: PPSpace.xs) {
                 Image(systemName: symbol)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(isSelected ? Color.white : Color.ppQuickActionAdoption)
+                    .font(.system(size: 13, weight: .semibold))
+                    .accessibilityHidden(true)
 
                 Text(title)
-                    .font(AdoptFont.bold(13, relativeTo: .subheadline))
-                    .foregroundStyle(isSelected ? Color.white : Color.ppTextPrimary)
+                    .font(AdoptFont.bold(14, relativeTo: .subheadline))
+                    .fixedSize(horizontal: false, vertical: true)
 
                 if count > 0 {
                     Text("\(count)")
-                        .font(AdoptFont.bold(11, relativeTo: .caption2))
-                        .foregroundStyle(isSelected ? Color.white.opacity(0.9) : Color.ppTextSecondary)
+                        .font(AdoptFont.bold(12, relativeTo: .caption))
                         .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
+                        .padding(.vertical, 2)
                         .background(
-                            (isSelected ? Color.black.opacity(0.18) : Color.ppSecondarySurface),
-                            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            isSelected ? Color.black.opacity(0.12) : Color.ppSurface,
+                            in: Capsule()
                         )
                 }
             }
+            .foregroundStyle(isSelected ? adoptionAccentInk : Color.ppTextPrimary)
             .padding(.horizontal, PPSpace.md)
-            .frame(height: 38)
+            .frame(minHeight: 44)
             .background(
-                isSelected
-                    ? Color.ppQuickActionAdoption
-                    : Color.ppSurface,
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                isSelected ? Color.ppQuickActionAdoption : Color.ppSecondarySurface,
+                in: Capsule()
             )
             .overlay {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(
-                        isSelected
-                            ? Color.ppQuickActionAdoption
-                            : Color.ppBorder.opacity(0.7),
-                        lineWidth: isSelected ? 1.2 : 0.8
+                if colorSchemeContrast == .increased {
+                    Capsule().strokeBorder(
+                        isSelected ? Color.white : Color.ppTextPrimary,
+                        lineWidth: 1.3
                     )
+                }
             }
-            .shadow(
-                color: isSelected ? Color.ppQuickActionAdoption.opacity(0.22) : Color.clear,
-                radius: 4,
-                y: 2
-            )
         }
-        .buttonStyle(AdoptPressStyle(pressedScale: 0.96))
+        .buttonStyle(AdoptPressStyle())
         .accessibilityLabel("\(title), \(count)")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 
     private var genderSelectorBar: some View {
-        HStack(spacing: PPSpace.xs) {
-            genderChip(
-                title: PPAdoptLang("All"),
-                symbol: "pawprint.fill",
-                isSelected: store.selectedGender.isEmpty
-            ) {
-                store.selectedGender = ""
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(spacing: PPSpace.xs) {
+                    genderChips
+                }
+            } else {
+                HStack(spacing: PPSpace.xs) {
+                    genderChips
+                }
             }
+        }
+        .padding(PPSpace.xs)
+        .background(
+            Color.ppSecondarySurface.opacity(0.86),
+            in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
+        )
+    }
 
-            genderChip(
-                title: PPAdoptLang("Male"),
-                symbol: "figure.stand",
-                isSelected: store.selectedGender == "male"
-            ) {
-                store.selectedGender = store.selectedGender == "male" ? "" : "male"
-            }
+    @ViewBuilder
+    private var genderChips: some View {
+        genderChip(
+            title: PPAdoptLang("All"),
+            symbol: "pawprint.fill",
+            isSelected: store.selectedGender.isEmpty
+        ) {
+            store.selectedGender = ""
+        }
 
-            genderChip(
-                title: PPAdoptLang("Female"),
-                symbol: "person.fill",
-                isSelected: store.selectedGender == "female"
-            ) {
-                store.selectedGender = store.selectedGender == "female" ? "" : "female"
-            }
+        genderChip(
+            title: PPAdoptLang("Male"),
+            symbol: "figure.stand",
+            isSelected: store.selectedGender == "male"
+        ) {
+            store.selectedGender = store.selectedGender == "male" ? "" : "male"
+        }
 
-            Spacer(minLength: 0)
+        genderChip(
+            title: PPAdoptLang("Female"),
+            symbol: "person.fill",
+            isSelected: store.selectedGender == "female"
+        ) {
+            store.selectedGender = store.selectedGender == "female" ? "" : "female"
         }
     }
 
@@ -487,71 +553,66 @@ private struct AdoptPetList_iPhone: View {
             AdoptHaptics.selection()
             action()
         }) {
-            HStack(spacing: 5) {
+            HStack(spacing: PPSpace.xs) {
                 Image(systemName: symbol)
-                    .font(.system(size: 11, weight: .bold))
+                    .font(.system(size: 12, weight: .semibold))
+                    .accessibilityHidden(true)
 
                 Text(title)
-                    .font(AdoptFont.medium(12, relativeTo: .caption))
+                    .font(AdoptFont.bold(14, relativeTo: .subheadline))
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .foregroundStyle(isSelected ? Color.ppQuickActionAdoption : Color.ppTextSecondary)
-            .padding(.horizontal, PPSpace.sm)
-            .frame(height: 32)
+            .foregroundStyle(isSelected ? Color.ppTextPrimary : Color.ppTextSecondary)
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: 44)
             .background(
-                isSelected
-                    ? Color.ppQuickActionAdoption.opacity(colorScheme == .dark ? 0.24 : 0.14)
-                    : Color.ppSurface,
-                in: RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
+                isSelected ? Color.ppSurface : Color.clear,
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
             )
             .overlay {
-                RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
-                    .strokeBorder(
-                        isSelected
-                            ? Color.ppQuickActionAdoption
-                            : Color.ppBorder.opacity(0.6),
-                        lineWidth: isSelected ? 1.2 : 0.8
-                    )
+                if isSelected && colorSchemeContrast == .increased {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(Color.ppQuickActionAdoption, lineWidth: 1.5)
+                }
             }
         }
-        .buttonStyle(AdoptPressStyle(pressedScale: 0.96))
+        .buttonStyle(AdoptPressStyle())
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 
     private var activeFiltersBanner: some View {
         HStack(spacing: PPSpace.xs) {
             Image(systemName: "line.3.horizontal.decrease.circle.fill")
-                .font(.system(size: 14, weight: .bold))
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Color.ppQuickActionAdoption)
+                .accessibilityHidden(true)
 
             Text(String(format: PPAdoptLang("adopt_list_filtered_count_format"), store.filteredPets.count))
-                .font(AdoptFont.bold(12, relativeTo: .caption))
+                .font(AdoptFont.bold(13, relativeTo: .caption))
                 .foregroundStyle(Color.ppTextPrimary)
+                .fixedSize(horizontal: false, vertical: true)
 
-            Spacer()
+            Spacer(minLength: PPSpace.xs)
 
             Button(action: {
                 AdoptHaptics.impactLight()
                 store.clearFilters()
             }) {
-                HStack(spacing: 3) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .bold))
-                    Text(PPAdoptLang("ClearFilters"))
-                        .font(AdoptFont.bold(12, relativeTo: .caption))
-                }
-                .foregroundStyle(Color.ppQuickActionAdoption)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Color.ppQuickActionAdoption.opacity(0.12), in: Capsule())
+                Text(PPAdoptLang("ClearFilters"))
+                    .font(AdoptFont.bold(13, relativeTo: .caption))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .padding(.horizontal, PPSpace.sm)
+                    .frame(minHeight: 44)
             }
             .buttonStyle(AdoptPressStyle())
         }
-        .padding(.horizontal, PPSpace.md)
-        .padding(.vertical, 8)
-        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
-                .strokeBorder(Color.ppQuickActionAdoption.opacity(0.3), lineWidth: 0.8)
-        }
+        .padding(.horizontal, PPSpace.sm)
+        .padding(.vertical, 2)
+        .background(
+            Color.ppQuickActionAdoption.opacity(0.07),
+            in: RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
+        )
     }
 
     // MARK: - iPhone Content States
@@ -1554,6 +1615,7 @@ private struct AdoptSearchField: View {
     @Binding var searchText: String
     var isFocused: FocusState<Bool>.Binding
     var shortcutHint: String? = nil
+    var embeddedInDeck: Bool = false
 
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
@@ -1582,9 +1644,10 @@ private struct AdoptSearchField: View {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(Color.ppTextTertiary)
-                        .frame(width: 32, height: 32)
+                        .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(PPAdoptLang("adopt_list_clear_search"))
             } else if let shortcutHint {
                 Text(shortcutHint)
                     .font(AdoptFont.bold(10, relativeTo: .caption2))
@@ -1595,8 +1658,11 @@ private struct AdoptSearchField: View {
             }
         }
         .padding(.horizontal, PPSpace.md)
-        .frame(height: 46)
-        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+        .frame(minHeight: embeddedInDeck ? 52 : 46)
+        .background(
+            embeddedInDeck ? Color.ppSecondarySurface : Color.ppSurface,
+            in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
+        )
         .overlay {
             RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
                 .strokeBorder(

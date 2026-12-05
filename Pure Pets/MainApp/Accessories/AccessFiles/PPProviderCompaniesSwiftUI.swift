@@ -55,6 +55,7 @@ final class PPProviderCompaniesStore: ObservableObject {
     @Published private(set) var records: [PPProviderStorefrontProviderRecord] = []
     @Published var searchQuery = ""
     @Published var discoveryMode: DiscoveryMode = .recommended
+    @Published var selectedBrowseCategoryID: Int?
     @Published var prefersCompactLayout = false
     @Published private(set) var phase: Phase = .loading
     @Published private var favorites = Set<String>()
@@ -92,6 +93,16 @@ final class PPProviderCompaniesStore: ObservableObject {
             }
         }
 
+        if let selectedBrowseCategoryID {
+            let categoryIDs = browseCategoryIDs(for: selectedBrowseCategoryID)
+            candidates = candidates.filter { record in
+                record.items.contains { item in
+                    categoryIDs.contains(item.petMainCategoryID) &&
+                    !item.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                }
+            }
+        }
+
         if discoveryMode == .featured {
             candidates = candidates.filter(\.verified)
         }
@@ -100,7 +111,24 @@ final class PPProviderCompaniesStore: ObservableObject {
     }
 
     var hasActiveFilter: Bool {
-        !normalized(searchQuery).isEmpty || discoveryMode == .featured
+        !normalized(searchQuery).isEmpty ||
+        discoveryMode == .featured ||
+        selectedBrowseCategoryID != nil
+    }
+
+    func selectBrowseCategory(_ categoryID: Int) {
+        selectedBrowseCategoryID = selectedBrowseCategoryID == categoryID ? nil : categoryID
+    }
+
+    func browseCategoryIDs(for categoryID: Int) -> Set<Int> {
+        switch categoryID {
+        case 1:
+            return [1, 11]
+        case 8:
+            return [8, 12]
+        default:
+            return [categoryID]
+        }
     }
 
     func configure(
@@ -123,6 +151,7 @@ final class PPProviderCompaniesStore: ObservableObject {
             records = []
             searchQuery = ""
             discoveryMode = .recommended
+            selectedBrowseCategoryID = nil
             favorites = []
         }
     }
@@ -203,89 +232,192 @@ final class PPProviderCompaniesStore: ObservableObject {
 
 // MARK: - Screen View
 
+private struct PPProviderBrowseSuggestion: Identifiable {
+    let id: Int
+    let titleKey: String
+    let symbolName: String
+}
+
+// Shared, flat commerce chrome. Matches the Order Details navigation geometry.
+struct PPStorefrontControlSurface: ViewModifier {
+    var emphasized = false
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    init(emphasized: Bool = false) {
+        self.emphasized = emphasized
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .background(emphasized ? Color.ppPrimary.opacity(0.10) : Color.ppSurfaceElevated,
+                        in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(contrast == .increased ? Color.ppTextSecondary : Color.ppSurfaceBorder,
+                                  lineWidth: contrast == .increased ? 1.5 : 1)
+            }
+    }
+}
+
 struct PPProviderCompaniesScreen: View {
     @ObservedObject var store: PPProviderCompaniesStore
     let onOpenStorefront: (PPProviderStorefrontProviderRecord) -> Void
     var onDismiss: (() -> Void)? = nil
-
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @FocusState private var searchFocused: Bool
+
+    private var browseSuggestions: [PPProviderBrowseSuggestion] {
+        let availableKinds = Set(
+            store.records.flatMap { record in
+                record.items
+                    .filter { !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                    .map { $0.petMainCategoryID }
+            }
+        )
+
+        let candidates: [PPProviderBrowseSuggestion] = [
+            PPProviderBrowseSuggestion(
+                id: 5,
+                titleKey: "home_species_5_definite",
+                symbolName: "cat.fill"
+            ),
+            PPProviderBrowseSuggestion(
+                id: 6,
+                titleKey: "home_species_6_definite",
+                symbolName: "dog.fill"
+            ),
+            PPProviderBrowseSuggestion(
+                id: 1,
+                titleKey: "home_species_1_definite",
+                symbolName: "bird.fill"
+            ),
+            PPProviderBrowseSuggestion(
+                id: 7,
+                titleKey: "home_species_7_definite",
+                symbolName: "fish.fill"
+            ),
+            PPProviderBrowseSuggestion(
+                id: 8,
+                titleKey: "community_species_rabbit",
+                symbolName: "hare.fill"
+            )
+        ]
+
+        return candidates.filter { suggestion in
+            store.browseCategoryIDs(for: suggestion.id)
+                .contains { availableKinds.contains($0) }
+        }
+    }
+
+    @ViewBuilder
+    private var discoverySuggestions: some View {
+        let suggestions = browseSuggestions
+        if !suggestions.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Color.ppPrimary)
+                    Text(PPProviderStorefrontL10n.text("home_nav_search_trending"))
+                        .font(.custom("Beiruti-Bold", size: 14, relativeTo: .subheadline))
+                        .foregroundStyle(Color.ppTextPrimary)
+                    Text(PPProviderStorefrontL10n.text("home_shortcuts_categories_detail"))
+                        .font(.custom("Beiruti-Medium", size: 12, relativeTo: .caption))
+                        .foregroundStyle(Color.ppTextSecondary)
+                }
+
+                PPProviderBrowseCategoryRail(
+                    suggestions: suggestions,
+                    selection: store.selectedBrowseCategoryID,
+                    onSelect: { store.selectBrowseCategory($0) }
+                )
+                // Expand the scroll viewport, not the surrounding page content.
+                // The logical trailing edge is flush in Arabic and English.
+                .padding(.horizontal, -PPSpace.base)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(PPProviderStorefrontL10n.text("home_nav_search_trending"))
+        }
+    }
 
     var body: some View {
-        VStack(spacing: 0) {
-            discoveryHeader
-            ScrollView {
-                VStack(alignment: .leading, spacing: PPSpace.lg) {
-                    discoveryFilterPills
-                    content
-                }
-                .padding(.horizontal, PPSpace.base)
-                .padding(.top, PPSpace.md)
-                .padding(.bottom, PPSpace.xl)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                discoveryHeader
+                discoveryHub
+                content
             }
+            .padding(.horizontal, PPSpace.base)
+            .padding(.top, PPSpace.sm)
+            .padding(.bottom, PPSpace.xl)
+            .frame(maxWidth: 1080)
+            .frame(maxWidth: .infinity)
         }
+        .safeAreaInset(edge: .top, spacing: 0) { navigationHeader }
         .background(Color.ppBackground.ignoresSafeArea())
-        .animation(
-            reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.88),
-            value: store.prefersCompactLayout
-        )
         .accessibilityIdentifier("providerCompaniesSwiftUIScreen")
     }
 
-    private var discoveryHeader: some View {
-        VStack(spacing: PPSpace.sm) {
-            HStack(spacing: PPSpace.sm) {
-                if let onDismiss = onDismiss {
-                    Button {
-                        if !reduceMotion {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        }
-                        onDismiss()
-                    } label: {
-                        Image(systemName: "chevron.backward")
-                            .font(.system(size: 16, weight: .bold))
-                            .frame(width: 42, height: 42)
-                            .foregroundStyle(Color.ppTextPrimary)
-                            .background(Color.ppSurface, in: navBarButtonShape)
-                            .overlay {
-                                navBarButtonShape.strokeBorder(Color.ppSurfaceBorder.opacity(0.8), lineWidth: 0.8)
-                            }
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(navBarButtonShape)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(PPProviderStorefrontL10n.text("Back"))
+    private var navigationHeader: some View {
+        HStack(spacing: PPSpace.sm) {
+            if let onDismiss = onDismiss {
+                Button { searchFocused = false; onDismiss() } label: {
+                    Image(systemName: "chevron.backward")
+                        .font(.system(size: 17, weight: .bold))
+                        .frame(width: 44, height: 44)
+                        .modifier(PPStorefrontControlSurface())
                 }
-
-                VStack(alignment: .leading, spacing: PPSpace.xxs) {
-                    HStack(spacing: 6) {
-                        Text(store.categoryTitle)
-                            .font(.custom("Beiruti-Bold", size: 24, relativeTo: .title2))
-                            .foregroundStyle(Color.ppTextPrimary)
-                            .lineLimit(1)
-
-                        Image(systemName: store.isPharmacy ? "cross.case.fill" : "storefront.fill")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(Color.ppPrimary)
-                    }
-
-                    Text(store.categorySupportText)
-                        .font(.custom("Beiruti-Regular", size: 13.5, relativeTo: .subheadline))
-                        .foregroundStyle(Color.ppTextSecondary)
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: PPSpace.sm)
-
-                layoutToggle
+                .buttonStyle(.plain)
+                .accessibilityLabel(PPProviderStorefrontL10n.text("Back"))
             }
+            Text(store.categoryTitle)
+                .font(.custom("Beiruti-Bold", size: 19, relativeTo: .headline))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
+                    store.prefersCompactLayout.toggle()
+                }
+            } label: {
+                Image(systemName: store.prefersCompactLayout ? "square.grid.2x2" : "list.bullet")
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(width: 44, height: 44)
+                    .modifier(PPStorefrontControlSurface(emphasized: store.prefersCompactLayout))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(PPProviderStorefrontL10n.text(store.prefersCompactLayout
+                ? "provider_companies_layout_toggle_grid" : "provider_companies_layout_toggle_list"))
+            .accessibilityHint(PPProviderStorefrontL10n.text("provider_companies_layout_toggle_hint"))
+        }
+        .foregroundStyle(Color.ppTextPrimary)
+        .padding(.horizontal, PPSpace.base)
+        .padding(.vertical, PPSpace.xs)
+        .frame(maxWidth: 1080)
+        .frame(maxWidth: .infinity)
+        .background(Color.ppBackground)
+    }
 
-            // Search Bar with Frosted Glass Morph
+    private var discoveryHeader: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(store.categorySupportText, systemImage: store.isPharmacy ? "cross.case.fill" : "storefront.fill")
+                .font(.custom("Beiruti-Medium", size: 14, relativeTo: .subheadline))
+                .foregroundStyle(Color.ppTextSecondary)
+            Text(PPProviderStorefrontL10n.text(store.isPharmacy ? "provider_atlas_pharmacy_headline" : "provider_atlas_market_headline"))
+                .font(.custom("Beiruti-Bold", size: 31, relativeTo: .largeTitle))
+                .foregroundStyle(Color.ppTextPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    private var discoveryHub: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            discoverySuggestions
+
             HStack(spacing: PPSpace.sm) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Color.ppPrimary)
                     .accessibilityHidden(true)
 
@@ -293,812 +425,608 @@ struct PPProviderCompaniesScreen: View {
                     PPProviderStorefrontL10n.text("provider_companies_search_placeholder"),
                     text: $store.searchQuery
                 )
-                .font(.custom("Beiruti-Medium", size: 15, relativeTo: .body))
-                .foregroundStyle(Color.ppTextPrimary)
+                .font(.custom("Beiruti-Medium", size: 17, relativeTo: .body))
                 .textInputAutocapitalization(.never)
                 .disableAutocorrection(true)
+                .submitLabel(.search)
+                .focused($searchFocused)
+                .onSubmit { searchFocused = false }
                 .accessibilityLabel(
                     PPProviderStorefrontL10n.text("provider_companies_search_placeholder")
                 )
 
                 if !store.searchQuery.isEmpty {
-                    Button {
-                        store.searchQuery = ""
-                    } label: {
+                    Button { store.searchQuery = "" } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 16))
                             .foregroundStyle(Color.ppTextSecondary)
+                            .frame(width: 40, height: 40)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(
                         PPProviderStorefrontL10n.text("marketplace_category_clear")
                     )
                 }
+
+                Menu {
+                    ForEach(PPProviderCompaniesStore.DiscoveryMode.allCases) { mode in
+                        Button {
+                            guard store.discoveryMode != mode else { return }
+                            UISelectionFeedbackGenerator().selectionChanged()
+                            store.discoveryMode = mode
+                        } label: {
+                            if store.discoveryMode == mode {
+                                Label(
+                                    PPProviderStorefrontL10n.text(mode.titleKey),
+                                    systemImage: "checkmark"
+                                )
+                            } else {
+                                Label(
+                                    PPProviderStorefrontL10n.text(mode.titleKey),
+                                    systemImage: mode.symbolName
+                                )
+                            }
+                        }
+                    }
+                } label: {
+                    ZStack(alignment: .topTrailing) {
+                        Image(systemName: "line.3.horizontal.decrease.circle")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(
+                                store.hasActiveFilter
+                                    ? Color.ppPrimary
+                                    : Color.ppTextSecondary
+                            )
+                            .frame(width: 44, height: 44)
+
+                        if store.hasActiveFilter {
+                            Circle()
+                                .fill(Color.ppPrimary)
+                                .frame(width: 8, height: 8)
+                                .overlay {
+                                    Circle().stroke(Color.ppSurface, lineWidth: 2)
+                                }
+                                .offset(x: -3, y: 5)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .menuOrder(.fixed)
+                .accessibilityLabel(
+                    PPProviderStorefrontL10n.text("filterPPAction")
+                )
+                .accessibilityValue(
+                    store.hasActiveFilter
+                        ? PPProviderStorefrontL10n.text(store.discoveryMode.titleKey)
+                        : ""
+                )
+                .accessibilityIdentifier("providerCompanies.discoveryFilterMenu")
             }
-            .padding(.horizontal, PPSpace.base)
-            .frame(minHeight: 46)
-            .background(Color.ppSurface, in: Capsule(style: .continuous))
+            .padding(.leading, 14)
+            .padding(.trailing, 6)
+            .frame(minHeight: 52)
+            .background(
+                Color.ppSurface,
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+            )
             .overlay {
-                Capsule(style: .continuous)
-                    .stroke(
-                        Color.ppPrimary.opacity(store.searchQuery.isEmpty ? 0.16 : 0.44),
-                        lineWidth: contrast == .increased ? 1.4 : 0.9
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(
+                        searchFocused || store.hasActiveFilter
+                            ? Color.ppPrimary.opacity(0.42)
+                            : Color.ppSurfaceBorder,
+                        lineWidth: searchFocused || store.hasActiveFilter ? 1.2 : 1
                     )
             }
-            .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.20 : 0.04), radius: 8, y: 3)
-        }
-        .padding(.horizontal, PPSpace.base)
-        .padding(.top, PPSpace.base)
-        .padding(.bottom, PPSpace.xs)
-        .background(Color.ppBackground)
-    }
 
-    private var discoveryFilterPills: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: PPSpace.sm) {
-                ForEach(PPProviderCompaniesStore.DiscoveryMode.allCases) { mode in
-                    let isSelected = store.discoveryMode == mode
-                    Button {
-                        if !reduceMotion {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        }
-                        store.discoveryMode = mode
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: mode.symbolName)
-                                .font(.system(size: 11, weight: .bold))
-                            Text(PPProviderStorefrontL10n.text(mode.titleKey))
-                                .font(.custom("Beiruti-Bold", size: 13, relativeTo: .caption))
-                        }
-                        .padding(.horizontal, 14)
-                        .frame(height: 34)
-                        .foregroundStyle(isSelected ? Color.white : Color.ppTextPrimary)
-                        .background(
-                            isSelected ? Color.ppPrimary : Color.ppSurface,
-                            in: Capsule(style: .continuous)
-                        )
-                        .overlay {
-                            Capsule(style: .continuous)
-                                .stroke(
-                                    isSelected ? Color.clear : Color.ppSurfaceBorder.opacity(0.8),
-                                    lineWidth: 0.8
-                                )
-                        }
-                        .shadow(color: isSelected ? Color.ppPrimary.opacity(0.24) : Color.clear, radius: 6, y: 2)
-                    }
-                    .buttonStyle(.plain)
+            PPProviderDiscoveryFilterRail(selection: $store.discoveryMode)
+
+            if store.phase == .loaded {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(PPProviderStorefrontL10n.text(
+                        store.isPharmacy
+                            ? "provider_companies_section_title_pharmacy"
+                            : "provider_companies_section_title_marketplace"
+                    ))
+                    .font(.custom("Beiruti-Bold", size: 19, relativeTo: .headline))
+                    .accessibilityAddTraits(.isHeader)
+
+                    Spacer(minLength: 4)
+
+                    Text(PPProviderStorefrontL10n.format(
+                        store.isPharmacy
+                            ? "provider_companies_count_pharmacy_format"
+                            : "provider_companies_count_marketplace_format",
+                        store.visibleRecords.count
+                    ))
+                    .font(.custom("Beiruti-Medium", size: 14, relativeTo: .subheadline))
+                    .foregroundStyle(Color.ppTextSecondary)
                 }
+                .padding(.top, 2)
             }
-            .padding(.vertical, PPSpace.xxs)
         }
-    }
-
-    private var navBarButtonShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
-    }
-
-    private var layoutToggle: some View {
-        Button {
-            store.prefersCompactLayout.toggle()
-            if !reduceMotion {
-                UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-            }
-        } label: {
-            Image(
-                systemName: store.prefersCompactLayout
-                    ? "square.grid.2x2.fill"
-                    : "rectangle.grid.1x2.fill"
-            )
-            .font(.system(size: 14, weight: .semibold))
-            .frame(width: 42, height: 42)
-            .foregroundStyle(store.prefersCompactLayout ? Color.ppPrimary : Color.ppTextSecondary)
-            .background(
-                store.prefersCompactLayout ? Color.ppPrimary.opacity(0.14) : Color.ppSurface,
-                in: navBarButtonShape
-            )
-            .overlay {
-                navBarButtonShape.strokeBorder(Color.ppSurfaceBorder.opacity(0.8), lineWidth: 0.8)
-            }
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(navBarButtonShape)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(
-            PPProviderStorefrontL10n.text(
-                store.prefersCompactLayout
-                    ? "provider_companies_layout_toggle_grid"
-                    : "provider_companies_layout_toggle_list"
-            )
-        )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("providerCompanies.discoveryHub")
     }
 
     @ViewBuilder
     private var content: some View {
         switch store.phase {
         case .loading:
-            PPProviderCompaniesStateView(
-                symbol: "shippingbox",
-                title: PPProviderStorefrontL10n.text("provider_companies_loading_title"),
-                subtitle: PPProviderStorefrontL10n.text("provider_companies_loading_subtitle"),
-                isLoading: true,
-                retry: nil
-            )
+            state("shippingbox", "provider_companies_loading_title", "provider_companies_loading_subtitle", loading: true)
         case .failed:
-            PPProviderCompaniesStateView(
-                symbol: "wifi.exclamationmark",
-                title: PPProviderStorefrontL10n.text("provider_companies_error_title"),
-                subtitle: PPProviderStorefrontL10n.text("provider_companies_error_subtitle"),
-                isLoading: false,
-                retry: store.retry
-            )
+            state("wifi.exclamationmark", "provider_companies_error_title", "provider_companies_error_subtitle", actionTitle: "provider_retry", action: store.retry)
         case .empty:
-            PPProviderCompaniesStateView(
-                symbol: store.isPharmacy ? "cross.case" : "shippingbox",
-                title: PPProviderStorefrontL10n.text(
-                    store.isPharmacy
-                        ? "provider_companies_empty_title_pharmacy"
-                        : "provider_companies_empty_title_marketplace"
-                ),
-                subtitle: PPProviderStorefrontL10n.text(
-                    store.isPharmacy
-                        ? "provider_companies_empty_subtitle_pharmacy"
-                        : "provider_companies_empty_subtitle_marketplace"
-                ),
-                isLoading: false,
-                retry: nil
-            )
+            state(store.isPharmacy ? "cross.case" : "shippingbox",
+                  store.isPharmacy ? "provider_companies_empty_title_pharmacy" : "provider_companies_empty_title_marketplace",
+                  store.isPharmacy ? "provider_companies_empty_subtitle_pharmacy" : "provider_companies_empty_subtitle_marketplace")
         case .loaded:
             if store.visibleRecords.isEmpty {
-                PPProviderCompaniesStateView(
-                    symbol: store.hasActiveFilter ? "magnifyingglass" : "checkmark.seal",
-                    title: PPProviderStorefrontL10n.text(
-                        store.hasActiveFilter
-                            ? "provider_companies_no_results_title"
-                            : "provider_companies_no_featured_title"
-                    ),
-                    subtitle: PPProviderStorefrontL10n.text(
-                        store.hasActiveFilter
-                            ? "provider_companies_no_results_subtitle"
-                            : "provider_companies_no_featured_subtitle"
-                    ),
-                    isLoading: false,
-                    retry: nil
-                )
+                state("magnifyingglass", "provider_companies_no_results_title", "provider_companies_no_results_subtitle",
+                      actionTitle: "provider_atlas_reset", action: {
+                          store.searchQuery = ""
+                          store.discoveryMode = .recommended
+                          store.selectedBrowseCategoryID = nil
+                      })
             } else {
-                LazyVStack(spacing: PPSpace.md) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14),
+                    count: sizeClass == .regular && !dynamicTypeSize.isAccessibilitySize && !store.prefersCompactLayout ? 2 : 1), spacing: 14) {
                     ForEach(store.visibleRecords, id: \.ownerID) { record in
-                        PPProviderCompanySwiftUICard(
-                            record: record,
-                            isCompact: store.prefersCompactLayout,
+                        PPProviderCompanySwiftUICard(record: record, isCompact: store.prefersCompactLayout,
                             isFavorite: store.isFavorite(record.ownerID),
-                            onFavorite: {
-                                store.toggleFavorite(for: record.ownerID)
-                            },
-                            onOpen: {
-                                onOpenStorefront(record)
-                            }
-                        )
+                            onFavorite: { store.toggleFavorite(for: record.ownerID) },
+                            onOpen: { searchFocused = false; onOpenStorefront(record) })
                     }
                 }
             }
         }
     }
-}
 
-// MARK: - State View
-
-private struct PPProviderCompaniesStateView: View {
-    let symbol: String
-    let title: String
-    let subtitle: String
-    let isLoading: Bool
-    let retry: (() -> Void)?
-
-    var body: some View {
-        VStack(spacing: PPSpace.md) {
-            ZStack {
-                Circle()
-                    .fill(Color.ppPrimary.opacity(0.12))
-                    .frame(width: 68, height: 68)
-
-                if isLoading {
-                    ProgressView()
-                        .tint(Color.ppPrimary)
-                        .scaleEffect(1.2)
-                } else {
-                    Image(systemName: symbol)
-                        .font(.system(size: 28, weight: .semibold))
-                        .foregroundStyle(Color.ppPrimary)
-                }
-            }
-
-            VStack(spacing: PPSpace.xxs) {
-                Text(title)
-                    .font(.custom("Beiruti-Bold", size: 18, relativeTo: .headline))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .multilineTextAlignment(.center)
-
-                Text(subtitle)
-                    .font(.custom("Beiruti-Regular", size: 14, relativeTo: .body))
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .multilineTextAlignment(.center)
-            }
-
-            if let retry = retry {
-                Button(PPProviderStorefrontL10n.text("provider_retry"), action: retry)
-                    .font(.custom("Beiruti-Bold", size: 14, relativeTo: .headline))
-                    .buttonStyle(.borderedProminent)
-                    .tint(Color.ppPrimary)
+    private func state(_ symbol: String, _ title: String, _ subtitle: String, loading: Bool = false,
+                       actionTitle: String? = nil, action: (() -> Void)? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if loading { ProgressView().tint(Color.ppPrimary) }
+            else { Image(systemName: symbol).font(.system(size: 26, weight: .medium)).foregroundStyle(Color.ppPrimary) }
+            Text(PPProviderStorefrontL10n.text(title))
+                .font(.custom("Beiruti-Bold", size: 22, relativeTo: .headline))
+            Text(PPProviderStorefrontL10n.text(subtitle))
+                .font(.custom("Beiruti-Regular", size: 16, relativeTo: .body))
+                .foregroundStyle(Color.ppTextSecondary)
+            if let actionTitle, let action {
+                Button(action: action) {
+                    Text(PPProviderStorefrontL10n.text(actionTitle))
+                        .font(.custom("Beiruti-Bold", size: 16, relativeTo: .headline))
+                        .frame(minHeight: 44)
+                        .padding(.horizontal, 14)
+                        .modifier(PPStorefrontControlSurface(emphasized: true))
+                }.buttonStyle(.plain)
             }
         }
-        .padding(PPSpace.xl)
-        .frame(maxWidth: .infinity)
-        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
-                .stroke(Color.ppSurfaceBorder.opacity(0.8), lineWidth: 0.8)
-        }
-        .accessibilityElement(children: .combine)
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(PPStorefrontControlSurface())
     }
 }
 
-// MARK: - Reimagined Flagship Provider Card
+// MARK: - Edge-to-edge species rail
 
+private struct PPProviderBrowseCategoryAnchorKey: PreferenceKey {
+    static var defaultValue: [Int: Anchor<CGRect>] { [:] }
+
+    static func reduce(value: inout [Int: Anchor<CGRect>], nextValue: () -> [Int: Anchor<CGRect>]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
+    }
+}
+
+/// A flat, scrollable category rail with one position-driven indicator.
+/// Selection and toggle-to-clear remain owned by the directory store.
+private struct PPProviderBrowseCategoryRail: View {
+    let suggestions: [PPProviderBrowseSuggestion]
+    let selection: Int?
+    let onSelect: (Int) -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.displayScale) private var displayScale
+
+    private let indicatorHeight: CGFloat = 3
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: PPSpace.xs) {
+                    ForEach(suggestions) { suggestion in
+                        category(suggestion)
+                            .id(suggestion.id)
+                    }
+                }
+                // Preserve the initial leading alignment; no trailing content inset.
+                .padding(.leading, PPSpace.base)
+                .overlayPreferenceValue(PPProviderBrowseCategoryAnchorKey.self) { anchors in
+                    indicator(anchors)
+                }
+            }
+            .onChange(of: selection) { id in
+                guard let id, suggestions.contains(where: { $0.id == id }) else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {
+                    proxy.scrollTo(id)
+                }
+            }
+        }
+        .background(alignment: .bottom) {
+            Rectangle()
+                .fill(contrast == .increased ? Color.ppTextSecondary : Color.ppSeparator.opacity(0.65))
+                .frame(height: contrast == .increased ? 2 : 1 / max(displayScale, 1))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .accessibilityIdentifier("providerCompanies.browseCategoryRail")
+    }
+
+    private func category(_ suggestion: PPProviderBrowseSuggestion) -> some View {
+        let selected = selection == suggestion.id
+
+        return Button {
+            onSelect(suggestion.id)
+            UISelectionFeedbackGenerator().selectionChanged()
+        } label: {
+            HStack(spacing: PPSpace.xs) {
+                Image(systemName: suggestion.symbolName)
+                    .font(.system(size: 15, weight: .semibold))
+                    .accessibilityHidden(true)
+
+                Text(PPProviderStorefrontL10n.text(suggestion.titleKey))
+                    .font(.custom("Beiruti-Bold", size: 15, relativeTo: .subheadline))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .foregroundStyle(selected ? Color.ppAccentText : Color.ppTextSecondary)
+            .padding(.horizontal, PPSpace.md)
+            .padding(.bottom, indicatorHeight + PPSpace.xxs)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .anchorPreference(key: PPProviderBrowseCategoryAnchorKey.self, value: .bounds) {
+            [suggestion.id: $0]
+        }
+        .accessibilityLabel(PPProviderStorefrontL10n.text(suggestion.titleKey))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("providerCompanies.browseCategory.\(suggestion.id)")
+    }
+
+    private func indicator(_ anchors: [Int: Anchor<CGRect>]) -> some View {
+        GeometryReader { proxy in
+            if let selection, let anchor = anchors[selection] {
+                let bounds = proxy[anchor]
+                Capsule(style: .continuous)
+                    .fill(contrast == .increased ? Color.ppTextPrimary : Color.ppAccentText)
+                    .frame(width: max(0, bounds.width - PPSpace.md), height: indicatorHeight)
+                    .position(x: bounds.midX, y: proxy.size.height - indicatorHeight / 2)
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.82), value: selection)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Unified discovery filter
+/// One native horizontal control. The directory store remains the sole
+/// owner of filter/sort semantics; this view only presents the selection.
+private struct PPProviderDiscoveryFilterRail: View {
+    typealias Mode = PPProviderCompaniesStore.DiscoveryMode
+    @Binding var selection: Mode
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    ForEach(PPProviderCompaniesStore.DiscoveryMode.allCases) { mode in
+                        segment(mode)
+                            .id(mode.id)
+                    }
+                }
+                .padding(4)
+            }
+            .onAppear {
+                if selection != .recommended {
+                    proxy.scrollTo(selection.id, anchor: .center)
+                }
+            }
+            .onChange(of: selection) { mode in
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
+                    proxy.scrollTo(mode.id, anchor: .center)
+                }
+            }
+        }
+        .background(Color.ppSurfaceElevated,
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(contrast == .increased ? Color.ppTextSecondary : Color.ppSurfaceBorder,
+                              lineWidth: contrast == .increased ? 1.5 : 1)
+                .allowsHitTesting(false)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("providerCompanies.smartFilter")
+    }
+
+    private func segment(_ mode: Mode) -> some View {
+        let selected = selection == mode
+        return Button {
+            guard selection != mode else { return }
+            UISelectionFeedbackGenerator().selectionChanged()
+            selection = mode
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: mode.symbolName)
+                    .font(.system(size: 13, weight: .semibold))
+                    .accessibilityHidden(true)
+                Text(PPProviderStorefrontL10n.text(mode.titleKey))
+                    .font(.custom("Beiruti-Bold", size: 15, relativeTo: .subheadline))
+                    .fixedSize(horizontal: true, vertical: false)
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .accessibilityHidden(true)
+                }
+            }
+            .foregroundStyle(selected ? Color.white : Color.ppTextPrimary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(minWidth: 44, minHeight: 44)
+            .background {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(selected ? Color.ppPrimaryDarker : Color.clear)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: selected)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(PPProviderStorefrontL10n.text(mode.titleKey))
+        .accessibilityHint(PPProviderStorefrontL10n.text("provider_companies_discovery_hint"))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("providerCompanies.smartFilter.\(mode.id)")
+    }
+}
+
+// MARK: - Provider atlas: identity, real catalog preview, explicit entry
 private struct PPProviderCompanySwiftUICard: View {
     let record: PPProviderStorefrontProviderRecord
     let isCompact: Bool
     let isFavorite: Bool
     let onFavorite: () -> Void
     let onOpen: () -> Void
-
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    var body: some View {
-        Group {
-            if isCompact {
-                compactCard
-            } else {
-                showcaseCard
+    private var isMedicineProvider: Bool { record.items.first?.isPetMedicine == true }
+    private var symbol: String { isMedicineProvider ? "cross.case.fill" : "storefront.fill" }
+    private var countText: String {
+        PPProviderStorefrontL10n.format(isMedicineProvider ? "provider_storefront_items_count_pharmacy_format" : "provider_storefront_items_count_marketplace_format", record.productCount)
+    }
+    private var previewItems: [PetAccessory] {
+        let candidates = record.items.filter {
+            !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        guard candidates.count > 1 else { return candidates }
+
+        var selected: [PetAccessory] = []
+        var buckets = Set<String>()
+
+        // Prefer one real catalogue item per pet/category lane so the storefront
+        // preview communicates breadth instead of repeating the first three rows.
+        for item in candidates {
+            if buckets.insert(previewBucket(for: item)).inserted {
+                selected.append(item)
             }
+            if selected.count == 3 { return selected }
         }
-        .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .onTapGesture {
-            if !reduceMotion {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            }
-            onOpen()
+
+        // Keep the preview populated when a provider has fewer than three lanes.
+        for item in candidates where selected.allSatisfy({ $0.accessoryID != item.accessoryID }) {
+            selected.append(item)
+            if selected.count == 3 { break }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityAction {
-            onOpen()
-        }
-        .accessibilityAction(named: Text(accessibilityFavoriteActionTitle)) {
-            onFavorite()
-        }
-        .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(accessibilityLabel)
-        .accessibilityValue(accessibilityFavoriteState)
-        .accessibilityHint(PPProviderStorefrontL10n.text("a11y_cell_tap_hint"))
-        .accessibilityIdentifier("providerCompanyCard_\(record.ownerID)")
+        return selected
     }
 
-    // MARK: Showcase Flagship Card
-    private var showcaseCard: some View {
-        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
-
-        return VStack(spacing: 0) {
-            // 1. Cinematic Media Chamber
-            showcaseCover
-
-            // 2. Profile Details & Overlapping Avatar
-            VStack(alignment: .leading, spacing: 0) {
-                showcaseIdentity
-                    .padding(.horizontal, PPSpace.base)
-                    .padding(.top, 10)
-                    .padding(.bottom, PPSpace.md)
-
-                // 3. Floating Glass Bento Metric Ledger
-                showcaseMetricLedger
-                    .padding(.horizontal, PPSpace.md)
-                    .padding(.bottom, PPSpace.md)
-            }
+    private func previewBucket(for item: PetAccessory) -> String {
+        let kind: String
+        switch item.petMainCategoryID {
+        case 6: kind = "dog"
+        case 5: kind = "cat"
+        case 1, 11: kind = "bird"
+        case 7: kind = "fish"
+        case 8, 12: kind = "small-pet"
+        case 3: kind = "horse"
+        default: kind = item.petSubCategoryID > 0 ? "sub-\\(item.petSubCategoryID)" : "other"
         }
-        .frame(maxWidth: .infinity)
-        .background(Color.ppSurface, in: shape)
-        .clipShape(shape)
-        .overlay {
-            shape.stroke(cardBorderColor, lineWidth: cardBorderWidth)
+
+        let productLane: String
+        if item.isPetMedicine {
+            productLane = "medicine"
+        } else if item.isLivePet {
+            productLane = "live-pet"
+        } else if item.isFood {
+            productLane = "food"
+        } else {
+            productLane = "accessory"
         }
-        .shadow(color: cardShadowColor, radius: 18, y: 7)
+        return "\\(kind)-\\(productLane)"
     }
 
-    // MARK: Cover Chamber
-    private var showcaseCover: some View {
-        ZStack {
-            mediaFallback
-
-            if hasCoverImage {
-                providerRemoteImage(urlString: record.coverURLString)
-            }
+    private func previewSymbol(for item: PetAccessory) -> String {
+        switch item.petMainCategoryID {
+        case 6: return "dog.fill"
+        case 5: return "cat.fill"
+        case 1, 11: return "bird.fill"
+        case 7: return "fish.fill"
+        case 8, 12: return "hare.fill"
+        case 3: return "figure.equestrian.sports"
+        default:
+            if item.isPetMedicine { return "cross.case.fill" }
+            if item.isFood { return "fork.knife" }
+            return "pawprint.fill"
         }
-        .frame(height: usesAccessibilityLayout ? 160 : 190)
-        .frame(maxWidth: .infinity)
-        .clipped()
-        .overlay {
-            LinearGradient(
-                colors: [
-                    Color.black.opacity(0.18),
-                    Color.clear,
-                    Color.black.opacity(0.48)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
-        .overlay(alignment: .topLeading) {
-            providerCategoryBadge
-                .padding(14)
-        }
-        .overlay(alignment: .topTrailing) {
-            favoriteButton(isOverlayed: true)
-                .padding(14)
-        }
-        .overlay(alignment: .bottomLeading) {
-            if record.active {
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(Color.ppSuccess)
-                        .frame(width: 7, height: 7)
-                    Text(PPProviderStorefrontL10n.text("provider_company_status_active"))
-                        .font(.custom("Beiruti-Bold", size: 12, relativeTo: .caption))
-                        .foregroundStyle(Color.white)
-                }
-                .padding(.horizontal, 10)
-                .frame(height: 26)
-                .background(.ultraThinMaterial, in: Capsule(style: .continuous))
-                .overlay {
-                    Capsule(style: .continuous)
-                        .stroke(Color.white.opacity(0.24), lineWidth: 0.6)
-                }
-                .padding(PPSpace.md)
-            }
-        }
-    }
-
-    // MARK: Category Pill
-    private var providerCategoryBadge: some View {
-        HStack(spacing: 5) {
-            Image(systemName: storefrontSymbol)
-                .font(.system(size: 11, weight: .bold))
-            Text(categoryTitle)
-                .font(.custom("Beiruti-Bold", size: 12, relativeTo: .caption))
-        }
-        .foregroundStyle(Color.white)
-        .padding(.horizontal, 12)
-        .frame(height: 30)
-        .background(
-            Color.black.opacity(0.45),
-            in: Capsule(style: .continuous)
-        )
-        .background(.ultraThinMaterial, in: Capsule(style: .continuous))
-        .overlay {
-            Capsule(style: .continuous)
-                .stroke(Color.white.opacity(0.32), lineWidth: 0.8)
-        }
-    }
-
-    // MARK: Identity Block
-    @ViewBuilder
-    private var showcaseIdentity: some View {
-        HStack(alignment: .top, spacing: 14) {
-            providerAvatar(size: 64)
-                .offset(y: -24)
-                .padding(.bottom, -24)
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .center, spacing: 5) {
-                    Text(record.displayName)
-                        .font(.custom("Beiruti-Bold", size: 20, relativeTo: .headline))
-                        .foregroundStyle(Color.ppTextPrimary)
-                        .lineLimit(1)
-
-                    if record.verified {
-                        Image(systemName: "checkmark.seal.fill")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(Color.ppSuccess)
-                    }
-                }
-
-                Text(providerSummaryText)
-                    .font(.custom("Beiruti-Regular", size: 13.5, relativeTo: .body))
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    // MARK: Reimagined Floating Bento Metric Ledger
-    @ViewBuilder
-    private var showcaseMetricLedger: some View {
-        HStack(spacing: PPSpace.sm) {
-            // Inventory Count Pill
-            HStack(spacing: 6) {
-                Image(systemName: isMedicineProvider ? "cross.vial.fill" : "shippingbox.fill")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(isMedicineProvider ? Color.ppPrimary : Color.ppAccent)
-
-                Text(itemCountText)
-                    .font(.custom("Beiruti-Bold", size: 13, relativeTo: .caption))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 36)
-            .background(
-                (isMedicineProvider ? Color.ppPrimary : Color.ppAccent).opacity(0.10),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-            )
-
-            // Rating Pill
-            HStack(spacing: 5) {
-                Image(systemName: "star.fill")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Color.ppPremiumAccent)
-
-                Text(ratingText)
-                    .font(.custom("Beiruti-Bold", size: 13, relativeTo: .caption))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 36)
-            .background(
-                Color.ppPremiumAccent.opacity(0.12),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-            )
-
-            // City Pill
-            if !record.cityText.isEmpty {
-                HStack(spacing: 4) {
-                    Image(systemName: "mappin.and.ellipse")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(Color.ppTextSecondary)
-
-                    Text(record.cityText)
-                        .font(.custom("Beiruti-Medium", size: 12, relativeTo: .caption))
-                        .foregroundStyle(Color.ppTextSecondary)
-                        .lineLimit(1)
-                }
-                .padding(.horizontal, 8)
-                .frame(height: 36)
-            }
-
-            Spacer(minLength: 0)
-
-            // Quick Storefront Arrow
-            Image(systemName: "chevron.forward")
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(Color.ppTextSecondary.opacity(0.8))
-                .frame(width: 32, height: 32)
-                .background(Color.ppSecondarySurface, in: Circle())
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, PPSpace.xs)
-        .frame(maxWidth: .infinity)
-        .background(
-            Color.ppSecondarySurface.opacity(reduceTransparency ? 1 : 0.85),
-            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.ppSurfaceBorder.opacity(0.7), lineWidth: 0.6)
-        }
-    }
-
-    // MARK: Compact Card
-    private var compactCard: some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-
-        return HStack(alignment: .center, spacing: PPSpace.md) {
-            compactStorefrontArtwork(width: 78, height: 78)
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .center, spacing: 4) {
-                    Text(record.displayName)
-                        .font(.custom("Beiruti-Bold", size: 16, relativeTo: .headline))
-                        .foregroundStyle(Color.ppTextPrimary)
-                        .lineLimit(1)
-
-                    if record.verified {
-                        Image(systemName: "checkmark.seal.fill")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(Color.ppSuccess)
-                    }
-                }
-
-                Text(providerSummaryText)
-                    .font(.custom("Beiruti-Regular", size: 12.5, relativeTo: .caption))
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .lineLimit(1)
-
-                HStack(spacing: PPSpace.sm) {
-                    HStack(spacing: 4) {
-                        Image(systemName: isMedicineProvider ? "cross.case.fill" : "shippingbox.fill")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(Color.ppPrimary)
-                        Text(itemCountText)
-                            .font(.custom("Beiruti-Bold", size: 11.5, relativeTo: .caption))
-                            .foregroundStyle(Color.ppPrimary)
-                    }
-
-                    HStack(spacing: 3) {
-                        Image(systemName: "star.fill")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(Color.ppPremiumAccent)
-                        Text(ratingText)
-                            .font(.custom("Beiruti-Bold", size: 11.5, relativeTo: .caption))
-                            .foregroundStyle(Color.ppTextSecondary)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            favoriteButton(isOverlayed: false)
-        }
-        .padding(PPSpace.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.ppSurface, in: shape)
-        .overlay {
-            shape.stroke(cardBorderColor, lineWidth: cardBorderWidth)
-        }
-        .shadow(color: cardShadowColor.opacity(0.6), radius: 10, y: 4)
-    }
-
-    private func compactStorefrontArtwork(width: CGFloat, height: CGFloat) -> some View {
-        ZStack {
-            mediaFallback
-
-            if hasCompactArtwork {
-                providerRemoteImage(
-                    urlString: compactArtworkURL,
-                    displaySize: CGSize(width: width, height: height)
-                )
-            }
-        }
-        .frame(width: width, height: height)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(cardBorderColor, lineWidth: 0.8)
-        }
-    }
-
-    // MARK: Avatar
-    private func providerAvatar(size: CGFloat) -> some View {
-        ZStack {
-            Circle()
-                .fill(Color.ppSecondarySurface)
-
-            if providerInitial.isEmpty {
-                Image(systemName: storefrontSymbol)
-                    .font(.system(size: size * 0.32, weight: .semibold))
-                    .foregroundStyle(Color.ppPrimary)
-            } else {
-                Text(providerInitial)
-                    .font(.custom("Beiruti-Bold", size: size * 0.40, relativeTo: .headline))
-                    .foregroundStyle(Color.ppPrimary)
-            }
-
-            if hasAvatarImage {
-                providerRemoteImage(
-                    urlString: record.avatarURLString,
-                    displaySize: CGSize(width: size, height: size)
-                )
-            }
-        }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
-        .overlay {
-            Circle()
-                .stroke(Color.ppSurface, lineWidth: 3.5)
-        }
-        .shadow(color: Color.black.opacity(0.14), radius: 6, y: 3)
-    }
-
-    private func providerRemoteImage(urlString: String, displaySize: CGSize? = nil) -> some View {
-        AppRemoteImage(
-            urlString: urlString,
-            displaySize: displaySize,
-            contentMode: .fill,
-            showsRetryAction: false,
-            placeholder: { Color.clear },
-            failurePlaceholder: { Color.clear }
-        )
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipped()
-    }
-
-    private var mediaFallback: some View {
-        ZStack {
-            Color.ppSecondarySurface
-            Image(systemName: storefrontSymbol)
-                .font(.system(size: 32, weight: .semibold))
-                .foregroundStyle(Color.ppPrimary.opacity(0.6))
-        }
-    }
-
-    // MARK: Favorite Button
-    private func favoriteButton(isOverlayed: Bool) -> some View {
-        let foreground: Color = isOverlayed
-            ? (isFavorite ? Color.red : Color.white)
-            : (isFavorite ? Color.red : Color.ppTextSecondary)
-
-        let background: Color = isOverlayed
-            ? Color.black.opacity(0.40)
-            : (isFavorite ? Color.red.opacity(0.12) : Color.ppSecondarySurface)
-
-        return Button {
-            if !reduceMotion {
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            }
-            onFavorite()
-        } label: {
-            Image(systemName: isFavorite ? "heart.fill" : "heart")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(foreground)
-                .frame(width: 38, height: 38)
-                .background(background, in: Circle())
-                .background(.ultraThinMaterial, in: Circle())
-                .overlay {
-                    Circle().stroke(
-                        isOverlayed ? Color.white.opacity(0.30) : cardBorderColor,
-                        lineWidth: 0.8
-                    )
-                }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(PPProviderStorefrontL10n.text("favorite"))
-    }
-
-    private var usesAccessibilityLayout: Bool {
-        dynamicTypeSize.isAccessibilitySize
-    }
-
-    private var hasCoverImage: Bool {
-        !record.coverURLString.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    private var hasAvatarImage: Bool {
-        !record.avatarURLString.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    private var compactArtworkURL: String {
-        hasCoverImage ? record.coverURLString : record.avatarURLString
-    }
-
-    private var hasCompactArtwork: Bool {
-        hasCoverImage || hasAvatarImage
-    }
-
-    private var providerInitial: String {
-        let name = record.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let firstCharacter = name.first else { return "" }
-        return String(firstCharacter).uppercased()
-    }
-
-    private var providerSummaryText: String {
-        if !record.aboutText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return record.aboutText
-        }
-        return PPProviderStorefrontL10n.text(
-            isMedicineProvider
-                ? "provider_companies_cell_subtitle_pharmacy"
-                : "provider_companies_cell_subtitle_marketplace"
-        )
-    }
-
-    private var isMedicineProvider: Bool {
-        record.items.first?.isPetMedicine == true
-    }
-
-    private var storefrontSymbol: String {
-        isMedicineProvider ? "cross.case.fill" : "storefront.fill"
-    }
-
-    private var cardBorderColor: Color {
-        contrast == .increased
-            ? Color.ppTextPrimary.opacity(0.46)
-            : Color.ppSurfaceBorder.opacity(colorScheme == .dark ? 0.92 : 0.78)
-    }
-
-    private var cardBorderWidth: CGFloat {
-        contrast == .increased ? 1.4 : 0.8
-    }
-
-    private var cardShadowColor: Color {
-        guard contrast != .increased else { return .clear }
-        return Color.black.opacity(colorScheme == .dark ? 0.24 : 0.08)
-    }
-
-    private var categoryTitle: String {
-        PPProviderStorefrontL10n.text(
-            isMedicineProvider
-                ? "provider_pharmacies_title"
-                : "provider_marketplace_title"
-        )
-    }
-
-    private var itemCountText: String {
-        PPProviderStorefrontL10n.format(
-            isMedicineProvider
-                ? "provider_storefront_items_count_pharmacy_format"
-                : "provider_storefront_items_count_marketplace_format",
-            record.productCount
-        )
     }
 
     private var ratingText: String {
         guard record.reviewCount > 0, record.ratingValue > 0 else {
-            return PPProviderStorefrontL10n.text("provider_rating_new")
-        }
-        return String(
-            format: "%.1f",
-            locale: Locale(identifier: Language.currentLanguageCode() ?? "ar"),
-            arguments: [record.ratingValue]
-        )
-    }
-
-    private var accessibilityFavoriteActionTitle: String {
-        PPProviderStorefrontL10n.text(
-            isFavorite ? "a11y_btn_unfavorite" : "a11y_btn_favorite"
-        )
-    }
-
-    private var accessibilityFavoriteState: String {
-        PPProviderStorefrontL10n.text(
-            isFavorite
-                ? "adopt_detail_favorite_saved"
-                : "adopt_detail_favorite_unsaved"
-        )
-    }
-
-    private var accessibilityLabel: String {
-        var components = [record.displayName]
-        if record.verified {
-            components.append(PPProviderStorefrontL10n.text("verified"))
-        }
-        if record.active {
-            components.append(
-                PPProviderStorefrontL10n.text("provider_company_status_active")
-            )
-        }
-        components.append(itemCountText)
-        if !record.cityText.isEmpty {
-            components.append(record.cityText)
-        }
-        components.append(ratingAccessibilityText)
-        return components
-            .filter { !$0.isEmpty }
-            .joined(separator: ", ")
-    }
-
-    private var ratingAccessibilityText: String {
-        guard record.reviewCount > 0, record.ratingValue > 0 else {
             return PPProviderStorefrontL10n.text("provider_rating_no_reviews")
         }
-        return PPProviderStorefrontL10n.format(
-            "provider_rating_accessibility_format",
-            record.ratingValue,
-            record.reviewCount
-        )
+        return String(format: "%.1f", locale: Locale(identifier: Language.currentLanguageCode() ?? "ar"), arguments: [record.ratingValue])
+            + " · " + PPProviderStorefrontL10n.format("storefront_reviews_format", record.reviewCount.formatted())
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: isCompact ? 8 : 14) {
+            HStack(alignment: .top, spacing: 12) {
+                Button(action: onOpen) {
+                    HStack(alignment: .top, spacing: 12) {
+                        artwork(record.avatarURLString, width: isCompact ? 44 : 58, height: isCompact ? 44 : 58)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(record.displayName)
+                                .font(.custom("Beiruti-Bold", size: isCompact ? 19 : 23, relativeTo: .headline))
+                                .foregroundStyle(Color.ppTextPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if record.verified {
+                                Label(PPProviderStorefrontL10n.text("verified"), systemImage: "checkmark.seal.fill")
+                                    .font(.custom("Beiruti-Medium", size: 13, relativeTo: .caption))
+                                    .foregroundStyle(Color.ppSuccess)
+                            }
+                            if record.active {
+                                Label(PPProviderStorefrontL10n.text("provider_company_status_active"), systemImage: "circle.fill")
+                                    .font(.custom("Beiruti-Medium", size: 12, relativeTo: .caption))
+                                    .foregroundStyle(Color.ppTextSecondary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                Button(action: onFavorite) {
+                    Image(systemName: isFavorite ? "heart.fill" : "heart")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(isFavorite ? Color.ppPrimary : Color.ppTextPrimary)
+                        .frame(width: 44, height: 44)
+                        .modifier(PPStorefrontControlSurface(emphasized: isFavorite))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(PPProviderStorefrontL10n.text(isFavorite ? "a11y_btn_unfavorite" : "a11y_btn_favorite"))
+                .accessibilityValue(PPProviderStorefrontL10n.text(isFavorite ? "adopt_detail_favorite_saved" : "adopt_detail_favorite_unsaved"))
+            }
+
+            if !record.aboutText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(record.aboutText)
+                    .font(.custom("Beiruti-Regular", size: 15, relativeTo: .body))
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : (isCompact ? 1 : 3))
+            }
+
+            if !isCompact && !dynamicTypeSize.isAccessibilitySize && !previewItems.isEmpty {
+                HStack(alignment: .top, spacing: 8) {
+                        ForEach(previewItems, id: \.accessoryID) { item in
+                            VStack(alignment: .leading, spacing: 4) {
+                                ZStack(alignment: .topLeading) {
+                                    artwork(item.imageURLsArray.first ?? "", width: nil, height: 92)
+                                    Image(systemName: previewSymbol(for: item))
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundStyle(Color.ppTextPrimary)
+                                        .frame(width: 24, height: 24)
+                                        .background(Color.ppSurface.opacity(0.92), in: Capsule())
+                                        .padding(6)
+                                        .accessibilityHidden(true)
+                                }
+                                Text(item.name)
+                                    .font(.custom("Beiruti-Medium", size: 12, relativeTo: .caption))
+                                    .foregroundStyle(Color.ppTextPrimary)
+                                    .lineLimit(2)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                        }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(PPProviderStorefrontL10n.text("provider_atlas_catalog_preview"))
+                .accessibilityValue(previewItems.map { $0.name }.joined(separator: ", "))
+            } else if !isCompact && !dynamicTypeSize.isAccessibilitySize && !record.coverURLString.isEmpty {
+                artwork(record.coverURLString, width: nil, height: 108)
+                    .accessibilityHidden(true)
+            }
+
+            VStack(alignment: .leading, spacing: isCompact ? 3 : 8) {
+                Label(ratingText, systemImage: record.reviewCount > 0 ? "star.fill" : "star")
+                    .font(.custom("Beiruti-Medium", size: 14, relativeTo: .subheadline))
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .accessibilityLabel(record.reviewCount > 0 && record.ratingValue > 0
+                        ? PPProviderStorefrontL10n.format("provider_rating_accessibility_format", record.ratingValue, record.reviewCount)
+                        : PPProviderStorefrontL10n.text("provider_rating_no_reviews"))
+                if !record.cityText.isEmpty {
+                    Label(record.cityText, systemImage: "mappin.and.ellipse")
+                        .font(.custom("Beiruti-Medium", size: 14, relativeTo: .subheadline))
+                        .foregroundStyle(Color.ppTextSecondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button(action: onOpen) {
+                HStack(spacing: 8) {
+                    Image(systemName: symbol)
+                        .font(.system(size: 15, weight: .semibold))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(PPProviderStorefrontL10n.text("provider_atlas_open_catalog"))
+                            .font(.custom("Beiruti-Bold", size: 16, relativeTo: .headline))
+                        Text(countText)
+                            .font(.custom("Beiruti-Medium", size: 13, relativeTo: .caption))
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold))
+                }
+                .foregroundStyle(Color.ppPrimary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(minHeight: 52)
+                .modifier(PPStorefrontControlSurface(emphasized: true))
+                .multilineTextAlignment(.leading)
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+        }
+        .padding(15)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(Color.ppSurfaceBorder, lineWidth: 1)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("providerCompanyCard_\(record.ownerID)")
+    }
+
+    private func artwork(_ url: String, width: CGFloat?, height: CGFloat) -> some View {
+        ZStack {
+            Color.ppSecondarySurface
+            Image(systemName: symbol)
+                .font(.system(size: 23, weight: .medium))
+                .foregroundStyle(Color.ppTextSecondary)
+            if !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                AppRemoteImage(urlString: url, displaySize: CGSize(width: width ?? 140, height: height),
+                    contentMode: .fill, showsRetryAction: false,
+                    placeholder: { Color.clear }, failurePlaceholder: { Color.clear })
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(width: width, height: height)
+        .frame(maxWidth: width == nil ? .infinity : nil)
+        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .accessibilityHidden(true)
     }
 }
 

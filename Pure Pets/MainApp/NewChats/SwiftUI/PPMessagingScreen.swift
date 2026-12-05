@@ -494,11 +494,9 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
               contextID == thread.id,
               viewIfLoaded?.window != nil else { return }
 
-        let title = thread.supportDisplayName
-            .trimmingCharacters(in: .whitespacesAndNewlines)
         PPAlertHelper.showInfo(
             in: self,
-            title: title.isEmpty ? ppLocalized("Support") : title,
+            title: ppLocalized("chat_header_support"),
             subtitle: PPMessagingSupportContextFormatter.detailsMessage(
                 status: thread.supportStatus
             )
@@ -2185,7 +2183,7 @@ final class PPMessagingScreenState: ObservableObject {
         supportDisplayName: String,
         supportStatus: String
     ) {
-        conversationName = name
+        conversationName = supportThread ? (Language.get("chat_header_support", alter: "Pure Pets Support") ?? "Pure Pets Support") : name
         participantID = ""
         participantVerified = false
         participantRestricted = false
@@ -2206,7 +2204,7 @@ final class PPMessagingScreenState: ObservableObject {
         self.isConversationBlocked = false
         self.isSupportThread = supportThread
         self.supportThreadID = supportThreadID
-        self.supportDisplayName = supportDisplayName
+        self.supportDisplayName = supportThread ? (Language.get("chat_header_support", alter: "Pure Pets Support") ?? "Pure Pets Support") : supportDisplayName
         self.supportStatus = supportStatus
         contextType = ""
         contextID = ""
@@ -2232,7 +2230,7 @@ final class PPMessagingScreenState: ObservableObject {
             if let userName = user?.userName, !userName.isEmpty {
                 return userName
             }
-            return NSLocalizedString(isSupportThread ? "Support" : "Chat", comment: "")
+            return NSLocalizedString(isSupportThread ? "chat_header_support" : "Chat", comment: "")
         }()
         let isOnline = user?.isOnline ?? false
 
@@ -3728,7 +3726,7 @@ struct PPMessagingHeader: View {
         }
         if state.usesSupportLogo {
             let name = state.supportDisplayName.trimmingCharacters(in: .whitespacesAndNewlines)
-            return .verifiedBusiness(displayName: name.isEmpty ? localized("Support") : name)
+            return .verifiedBusiness(displayName: name.isEmpty ? localized("chat_header_support") : name)
         }
         let providerPlans = Set(["business", "production", "service_provider", "pro"])
         let isProvider = providerPlans.contains(state.participantPlan.lowercased())
@@ -3867,7 +3865,7 @@ struct PPMessagingHeader: View {
             SpearSupportContext(
                 id: threadID,
                 eyebrow: localized("Support"),
-                title: displayName.isEmpty ? localized("Support") : displayName,
+                title: displayName.isEmpty ? localized("chat_header_support") : displayName,
                 detail: localizedSupportStatusDetail(state.supportStatus),
                 actionTitle: localized("details")
             )

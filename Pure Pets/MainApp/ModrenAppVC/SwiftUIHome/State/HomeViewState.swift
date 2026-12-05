@@ -505,6 +505,8 @@ struct HomeViewState {
     var sections: [HomeSectionModel]
     var hasStaleContent: Bool
     var bottomContentClearance: CGFloat
+    // Same atomic snapshot as the rows; never a second whole-feed publication.
+    var sectionDataRevisions: [Int: Int] = [:]
 
     static let initial = HomeViewState(
         phase: .coldLoading,

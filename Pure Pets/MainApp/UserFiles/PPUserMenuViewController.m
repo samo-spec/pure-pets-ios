@@ -19,6 +19,7 @@
 #import "Language.h"
 #import "PPHUD.h"
 #import "Styling.h"
+#import "PPDataViewInput.h"
 #import "CitiesManager.h"
 #import "UserManager.h"
 #import <UserNotifications/UserNotifications.h>
@@ -29,6 +30,7 @@
 @property (nonatomic, strong) PPPureLensHostPresenter *pureLensPresenter;
 @property (nonatomic, assign) BOOL didCaptureNavigationBarHiddenState;
 @property (nonatomic, assign) BOOL previousNavigationBarHiddenState;
+- (void)pp_applyMarketplaceAccentModeUsesCategoryColors:(BOOL)usesCategoryColors;
 @end
 
 @implementation PPUserMenuViewController
@@ -248,6 +250,38 @@
             [[UIApplication sharedApplication] openURL:[NSURL URLWithString:UIApplicationOpenSettingsURLString] options:@{} completionHandler:nil];
             break;
         }
+        case PPUserMenuActionTypeSetBrandAccentColors:
+            [self pp_applyMarketplaceAccentModeUsesCategoryColors:NO];
+            break;
+        case PPUserMenuActionTypeSetCategoryAccentColors:
+            [self pp_applyMarketplaceAccentModeUsesCategoryColors:YES];
+            break;
+    }
+}
+
+- (void)pp_applyMarketplaceAccentModeUsesCategoryColors:(BOOL)usesCategoryColors
+{
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    BOOL currentValue = [defaults boolForKey:PPMarketplaceUsesMainKindAccentColorsPreferenceKey];
+    if (currentValue == usesCategoryColors) {
+        [self.hostingController refreshState];
+        return;
+    }
+
+    [defaults setBool:usesCategoryColors
+                 forKey:PPMarketplaceUsesMainKindAccentColorsPreferenceKey];
+    [NSNotificationCenter.defaultCenter
+        postNotificationName:PPMarketplaceAccentColorPreferenceDidChangeNotification
+                      object:nil];
+    [PPFunc triggerLightHaptic];
+    [self.hostingController refreshState];
+
+    NSString *modeTitle = kLang(usesCategoryColors
+        ? @"settings_marketplace_accent_main_kind"
+        : @"settings_marketplace_accent_brand");
+    NSString *format = kLang(@"settings_marketplace_accent_updated_format");
+    if (format.length > 0 && modeTitle.length > 0) {
+        [PPHUD showSuccess:[NSString stringWithFormat:format, modeTitle]];
     }
 }
 

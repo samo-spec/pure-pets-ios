@@ -618,57 +618,59 @@ public struct PPUniversalCardView: View {
         onTap: (() -> Void)? = nil,
         onQuantityChange: ((Int) -> Void)? = nil
     ) {
-        let snapshot = PPUniversalLegacyCardSnapshot(
-            viewModel: viewModel,
-            delegate: delegate,
-            context: context,
-            layoutMode: layoutMode,
-            discountMode: discountMode,
-            hideTopBadge: hideTopBadge,
-            showsSubtitle: showsSubtitle,
-            dataViewPresentation: dataViewPresentation
-        )
-        let delegateUsesHomePresentation: Bool
-        if let delegate,
-           let object = delegate as? NSObject {
-            let isHome = NSClassFromString("PPHomeViewController").map { object.isKind(of: $0) } ?? false
-            let isNova = NSClassFromString("PPNovaProductMessageCell").map { object.isKind(of: $0) } ?? false
-            delegateUsesHomePresentation = isHome || isNova
-        } else {
-            delegateUsesHomePresentation = false
-        }
-        let initiallySavedForLater =
-            snapshot.showsSaveForLater &&
-            !snapshot.model.isSkeleton &&
-            !snapshot.model.id.isEmpty &&
-            PPSaveForLaterManager.shared().isItemSaved(snapshot.model.id)
-        let initialStore = PPUniversalCardStore(
-            model: snapshot.model,
-            context: snapshot.context,
-            layout: snapshot.layout,
-            discountStyle: snapshot.discountStyle,
-            borderMode: borderMode,
-            palette: palette,
-            actions: .init(),
-            initialIsSuggestionsAd: snapshot.isSuggestionsAd,
-            initialIsNearbyAdsSection: snapshot.isNearbyAdsSection,
-            initialIsHomePresentation:
-                isHomePresentation || delegateUsesHomePresentation,
-            initialIsSavedForLater: initiallySavedForLater
-        )
-        initialStore.viewModel = viewModel
-        initialStore.delegate = delegate
-        initialStore.imageLoader = imageLoader
-        initialStore.imagePlaceholder = snapshot.imagePlaceholder
-        initialStore.imageSignature = snapshot.imageSignature
-        initialStore.favoriteCollection = snapshot.favoriteCollection
-        initialStore.showsFavorite = snapshot.showsFavorite
-        initialStore.showsSaveForLater = snapshot.showsSaveForLater
-        initialStore.showsOwnerMenu =
-            viewModel.isOwner && forceShowsOwnerMenuButton
-        initialStore.cardTap = onTap
-        initialStore.quantityChange = onQuantityChange
-        _store = StateObject(wrappedValue: initialStore)
+        _store = StateObject(wrappedValue: {
+            let snapshot = PPUniversalLegacyCardSnapshot(
+                viewModel: viewModel,
+                delegate: delegate,
+                context: context,
+                layoutMode: layoutMode,
+                discountMode: discountMode,
+                hideTopBadge: hideTopBadge,
+                showsSubtitle: showsSubtitle,
+                dataViewPresentation: dataViewPresentation
+            )
+            let delegateUsesHomePresentation: Bool
+            if let delegate,
+               let object = delegate as? NSObject {
+                let isHome = NSClassFromString("PPHomeViewController").map { object.isKind(of: $0) } ?? false
+                let isNova = NSClassFromString("PPNovaProductMessageCell").map { object.isKind(of: $0) } ?? false
+                delegateUsesHomePresentation = isHome || isNova
+            } else {
+                delegateUsesHomePresentation = false
+            }
+            let initiallySavedForLater =
+                snapshot.showsSaveForLater &&
+                !snapshot.model.isSkeleton &&
+                !snapshot.model.id.isEmpty &&
+                PPSaveForLaterManager.shared().isItemSaved(snapshot.model.id)
+            let initialStore = PPUniversalCardStore(
+                model: snapshot.model,
+                context: snapshot.context,
+                layout: snapshot.layout,
+                discountStyle: snapshot.discountStyle,
+                borderMode: borderMode,
+                palette: palette,
+                actions: .init(),
+                initialIsSuggestionsAd: snapshot.isSuggestionsAd,
+                initialIsNearbyAdsSection: snapshot.isNearbyAdsSection,
+                initialIsHomePresentation:
+                    isHomePresentation || delegateUsesHomePresentation,
+                initialIsSavedForLater: initiallySavedForLater
+            )
+            initialStore.viewModel = viewModel
+            initialStore.delegate = delegate
+            initialStore.imageLoader = imageLoader
+            initialStore.imagePlaceholder = snapshot.imagePlaceholder
+            initialStore.imageSignature = snapshot.imageSignature
+            initialStore.favoriteCollection = snapshot.favoriteCollection
+            initialStore.showsFavorite = snapshot.showsFavorite
+            initialStore.showsSaveForLater = snapshot.showsSaveForLater
+            initialStore.showsOwnerMenu =
+                viewModel.isOwner && forceShowsOwnerMenuButton
+            initialStore.cardTap = onTap
+            initialStore.quantityChange = onQuantityChange
+            return initialStore
+        }())
         legacyViewModel = viewModel
         legacyDelegate = delegate
         legacyContext = context
@@ -777,7 +779,7 @@ public struct PPUniversalCardView: View {
             legacyForceShowsOwnerMenuButton ? "1" : "0",
             legacyDataViewPresentation ? "1" : "0",
             legacyIsHomePresentation ? "1" : "0",
-            "\(PPUniversalCellSwiftUIBridge.cartQuantity(for: legacyViewModel))"
+            legacyDataViewPresentation ? "notification-owned" : "\(PPUniversalCellSwiftUIBridge.cartQuantity(for: legacyViewModel))"
         ].joined(separator: "|")
     }
 
@@ -1906,7 +1908,7 @@ private final class PPUniversalCardStore: ObservableObject {
                 self.isEditingQuantity = false
             }
         }
-        if animated && (!isHomePresentation || !UIAccessibility.isReduceMotionEnabled) {
+        if animated && !UIAccessibility.isReduceMotionEnabled {
             withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
                 updates()
             }
@@ -3073,6 +3075,7 @@ private struct PPUniversalCardRenderer: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.isHomeFeedShelf) private var isHomeFeedShelf
     @Environment(\.ppUniversalHomeShelfEntrance) private var homeShelfEntrance
+    @Environment(\.marketplaceThumbnailSize) private var marketplaceThumbnailSize
     @ScaledMetric(relativeTo: .headline) private var homeTitleMinimumHeight: CGFloat = 26
     @ScaledMetric(relativeTo: .caption) private var discoveryNoticeMinimumHeight: CGFloat = 32
 
@@ -5345,7 +5348,13 @@ private struct PPUniversalCardRenderer: View {
                             ? primaryActionAccent.opacity(colorScheme == .dark ? 0.22 : 0.14)
                             : (colorScheme == .dark ? Color.black.opacity(0.52) : Color.white.opacity(0.88))
                     )
-                    .background(.ultraThinMaterial, in: Circle())
+                    .background {
+                        if marketplaceThumbnailSize != nil {
+                            Circle().fill(Color(uiColor: colorScheme == .dark ? .secondarySystemBackground : .white))
+                        } else {
+                            Circle().fill(.ultraThinMaterial)
+                        }
+                    }
 
                 Circle()
                     .strokeBorder(
@@ -6198,19 +6207,34 @@ private final class PPUniversalMirroredImageView: UIImageView {
 @available(iOS 16.0, *)
 private final class PPUniversalMediaContainerView: PPUniversalGradientView {
     var topCornerRadius: CGFloat = 20 {
-        didSet { setNeedsLayout() }
+        didSet { if oldValue != topCornerRadius { setNeedsLayout() } }
     }
 
     var bottomCornerRadius: CGFloat = 8 {
-        didSet { setNeedsLayout() }
+        didSet { if oldValue != bottomCornerRadius { setNeedsLayout() } }
     }
 
     weak var primaryImageView: UIView?
     weak var backgroundImageView: UIView?
     weak var washView: UIView?
+    private var lastMaskGeometry: MaskGeometry?
+
+    private struct MaskGeometry: Equatable {
+        let container: CGRect
+        let primary: CGRect?
+        let background: CGRect?
+        let wash: CGRect?
+        let top: CGFloat
+        let bottom: CGFloat
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        let geometry = MaskGeometry(container: bounds, primary: primaryImageView?.bounds,
+                                    background: backgroundImageView?.bounds, wash: washView?.bounds,
+                                    top: topCornerRadius, bottom: bottomCornerRadius)
+        guard lastMaskGeometry != geometry else { return }
+        lastMaskGeometry = geometry
         ppUniversalApplyMediaCornerMask(
             to: self,
             topRadius: topCornerRadius,
@@ -6436,25 +6460,34 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
                 context.coordinator.backgroundImageView
             mediaContainer.washView = context.coordinator.washView
             mediaContainer.primaryImageView = imageView
-            mediaContainer.setNeedsLayout()
         }
         let fillsEmptyArea =
             contained && fillsEmptyAreaWithImageBackground
-        let resolvedPlaceholder: UIImage? =
-            placeholder ?? UIImage(systemName: placeholderSystemImage)
-        imageView.usesAspectFitContainment = usesAspectFitContainment
-        imageView.contentMode = usesAspectFitContainment ? .scaleAspectFit : .scaleAspectFill
-        imageView.configurePetFaceFocus(
-            enabled: focusesPetFace,
-            signature: signature,
-            placeholder: resolvedPlaceholder
-        )
-        context.coordinator.setImageBackgroundVisible(fillsEmptyArea)
-
         let requestSignature = "\(signature)|\(String(describing: marketplaceThumbnailSize))"
-        guard context.coordinator.signature != requestSignature else {
-            return
+        let appearance = Coordinator.Appearance(
+            signature: signature,
+            aspectFit: usesAspectFitContainment,
+            fillsBackground: fillsEmptyArea,
+            faceFocus: focusesPetFace,
+            placeholderID: placeholder.map { ObjectIdentifier($0) },
+            placeholderSymbol: placeholderSystemImage
+        )
+        let requestChanged = context.coordinator.signature != requestSignature
+        let appearanceChanged = context.coordinator.appearance != appearance
+        guard requestChanged || appearanceChanged else { return }
+        let resolvedPlaceholder = placeholder ?? UIImage(systemName: placeholderSystemImage)
+        if appearanceChanged {
+            context.coordinator.appearance = appearance
+            imageView.usesAspectFitContainment = usesAspectFitContainment
+            imageView.contentMode = usesAspectFitContainment ? .scaleAspectFit : .scaleAspectFill
+            imageView.configurePetFaceFocus(
+                enabled: focusesPetFace,
+                signature: signature,
+                placeholder: resolvedPlaceholder
+            )
+            context.coordinator.setImageBackgroundVisible(fillsEmptyArea)
         }
+        guard requestChanged else { return }
         context.coordinator.signature = requestSignature
         context.coordinator.task?.cancel()
         context.coordinator.task = nil
@@ -6515,12 +6548,22 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
         coordinator.task?.cancel()
         coordinator.task = nil
         coordinator.signature = nil
+        coordinator.appearance = nil
         coordinator.imageView = nil
         coordinator.backgroundImageView = nil
         coordinator.washView = nil
     }
 
     final class Coordinator {
+        struct Appearance: Equatable {
+            let signature: String
+            let aspectFit: Bool
+            let fillsBackground: Bool
+            let faceFocus: Bool
+            let placeholderID: ObjectIdentifier?
+            let placeholderSymbol: String
+        }
+        var appearance: Appearance?
         var signature: String?
         var task: AppRemoteImageTask?
         weak var imageView: PPUniversalMirroredImageView?

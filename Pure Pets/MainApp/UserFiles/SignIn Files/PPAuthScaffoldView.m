@@ -207,6 +207,69 @@
     button.contentEdgeInsets = UIEdgeInsetsMake(8.0, 12.0, 8.0, 12.0);
 }
 
+// UIKit counterpart of PPOrderDetailsMissionControlViews.navigationHeaderButton.
++ (void)applyNavigationButtonStyleToButton:(UIButton *)button {
+    if (!button) return;
+
+    const CGFloat controlSize = 44.0;
+    const CGFloat cornerRadius = 13.0;
+    const BOOL iconOnly = button.currentImage != nil && button.currentTitle.length == 0;
+    UIColor *foreground = UIColor.ppTextPrimary;
+
+    // Use a single opaque surface, not the iOS 26 glass configuration.
+    if (@available(iOS 15.0, *)) {
+        button.configuration = nil;
+    }
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    button.tintColor = foreground;
+    [button setTitleColor:foreground forState:UIControlStateNormal];
+    button.backgroundColor = UIColor.ppSurfaceElevated;
+    button.layer.cornerRadius = cornerRadius;
+    if (@available(iOS 13.0, *)) {
+        button.layer.cornerCurve = kCACornerCurveContinuous;
+    }
+    button.layer.borderWidth = 1.0;
+    [button pp_setBorderColor:UIColor.ppSurfaceBorder];
+    button.layer.shadowOpacity = 0.0;
+    button.layer.shadowRadius = 0.0;
+    button.layer.shadowOffset = CGSizeZero;
+    button.layer.masksToBounds = YES;
+    button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
+    button.contentEdgeInsets = iconOnly ? UIEdgeInsetsZero : UIEdgeInsetsMake(6.0, 12.0, 6.0, 12.0);
+
+    if (iconOnly) {
+        UIImageSymbolConfiguration *symbol = [UIImageSymbolConfiguration configurationWithPointSize:17.0
+                                                                                              weight:UIImageSymbolWeightBold];
+        [button setPreferredSymbolConfiguration:symbol forImageInState:UIControlStateNormal];
+        [NSLayoutConstraint activateConstraints:@[
+            [button.widthAnchor constraintEqualToConstant:controlSize],
+            [button.heightAnchor constraintEqualToConstant:controlSize]
+        ]];
+    } else {
+        UIFont *font = [GM boldFontWithSize:15.0] ?: [UIFont systemFontOfSize:15.0 weight:UIFontWeightSemibold];
+        button.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline] scaledFontForFont:font];
+        button.titleLabel.adjustsFontForContentSizeCategory = YES;
+        [NSLayoutConstraint activateConstraints:@[
+            [button.widthAnchor constraintGreaterThanOrEqualToConstant:controlSize],
+            [button.heightAnchor constraintGreaterThanOrEqualToConstant:controlSize]
+        ]];
+    }
+}
+
++ (UIBarButtonItem *)standaloneNavigationItemWithButton:(UIButton *)button {
+    UIBarButtonItem *item = [[UIBarButtonItem alloc] initWithCustomView:button];
+    if (@available(iOS 26.0, *)) {
+        // Avoid the system-provided second glass capsule around the squircle.
+        if ([item respondsToSelector:@selector(setHidesSharedBackground:)]) {
+            item.hidesSharedBackground = YES;
+        }
+        if ([item respondsToSelector:@selector(setSharesBackground:)]) {
+            item.sharesBackground = NO;
+        }
+    }
+    return item;
+}
+
 + (void)applyInputStyleToView:(UIView *)view {
     view.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
         if (tc.userInterfaceStyle == UIUserInterfaceStyleDark) {

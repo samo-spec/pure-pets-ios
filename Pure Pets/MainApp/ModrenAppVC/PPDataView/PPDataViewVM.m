@@ -633,7 +633,7 @@ static dispatch_queue_t PPDataViewVMBuildQueue(void)
     __weak typeof(self) weakSelf = self;
 
     [self fetchRawDataForSection:section
-                            page:1
+                    requestToken:requestToken
                       completion:^(NSArray *results, NSError *error) {
         [weakSelf pp_dispatchMain:^{
             if (!weakSelf || ![weakSelf pp_isCurrentRequest:requestToken]) {
@@ -695,10 +695,9 @@ static dispatch_queue_t PPDataViewVMBuildQueue(void)
 #pragma mark - Raw Fetch Router
 
 - (void)fetchRawDataForSection:(PPDataSection)section
-                          page:(NSInteger)page
+                  requestToken:(NSUInteger)requestToken
                     completion:(void (^)(NSArray *results, NSError *error))completion
 {
-    (void)page;
     NSDictionary<NSString *, NSNumber *> *taxonomy =
         [self currentTaxonomyParameters];
     NSInteger speciesID = [taxonomy[@"speciesID"] integerValue];
@@ -735,9 +734,13 @@ static dispatch_queue_t PPDataViewVMBuildQueue(void)
             BOOL isGlobal = (self.currentDeepLinkTarget == PPDeepLinkTargetAllCategories || !self.mainKind);
             AccessKindType kind = section == PPDataSectionAccessories ? AccessTypeAccessory :
                 (section == PPDataSectionFood ? AccessTypeFood : AccessTypePetMedicine);
+            __weak typeof(self) weakSelf = self;
             [[PetAccessoryManager sharedManager] fetchMarketplaceSnapshotOfKind:kind
                 mainCategoryID:isGlobal ? 0 : speciesID
                 subKindID:isGlobal ? 0 : breedID
+                shouldContinue:^BOOL {
+                    return weakSelf && [weakSelf pp_isCurrentRequest:requestToken];
+                }
                 completion:^(NSArray<PetAccessory *> *items, NSError *error) {
                     if (completion) completion(items ?: @[], error);
                 }];
@@ -1343,7 +1346,7 @@ static dispatch_queue_t PPDataViewVMBuildQueue(void)
 
     // Fetch first page of current section
     [self fetchRawDataForSection:section
-                            page:1
+                    requestToken:requestToken
                       completion:^(NSArray *results, NSError *error) {
         [weakSelf pp_dispatchMain:^{
             if (!weakSelf || ![weakSelf pp_isCurrentRequest:requestToken]) {

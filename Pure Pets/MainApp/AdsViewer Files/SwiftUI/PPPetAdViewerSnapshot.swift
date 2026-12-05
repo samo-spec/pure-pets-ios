@@ -263,6 +263,9 @@ struct PPPetAdTrustJourneyModel {
         snapshot: PPPetAdViewerSnapshot,
         owner: PPPetAdOwner?
     ) -> String {
+        if let officialName = PPAccessoryViewerLegacyBridge.officialMarketplaceName(forUserID: snapshot.ad.ownerID) {
+            return officialName
+        }
         let loadedName = owner?.displayName.trimmingCharacters(
             in: .whitespacesAndNewlines
         )

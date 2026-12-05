@@ -318,24 +318,15 @@ static inline void PPDispatchMain(void (^block)(void)) {
     self.navigationItem.title = kLang(@"auth_step_mobile_number");
 
     if (self.presentationStyle == PPUserSigningPresentationStyleSheet) {
-        UIBarButtonItem *closeItem = [[UIBarButtonItem alloc] initWithTitle:kLang(@"Maybe Later")
-                                                                      style:UIBarButtonItemStylePlain
-                                                                     target:self
-                                                                     action:@selector(handleClose)];
-        closeItem.tintColor = AppPrimaryClr ?: UIColor.labelColor;
-        UIFont *laterFont = [GM MidFontWithSize:16.0] ?: [UIFont systemFontOfSize:16.0 weight:UIFontWeightMedium];
-        NSDictionary *laterAttributes = @{
-            NSFontAttributeName: laterFont,
-            NSForegroundColorAttributeName: AppPrimaryClr ?: UIColor.labelColor
-        };
-        NSDictionary *laterHighlightedAttributes = @{
-            NSFontAttributeName: laterFont,
-            NSForegroundColorAttributeName: AppPrimaryClr ?: UIColor.labelColor
-        };
-        [closeItem setTitleTextAttributes:laterAttributes forState:UIControlStateNormal];
-        [closeItem setTitleTextAttributes:laterHighlightedAttributes forState:UIControlStateHighlighted];
-        [closeItem setTitleTextAttributes:laterAttributes forState:UIControlStateDisabled];
-        self.navigationItem.leftBarButtonItem = closeItem;
+        UIButton *laterButton = [UIButton buttonWithType:UIButtonTypeSystem];
+        [laterButton setTitle:kLang(@"Maybe Later") forState:UIControlStateNormal];
+        laterButton.titleLabel.font = [GM MidFontWithSize:15.0] ?: [UIFont systemFontOfSize:15.0 weight:UIFontWeightMedium];
+        laterButton.titleLabel.adjustsFontForContentSizeCategory = YES;
+        laterButton.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+        laterButton.accessibilityIdentifier = @"pp.auth.navigation.maybeLater";
+        [laterButton addTarget:self action:@selector(handleClose) forControlEvents:UIControlEventTouchUpInside];
+        [PPAuthScaffoldView applyNavigationButtonStyleToButton:laterButton];
+        self.navigationItem.leftBarButtonItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:laterButton];
     }
 }
 

@@ -1,4 +1,5 @@
 #import "PPPetAdViewerLegacyBridge.h"
+#import "PPAccessoryViewerLegacyBridge.h"
 
 #import "AccessViewerVC.h"
 #import "AppClasses.h"
@@ -417,6 +418,8 @@ static CGFloat PPPetAdViewerBottomNavigationClearance(
 
 + (NSString *)displayNameForUser:(UserModel *)user
 {
+    NSString *officialName = [PPAccessoryViewerLegacyBridge officialMarketplaceNameForUserID:user.ID];
+    if (officialName.length > 0) return officialName;
     NSString *name = [user bestDisplayName];
     return name.length > 0 ? name : [Language get:@"Contact Advertiser"
                                              alter:@"Contact Advertiser"];
