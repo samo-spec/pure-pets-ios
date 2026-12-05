@@ -1,0 +1,30 @@
+[
+  {
+    "path": "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderDetailsRouter.h",
+    "sha256": "307e11af81fa618d3f668a60f0295e5647b21d69d885eed0c72307288f83d1b3"
+  },
+  {
+    "path": "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderDetailsRouter.m",
+    "sha256": "1fdc7945a08e49167ffd6172cab5d825a83dc0f3499e38257c523f032b5421ae"
+  },
+  {
+    "path": "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/OrderDetailsViewController.m",
+    "sha256": "5f96205e8b801dcfc8f1c58939c2cc67dfa2f18c8f436394d76ea0aac16d7d66"
+  },
+  {
+    "path": "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderDetailsMissionControlViewController.swift",
+    "sha256": "7011633ee5aa5b9f10efaf09f5bbd850954bb41fd92bc055f5eb98e3df4a5214"
+  },
+  {
+    "path": "Pure Pets/ar.lproj/Localizable.strings",
+    "sha256": "6e22afdf68251bf46259add2f74742d2283abf5002bfeb9eb08062e0d09ed50b"
+  },
+  {
+    "path": "Pure Pets/en.lproj/Localizable.strings",
+    "sha256": "9d7797da130cc37dbf4aede4fdb8bcc5b49867d87c2806d028b8e26b832ebf06"
+  },
+  {
+    "path": "scripts/orion_order_success_presentation_test.py",
+    "sha256": "0aebe158c8d3fd5452abfe29786f478dec79f5b417d2e928e6d3bb787e56f22d"
+  }
+]

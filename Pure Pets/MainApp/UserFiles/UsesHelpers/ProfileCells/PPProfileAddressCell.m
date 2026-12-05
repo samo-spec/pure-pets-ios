@@ -11,6 +11,8 @@
 
 @interface PPProfileAddressCell ()
 @property (nonatomic, assign) BOOL pp_didSetupViews;
+@property (nonatomic, strong) UIView *locationPlate;
+@property (nonatomic, strong) UIImageView *locationIcon;
 - (void)pp_commonInit;
 @end
 
@@ -68,7 +70,7 @@
     UILabel *badgeLabel = [[UILabel alloc] init];
     badgeLabel.translatesAutoresizingMaskIntoConstraints = NO;
     badgeLabel.font = [GM boldFontWithSize:11.0] ?: [UIFont systemFontOfSize:11.0 weight:UIFontWeightSemibold];
-    badgeLabel.textColor = AppPrimaryClr ?: UIColor.labelColor;
+    badgeLabel.textColor = [UIColor ppAccentText];
     badgeLabel.backgroundColor = [(AppPrimaryClr ?: UIColor.labelColor) colorWithAlphaComponent:0.12];
     badgeLabel.textAlignment = NSTextAlignmentCenter;
     badgeLabel.adjustsFontForContentSizeCategory = YES;
@@ -101,7 +103,7 @@
     UIView *locationPlate = [UIView new];
     locationPlate.translatesAutoresizingMaskIntoConstraints = NO;
     locationPlate.backgroundColor = [(AppPrimaryClr ?: UIColor.labelColor) colorWithAlphaComponent:0.09];
-    locationPlate.layer.cornerRadius = 12.0;
+    locationPlate.layer.cornerRadius = PPCornerSmall;
     locationPlate.layer.cornerCurve = kCACornerCurveContinuous;
     locationPlate.accessibilityElementsHidden = YES;
     UIImageView *location = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"mappin.and.ellipse"]];
@@ -110,6 +112,8 @@
     location.contentMode = UIViewContentModeScaleAspectFit;
     [locationPlate addSubview:location];
     [self.contentView addSubview:locationPlate];
+    self.locationPlate = locationPlate;
+    self.locationIcon = location;
     UIView *badgeSpacer = [UIView new];
     [badgeSpacer setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     UIStackView *badgeRow = [[UIStackView alloc] initWithArrangedSubviews:@[badgeLabel, badgeSpacer]];
@@ -120,13 +124,13 @@
     UIStackView *addressIdentityStack = [[UIStackView alloc] initWithArrangedSubviews:@[titleLabel, detailLabel, badgeRow]];
     addressIdentityStack.translatesAutoresizingMaskIntoConstraints = NO;
     addressIdentityStack.axis = UILayoutConstraintAxisVertical;
-    addressIdentityStack.spacing = 5;
+    addressIdentityStack.spacing = PPSpaceXS;
     [self.contentView addSubview:addressIdentityStack];
     [NSLayoutConstraint activateConstraints:@[
         [locationPlate.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:14],
         [locationPlate.topAnchor constraintEqualToAnchor:addressIdentityStack.topAnchor],
-        [locationPlate.widthAnchor constraintEqualToConstant:38],
-        [locationPlate.heightAnchor constraintEqualToConstant:38],
+        [locationPlate.widthAnchor constraintEqualToConstant:36],
+        [locationPlate.heightAnchor constraintEqualToConstant:36],
         [location.centerXAnchor constraintEqualToAnchor:locationPlate.centerXAnchor],
         [location.centerYAnchor constraintEqualToAnchor:locationPlate.centerYAnchor],
         [location.widthAnchor constraintEqualToConstant:20],
@@ -156,6 +160,9 @@
     self.titleLabel.textAlignment = Language.alignmentForCurrentLanguage;
     self.detailLabel.text = address.displayName ?: @"";
     self.detailLabel.textAlignment = Language.alignmentForCurrentLanguage;
+    self.locationPlate.backgroundColor = address.isDefault ? [UIColor ppSoftRose] : [UIColor ppSecondarySurface];
+    self.locationIcon.tintColor = address.isDefault ? [UIColor ppAccentText] : AppSecondaryTextClr;
+    self.locationIcon.image = [UIImage systemImageNamed:address.isDefault ? @"house.fill" : @"mappin.and.ellipse"];
     self.badgeLabel.hidden = !address.isDefault;
     self.badgeLabel.superview.hidden = !address.isDefault;
     self.accessibilityLabel = [@[self.titleLabel.text ?: @"", self.detailLabel.text ?: @"", address.isDefault ? (kLang(@"Default") ?: @"") : @""] componentsJoinedByString:@", "];

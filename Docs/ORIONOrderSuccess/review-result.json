@@ -1,0 +1,186 @@
+{
+  "valid": false,
+  "strategy": {
+    "id": "a58fd1c755aa860fd1aee36a66b70aff86f450f125881a337a51e9b65a69c164",
+    "tier": "SOVEREIGN",
+    "budgetStatus": "WITHIN_DECLARED_BUDGET",
+    "creativeLenses": [
+      "first-principles",
+      "category-invention",
+      "cross-domain-transfer",
+      "art-direction",
+      "optical-composition",
+      "typography",
+      "signature-interaction",
+      "native-craft",
+      "accessibility",
+      "adversarial-critique"
+    ],
+    "profile": "adaptive-invention",
+    "minimumConcepts": 6,
+    "maximumConcepts": 12,
+    "maximumRounds": 9,
+    "minimumRounds": 3,
+    "supremeRequired": true,
+    "maximumCorrectionPasses": 7,
+    "batchSize": 2,
+    "structuralDifferenceMinimum": 2,
+    "operators": [
+      "first-principles",
+      "counterfactual",
+      "cross-domain",
+      "spatial-behavioral",
+      "adversarial",
+      "synthesis"
+    ],
+    "hardGates": [
+      "usefulness",
+      "productSpecificity",
+      "discoverability",
+      "accessibilityAndRtl",
+      "implementationFeasibility",
+      "preservedContracts",
+      "recovery",
+      "meaningfulMotion"
+    ],
+    "stopPolicy": "Challenge the first viable direction against distinct task mechanisms and the creative lenses. Converge only with substantive comparative tradeoffs and diminished value; report unresolved gates at budget bounds."
+  },
+  "portfolioSha256": "a4106f659f23013afbee8a19b10744a6de82566f7937223dc6dd055d06246f56",
+  "eligibleConceptIds": [],
+  "selectedConceptId": null,
+  "readyForImplementation": false,
+  "nextAction": "REVISE_OR_DIVERGE",
+  "creativeQuality": {
+    "status": "BLOCKED/UNVERIFIED",
+    "readyForPrototype": false,
+    "metrics": {
+      "controls": 0,
+      "contrastPairs": 0,
+      "lensCoverage": 0,
+      "distinctJourneys": 0
+    },
+    "issues": [
+      "Missing source-bound Sovereign quality packet"
+    ],
+    "sourceEvidenceResolved": false,
+    "reviewerProvenanceVerified": false,
+    "renderedQualityVerified": false,
+    "targetCertified": false,
+    "limitations": "Declared journey topology, design geometry, colors and findings only; not observed pixels, independent review, actual native layout or artistic excellence."
+  },
+  "supremeAssessment": {
+    "valid": false,
+    "status": "BLOCKED/UNVERIFIED",
+    "errors": [
+      "Packet required"
+    ],
+    "readyForReview": false,
+    "targetCertified": false
+  },
+  "convergence": {
+    "diminished": false,
+    "atBudget": false,
+    "unresolvedQuestions": []
+  },
+  "conventionalPatternHints": [
+    {
+      "conceptId": "receipt",
+      "id": "missing-domain-mechanism",
+      "severity": "review",
+      "kind": "STATIC_HINT",
+      "observation": "No product-specific signals were supplied for Pure Pets confirmed commerce order handoff. A reviewer must apply the transplant test."
+    },
+    {
+      "conceptId": "docket",
+      "id": "missing-domain-mechanism",
+      "severity": "review",
+      "kind": "STATIC_HINT",
+      "observation": "No product-specific signals were supplied for Pure Pets confirmed commerce order handoff. A reviewer must apply the transplant test."
+    },
+    {
+      "conceptId": "handoff",
+      "id": "missing-domain-mechanism",
+      "severity": "review",
+      "kind": "STATIC_HINT",
+      "observation": "No product-specific signals were supplied for Pure Pets confirmed commerce order handoff. A reviewer must apply the transplant test."
+    },
+    {
+      "conceptId": "guided",
+      "id": "missing-domain-mechanism",
+      "severity": "review",
+      "kind": "STATIC_HINT",
+      "observation": "No product-specific signals were supplied for Pure Pets confirmed commerce order handoff. A reviewer must apply the transplant test."
+    },
+    {
+      "conceptId": "sheet",
+      "id": "missing-domain-mechanism",
+      "severity": "review",
+      "kind": "STATIC_HINT",
+      "observation": "No product-specific signals were supplied for Pure Pets confirmed commerce order handoff. A reviewer must apply the transplant test."
+    },
+    {
+      "conceptId": "destination",
+      "id": "missing-domain-mechanism",
+      "severity": "review",
+      "kind": "STATIC_HINT",
+      "observation": "No product-specific signals were supplied for Pure Pets confirmed commerce order handoff. A reviewer must apply the transplant test."
+    }
+  ],
+  "selectionBasis": "Independent comparative judgment plus non-negotiable product/native gates; no numeric artistic ranking.",
+  "executionGate": "ADVISORY_ONLY",
+  "judgmentProvenanceVerified": false,
+  "sourceEvidenceResolved": false,
+  "implementationAuthorized": false,
+  "proofBoundary": "ADVISORY_MODEL_OR_HUMAN_DECISIONS_AND_STRUCTURAL_FEASIBILITY_NOT_ARTISTIC_OR_RUNTIME_CERTIFICATION",
+  "targetCertified": false,
+  "errors": [
+    "concept receipt requires eight concrete structural signature decisions",
+    "concept receipt.invention is required",
+    "concept docket requires eight concrete structural signature decisions",
+    "concept docket.invention is required",
+    "concept handoff requires eight concrete structural signature decisions",
+    "concept handoff.invention is required",
+    "concept guided requires eight concrete structural signature decisions",
+    "concept guided.invention is required",
+    "concept sheet requires eight concrete structural signature decisions",
+    "concept sheet.invention is required",
+    "concept destination requires eight concrete structural signature decisions",
+    "concept destination.invention is required",
+    "concepts receipt and docket are surface variants; change at least 2 structural mechanisms",
+    "concepts receipt and handoff are surface variants; change at least 2 structural mechanisms",
+    "concepts receipt and guided are surface variants; change at least 2 structural mechanisms",
+    "concepts receipt and sheet are surface variants; change at least 2 structural mechanisms",
+    "concepts receipt and destination are surface variants; change at least 2 structural mechanisms",
+    "concepts docket and handoff are surface variants; change at least 2 structural mechanisms",
+    "concepts docket and guided are surface variants; change at least 2 structural mechanisms",
+    "concepts docket and sheet are surface variants; change at least 2 structural mechanisms",
+    "concepts docket and destination are surface variants; change at least 2 structural mechanisms",
+    "concepts handoff and guided are surface variants; change at least 2 structural mechanisms",
+    "concepts handoff and sheet are surface variants; change at least 2 structural mechanisms",
+    "concepts handoff and destination are surface variants; change at least 2 structural mechanisms",
+    "concepts guided and sheet are surface variants; change at least 2 structural mechanisms",
+    "concepts guided and destination are surface variants; change at least 2 structural mechanisms",
+    "concepts sheet and destination are surface variants; change at least 2 structural mechanisms",
+    "selection requires independent comparative model or human judgment",
+    "explorationLog must record 1..maximumRounds actual rounds",
+    "Packet required",
+    "Inherited invention and composition gates must pass",
+    "Craft packet and explicit native platform required",
+    "Source-bound journeys required",
+    "Every pair requires a structured mechanism comparison"
+  ],
+  "craftAssessment": {
+    "valid": false,
+    "errors": [
+      "Craft packet and explicit native platform required"
+    ],
+    "metrics": [],
+    "targetCertified": false,
+    "renderedQualityVerified": false,
+    "sourceEvidenceResolved": false,
+    "status": "BLOCKED/UNVERIFIED"
+  },
+  "readyForEvidence": false,
+  "status": "BLOCKED/UNVERIFIED",
+  "readOnly": true
+}

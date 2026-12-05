@@ -70,6 +70,14 @@ struct HomeViewState {
         for result in [guest, active, empty] {
             precondition(result.count == 5 && Set(result).count == result.count)
         }
+        let reminder = HomeSmartShortcutPolicy.routes(signedIn: true, hasCart: true, hasActiveOrder: false, hasPet: true, hasLocation: true, hasCareReminder: true)
+        precondition(reminder.first == .care && reminder.contains(.cart))
+        let delivery = HomeSmartShortcutPolicy.routes(signedIn: true, hasCart: true, hasActiveOrder: true, hasPet: true, hasLocation: true, hasCareReminder: true)
+        precondition(delivery.first == .trackOrder)
+        let browsing = HomeSmartShortcutPolicy.routes(signedIn: false, hasCart: false, hasActiveOrder: false, hasPet: false, hasLocation: true, hasMarketplaceContext: true)
+        precondition(browsing.first == .search && browsing.contains(.shop))
+        let offline = HomeSmartShortcutPolicy.routes(signedIn: true, hasCart: false, hasActiveOrder: false, hasPet: false, hasLocation: true, isOnline: false)
+        precondition(!offline.contains(.nearby))
         var contexts = 0
         for mask in 0..<32 {
             let signedIn = mask & 1 != 0

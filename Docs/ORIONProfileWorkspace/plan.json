@@ -1,0 +1,126 @@
+{
+  "valid": true,
+  "schemaVersion": "9.0",
+  "strategy": {
+    "id": "ab7b9596e9e87bc7ed6a162efe9d319dcb2fcfcfe96dae7c72c6915616c76493",
+    "tier": "SOVEREIGN",
+    "budgetStatus": "WITHIN_DECLARED_BUDGET",
+    "creativeLenses": [
+      "first-principles",
+      "category-invention",
+      "cross-domain-transfer",
+      "art-direction",
+      "optical-composition",
+      "typography",
+      "signature-interaction",
+      "native-craft",
+      "accessibility",
+      "adversarial-critique"
+    ],
+    "profile": "adaptive-invention",
+    "minimumConcepts": 6,
+    "maximumConcepts": 12,
+    "maximumRounds": 9,
+    "minimumRounds": 3,
+    "supremeRequired": true,
+    "maximumCorrectionPasses": 7,
+    "batchSize": 2,
+    "structuralDifferenceMinimum": 2,
+    "operators": [
+      "first-principles",
+      "counterfactual",
+      "cross-domain",
+      "spatial-behavioral",
+      "adversarial",
+      "synthesis"
+    ],
+    "hardGates": [
+      "usefulness",
+      "productSpecificity",
+      "discoverability",
+      "accessibilityAndRtl",
+      "implementationFeasibility",
+      "preservedContracts",
+      "recovery",
+      "meaningfulMotion"
+    ],
+    "stopPolicy": "Challenge the first viable direction against distinct task mechanisms and the creative lenses. Converge only with substantive comparative tradeoffs and diminished value; report unresolved gates at budget bounds."
+  },
+  "modelExecution": "HOST_MODEL_REQUIRED",
+  "capabilityGaps": [
+    "renderer",
+    "nativeBuild",
+    "deviceRuntime"
+  ],
+  "capabilityBoundary": "Capabilities are caller declarations used for planning; availability and execution require live host observation.",
+  "targetCertified": false,
+  "errors": [],
+  "request": {
+    "platform": "ios",
+    "profile": "OMEGA",
+    "target": "Pure Pets IOS ProfileVC account editor and profile-specific action/address cells",
+    "domain": "Pure Pets consumer account identity and household management",
+    "purpose": "Reimagine personal identity, editable contact details and saved household resources as a clear native account workspace.",
+    "primaryOutcome": "Edit and save correct profile information, access addresses and pets, or sign out without confusion or losing draft changes.",
+    "mode": "redesign",
+    "kind": "redesign",
+    "risk": "medium",
+    "uncertainty": "medium",
+    "budgetMinutes": 180,
+    "constraints": [
+      "Native UIKit existing form engine; Beiruti; RTL/LTR; dynamic type; semantic colors; no backend change or build without authorization."
+    ],
+    "preservedContracts": [
+      "Retain all seven fields and draft validation, phone verification, photo picker, address creation/edit/delete, pet management, unsaved changes and logout confirmation."
+    ],
+    "sourceEvidenceIds": [
+      "profile-controller",
+      "profile-action-cell",
+      "profile-address-cell",
+      "form-engine",
+      "theme-tokens",
+      "profile-localizations"
+    ],
+    "capabilities": {
+      "modelReasoning": true,
+      "imageInspection": true,
+      "renderer": false,
+      "nativeBuild": false,
+      "deviceRuntime": false
+    }
+  },
+  "engines": [
+    "creative",
+    "invention",
+    "art",
+    "optical",
+    "typography",
+    "human",
+    "ios",
+    "android",
+    "motion",
+    "performance",
+    "brand",
+    "adaptive",
+    "accessibility",
+    "adversarial",
+    "evidence",
+    "evolution"
+  ],
+  "qualityTarget": {
+    "points": 100000,
+    "perDimension": 100,
+    "independentEvidenceRequired": true
+  },
+  "craftDirectives": [
+    "Identify existing task and every source-owned action before layout exploration.",
+    "Challenge at least one radically simplified interaction and one alternative task architecture.",
+    "Use source-backed product identity, meaningful data and a falsifiable signature mechanism.",
+    "Reject duplicated controls, hidden primary actions and decorative chrome that crowds actual task content.",
+    "Inspect compact and large text layouts in Arabic RTL, English LTR, light and dark.",
+    "Use current native renders and an independent reviewer; never convert declared craft checks into an artistic score."
+  ],
+  "mode": "OMEGA",
+  "extensionPolicy": "New capability modules require scoped tests and explicit versioned contracts; never self-install.",
+  "readOnly": true
+}

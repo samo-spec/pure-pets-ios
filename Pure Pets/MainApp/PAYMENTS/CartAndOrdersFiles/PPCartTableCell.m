@@ -1,3 +1,4 @@
+#import "PPSavedCartAppearance.h"
 //
 //  PPCartTableCell.m
 //  Pure Pets
@@ -21,17 +22,11 @@
 #endif
 
 // One product, one purchase decision: identity above, line total and quantity below.
-static NSTimeInterval const kPPCartSavedArrivalDuration = 0.28;
+static NSTimeInterval const kPPCartSavedArrivalDuration = 0.18;
 static CGFloat const kPPCartSavedActionCornerRadius = PPCornerSmall;
 
 static UIColor *PPCartCellAccentColor(void) { return AppPrimaryClr; }
-static UIColor *PPCartCellDeferredAccentColor(void) {
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *trait) {
-        return trait.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithRed:0.49 green:0.34 blue:0.40 alpha:1]
-            : [UIColor colorWithRed:0.40 green:0.27 blue:0.33 alpha:1];
-    }];
-}
+static UIColor *PPCartCellDeferredAccentColor(void) { return PPSavedCartAccent(); }
 static UIColor *PPCartCellSurfaceColor(void) { return AppForgroundColr; }
 static UIColor *PPCartCellPrimaryTextColor(void) { return AppPrimaryTextClr; }
 static UIColor *PPCartCellSecondaryTextColor(void) { return AppSecondaryTextClr; }
@@ -546,7 +541,7 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     self.savedBookmarkMark.contentMode = UIViewContentModeCenter;
     self.savedBookmarkMark.preferredSymbolConfiguration = [UIImageSymbolConfiguration configurationWithPointSize:12 weight:UIImageSymbolWeightSemibold];
     self.savedBookmarkMark.tintColor = UIColor.whiteColor;
-    self.savedBookmarkMark.backgroundColor = PPCartCellDeferredAccentColor();
+    self.savedBookmarkMark.backgroundColor = PPSavedCartActionFill();
     self.savedBookmarkMark.layer.cornerRadius = PPSpaceSM;
     self.savedBookmarkMark.clipsToBounds = YES;
     self.savedBookmarkMark.userInteractionEnabled = NO;
@@ -955,9 +950,9 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     CGFloat hairline = 1.0 / MAX(self.traitCollection.displayScale, 1.0);
     self.surfaceView.backgroundColor = PPCartCellSurfaceColor();
-    self.surfaceView.layer.borderWidth = highContrast ? 1 : (self.savedForLaterMode ? 0 : hairline);
+    self.surfaceView.layer.borderWidth = highContrast ? 1 : hairline;
     [self.surfaceView pp_setBorderColor:highContrast ? PPCartCellHairlineColor()
-        : [PPCartCellPrimaryTextColor() colorWithAlphaComponent:dark ? 0.12 : 0.04]];
+        : (self.savedForLaterMode ? [PPSavedCartAccent() colorWithAlphaComponent:0.22] : [PPCartCellPrimaryTextColor() colorWithAlphaComponent:dark ? 0.12 : 0.04])];
     [self.cardContainer pp_setShadowColor:UIColor.blackColor];
     self.cardContainer.layer.shadowOpacity = (self.savedForLaterMode || highContrast || dark) ? 0 : 0.04;
     self.cardContainer.layer.shadowRadius = PPShadowSubtleRadius;
@@ -983,7 +978,6 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
                              self.subtotalCaptionLabel, self.savedStatusBadgeLabel]) label.textColor = PPCartCellSecondaryTextColor();
     if (self.savedForLaterMode) {
         self.priceLabel.textColor = PPCartCellDeferredAccentColor();
-        if (dark) self.priceLabel.textColor = [UIColor colorWithRed:0.91 green:0.72 blue:0.81 alpha:1];
         // Semantic foregrounds must remain legible on both saved surfaces.
         self.availabilityLabel.textColor = self.currentItem.stockQuantity <= 0
             ? (dark ? [UIColor colorWithRed:1.0 green:0.76 blue:0.43 alpha:1] : [UIColor colorWithRed:0.53 green:0.28 blue:0.08 alpha:1])
@@ -1874,7 +1868,7 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     UIColor *savedAccentColor = PPCartCellDeferredAccentColor();
     UIColor *foregroundColor = primary ? UIColor.whiteColor : (destructive ? UIColor.systemRedColor : savedAccentColor);
     UIColor *backgroundColor = primary
-        ? savedAccentColor
+        ? PPSavedCartActionFill()
         : [savedAccentColor colorWithAlphaComponent:0.07];
     UIColor *borderColor = primary
         ? [UIColor.whiteColor colorWithAlphaComponent:0.17]
@@ -2042,7 +2036,7 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
     NSUInteger animationToken = self.savedArrivalAnimationToken;
     BOOL reduceMotion = UIAccessibilityIsReduceMotionEnabled();
     self.cardContainer.alpha = 0;
-    if (!reduceMotion) self.cardContainer.transform = CGAffineTransformMakeTranslation(0, PPSpaceSM);
+    if (!reduceMotion) self.cardContainer.transform = CGAffineTransformMakeScale(0.985, 0.985);
     [UIView animateWithDuration:reduceMotion ? 0.15 : kPPCartSavedArrivalDuration
                           delay:0
          usingSpringWithDamping:0.93

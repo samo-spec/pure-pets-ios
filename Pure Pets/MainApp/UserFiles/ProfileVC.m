@@ -126,6 +126,8 @@ static CGFloat PPProfileBottomBarClearance(void) {
 @property (nonatomic, strong) UILabel *headerNameLabel;
 @property (nonatomic, strong) UILabel *headerHandleLabel;
 @property (nonatomic, strong) UILabel *headerMetaLabel;
+@property (nonatomic, strong) UILabel *headerDraftStatusLabel;
+@property (nonatomic, strong) UIStackView *profileWorkspaceShortcuts;
 @property (nonatomic, strong) RoundedImageViewWithShadow *avatarIMV;
 @property (nonatomic, strong) UIButton *addPhotoBtn;
 @property (nonatomic, strong, nullable) UIImage *pendingAvatarImage;
@@ -147,7 +149,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
 
 - (UIColor *)pp_profileSurfaceColor
 {
-    return [AppForgroundColr colorWithAlphaComponent:0.94];
+    return AppForgroundColr;
 }
 
 - (UIColor *)pp_profileSurfaceBorderColor
@@ -178,7 +180,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
     [self.headerCardView pp_setBorderColor:[self pp_profileSurfaceBorderColor]];
     self.headerCardView.layer.shadowOpacity = 0;
     UIColor *accent = [[self pp_profileHeroAccentColor] resolvedColorWithTraitCollection:self.traitCollection];
-    CGFloat strength = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark ? 0.16 : 0.055;
+    CGFloat strength = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark ? 0.10 : 0.035;
     self.profileIdentityAtmosphere.colors = @[(id)[accent colorWithAlphaComponent:strength].CGColor,
                                               (id)[accent colorWithAlphaComponent:0.025].CGColor,
                                               (id)UIColor.clearColor.CGColor];
@@ -303,7 +305,13 @@ static CGFloat PPProfileBottomBarClearance(void) {
     [super viewDidAppear:animated];
     self.tableView.contentInset = UIEdgeInsetsMake(6.0, 0.0, PPProfileBottomBarClearance(), 0.0);
     self.tableView.scrollIndicatorInsets = UIEdgeInsetsMake(6.0, 0.0, PPProfileBottomBarClearance(), 0.0);
-    [self pp_runProfileEntranceAnimationIfNeeded];
+    // Native navigation provides the entrance; never hide or replay editable rows.
+    self.needsProfileEntranceAnimation = NO;
+    self.isRunningProfileEntranceAnimation = NO;
+    self.allowsCellDisplayAnimation = YES;
+    for (UITableViewCell *cell in self.tableView.visibleCells) {
+        [self pp_finishDisplayAnimationStateForCell:cell];
+    }
 }
 
 - (void)viewWillDisappear:(BOOL)animated
@@ -340,6 +348,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
         headerBounds.size.width = headerWidth;
         self.headerRoot.bounds = headerBounds;
     }
+    self.profileWorkspaceShortcuts.axis = stackVertically ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
     [self.headerRoot setNeedsLayout];
     [self.headerRoot layoutIfNeeded];
     CGFloat headerHeight = [self.headerRoot systemLayoutSizeFittingSize:CGSizeMake(headerWidth, UILayoutFittingCompressedSize.height)
@@ -539,7 +548,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
     tableView.delegate = self;
     tableView.dataSource = self;
     tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
-    tableView.showsVerticalScrollIndicator = NO;
+    tableView.showsVerticalScrollIndicator = YES;
     tableView.showsHorizontalScrollIndicator = NO;
     tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
     tableView.rowHeight = UITableViewAutomaticDimension;
@@ -572,12 +581,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
 // SOV11 Identity Passport: calm, legible editing surfaces scoped to this screen.
 - (UIColor *)pp_profileFieldSurfaceColor
 {
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        if (tc.userInterfaceStyle == UIUserInterfaceStyleDark) {
-            return [AppBackgroundClr resolvedColorWithTraitCollection:tc];
-        }
-        return [UIColor colorWithRed:0.957 green:0.947 blue:0.952 alpha:1.0];
-    }];
+    return [UIColor ppSecondarySurface];
 }
 
 - (PPFormStyle *)pp_profileFormStyle
@@ -599,19 +603,19 @@ static CGFloat PPProfileBottomBarClearance(void) {
     style.inputFont = [GM MidFontWithSize:PPFontBody];
     style.placeholderFont = [GM MidFontWithSize:PPFontBody];
     style.errorFont = [GM MidFontWithSize:PPFontFootnote];
-    style.fieldCornerRadius = 14.0;
-    style.fieldLeading = PPSpaceBase;
-    style.fieldTrailing = PPSpaceBase;
-    style.accentTop = 8.0;
-    style.titleToFieldSpacing = 5.0;
+    style.fieldCornerRadius = PPCornerSmall;
+    style.fieldLeading = PPSpaceMD;
+    style.fieldTrailing = PPSpaceMD;
+    style.accentTop = PPSpaceSM;
+    style.titleToFieldSpacing = PPSpaceXS;
     style.fieldHorizontalInset = PPSpaceMD;
     style.fieldTopInset = PPSpaceSM;
     style.fieldBottomInset = PPSpaceSM;
     style.rowBottomInset = 3.0;
     style.errorTopSpacing = 4.0;
     style.stackSpacing = 4.0;
-    style.minimumSingleLineFieldHeight = MAX(PPTouchTargetMin, 46.0);
-    style.minimumTextViewFieldHeight = 96.0;
+    style.minimumSingleLineFieldHeight = PPTouchTargetMin;
+    style.minimumTextViewFieldHeight = 84.0;
     style.shadowOpacity = 0.0;
     style.shadowRadius = 0.0;
     style.shadowOffset = CGSizeZero;
@@ -750,6 +754,30 @@ static CGFloat PPProfileBottomBarClearance(void) {
     };
 
     [self.contactFormView setFields:@[country, mobile, email, about]];
+    [self pp_applyProfileFieldAccessibility];
+}
+
+- (void)pp_applyProfileFieldAccessibility
+{
+    for (PPFormEngineView *form in @[self.detailsFormView, self.contactFormView]) {
+        for (PPFormFieldConfig *field in form.fields) {
+            PPFormFieldRowView *row = [form rowForIdentifier:field.identifier];
+            row.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline] scaledFontForFont:[GM boldFontWithSize:PPFontSubheadline]];
+            row.titleLabel.adjustsFontForContentSizeCategory = YES;
+            row.titleLabel.numberOfLines = 0;
+            row.titleLabel.adjustsFontSizeToFitWidth = NO;
+            row.textField.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody] scaledFontForFont:[GM MidFontWithSize:PPFontBody]];
+            row.textField.adjustsFontForContentSizeCategory = YES;
+            row.textField.accessibilityLabel = field.title;
+            row.textView.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody] scaledFontForFont:[GM MidFontWithSize:PPFontBody]];
+            row.textView.adjustsFontForContentSizeCategory = YES;
+            row.textView.textAlignment = Language.alignmentForCurrentLanguage;
+            row.textView.accessibilityLabel = field.title;
+            row.pickerButton.accessibilityLabel = field.title;
+            row.pickerButton.accessibilityValue = field.value;
+            if (row.pickerButton) row.textField.isAccessibilityElement = NO;
+        }
+    }
 }
 
 - (void)pp_prepareDraftState
@@ -872,6 +900,8 @@ static CGFloat PPProfileBottomBarClearance(void) {
 {
     BOOL hasChanges = [self pp_hasPendingProfileChanges];
     self.showingSave = hasChanges;
+    self.headerDraftStatusLabel.text = kLang((hasChanges ? @"profile_workspace_unsaved" : @"profile_workspace_no_changes"));
+    self.headerDraftStatusLabel.textColor = hasChanges ? [UIColor ppAccentText] : AppSecondaryTextClr;
     self.navigationItem.rightBarButtonItem = nil;
     if (hasChanges) {
         [self pp_showSaveButton];
@@ -969,6 +999,50 @@ static CGFloat PPProfileBottomBarClearance(void) {
     return value;
 }
 
+- (UIButton *)pp_profileWorkspaceShortcut:(NSString *)title symbol:(NSString *)symbol section:(NSInteger)section
+{
+    UIButtonConfiguration *configuration = [UIButtonConfiguration plainButtonConfiguration];
+    configuration.title = title;
+    configuration.image = [UIImage systemImageNamed:symbol];
+    configuration.imagePlacement = NSDirectionalRectEdgeLeading;
+    configuration.imagePadding = PPSpaceSM;
+    configuration.titleLineBreakMode = NSLineBreakByWordWrapping;
+    configuration.baseForegroundColor = [UIColor ppAccentText];
+    configuration.background.backgroundColor = [UIColor ppSecondarySurface];
+    configuration.background.cornerRadius = PPCornerSmall;
+    configuration.cornerStyle = UIButtonConfigurationCornerStyleFixed;
+    configuration.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceSM, PPSpaceMD, PPSpaceSM, PPSpaceMD);
+    UIButton *button = [UIButton buttonWithConfiguration:configuration primaryAction:nil];
+    button.tag = section;
+    button.configurationUpdateHandler = ^(UIButton *control) {
+        UIButtonConfiguration *updated = [control.configuration copy];
+        UIFont *base = [GM boldFontWithSize:PPFontSubheadline];
+        UIFont *scaled = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline] scaledFontForFont:base compatibleWithTraitCollection:control.traitCollection];
+        updated.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *attributes) {
+            NSMutableDictionary *result = [attributes mutableCopy];
+            result[NSFontAttributeName] = scaled;
+            return result;
+        };
+        control.configuration = updated;
+    };
+    [button.heightAnchor constraintGreaterThanOrEqualToConstant:PPTouchTargetMin].active = YES;
+    [button addTarget:self action:@selector(pp_jumpToProfileSection:) forControlEvents:UIControlEventTouchUpInside];
+    return button;
+}
+
+- (void)pp_jumpToProfileSection:(UIButton *)sender
+{
+    NSInteger section = sender.tag;
+    if (self.isSavingProfile || section < 0 || section >= self.tableView.numberOfSections ||
+        [self.tableView numberOfRowsInSection:section] == 0) return;
+    [self.view endEditing:YES];
+    NSIndexPath *target = [NSIndexPath indexPathForRow:0 inSection:section];
+    [self.tableView scrollToRowAtIndexPath:target atScrollPosition:UITableViewScrollPositionTop animated:![self pp_profileReduceMotionEnabled]];
+    if (UIAccessibilityIsVoiceOverRunning()) {
+        UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, [self.tableView cellForRowAtIndexPath:target]);
+    }
+}
+
 - (void)setupHeaderUI
 {
     self.headerRoot = [[UIView alloc] init];
@@ -977,7 +1051,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
 
     UIView *cardView = [[UIView alloc] init];
     cardView.translatesAutoresizingMaskIntoConstraints = NO;
-    cardView.layer.cornerRadius = PPCornerCard;
+    cardView.layer.cornerRadius = PPCornerHero;
     cardView.layer.cornerCurve = kCACornerCurveContinuous;
     cardView.accessibilityIdentifier = @"profile_edit_hero_card";
     [self.headerRoot addSubview:cardView];
@@ -1010,7 +1084,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
     avatarContainer.translatesAutoresizingMaskIntoConstraints = NO;
     RoundedImageViewWithShadow *avatarView = [[RoundedImageViewWithShadow alloc] initWithImage:[PPModernAvatarRenderer avatarImageForName:PPCurrentUser.UserName size:72]];
     avatarView.translatesAutoresizingMaskIntoConstraints = NO;
-    avatarView.layer.cornerRadius = 23.0;
+    avatarView.layer.cornerRadius = PPCornerMedium;
     avatarView.layer.cornerCurve = kCACornerCurveContinuous;
     avatarView.layer.masksToBounds = YES;
     avatarView.userInteractionEnabled = YES;
@@ -1026,7 +1100,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
     UIButton *editBadge = [UIButton buttonWithType:UIButtonTypeSystem];
     editBadge.translatesAutoresizingMaskIntoConstraints = NO;
     editBadge.accessibilityLabel = kLang(@"Add profile photo");
-    [editBadge setImage:[UIImage systemImageNamed:@"pencil" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIImageSymbolWeightSemibold]] forState:UIControlStateNormal];
+    [editBadge setImage:[UIImage systemImageNamed:@"camera.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIImageSymbolWeightSemibold]] forState:UIControlStateNormal];
     editBadge.tintColor = brandColor;
     editBadge.backgroundColor = AppForgroundColr;
     editBadge.layer.cornerRadius = PPCornerSmall;
@@ -1051,7 +1125,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
     // Contact information is a single inset ribbon, not a second competing header.
     UIView *contactRibbon = [UIView new];
     contactRibbon.accessibilityIdentifier = @"profile_contact_ribbon";
-    contactRibbon.backgroundColor = [brandColor colorWithAlphaComponent:0.09];
+    contactRibbon.backgroundColor = [UIColor ppSecondarySurface];
     contactRibbon.layer.cornerRadius = PPCornerSmall;
     contactRibbon.layer.cornerCurve = kCACornerCurveContinuous;
     UIImageView *contactIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"person.text.rectangle"]];
@@ -1086,10 +1160,20 @@ static CGFloat PPProfileBottomBarClearance(void) {
         [profileIdentitySignature.widthAnchor constraintEqualToConstant:28.0],
         [profileIdentitySignature.heightAnchor constraintEqualToConstant:3.0]
     ]];
-    UIStackView *content = [[UIStackView alloc] initWithArrangedSubviews:@[signatureTrack, row, contactRibbon]];
+    UILabel *draftStatus = makeLabel([[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote] scaledFontForFont:[GM MidFontWithSize:PPFontFootnote]], AppSecondaryTextClr, Language.alignmentForCurrentLanguage);
+    draftStatus.accessibilityIdentifier = @"profile_workspace_draft_status";
+    self.headerDraftStatusLabel = draftStatus;
+    UIButton *addresses = [self pp_profileWorkspaceShortcut:kLang(@"profile_workspace_addresses") symbol:@"mappin.and.ellipse" section:PPProfileSectionAddresses];
+    UIButton *pets = [self pp_profileWorkspaceShortcut:kLang(@"profile_workspace_pets") symbol:@"pawprint" section:PPProfileSectionPets];
+    UIStackView *shortcuts = [[UIStackView alloc] initWithArrangedSubviews:@[addresses, pets]];
+    shortcuts.axis = UILayoutConstraintAxisHorizontal;
+    shortcuts.distribution = UIStackViewDistributionFillEqually;
+    shortcuts.spacing = PPSpaceSM;
+    self.profileWorkspaceShortcuts = shortcuts;
+    UIStackView *content = [[UIStackView alloc] initWithArrangedSubviews:@[signatureTrack, row, contactRibbon, draftStatus, shortcuts]];
     content.translatesAutoresizingMaskIntoConstraints = NO;
     content.axis = UILayoutConstraintAxisVertical;
-    content.spacing = 10.0;
+    content.spacing = PPSpaceMD;
     [cardView addSubview:content];
 
     [NSLayoutConstraint activateConstraints:@[
@@ -1119,7 +1203,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
     self.headerHandleLabel = handleLabel;
     self.headerMetaLabel = metaLabel;
     [self pp_applyProfileHeroBackgroundPalette];
-    self.headerRoot.frame = CGRectMake(0, 0, CGRectGetWidth(self.view.bounds), 160);
+    self.headerRoot.frame = CGRectMake(0, 0, CGRectGetWidth(self.view.bounds), 240);
     self.tableView.tableHeaderView = self.headerRoot;
 }
 
@@ -1288,8 +1372,8 @@ static CGFloat PPProfileBottomBarClearance(void) {
     if (indexPath.section == PPProfileSectionLogout) {
         PPProfileActionCell *cell = [tableView dequeueReusableCellWithIdentifier:@"PPProfileActionCell" forIndexPath:indexPath];
         [cell configureWithTitle:(kLang(@"logout") ?: @"Log Out") iconName:@"rectangle.portrait.and.arrow.right"];
-        cell.titleLabel.textColor = UIColor.systemRedColor;
-        cell.iconView.tintColor = UIColor.systemRedColor;
+        cell.titleLabel.textColor = AppErrorClr;
+        cell.iconView.tintColor = AppErrorClr;
         cell.accessibilityIdentifier = @"profile_logout_button";
         cell.semanticContentAttribute = PPProfileCurrentSemanticAttribute();
         return cell;
@@ -1359,7 +1443,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
     cell.contentView.backgroundColor = surfaceColor;
     cell.contentView.transform = CGAffineTransformIdentity;
     cell.contentView.alpha = 1.0;
-    cell.contentView.layer.cornerRadius = 22.0;
+    cell.contentView.layer.cornerRadius = PPCornerMedium;
     if (@available(iOS 13.0, *)) {
         cell.contentView.layer.cornerCurve = kCACornerCurveContinuous;
     }
@@ -1619,9 +1703,9 @@ static CGFloat PPProfileBottomBarClearance(void) {
 
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[titleLabel, subtitleLabel]];
     stack.axis = UILayoutConstraintAxisVertical;
-    stack.spacing = 3.0;
+    stack.spacing = PPSpaceXS;
     UIView *plate = [UIView new];
-    plate.backgroundColor = [[self pp_profileHeroAccentColor] colorWithAlphaComponent:0.10];
+    plate.backgroundColor = UIColor.clearColor;
     plate.layer.cornerRadius = PPCornerSmall;
     plate.layer.cornerCurve = kCACornerCurveContinuous;
     plate.accessibilityElementsHidden = YES;
@@ -1636,8 +1720,8 @@ static CGFloat PPProfileBottomBarClearance(void) {
     heading.spacing = PPSpaceMD;
     [container addSubview:heading];
     [NSLayoutConstraint activateConstraints:@[
-        [plate.widthAnchor constraintEqualToConstant:34.0],
-        [plate.heightAnchor constraintEqualToConstant:34.0],
+        [plate.widthAnchor constraintEqualToConstant:28.0],
+        [plate.heightAnchor constraintEqualToConstant:28.0],
         [glyph.centerXAnchor constraintEqualToAnchor:plate.centerXAnchor],
         [glyph.centerYAnchor constraintEqualToAnchor:plate.centerYAnchor],
         [glyph.widthAnchor constraintEqualToConstant:19.0],

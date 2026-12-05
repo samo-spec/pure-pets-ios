@@ -426,11 +426,11 @@ struct ChatBarView: View {
             if usesMessagingPresentation {
                 Color.ppBackground
             } else {
-                Capsule(style: .continuous)
-                    .fill(.ultraThinMaterial)
+                RoundedRectangle(cornerRadius: 19, style: .continuous)
+                    .fill(Color.ppElevatedSurface)
                     .overlay {
-                        Capsule(style: .continuous)
-                            .fill(composerSurfaceColor)
+                        RoundedRectangle(cornerRadius: 19, style: .continuous)
+                            .strokeBorder(Color.ppSurfaceBorder, lineWidth: 1)
                     }
             }
         }
@@ -449,7 +449,7 @@ struct ChatBarView: View {
                     .accessibilityHidden(true)
             }
         }
-        .shadow(color: .black.opacity(usesMessagingPresentation ? 0 : 0.075), radius: 12, x: 0, y: 5)
+        .shadow(color: .clear, radius: 0)
         .animation(stateAnimation, value: recorder.state)
         .animation(stateAnimation, value: attachmentsExpanded)
         .onChange(of: recorder.state) { newState in

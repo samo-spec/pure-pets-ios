@@ -21,27 +21,27 @@ import UIKit
 private enum PPContextCheckoutMetrics {
     static let outerInset: CGFloat = 16
     static let surfaceRadius: CGFloat = 26
-    static let dockedSurfaceRadius: CGFloat = 28
-    static let dockedTopInset: CGFloat = 14
-    static let dockedHorizontalInset: CGFloat = 20
-    static let dockedSafeAreaBreathingRoom: CGFloat = 10
-    static let dockedBottomPaddingMinimum: CGFloat = 16
-    static let dockedContentSpacing: CGFloat = 10
+    static let dockedSurfaceRadius: CGFloat = 24
+    static let dockedTopInset: CGFloat = 12
+    static let dockedHorizontalInset: CGFloat = 16
+    static let dockedSafeAreaBreathingRoom: CGFloat = 8
+    static let dockedBottomPaddingMinimum: CGFloat = 12
+    static let dockedContentSpacing: CGFloat = 8
     static let floatingContentSpacing: CGFloat = 7
     static let panelRadius: CGFloat = 20
     static let controlRadius: CGFloat = 18
-    static let actionHeight: CGFloat = 58
-    static let reviewHeight: CGFloat = 62
+    static let actionHeight: CGFloat = 52
+    static let reviewHeight: CGFloat = 56
     static let itemRowHeight: CGFloat = 66
-    static let maxVisibleRows = 4
+    static let maxVisibleRows = 3
     static let maxAccessibilityVisibleRows = 2
     static let decisionHorizontalInset: CGFloat = 14
     static let decisionVerticalInset: CGFloat = 10
     static let dockedDecisionVerticalInset: CGFloat = 2
     static let decisionContentSpacing: CGFloat = 16
     static let breakdownHorizontalInset: CGFloat = 12
-    static let breakdownVerticalSpacing: CGFloat = 8
-    static let animationDuration: TimeInterval = 0.24
+    static let breakdownVerticalSpacing: CGFloat = 6
+    static let animationDuration: TimeInterval = 0.30
     static let pressSpringDuration: TimeInterval = 0.28
     static let pressSpringDamping: CGFloat = 0.88
     static let checkoutTapDebounce: TimeInterval = 0.45
@@ -109,9 +109,9 @@ private enum PPContextCheckoutCopy {
         localized("checkout_context_review_order")
     }
 
-    static func reviewMeta(count: Int) -> String {
+    static func reviewMeta(count: Int, expanded: Bool = false) -> String {
         String.localizedStringWithFormat(
-            localized("checkout_context_review_meta_format"),
+            localized(expanded ? "checkout_context_review_expanded_meta_format" : "checkout_context_review_meta_format"),
             max(count, 0)
         )
     }
@@ -420,15 +420,15 @@ private final class PPContextCheckoutReviewControl: UIControl {
         textStack.spacing = 1
         textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        titleLabel.font = PPContextCheckoutFont.bold(14, style: .subheadline)
+        titleLabel.font = PPContextCheckoutFont.bold(15, style: .subheadline)
         titleLabel.adjustsFontForContentSizeCategory = true
-        titleLabel.numberOfLines = 1
+        titleLabel.numberOfLines = 0
         titleLabel.isAccessibilityElement = false
 
         metaLabel.font = PPContextCheckoutFont.medium(11, style: .caption1)
         metaLabel.adjustsFontForContentSizeCategory = true
-        metaLabel.numberOfLines = 1
-        metaLabel.lineBreakMode = .byTruncatingTail
+        metaLabel.numberOfLines = 0
+        metaLabel.lineBreakMode = .byWordWrapping
         metaLabel.isAccessibilityElement = false
 
         chevronPlate.translatesAutoresizingMaskIntoConstraints = false
@@ -492,14 +492,16 @@ private final class PPContextCheckoutReviewControl: UIControl {
         preview.configure(items: items)
         let quantity = items.reduce(0) { $0 + max($1.quantity, 0) }
         titleLabel.text = PPContextCheckoutCopy.reviewOrder
-        metaLabel.text = PPContextCheckoutCopy.reviewMeta(count: quantity)
-        chevron.image = UIImage(systemName: expanded ? "chevron.down" : "chevron.up")
+        metaLabel.text = PPContextCheckoutCopy.reviewMeta(count: quantity, expanded: expanded)
+        chevron.image = UIImage(systemName: "chevron.up")
         accessibilityLabel = PPContextCheckoutCopy.reviewOrder
-        accessibilityValue = PPContextCheckoutCopy.reviewMeta(count: quantity)
-        accessibilityHint = expanded
-            ? PPContextCheckoutCopy.collapseHint
-            : PPContextCheckoutCopy.expandHint
+        accessibilityValue = PPContextCheckoutCopy.reviewMeta(count: quantity, expanded: expanded)
+        accessibilityHint = expanded ? PPContextCheckoutCopy.collapseHint : PPContextCheckoutCopy.expandHint
         refreshLanguage()
+    }
+
+    func updateDisclosureIndicator(expanded: Bool) {
+        chevron.transform = expanded ? CGAffineTransform(rotationAngle: .pi) : .identity
     }
 
     func refreshLanguage() {
@@ -512,13 +514,13 @@ private final class PPContextCheckoutReviewControl: UIControl {
 
     func refreshColors() {
         backgroundColor = isHighlighted
-            ? PPContextCheckoutColors.quietSurface
-            : PPContextCheckoutColors.surface
-        layer.borderColor = PPContextCheckoutColors.border.cgColor
+            ? PPContextCheckoutColors.action.withAlphaComponent(0.10)
+            : PPContextCheckoutColors.quietSurface
+        layer.borderColor = UIColor.clear.cgColor
         titleLabel.textColor = PPContextCheckoutColors.primaryText
         metaLabel.textColor = PPContextCheckoutColors.secondaryText
-        chevronPlate.backgroundColor = PPContextCheckoutColors.quietSurface
-        chevron.tintColor = PPContextCheckoutColors.secondaryText
+        chevronPlate.backgroundColor = PPContextCheckoutColors.action.withAlphaComponent(0.10)
+        chevron.tintColor = PPContextCheckoutColors.action
         preview.refreshColors()
     }
 }
@@ -559,7 +561,7 @@ private final class PPContextCheckoutItemCell: UITableViewCell {
 
         nameLabel.font = PPContextCheckoutFont.bold(12, style: .subheadline)
         nameLabel.adjustsFontForContentSizeCategory = true
-        nameLabel.numberOfLines = 1
+        nameLabel.numberOfLines = 2
         nameLabel.lineBreakMode = .byTruncatingTail
         nameLabel.isAccessibilityElement = false
 
@@ -575,6 +577,8 @@ private final class PPContextCheckoutItemCell: UITableViewCell {
         amountLabel.semanticContentAttribute = .forceLeftToRight
         amountLabel.isAccessibilityElement = false
         amountLabel.setContentHuggingPriority(.required, for: .horizontal)
+        amountLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         textStack.addArrangedSubview(nameLabel)
         textStack.addArrangedSubview(metaLabel)
@@ -590,7 +594,9 @@ private final class PPContextCheckoutItemCell: UITableViewCell {
 
             textStack.leadingAnchor.constraint(equalTo: portrait.trailingAnchor, constant: 9),
             textStack.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
-            textStack.trailingAnchor.constraint(lessThanOrEqualTo: amountLabel.leadingAnchor, constant: -8),
+            textStack.topAnchor.constraint(greaterThanOrEqualTo: contentView.topAnchor, constant: 6),
+            textStack.bottomAnchor.constraint(lessThanOrEqualTo: contentView.bottomAnchor, constant: -6),
+            textStack.trailingAnchor.constraint(equalTo: amountLabel.leadingAnchor, constant: -8),
 
             amountLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -8),
             amountLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor)
@@ -670,8 +676,8 @@ private final class PPContextCheckoutPricingRow: UIView {
         accessibilityTraits = .staticText
 
         contentStack.translatesAutoresizingMaskIntoConstraints = false
-        contentStack.axis = .horizontal
-        contentStack.alignment = .firstBaseline
+        contentStack.axis = .vertical
+        contentStack.alignment = .fill
         contentStack.distribution = .fill
         contentStack.spacing = PPContextCheckoutMetrics.breakdownVerticalSpacing
         addSubview(contentStack)
@@ -683,17 +689,18 @@ private final class PPContextCheckoutPricingRow: UIView {
         titleLabel.numberOfLines = 0
         titleLabel.isAccessibilityElement = false
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        titleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
         amountLabel.font = emphasized
             ? PPContextCheckoutFont.monospacedBold(16, style: .headline)
             : PPContextCheckoutFont.monospacedBold(13, style: .footnote)
         amountLabel.adjustsFontForContentSizeCategory = true
-        amountLabel.numberOfLines = 1
-        amountLabel.adjustsFontSizeToFitWidth = true
-        amountLabel.minimumScaleFactor = 0.82
+        amountLabel.numberOfLines = 0
+        amountLabel.adjustsFontSizeToFitWidth = false
         amountLabel.semanticContentAttribute = .forceLeftToRight
         amountLabel.isAccessibilityElement = false
-        amountLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        amountLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        amountLabel.setContentHuggingPriority(.defaultHigh, for: .horizontal)
 
         contentStack.addArrangedSubview(titleLabel)
         contentStack.addArrangedSubview(amountLabel)
@@ -706,6 +713,13 @@ private final class PPContextCheckoutPricingRow: UIView {
         ])
         applyLanguage()
         refreshColors()
+    }
+
+    func setCompactReceiptTile(_ compact: Bool) {
+        contentStack.axis = compact ? .vertical : .horizontal
+        contentStack.alignment = compact ? .fill : .firstBaseline
+        contentStack.spacing = compact ? 2 : 8
+        amountLabel.textAlignment = compact ? ppContextAlignment() : (ppContextIsRTL() ? .left : .right)
     }
 
     func configure(title: String, amount: String) {
@@ -805,9 +819,9 @@ private final class PPContextCheckoutActionButton: UIButton {
 
         let showBrandElevation = isEnabled && !loading
         layer.shadowColor = PPContextCheckoutColors.action.cgColor
-        layer.shadowOpacity = showBrandElevation ? (traitCollection.userInterfaceStyle == .dark ? 0.34 : 0.22) : 0
-        layer.shadowRadius = 12
-        layer.shadowOffset = CGSize(width: 0, height: 4)
+        layer.shadowOpacity = showBrandElevation ? (traitCollection.userInterfaceStyle == .dark ? 0.14 : 0.08) : 0
+        layer.shadowRadius = 6
+        layer.shadowOffset = CGSize(width: 0, height: 2)
     }
 
     private func animatePressState(highlighted: Bool) {
@@ -927,6 +941,8 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
     private var contentLeadingConstraint: NSLayoutConstraint?
     private var contentTrailingConstraint: NSLayoutConstraint?
     private var contentBottomConstraint: NSLayoutConstraint?
+    private var contentMinimumBottomConstraint: NSLayoutConstraint?
+    private var emptyCartHeightConstraint: NSLayoutConstraint?
     private var decisionTopConstraint: NSLayoutConstraint?
     private var decisionLeadingConstraint: NSLayoutConstraint?
     private var decisionTrailingConstraint: NSLayoutConstraint?
@@ -936,8 +952,7 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
     private var itemsReviewHintBottomConstraint: NSLayoutConstraint?
     private var itemsContainerCollapsedHeightConstraint: NSLayoutConstraint?
     private var pricingDividerHeightConstraint: NSLayoutConstraint?
-    private var actionMinimumWidthConstraint: NSLayoutConstraint?
-    private var actionMaximumWidthConstraint: NSLayoutConstraint?
+
     private var checkoutItems: [CartItem] = []
     private var totalItemQuantity = 0
     private var reviewExpanded = false
@@ -947,11 +962,12 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
     private var checkoutImage: UIImage?
     private var usesDefaultCheckoutTitle = true
     private var usesAutomaticCheckoutImage = true
-    private var stateAnimator: UIViewPropertyAnimator?
+    private var visibilityGeneration = 0
     private var lastAdaptiveLayoutWidth: CGFloat = 0
     private var lastAdaptiveContentSizeCategory: UIContentSizeCategory?
     private var lastAdaptiveTotalText: String?
-    private var lastMeasuredBoundsWidth: CGFloat = 0
+    private var lastReviewHostHeight: CGFloat = 0
+
     private var needsHiddenTableReload = false
 
     private var isDockedStyle: Bool {
@@ -969,7 +985,6 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
     }
 
     deinit {
-        stateAnimator?.stopAnimation(true)
         NotificationCenter.default.removeObserver(self)
     }
 
@@ -1023,7 +1038,8 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
         contentStack.translatesAutoresizingMaskIntoConstraints = false
         contentStack.axis = .vertical
         contentStack.alignment = .fill
-        contentStack.spacing = PPContextCheckoutMetrics.floatingContentSpacing
+        contentStack.spacing = PPContextCheckoutMetrics.dockedContentSpacing
+        contentStack.setContentHuggingPriority(.required, for: .vertical)
         surfaceView.addSubview(contentStack)
 
         reviewControl.addTarget(self, action: #selector(didTapReviewOrder), for: .touchUpInside)
@@ -1057,7 +1073,7 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
 
         reviewHintLabel.font = PPContextCheckoutFont.bold(10, style: .caption1)
         reviewHintLabel.adjustsFontForContentSizeCategory = true
-        reviewHintLabel.numberOfLines = 1
+        reviewHintLabel.numberOfLines = 0
         reviewHintLabel.isAccessibilityElement = false
 
         reviewHintRow.addArrangedSubview(reviewHintIcon)
@@ -1065,9 +1081,12 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
         itemsContainer.addSubview(reviewHintRow)
 
         pricingBreakdownStack.translatesAutoresizingMaskIntoConstraints = false
-        pricingBreakdownStack.axis = .vertical
+        pricingBreakdownStack.axis = .horizontal
         pricingBreakdownStack.alignment = .fill
-        pricingBreakdownStack.spacing = PPContextCheckoutMetrics.breakdownVerticalSpacing
+        pricingBreakdownStack.distribution = .fillEqually
+        pricingBreakdownStack.spacing = 12
+        pricingBreakdownStack.layer.cornerRadius = 14
+        pricingBreakdownStack.layer.cornerCurve = .continuous
         pricingBreakdownStack.accessibilityIdentifier = "contextCheckout.expandedPricing"
 
         pricingDivider.translatesAutoresizingMaskIntoConstraints = false
@@ -1079,7 +1098,7 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
         // The bill stays visible in Cart and Checkout; item disclosure only hides items.
         pricingBreakdownStack.addArrangedSubview(itemsPricingRow)
         pricingBreakdownStack.addArrangedSubview(deliveryPricingRow)
-        pricingBreakdownStack.addArrangedSubview(pricingDivider)
+
         pricingBreakdownStack.isLayoutMarginsRelativeArrangement = true
         pricingBreakdownStack.directionalLayoutMargins = NSDirectionalEdgeInsets(
             top: 4, leading: PPContextCheckoutMetrics.breakdownHorizontalInset,
@@ -1092,15 +1111,16 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
         decisionPanel.layer.masksToBounds = true
 
         decisionStack.translatesAutoresizingMaskIntoConstraints = false
-        decisionStack.axis = .horizontal
-        decisionStack.alignment = .center
+        decisionStack.axis = .vertical
+        decisionStack.alignment = .fill
         decisionStack.distribution = .fill
-        decisionStack.spacing = PPContextCheckoutMetrics.decisionContentSpacing
+        decisionStack.spacing = 8
         decisionPanel.addSubview(decisionStack)
 
-        totalStack.axis = .vertical
-        totalStack.alignment = .fill
-        totalStack.spacing = 1
+        totalStack.axis = .horizontal
+        totalStack.alignment = .firstBaseline
+        totalStack.distribution = .fill
+        totalStack.spacing = 8
         totalStack.isLayoutMarginsRelativeArrangement = true
         totalStack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 4)
         totalStack.isAccessibilityElement = true
@@ -1109,14 +1129,17 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
 
         totalCaptionLabel.font = PPContextCheckoutFont.medium(12, style: .caption1)
         totalCaptionLabel.adjustsFontForContentSizeCategory = true
-        totalCaptionLabel.numberOfLines = 1
+        totalCaptionLabel.numberOfLines = 0
+        totalCaptionLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        totalCaptionLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         totalCaptionLabel.isAccessibilityElement = false
 
         totalLabel.font = PPContextCheckoutFont.monospacedBold(25, style: .title2)
         totalLabel.adjustsFontForContentSizeCategory = true
-        totalLabel.numberOfLines = 1
-        totalLabel.adjustsFontSizeToFitWidth = true
-        totalLabel.minimumScaleFactor = 0.78
+        totalLabel.numberOfLines = 0
+        totalLabel.adjustsFontSizeToFitWidth = false
+        totalLabel.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        totalLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         totalLabel.semanticContentAttribute = .forceLeftToRight
         totalLabel.isAccessibilityElement = false
 
@@ -1133,6 +1156,7 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
         contentStack.addArrangedSubview(reviewControl)
         contentStack.addArrangedSubview(itemsContainer)
         contentStack.addArrangedSubview(pricingBreakdownStack)
+        contentStack.addArrangedSubview(pricingDivider)
         contentStack.addArrangedSubview(decisionPanel)
 
         let tableHeight = itemsTable.heightAnchor.constraint(equalToConstant: PPContextCheckoutMetrics.itemRowHeight)
@@ -1196,10 +1220,7 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
             actionButton.heightAnchor.constraint(greaterThanOrEqualToConstant: PPContextCheckoutMetrics.actionHeight)
         ])
         applyItemsContainerCollapsed(true)
-        actionMinimumWidthConstraint = actionButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 178)
-        actionMaximumWidthConstraint = actionButton.widthAnchor.constraint(lessThanOrEqualToConstant: 226)
-        actionMinimumWidthConstraint?.isActive = true
-        actionMaximumWidthConstraint?.isActive = true
+
     }
 
     private func buildLayout() {
@@ -1213,7 +1234,11 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
         let cTop = contentStack.topAnchor.constraint(equalTo: surfaceView.topAnchor, constant: PPContextCheckoutMetrics.dockedTopInset)
         let cLeading = contentStack.leadingAnchor.constraint(equalTo: surfaceView.leadingAnchor, constant: PPContextCheckoutMetrics.dockedHorizontalInset)
         let cTrailing = contentStack.trailingAnchor.constraint(equalTo: surfaceView.trailingAnchor, constant: -PPContextCheckoutMetrics.dockedHorizontalInset)
-        let cBottom = contentStack.bottomAnchor.constraint(equalTo: surfaceView.bottomAnchor, constant: -effectiveBottomContentInset())
+        let cBottom = contentStack.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -PPContextCheckoutMetrics.dockedSafeAreaBreathingRoom)
+        cBottom.priority = UILayoutPriority(999)
+        let minimumBottom = contentStack.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -PPContextCheckoutMetrics.dockedBottomPaddingMinimum)
+        contentMinimumBottomConstraint = minimumBottom
+        emptyCartHeightConstraint = heightAnchor.constraint(equalToConstant: 0)
         contentTopConstraint = cTop
         contentLeadingConstraint = cLeading
         contentTrailingConstraint = cTrailing
@@ -1243,7 +1268,8 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
             cTop,
             cLeading,
             cTrailing,
-            cBottom
+            cBottom,
+            minimumBottom
         ])
     }
 
@@ -1256,72 +1282,30 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
         center.addObserver(self, selector: #selector(reduceMotionDidChange), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
     }
 
-    private func effectiveBottomContentInset() -> CGFloat {
-        guard isDockedStyle else { return 7 }
-        return max(
-            safeAreaInsets.bottom + PPContextCheckoutMetrics.dockedSafeAreaBreathingRoom,
-            PPContextCheckoutMetrics.dockedBottomPaddingMinimum
-        )
-    }
-
+    // Auto Layout derives the height solely from the content chain, using the
+    // host's resolved safe-area guide. No intrinsic-height fallback is needed.
     public override func safeAreaInsetsDidChange() {
         super.safeAreaInsetsDidChange()
-        guard isDockedStyle else { return }
-        contentBottomConstraint?.constant = -effectiveBottomContentInset()
-        invalidateIntrinsicContentSize()
         setNeedsLayout()
-        superview?.setNeedsLayout()
     }
 
-    // MARK: Sizing
-
-    public override var intrinsicContentSize: CGSize {
-        let width = bounds.width > 1 ? bounds.width : UIScreen.main.bounds.width
-        return CGSize(width: UIView.noIntrinsicMetric, height: measuredHeight(for: width))
-    }
-
-    public override func systemLayoutSizeFitting(_ targetSize: CGSize) -> CGSize {
-        let width = targetSize.width > 1 ? targetSize.width : (bounds.width > 1 ? bounds.width : UIScreen.main.bounds.width)
-        return CGSize(width: width, height: measuredHeight(for: width))
-    }
-
-    public override func systemLayoutSizeFitting(
-        _ targetSize: CGSize,
-        withHorizontalFittingPriority horizontalFittingPriority: UILayoutPriority,
-        verticalFittingPriority: UILayoutPriority
-    ) -> CGSize {
-        let width = targetSize.width > 1 ? targetSize.width : (bounds.width > 1 ? bounds.width : UIScreen.main.bounds.width)
-        return CGSize(width: width, height: measuredHeight(for: width))
-    }
-
-    private func measuredHeight(for width: CGFloat) -> CGFloat {
-        let surfaceHorizontalInset = isDockedStyle ? 0 : (PPContextCheckoutMetrics.outerInset * 2)
-        let contentHorizontalInset = isDockedStyle
-            ? (PPContextCheckoutMetrics.dockedHorizontalInset * 2)
-            : 14
-        let surfaceTopInset: CGFloat = isDockedStyle ? 0 : 4
-        let contentTopInset = isDockedStyle ? PPContextCheckoutMetrics.dockedTopInset : 7
-        let contentBottomInset = effectiveBottomContentInset()
-
-        let contentWidth = max(width - surfaceHorizontalInset - contentHorizontalInset, 1)
-        contentStack.updateConstraintsIfNeeded()
-        let size = contentStack.systemLayoutSizeFitting(
-            CGSize(width: contentWidth, height: UIView.layoutFittingCompressedSize.height),
-            withHorizontalFittingPriority: .required,
-            verticalFittingPriority: .fittingSizeLevel
-        )
-        return ceil(surfaceTopInset + contentTopInset + size.height + contentBottomInset)
+    public override func didMoveToSuperview() {
+        super.didMoveToSuperview()
+        lastAdaptiveLayoutWidth = 0
+        updateAdaptiveDecisionLayout()
+        setNeedsUpdateConstraints()
     }
 
     public override func layoutSubviews() {
         super.layoutSubviews()
         updateShadowPath()
         updateDockedTopRimPath()
-        if bounds.width.isFinite, bounds.width > 1, abs(bounds.width - lastMeasuredBoundsWidth) > 0.5 {
-            lastMeasuredBoundsWidth = bounds.width
-            invalidateIntrinsicContentSize()
-        }
         updateAdaptiveDecisionLayout()
+        let hostHeight = superview?.bounds.height ?? bounds.height
+        if reviewExpanded && hostHeight > 0 && abs(hostHeight - lastReviewHostHeight) > 0.5 {
+            lastReviewHostHeight = hostHeight
+            updateTableHeight()
+        }
     }
 
     public override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -1334,50 +1318,33 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
         if previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
             updateTableHeight()
             updateAdaptiveDecisionLayout()
-            invalidateIntrinsicContentSize()
-        }
+            }
     }
 
     private func updateAdaptiveDecisionLayout() {
-        // During destination construction this view has no resolved width yet.
-        guard bounds.width.isFinite, bounds.width > 1 else { return }
+        // Use the host's resolved width on first attach, not a global screen.
+        let width = superview?.bounds.width ?? bounds.width
+        guard width.isFinite, width > 1 else { return }
         let currentCategory = traitCollection.preferredContentSizeCategory
         let currentTotalText = totalLabel.text ?? ""
-        if abs(bounds.width - lastAdaptiveLayoutWidth) <= 0.5,
+        if abs(width - lastAdaptiveLayoutWidth) <= 0.5,
            lastAdaptiveContentSizeCategory == currentCategory,
-           lastAdaptiveTotalText == currentTotalText {
-            return
-        }
-        lastAdaptiveLayoutWidth = bounds.width
+           lastAdaptiveTotalText == currentTotalText { return }
+        lastAdaptiveLayoutWidth = width
         lastAdaptiveContentSizeCategory = currentCategory
         lastAdaptiveTotalText = currentTotalText
-
-        let accessibility = currentCategory.isAccessibilityCategory
-        let availableWidth: CGFloat
-        if isDockedStyle {
-            availableWidth = max(0, bounds.width - PPContextCheckoutMetrics.dockedHorizontalInset * 2)
-        } else {
-            availableWidth = max(0, bounds.width - PPContextCheckoutMetrics.outerInset * 2 - 14
-                                     - PPContextCheckoutMetrics.decisionHorizontalInset * 2)
-        }
-        // Measure the unwrapped text, not the label's current wrapped geometry.
-        // Otherwise changing the axis can change the next axis decision itself.
-        let totalText = totalLabel.attributedText ?? NSAttributedString(
-            string: currentTotalText,
-            attributes: [.font: totalLabel.font ?? UIFont.preferredFont(forTextStyle: .title2)]
-        )
-        let requiredWidth = ceil(totalText.size().width) + 178 + PPContextCheckoutMetrics.decisionContentSpacing + 8
-        let shouldStack = accessibility || bounds.width < 350 || requiredWidth > availableWidth
-        let nextAxis: NSLayoutConstraint.Axis = shouldStack ? .vertical : .horizontal
-        guard decisionStack.axis != nextAxis else { return }
-        actionMinimumWidthConstraint?.isActive = false
-        actionMaximumWidthConstraint?.isActive = false
-        decisionStack.axis = nextAxis
-        decisionStack.alignment = .fill
-        totalLabel.numberOfLines = shouldStack ? 0 : 1
-        actionMinimumWidthConstraint?.isActive = !shouldStack
-        actionMaximumWidthConstraint?.isActive = !shouldStack
-        invalidateIntrinsicContentSize()
+        let availableWidth = max(width - PPContextCheckoutMetrics.dockedHorizontalInset * 2 - 8, 1)
+        let totalWidth = (currentTotalText as NSString).size(withAttributes: [.font: totalLabel.font ?? UIFont.preferredFont(forTextStyle: .title2)]).width
+        let captionWidth = ((totalCaptionLabel.text ?? "") as NSString).size(withAttributes: [.font: totalCaptionLabel.font ?? UIFont.preferredFont(forTextStyle: .caption1)]).width
+        let shouldStack = currentCategory.isAccessibilityCategory || totalWidth + captionWidth + 20 > availableWidth
+        let useReceiptTiles = !currentCategory.isAccessibilityCategory && availableWidth >= 280
+        pricingBreakdownStack.axis = useReceiptTiles ? .horizontal : .vertical
+        pricingBreakdownStack.distribution = useReceiptTiles ? .fillEqually : .fill
+        itemsPricingRow.setCompactReceiptTile(useReceiptTiles)
+        deliveryPricingRow.setCompactReceiptTile(useReceiptTiles)
+        totalStack.axis = shouldStack ? .vertical : .horizontal
+        totalStack.alignment = shouldStack ? .fill : .firstBaseline
+        totalLabel.textAlignment = shouldStack ? ppContextAlignment() : (ppContextIsRTL() ? .left : .right)
         setNeedsLayout()
         superview?.setNeedsLayout()
     }
@@ -1431,16 +1398,10 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
 
     private func applyPricingBreakdownChrome(visible: Bool) {
         pricingDividerHeightConstraint?.isActive = visible
-        guard visible else {
-            pricingBreakdownStack.directionalLayoutMargins = .zero
-            return
-        }
-        pricingBreakdownStack.directionalLayoutMargins = isDockedStyle
-            ? NSDirectionalEdgeInsets(top: 0, leading: 2, bottom: 2, trailing: 2)
-            : NSDirectionalEdgeInsets(
-                top: 4, leading: PPContextCheckoutMetrics.breakdownHorizontalInset,
-                bottom: 4, trailing: PPContextCheckoutMetrics.breakdownHorizontalInset
-            )
+        pricingDivider.isHidden = !visible
+        pricingBreakdownStack.directionalLayoutMargins = visible
+            ? NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
+            : .zero
     }
 
     private func applyPresentationChrome() {
@@ -1455,7 +1416,7 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
         contentTopConstraint?.constant = docked ? PPContextCheckoutMetrics.dockedTopInset : 7
         contentLeadingConstraint?.constant = docked ? PPContextCheckoutMetrics.dockedHorizontalInset : 7
         contentTrailingConstraint?.constant = docked ? -PPContextCheckoutMetrics.dockedHorizontalInset : -7
-        contentBottomConstraint?.constant = -effectiveBottomContentInset()
+
 
         applyPricingBreakdownChrome(visible: !checkoutItems.isEmpty)
 
@@ -1480,9 +1441,8 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
         surfaceBackdropClipView.layer.maskedCorners = maskedCorners
         dockedTopRimLayer.isHidden = !docked
 
-        decisionPanel.layer.cornerRadius = docked ? 0 : PPContextCheckoutMetrics.panelRadius
+        decisionPanel.layer.cornerRadius = 0
         decisionPanel.layer.masksToBounds = !docked
-        invalidateIntrinsicContentSize()
         setNeedsLayout()
         superview?.setNeedsLayout()
     }
@@ -1503,7 +1463,7 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
         totalLabel.text = formatted
         totalStack.accessibilityValue = formatted
         updatePricingBreakdown()
-        invalidateIntrinsicContentSize()
+        updateAdaptiveDecisionLayout()
         setNeedsLayout()
         superview?.setNeedsLayout()
     }
@@ -1511,6 +1471,7 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
     @objc(updatePreviewItems:)
     public func updatePreviewItems(_ items: [CartItem]?) {
         checkoutItems = items ?? []
+        if checkoutItems.isEmpty { reviewExpanded = false }
         totalItemQuantity = checkoutItems.reduce(0) { $0 + max($1.quantity, 0) }
         reviewControl.configure(items: checkoutItems, expanded: reviewExpanded)
         if presentationMode == .payment && reviewExpanded {
@@ -1628,69 +1589,66 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
     private func updateContextVisibility(animated: Bool) {
         let payment = presentationMode == .payment
         let hasItems = !checkoutItems.isEmpty
+        let emptyCart = !payment && !hasItems
         let showReviewControl = payment && hasItems
         let showItems = showReviewControl && reviewExpanded
-
         reviewControl.configure(items: checkoutItems, expanded: reviewExpanded)
         let visibilityChanged =
             reviewControl.isHidden != !showReviewControl ||
             pricingBreakdownStack.isHidden != !hasItems ||
-            itemsContainer.isHidden != !showItems
-
-        guard visibilityChanged else {
-            reviewControl.setCollapsedForHiddenStack(!showReviewControl)
-            applyPricingBreakdownChrome(visible: hasItems)
-            applyItemsContainerCollapsed(!showItems)
-            contentStack.setNeedsUpdateConstraints()
-            invalidateIntrinsicContentSize()
-            setNeedsLayout()
-            superview?.setNeedsLayout()
-            return
-        }
+            itemsContainer.isHidden != !showItems ||
+            contentStack.isHidden != emptyCart
 
         let changes = {
             self.reviewControl.isHidden = !showReviewControl
             self.reviewControl.accessibilityElementsHidden = !showReviewControl
             self.reviewControl.setCollapsedForHiddenStack(!showReviewControl)
+            self.reviewControl.updateDisclosureIndicator(expanded: showItems)
             self.pricingBreakdownStack.isHidden = !hasItems
             self.applyPricingBreakdownChrome(visible: hasItems)
             self.itemsContainer.isHidden = !showItems
             self.itemsContainer.accessibilityElementsHidden = !showItems
             self.applyItemsContainerCollapsed(!showItems)
+            // Empty Cart has no dock footprint or interactive ghost button.
+            self.contentBottomConstraint?.isActive = !emptyCart
+            self.contentMinimumBottomConstraint?.isActive = !emptyCart
+            self.emptyCartHeightConstraint?.isActive = emptyCart
+            self.contentStack.isHidden = emptyCart
+            self.contentStack.accessibilityElementsHidden = emptyCart
+            self.isUserInteractionEnabled = !emptyCart
             self.contentStack.setNeedsUpdateConstraints()
-            self.invalidateIntrinsicContentSize()
             self.setNeedsLayout()
             self.superview?.setNeedsLayout()
         }
 
-        stateAnimator?.stopAnimation(true)
-        stateAnimator = nil
-
-        guard animated,
-              window != nil,
-              !bounds.isEmpty,
-              UIView.areAnimationsEnabled,
-              !UIAccessibility.isReduceMotionEnabled else {
+        guard visibilityChanged else {
+            // Configuration can occur before the first host layout.
             changes()
             return
         }
-
-        let layoutRoot = superview ?? self
-        let animator = UIViewPropertyAnimator(
-            duration: PPContextCheckoutMetrics.animationDuration,
-            curve: .easeOut,
-            animations: {
-                changes()
-                layoutRoot.layoutIfNeeded()
-            }
-        )
-        animator.addCompletion { [weak self] _ in
-            self?.stateAnimator = nil
-            self?.invalidateIntrinsicContentSize()
-            self?.superview?.setNeedsLayout()
+        visibilityGeneration += 1
+        let generation = visibilityGeneration
+        guard animated, window != nil, !bounds.isEmpty,
+              UIView.areAnimationsEnabled,
+              !UIAccessibility.isReduceMotionEnabled else {
+            UIView.performWithoutAnimation(changes)
+            return
         }
-        stateAnimator = animator
-        animator.startAnimation()
+        let layoutRoot = superview ?? self
+        UIView.animate(withDuration: PPContextCheckoutMetrics.animationDuration,
+                       delay: 0, usingSpringWithDamping: 0.92,
+                       initialSpringVelocity: 0,
+                       options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut],
+                       animations: {
+                           changes()
+                           layoutRoot.layoutIfNeeded()
+                       }, completion: { [weak self] _ in
+                           guard let self, self.visibilityGeneration == generation else { return }
+                           self.superview?.setNeedsLayout()
+                           if UIAccessibility.isVoiceOverRunning {
+                               UIAccessibility.post(notification: .layoutChanged, argument: self.reviewControl)
+                           }
+                       })
     }
 
     private func setReviewExpanded(_ expanded: Bool, animated: Bool) {
@@ -1707,25 +1665,30 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
         feedback.prepare()
         feedback.selectionChanged()
         updateContextVisibility(animated: animated)
-        if UIAccessibility.isVoiceOverRunning {
-            UIAccessibility.post(notification: .layoutChanged, argument: expanded ? itemsTable : reviewControl)
+        if UIAccessibility.isVoiceOverRunning &&
+            (!animated || window == nil || UIAccessibility.isReduceMotionEnabled || !UIView.areAnimationsEnabled) {
+            UIAccessibility.post(notification: .layoutChanged, argument: reviewControl)
         }
     }
 
     private func updateTableHeight() {
         let isAccessibilityLayout = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
-        let hostHeight = window?.bounds.height ?? UIScreen.main.bounds.height
+        let hostHeight = superview?.bounds.height ?? bounds.height
+        lastReviewHostHeight = hostHeight
         let isCompactHeight = hostHeight > 0 && hostHeight < 760
         let maximumRows = (isAccessibilityLayout || isCompactHeight)
             ? PPContextCheckoutMetrics.maxAccessibilityVisibleRows
             : PPContextCheckoutMetrics.maxVisibleRows
         let visibleRows = min(max(checkoutItems.count, 1), maximumRows)
-        let accessibilityMultiplier: CGFloat = isAccessibilityLayout ? 1.35 : 1
-        let rowHeight = PPContextCheckoutMetrics.itemRowHeight * accessibilityMultiplier
+        let textHeight = PPContextCheckoutFont.bold(12, style: .subheadline).lineHeight * 2
+            + PPContextCheckoutFont.medium(10, style: .caption1).lineHeight + 16
+        let rowHeight = max(PPContextCheckoutMetrics.itemRowHeight, ceil(textHeight))
+        // Preserve the pinned CTA even with long lists; the list scrolls.
+        let heightBudget = hostHeight > 0 ? max(64, hostHeight * 0.24) : rowHeight * 2
+        let fittedHeight = min(CGFloat(visibleRows) * rowHeight, heightBudget)
         itemsTable.rowHeight = rowHeight
-        itemsTableHeightConstraint?.constant = CGFloat(visibleRows) * rowHeight
-        itemsTable.isScrollEnabled = checkoutItems.count > maximumRows
-        invalidateIntrinsicContentSize()
+        itemsTableHeightConstraint?.constant = fittedHeight
+        itemsTable.isScrollEnabled = CGFloat(checkoutItems.count) * rowHeight > fittedHeight
     }
 
     private func updatePricingBreakdown() {
@@ -1755,13 +1718,15 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
 
         totalCaptionLabel.text = PPContextCheckoutCopy.total
         totalCaptionLabel.textAlignment = ppContextAlignment()
-        totalLabel.textAlignment = ppContextAlignment()
+        totalLabel.textAlignment = totalStack.axis == .vertical ? ppContextAlignment() : (ppContextIsRTL() ? .left : .right)
         reviewHintLabel.text = PPContextCheckoutCopy.reviewPayment
         reviewHintLabel.textAlignment = ppContextAlignment()
         totalStack.accessibilityLabel = PPContextCheckoutCopy.total
         pricingBreakdownStack.semanticContentAttribute = semantic
         deliveryPricingRow.applyLanguage()
         itemsPricingRow.applyLanguage()
+        lastAdaptiveLayoutWidth = 0
+        updateAdaptiveDecisionLayout()
         updatePricingBreakdown()
 
         if usesDefaultCheckoutTitle {
@@ -1786,21 +1751,20 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
 
     private func refreshColors() {
         let isDark = traitCollection.userInterfaceStyle == .dark
-        let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
         let darkerColors = UIAccessibility.isDarkerSystemColorsEnabled
 
         if isDockedStyle {
             surfaceView.backgroundColor = .clear
             surfaceView.layer.borderWidth = 0
             surfaceView.layer.shadowColor = UIColor.black.cgColor
-            surfaceView.layer.shadowOpacity = isDark ? 0.24 : 0.06
-            surfaceView.layer.shadowRadius = 22
-            surfaceView.layer.shadowOffset = CGSize(width: 0, height: -8)
+            surfaceView.layer.shadowOpacity = isDark ? 0.18 : 0.055
+            surfaceView.layer.shadowRadius = 12
+            surfaceView.layer.shadowOffset = CGSize(width: 0, height: -4)
 
-            dockedBlurView.isHidden = reduceTransparency
-            dockedTintOverlay.backgroundColor = reduceTransparency
-                ? PPContextCheckoutColors.surface
-                : PPContextCheckoutColors.surface.withAlphaComponent(isDark ? 0.88 : 0.84)
+            // Opaque receipt surface preserves contrast and avoids expensive
+            // backdrop recomposition during expansion and fast scrolling.
+            dockedBlurView.isHidden = true
+            dockedTintOverlay.backgroundColor = PPContextCheckoutColors.surface
             let rimColor: UIColor = darkerColors
                 ? PPContextCheckoutColors.border
                 : (isDark
@@ -1827,6 +1791,7 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
         }
 
         reviewControl.refreshColors()
+        pricingBreakdownStack.backgroundColor = PPContextCheckoutColors.quietSurface
         itemsContainer.backgroundColor = PPContextCheckoutColors.secondarySurface
         itemsContainer.layer.borderColor = PPContextCheckoutColors.border.cgColor
         itemsContainer.layer.borderWidth = PPContextCheckoutMetrics.hairline
@@ -1868,7 +1833,6 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
     @objc private func languageDidChange() {
         applyLanguage()
         itemsTable.reloadData()
-        invalidateIntrinsicContentSize()
         superview?.setNeedsLayout()
     }
 
@@ -1877,8 +1841,7 @@ public final class PPContextAwareCheckoutView: UIView, UITableViewDataSource, UI
     }
 
     @objc private func reduceMotionDidChange() {
-        stateAnimator?.stopAnimation(true)
-        stateAnimator = nil
+        visibilityGeneration += 1
         updateContextVisibility(animated: false)
     }
 

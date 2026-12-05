@@ -215,7 +215,7 @@
 "SearchNoResultsTitle" = "لا توجد نتائج";
 "SearchHere" = "ابحث هنا";
 "SearchPlaceholder" = "ابحث عن حيوانات، اكسسوارات، خدمات، أطباء";
-"SearchPlaceholderModern" = "ابحث عن حيوانات أو خدمات أو إكسسوارات";
+"SearchPlaceholderModern" = "ابحث في بيوربتس";
 "SelectCountryTitle" = "اختر دولتك";
 "Select_address" = "اختر عنوان";
 "Send" = "إرسال";
@@ -2965,7 +2965,7 @@
 
 /* ── Search Empty State ── */
 "SearchStartTitle" = "ابدأ البحث";
-"SearchStartSubtitle" = "اكتب أعلاه للعثور على الحيوانات والإكسسوارات والخدمات";
+"SearchStartSubtitle" = "استخدم حقل البحث للعثور على الحيوانات والإكسسوارات والخدمات.";
 "SearchNoResultsTitle" = "لا توجد نتائج";
 "SearchNoResultsMessage_fmt" = "لم يتم العثور على نتائج لـ \"%@\"";
 
@@ -4201,6 +4201,7 @@
 "checkout_summary_receipt_label" = "تفاصيل الإجمالي";
 "checkout_context_review_order" = "راجع طلبك";
 "checkout_context_review_meta_format" = "%ld عناصر · اضغط لعرض التفاصيل";
+"checkout_context_review_expanded_meta_format" = "%ld عناصر · اضغط لإخفاء التفاصيل";
 "checkout_context_review_payment_hint" = "راجع تفاصيل الدفع قبل المتابعة";
 "checkout_context_quantity" = "الكمية";
 "checkout_context_fallback_item" = "منتج من PurePets";
@@ -6417,3 +6418,33 @@
 "passport_guided_unit_g" = "غ";
 "passport_guided_unit_cup" = "كوب";
 "passport_guided_unit_cm" = "سم";
+
+/* AION Home companion and next-action surfaces */
+"home_adopt_new_eyebrow" = "بداية جديدة";
+"home_shortcuts_next" = "خطوتك القادمة";
+"home_shortcuts_open" = "فتح";
+"home_shortcuts_cart_count" = "%d في سلتك";
+
+/* ORION confirmed order receipt */
+"order_success_title" = "تم إنشاء طلبك بنجاح";
+"order_success_subtitle" = "شكرًا لتسوقك مع بيوربتس.";
+"order_success_reference" = "مرجع الطلب";
+"order_success_payment_label" = "الدفع";
+"order_success_payment_unknown" = "تم إنشاء طلبك. اطّلع على تفاصيل الطلب لمعرفة آخر حالة للدفع.";
+"order_success_next_steps" = "ماذا بعد؟";
+"order_success_received" = "تم استلام الطلب";
+"order_success_preparation" = "الخطوة التالية: التجهيز لدى المزود";
+"order_success_delivery" = "ثم: التوصيل والتسليم";
+"order_success_tracking_hint" = "افتح طلبك للاطلاع على آخر تحديثات التجهيز والتوصيل المؤكدة.";
+"order_success_home" = "العودة للرئيسية";
+
+"profile_workspace_unsaved" = "تغييرات غير محفوظة — اضغط حفظ لتطبيقها.";
+"profile_workspace_no_changes" = "لا توجد تغييرات غير محفوظة";
+"profile_workspace_addresses" = "العناوين المحفوظة";
+"profile_workspace_pets" = "حيواناتي";
+
+/* PURA V3 independent emergency guidance */
+"pura_v3_emergency_guidance_en" = "Seek emergency veterinary care immediately. Keep your pet calm and minimize handling during transport. Do not give medication or force food or water, and do not wait for symptoms to improve.";
+"pura_v3_emergency_guidance_ar" = "توجّه إلى أقرب طبيب بيطري للطوارئ فورًا. قلّل التعامل مع الحيوان وحافظ على هدوئه أثناء النقل. لا تعطِه أدوية أو طعامًا أو ماءً بالقوة، ولا تنتظر تحسّن الأعراض.";
+
+"pura_v3_open_form" = "تعبئة التفضيلات";

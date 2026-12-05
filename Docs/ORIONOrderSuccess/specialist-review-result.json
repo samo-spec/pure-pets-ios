@@ -1,0 +1,10 @@
+{
+  "valid": false,
+  "status": "BLOCKED/UNVERIFIED",
+  "verifiedScore": null,
+  "targetCertified": false,
+  "errors": [
+    "Nine specialist records and absolute evidence root required"
+  ],
+  "readOnly": true
+}

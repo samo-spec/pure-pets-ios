@@ -10,6 +10,7 @@ import UIKit
 @MainActor
 @objc(PPOrderDetailsMissionControlViewController)
 final class PPOrderDetailsMissionControlViewController: UIViewController {
+    private let checkoutOrder: PPOrder
     private let bridge: PPOrderDetailsMissionControlBridge
     private let store: PPOrderDetailsMissionControlStore
     private var hostingController:
@@ -20,6 +21,7 @@ final class PPOrderDetailsMissionControlViewController: UIViewController {
     @objc(initWithOrder:)
     init(order: PPOrder) {
         let bridge = PPOrderDetailsMissionControlBridge(order: order)
+        self.checkoutOrder = order
         self.bridge = bridge
         store = PPOrderDetailsMissionControlStore(bridge: bridge)
         super.init(nibName: nil, bundle: nil)
@@ -33,6 +35,9 @@ final class PPOrderDetailsMissionControlViewController: UIViewController {
     }
 
     private var isCheckoutOrigin: Bool = false
+    private var hasPendingCheckoutSuccess = false
+    private var didPresentCheckoutSuccess = false
+    private var checkoutSuccessMessage: String?
 
     @objc(configureEntryPresentationState:message:)
     func configureEntryPresentationState(
@@ -41,6 +46,12 @@ final class PPOrderDetailsMissionControlViewController: UIViewController {
     ) {
         if state == 1 || state == 2 {
             isCheckoutOrigin = true
+        }
+        if state == 1 {
+            guard !didPresentCheckoutSuccess else { return }
+            hasPendingCheckoutSuccess = true
+            checkoutSuccessMessage = message
+            return // Never send confirmed checkout to the legacy notice.
         }
         store.configureEntryPresentation(state: state, message: message)
     }
@@ -64,7 +75,17 @@ final class PPOrderDetailsMissionControlViewController: UIViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         store.setVisible(true)
-        store.presentEntryIfNeeded()
+        if hasPendingCheckoutSuccess && !didPresentCheckoutSuccess {
+            if PPOrderDetailsRouter.presentCheckoutSuccess(
+                from: self, order: checkoutOrder, message: checkoutSuccessMessage
+            ) {
+                didPresentCheckoutSuccess = true
+                hasPendingCheckoutSuccess = false
+                checkoutSuccessMessage = nil
+            }
+        } else {
+            store.presentEntryIfNeeded()
+        }
     }
 
     override func viewWillDisappear(_ animated: Bool) {

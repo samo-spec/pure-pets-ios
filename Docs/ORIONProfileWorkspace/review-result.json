@@ -1,0 +1,186 @@
+{
+  "valid": false,
+  "strategy": {
+    "id": "ab7b9596e9e87bc7ed6a162efe9d319dcb2fcfcfe96dae7c72c6915616c76493",
+    "tier": "SOVEREIGN",
+    "budgetStatus": "WITHIN_DECLARED_BUDGET",
+    "creativeLenses": [
+      "first-principles",
+      "category-invention",
+      "cross-domain-transfer",
+      "art-direction",
+      "optical-composition",
+      "typography",
+      "signature-interaction",
+      "native-craft",
+      "accessibility",
+      "adversarial-critique"
+    ],
+    "profile": "adaptive-invention",
+    "minimumConcepts": 6,
+    "maximumConcepts": 12,
+    "maximumRounds": 9,
+    "minimumRounds": 3,
+    "supremeRequired": true,
+    "maximumCorrectionPasses": 7,
+    "batchSize": 2,
+    "structuralDifferenceMinimum": 2,
+    "operators": [
+      "first-principles",
+      "counterfactual",
+      "cross-domain",
+      "spatial-behavioral",
+      "adversarial",
+      "synthesis"
+    ],
+    "hardGates": [
+      "usefulness",
+      "productSpecificity",
+      "discoverability",
+      "accessibilityAndRtl",
+      "implementationFeasibility",
+      "preservedContracts",
+      "recovery",
+      "meaningfulMotion"
+    ],
+    "stopPolicy": "Challenge the first viable direction against distinct task mechanisms and the creative lenses. Converge only with substantive comparative tradeoffs and diminished value; report unresolved gates at budget bounds."
+  },
+  "portfolioSha256": "1fe8b496f50b3a8e61a12d0dce4b5c8813b68957f499cee348872e80fb85d2de",
+  "eligibleConceptIds": [],
+  "selectedConceptId": null,
+  "readyForImplementation": false,
+  "nextAction": "REVISE_OR_DIVERGE",
+  "creativeQuality": {
+    "status": "BLOCKED/UNVERIFIED",
+    "readyForPrototype": false,
+    "metrics": {
+      "controls": 0,
+      "contrastPairs": 0,
+      "lensCoverage": 0,
+      "distinctJourneys": 0
+    },
+    "issues": [
+      "Missing source-bound Sovereign quality packet"
+    ],
+    "sourceEvidenceResolved": false,
+    "reviewerProvenanceVerified": false,
+    "renderedQualityVerified": false,
+    "targetCertified": false,
+    "limitations": "Declared journey topology, design geometry, colors and findings only; not observed pixels, independent review, actual native layout or artistic excellence."
+  },
+  "supremeAssessment": {
+    "valid": false,
+    "status": "BLOCKED/UNVERIFIED",
+    "errors": [
+      "Packet required"
+    ],
+    "readyForReview": false,
+    "targetCertified": false
+  },
+  "convergence": {
+    "diminished": false,
+    "atBudget": false,
+    "unresolvedQuestions": []
+  },
+  "conventionalPatternHints": [
+    {
+      "conceptId": "workspace",
+      "id": "missing-domain-mechanism",
+      "severity": "review",
+      "kind": "STATIC_HINT",
+      "observation": "No product-specific signals were supplied for Pure Pets consumer account identity and household management. A reviewer must apply the transplant test."
+    },
+    {
+      "conceptId": "hub",
+      "id": "missing-domain-mechanism",
+      "severity": "review",
+      "kind": "STATIC_HINT",
+      "observation": "No product-specific signals were supplied for Pure Pets consumer account identity and household management. A reviewer must apply the transplant test."
+    },
+    {
+      "conceptId": "tabs",
+      "id": "missing-domain-mechanism",
+      "severity": "review",
+      "kind": "STATIC_HINT",
+      "observation": "No product-specific signals were supplied for Pure Pets consumer account identity and household management. A reviewer must apply the transplant test."
+    },
+    {
+      "conceptId": "steps",
+      "id": "missing-domain-mechanism",
+      "severity": "review",
+      "kind": "STATIC_HINT",
+      "observation": "No product-specific signals were supplied for Pure Pets consumer account identity and household management. A reviewer must apply the transplant test."
+    },
+    {
+      "conceptId": "inline",
+      "id": "missing-domain-mechanism",
+      "severity": "review",
+      "kind": "STATIC_HINT",
+      "observation": "No product-specific signals were supplied for Pure Pets consumer account identity and household management. A reviewer must apply the transplant test."
+    },
+    {
+      "conceptId": "cards",
+      "id": "missing-domain-mechanism",
+      "severity": "review",
+      "kind": "STATIC_HINT",
+      "observation": "No product-specific signals were supplied for Pure Pets consumer account identity and household management. A reviewer must apply the transplant test."
+    }
+  ],
+  "selectionBasis": "Independent comparative judgment plus non-negotiable product/native gates; no numeric artistic ranking.",
+  "executionGate": "ADVISORY_ONLY",
+  "judgmentProvenanceVerified": false,
+  "sourceEvidenceResolved": false,
+  "implementationAuthorized": false,
+  "proofBoundary": "ADVISORY_MODEL_OR_HUMAN_DECISIONS_AND_STRUCTURAL_FEASIBILITY_NOT_ARTISTIC_OR_RUNTIME_CERTIFICATION",
+  "targetCertified": false,
+  "errors": [
+    "concept workspace requires eight concrete structural signature decisions",
+    "concept workspace.invention is required",
+    "concept hub requires eight concrete structural signature decisions",
+    "concept hub.invention is required",
+    "concept tabs requires eight concrete structural signature decisions",
+    "concept tabs.invention is required",
+    "concept steps requires eight concrete structural signature decisions",
+    "concept steps.invention is required",
+    "concept inline requires eight concrete structural signature decisions",
+    "concept inline.invention is required",
+    "concept cards requires eight concrete structural signature decisions",
+    "concept cards.invention is required",
+    "concepts workspace and hub are surface variants; change at least 2 structural mechanisms",
+    "concepts workspace and tabs are surface variants; change at least 2 structural mechanisms",
+    "concepts workspace and steps are surface variants; change at least 2 structural mechanisms",
+    "concepts workspace and inline are surface variants; change at least 2 structural mechanisms",
+    "concepts workspace and cards are surface variants; change at least 2 structural mechanisms",
+    "concepts hub and tabs are surface variants; change at least 2 structural mechanisms",
+    "concepts hub and steps are surface variants; change at least 2 structural mechanisms",
+    "concepts hub and inline are surface variants; change at least 2 structural mechanisms",
+    "concepts hub and cards are surface variants; change at least 2 structural mechanisms",
+    "concepts tabs and steps are surface variants; change at least 2 structural mechanisms",
+    "concepts tabs and inline are surface variants; change at least 2 structural mechanisms",
+    "concepts tabs and cards are surface variants; change at least 2 structural mechanisms",
+    "concepts steps and inline are surface variants; change at least 2 structural mechanisms",
+    "concepts steps and cards are surface variants; change at least 2 structural mechanisms",
+    "concepts inline and cards are surface variants; change at least 2 structural mechanisms",
+    "selection requires independent comparative model or human judgment",
+    "explorationLog must record 1..maximumRounds actual rounds",
+    "Packet required",
+    "Inherited invention and composition gates must pass",
+    "Craft packet and explicit native platform required",
+    "Source-bound journeys required",
+    "Every pair requires a structured mechanism comparison"
+  ],
+  "craftAssessment": {
+    "valid": false,
+    "errors": [
+      "Craft packet and explicit native platform required"
+    ],
+    "metrics": [],
+    "targetCertified": false,
+    "renderedQualityVerified": false,
+    "sourceEvidenceResolved": false,
+    "status": "BLOCKED/UNVERIFIED"
+  },
+  "readyForEvidence": false,
+  "status": "BLOCKED/UNVERIFIED",
+  "readOnly": true
+}

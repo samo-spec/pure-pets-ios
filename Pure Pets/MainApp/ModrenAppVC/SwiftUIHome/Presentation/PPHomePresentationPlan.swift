@@ -532,20 +532,32 @@ enum HomeSmartShortcut: String, Hashable, Identifiable {
 /// Deterministic, device-local recommendations. No history collection, requests,
 /// inferred medical needs, or account-specific routes offered to guests.
 enum HomeSmartShortcutPolicy {
-    static func routes(signedIn: Bool, hasCart: Bool, hasActiveOrder: Bool, hasPet: Bool, hasLocation: Bool) -> [HomeSmartShortcut] {
-        var candidates: [HomeSmartShortcut] = []
+    static func routes(signedIn: Bool, hasCart: Bool, hasActiveOrder: Bool, hasPet: Bool, hasLocation: Bool,
+                       hasCareReminder: Bool = false, hasMarketplaceContext: Bool = false,
+                       isOnline: Bool = true, hasAvailableServices: Bool = false) -> [HomeSmartShortcut] {
+        // Rank actionable facts, not inferred needs. Stable insertion order breaks ties.
+        var candidates: [(route: HomeSmartShortcut, score: Int)] = []
+        func offer(_ route: HomeSmartShortcut, _ score: Int) { candidates.append((route, score)) }
         if signedIn {
-            if hasActiveOrder { candidates.append(.trackOrder) }
-            if hasCart { candidates.append(.cart) }
-            candidates.append(hasPet ? .care : .pets)
-            candidates.append(hasPet ? .pets : .community)
-            candidates.append(.orders)
+            if hasActiveOrder { offer(.trackOrder, 1000) }
+            if hasPet && hasCareReminder { offer(.care, 900) }
+            if hasCart { offer(.cart, 800) }
+            offer(hasPet ? .care : .pets, 650)
+            if hasPet { offer(.pets, 510) }
+            offer(.orders, 400)
         } else {
-            candidates.append(.search)
+            offer(.search, 1000)
         }
-        if hasLocation { candidates.append(.nearby) }
-        candidates += [.shop, .services, .community, .categories, .search]
+        if isOnline && hasLocation { offer(.nearby, 500) }
+        offer(.shop, hasMarketplaceContext ? 560 : 350)
+        offer(.services, isOnline && hasAvailableServices ? 530 : 300)
+        offer(.community, signedIn && !hasPet ? 520 : 340)
+        offer(.categories, hasMarketplaceContext ? 450 : 250)
+        offer(.search, 200)
         var seen = Set<HomeSmartShortcut>()
-        return Array(candidates.filter { seen.insert($0).inserted }.prefix(5))
+        return Array(candidates.enumerated().sorted {
+            if $0.element.score != $1.element.score { return $0.element.score > $1.element.score }
+            return $0.offset < $1.offset
+        }.map { $0.element.route }.filter { seen.insert($0).inserted }.prefix(5))
     }
 }

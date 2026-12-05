@@ -217,8 +217,8 @@ static inline NSString * _Nullable PPPermNameFor(UserPermission flag) {
 - (void)updateCurrentUserProfileWithValues:(NSDictionary<NSString *, id> *)values
                                 completion:(FUCompletion)completion;
 
-/// Update another user’s profile in Firestore (admin only, requires appropriate privileges).
-/// Values dictionary can include keys for Firestore fields or custom claims.
+/// Update the authenticated user’s own profile only.
+/// Cross-account changes and custom claims must use authorized staff commands.
 - (void)updateUserProfileForUID:(NSString *)userUID
                          values:(NSDictionary<NSString *, id> *)values
                      completion:(FUCompletion)completion;

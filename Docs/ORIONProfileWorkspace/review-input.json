@@ -1,0 +1,77 @@
+{
+  "portfolio": {
+    "request": {
+      "platform": "ios",
+      "profile": "OMEGA",
+      "target": "Pure Pets IOS ProfileVC account editor and profile-specific action/address cells",
+      "domain": "Pure Pets consumer account identity and household management",
+      "purpose": "Reimagine personal identity, editable contact details and saved household resources as a clear native account workspace.",
+      "primaryOutcome": "Edit and save correct profile information, access addresses and pets, or sign out without confusion or losing draft changes.",
+      "mode": "redesign",
+      "kind": "redesign",
+      "risk": "medium",
+      "uncertainty": "medium",
+      "budgetMinutes": 180,
+      "constraints": [
+        "Native UIKit existing form engine; Beiruti; RTL/LTR; dynamic type; semantic colors; no backend change or build without authorization."
+      ],
+      "preservedContracts": [
+        "Retain all seven fields and draft validation, phone verification, photo picker, address creation/edit/delete, pet management, unsaved changes and logout confirmation."
+      ],
+      "sourceEvidenceIds": [
+        "profile-controller",
+        "profile-action-cell",
+        "profile-address-cell",
+        "form-engine",
+        "theme-tokens",
+        "profile-localizations"
+      ],
+      "capabilities": {
+        "modelReasoning": true,
+        "imageInspection": true,
+        "renderer": false,
+        "nativeBuild": false,
+        "deviceRuntime": false
+      }
+    },
+    "concepts": [
+      {
+        "id": "workspace",
+        "name": "Identity workspace",
+        "mechanism": "One editable document with a live draft indicator and shortcuts to household sections.",
+        "tradeoff": "Keeps one draft owner and reduces navigation friction."
+      },
+      {
+        "id": "hub",
+        "name": "Account hub",
+        "mechanism": "Read-only dashboard with separate edit destination.",
+        "tradeoff": "Adds a second screen and draft handoff."
+      },
+      {
+        "id": "tabs",
+        "name": "Segmented dossier",
+        "mechanism": "Tabs for identity, contact and household.",
+        "tradeoff": "Hides validation issues in other tabs."
+      },
+      {
+        "id": "steps",
+        "name": "Guided profile wizard",
+        "mechanism": "Separate sequential editing stages.",
+        "tradeoff": "Unnecessary for returning users and changes save semantics."
+      },
+      {
+        "id": "inline",
+        "name": "Expandable edit rows",
+        "mechanism": "Reveal a field editor on demand for each field.",
+        "tradeoff": "Adds taps and obscures the existing form context."
+      },
+      {
+        "id": "cards",
+        "name": "Household-first command panel",
+        "mechanism": "Lead with addresses and pets, move identity editing behind an action.",
+        "tradeoff": "Weakens the explicit user profile editing purpose."
+      }
+    ]
+  },
+  "evidenceRoot": "/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/Pure Pets IOS/Docs/ORIONProfileWorkspace"
+}

@@ -5,6 +5,7 @@
 //  Created by Mohammed Ahmed on 29/06/2025.
 
 #import "CartViewController.h"
+#import "PPSavedCartAppearance.h"
 
 #import "CartManager.h"
 #import "PPSaveForLaterManager.h"
@@ -43,9 +44,9 @@ static CGFloat const kCartTableBottomInset = 16.0;
 static CGFloat const kCartHeaderStretchLimit = 34.0;
 static NSTimeInterval const kPPSavedDockMorphDuration = 0.30;
 static NSTimeInterval const kPPSavedRowRevealDuration = 0.28;
-static NSTimeInterval const kPPSavedTransferAnticipationDuration = 0.10;
-static NSTimeInterval const kPPSavedTransferDuration = 0.62;
-static NSTimeInterval const kPPSavedTableReflowDuration = 0.50;
+static NSTimeInterval const kPPSavedTransferAnticipationDuration = 0.0;
+static NSTimeInterval const kPPSavedTransferDuration = 0.32;
+static NSTimeInterval const kPPSavedTableReflowDuration = 0.24;
 
 static os_log_t PPCartCheckoutInteractionLog(void)
 {
@@ -76,17 +77,7 @@ static UIBarButtonItem *PPCartStandaloneBarButtonItem(UIView *customView)
     return item;
 }
 
-static UIColor *PPSavedForLaterDeferredAccentColor(void)
-{
-    if (@available(iOS 13.0, *)) {
-        return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traitCollection) {
-            return traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark
-                ? [UIColor colorWithRed:0.74 green:0.59 blue:0.64 alpha:1.0]
-                : [UIColor colorWithRed:0.56 green:0.42 blue:0.47 alpha:1.0];
-        }];
-    }
-    return [UIColor colorWithRed:0.56 green:0.42 blue:0.47 alpha:1.0];
-}
+static UIColor *PPSavedForLaterDeferredAccentColor(void) { return PPSavedCartAccent(); }
 
 static UIFont *PPCartScaledFont(NSString *fontName,
                                 CGFloat size,
@@ -201,9 +192,9 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     materialView.clipsToBounds = YES;
     materialView.layer.cornerRadius = kPPSavedForLaterDockCornerRadius;
     materialView.backgroundColor = AppForgroundColr;
-    materialView.layer.borderWidth = 0;
+    materialView.layer.borderWidth = 1.0 / MAX(self.traitCollection.displayScale, 1.0);
     UIColor *borderColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        return [UIColor.whiteColor colorWithAlphaComponent:(tc.userInterfaceStyle == UIUserInterfaceStyleDark) ? 0.13 : 0.58];
+        return [accentColor colorWithAlphaComponent:0.25];
     }];
     [materialView pp_setBorderColor:[borderColor resolvedColorWithTraitCollection:self.traitCollection]];
     if (@available(iOS 13.0, *)) {
@@ -217,9 +208,9 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     tintView.userInteractionEnabled = NO;
     tintView.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
         if (tc.userInterfaceStyle == UIUserInterfaceStyleDark) {
-            return [accentColor colorWithAlphaComponent:0.18];
+            return [accentColor colorWithAlphaComponent:0.07];
         }
-        return [accentColor colorWithAlphaComponent:0.095];
+        return [accentColor colorWithAlphaComponent:0.045];
     }];
     [materialView.contentView addSubview:tintView];
     self.tintView = tintView;
@@ -229,7 +220,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     savedCollectionArt.translatesAutoresizingMaskIntoConstraints = NO;
     savedCollectionArt.contentMode = UIViewContentModeScaleAspectFit;
     savedCollectionArt.tintColor = accentColor;
-    savedCollectionArt.alpha = 0.13;
+    savedCollectionArt.alpha = 0.0;
     savedCollectionArt.userInteractionEnabled = NO;
     savedCollectionArt.accessibilityElementsHidden = YES;
     [materialView.contentView addSubview:savedCollectionArt];
@@ -249,7 +240,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
 
     UIView *iconContainer = [[UIView alloc] init];
     iconContainer.translatesAutoresizingMaskIntoConstraints = NO;
-    iconContainer.backgroundColor = accentColor;
+    iconContainer.backgroundColor = [accentColor colorWithAlphaComponent:0.13];
     iconContainer.layer.cornerRadius = 12.0;
     iconContainer.layer.borderWidth = 0;
     [iconContainer pp_setBorderColor:[accentColor colorWithAlphaComponent:0.20]];
@@ -263,7 +254,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
                                                                                 palette:@[accentColor, accentColor]
                                                                            makeTemplate:YES]];
     iconView.translatesAutoresizingMaskIntoConstraints = NO;
-    iconView.tintColor = UIColor.whiteColor;
+    iconView.tintColor = accentColor;
     iconView.contentMode = UIViewContentModeScaleAspectFit;
     [iconContainer addSubview:iconView];
     self.iconView = iconView;
@@ -271,7 +262,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     UILabel *titleLabel = [[UILabel alloc] init];
     titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     titleLabel.text = kLang(@"saved_for_later");
-    titleLabel.font = PPCartScaledFont(@"Beiruti-Bold", 22.0, UIFontWeightBold, UIFontTextStyleHeadline);
+    titleLabel.font = PPCartScaledFont(@"Beiruti-Bold", 20.0, UIFontWeightBold, UIFontTextStyleHeadline);
     titleLabel.textColor = primaryTextColor;
     titleLabel.textAlignment = Language.alignmentForCurrentLanguage;
     titleLabel.numberOfLines = 1;
@@ -285,7 +276,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     subtitleLabel.text = kLang(@"choose_items_to_move");
     subtitleLabel.font = PPCartScaledFont(@"Beiruti-Medium", 12.5, UIFontWeightMedium, UIFontTextStyleFootnote);
-    subtitleLabel.textColor = [UIColor.labelColor colorWithAlphaComponent:0.58];
+    subtitleLabel.textColor = UIColor.secondaryLabelColor;
     subtitleLabel.textAlignment = Language.alignmentForCurrentLanguage;
     subtitleLabel.numberOfLines = 2;
     subtitleLabel.adjustsFontForContentSizeCategory = YES;
@@ -599,9 +590,8 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     viewModel.priceText = [PPChatsFunc formattedCurrency:item.price] ?: @"";
     viewModel.currencyCode = @"QAR";
     viewModel.itemQuantitiy = MAX(1, item.quantity);
-    viewModel.availabilityText = item.stockQuantity != NSNotFound && item.stockQuantity <= 0
-        ? kLang(@"Out of stock")
-        : kLang(@"Available");
+    viewModel.availabilityText = item.stockQuantity == NSNotFound ? @"" :
+        (item.stockQuantity <= 0 ? kLang(@"Out of stock") : kLang(@"Available"));
     viewModel.placeholder = [UIImage imageNamed:@"placeholder"];
     viewModel.indexPath = indexPath;
     viewModel.publiclyVisible = YES;
@@ -626,7 +616,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     button.accessibilityLabel = kLang(@"delete");
     button.tintColor = UIColor.systemRedColor;
     button.backgroundColor = [UIColor systemBackgroundColor];
-    button.layer.cornerRadius = 18.0;
+    button.layer.cornerRadius = 12.0;
     button.layer.masksToBounds = YES;
     button.layer.borderWidth = 0.7;
     button.layer.borderColor = [UIColor.systemRedColor colorWithAlphaComponent:0.22].CGColor;
@@ -636,8 +626,8 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     [NSLayoutConstraint activateConstraints:@[
         [button.topAnchor constraintEqualToAnchor:cell.topAnchor constant:10.0],
         [button.trailingAnchor constraintEqualToAnchor:cell.trailingAnchor constant:-10.0],
-        [button.widthAnchor constraintEqualToConstant:36.0],
-        [button.heightAnchor constraintEqualToConstant:36.0]
+        [button.widthAnchor constraintEqualToConstant:44.0],
+        [button.heightAnchor constraintEqualToConstant:44.0]
     ]];
 }
 
@@ -871,7 +861,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     ]];
     self.tableBottomConstraint =
     [self.cartTableView.bottomAnchor constraintEqualToAnchor:self.summaryView.topAnchor
-                                                    constant:(CartManager.sharedManager.cartItems.count > 0 ? 24.0 : 0.0)];
+                                                    constant:0.0];
     self.tableBottomConstraint.active = YES;
 
     [self.view bringSubviewToFront:self.summaryView];
@@ -963,8 +953,8 @@ static UIFont *PPCartScaledFont(NSString *fontName,
         [self.summaryView pp_startTrustBannerShimmer];
     }
 
-    self.summaryView.alpha = 0.0;
-    self.summaryView.transform = CGAffineTransformMakeTranslation(0.0, 00.0);
+    self.summaryView.alpha = initSummary.uniqueItems > 0 ? 1.0 : 0.0;
+    self.summaryView.transform = CGAffineTransformIdentity;
 }
 
 - (void)viewDidLayoutSubviews {
@@ -2026,7 +2016,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
         self.cartTableView.alpha = 1.0;
         self.cartTableView.transform = CGAffineTransformIdentity;
     } completion:nil];
-    self.summaryView.alpha = shouldShowSummary ? self.summaryView.alpha : 0.0;
+    self.summaryView.alpha = shouldShowSummary ? 1.0 : 0.0;
 }
 
 
@@ -2195,7 +2185,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     }
 
     self.summaryView.alpha = (summary.uniqueItems > 0) ? 1.0 : 0.0;
-    self.tableBottomConstraint.constant = (summary.uniqueItems > 0) ? 24.0 : 0.0;
+    self.tableBottomConstraint.constant = 0.0;
     if (summary.uniqueItems > 0) {
         [self.summaryView pp_startTrustBannerShimmer];
     } else {
@@ -3422,72 +3412,28 @@ static UIFont *PPCartScaledFont(NSString *fontName,
                      toTargetFrame:(CGRect)targetFrame
                         completion:(void (^)(void))completion
 {
-    if (!snapshot || CGRectIsEmpty(targetFrame)) {
+    CGRect visibleFrame = [self.cartTableView convertRect:self.cartTableView.bounds toView:self.view];
+    if (!snapshot || !self.view.window ||
+        UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
         [snapshot removeFromSuperview];
         if (completion) completion();
         return;
     }
-
-    if (UIAccessibilityIsReduceMotionEnabled()) {
-        if (!snapshot.superview) [self.view addSubview:snapshot];
-        [UIView animateWithDuration:0.18 animations:^{
-            snapshot.alpha = 0.0;
-        } completion:^(__unused BOOL finished) {
-            [snapshot removeFromSuperview];
-            if (completion) completion();
-        }];
-        return;
-    }
-
-    if (!snapshot.superview) {
-        [self.view addSubview:snapshot];
-    }
+    BOOL spatial = !UIAccessibilityIsReduceMotionEnabled() &&
+        !CGRectIsEmpty(targetFrame) && CGRectIntersectsRect(visibleFrame, targetFrame);
+    if (!snapshot.superview) [self.view addSubview:snapshot];
     [self.view bringSubviewToFront:snapshot];
     snapshot.userInteractionEnabled = NO;
-
-    CGPoint startPoint = snapshot.center;
-    CGPoint endPoint = CGPointMake(CGRectGetMidX(targetFrame), CGRectGetMidY(targetFrame));
-    CGFloat direction = Language.isRTL ? -1.0 : 1.0;
-    CGFloat verticalDistance = fabs(endPoint.y - startPoint.y);
-    CGFloat arcDistance = MIN(28.0, MAX(12.0, verticalDistance * 0.08));
-    CGPoint liftedPoint = CGPointMake(startPoint.x + (5.0 * direction), startPoint.y - 8.0);
-    CGPoint midpoint = CGPointMake((startPoint.x + endPoint.x) * 0.5 + (arcDistance * direction),
-                                   (startPoint.y + endPoint.y) * 0.5 - MIN(24.0, MAX(14.0, verticalDistance * 0.06)));
-
-    CGFloat sourceWidth = MAX(CGRectGetWidth(snapshot.bounds), 1.0);
-    CGFloat sourceHeight = MAX(CGRectGetHeight(snapshot.bounds), 1.0);
-    CGFloat widthScale = CGRectGetWidth(targetFrame) / sourceWidth;
-    CGFloat heightScale = CGRectGetHeight(targetFrame) / sourceHeight;
-    CGFloat targetScale = MAX(0.88, MIN(1.02, MIN(widthScale, heightScale)));
-    UIViewKeyframeAnimationOptions options = UIViewKeyframeAnimationOptionCalculationModeCubic |
-        UIViewAnimationOptionBeginFromCurrentState |
-        UIViewAnimationOptionAllowUserInteraction;
-
-    [UIView animateKeyframesWithDuration:kPPSavedTransferDuration
-                                   delay:0.0
-                                 options:options
-                              animations:^{
-        [UIView addKeyframeWithRelativeStartTime:0.0
-                                relativeDuration:0.16
-                                      animations:^{
-            snapshot.center = liftedPoint;
-            snapshot.transform = CGAffineTransformMakeScale(0.985, 0.985);
-            snapshot.alpha = 1.0;
-        }];
-        [UIView addKeyframeWithRelativeStartTime:0.16
-                                relativeDuration:0.50
-                                      animations:^{
-            snapshot.center = midpoint;
-            snapshot.transform = CGAffineTransformMakeScale(1.006, 1.006);
-            snapshot.alpha = 1.0;
-        }];
-        [UIView addKeyframeWithRelativeStartTime:0.66
-                                relativeDuration:0.34
-                                      animations:^{
-            snapshot.center = endPoint;
-            snapshot.transform = CGAffineTransformMakeScale(targetScale, targetScale);
-            snapshot.alpha = 0.04;
-        }];
+    snapshot.accessibilityElementsHidden = YES;
+    [UIView animateWithDuration:spatial ? kPPSavedTransferDuration : 0.14
+                          delay:0.0
+                        options:UIViewAnimationOptionCurveEaseInOut | UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{
+        if (spatial) {
+            snapshot.center = CGPointMake(CGRectGetMidX(targetFrame), CGRectGetMidY(targetFrame));
+            snapshot.transform = CGAffineTransformMakeScale(0.94, 0.94);
+        }
+        snapshot.alpha = 0.0;
     } completion:^(__unused BOOL finished) {
         [snapshot removeFromSuperview];
         if (completion) completion();
@@ -3513,11 +3459,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     }
 
     CGRect visibleTableFrame = [self.cartTableView convertRect:self.cartTableView.bounds toView:self.view];
-    if (CGRectGetMaxY(frame) < CGRectGetMinY(visibleTableFrame)) {
-        frame.origin.y = CGRectGetMinY(visibleTableFrame) - (CGRectGetHeight(frame) * 0.56);
-    } else if (CGRectGetMinY(frame) > CGRectGetMaxY(visibleTableFrame)) {
-        frame.origin.y = CGRectGetMaxY(visibleTableFrame) - (CGRectGetHeight(frame) * 0.44);
-    }
+    if (!CGRectIntersectsRect(frame, visibleTableFrame)) return CGRectZero;
     return frame;
 }
 
@@ -4322,11 +4264,13 @@ static UIFont *PPCartScaledFont(NSString *fontName,
 
     self.isPerformingTableMutation = YES;
     NSIndexPath *indexPath = [NSIndexPath indexPathForRow:targetRow inSection:0];
+    UIView *transferSnapshot = [self pp_snapshotForSourceView:[self.cartTableView cellForRowAtIndexPath:indexPath]];
 
     // 1. Remove item from Cart first so a blocked/stale removal never duplicates into Saved for Later
     [[CartManager sharedManager] removeItem:item];
     NSInteger newCartCount = [CartManager sharedManager].cartItems.count;
     if (oldCartCount - newCartCount != 1) {
+        [transferSnapshot removeFromSuperview];
         self.isPerformingTableMutation = NO;
         [self.cartTableView reloadData];
         [self updateTotalLabel];
@@ -4358,33 +4302,19 @@ static UIFont *PPCartScaledFont(NSString *fontName,
         [PPHUD showSuccess:kLang(@"saved_for_later_added_toast")];
     };
 
-    if (self.savedForLaterExpanded) {
-        [UIView transitionWithView:self.cartTableView
-                          duration:0.25
-                           options:UIViewAnimationOptionTransitionCrossDissolve
-                        animations:^{
-            [weakSelf.cartTableView reloadData];
-        } completion:^(__unused BOOL finished) {
-            finishMove();
-        }];
-    } else {
-        NSInteger expectedOldRows = newCartCount + [self pp_savedForLaterInlineRowCount] + 1;
-        BOOL canAnimateDelete =
-            [self.cartTableView numberOfSections] > 0 &&
-            [self.cartTableView numberOfRowsInSection:0] == expectedOldRows &&
-            indexPath.row < expectedOldRows;
-        if (canAnimateDelete) {
-            [self.cartTableView performBatchUpdates:^{
-                [self.cartTableView deleteRowsAtIndexPaths:@[indexPath]
-                                          withRowAnimation:UITableViewRowAnimationFade];
-            } completion:^(__unused BOOL finished) {
-                finishMove();
-            }];
-        } else {
-            [self.cartTableView reloadData];
-            finishMove();
-        }
-    }
+    // Model membership is authoritative; animate only after reconciliation.
+    self.cartTableView.userInteractionEnabled = NO;
+    [UIView performWithoutAnimation:^{
+        [self.cartTableView reloadData];
+        [self pp_updateSavedForLaterFooter];
+        [self.cartTableView layoutIfNeeded];
+    }];
+    UIView *destination = self.savedForLaterExpanded ? [self pp_savedForLaterSourceViewForItem:item] : self.savedForLaterFooterPillButton;
+    CGRect destinationFrame = destination.window ? [destination convertRect:destination.bounds toView:self.view] : CGRectZero;
+    [self pp_animateTransferSnapshot:transferSnapshot toTargetFrame:destinationFrame completion:^{
+        self.cartTableView.userInteractionEnabled = YES;
+        finishMove();
+    }];
 }
 
 - (void)pp_registerStockNotificationForSavedItem:(CartItem *)item
@@ -4752,11 +4682,10 @@ forRowAtIndexPath:(NSIndexPath *)indexPath {
         tableWidth = CGRectGetWidth(UIScreen.mainScreen.bounds);
     }
     BOOL hasActiveCartBoundary = [self pp_cartItemsCount] > 0;
-    CGFloat boundarySpacing = hasActiveCartBoundary ? 28.0 : 0.0;
+    CGFloat boundarySpacing = hasActiveCartBoundary ? 16.0 : 0.0;
     CGFloat footerHeight = (isAccessibilitySize ? 116.0 : 96.0) + boundarySpacing;
     CGFloat pillHeight = isAccessibilitySize ? 80.0 : 72.0;
-    CGFloat availableCompactWidth = MAX(0.0, tableWidth - (isAccessibilitySize ? 56.0 : 104.0));
-    CGFloat pillWidth = MIN(MAX(0.0, tableWidth - 36.0), MAX(isAccessibilitySize ? 318.0 : 282.0, MIN(availableCompactWidth, 480.0)));
+    CGFloat pillWidth = MAX(0.0, tableWidth - 36.0);
     CGFloat iconSize = isAccessibilitySize ? 42.0 : 38.0;
     CGFloat countBadgeHeight = isAccessibilitySize ? 34.0 : 32.0;
     CGFloat chevronSize = isAccessibilitySize ? 32.0 : 30.0;
@@ -4816,9 +4745,9 @@ forRowAtIndexPath:(NSIndexPath *)indexPath {
     materialView.userInteractionEnabled = NO;
     materialView.clipsToBounds = YES;
     materialView.layer.cornerRadius = cornerRadius;
-    materialView.layer.borderWidth = 0;
+    materialView.layer.borderWidth = 1.0 / MAX(self.traitCollection.displayScale, 1.0);
     UIColor *borderColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        return [UIColor.whiteColor colorWithAlphaComponent:(tc.userInterfaceStyle == UIUserInterfaceStyleDark) ? 0.10 : 0.62];
+        return [accentColor colorWithAlphaComponent:0.25];
     }];
     [materialView pp_setBorderColor:[borderColor resolvedColorWithTraitCollection:self.traitCollection]];
     if (@available(iOS 13.0, *)) {
@@ -4868,7 +4797,7 @@ forRowAtIndexPath:(NSIndexPath *)indexPath {
     UILabel *titleLabel = [[UILabel alloc] init];
     titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     titleLabel.textColor = primaryTextColor;
-    titleLabel.font = PPCartScaledFont(@"Beiruti-Bold", isAccessibilitySize ? 16.4 : 15.8, UIFontWeightBold, UIFontTextStyleSubheadline);
+    titleLabel.font = PPCartScaledFont(@"Beiruti-Bold", isAccessibilitySize ? 17.0 : 19.0, UIFontWeightBold, UIFontTextStyleSubheadline);
     titleLabel.adjustsFontForContentSizeCategory = YES;
     titleLabel.adjustsFontSizeToFitWidth = YES;
     titleLabel.minimumScaleFactor = 0.82;
@@ -4883,7 +4812,7 @@ forRowAtIndexPath:(NSIndexPath *)indexPath {
     UILabel *subtitleLabel = [[UILabel alloc] init];
     subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     subtitleLabel.text = kLang(@"saved_for_later_open_hint");
-    subtitleLabel.textColor = [primaryTextColor colorWithAlphaComponent:0.56];
+    subtitleLabel.textColor = UIColor.secondaryLabelColor;
     subtitleLabel.font = PPCartScaledFont(@"Beiruti-Medium", isAccessibilitySize ? 12.6 : 11.5, UIFontWeightMedium, UIFontTextStyleCaption1);
     subtitleLabel.adjustsFontForContentSizeCategory = YES;
     subtitleLabel.adjustsFontSizeToFitWidth = YES;
@@ -4967,7 +4896,7 @@ forRowAtIndexPath:(NSIndexPath *)indexPath {
         [boundaryAccentView.heightAnchor constraintEqualToConstant:2.5],
 
         [pillButton.centerXAnchor constraintEqualToAnchor:footerView.centerXAnchor],
-        [pillButton.topAnchor constraintEqualToAnchor:boundaryLineView.bottomAnchor constant:hasActiveCartBoundary ? 16.0 : 6.0],
+        [pillButton.topAnchor constraintEqualToAnchor:boundaryLineView.bottomAnchor constant:hasActiveCartBoundary ? 8.0 : 6.0],
         [pillButton.leadingAnchor constraintGreaterThanOrEqualToAnchor:footerView.leadingAnchor constant:horizontalInset],
         [pillButton.trailingAnchor constraintLessThanOrEqualToAnchor:footerView.trailingAnchor constant:-horizontalInset],
         [pillButton.heightAnchor constraintEqualToConstant:pillHeight],

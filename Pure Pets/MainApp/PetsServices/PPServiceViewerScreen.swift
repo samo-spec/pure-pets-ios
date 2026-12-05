@@ -149,16 +149,25 @@ public struct PPServiceViewerScreen: View {
                 .accessibilityAddTraits(.isHeader)
 
             if snapshot.reviewCount > 0 && snapshot.ratingValue > 0 {
-                VStack(alignment: .leading, spacing: PPSpace.xs) {
-                    Label(PPServiceViewerL10n.format("service_note_rating_format",
-                            PPServiceViewerL10n.number(snapshot.ratingValue, decimals: 1)),
-                          systemImage: "star.fill")
+                VStack(alignment: .leading, spacing: PPSpace.sm) {
+                    Text(PPServiceViewerL10n.format("service_note_rating_format",
+                            PPServiceViewerL10n.number(snapshot.ratingValue, decimals: 1)))
                         .font(PPAccessoryTypography.hero)
                         .foregroundStyle(Color.ppTextPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    PPServiceViewerRatingStars(rating: snapshot.ratingValue)
                     Text(PPServiceViewerL10n.format("service_note_review_count",
                         PPServiceViewerL10n.number(Double(snapshot.reviewCount))))
                         .font(PPAccessoryTypography.caption)
                         .foregroundStyle(Color.ppTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(PPSpace.base)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
+                        .strokeBorder(Color.ppSurfaceBorder, lineWidth: 1)
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -170,9 +179,11 @@ public struct PPServiceViewerScreen: View {
                       systemImage: "square.and.pencil")
                     .font(PPAccessoryTypography.bodyBold)
                     .fixedSize(horizontal: false, vertical: true)
-                .foregroundStyle(Color.ppAccentText)
-                .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-                .contentShape(Rectangle())
+                    .foregroundStyle(snapshot.isReviewable ? Color.ppAccentText : Color.ppTextSecondary)
+                    .padding(.horizontal, PPSpace.base)
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+                    .contentShape(Rectangle())
             }
             .buttonStyle(PPServiceViewerPressStyle())
             .accessibilityLabel(PPServiceViewerL10n.text("service_review_composer_title"))

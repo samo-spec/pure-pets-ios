@@ -1,0 +1,127 @@
+{
+  "valid": true,
+  "schemaVersion": "9.0",
+  "strategy": {
+    "id": "a58fd1c755aa860fd1aee36a66b70aff86f450f125881a337a51e9b65a69c164",
+    "tier": "SOVEREIGN",
+    "budgetStatus": "WITHIN_DECLARED_BUDGET",
+    "creativeLenses": [
+      "first-principles",
+      "category-invention",
+      "cross-domain-transfer",
+      "art-direction",
+      "optical-composition",
+      "typography",
+      "signature-interaction",
+      "native-craft",
+      "accessibility",
+      "adversarial-critique"
+    ],
+    "profile": "adaptive-invention",
+    "minimumConcepts": 6,
+    "maximumConcepts": 12,
+    "maximumRounds": 9,
+    "minimumRounds": 3,
+    "supremeRequired": true,
+    "maximumCorrectionPasses": 7,
+    "batchSize": 2,
+    "structuralDifferenceMinimum": 2,
+    "operators": [
+      "first-principles",
+      "counterfactual",
+      "cross-domain",
+      "spatial-behavioral",
+      "adversarial",
+      "synthesis"
+    ],
+    "hardGates": [
+      "usefulness",
+      "productSpecificity",
+      "discoverability",
+      "accessibilityAndRtl",
+      "implementationFeasibility",
+      "preservedContracts",
+      "recovery",
+      "meaningfulMotion"
+    ],
+    "stopPolicy": "Challenge the first viable direction against distinct task mechanisms and the creative lenses. Converge only with substantive comparative tradeoffs and diminished value; report unresolved gates at budget bounds."
+  },
+  "modelExecution": "HOST_MODEL_REQUIRED",
+  "capabilityGaps": [
+    "renderer",
+    "nativeBuild",
+    "deviceRuntime"
+  ],
+  "capabilityBoundary": "Capabilities are caller declarations used for planning; availability and execution require live host observation.",
+  "targetCertified": false,
+  "errors": [],
+  "request": {
+    "platform": "ios",
+    "profile": "OMEGA",
+    "target": "Consumer iOS confirmed checkout entry presentation: PPOrderDetailsRouter, PPSelectPaymentVC, PPOrderDetailsMissionControlViewController, legacy details",
+    "domain": "Pure Pets confirmed commerce order handoff",
+    "purpose": "Replace generic success alert with a native celebratory receipt and useful next-step actions without fabricating fulfillment or payment status.",
+    "primaryOutcome": "Recognize confirmed order and choose view order, continue shopping, or return home without replaying checkout.",
+    "mode": "redesign",
+    "kind": "redesign",
+    "risk": "high",
+    "uncertainty": "medium",
+    "budgetMinutes": 180,
+    "constraints": [
+      "UIKit existing native ownership; Beiruti; semantic colors; RTL/LTR; Dynamic Type; Reduce Motion; no server writes or production order tests; no build or launch unless separately authorized."
+    ],
+    "preservedContracts": [
+      "Only PPCheckoutResultSuccess shows the new screen; pending verification and cancellation unchanged; existing order router and payment cleanup retained; use real order reference and COD status."
+    ],
+    "sourceEvidenceIds": [
+      "payment-result",
+      "coordinator-success",
+      "order-model",
+      "details-router",
+      "legacy-details",
+      "mission-control",
+      "brand-tokens"
+    ],
+    "capabilities": {
+      "modelReasoning": true,
+      "imageInspection": true,
+      "renderer": false,
+      "nativeBuild": false,
+      "deviceRuntime": false
+    }
+  },
+  "engines": [
+    "creative",
+    "invention",
+    "art",
+    "optical",
+    "typography",
+    "human",
+    "ios",
+    "android",
+    "motion",
+    "performance",
+    "brand",
+    "adaptive",
+    "accessibility",
+    "adversarial",
+    "evidence",
+    "evolution"
+  ],
+  "qualityTarget": {
+    "points": 100000,
+    "perDimension": 100,
+    "independentEvidenceRequired": true
+  },
+  "craftDirectives": [
+    "Identify existing task and every source-owned action before layout exploration.",
+    "Challenge at least one radically simplified interaction and one alternative task architecture.",
+    "Use source-backed product identity, meaningful data and a falsifiable signature mechanism.",
+    "Reject duplicated controls, hidden primary actions and decorative chrome that crowds actual task content.",
+    "Inspect compact and large text layouts in Arabic RTL, English LTR, light and dark.",
+    "Use current native renders and an independent reviewer; never convert declared craft checks into an artistic score."
+  ],
+  "mode": "OMEGA",
+  "extensionPolicy": "New capability modules require scoped tests and explicit versioned contracts; never self-install.",
+  "readOnly": true
+}

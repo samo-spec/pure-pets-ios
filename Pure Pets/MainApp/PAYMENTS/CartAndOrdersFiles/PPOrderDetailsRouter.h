@@ -19,6 +19,12 @@ NS_ASSUME_NONNULL_BEGIN
                    entryPresentationState:(PPOrderDetailsEntryPresentationState)state
                                     message:(nullable NSString *)message;
 
+/// Presents the confirmed-order receipt once. Returns NO if the source is not ready.
++ (BOOL)presentCheckoutSuccessFrom:(UIViewController *)presenter
+                             order:(PPOrder *)order
+                           message:(nullable NSString *)message
+    NS_SWIFT_NAME(presentCheckoutSuccess(from:order:message:));
+
 @end
 
 NS_ASSUME_NONNULL_END

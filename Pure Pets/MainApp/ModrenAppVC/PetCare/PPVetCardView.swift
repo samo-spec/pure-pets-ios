@@ -195,11 +195,11 @@ private struct PPVeterinarianDiscoveryCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: PPSpace.base) {
             if stacked {
-                PPVetCardIdentityImage(profile: profile, width: 88, height: 108, isMeasuring: isMeasuring)
+                PPVetCardIdentityImage(profile: profile, width: 88, height: 88, isMeasuring: isMeasuring)
                 introduction
             } else {
                 HStack(alignment: .top, spacing: PPSpace.base) {
-                    PPVetCardIdentityImage(profile: profile, width: 88, height: 108, isMeasuring: isMeasuring)
+                    PPVetCardIdentityImage(profile: profile, width: 88, height: 88, isMeasuring: isMeasuring)
                     introduction
                 }
             }
@@ -249,7 +249,7 @@ private struct PPClinicDiscoveryCard: View {
             }
             .padding(PPSpace.lg)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.ppSecondarySurface)
+            .background(Color.ppCareSoftSurface)
 
             VStack(alignment: .leading, spacing: PPSpace.md) {
                 if let address = profile.address {

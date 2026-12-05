@@ -406,29 +406,27 @@ struct PPCommunityGatewayScreen: View {
     }
 
     private var sovereignAdoptionHero: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            HStack {
-                Image(systemName: "heart.text.square")
-                    .font(.system(size: 26, weight: .medium))
-                    .foregroundStyle(CommunityPalette.adoption)
-                    .frame(width: 54, height: 54)
-                    .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
-                    .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 14) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(PPAdoptLang("community_hero_title"))
+                        .font(CommunityFont.bold(32, relativeTo: .largeTitle))
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(PPAdoptLang("community_subtitle"))
+                        .font(CommunityFont.regular(16))
+                        .foregroundStyle(Color.ppTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Spacer(minLength: 0)
-                Image(systemName: "pawprint.fill")
-                    .font(.system(size: 36, weight: .light))
-                    .foregroundStyle(CommunityPalette.adoption.opacity(0.25))
+                Image(systemName: "heart.text.square")
+                    .font(.system(size: 30, weight: .medium))
+                    .foregroundStyle(CommunityPalette.adoption)
+                    .frame(width: 58, height: 58)
+                    .background(CommunityPalette.adoption.opacity(0.10), in: RoundedRectangle(cornerRadius: 18))
                     .accessibilityHidden(true)
             }
-            Text(PPAdoptLang("community_hero_title"))
-                .font(CommunityFont.bold(32, relativeTo: .largeTitle))
-                .foregroundStyle(Color.ppTextPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            Text(PPAdoptLang("community_subtitle"))
-                .font(CommunityFont.regular(16, relativeTo: .body))
-                .foregroundStyle(Color.ppTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
             Button {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 opensAdoption = true
@@ -438,25 +436,24 @@ struct PPCommunityGatewayScreen: View {
                         .font(CommunityFont.bold(18, relativeTo: .headline))
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    Image(systemName: layoutDirection == .rightToLeft ? "arrow.left" : "arrow.right")
-                        .font(.system(size: 15, weight: .semibold))
+                    Image(systemName: "arrow.forward").font(.system(size: 16, weight: .semibold))
+                        .accessibilityHidden(true)
                 }
                 .foregroundStyle(Color.ppSurface)
                 .padding(14)
                 .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                .background(Color.ppTextPrimary, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                .background(Color.ppTextPrimary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
             .buttonStyle(CommunityPressStyle())
         }
-        .padding(22)
+        .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            LinearGradient(colors: [CommunityPalette.adoption.opacity(0.15), Color.ppSurface],
-                           startPoint: .topLeading, endPoint: .bottomTrailing),
-            in: RoundedRectangle(cornerRadius: 28, style: .continuous)
-        )
-        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous)
-            .strokeBorder(CommunityPalette.adoption.opacity(0.12), lineWidth: 0.75))
+        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(alignment: .topLeading) {
+            Capsule().fill(CommunityPalette.adoption).frame(width: 42, height: 4)
+                .padding(.leading, 20).accessibilityHidden(true)
+        }
+        .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(Color.ppBorder, lineWidth: 0.75))
     }
 
     @ViewBuilder
@@ -562,57 +559,46 @@ struct PPCommunityGatewayScreen: View {
         .contentShape(Rectangle())
     }
 
-    // MARK: - Pillars of Trust
+    // MARK: - ORION trust ledger
     private var pillarsOfTrust: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "shield.lefthalf.filled")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(CommunityPalette.safe)
-                    .frame(width: 42, height: 42)
-                    .background(CommunityPalette.safe.opacity(0.12), in: Circle())
-                    .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(PPAdoptLang("community_safety_title"))
-                        .font(CommunityFont.bold(16, relativeTo: .headline))
-                        .foregroundStyle(Color.ppTextPrimary)
-                    Text(PPAdoptLang("community_safety_message"))
-                        .font(CommunityFont.regular(13, relativeTo: .subheadline))
-                        .foregroundStyle(Color.ppTextSecondary)
-                        .lineSpacing(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
-
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 8)], spacing: 8) {
-                TrustPill(
-                    icon: "location.slash.fill",
-                    title: PPAdoptLang("community_trust_badge_location_title"),
-                    subtitle: PPAdoptLang("community_trust_badge_location_desc")
-                )
-                TrustPill(
-                    icon: "lock.shield.fill",
-                    title: PPAdoptLang("community_trust_badge_chat_title"),
-                    subtitle: PPAdoptLang("community_trust_badge_chat_desc")
-                )
-                TrustPill(
-                    icon: "checkmark.seal.fill",
-                    title: PPAdoptLang("community_trust_badge_review_title"),
-                    subtitle: PPAdoptLang("community_trust_badge_review_desc")
-                )
-            }
+            Label(PPAdoptLang("community_safety_title"), systemImage: "shield.lefthalf.filled")
+                .font(CommunityFont.bold(21, relativeTo: .title2))
+                .foregroundStyle(Color.ppTextPrimary)
+                .accessibilityAddTraits(.isHeader)
+            Text(PPAdoptLang("community_safety_message"))
+                .font(CommunityFont.regular(15))
+                .foregroundStyle(Color.ppTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Divider()
+            omegaTrustRow("location.slash.fill", title: "community_trust_badge_location_title", subtitle: "community_trust_badge_location_desc")
+            Divider()
+            omegaTrustRow("lock.shield.fill", title: "community_trust_badge_chat_title", subtitle: "community_trust_badge_chat_desc")
+            Divider()
+            omegaTrustRow("checkmark.seal.fill", title: "community_trust_badge_review_title", subtitle: "community_trust_badge_review_desc")
         }
         .padding(18)
-        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color.ppBorder.opacity(0.65), lineWidth: 0.8)
+        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Color.ppBorder, lineWidth: 0.75))
+    }
+
+    private func omegaTrustRow(_ symbol: String, title: String, subtitle: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: symbol).font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(CommunityPalette.safe)
+                .frame(width: 36, height: 36)
+                .background(CommunityPalette.safe.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(PPAdoptLang(title)).font(CommunityFont.bold(16)).foregroundStyle(Color.ppTextPrimary)
+                Text(PPAdoptLang(subtitle)).font(CommunityFont.regular(14)).foregroundStyle(Color.ppTextSecondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
         }
-        .shadow(color: Color.black.opacity(0.025), radius: 10, x: 0, y: 4)
         .accessibilityElement(children: .combine)
     }
+
 }
 
 // MARK: - Ambient Background Canvas
@@ -5749,32 +5735,82 @@ struct PPAdoptionApplicationScreen: View {
     @StateObject private var store: PPAdoptionApplicationStore
     let onFinished: () -> Void
     @Environment(\.presentationMode) private var presentationMode
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     init(listing: AdoptPetModel, onFinished: @escaping () -> Void) { _store = StateObject(wrappedValue: PPAdoptionApplicationStore(listing: listing)); self.onFinished = onFinished }
+    private var requiredProgress: (completed: Int, total: Int) {
+        let core = [store.householdType, store.housingPermission, store.petExperience, store.carePlan, store.message]
+        let extra = store.questions.filter(\.required).map { store.questionAnswers[$0.id, default: ""] }
+        let fields = core + extra
+        return (fields.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count, fields.count)
+    }
     var body: some View {
         NavigationView {
-            ZStack {
-                Color.ppBackground.ignoresSafeArea()
-                ScrollView {
-                    VStack(spacing: 14) {
-                        CommunityFormCard(symbol: "heart.text.square.fill", tint: CommunityPalette.adoption, title: PPAdoptLang("community_application_title"), message: String(format: PPAdoptLang("community_application_for"), store.listing.name)) { EmptyView() }
-                        applicationFields
-                        configuredQuestions
-                        if let error = store.errorMessage {
-                            Text(error).font(CommunityFont.medium(14)).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading).padding(14).background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
-                        }
-                        actions
+            ScrollView {
+                VStack(spacing: 16) {
+                    applicationIntro
+                    applicationFields
+                    configuredQuestions
+                    if let error = store.errorMessage {
+                        Text(error).font(CommunityFont.medium(14)).foregroundStyle(.red)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14).background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
                     }
-                    .frame(maxWidth: 760)
-                    .padding(18)
                 }
+                .frame(maxWidth: 760)
+                .padding(18)
+                .frame(maxWidth: .infinity)
+            }
+            .background(Color.ppBackground.ignoresSafeArea())
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                actions
+                    .frame(maxWidth: 760)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity)
+                    .background(Color.ppElevatedSurface.ignoresSafeArea(edges: .bottom))
+                    .overlay(alignment: .top) { Divider() }
             }
             .navigationTitle(PPAdoptLang("community_application_title"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(PPAdoptLang("Cancel")) { presentationMode.wrappedValue.dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(PPAdoptLang("Cancel")) { presentationMode.wrappedValue.dismiss() }.disabled(store.submitting) } }
         }
         .navigationViewStyle(StackNavigationViewStyle())
         .task { await store.loadQuestions() }
         .onChange(of: store.success) { if $0 { onFinished() } }
+    }
+
+    private var applicationIntro: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "heart.text.square.fill")
+                    .font(.system(size: 23, weight: .medium))
+                    .foregroundStyle(CommunityPalette.adoption)
+                    .frame(width: 48, height: 48)
+                    .background(CommunityPalette.adoption.opacity(0.12), in: RoundedRectangle(cornerRadius: 15))
+                    .accessibilityHidden(true)
+                Text(String(format: PPAdoptLang("community_application_for"), store.listing.name))
+                    .font(CommunityFont.medium(17))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            if !store.loadingQuestions && store.configurationError == nil {
+                HStack(spacing: 12) {
+                    ProgressView(value: Double(requiredProgress.completed), total: Double(requiredProgress.total))
+                        .tint(CommunityPalette.adoption)
+                    Text("\(requiredProgress.completed)/\(requiredProgress.total)")
+                        .font(CommunityFont.bold(14, relativeTo: .caption))
+                        .foregroundStyle(Color.ppTextSecondary)
+                        .monospacedDigit()
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(PPAdoptLang("community_required_marker"))
+                .accessibilityValue("\(requiredProgress.completed)/\(requiredProgress.total)")
+            }
+        }
+        .padding(16)
+        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Color.ppBorder, lineWidth: 0.75))
     }
     private var applicationFields: some View {
         VStack(spacing: 12) {
@@ -5802,9 +5838,9 @@ struct PPAdoptionApplicationScreen: View {
     }
 
     private func applicationSection<Content: View>(_ key: String, symbol: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             Label {
-                Text(PPAdoptLang(key)).font(CommunityFont.bold(17))
+                Text(PPAdoptLang(key)).font(CommunityFont.bold(21, relativeTo: .title2))
             } icon: {
                 Image(systemName: symbol).font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(CommunityPalette.adoption)
@@ -5812,6 +5848,7 @@ struct PPAdoptionApplicationScreen: View {
             }
             .foregroundStyle(Color.ppTextPrimary)
             .accessibilityAddTraits(.isHeader)
+            Divider()
             content()
         }
         .padding(16)
@@ -5846,14 +5883,36 @@ struct PPAdoptionApplicationScreen: View {
         }
     }
     private var actions: some View {
-        HStack(spacing: 10) { actionButtons }
-            .buttonStyle(CommunityPressStyle())
-            .disabled(store.submitting || store.loadingQuestions || store.configurationError != nil)
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(spacing: 8) { actionButtons }
+            } else {
+                HStack(spacing: 10) { actionButtons }
+            }
+        }
+        .buttonStyle(CommunityPressStyle())
+        .disabled(store.submitting || store.loadingQuestions || store.configurationError != nil)
     }
+
     @ViewBuilder private var actionButtons: some View {
-        Button { Task { await store.saveDraft() } } label: { Text(PPAdoptLang("community_save_draft")).font(CommunityFont.bold(15)).foregroundStyle(Color.ppTextPrimary).frame(maxWidth: .infinity, minHeight: 52).background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 16)) }
-        Button { Task { await store.submit() } } label: { Text(PPAdoptLang("community_submit_application")).font(CommunityFont.bold(15)).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 52).background(CommunityPalette.adoption, in: RoundedRectangle(cornerRadius: 16)) }.disabled(!store.complete)
+        Button { Task { await store.saveDraft() } } label: {
+            Text(PPAdoptLang("community_save_draft"))
+                .font(CommunityFont.bold(16)).foregroundStyle(Color.ppTextPrimary)
+                .padding(10).frame(maxWidth: .infinity, minHeight: 50)
+                .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 15))
+        }
+        Button { Task { await store.submit() } } label: {
+            HStack(spacing: 6) {
+                if store.submitting { ProgressView().tint(Color.ppSurface) }
+                Text(PPAdoptLang("community_submit_application")).font(CommunityFont.bold(16))
+            }
+            .foregroundStyle(store.complete ? Color.ppSurface : Color.ppTextSecondary)
+            .padding(10).frame(maxWidth: .infinity, minHeight: 50)
+            .background(store.complete ? Color.ppTextPrimary : Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 15))
+        }
+        .disabled(!store.complete)
     }
+
 }
 
 private struct CommunityAdoptionChoiceField: View {
@@ -5862,57 +5921,25 @@ private struct CommunityAdoptionChoiceField: View {
     let optionKeys: [String]
     let required: Bool
     @State private var custom = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var hasAnswer: Bool { !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var isCustom: Bool { custom || (hasAnswer && !optionKeys.contains { PPAdoptLang($0) == answer }) }
     private var displayTitle: String { required ? "\(title) \(PPAdoptLang("community_required_marker"))" : title }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(displayTitle)
-                .font(CommunityFont.medium(13, relativeTo: .caption))
-                .foregroundStyle(Color.ppTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Menu {
-                ForEach(optionKeys, id: \.self) { key in
-                    Button {
-                        custom = false
-                        answer = PPAdoptLang(key)
-                    } label: {
-                        if answer == PPAdoptLang(key) && !isCustom {
-                            Label(PPAdoptLang(key), systemImage: "checkmark")
-                        } else {
-                            Text(PPAdoptLang(key))
-                        }
-                    }
+        VStack(alignment: .leading, spacing: 8) {
+            if dynamicTypeSize.isAccessibilitySize || title.count > 30 {
+                VStack(alignment: .leading, spacing: 5) {
+                    fieldLabel
+                    choiceMenu
                 }
-                Button {
-                    if !isCustom { answer = "" }
-                    custom = true
-                } label: {
-                    Label(PPAdoptLang("community_adopt_choice_other"), systemImage: "pencil")
+            } else {
+                HStack(alignment: .center, spacing: 12) {
+                    fieldLabel.frame(maxWidth: .infinity, alignment: .leading)
+                    choiceMenu.frame(maxWidth: .infinity)
                 }
-            } label: {
-                HStack(spacing: 10) {
-                    Text(isCustom ? PPAdoptLang("community_adopt_choice_other") : (hasAnswer ? answer : PPAdoptLang("community_adopt_choice_choose")))
-                        .font(CommunityFont.medium(15))
-                        .foregroundStyle(hasAnswer || isCustom ? Color.ppTextPrimary : Color.ppTextSecondary)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 8)
-                    Image(systemName: hasAnswer && !isCustom ? "checkmark.circle.fill" : "chevron.up.chevron.down")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(hasAnswer && !isCustom ? CommunityPalette.adoption : Color.ppTextSecondary)
-                        .accessibilityHidden(true)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .frame(minHeight: 46)
-                .background(hasAnswer && !isCustom ? CommunityPalette.adoption.opacity(0.09) : Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 13))
-                .contentShape(Rectangle())
             }
-            .accessibilityLabel(displayTitle)
-            .accessibilityValue(hasAnswer ? answer : PPAdoptLang("community_adopt_choice_choose"))
             if isCustom {
                 TextField(PPAdoptLang("community_adopt_choice_custom"), text: $answer)
                     .font(CommunityFont.regular(15))
@@ -5923,6 +5950,57 @@ private struct CommunityAdoptionChoiceField: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var fieldLabel: some View {
+        Text(displayTitle)
+            .font(CommunityFont.medium(15))
+            .foregroundStyle(Color.ppTextPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityHidden(true)
+    }
+
+    private var choiceMenu: some View {
+        Menu {
+            ForEach(optionKeys, id: \.self) { key in
+                Button {
+                    custom = false
+                    answer = PPAdoptLang(key)
+                } label: {
+                    if answer == PPAdoptLang(key) && !isCustom {
+                        Label(PPAdoptLang(key), systemImage: "checkmark")
+                    } else {
+                        Text(PPAdoptLang(key))
+                    }
+                }
+            }
+            Button {
+                if !isCustom { answer = "" }
+                custom = true
+            } label: {
+                Label(PPAdoptLang("community_adopt_choice_other"), systemImage: "pencil")
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Text(isCustom ? PPAdoptLang("community_adopt_choice_other") : (hasAnswer ? answer : PPAdoptLang("community_adopt_choice_choose")))
+                    .font(CommunityFont.medium(15))
+                    .foregroundStyle(hasAnswer || isCustom ? Color.ppTextPrimary : Color.ppTextSecondary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Image(systemName: hasAnswer && !isCustom ? "checkmark.circle.fill" : "chevron.up.chevron.down")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(hasAnswer && !isCustom ? CommunityPalette.adoption : Color.ppTextSecondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(minHeight: 46)
+            .background(hasAnswer && !isCustom ? CommunityPalette.adoption.opacity(0.09) : Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 13))
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(displayTitle)
+        .accessibilityValue(hasAnswer ? answer : PPAdoptLang("community_adopt_choice_choose"))
     }
 }
 

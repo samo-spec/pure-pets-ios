@@ -2118,39 +2118,6 @@ CGSize getImageSizeSafely(UIImage *image) {
     return (userID != nil && userID.length > 0);
 }
 
-// MARK: - Gemini (via Cloud Function proxy)
-
-+ (void)sendPromptToGemini:(NSString *)prompt
-                completion:(void (^)(NSString *responseText, NSError *error))completion {
-
-    if (!prompt.length) {
-        if (completion) completion(nil, [NSError errorWithDomain:@"GM" code:400 userInfo:@{NSLocalizedDescriptionKey: @"Empty prompt"}]);
-        return;
-    }
-
-    FIRFunctions *functions = [FIRFunctions functionsForRegion:@"us-central1"];
-    FIRHTTPSCallable *callable = [functions HTTPSCallableWithName:@"geminiProxy"];
-
-    [callable callWithObject:@{@"prompt": prompt}
-                  completion:^(FIRHTTPSCallableResult * _Nullable result, NSError * _Nullable error) {
-        if (error) {
-            NSLog(@"[GM] Gemini proxy error: %@", error);
-            if (completion) completion(nil, error);
-            return;
-        }
-
-        NSString *responseText = nil;
-        if ([result.data isKindOfClass:[NSDictionary class]]) {
-            responseText = result.data[@"text"];
-        } else if ([result.data isKindOfClass:[NSString class]]) {
-            responseText = (NSString *)result.data;
-        }
-
-        if (completion) completion(responseText, nil);
-    }];
-}
-
-
 + (void)goToRegistrationFromController:(UIViewController *)controller {
     return; // Paused FCAlertView
     /*

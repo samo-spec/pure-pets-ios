@@ -1088,7 +1088,7 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
         [self.paymentCollection.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
         [self.paymentCollection.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.paymentCollection.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [self.paymentCollection.bottomAnchor constraintEqualToAnchor:self.summaryView.topAnchor constant:24.0],
+        [self.paymentCollection.bottomAnchor constraintEqualToAnchor:self.summaryView.topAnchor constant:0.0],
         minimumMethodViewport
     ]];
     

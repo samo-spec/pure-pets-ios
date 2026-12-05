@@ -58,7 +58,7 @@
     iconView.contentMode = UIViewContentModeScaleAspectFit;
     UIView *plate = [UIView new];
     plate.translatesAutoresizingMaskIntoConstraints = NO;
-    plate.layer.cornerRadius = 12.0;
+    plate.layer.cornerRadius = PPCornerSmall;
     plate.layer.cornerCurve = kCACornerCurveContinuous;
     plate.accessibilityElementsHidden = YES;
     [plate addSubview:iconView];
@@ -83,23 +83,23 @@
     [self.contentView addSubview:chevron];
     self.actionChevron = chevron;
     [NSLayoutConstraint activateConstraints:@[
-        [plate.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:14.0],
+        [plate.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:PPSpaceMD],
         [plate.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
-        [plate.widthAnchor constraintEqualToConstant:38.0],
-        [plate.heightAnchor constraintEqualToConstant:38.0],
+        [plate.widthAnchor constraintEqualToConstant:32.0],
+        [plate.heightAnchor constraintEqualToConstant:32.0],
         [iconView.centerXAnchor constraintEqualToAnchor:plate.centerXAnchor],
         [iconView.centerYAnchor constraintEqualToAnchor:plate.centerYAnchor],
-        [iconView.widthAnchor constraintEqualToConstant:20.0],
-        [iconView.heightAnchor constraintEqualToConstant:20.0],
+        [iconView.widthAnchor constraintEqualToConstant:18.0],
+        [iconView.heightAnchor constraintEqualToConstant:18.0],
         [titleLabel.leadingAnchor constraintEqualToAnchor:plate.trailingAnchor constant:10.0],
         [titleLabel.trailingAnchor constraintEqualToAnchor:chevron.leadingAnchor constant:-8.0],
-        [titleLabel.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:14.0],
-        [titleLabel.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-14.0],
-        [chevron.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-14.0],
+        [titleLabel.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:PPSpaceMD],
+        [titleLabel.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-PPSpaceMD],
+        [chevron.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-PPSpaceMD],
         [chevron.centerYAnchor constraintEqualToAnchor:plate.centerYAnchor],
         [chevron.widthAnchor constraintEqualToConstant:12.0],
         [chevron.heightAnchor constraintEqualToConstant:12.0],
-        [self.contentView.heightAnchor constraintGreaterThanOrEqualToConstant:62.0],
+        [self.contentView.heightAnchor constraintGreaterThanOrEqualToConstant:56.0],
     ]];
 }
 
@@ -123,10 +123,10 @@
     self.contentView.semanticContentAttribute =GM.setSemantic;
     self.titleLabel.text = title ?: @"";
     BOOL destructive = [iconName isEqualToString:@"rectangle.portrait.and.arrow.right"];
-    UIColor *ink = destructive ? UIColor.systemRedColor : (AppPrimaryClr ?: UIColor.labelColor);
+    UIColor *ink = destructive ? AppErrorClr : [UIColor ppAccentText];
     self.titleLabel.textColor = destructive ? ink : (AppPrimaryTextClr ?: UIColor.labelColor);
     self.iconView.tintColor = ink;
-    self.actionIconPlate.backgroundColor = [ink colorWithAlphaComponent:0.14];
+    self.actionIconPlate.backgroundColor = destructive ? UIColor.clearColor : [UIColor ppSecondarySurface];
     self.actionChevron.hidden = destructive;
     self.actionChevron.image = [UIImage systemImageNamed:PPProfileForwardChevronSymbolName()];
     self.accessibilityLabel = title;

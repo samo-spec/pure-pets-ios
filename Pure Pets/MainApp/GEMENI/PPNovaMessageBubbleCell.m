@@ -51,14 +51,13 @@ static const CGFloat PPNovaAssistantOptionsMinimumWidth = 242.0;
 static const CGFloat PPNovaAssistantHorizontalReserve = 96.0;
 static const CGFloat PPNovaUserHorizontalReserve = 86.0;
 static const CGFloat PPNovaBubbleHorizontalContentInset = 34.0;
-static const CGFloat PPNovaBubbleCornerRadius = 26.0;
+static const CGFloat PPNovaBubbleCornerRadius = 18.0;
 static const CGFloat PPNovaBubbleWidthSearchStep = 8.0;
 static const CGFloat PPNovaTypingAnimationWidth = 64.0;
 static const CGFloat PPNovaTypingAnimationHeight = 64.0;
-static const CGFloat PPNovaThinkingSignalWidth = 76.0;
-static const CGFloat PPNovaThinkingSignalHeight = 34.0;
+static const CGFloat PPNovaThinkingSignalWidth = 58.0;
+static const CGFloat PPNovaThinkingSignalHeight = 22.0;
 static const CGFloat PPNovaThinkingDotSize = 6.0;
-static const NSUInteger PPNovaMaximumFallbackTextItems = 5;
 static NSString * const PPNovaTypingAnimationResourceName = @"NovaTyping";
 static NSString * const PPNovaTypingBubbleFillBreathAnimationKey = @"pp_nova_typing_bubble_fill_breath";
 static NSString * const PPNovaTypingBubbleColorShiftAnimationKey = @"pp_nova_typing_bubble_color_shift";
@@ -305,9 +304,11 @@ static NSString * const PPNovaTypingBubbleAlphaAnimationKey = @"pp_nova_typing_b
         self.typingSignalView.layer.cornerCurve = kCACornerCurveContinuous;
     }
     [self.contentStack addArrangedSubview:self.typingSignalView];
+    NSLayoutConstraint *typingSignalViewHeight = [self.typingSignalView.heightAnchor constraintEqualToConstant:PPNovaThinkingSignalHeight];
+    typingSignalViewHeight.priority = 999.0;
     [NSLayoutConstraint activateConstraints:@[
         [self.typingSignalView.widthAnchor constraintEqualToConstant:PPNovaThinkingSignalWidth],
-        [self.typingSignalView.heightAnchor constraintEqualToConstant:PPNovaThinkingSignalHeight]
+        typingSignalViewHeight
     ]];
 
     self.typingSignalGradientLayer = [CAGradientLayer layer];
@@ -317,7 +318,7 @@ static NSString * const PPNovaTypingBubbleAlphaAnimationKey = @"pp_nova_typing_b
     [self.typingSignalView.layer addSublayer:self.typingSignalGradientLayer];
 
     NSMutableArray<UIView *> *dots = [NSMutableArray arrayWithCapacity:3];
-    CGFloat firstDotLeading = 21.0;
+    CGFloat firstDotLeading = 12.0;
     CGFloat dotSpacing = 14.0;
     for (NSInteger index = 0; index < 3; index++) {
         UIView *dotView = [[UIView alloc] init];
@@ -350,9 +351,11 @@ static NSString * const PPNovaTypingBubbleAlphaAnimationKey = @"pp_nova_typing_b
     self.typingAnimationView.alpha = 0.0;
     self.typingAnimationView.clipsToBounds = YES;
     [self.contentStack addArrangedSubview:self.typingAnimationView];
+    NSLayoutConstraint *typingAnimationViewHeight = [self.typingAnimationView.heightAnchor constraintEqualToConstant:PPNovaTypingAnimationHeight];
+    typingAnimationViewHeight.priority = 999.0;
     [NSLayoutConstraint activateConstraints:@[
         [self.typingAnimationView.widthAnchor constraintEqualToConstant:PPNovaTypingAnimationWidth],
-        [self.typingAnimationView.heightAnchor constraintEqualToConstant:PPNovaTypingAnimationHeight]
+        typingAnimationViewHeight
     ]];
 
     self.actionStack = [[UIStackView alloc] init];
@@ -836,7 +839,6 @@ static NSString * const PPNovaTypingBubbleAlphaAnimationKey = @"pp_nova_typing_b
     }
 
     NSUInteger itemCount = 0;
-    NSUInteger skippedItemCount = 0;
     BOOL hasList = NO;
     for (NSString *line in lines) {
         if ([self pp_line:line matchesPattern:@"^\\s*(?:[-•*]\\s+|\\d+[\\.)]\\s+)"]) {
@@ -854,6 +856,9 @@ static NSString * const PPNovaTypingBubbleAlphaAnimationKey = @"pp_nova_typing_b
         if ([line hasPrefix:@"### "]) {
             kind = @"section";
             renderText = [self pp_trimmedLine:[line substringFromIndex:4]];
+        } else if ([line hasPrefix:@"# "]) {
+            kind = @"header";
+            renderText = [self pp_trimmedLine:[line substringFromIndex:2]];
         } else if ([line hasPrefix:@"## "]) {
             kind = @"header";
             renderText = [self pp_trimmedLine:[line substringFromIndex:3]];
@@ -876,10 +881,6 @@ static NSString * const PPNovaTypingBubbleAlphaAnimationKey = @"pp_nova_typing_b
 
         if ([kind isEqualToString:@"item"]) {
             itemCount++;
-            if (itemCount > PPNovaMaximumFallbackTextItems) {
-                skippedItemCount++;
-                continue;
-            }
             [self pp_appendItemBody:renderText
                             ordinal:ordinal
                              result:result
@@ -1074,8 +1075,8 @@ static NSString * const PPNovaTypingBubbleAlphaAnimationKey = @"pp_nova_typing_b
     self.contentView.bounds = CGRectMake(0.0, 0.0, resolvedMaxWidth, CGRectGetHeight(self.contentView.bounds));
 
     self.messageLabel.hidden = YES;
-    self.typingAnimationView.hidden = NO;
-    self.typingSignalView.hidden = YES;
+    self.typingAnimationView.hidden = YES;
+    self.typingSignalView.hidden = NO;
     [self setActionTitles:nil];
     self.timeLabel.text = nil;
     self.timeLabel.hidden = YES;
@@ -1350,8 +1351,8 @@ static NSString * const PPNovaTypingBubbleAlphaAnimationKey = @"pp_nova_typing_b
         }
     }
 
-    if (!self.typingAnimationView.hidden) {
-        targetContentWidth = MAX(targetContentWidth, PPNovaTypingAnimationWidth);
+    if (self.typingMode) {
+        targetContentWidth = MAX(targetContentWidth, PPNovaThinkingSignalWidth);
     }
 
     if (!self.metaStack.hidden && self.timeLabel.text.length > 0) {
@@ -1428,8 +1429,7 @@ static NSString * const PPNovaTypingBubbleAlphaAnimationKey = @"pp_nova_typing_b
 
 - (void)pp_applyStyleForAssistant:(BOOL)assistant typing:(BOOL)typing {
     UIColor *brand = AppPrimaryClr ?: UIColor.systemOrangeColor;
-    UIColor *assistantFill = PPNovaCellDynamicColor([UIColor colorWithWhite:1.0 alpha:0.97],
-                                                   [UIColor colorWithWhite:1.0 alpha:0.14]);
+    UIColor *assistantFill = UIColor.secondarySystemBackgroundColor;
     UIColor *assistantText = PPNovaCellDynamicColor(AppPrimaryTextClr ?: UIColor.blackColor,
                                                    UIColor.whiteColor);
     UIColor *assistantMeta = PPNovaCellDynamicColor([UIColor colorWithWhite:0.16 alpha:0.46],
@@ -1442,17 +1442,9 @@ static NSString * const PPNovaTypingBubbleAlphaAnimationKey = @"pp_nova_typing_b
     UIColor *userBorder = PPNovaCellDynamicColor([AppPrimaryClrShiner colorWithAlphaComponent:0.88],
                                                 [UIColor.whiteColor colorWithAlphaComponent:0.16]);
 
-    UIVisualEffect *assistantEffect = nil;
-    if (assistant) {
-        UIBlurEffectStyle blurStyle = UIBlurEffectStyleSystemUltraThinMaterial;
-        if (@available(iOS 13.0, *)) {
-            blurStyle = UIBlurEffectStyleSystemUltraThinMaterial;
-        }
-        assistantEffect = [UIBlurEffect effectWithStyle:blurStyle];
-    }
-    self.bubbleMaterialView.effect = assistantEffect;
+    self.bubbleMaterialView.effect = nil;
     self.bubbleMaterialView.contentView.backgroundColor = assistant ? assistantFill : userFill;
-    CGFloat radius = typing ? 21.0 : PPNovaBubbleCornerRadius;
+    CGFloat radius = typing ? 16.0 : PPNovaBubbleCornerRadius;
     self.bubbleMaterialView.layer.cornerRadius = radius;
     self.bubbleMaterialView.clipsToBounds = YES;
     self.bubbleMaterialView.layer.masksToBounds = YES;
@@ -1552,6 +1544,17 @@ static NSString * const PPNovaTypingBubbleAlphaAnimationKey = @"pp_nova_typing_b
     self.typingSignalView.alpha = 0.0;
     self.typingSignalView.hidden = YES;
     [self pp_updateTypingAuraForBrand:brand darkMode:darkMode typing:typing];
+    if (typing) {
+        self.typingAnimationView.hidden = YES;
+        self.typingSignalView.hidden = NO;
+        self.typingSignalView.alpha = 1.0;
+        self.typingSignalView.layer.borderWidth = 0.0;
+        self.typingSignalGradientLayer.hidden = YES;
+        for (UIView *dot in self.typingDotViews) {
+            dot.backgroundColor = brand;
+            dot.alpha = 1.0;
+        }
+    }
 
     for (UIButton *button in self.actionStack.arrangedSubviews) {
         if (![button isKindOfClass:UIButton.class]) continue;
@@ -1620,105 +1623,36 @@ static NSString * const PPNovaTypingBubbleAlphaAnimationKey = @"pp_nova_typing_b
 }
 
 - (void)pp_startTypingAnimation {
-    [self pp_loadTypingAnimationIfNeeded];
-    self.typingSignalView.hidden = YES;
-    self.typingSignalView.alpha = 0.0;
-    self.typingAnimationView.hidden = NO;
-    self.typingAnimationView.alpha = 1.0;
-
-    if (UIAccessibilityIsReduceMotionEnabled()) {
-        [self.typingAnimationView stop];
-        self.typingAnimationView.animationProgress = 0.35;
-        [self pp_applyReducedTypingLiveMotion];
-        return;
+    [self.typingAnimationView stop];
+    self.typingAnimationView.hidden = YES;
+    self.typingSignalView.hidden = NO;
+    self.typingSignalView.alpha = 1.0;
+    self.typingSignalView.layer.borderWidth = 0.0;
+    self.typingSignalGradientLayer.hidden = YES;
+    UIColor *accent = AppPrimaryClr ?: UIColor.systemPinkColor;
+    for (UIView *dot in self.typingDotViews) {
+        dot.backgroundColor = accent;
+        dot.alpha = 1.0;
+        [dot.layer removeAllAnimations];
     }
-
-    [self.typingAnimationView play];
-    [self pp_startTypingLiveMotion];
+    if (!self.window || UIAccessibilityIsReduceMotionEnabled() ||
+        UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
+    [self.typingDotViews enumerateObjectsUsingBlock:^(UIView *dot, NSUInteger idx, BOOL *stop) {
+        CABasicAnimation *pulse = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        pulse.fromValue = @0.42;
+        pulse.toValue = @1.0;
+        pulse.duration = 0.42;
+        pulse.autoreverses = YES;
+        pulse.repeatCount = 3;
+        pulse.beginTime = [dot.layer convertTime:CACurrentMediaTime() fromLayer:nil] + idx * 0.12;
+        [dot.layer addAnimation:pulse forKey:@"orion.wait"];
+    }];
 }
 
 - (void)pp_stopTypingAnimation {
     [self.typingAnimationView stop];
     self.typingAnimationView.animationProgress = 0.0;
     [self pp_stopTypingLiveMotion];
-}
-
-- (void)pp_startTypingLiveMotion {
-    if (!self.typingMode || self.typingLiveMotionActive || !self.window) {
-        return;
-    }
-
-    self.typingLiveMotionActive = YES;
-    self.typingAuraView.hidden = YES;
-    self.typingAuraView.alpha = 0.0;
-    self.typingSignalView.hidden = YES;
-    self.typingSignalView.alpha = 0.0;
-
-    BOOL darkMode = NO;
-    if (@available(iOS 13.0, *)) {
-        darkMode = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
-    }
-
-    // 3 premium colors the bubble cycles through while Nova is thinking
-    UIColor *color0 = darkMode
-        ? [UIColor colorWithRed:0.36 green:0.20 blue:0.72 alpha:0.18]   // deep violet
-        : [UIColor colorWithRed:0.36 green:0.20 blue:0.72 alpha:0.10];
-    UIColor *color1 = darkMode
-        ? [UIColor colorWithRed:0.10 green:0.52 blue:0.90 alpha:0.18]   // electric blue
-        : [UIColor colorWithRed:0.10 green:0.52 blue:0.90 alpha:0.10];
-    UIColor *color2 = darkMode
-        ? [UIColor colorWithRed:0.18 green:0.72 blue:0.62 alpha:0.18]   // teal
-        : [UIColor colorWithRed:0.18 green:0.72 blue:0.62 alpha:0.10];
-
-    self.bubbleMaterialView.contentView.backgroundColor = color0;
-
-    // Color shift: cycle through the 3 premium colors
-    CAKeyframeAnimation *colorShift = [CAKeyframeAnimation animationWithKeyPath:@"backgroundColor"];
-    colorShift.values = @[
-        (__bridge id)color0.CGColor,
-        (__bridge id)color1.CGColor,
-        (__bridge id)color2.CGColor,
-        (__bridge id)color0.CGColor,
-    ];
-    colorShift.keyTimes = @[@0.0, @0.33, @0.66, @1.0];
-    colorShift.duration = 4.8;
-    colorShift.repeatCount = HUGE_VALF;
-    colorShift.timingFunctions = @[
-        [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut],
-        [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut],
-        [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut],
-    ];
-    colorShift.removedOnCompletion = NO;
-    [self.bubbleMaterialView.contentView.layer addAnimation:colorShift
-                                                     forKey:PPNovaTypingBubbleColorShiftAnimationKey];
-
-    // Alpha breath: gentle pulse on top of the color shift
-    CABasicAnimation *alphaBreath = [CABasicAnimation animationWithKeyPath:@"opacity"];
-    alphaBreath.fromValue = @0.72;
-    alphaBreath.toValue = @1.0;
-    alphaBreath.duration = 1.6;
-    alphaBreath.autoreverses = YES;
-    alphaBreath.repeatCount = HUGE_VALF;
-    alphaBreath.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-    alphaBreath.removedOnCompletion = NO;
-    [self.bubbleMaterialView.contentView.layer addAnimation:alphaBreath
-                                                     forKey:PPNovaTypingBubbleAlphaAnimationKey];
-}
-
-- (void)pp_applyReducedTypingLiveMotion {
-    self.typingLiveMotionActive = NO;
-    self.typingAuraView.hidden = YES;
-    self.typingAuraView.alpha = 0.0;
-    self.typingSignalView.hidden = YES;
-    self.typingSignalView.alpha = 0.0;
-    [self.bubbleMaterialView.contentView.layer removeAnimationForKey:PPNovaTypingBubbleFillBreathAnimationKey];
-    [self.bubbleMaterialView.contentView.layer removeAnimationForKey:PPNovaTypingBubbleColorShiftAnimationKey];
-    [self.bubbleMaterialView.contentView.layer removeAnimationForKey:PPNovaTypingBubbleAlphaAnimationKey];
-    for (UIView *dotView in self.typingDotViews) {
-        [dotView.layer removeAllAnimations];
-        dotView.layer.transform = CATransform3DIdentity;
-        dotView.alpha = 0.0;
-    }
 }
 
 - (void)pp_stopTypingLiveMotion {

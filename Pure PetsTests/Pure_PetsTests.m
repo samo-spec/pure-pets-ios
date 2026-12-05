@@ -223,6 +223,44 @@
 }
 
 
+- (void)testCareWorkspaceDefaultAndExplicitSections
+{
+    PPPetCareViewController *defaultController = [[PPPetCareViewController alloc]
+        initWithInitialSection:PPPetCareInitialSectionMedicines mainKind:nil];
+    XCTAssertEqual([[defaultController valueForKey:@"selectedSection"] integerValue], PPPetCareInitialSectionMedicines);
+    PPPetCareViewController *clinicController = [[PPPetCareViewController alloc]
+        initWithInitialSection:PPPetCareInitialSectionClinics mainKind:nil];
+    XCTAssertEqual([[clinicController valueForKey:@"selectedSection"] integerValue], PPPetCareInitialSectionClinics);
+}
+
+- (void)testCareWorkspaceSelectionAndRecoveryGeometry
+{
+    PPPetCareDiscoveryView *view = [[PPPetCareDiscoveryView alloc] initWithFrame:CGRectZero];
+    for (NSNumber *width in @[@320, @390, @428, @1024]) {
+        for (NSNumber *section in @[@0, @1, @2]) {
+            [view configureForSection:section.integerValue kindName:nil filterName:nil count:0
+                                state:PPPetCareDiscoveryStateEmpty loading:NO animated:NO];
+            CGFloat height = [view fittingHeightForWidth:width.doubleValue];
+            view.frame = CGRectMake(0, 0, width.doubleValue, height);
+            [view setNeedsLayout];
+            [view layoutIfNeeded];
+            NSArray<UIButton *> *buttons = @[view.medicineButton, view.vetsButton, view.clinicsButton];
+            UIButton *selected = buttons[section.unsignedIntegerValue];
+            UIView *indicator = [view valueForKey:@"sectionIndicator"];
+            UIView *rail = [view valueForKey:@"sectionRail"];
+            CGRect expected = [selected convertRect:selected.bounds toView:rail];
+            XCTAssertEqualWithAccuracy(CGRectGetMinX(indicator.frame), CGRectGetMinX(expected), 1);
+            XCTAssertEqualWithAccuracy(CGRectGetMinY(indicator.frame), CGRectGetMinY(expected), 1);
+            XCTAssertEqualWithAccuracy(CGRectGetWidth(indicator.frame), CGRectGetWidth(expected), 1);
+            XCTAssertTrue(selected.selected);
+            XCTAssertTrue(view.refreshButton.hidden);
+            XCTAssertFalse(view.primaryButton.hidden);
+            XCTAssertFalse(view.alternateButton.hidden);
+            XCTAssertGreaterThan(height, 0.0);
+        }
+    }
+}
+
 - (void)testPetCareDiscoveryHeaderFillsAvailableWidthAcrossSectionsAndSizes
 {
     PPPetCareDiscoveryView *discovery = [[PPPetCareDiscoveryView alloc] initWithFrame:CGRectZero];
@@ -849,27 +887,64 @@
 }
 
 - (void)testContextAwareCheckoutViewCartAndPaymentSizingAndModeSwitch {
-    PPContextAwareCheckoutView *summaryView = [[PPContextAwareCheckoutView alloc] initWithFrame:CGRectMake(0, 0, 390, 120)];
-    summaryView.presentationMode = PPContextAwareCheckoutModeCart;
-    [summaryView updateTotalsWithItems:96.0 shipping:16.0 showTitle:NO];
-
     CartItem *item = [[CartItem alloc] initWithDictionary:@{
-        @"id": @"item_1",
-        @"itemID": @"item_1",
-        @"name": @"Clipper",
-        @"price": @32.0,
-        @"quantity": @3
+        @"id": @"item_1", @"itemID": @"item_1", @"name": @"Clipper",
+        @"price": @32.0, @"quantity": @3
     }];
-    [summaryView updatePreviewItems:@[item]];
 
-    CGSize cartSize = [summaryView systemLayoutSizeFittingSize:CGSizeMake(390.0, UILayoutFittingCompressedSize.height)];
-    XCTAssertGreaterThan(cartSize.height, 60.0);
-    XCTAssertLessThan(cartSize.height, 230.0);
+    for (NSNumber *width in @[@320, @390, @428, @768]) {
+        UIView *host = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width.doubleValue, 844)];
+        PPContextAwareCheckoutView *summaryView = [[PPContextAwareCheckoutView alloc] init];
+        summaryView.translatesAutoresizingMaskIntoConstraints = NO;
+        summaryView.presentationMode = PPContextAwareCheckoutModeCart;
+        [host addSubview:summaryView];
+        [NSLayoutConstraint activateConstraints:@[
+            [summaryView.leadingAnchor constraintEqualToAnchor:host.leadingAnchor],
+            [summaryView.trailingAnchor constraintEqualToAnchor:host.trailingAnchor],
+            [summaryView.bottomAnchor constraintEqualToAnchor:host.bottomAnchor]
+        ]];
 
-    summaryView.presentationMode = PPContextAwareCheckoutModePayment;
-    CGSize paymentSize = [summaryView systemLayoutSizeFittingSize:CGSizeMake(390.0, UILayoutFittingCompressedSize.height)];
-    XCTAssertGreaterThan(paymentSize.height, cartSize.height);
-    XCTAssertLessThan(paymentSize.height, 340.0);
+        [summaryView updateTotalsWithItems:96.0 shipping:25.0 showTitle:NO];
+        [summaryView updatePreviewItems:@[item]];
+        [host layoutIfNeeded];
+        CGFloat firstHeight = CGRectGetHeight(summaryView.frame);
+        XCTAssertGreaterThan(firstHeight, 80.0);
+        XCTAssertLessThan(firstHeight, 260.0);
+        XCTAssertEqualWithAccuracy(CGRectGetMaxY(summaryView.frame), 844.0, 0.5);
+        XCTAssertEqualWithAccuracy(summaryView.subtotal, 121.0, 0.001);
+        for (NSInteger pass = 0; pass < 4; pass++) {
+            [summaryView updateTotalsWithItems:96.0 shipping:25.0 showTitle:NO];
+            [summaryView updatePreviewItems:@[item]];
+            [host layoutIfNeeded];
+            XCTAssertEqualWithAccuracy(CGRectGetHeight(summaryView.frame), firstHeight, 0.5);
+        }
+
+        summaryView.presentationMode = PPContextAwareCheckoutModePayment;
+        [host layoutIfNeeded];
+        CGFloat collapsedHeight = CGRectGetHeight(summaryView.frame);
+        XCTAssertGreaterThan(collapsedHeight, firstHeight);
+        XCTAssertLessThan(collapsedHeight, 360.0);
+
+        for (NSInteger pass = 0; pass < 5; pass++) {
+            [summaryView setSummaryCollapsed:NO animated:NO];
+            [host layoutIfNeeded];
+            XCTAssertGreaterThan(CGRectGetHeight(summaryView.frame), collapsedHeight);
+            XCTAssertEqualWithAccuracy(CGRectGetMaxY(summaryView.frame), 844.0, 0.5);
+            [summaryView setSummaryCollapsed:YES animated:NO];
+            [host layoutIfNeeded];
+            XCTAssertEqualWithAccuracy(CGRectGetHeight(summaryView.frame), collapsedHeight, 0.5);
+        }
+
+        summaryView.presentationMode = PPContextAwareCheckoutModeCart;
+        [summaryView updatePreviewItems:nil];
+        [host layoutIfNeeded];
+        XCTAssertEqualWithAccuracy(CGRectGetHeight(summaryView.frame), 0.0, 0.5);
+        XCTAssertFalse(summaryView.userInteractionEnabled);
+        [summaryView updatePreviewItems:@[item]];
+        [host layoutIfNeeded];
+        XCTAssertTrue(summaryView.userInteractionEnabled);
+        XCTAssertEqualWithAccuracy(CGRectGetHeight(summaryView.frame), firstHeight, 0.5);
+    }
 }
 
 @end

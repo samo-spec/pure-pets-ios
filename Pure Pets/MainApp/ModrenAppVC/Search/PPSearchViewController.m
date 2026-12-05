@@ -416,7 +416,7 @@ PHPickerViewControllerDelegate>
     self.heroMeshLayer.frame = gradientRect;
     self.heroShineLayer.frame = gradientRect;
     self.heroCardShadowView.layer.shadowPath =
-        [UIBezierPath bezierPathWithRoundedRect:self.heroCardShadowView.bounds cornerRadius:PPCornerHero].CGPath;
+        [UIBezierPath bezierPathWithRoundedRect:self.heroCardShadowView.bounds cornerRadius:22.0].CGPath;
     self.searchFieldChromeView.layer.shadowPath =
         [UIBezierPath bezierPathWithRoundedRect:self.searchFieldChromeView.bounds
                                    cornerRadius:self.searchFieldChromeView.layer.cornerRadius].CGPath;
@@ -489,7 +489,7 @@ PHPickerViewControllerDelegate>
 
 - (void)pp_keyboardWillHide:(NSNotification *)notification
 {
-    CGFloat bottomOffset = PPIOS26() ? 26.0 : -10.0;
+    CGFloat bottomOffset = -8.0;
     self.searchBarBottomConstraint.active = NO;
     self.searchBarBottomConstraint = [self.searchBarContainerView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:bottomOffset];
     self.searchBarBottomConstraint.active = YES;
@@ -943,12 +943,12 @@ PHPickerViewControllerDelegate>
         chromeView.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.96];
     }
     chromeView.semanticContentAttribute = semanticAttribute;
-    chromeView.layer.cornerRadius = 20.0;
+    chromeView.layer.cornerRadius = 18.0;
     chromeView.layer.masksToBounds = NO;
     chromeView.layer.borderWidth = 1.0;
-    [chromeView pp_setBorderColor:[UIColor colorWithWhite:0.0 alpha:0.14]];
+    [chromeView pp_setBorderColor:UIColor.separatorColor];
     [chromeView pp_setShadowColor:[UIColor colorWithWhite:0.09 alpha:1.0]];
-    chromeView.layer.shadowOpacity = 0.12f;
+    chromeView.layer.shadowOpacity = 0.0f;
     chromeView.layer.shadowRadius = 18.0f;
     chromeView.layer.shadowOffset = CGSizeMake(0.0, 8.0);
     if (@available(iOS 13.0, *)) {
@@ -960,6 +960,7 @@ PHPickerViewControllerDelegate>
     accentView.backgroundColor = AppPrimaryClr ?: [UIColor colorWithRed:0.72 green:0.22 blue:0.36 alpha:1.0];
     accentView.layer.cornerRadius = 1.5;
     accentView.layer.masksToBounds = YES;
+    accentView.hidden = YES;
 
     UIImageSymbolConfiguration *iconConfig =
         [UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIImageSymbolWeightSemibold];
@@ -967,7 +968,7 @@ PHPickerViewControllerDelegate>
         [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"magnifyingglass" withConfiguration:iconConfig]];
     iconView.translatesAutoresizingMaskIntoConstraints = NO;
     iconView.semanticContentAttribute = semanticAttribute;
-    iconView.tintColor = [UIColor colorWithWhite:0.38 alpha:1.0];
+    iconView.tintColor = UIColor.secondaryLabelColor;
     iconView.contentMode = UIViewContentModeScaleAspectFit;
 
     UITextField *textField = [UITextField new];
@@ -1006,7 +1007,7 @@ PHPickerViewControllerDelegate>
     placeholderLabel.adjustsFontForContentSizeCategory = YES;
     placeholderLabel.numberOfLines = 1;
     placeholderLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-    placeholderLabel.textColor = [UIColor colorWithWhite:0.52 alpha:1.0];
+    placeholderLabel.textColor = UIColor.secondaryLabelColor;
     placeholderLabel.textAlignment = NSTextAlignmentNatural;
 
     [chromeView addSubview:accentView];
@@ -1024,8 +1025,8 @@ PHPickerViewControllerDelegate>
     [cameraButton setImage:[self pp_imageSearchCameraSymbolWithConfiguration:cameraCfg]
                   forState:UIControlStateNormal];
     cameraButton.tintColor = AppPrimaryClr ?: [UIColor colorWithRed:0.72 green:0.22 blue:0.36 alpha:1.0];
-    cameraButton.backgroundColor = UIColor.clearColor;
-    cameraButton.layer.cornerRadius = 0.0;
+    cameraButton.backgroundColor = [cameraButton.tintColor colorWithAlphaComponent:0.10];
+    cameraButton.layer.cornerRadius = 14.0;
     cameraButton.layer.masksToBounds = NO;
     cameraButton.layer.borderWidth = 0.0;
     [cameraButton pp_setBorderColor:UIColor.clearColor];
@@ -1063,14 +1064,14 @@ PHPickerViewControllerDelegate>
         [chromeView.leadingAnchor constraintEqualToAnchor:container.layoutMarginsGuide.leadingAnchor],
         [chromeView.trailingAnchor constraintEqualToAnchor:container.layoutMarginsGuide.trailingAnchor],
         [chromeView.bottomAnchor constraintEqualToAnchor:container.layoutMarginsGuide.bottomAnchor],
-        [chromeView.heightAnchor constraintEqualToConstant:52.0],
+        [chromeView.heightAnchor constraintEqualToConstant:56.0],
 
         [accentView.leadingAnchor constraintEqualToAnchor:chromeView.leadingAnchor constant:12.0],
         [accentView.centerYAnchor constraintEqualToAnchor:chromeView.centerYAnchor],
-        [accentView.widthAnchor constraintEqualToConstant:3.0],
+        [accentView.widthAnchor constraintEqualToConstant:0.0],
         [accentView.heightAnchor constraintEqualToConstant:18.0],
 
-        [iconView.leadingAnchor constraintEqualToAnchor:accentView.trailingAnchor constant:10.0],
+        [iconView.leadingAnchor constraintEqualToAnchor:chromeView.leadingAnchor constant:14.0],
         [iconView.centerYAnchor constraintEqualToAnchor:chromeView.centerYAnchor],
         [iconView.widthAnchor constraintEqualToConstant:18.0],
         [iconView.heightAnchor constraintEqualToConstant:18.0],
@@ -1082,15 +1083,15 @@ PHPickerViewControllerDelegate>
 
         [cameraButton.trailingAnchor constraintEqualToAnchor:chromeView.trailingAnchor constant:-10.0],
         [cameraButton.centerYAnchor constraintEqualToAnchor:chromeView.centerYAnchor],
-        [cameraButton.widthAnchor constraintEqualToConstant:38.0],
-        [cameraButton.heightAnchor constraintEqualToConstant:38.0],
+        [cameraButton.widthAnchor constraintEqualToConstant:44.0],
+        [cameraButton.heightAnchor constraintEqualToConstant:44.0],
 
         [placeholderLabel.leadingAnchor constraintEqualToAnchor:textField.leadingAnchor],
         [placeholderLabel.trailingAnchor constraintLessThanOrEqualToAnchor:textField.trailingAnchor],
         [placeholderLabel.centerYAnchor constraintEqualToAnchor:textField.centerYAnchor]
     ]];
 
-    CGFloat bottomOffset = PPIOS26() ? 26.0 : -10.0;
+    CGFloat bottomOffset = -8.0;
     NSLayoutConstraint *bottomConstraint =
         [container.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:bottomOffset];
     [constraints addObject:bottomConstraint];
@@ -1207,55 +1208,21 @@ PHPickerViewControllerDelegate>
 
 - (void)pp_applyPremiumHeroBackgroundStyle
 {
-    if (!self.heroCardView || !self.heroGradientLayer || !self.heroMeshLayer || !self.heroShineLayer) {
-        return;
-    }
-
-    BOOL dark = [self pp_heroUsesDarkSurface];
-    UIColor *accent = AppPrimaryClr ?: [UIColor colorWithRed:0.72 green:0.22 blue:0.36 alpha:1.0];
-    UIColor *surfaceTop = dark
-    ? [UIColor colorWithRed:0.085 green:0.088 blue:0.102 alpha:1.0]
-    : [UIColor colorWithRed:0.992 green:0.990 blue:0.984 alpha:1.0];
-    UIColor *surfaceMid = dark
-    ? [UIColor colorWithRed:0.108 green:0.112 blue:0.128 alpha:1.0]
-    : [UIColor colorWithRed:0.974 green:0.976 blue:0.972 alpha:1.0];
-    UIColor *surfaceBottom = dark
-    ? [UIColor colorWithRed:0.058 green:0.062 blue:0.074 alpha:1.0]
-    : [UIColor colorWithRed:0.930 green:0.938 blue:0.940 alpha:1.0];
-    UIColor *coolAccent = dark
-    ? [UIColor colorWithRed:0.34 green:0.48 blue:0.56 alpha:1.0]
-    : [UIColor colorWithRed:0.58 green:0.69 blue:0.72 alpha:1.0];
-
-    self.heroCardView.backgroundColor = surfaceMid;
-    [self.heroCardView pp_setBorderColor:[self pp_heroPanelBorderColor]];
-    [self.heroCardShadowView pp_setShadowColor:dark ? UIColor.blackColor : [UIColor colorWithRed:0.22 green:0.19 blue:0.20 alpha:1.0]];
-    self.heroCardShadowView.layer.shadowOpacity = dark ? 0.24f : 0.10f;
-    self.heroCardShadowView.layer.shadowRadius = dark ? 30.0f : 22.0f;
-    self.heroCardShadowView.layer.shadowOffset = CGSizeMake(0.0, dark ? 18.0 : 12.0);
-
-    self.heroGradientLayer.colors = @[
-        (id)surfaceTop.CGColor,
-        (id)surfaceMid.CGColor,
-        (id)surfaceBottom.CGColor
-    ];
-    self.heroMeshLayer.colors = @[
-        (id)[accent colorWithAlphaComponent:(dark ? 0.26 : 0.13)].CGColor,
-        (id)[coolAccent colorWithAlphaComponent:(dark ? 0.18 : 0.10)].CGColor,
-        (id)[UIColor clearColor].CGColor,
-        (id)[UIColor clearColor].CGColor
-    ];
-    self.heroShineLayer.colors = @[
-        (id)[UIColor colorWithWhite:1.0 alpha:(dark ? 0.10 : 0.72)].CGColor,
-        (id)[UIColor colorWithWhite:1.0 alpha:(dark ? 0.04 : 0.18)].CGColor,
-        (id)[UIColor clearColor].CGColor
-    ];
-
+    if (!self.heroCardView) return;
+    UIColor *accent = AppPrimaryClr ?: UIColor.systemPinkColor;
+    self.heroCardView.backgroundColor = UIColor.secondarySystemBackgroundColor;
+    [self.heroCardView pp_setBorderColor:UIColor.separatorColor];
+    self.heroCardShadowView.layer.shadowOpacity = 0.0;
+    self.heroGradientLayer.hidden = YES;
+    self.heroMeshLayer.hidden = YES;
+    self.heroShineLayer.hidden = YES;
     self.eyebrowLabel.textColor = accent;
-    self.heroTitleLabel.textColor = [self pp_heroPrimaryTextColor];
-    self.heroSubtitleLabel.textColor = [self pp_heroSecondaryTextColor];
-    self.heroCollapseToggleButton.tintColor = [[self pp_heroSecondaryTextColor] colorWithAlphaComponent:0.56];
-    self.segmentGlassView.backgroundColor = [self pp_heroPanelBackgroundColor];
-    [self.segmentGlassView pp_setBorderColor:[self pp_heroPanelBorderColor]];
+    self.heroTitleLabel.textColor = UIColor.labelColor;
+    self.heroSubtitleLabel.textColor = UIColor.secondaryLabelColor;
+    self.heroCollapseToggleButton.tintColor = UIColor.secondaryLabelColor;
+    self.segmentGlassView.backgroundColor = UIColor.systemBackgroundColor;
+    [self.segmentGlassView pp_setBorderColor:UIColor.separatorColor];
+    [self.searchFieldChromeView pp_setBorderColor:UIColor.separatorColor];
 }
 
 - (void)setupHeroHeader
@@ -1267,7 +1234,7 @@ PHPickerViewControllerDelegate>
     heroShadowView.translatesAutoresizingMaskIntoConstraints = NO;
     heroShadowView.backgroundColor = UIColor.clearColor;
   //  heroShadowView.semanticContentAttribute = semanticAttribute;
-    heroShadowView.layer.cornerRadius = PPCornerHero;
+    heroShadowView.layer.cornerRadius = 22.0;
     [heroShadowView pp_setShadowColor:[UIColor colorWithWhite:0.0 alpha:1.0]];
     heroShadowView.layer.shadowOpacity = 0.10f;
     heroShadowView.layer.shadowRadius = 24.0f;
@@ -1279,7 +1246,7 @@ PHPickerViewControllerDelegate>
     UIView *heroCard = [UIView new];
     heroCard.translatesAutoresizingMaskIntoConstraints = NO;
 //    heroCard.semanticContentAttribute = semanticAttribute;
-    heroCard.layer.cornerRadius = PPCornerHero;
+    heroCard.layer.cornerRadius = 22.0;
     heroCard.layer.masksToBounds = YES;
     heroCard.layer.borderWidth = 1.0;
     [heroCard pp_setBorderColor:[UIColor colorWithWhite:0.0 alpha:0.06]];
@@ -1323,7 +1290,7 @@ PHPickerViewControllerDelegate>
 
     UILabel *titleLabel = [UILabel new];
     titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    titleLabel.font = [GM boldFontWithSize:31] ?: [UIFont systemFontOfSize:31.0 weight:UIFontWeightBold];
+    titleLabel.font = [GM boldFontWithSize:24] ?: [UIFont systemFontOfSize:24.0 weight:UIFontWeightBold];
     titleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
     titleLabel.numberOfLines = 2;
     titleLabel.textAlignment = textAlignment;
@@ -1344,7 +1311,7 @@ PHPickerViewControllerDelegate>
     segmentRowView.translatesAutoresizingMaskIntoConstraints = NO;
    // segmentRowView.semanticContentAttribute = semanticAttribute;
     segmentRowView.backgroundColor = [self pp_heroPanelBackgroundColor];
-    segmentRowView.layer.cornerRadius = 22.0;
+    segmentRowView.layer.cornerRadius = 16.0;
     segmentRowView.layer.masksToBounds = NO;
     segmentRowView.clipsToBounds = NO;
     segmentRowView.layer.borderWidth = 1.0;
@@ -1425,16 +1392,17 @@ PHPickerViewControllerDelegate>
     [toggleButton setImage:[UIImage systemImageNamed:@"chevron.up" withConfiguration:toggleCfg]
                   forState:UIControlStateNormal];
     toggleButton.tintColor = [[self pp_heroSecondaryTextColor] colorWithAlphaComponent:0.56];
+    toggleButton.accessibilityLabel = kLang(@"home_pet_profile_collapse");
     [toggleButton addTarget:self action:@selector(heroCollapseToggleTapped) forControlEvents:UIControlEventTouchUpInside];
     [heroCard addSubview:toggleButton];
 
     [self.view addSubview:heroShadowView];
 
-    CGFloat cardPadding = PPSpaceXL;
+    CGFloat cardPadding = 16.0;
 
     // Dual top constraints for collapse/expand animation
     NSLayoutConstraint *segTopExpanded =
-        [segmentRowView.topAnchor constraintEqualToAnchor:subtitleLabel.bottomAnchor constant:18.0];
+        [segmentRowView.topAnchor constraintEqualToAnchor:subtitleLabel.bottomAnchor constant:12.0];
     NSLayoutConstraint *segTopCollapsed =
         [segmentRowView.topAnchor constraintEqualToAnchor:heroCard.topAnchor constant:PPSpaceSM];
     segTopCollapsed.active = NO;
@@ -1459,23 +1427,23 @@ PHPickerViewControllerDelegate>
         [statusPill.centerYAnchor constraintEqualToAnchor:eyebrow.centerYAnchor],
         [statusPill.trailingAnchor constraintEqualToAnchor:heroCard.trailingAnchor constant:-cardPadding],
 
-        [titleLabel.topAnchor constraintEqualToAnchor:eyebrow.bottomAnchor constant:12.0],
+        [titleLabel.topAnchor constraintEqualToAnchor:eyebrow.bottomAnchor constant:6.0],
         [titleLabel.leadingAnchor constraintEqualToAnchor:heroCard.leadingAnchor constant:cardPadding],
         [titleLabel.trailingAnchor constraintEqualToAnchor:heroCard.trailingAnchor constant:-cardPadding],
 
-        [subtitleLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:10.0],
+        [subtitleLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:5.0],
         [subtitleLabel.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
         [subtitleLabel.trailingAnchor constraintEqualToAnchor:titleLabel.trailingAnchor],
 
         segTopExpanded,
         [segmentRowView.leadingAnchor constraintEqualToAnchor:heroCard.leadingAnchor constant:PPSpaceMD],
         [segmentRowView.trailingAnchor constraintEqualToAnchor:heroCard.trailingAnchor constant:-PPSpaceMD],
-        [segmentRowView.heightAnchor constraintEqualToConstant:76.0],
+        [segmentRowView.heightAnchor constraintEqualToConstant:64.0],
 
         [toggleButton.topAnchor constraintEqualToAnchor:segmentRowView.bottomAnchor constant:2.0],
         [toggleButton.centerXAnchor constraintEqualToAnchor:heroCard.centerXAnchor],
         [toggleButton.widthAnchor constraintEqualToConstant:44.0],
-        [toggleButton.heightAnchor constraintEqualToConstant:22.0],
+        [toggleButton.heightAnchor constraintEqualToConstant:44.0],
         heroBottom,
 
         [segmentScrollView.topAnchor constraintEqualToAnchor:segmentRowView.topAnchor constant:4.0],
@@ -1679,7 +1647,7 @@ PHPickerViewControllerDelegate>
 
     UIImageView *iconView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"sparkle.magnifyingglass"]];
     iconView.translatesAutoresizingMaskIntoConstraints = NO;
-    iconView.tintColor = [[UIColor colorWithRed:0.98 green:0.80 blue:0.54 alpha:1.0] colorWithAlphaComponent:0.92];
+    iconView.tintColor = AppPrimaryClr ?: UIColor.systemPinkColor;
     iconView.contentMode = UIViewContentModeScaleAspectFit;
     iconView.preferredSymbolConfiguration = [UIImageSymbolConfiguration configurationWithPointSize:30 weight:UIImageSymbolWeightSemibold];
 
@@ -1687,17 +1655,23 @@ PHPickerViewControllerDelegate>
     titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     titleLabel.textAlignment = NSTextAlignmentCenter;
     titleLabel.font = [GM boldFontWithSize:22];
-    titleLabel.textColor = AppSecondaryTextClr;
+    titleLabel.textColor = UIColor.labelColor;
     titleLabel.numberOfLines = 2;
 
     UILabel *subtitleLabel = [UILabel new];
     subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     subtitleLabel.textAlignment = NSTextAlignmentCenter;
     subtitleLabel.font = [GM MidFontWithSize:14];
-    subtitleLabel.textColor = [AppSecondaryTextClr colorWithAlphaComponent:0.70];
+    subtitleLabel.textColor = UIColor.secondaryLabelColor;
     subtitleLabel.numberOfLines = 3;
 
-    [container addSubview:iconView];
+    UIView *iconTile = [UIView new];
+    iconTile.translatesAutoresizingMaskIntoConstraints = NO;
+    iconTile.backgroundColor = [(AppPrimaryClr ?: UIColor.systemPinkColor) colorWithAlphaComponent:0.10];
+    iconTile.layer.cornerRadius = 22.0;
+    iconTile.layer.cornerCurve = kCACornerCurveContinuous;
+    [container addSubview:iconTile];
+    [iconTile addSubview:iconView];
     [container addSubview:titleLabel];
     [container addSubview:subtitleLabel];
     [self.view addSubview:container];
@@ -1711,12 +1685,16 @@ PHPickerViewControllerDelegate>
         [container.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.view.leadingAnchor constant:36.0],
         [container.trailingAnchor constraintLessThanOrEqualToAnchor:self.view.trailingAnchor constant:-36.0],
 
-        [iconView.topAnchor constraintEqualToAnchor:container.topAnchor],
+        [iconTile.topAnchor constraintEqualToAnchor:container.topAnchor],
+        [iconTile.centerXAnchor constraintEqualToAnchor:container.centerXAnchor],
+        [iconTile.widthAnchor constraintEqualToConstant:70.0],
+        [iconTile.heightAnchor constraintEqualToConstant:70.0],
+        [iconView.centerYAnchor constraintEqualToAnchor:iconTile.centerYAnchor],
         [iconView.centerXAnchor constraintEqualToAnchor:container.centerXAnchor],
-        [iconView.widthAnchor constraintEqualToConstant:48.0],
-        [iconView.heightAnchor constraintEqualToConstant:48.0],
+        [iconView.widthAnchor constraintEqualToConstant:32.0],
+        [iconView.heightAnchor constraintEqualToConstant:32.0],
 
-        [titleLabel.topAnchor constraintEqualToAnchor:iconView.bottomAnchor constant:18.0],
+        [titleLabel.topAnchor constraintEqualToAnchor:iconTile.bottomAnchor constant:12.0],
         [titleLabel.leadingAnchor constraintEqualToAnchor:container.leadingAnchor],
         [titleLabel.trailingAnchor constraintEqualToAnchor:container.trailingAnchor],
 
@@ -2174,6 +2152,7 @@ PHPickerViewControllerDelegate>
     UIImageSymbolConfiguration *toggleCfg =
         [UIImageSymbolConfiguration configurationWithPointSize:10.0 weight:UIImageSymbolWeightBold];
     NSString *chevronName = collapsed ? @"chevron.down" : @"chevron.up";
+    self.heroCollapseToggleButton.accessibilityLabel = kLang(collapsed ? @"home_pet_profile_expand" : @"home_pet_profile_collapse");
     [self.heroCollapseToggleButton setImage:[UIImage systemImageNamed:chevronName withConfiguration:toggleCfg]
                                   forState:UIControlStateNormal];
 
@@ -2370,7 +2349,7 @@ PHPickerViewControllerDelegate>
             countText = [NSString stringWithFormat:kLang(@"SearchHeroResultsCountFormat"), (long)0];
         }
     } else if (!hasValidQuery) {
-        statusText = kLang(@"Hero_TrendingNow") ?: kLang(@"SearchHeroReady");
+        statusText = kLang(@"SearchHeroReady");
         subtitleText = kLang(@"SearchHeroIdleSubtitle");
         countText = kLang(@"SearchHeroTypingHint");
     } else if (self.isSearching) {
@@ -2461,20 +2440,20 @@ PHPickerViewControllerDelegate>
 
     if (noImageResults) {
         self.emptyStateIconView.image = [UIImage systemImageNamed:@"camera.metering.none"];
-        self.emptyStateIconView.tintColor = [[UIColor colorWithRed:0.98 green:0.80 blue:0.54 alpha:1.0] colorWithAlphaComponent:0.92];
+        self.emptyStateIconView.tintColor = AppPrimaryClr ?: UIColor.systemPinkColor;
         self.emptyTitleLabel.text = kLang(@"ImageSearchNoResultsTitle");
         self.emptySubtitleLabel.text = kLang(@"ImageSearchNoResultsSubtitle");
         [self pp_animateImageSearchEmptyStateIfNeeded];
     } else if (noResults) {
         // No results found
         self.emptyStateIconView.image = [UIImage systemImageNamed:@"sparkle.magnifyingglass"];
-        self.emptyStateIconView.tintColor = [[UIColor colorWithRed:0.98 green:0.80 blue:0.54 alpha:1.0] colorWithAlphaComponent:0.92];
+        self.emptyStateIconView.tintColor = AppPrimaryClr ?: UIColor.systemPinkColor;
         self.emptyTitleLabel.text = kLang(@"SearchNoResultsTitle");
         self.emptySubtitleLabel.text = [NSString stringWithFormat:kLang(@"SearchNoResultsMessage_fmt"), self.lastQuery ?: @""];
     } else if (idleState) {
         // Start searching prompt
         self.emptyStateIconView.image = [UIImage systemImageNamed:@"text.magnifyingglass"];
-        self.emptyStateIconView.tintColor = [[UIColor colorWithRed:0.72 green:0.76 blue:0.82 alpha:1.0] colorWithAlphaComponent:0.68];
+        self.emptyStateIconView.tintColor = AppPrimaryClr ?: UIColor.systemPinkColor;
         self.emptyTitleLabel.text = kLang(@"SearchStartTitle");
         self.emptySubtitleLabel.text = kLang(@"SearchStartSubtitle");
     }
@@ -2712,14 +2691,14 @@ PHPickerViewControllerDelegate>
 
 - (void)pp_startSearchBarLoadingPulse
 {
-    if (!self.searchFieldIconView) return;
+    if (!self.searchFieldIconView || UIAccessibilityIsReduceMotionEnabled()) return;
 
     CABasicAnimation *pulse = [CABasicAnimation animationWithKeyPath:@"opacity"];
     pulse.fromValue = @0.6;
     pulse.toValue = @1.0;
     pulse.duration = 0.6;
     pulse.autoreverses = YES;
-    pulse.repeatCount = HUGE_VALF;
+    pulse.repeatCount = 3;
     pulse.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
     [self.searchFieldIconView.layer addAnimation:pulse forKey:@"pp.search.loading.icon"];
 
@@ -2728,7 +2707,7 @@ PHPickerViewControllerDelegate>
     tint.toValue = @1.12;
     tint.duration = 0.6;
     tint.autoreverses = YES;
-    tint.repeatCount = HUGE_VALF;
+    tint.repeatCount = 3;
     [self.searchFieldIconView.layer addAnimation:tint forKey:@"pp.search.loading.scale"];
 }
 
@@ -2740,29 +2719,8 @@ PHPickerViewControllerDelegate>
 
 - (void)pp_startHeroLoadingShimmer
 {
-    if (!self.heroCardView || UIAccessibilityIsReduceMotionEnabled()) return;
-
-    CAGradientLayer *shimmer = [CAGradientLayer layer];
-    shimmer.frame = self.heroCardView.bounds;
-    shimmer.startPoint = CGPointMake(0.0, 0.5);
-    shimmer.endPoint = CGPointMake(1.0, 0.5);
-
-    UIColor *base = [AppPrimaryClr colorWithAlphaComponent:0.0];
-    UIColor *highlight = [AppPrimaryClr colorWithAlphaComponent:0.12];
-    shimmer.colors = @[(id)base.CGColor, (id)highlight.CGColor, (id)base.CGColor];
-    shimmer.locations = @[@0.0, @0.5, @1.0];
-
-    CABasicAnimation *anim = [CABasicAnimation animationWithKeyPath:@"locations"];
-    anim.fromValue = @[@(-1.0), @(-0.5), @0.0];
-    anim.toValue = @[@1.0, @1.5, @2.0];
-    anim.duration = 1.8;
-    anim.repeatCount = HUGE_VALF;
-    anim.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-    [shimmer addAnimation:anim forKey:@"pp.search.loading.shimmer"];
-
-    shimmer.name = @"pp.search.loading.shimmer.layer";
-    [self.heroCardView.layer addSublayer:shimmer];
-    objc_setAssociatedObject(self, @selector(pp_startHeroLoadingShimmer), shimmer, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    // Search state is already communicated by the status text and results skeleton.
+    [self pp_stopHeroLoadingShimmer];
 }
 
 - (void)pp_stopHeroLoadingShimmer
@@ -2901,7 +2859,7 @@ PHPickerViewControllerDelegate>
    // button.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
     button.backgroundColor = [self pp_heroPanelBackgroundColor];
-    button.layer.cornerRadius = 18.0;
+    button.layer.cornerRadius = 12.0;
     button.layer.borderWidth = 1.0;
     [button pp_setBorderColor:[self pp_heroPanelBorderColor]];
     button.layer.shadowOpacity = 0.0f;
@@ -3216,73 +3174,23 @@ PHPickerViewControllerDelegate>
 
 - (void)animateHeroIfNeeded
 {
-    if (self.didAnimateHero) {
-        return;
-    }
-
+    if (self.didAnimateHero) return;
     self.didAnimateHero = YES;
-    NSArray<UIView *> *stagedViews = @[
-        self.eyebrowLabel,
-        self.statusPillLabel,
-        self.heroTitleLabel,
-        self.heroSubtitleLabel,
-        self.segmentGlassView,
-        self.heroCollapseToggleButton
-    ];
-
-    [stagedViews enumerateObjectsUsingBlock:^(UIView * _Nonnull view, NSUInteger idx, BOOL * _Nonnull stop) {
-        view.alpha = 0.0;
-        view.transform = CGAffineTransformMakeTranslation(0.0, 18.0 + (CGFloat)idx * 2.0);
-        [UIView animateWithDuration:0.52
-                              delay:0.05 * idx
-             usingSpringWithDamping:0.88
-              initialSpringVelocity:0.72
-                            options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseOut
-                         animations:^{
-            view.alpha = 1.0;
+    self.primaryGlowView.hidden = YES;
+    self.secondaryGlowView.hidden = YES;
+    // All actions remain available on the first frame. No idle decoration loops.
+    void (^reveal)(void) = ^{
+        for (UIView *view in @[self.eyebrowLabel, self.statusPillLabel, self.heroTitleLabel,
+                               self.heroSubtitleLabel, self.segmentGlassView, self.heroCollapseToggleButton]) {
             view.transform = CGAffineTransformIdentity;
-        } completion:nil];
-    }];
-
-    if (!UIAccessibilityIsReduceMotionEnabled()) {
-        CABasicAnimation *shineDrift = [CABasicAnimation animationWithKeyPath:@"transform.translation.x"];
-        shineDrift.fromValue = @(-18.0);
-        shineDrift.toValue = @(18.0);
-        shineDrift.duration = 8.4;
-        shineDrift.autoreverses = YES;
-        shineDrift.repeatCount = HUGE_VALF;
-        shineDrift.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-        [self.heroShineLayer addAnimation:shineDrift forKey:@"pp.search.hero.shineDrift"];
-    }
-
-    // Gentle glow fade-in, then breathing
-    [UIView animateWithDuration:0.9 delay:0.25 options:UIViewAnimationOptionCurveEaseOut animations:^{
-        self.primaryGlowView.alpha = 0.38;
-        self.secondaryGlowView.alpha = 0.28;
-    } completion:^(BOOL finished) {
-        if (!finished) return;
-        // Breathing animation — slow opacity pulse for ambient life
-        CABasicAnimation *breathePrimary = [CABasicAnimation animationWithKeyPath:@"opacity"];
-        breathePrimary.fromValue = @(0.14);
-        breathePrimary.toValue = @(0.64);
-        breathePrimary.duration = 3.8;
-        breathePrimary.autoreverses = YES;
-        breathePrimary.repeatCount = HUGE_VALF;
-        breathePrimary.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-        [self.primaryGlowView.layer addAnimation:breathePrimary forKey:@"breathe"];
-
-        CABasicAnimation *breatheSecondary = [CABasicAnimation animationWithKeyPath:@"opacity"];
-        breatheSecondary.fromValue = @(0.10);
-        breatheSecondary.toValue = @(0.68);
-        breatheSecondary.duration = 4.2;
-        breatheSecondary.autoreverses = YES;
-        breatheSecondary.repeatCount = HUGE_VALF;
-        breatheSecondary.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-        [self.secondaryGlowView.layer addAnimation:breatheSecondary forKey:@"breathe"];
-        
-        self.primaryGlowView.alpha = 1.0;
-        self.secondaryGlowView.alpha = 1.0;
-    }];
+            BOOL isCompactControl = view == self.segmentGlassView || view == self.heroCollapseToggleButton;
+            view.alpha = self.isHeroCollapsed && !isCompactControl ? 0.0 : 1.0;
+        }
+    };
+    if (UIAccessibilityIsReduceMotionEnabled()) reveal();
+    else [UIView animateWithDuration:0.20 delay:0
+                             options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
+                          animations:reveal completion:nil];
 }
 
 - (void)updateBackdropForOffset:(CGFloat)offset

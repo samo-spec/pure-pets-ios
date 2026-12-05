@@ -1340,6 +1340,157 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
              source ?: @"unknown");
 }
 
+// PURA V3: typed, non-executable preference form. Reject unknown fields and malformed payloads.
+- (NSDictionary *)pp_puraV3ValidatedForm:(id)value {
+    if (![value isKindOfClass:NSDictionary.class]) return nil;
+    NSDictionary *form = value;
+    if (![form[@"id"] isEqual:@"pet_preferences_v1"]) return nil;
+    NSString *title = [form[@"title"] isKindOfClass:NSString.class] ? form[@"title"] : nil;
+    NSArray *fields = [form[@"fields"] isKindOfClass:NSArray.class] ? form[@"fields"] : nil;
+    if (!title.length || title.length > 100 || fields.count != 4) return nil;
+    NSDictionary *allowed = @{
+        @"home":@[@"apartment",@"house",@"other"],
+        @"time":@[@"limited",@"moderate",@"ample"],
+        @"experience":@[@"first",@"some",@"experienced"],
+        @"preference":@[@"open",@"cat",@"dog",@"other"]
+    };
+    NSMutableSet *seen = [NSMutableSet set];
+    for (id raw in fields) {
+        if (![raw isKindOfClass:NSDictionary.class]) return nil;
+        NSString *identifier = [raw[@"id"] isKindOfClass:NSString.class] ? raw[@"id"] : nil;
+        NSString *label = [raw[@"label"] isKindOfClass:NSString.class] ? raw[@"label"] : nil;
+        NSArray *choices = [raw[@"choices"] isKindOfClass:NSArray.class] ? raw[@"choices"] : nil;
+        if (!identifier || !allowed[identifier] || [seen containsObject:identifier] || !label.length || label.length > 100 || choices.count != [(NSArray *)allowed[identifier] count]) return nil;
+        [seen addObject:identifier];
+        NSMutableSet *values = [NSMutableSet set];
+        for (id choice in choices) {
+            if (![choice isKindOfClass:NSDictionary.class]) return nil;
+            NSString *key = [choice[@"value"] isKindOfClass:NSString.class] ? choice[@"value"] : nil;
+            NSString *name = [choice[@"label"] isKindOfClass:NSString.class] ? choice[@"label"] : nil;
+            if (!key || ![allowed[identifier] containsObject:key] || [values containsObject:key] || !name.length || name.length > 100) return nil;
+            [values addObject:key];
+        }
+    }
+    return form;
+}
+
+- (NSDictionary *)pp_puraV3FormFromResponseData:(NSDictionary *)data {
+    if ([self pp_novaBoolFromValue:data[@"IS_EMERGENCY"] defaultValue:NO]) return nil;
+    NSDictionary *answer = [data[@"answer"] isKindOfClass:NSDictionary.class] ? data[@"answer"] : nil;
+    if (![answer[@"version"] isKindOfClass:NSNumber.class] || [answer[@"version"] integerValue] != 3) return nil;
+    NSArray *blocks = [answer[@"blocks"] isKindOfClass:NSArray.class] ? answer[@"blocks"] : nil;
+    if (blocks.count > 128) return nil;
+    for (id value in blocks) {
+        if ([value isKindOfClass:NSDictionary.class] && [value[@"type"] isEqual:@"form"]) return [self pp_puraV3ValidatedForm:value];
+    }
+    return nil;
+}
+
+- (void)pp_puraV3PresentForm:(NSDictionary *)rawForm {
+    NSDictionary *form = [self pp_puraV3ValidatedForm:rawForm];
+    if (!form || self.presentedViewController || self.novaIsRequestPending) return;
+    UIViewController *sheet = [[UIViewController alloc] init];
+    sheet.modalPresentationStyle = UIModalPresentationPageSheet;
+    sheet.sheetPresentationController.detents = @[[UISheetPresentationControllerDetent largeDetent]];
+    sheet.sheetPresentationController.prefersGrabberVisible = YES;
+    sheet.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    sheet.view.semanticContentAttribute = [self textContainsArabic:form[@"title"]] ? UISemanticContentAttributeForceRightToLeft : UISemanticContentAttributeForceLeftToRight;
+    UIScrollView *scroll = [[UIScrollView alloc] init];
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    [sheet.view addSubview:scroll];
+    UIStackView *stack = [[UIStackView alloc] init];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 16;
+    [scroll addSubview:stack];
+    UILayoutGuide *safe = sheet.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [scroll.topAnchor constraintEqualToAnchor:safe.topAnchor constant:16],
+        [scroll.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
+        [scroll.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+        [stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:16],
+        [stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-24],
+        [stack.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:20],
+        [stack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-20],
+        [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-40]
+    ]];
+    UILabel *title = [[UILabel alloc] init];
+    title.text = form[@"title"];
+    title.numberOfLines = 0;
+    title.font = [UIFont preferredFontForTextStyle:UIFontTextStyleTitle1];
+    title.adjustsFontForContentSizeCategory = YES;
+    title.accessibilityTraits |= UIAccessibilityTraitHeader;
+    [stack addArrangedSubview:title];
+    NSMutableDictionary *answers = [NSMutableDictionary dictionary];
+    NSArray *fields = form[@"fields"];
+    UIButton *submit = [UIButton buttonWithType:UIButtonTypeSystem];
+    UIButtonConfiguration *submitStyle = [UIButtonConfiguration filledButtonConfiguration];
+    submitStyle.title = kLang(@"Continue");
+    submitStyle.cornerStyle = UIButtonConfigurationCornerStyleLarge;
+    submit.configuration = submitStyle;
+    submit.enabled = NO;
+    [submit.heightAnchor constraintGreaterThanOrEqualToConstant:52].active = YES;
+    __weak UIButton *weakSubmit = submit;
+    for (NSDictionary *field in fields) {
+        UILabel *label = [[UILabel alloc] init];
+        label.text = field[@"label"];
+        label.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+        label.adjustsFontForContentSizeCategory = YES;
+        label.numberOfLines = 0;
+        [stack addArrangedSubview:label];
+        UIButton *choiceButton = [UIButton buttonWithType:UIButtonTypeSystem];
+        UIButtonConfiguration *style = [UIButtonConfiguration tintedButtonConfiguration];
+        style.title = kLang(@"Select");
+        style.image = [UIImage systemImageNamed:@"chevron.up.chevron.down"];
+        style.imagePadding = 10;
+        style.imagePlacement = NSDirectionalRectEdgeTrailing;
+        style.cornerStyle = UIButtonConfigurationCornerStyleLarge;
+        choiceButton.configuration = style;
+        choiceButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+        choiceButton.accessibilityLabel = field[@"label"];
+        [choiceButton.heightAnchor constraintGreaterThanOrEqualToConstant:50].active = YES;
+        NSMutableArray *actions = [NSMutableArray array];
+        __weak UIButton *weakChoice = choiceButton;
+        for (NSDictionary *choice in field[@"choices"]) {
+            UIAction *action = [UIAction actionWithTitle:choice[@"label"] image:nil identifier:nil handler:^(__kindof UIAction *selected) {
+                answers[field[@"id"]] = choice[@"label"];
+                UIButton *button = weakChoice;
+                UIButtonConfiguration *updated = button.configuration;
+                updated.title = choice[@"label"];
+                button.configuration = updated;
+                button.accessibilityValue = choice[@"label"];
+                weakSubmit.enabled = answers.count == fields.count;
+            }];
+            [actions addObject:action];
+        }
+        choiceButton.menu = [UIMenu menuWithTitle:field[@"label"] children:actions];
+        choiceButton.showsMenuAsPrimaryAction = YES;
+        [stack addArrangedSubview:choiceButton];
+    }
+    __weak typeof(self) weakSelf = self;
+    __weak UIViewController *weakSheet = sheet;
+    [submit addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
+        if (answers.count != fields.count) return;
+        NSMutableArray *parts = [NSMutableArray arrayWithObject:form[@"title"]];
+        for (NSDictionary *field in fields) [parts addObject:[NSString stringWithFormat:@"%@: %@",field[@"label"],answers[field[@"id"]]]];
+        NSString *text = [parts componentsJoinedByString:@"\n"];
+        [weakSheet dismissViewControllerAnimated:YES completion:^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (self && !self.dismissed && !self.novaIsRequestPending) [self pp_handleNovaSubmittedText:text displayText:text];
+        }];
+    }] forControlEvents:UIControlEventTouchUpInside];
+    [stack addArrangedSubview:submit];
+    UIButton *cancel = [UIButton buttonWithType:UIButtonTypeSystem];
+    [cancel setTitle:kLang(@"Cancel") forState:UIControlStateNormal];
+    [cancel.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    [cancel addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
+        [weakSheet dismissViewControllerAnimated:YES completion:nil];
+    }] forControlEvents:UIControlEventTouchUpInside];
+    [stack addArrangedSubview:cancel];
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
 - (NSArray<NSDictionary<NSString *, id> *> *)pp_novaOptionsFromResponseData:(NSDictionary *)data {
     if (![data isKindOfClass:NSDictionary.class]) {
         return @[];
@@ -1441,6 +1592,11 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
             @"title": kLang(@"a11y_btn_add_to_cart"),
             @"payload": payload.copy
         }];
+    }
+    NSDictionary *form = [self pp_puraV3FormFromResponseData:data];
+    if (form && options.count < 6) {
+        [options addObject:@{@"id":@"pura_preferences", @"title":kLang(@"pura_v3_open_form"),
+                             @"payload":@{@"clientAction":@"pura_preference_form", @"form":form}}];
     }
     return [options copy];
 }
@@ -2088,6 +2244,15 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     [self sendNovaRequestForUserText:userText visibleUserText:userText requestID:requestID];
 }
 
+- (BOOL)pp_puraV3LocalEmergency:(NSString *)text {
+    NSString *lower = text.lowercaseString;
+    NSArray *negated = @[@"not choking", @"can breathe normally", @"how to prevent", @"what if", @"كيف أمنع", @"كيف اتجنب"];
+    for (NSString *term in negated) if ([lower containsString:term]) return NO;
+    NSArray *urgent = @[@"cannot breathe", @"can't breathe", @"can’t breathe", @"unable to breathe", @"struggling to breathe", @"cannot urinate", @"can't urinate", @"unable to urinate", @"severe bleeding", @"is choking", @"لا يستطيع التنفس", @"لا تستطيع التنفس", @"لا يستطيع التبول", @"ما قادر يتبول", @"مش قادر يتبول", @"صعوبة في التنفس", @"نزيف شديد"];
+    for (NSString *term in urgent) if ([lower containsString:term]) return YES;
+    return NO;
+}
+
 - (void)sendNovaRequestForUserText:(NSString *)userText
                    visibleUserText:(NSString *)visibleUserText
                          requestID:(NSString *)requestID {
@@ -2095,6 +2260,16 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     if (trimmedText.length == 0) {
         [self hideNovaTyping];
         LOG_WARN(@"[PPNovaChat][Debug] branch=rejected_empty_message request_id=%@", requestID ?: @"");
+        return;
+    }
+
+    if ([self pp_puraV3LocalEmergency:trimmedText]) {
+        self.novaRequestGeneration += 1;
+        [self hideNovaTyping];
+        self.novaHasSentFirstMessage = YES;
+        NSString *responseID = [self pp_novaResponseIDFromResponseData:nil requestID:requestID source:@"local_emergency_guidance"];
+        NSString *guidance = [self textContainsArabic:trimmedText] ? kLang(@"pura_v3_emergency_guidance_ar") : kLang(@"pura_v3_emergency_guidance_en");
+        [self addNovaMessage:guidance requestID:requestID responseID:responseID];
         return;
     }
 
@@ -2457,6 +2632,56 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     }];
 }
 
+- (NSString *)pp_puraV3PresentationText:(NSDictionary *)data fallback:(NSString *)fallback {
+    NSDictionary *answer = [data[@"answer"] isKindOfClass:NSDictionary.class] ? data[@"answer"] : nil;
+    if (![answer[@"version"] isKindOfClass:NSNumber.class] || [answer[@"version"] integerValue] != 3) return fallback;
+    NSArray *blocks = [answer[@"blocks"] isKindOfClass:NSArray.class] ? answer[@"blocks"] : nil;
+    if (blocks.count == 0 || blocks.count > 128) return fallback;
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    for (id value in blocks) {
+        if (![value isKindOfClass:NSDictionary.class]) return fallback;
+        NSDictionary *block = value;
+        NSString *type = [block[@"type"] isKindOfClass:NSString.class] ? block[@"type"] : @"";
+        if ([type isEqualToString:@"list"]) {
+            NSArray *items = [block[@"items"] isKindOfClass:NSArray.class] ? block[@"items"] : nil;
+            if (items.count == 0 || items.count > 128) return fallback;
+            BOOL ordered = [block[@"ordered"] isKindOfClass:NSNumber.class] && [block[@"ordered"] boolValue];
+            NSArray *ordinals = [block[@"ordinals"] isKindOfClass:NSArray.class] ? block[@"ordinals"] : nil;
+            NSUInteger i = 0;
+            for (id item in items) {
+                if (![item isKindOfClass:NSString.class] || [item length] > 4000) return fallback;
+                NSUInteger number = i + 1;
+                if (i < ordinals.count && [ordinals[i] isKindOfClass:NSNumber.class]) number = [ordinals[i] unsignedIntegerValue];
+                i++;
+                [lines addObject:ordered ? [NSString stringWithFormat:@"%lu. %@",(unsigned long)number,item] : [NSString stringWithFormat:@"• %@",item]];
+            }
+        } else if ([type isEqualToString:@"table"]) {
+            NSArray *headers = [block[@"headers"] isKindOfClass:NSArray.class] ? block[@"headers"] : nil;
+            NSArray *rows = [block[@"rows"] isKindOfClass:NSArray.class] ? block[@"rows"] : nil;
+            if (headers.count < 2 || headers.count > 6 || rows.count == 0 || rows.count > 24) return fallback;
+            for (id header in headers) if (![header isKindOfClass:NSString.class] || [header length] > 300) return fallback;
+            for (id row in rows) {
+                if (![row isKindOfClass:NSArray.class] || [(NSArray *)row count] != headers.count) return fallback;
+                for (id cell in row) if (![cell isKindOfClass:NSString.class] || [cell length] > 300) return fallback;
+                [lines addObject:[NSString stringWithFormat:@"### %@: %@",headers[0],row[0]]];
+                for (NSUInteger i=1; i<headers.count; i++) [lines addObject:[NSString stringWithFormat:@"• **%@**: %@",headers[i],row[i]]];
+            }
+        } else if ([type isEqualToString:@"form"]) {
+            if (![self pp_puraV3ValidatedForm:block]) return fallback;
+        } else if ([type isEqualToString:@"paragraph"] || [type isEqualToString:@"heading"] || [type isEqualToString:@"safety"]) {
+            NSString *text = [block[@"text"] isKindOfClass:NSString.class] ? block[@"text"] : nil;
+            if (text.length == 0 || text.length > 4000) return fallback;
+            if ([type isEqualToString:@"heading"]) {
+                NSInteger level = [block[@"level"] isKindOfClass:NSNumber.class] ? [block[@"level"] integerValue] : 2;
+                text = [NSString stringWithFormat:@"%@ %@",level >= 3 ? @"###" : @"##",text];
+            }
+            [lines addObject:text];
+        } else return fallback;
+    }
+    NSString *projection = [lines componentsJoinedByString:@"\n"];
+    return projection.length > 0 && projection.length <= 12000 ? projection : fallback;
+}
+
 - (void)pp_handleNovaAgentProxyReply:(PPAgentMessage *)reply
                              userText:(NSString *)trimmedText
                             requestID:(NSString *)requestID
@@ -2468,6 +2693,7 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 
     NSDictionary *responseData = [reply.responseData isKindOfClass:NSDictionary.class] ? reply.responseData : nil;
     NSString *replyText = [reply.text ?: @"" stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (![self pp_novaBoolFromValue:responseData[@"cardsRequired"] defaultValue:NO]) replyText = [self pp_puraV3PresentationText:responseData fallback:replyText];
     NSArray<NSDictionary<NSString *, id> *> *replyOptions = [self pp_novaOptionsFromResponseData:responseData];
     BOOL cartConfirmationMustComeFromClient = [self pp_novaResponseRequiresClientCartConfirmation:responseData];
     NSString *cartConfirmationTitle = cartConfirmationMustComeFromClient ? replyText : @"";
@@ -4655,7 +4881,8 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     backgroundView.clipsToBounds = YES;
     backgroundView.alpha = 0.0;
     
-    self.view.backgroundColor = AppClearClr;
+    self.view.backgroundColor = UIColor.systemBackgroundColor;
+    backgroundView.hidden = YES;
     [self.view addSubview:backgroundView];
     self.ambientBackgroundView = backgroundView;
 
@@ -4753,6 +4980,17 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
                                                                         [UIColor.whiteColor colorWithAlphaComponent:0.68]);
         dot.layer.shadowColor = brand.CGColor;
     }];
+    self.novaHeaderChromeView.backgroundColor = UIColor.secondarySystemBackgroundColor;
+    ((UIVisualEffectView *)self.novaHeaderChromeView).effect = nil;
+    self.novaHeaderChromeView.layer.borderColor = [self pp_resolvedNovaLayerColor:UIColor.separatorColor].CGColor;
+    self.novaHeaderLiquidBorderLayer.hidden = YES;
+    self.novaHeaderLiquidHighlightLayer.hidden = YES;
+    self.headerHairlineHost.hidden = YES;
+    self.headerBrandHaloView.hidden = YES;
+    self.headerBrandRingView.layer.shadowOpacity = 0.0;
+    self.headerBrandMarkView.layer.shadowOpacity = 0.0;
+    self.statusDot.layer.shadowOpacity = 0.0;
+    for (UIView *dot in self.novaHeaderMotionDots) dot.hidden = YES;
 }
 
 - (NSArray<UIColor *> *)pp_novaThinkingAmbientPalette {
@@ -4858,7 +5096,7 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     ];
     NSArray *previousGradientColors = self.smartSuggestionAccentGradientLayer.colors;
     void (^changes)(void) = ^{
-        self.smartSuggestionAccentWashView.alpha = 1.0;
+        self.smartSuggestionAccentWashView.alpha = 0.0;
         self.smartSuggestionAccentGradientLayer.frame = self.smartSuggestionAccentWashView.bounds;
         self.smartSuggestionAccentGradientLayer.colors = gradientColors;
         self.smartSuggestionAccentGradientLayer.locations = @[@0.0, @0.45, @1.0];
@@ -4868,7 +5106,7 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
         self.smartSuggestionSurfaceView.backgroundColor = surfaceFill;
         self.smartSuggestionSurfaceView.layer.borderColor = [self pp_resolvedNovaLayerColor:strokeColor].CGColor;
         self.smartSuggestionSurfaceView.layer.shadowColor = [self pp_resolvedNovaLayerColor:suggestionCompanion].CGColor;
-        self.smartSuggestionSurfaceView.layer.shadowOpacity = isDark ? 0.16 : 0.13;
+        self.smartSuggestionSurfaceView.layer.shadowOpacity = 0.0;
         self.smartSuggestionSurfaceView.layer.shadowRadius = 20.0;
         self.smartSuggestionSurfaceView.layer.shadowOffset = CGSizeMake(0.0, 12.0);
         self.smartSuggestionTitleLabel.textColor = [secondaryText colorWithAlphaComponent:0.74];
@@ -4877,7 +5115,7 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
         self.smartSuggestionActionImageView.tintColor = suggestionAccent;
     };
 
-    self.smartSuggestionSurfaceView.effect = [UIBlurEffect effectWithStyle:[self pp_novaHeaderGlassBlurStyle]];
+    self.smartSuggestionSurfaceView.effect = nil;
     if (!animated || UIAccessibilityIsReduceMotionEnabled()) {
         changes();
     } else {
@@ -4922,60 +5160,14 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 }
 
 - (void)pp_startAmbientBackgroundAnimations {
-    [self.emptyStatePulseView.layer removeAllAnimations];
-    [self.smartSuggestionAccentWashView.layer removeAnimationForKey:PPNovaSmartSuggestionWashBreathKey];
-    [self.smartSuggestionActionImageView.layer removeAnimationForKey:PPNovaSmartSuggestionActionBreathKey];
-    [self.ambientBackgroundView startAnimations];
-
-    if (UIAccessibilityIsReduceMotionEnabled()) {
-        self.emptyStatePulseView.transform = CGAffineTransformIdentity;
-        self.smartSuggestionAccentWashView.layer.opacity = 1.0;
-        self.smartSuggestionActionImageView.transform = CGAffineTransformIdentity;
-        return;
-    }
-
-    CABasicAnimation *pulse = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
-    pulse.fromValue = @0.985;
-    pulse.toValue = @1.025;
-    pulse.duration = 4.8;
-    pulse.autoreverses = YES;
-    pulse.repeatCount = HUGE_VALF;
-    pulse.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-    [self.emptyStatePulseView.layer addAnimation:pulse forKey:@"pp_novaEmptyPulse"];
-
-    [self pp_startNovaSmartSuggestionLiveMotionIfNeeded];
+    [self pp_stopAmbientBackgroundAnimations];
+    [self.novaEmptyLoaderLottie stop];
 }
 
 - (void)pp_stopAmbientBackgroundAnimations {
     [self.emptyStatePulseView.layer removeAllAnimations];
     [self pp_stopNovaSmartSuggestionLiveMotion];
     [self.ambientBackgroundView stopAnimations];
-}
-
-- (void)pp_startNovaSmartSuggestionLiveMotionIfNeeded {
-    if (!self.smartSuggestionAccentWashView || !self.smartSuggestionActionImageView || UIAccessibilityIsReduceMotionEnabled()) {
-        return;
-    }
-
-    CABasicAnimation *washBreath = [CABasicAnimation animationWithKeyPath:@"opacity"];
-    washBreath.fromValue = @0.72;
-    washBreath.toValue = @1.0;
-    washBreath.duration = 5.6;
-    washBreath.autoreverses = YES;
-    washBreath.repeatCount = HUGE_VALF;
-    washBreath.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-    [self.smartSuggestionAccentWashView.layer addAnimation:washBreath forKey:PPNovaSmartSuggestionWashBreathKey];
-
-    CAKeyframeAnimation *actionBreath = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale"];
-    actionBreath.values = @[@1.0, @1.075, @1.0];
-    actionBreath.keyTimes = @[@0.0, @0.48, @1.0];
-    actionBreath.duration = 4.8;
-    actionBreath.repeatCount = HUGE_VALF;
-    actionBreath.timingFunctions = @[
-        [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut],
-        [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut]
-    ];
-    [self.smartSuggestionActionImageView.layer addAnimation:actionBreath forKey:PPNovaSmartSuggestionActionBreathKey];
 }
 
 - (void)pp_stopNovaSmartSuggestionLiveMotion {
@@ -5216,7 +5408,7 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     header.backgroundColor = UIColor.clearColor;
     header.clipsToBounds = NO;
     header.layer.shadowColor = UIColor.blackColor.CGColor;
-    header.layer.shadowOpacity = 0.055;
+    header.layer.shadowOpacity = 0.0;
     header.layer.shadowRadius = 24.0;
     header.layer.shadowOffset = CGSizeMake(0.0, 14.0);
     [self.view addSubview:header];
@@ -5251,12 +5443,12 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     self.novaHeaderContentView = contentView;
     
     [NSLayoutConstraint activateConstraints:@[
-        [contentView.topAnchor constraintEqualToAnchor:header.topAnchor constant:PPStatusBarHeight + 16],
+        [contentView.topAnchor constraintEqualToAnchor:header.topAnchor constant:8.0],
         [contentView.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:16.0],
         [contentView.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-16.0],
         [contentView.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-8.0],
         
-        [chromeView.topAnchor constraintEqualToAnchor:header.topAnchor constant:PPStatusBarHeight + 16],
+        [chromeView.topAnchor constraintEqualToAnchor:header.topAnchor constant:8.0],
         [chromeView.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:16.0],
         [chromeView.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-16.0],
         [chromeView.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-8.0]
@@ -5400,8 +5592,8 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
         [NSLayoutConstraint activateConstraints:@[
             [avatarImageView.centerXAnchor constraintEqualToAnchor:brandMark.centerXAnchor],
             [avatarImageView.centerYAnchor constraintEqualToAnchor:brandMark.centerYAnchor],
-            [avatarImageView.widthAnchor constraintEqualToConstant:46.0],
-            [avatarImageView.heightAnchor constraintEqualToConstant:46.0]
+            [avatarImageView.widthAnchor constraintEqualToConstant:36.0],
+            [avatarImageView.heightAnchor constraintEqualToConstant:36.0]
         ]];
         identityLottie.hidden = YES;
     } else {
@@ -5410,7 +5602,7 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 
     UILabel *nameLabel = [[UILabel alloc] init];
     nameLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    nameLabel.font = [GM boldFontWithSize:PPFontTitle1] ?: [UIFont systemFontOfSize:28.0 weight:UIFontWeightBold];
+    nameLabel.font = [GM boldFontWithSize:22.0] ?: [UIFont systemFontOfSize:22.0 weight:UIFontWeightBold];
     nameLabel.textColor = UIColor.whiteColor;
     nameLabel.text = kLang(@"nova_title");
     nameLabel.textAlignment = NSTextAlignmentCenter;
@@ -5534,7 +5726,7 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 
     header.accessibilityLabel = [NSString stringWithFormat:@"%@, %@", nameLabel.text, statusLabel.text];
 
-    CGFloat topOffset = 18.0;
+    CGFloat topOffset = 10.0;
 
     [NSLayoutConstraint activateConstraints:@[
         [switchButton.leadingAnchor constraintEqualToAnchor:historyButton.trailingAnchor constant:8.0],
@@ -5581,7 +5773,7 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     self.headerSubtitleCollapsedTrailingConstraint.active = NO;
 
     [NSLayoutConstraint activateConstraints:@[
-        [header.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [header.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
         [header.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [header.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
 
@@ -5597,13 +5789,13 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 
         self.brandRingTopConstraint,
         self.brandRingCenterXConstraint,
-        [brandRing.widthAnchor constraintEqualToConstant:58.0],
-        [brandRing.heightAnchor constraintEqualToConstant:58.0],
+        [brandRing.widthAnchor constraintEqualToConstant:48.0],
+        [brandRing.heightAnchor constraintEqualToConstant:48.0],
 
         [brandMark.centerXAnchor constraintEqualToAnchor:brandRing.centerXAnchor],
         [brandMark.centerYAnchor constraintEqualToAnchor:brandRing.centerYAnchor],
-        [brandMark.widthAnchor constraintEqualToConstant:62.0],
-        [brandMark.heightAnchor constraintEqualToConstant:62.0],
+        [brandMark.widthAnchor constraintEqualToConstant:48.0],
+        [brandMark.heightAnchor constraintEqualToConstant:48.0],
 
         [identityLottie.topAnchor constraintEqualToAnchor:brandMark.topAnchor constant:10.0],
         [identityLottie.leadingAnchor constraintEqualToAnchor:brandMark.leadingAnchor constant:10.0],
@@ -5744,14 +5936,7 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 }
 
 - (CGFloat)pp_novaHeaderChromeCornerRadiusForBounds:(CGRect)bounds {
-    CGFloat height = CGRectGetHeight(bounds);
-    if (height <= 0.0) {
-        return self.novaHeaderCollapsed ? 30.0 : 36.0;
-    }
-    if (self.novaHeaderCollapsed) {
-        return height / 2.0;
-    }
-    return MIN(36.0, MAX(20.0, height * 0.26));
+    return MIN(22.0, MAX(0.0, CGRectGetHeight(bounds) / 2.0));
 }
 
 - (void)pp_updateNovaHeaderCollapsedGeometry {
@@ -5855,7 +6040,7 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     self.novaHeaderCollapsedBottomConstraint.active = collapsed;
 
     BOOL reduceMotion = UIAccessibilityIsReduceMotionEnabled();
-    NSTimeInterval duration = (animated && !reduceMotion) ? (collapsed ? 0.32 : 0.46) : 0.0;
+    NSTimeInterval duration = (animated && !reduceMotion) ? 0.24 : 0.0;
     CGFloat capsuleAlpha = collapsed ? 0.0 : 1.0;
     CGFloat subtitleAlpha = collapsed ? 0.0 : 1.0;
     CGAffineTransform textTransform = collapsed ? CGAffineTransformMakeTranslation(0.0, -8.0) : CGAffineTransformIdentity;
@@ -5902,22 +6087,22 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
         self.headerBrandRingView.transform = ringTransform;
         self.headerBrandMarkView.transform = ringTransform;
         self.novaRingBackgroundLottie.transform = collapsed ? CGAffineTransformMakeScale(0.96, 0.96) : CGAffineTransformIdentity;
-        self.novaHeaderBackgroundLottie.alpha = [self pp_novaHeaderBackgroundAlphaForCurrentState];
-        self.novaHeaderView.layer.shadowOpacity = collapsed ? 0.045 : 0.07;
+        self.novaHeaderBackgroundLottie.alpha = 0.0;
+        self.novaHeaderView.layer.shadowOpacity = 0.0;
         [self.novaHeaderMotionDots enumerateObjectsUsingBlock:^(UIView *dot, NSUInteger idx, __unused BOOL *stop) {
             dot.alpha = collapsed ? 0.08 : (idx % 2 == 0 ? 0.16 : 0.12);
             dot.transform = collapsed ? CGAffineTransformMakeScale(0.82, 0.82) : CGAffineTransformIdentity;
         }];
 
         // Close button: collapse to trailing edge with reduced scale/opacity
-        CGFloat closeAlpha = collapsed ? 0.76 : 1.0;
-        CGAffineTransform closeTransform = collapsed ? CGAffineTransformMakeScale(0.90, 0.90) : CGAffineTransformIdentity;
+        CGFloat closeAlpha = 1.0;
+        CGAffineTransform closeTransform = CGAffineTransformIdentity;
         self.closeButton.alpha = closeAlpha;
         self.closeButton.transform = closeTransform;
 
         // History button: collapse beside the trailing close action so history stays reachable.
-        self.historyButton.alpha = collapsed ? 0.90 : 1.0;
-        self.historyButton.transform = collapsed ? CGAffineTransformMakeScale(0.90, 0.90) : CGAffineTransformIdentity;
+        self.historyButton.alpha = 1.0;
+        self.historyButton.transform = CGAffineTransformIdentity;
 
         [self.view layoutIfNeeded];
         [self pp_updateNovaHeaderCollapsedGeometry];
@@ -6183,158 +6368,17 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 }
 
 - (void)pp_startHeaderLiveAnimations {
-    BOOL reduceMotion = UIAccessibilityIsReduceMotionEnabled();
-    BOOL headerBackgroundIsThinkingHero = [self pp_isNovaThinkingHeroAnimationName:self.currentHeaderBgAnimationName];
-    BOOL shouldPlayHeaderBackground = self.currentHeaderBgAnimationName.length > 0 &&
-        (self.novaHeaderThinkingAnimationVisible || !headerBackgroundIsThinkingHero);
-
-    [self.statusDot.layer removeAllAnimations];
-    [self.headerBrandHaloView.layer removeAllAnimations];
-    [self.headerBrandRingView.layer removeAllAnimations];
-    [self.headerBrandMarkView.layer removeAllAnimations];
-    [self.novaHeaderLiquidBorderLayer removeAllAnimations];
-    [self.novaHeaderLiquidHighlightLayer removeAllAnimations];
-    for (UIView *dot in self.novaHeaderMotionDots) {
-        [dot.layer removeAllAnimations];
+    // The conversation row owns request progress. Header identity stays still.
+    [self pp_stopHeaderLiveAnimations];
+    self.novaHeaderBackgroundLottie.alpha = 0.0;
+    self.statusDot.alpha = 1.0;
+    self.statusDot.transform = CGAffineTransformIdentity;
+    self.novaHeaderLiquidBorderLayer.hidden = YES;
+    self.novaHeaderLiquidHighlightLayer.hidden = YES;
+    if (!self.novaRingBackgroundLottie.hidden) {
+        self.novaRingBackgroundLottie.alpha = 1.0;
+        self.novaRingBackgroundLottie.animationProgress = 0.5;
     }
-    [self pp_updateNovaHeaderLiquidBorderPath];
-    if (reduceMotion) {
-        self.novaHeaderLiquidBorderLayer.opacity = self.novaHeaderCollapsed ? 0.38 : 0.46;
-        self.novaHeaderLiquidHighlightLayer.opacity = self.novaHeaderCollapsed ? 0.12 : 0.18;
-        self.statusDot.alpha = 1.0;
-        self.statusDot.transform = CGAffineTransformIdentity;
-        self.headerBrandHaloView.alpha = self.novaHeaderCollapsed ? 0.56 : 1.0;
-        self.headerBrandHaloView.transform = self.novaHeaderCollapsed ? CGAffineTransformMakeScale(0.78, 0.78) : CGAffineTransformIdentity;
-        self.headerBrandRingView.alpha = 1.0;
-        self.headerBrandRingView.transform = self.novaHeaderCollapsed ? CGAffineTransformMakeScale(0.94, 0.94) : CGAffineTransformIdentity;
-        self.headerBrandMarkView.transform = self.headerBrandRingView.transform;
-        [self.novaHeaderBackgroundLottie stop];
-        self.novaHeaderBackgroundLottie.alpha = shouldPlayHeaderBackground ? [self pp_novaHeaderBackgroundAlphaForCurrentState] : 0.0;
-        [self.novaRingBackgroundLottie stop];
-        [self.novaHeaderMotionDots enumerateObjectsUsingBlock:^(UIView *dot, NSUInteger idx, __unused BOOL *stop) {
-            dot.alpha = self.novaHeaderCollapsed ? 0.08 : (idx % 2 == 0 ? 0.16 : 0.12);
-            dot.transform = CGAffineTransformIdentity;
-        }];
-        return;
-    }
-
-    if (shouldPlayHeaderBackground) {
-        [self.novaHeaderBackgroundLottie play];
-        self.novaHeaderBackgroundLottie.alpha = [self pp_novaHeaderBackgroundAlphaForCurrentState];
-    } else {
-        [self.novaHeaderBackgroundLottie stop];
-        self.novaHeaderBackgroundLottie.alpha = 0.0;
-    }
-    [self.novaRingBackgroundLottie play];
-
-    CABasicAnimation *scale = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
-    scale.fromValue = @0.88;
-    scale.toValue = @1.08;
-    scale.duration = 3.8;
-    scale.autoreverses = YES;
-    scale.repeatCount = HUGE_VALF;
-    scale.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-    [self.statusDot.layer addAnimation:scale forKey:@"pp_statusDotScale"];
-
-    CABasicAnimation *opacity = [CABasicAnimation animationWithKeyPath:@"opacity"];
-    opacity.fromValue = @0.62;
-    opacity.toValue = @1.0;
-    opacity.duration = 3.8;
-    opacity.autoreverses = YES;
-    opacity.repeatCount = HUGE_VALF;
-    opacity.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-    [self.statusDot.layer addAnimation:opacity forKey:@"pp_statusDotOpacity"];
-
-    CFTimeInterval baseTime = CACurrentMediaTime();
-    [self.novaHeaderMotionDots enumerateObjectsUsingBlock:^(UIView *dot, NSUInteger idx, __unused BOOL *stop) {
-        CAKeyframeAnimation *dotScale = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale"];
-        dotScale.values = @[@0.88, @1.12, @0.94];
-        dotScale.keyTimes = @[@0.0, @0.48, @1.0];
-        dotScale.duration = 8.4 + (idx * 0.55);
-        dotScale.repeatCount = HUGE_VALF;
-        dotScale.autoreverses = YES;
-        dotScale.beginTime = baseTime + (idx * 0.18);
-        dotScale.timingFunctions = @[
-            [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut],
-            [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut]
-        ];
-        [dot.layer addAnimation:dotScale forKey:@"pp_novaHeaderDotScale"];
-
-        CAKeyframeAnimation *dotOpacity = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
-        CGFloat baseAlpha = self.novaHeaderCollapsed ? 0.08 : (idx % 2 == 0 ? 0.16 : 0.12);
-        dotOpacity.values = @[@(baseAlpha * 0.68), @(MIN(baseAlpha + 0.08, 0.28)), @(baseAlpha)];
-        dotOpacity.keyTimes = @[@0.0, @0.50, @1.0];
-        dotOpacity.duration = dotScale.duration;
-        dotOpacity.repeatCount = HUGE_VALF;
-        dotOpacity.autoreverses = YES;
-        dotOpacity.beginTime = dotScale.beginTime;
-        [dot.layer addAnimation:dotOpacity forKey:@"pp_novaHeaderDotOpacity"];
-    }];
-
-    CABasicAnimation *haloOpacity = [CABasicAnimation animationWithKeyPath:@"opacity"];
-    haloOpacity.fromValue = @(self.novaHeaderCollapsed ? 0.34 : 0.56);
-    haloOpacity.toValue = @(self.novaHeaderCollapsed ? 0.50 : 0.82);
-    haloOpacity.duration = 10.4;
-    haloOpacity.autoreverses = YES;
-    haloOpacity.repeatCount = HUGE_VALF;
-    haloOpacity.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-    [self.headerBrandHaloView.layer addAnimation:haloOpacity forKey:@"pp_novaBrandHaloOpacity"];
-
-    CABasicAnimation *haloScale = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
-    haloScale.fromValue = @(self.novaHeaderCollapsed ? 0.78 : 0.97);
-    haloScale.toValue = @(self.novaHeaderCollapsed ? 0.83 : 1.035);
-    haloScale.duration = 10.4;
-    haloScale.autoreverses = YES;
-    haloScale.repeatCount = HUGE_VALF;
-    haloScale.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-    [self.headerBrandHaloView.layer addAnimation:haloScale forKey:@"pp_novaBrandHaloScale"];
-
-    CABasicAnimation *ringOpacity = [CABasicAnimation animationWithKeyPath:@"opacity"];
-    ringOpacity.fromValue = @0.62;
-    ringOpacity.toValue = @1.0;
-    ringOpacity.duration = 9.6;
-    ringOpacity.autoreverses = YES;
-    ringOpacity.repeatCount = HUGE_VALF;
-    ringOpacity.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-    [self.headerBrandRingView.layer addAnimation:ringOpacity forKey:@"pp_novaBrandRingOpacity"];
-
-    CABasicAnimation *ringScale = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
-    ringScale.fromValue = @(self.novaHeaderCollapsed ? 0.94 : 0.992);
-    ringScale.toValue = @(self.novaHeaderCollapsed ? 0.975 : 1.014);
-    ringScale.duration = 9.6;
-    ringScale.autoreverses = YES;
-    ringScale.repeatCount = HUGE_VALF;
-    ringScale.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-    [self.headerBrandRingView.layer addAnimation:ringScale forKey:@"pp_novaBrandRingScale"];
-
-    self.novaHeaderLiquidBorderLayer.opacity = self.novaHeaderCollapsed ? 0.40 : 0.50;
-    self.novaHeaderLiquidHighlightLayer.opacity = self.novaHeaderCollapsed ? 0.14 : 0.22;
-
-    CABasicAnimation *borderPulse = [CABasicAnimation animationWithKeyPath:@"opacity"];
-    borderPulse.fromValue = @(self.novaHeaderCollapsed ? 0.32 : 0.42);
-    borderPulse.toValue = @(self.novaHeaderCollapsed ? 0.44 : 0.56);
-    borderPulse.duration = 12.8;
-    borderPulse.autoreverses = YES;
-    borderPulse.repeatCount = HUGE_VALF;
-    borderPulse.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-    [self.novaHeaderLiquidBorderLayer addAnimation:borderPulse forKey:@"pp_novaHeaderLiquidBorderPulse"];
-
-    CABasicAnimation *liquidFlow = [CABasicAnimation animationWithKeyPath:@"lineDashPhase"];
-    liquidFlow.fromValue = @0.0;
-    liquidFlow.toValue = @(-160.0);
-    liquidFlow.duration = self.novaHeaderCollapsed ? 24.0 : 20.0;
-    liquidFlow.repeatCount = HUGE_VALF;
-    liquidFlow.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
-    [self.novaHeaderLiquidHighlightLayer addAnimation:liquidFlow forKey:@"pp_novaHeaderLiquidBorderFlow"];
-
-    CABasicAnimation *highlightPulse = [CABasicAnimation animationWithKeyPath:@"opacity"];
-    highlightPulse.fromValue = @(self.novaHeaderCollapsed ? 0.10 : 0.16);
-    highlightPulse.toValue = @(self.novaHeaderCollapsed ? 0.20 : 0.28);
-    highlightPulse.duration = 11.6;
-    highlightPulse.autoreverses = YES;
-    highlightPulse.repeatCount = HUGE_VALF;
-    highlightPulse.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-    [self.novaHeaderLiquidHighlightLayer addAnimation:highlightPulse forKey:@"pp_novaHeaderLiquidBorderGlow"];
 }
 
 - (void)pp_stopHeaderLiveAnimations {
@@ -6349,21 +6393,15 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     }
     [self.novaHeaderBackgroundLottie stop];
     [self.novaRingBackgroundLottie stop];
+    [self.novaLoadingLottie stop];
 }
 
 - (void)pp_showThinkingHeaderLottieWithAnimation:(NSString *)animationName {
+    (void)animationName;
     self.novaHeaderThinkingAnimationVisible = YES;
-    NSString *heroAnimationName = [animationName isEqualToString:PPNovaThinkingHeaderAnimationName]
-        ? [self pp_randomNovaThinkingHeroAnimationName]
-        : (animationName.length > 0 ? animationName : [self pp_randomNovaThinkingHeroAnimationName]);
-    self.novaActiveThinkingHeroAnimationName = heroAnimationName;
-    LOG_INFO(@"[PPNovaChat][ThinkingHero] play name=%@", heroAnimationName ?: @"");
-    [self pp_transitionHeaderBackgroundToAnimation:heroAnimationName];
-
-    [self.novaLoadingLottie play];
-    [UIView animateWithDuration:0.3 animations:^{
-        self.novaLoadingLottie.alpha = 0.7;
-    }];
+    [self pp_stopHeaderLiveAnimations];
+    [self.novaLoadingLottie stop];
+    self.novaLoadingLottie.alpha = 0.0;
 }
 
 - (void)pp_stopThinkingHeroHeaderBackgroundIfNeededAnimated:(BOOL)animated {
@@ -7101,21 +7139,8 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 }
 
 - (void)pp_startNovaSmartSuggestionRotationIfNeeded {
-    if (self.smartSuggestionRotationTimer ||
-        self.smartSuggestionPickerVisible ||
-        self.novaInputHasText ||
-        [self pp_hasUserMessageInCurrentNovaSession] ||
-        [self pp_novaSmartSuggestionSpecs].count <= 1) {
-        return;
-    }
-
-    self.smartSuggestionRotationTimer =
-        [NSTimer timerWithTimeInterval:4.8
-                                target:self
-                              selector:@selector(pp_handleNovaSmartSuggestionRotationTimer:)
-                              userInfo:nil
-                               repeats:YES];
-    [[NSRunLoop mainRunLoop] addTimer:self.smartSuggestionRotationTimer forMode:NSRunLoopCommonModes];
+    [self pp_stopNovaSmartSuggestionRotation];
+    // A stable recommendation can be read and selected without racing a timer.
 }
 
 - (void)pp_stopNovaSmartSuggestionRotation {
@@ -7150,22 +7175,17 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     [emptyView addSubview:pulseView];
     self.emptyStatePulseView = pulseView;
 
-    LOTAnimationView *loaderLottie = [[LOTAnimationView alloc] init];
-    loaderLottie.translatesAutoresizingMaskIntoConstraints = NO;
-    loaderLottie.contentMode = UIViewContentModeScaleAspectFit;
-    loaderLottie.loopAnimation = YES;
-    [pulseView addSubview:loaderLottie];
-    self.novaEmptyLoaderLottie = loaderLottie;
-    [Styling setAnimationNamed:@"NovaLoader1.json"
-                        toView:loaderLottie
-                     withSpeed:0.8
-                 loopAnimation:YES
-                      autoplay:YES
-                    completion:^(__unused BOOL success) {}];
+    UIImage *mark = [UIImage imageNamed:@"PuryV1"] ?: [UIImage systemImageNamed:@"sparkles"];
+    UIImageView *idleMark = [[UIImageView alloc] initWithImage:mark];
+    idleMark.translatesAutoresizingMaskIntoConstraints = NO;
+    idleMark.contentMode = UIViewContentModeScaleAspectFit;
+    idleMark.tintColor = [self pp_novaHeaderAccentColor];
+    idleMark.accessibilityElementsHidden = YES;
+    [pulseView addSubview:idleMark];
 
     UILabel *titleLabel = [[UILabel alloc] init];
     titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    titleLabel.font = [GM boldFontWithSize:PPFontTitle3] ?: [UIFont systemFontOfSize:20.0 weight:UIFontWeightSemibold];
+    titleLabel.font = [GM boldFontWithSize:25.0] ?: [UIFont systemFontOfSize:25.0 weight:UIFontWeightBold];
     titleLabel.textColor = AppPrimaryTextClr;
     titleLabel.textAlignment = NSTextAlignmentCenter;
     titleLabel.text = kLang(@"nova_empty_title");
@@ -7183,9 +7203,9 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     UIVisualEffectView *suggestionView = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:[self pp_novaHeaderGlassBlurStyle]]];
     suggestionView.translatesAutoresizingMaskIntoConstraints = NO;
     suggestionView.clipsToBounds = YES;
-    suggestionView.layer.cornerRadius = 22.0;
+    suggestionView.layer.cornerRadius = 18.0;
     suggestionView.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
-    suggestionView.layer.shadowOpacity = 0.10;
+    suggestionView.layer.shadowOpacity = 0.0;
     suggestionView.layer.shadowRadius = 18.0;
     suggestionView.layer.shadowOffset = CGSizeMake(0.0, 10.0);
     suggestionView.alpha = 0.0;
@@ -7266,6 +7286,18 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
             forControlEvents:UIControlEventTouchUpInside];
     [suggestionView.contentView addSubview:surfaceButton];
     self.smartSuggestionSurfaceButton = surfaceButton;
+    UIButton *allSuggestionsButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    allSuggestionsButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [allSuggestionsButton setImage:[UIImage systemImageNamed:@"ellipsis"] forState:UIControlStateNormal];
+    allSuggestionsButton.tintColor = [self pp_novaHeaderAccentColor];
+    allSuggestionsButton.backgroundColor = [[self pp_novaHeaderAccentColor] colorWithAlphaComponent:0.09];
+    allSuggestionsButton.layer.cornerRadius = 14.0;
+    allSuggestionsButton.layer.cornerCurve = kCACornerCurveContinuous;
+    allSuggestionsButton.accessibilityLabel = kLang(@"nova_suggestion_picker_title");
+    [allSuggestionsButton addTarget:self action:@selector(pp_orionOpenSuggestionPicker:) forControlEvents:UIControlEventTouchUpInside];
+    actionImageView.hidden = YES;
+    [suggestionView.contentView addSubview:allSuggestionsButton];
+
 
     NSLayoutConstraint *suggestionWidthConstraint = [suggestionView.widthAnchor constraintEqualToAnchor:emptyView.widthAnchor];
     suggestionWidthConstraint.priority = 999.0;
@@ -7283,10 +7315,10 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
         [pulseView.widthAnchor constraintEqualToConstant:56.0],
         [pulseView.heightAnchor constraintEqualToConstant:56.0],
 
-        [loaderLottie.centerXAnchor constraintEqualToAnchor:pulseView.centerXAnchor],
-        [loaderLottie.centerYAnchor constraintEqualToAnchor:pulseView.centerYAnchor],
-        [loaderLottie.widthAnchor constraintEqualToConstant:58.0],
-        [loaderLottie.heightAnchor constraintEqualToConstant:58.0],
+        [idleMark.centerXAnchor constraintEqualToAnchor:pulseView.centerXAnchor],
+        [idleMark.centerYAnchor constraintEqualToAnchor:pulseView.centerYAnchor],
+        [idleMark.widthAnchor constraintEqualToConstant:36.0],
+        [idleMark.heightAnchor constraintEqualToConstant:36.0],
 
         [titleLabel.topAnchor constraintEqualToAnchor:pulseView.bottomAnchor constant:14.0],
         [titleLabel.leadingAnchor constraintEqualToAnchor:emptyView.leadingAnchor],
@@ -7322,14 +7354,18 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
         [suggestionHintLabel.trailingAnchor constraintLessThanOrEqualToAnchor:actionImageView.leadingAnchor constant:-12.0],
         [suggestionHintLabel.bottomAnchor constraintEqualToAnchor:suggestionView.contentView.bottomAnchor constant:-13.0],
 
-        [actionImageView.trailingAnchor constraintEqualToAnchor:suggestionView.contentView.trailingAnchor constant:-18.0],
+        [allSuggestionsButton.trailingAnchor constraintEqualToAnchor:suggestionView.contentView.trailingAnchor constant:-10.0],
+        [allSuggestionsButton.centerYAnchor constraintEqualToAnchor:suggestionView.contentView.centerYAnchor],
+        [allSuggestionsButton.widthAnchor constraintEqualToConstant:44.0],
+        [allSuggestionsButton.heightAnchor constraintEqualToConstant:44.0],
+        [actionImageView.leadingAnchor constraintEqualToAnchor:allSuggestionsButton.leadingAnchor],
         [actionImageView.centerYAnchor constraintEqualToAnchor:suggestionView.contentView.centerYAnchor],
         [actionImageView.widthAnchor constraintEqualToConstant:24.0],
         [actionImageView.heightAnchor constraintEqualToConstant:24.0],
 
         [surfaceButton.topAnchor constraintEqualToAnchor:suggestionView.contentView.topAnchor],
         [surfaceButton.leadingAnchor constraintEqualToAnchor:suggestionView.contentView.leadingAnchor],
-        [surfaceButton.trailingAnchor constraintEqualToAnchor:suggestionView.contentView.trailingAnchor],
+        [surfaceButton.trailingAnchor constraintEqualToAnchor:allSuggestionsButton.leadingAnchor],
         [surfaceButton.bottomAnchor constraintEqualToAnchor:suggestionView.contentView.bottomAnchor]
     ]];
 
@@ -7732,6 +7768,12 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     } completion:nil];
 }
 
+- (void)pp_orionOpenSuggestionPicker:(UIButton *)sender {
+    (void)sender;
+    [self pp_setNovaHeaderCollapsed:YES animated:YES updateInsets:NO];
+    [self pp_showNovaSmartSuggestionPickerAnimated:YES];
+}
+
 - (void)pp_handleNovaSmartSuggestionPillTapped:(UIButton *)sender {
     [self pp_handleNovaSmartSuggestionPressCancel:sender];
     NSString *visibleSuggestion = [self.smartSuggestionTextLabel.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -8113,8 +8155,8 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     [self pp_startHeaderLiveAnimations];
     [self pp_startAmbientBackgroundAnimations];
     if (self.novaHeaderThinkingAnimationVisible) {
-        [self.novaLoadingLottie play];
-        self.novaLoadingLottie.alpha = 0.7;
+        [self.novaLoadingLottie stop];
+        self.novaLoadingLottie.alpha = 0.0;
     } else {
         [self pp_stopThinkingHeroHeaderBackgroundIfNeededAnimated:NO];
     }
@@ -8633,6 +8675,10 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     NSString *optionTitle = [self pp_novaStringFromValue:option[@"title"]];
     NSDictionary<NSString *, id> *payload = [option[@"payload"] isKindOfClass:NSDictionary.class] ? option[@"payload"] : nil;
     NSString *clientAction = [self pp_novaStringFromValue:payload[@"clientAction"]];
+    if ([clientAction isEqualToString:@"pura_preference_form"]) {
+        [self pp_puraV3PresentForm:payload[@"form"]];
+        return;
+    }
     NSString *message = [self pp_novaSubmittedTextForNovaOption:option];
     NSString *visibleTitle = optionTitle.length > 0 ? optionTitle : message;
     if (visibleTitle.length == 0 || (message.length == 0 && clientAction.length == 0)) {
@@ -8914,82 +8960,12 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 }
 
 - (void)pp_sendNovaCartConfirmationFollowUpForProduct:(PetAccessory *)product {
-    if (![product isKindOfClass:PetAccessory.class] || self.dismissed || self.novaIsRequestPending) {
-        return;
-    }
-    if (![self pp_shouldUseNovaGenkitCallable]) {
-        return;
-    }
-
+    if (![product isKindOfClass:PetAccessory.class] || self.dismissed) return;
+    // Called only after the existing local cart write reports success.
+    // Do not ask a remote model to authenticate or invent a local outcome.
     NSString *requestID = [self pp_newNovaScopedIDWithPrefix:@"request"];
-    NSString *responseID = [self pp_novaResponseIDFromResponseData:nil
-                                                          requestID:requestID
-                                                             source:@"cart_event_follow_up"];
-    NSString *languageCode = [[Language currentLanguageCode] isEqualToString:@"en"] ? @"en" : @"ar";
-    NSString *eventMessage = [languageCode isEqualToString:@"ar"]
-        ? @"اكتملت إضافة المنتج إلى السلة"
-        : @"cart action completed";
-
-    NSMutableDictionary *conversationContext = [[self pp_currentContextDictionary] mutableCopy];
-    NSArray *recentContextHistory = [self pp_currentHistoryArray];
-    if (recentContextHistory.count > 0) {
-        conversationContext[@"history"] = recentContextHistory;
-    }
-    NSMutableDictionary *clientEvent = [@{
-        @"type": @"cart_add_completed",
-        @"status": @"completed",
-        @"targetKind": product.isPetMedicine ? @"medicine" : @"product"
-    } mutableCopy];
-    if (product.accessoryID.length > 0) {
-        clientEvent[@"targetId"] = product.accessoryID;
-    }
-    if (product.name.length > 0) {
-        clientEvent[@"productName"] = product.name;
-    }
-    conversationContext[@"clientEvent"] = clientEvent.copy;
-
-    NSUInteger generation = self.novaRequestGeneration + 1;
-    self.novaRequestGeneration = generation;
-    [self pp_prepareNovaRenderStateForRequestID:requestID cachedProductsBeforeSend:self.lastShownProducts.count];
-    self.activeNovaResponseID = responseID;
-    self.novaIsRequestPending = YES;
-    [self.inputbar setThinking:YES animated:YES];
-    self.swiftUIInputVC.thinking = YES;
-    self.novaHasSentFirstMessage = YES;
-
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        if (self.novaIsRequestPending && generation == self.novaRequestGeneration) {
-            [self showNovaTyping];
-        }
-    });
-
-    __weak typeof(self) weakSelf = self;
-    [[PPNovaGenkitService sharedService] sendMessage:eventMessage
-                                           sessionId:self.novaSessionId
-                                            language:languageCode
-                                             context:conversationContext.copy
-                                          completion:^(NSString * _Nullable text, NSDictionary * _Nullable metadata, NSError * _Nullable error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            __strong typeof(weakSelf) self = weakSelf;
-            if (!self || self.dismissed || generation != self.novaRequestGeneration) {
-                return;
-            }
-            if (error) {
-                LOG_WARN(@"[PPNovaChat][CartAction] follow_up_failed request_id=%@ error=%@",
-                         requestID ?: @"",
-                         error.localizedDescription ?: @"unknown");
-                [self hideNovaTyping];
-                return;
-            }
-            PPAgentMessage *reply = [PPAgentMessage agentText:text ?: @""];
-            reply.responseData = metadata;
-            [self pp_handleNovaAgentProxyReply:reply
-                                      userText:eventMessage
-                                     requestID:requestID
-                            fallbackResponseID:responseID
-                                    generation:generation];
-        });
-    }];
+    NSString *responseID = [self pp_novaResponseIDFromResponseData:nil requestID:requestID source:@"local_cart_success"];
+    [self addNovaMessage:kLang(@"nova_added_to_cart") requestID:requestID responseID:responseID];
 }
 
 - (void)addUserMessage:(NSString *)text {

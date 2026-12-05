@@ -599,6 +599,10 @@ final class HomeStore: ObservableObject {
         selectedCategory?.title
     }
 
+    func openPetCareDirectory() {
+        router.openPharmacy(mainKind: selectedMainKind)
+    }
+
     func openProviderCategory(_ identifier: String) {
         switch identifier {
         case "veterinarians":
@@ -973,6 +977,17 @@ final class HomeStore: ObservableObject {
         guard !title.isEmpty else { return nil }
         return [HomeModelAdapter.isolated(pet.name), title, reminderSubtitle(reminder)]
             .filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    /// Urgency comes from the selected pet's enabled, scheduled reminder, not a guessed care need.
+    var smartShortcutHasUpcomingCare: Bool {
+        guard state.isUserLoggedIn, let pet = selectedPet,
+              let reminder = nextReminder(for: pet) else { return false }
+        let presentation = PPHomeDataBridge.reminderPresentation(for: reminder)
+        guard let date = presentation["fireDate"] as? Date,
+              let title = presentation["title"] as? String,
+              !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        return date.timeIntervalSinceNow <= 48 * 3600
     }
 
     func openSelectedPetCare() { editSelectedPet() }

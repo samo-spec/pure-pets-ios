@@ -15,7 +15,9 @@ class HomeCareGatewayContract(unittest.TestCase):
     def test_single_existing_destination(self):
         self.assertEqual(self.card.count("Button(action: open)"), 1)
         self.assertNotIn("Button(", self.card.replace("Button(action: open)", ""))
-        self.assertIn('open: { store.openProviderCategory("veterinarians") }', self.home)
+        self.assertIn('open: store.openPetCareDirectory', self.home)
+        self.assertIn('action: store.openPetCareDirectory', self.home)
+        self.assertIn('router.openPharmacy(mainKind: selectedMainKind)', self.store)
         self.assertIn("router.openVeterinaryCare(mainKind: selectedMainKind)", self.store)
         self.assertIn('.accessibilityIdentifier("home.petCare")', self.card)
 

@@ -6536,8 +6536,11 @@ private struct PPAccessoryCommerceDock: View {
     @State private var commitTask: Task<Void, Never>?
     @State private var retryAction: (() -> Void)?
     @State private var failureMessage: String?
-    @State private var floodScale: CGFloat = 0.62
-    @State private var floodOpacity: Double = 0
+    @State private var confirmationScale: CGFloat = 0.94
+    @State private var confirmationOpacity: Double = 0
+    private let dockControlHeight: CGFloat = 56
+    private let dockControlRadius: CGFloat = 18
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -6581,16 +6584,15 @@ private struct PPAccessoryCommerceDock: View {
     // MARK: Body
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PPSpace.sm) {
+        VStack(alignment: .leading, spacing: 8) {
             rail
-
             if let ribbon = ribbonState {
                 ribbonRow(ribbon)
             }
         }
-        .padding(PPBottomDecisionBarGeometry.contentPadding)
+        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background { PPAccessoryBottomFaceSurface(isCommerce: true) }
+        .background { dockFace }
         .animation(
             reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.90),
             value: ribbonState
@@ -6599,37 +6601,67 @@ private struct PPAccessoryCommerceDock: View {
             reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.88),
             value: commitPhase
         )
+        .transaction { transaction in
+            if reduceMotion {
+                transaction.disablesAnimations = true
+                transaction.animation = nil
+            }
+        }
         .onDisappear { commitTask?.cancel() }
         .accessibilityElement(children: .contain)
+    }
+
+    private var dockFace: some View {
+        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        return shape
+            .fill(Color.ppForeground)
+            .overlay {
+                if !reduceTransparency {
+                    shape.fill(PPAccessoryPalette.brand.opacity(colorScheme == .dark ? 0.045 : 0.025))
+                }
+            }
+            .overlay {
+                shape.strokeBorder(Color.ppSeparator.opacity(colorSchemeContrast == .increased ? 1 : 0.55), lineWidth: 1)
+            }
+            .shadow(color: .black.opacity(colorScheme == .dark ? 0.24 : 0.08), radius: 12, y: 5)
+            .accessibilityHidden(true)
     }
 
     @ViewBuilder
     private var rail: some View {
         if dynamicTypeSize.isAccessibilitySize {
-            VStack(spacing: PPSpace.sm) {
-                stepper
-                    .frame(maxWidth: .infinity)
-                commitControl
-                if showsShortcut {
-                    shortcutControl(expanded: true)
-                }
-            }
+            stackedRail
         } else {
-            HStack(spacing: PPBottomDecisionBarGeometry.controlSpacing) {
-                stepper
-                commitControl
-                    .frame(maxWidth: .infinity)
-                if showsShortcut {
-                    shortcutControl(expanded: false)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    stepper.fixedSize(horizontal: true, vertical: false)
+                    commitControl.frame(minWidth: 130)
+                    if showsShortcut { shortcutControl(expanded: false) }
                 }
+                stackedRail
+            }
+        }
+    }
+
+    private var stackedRail: some View {
+        VStack(spacing: 8) {
+            if dynamicTypeSize.isAccessibilitySize {
+                stepper.frame(maxWidth: .infinity)
+                commitControl
+                if showsShortcut { shortcutControl(expanded: true) }
+            } else {
+                HStack(spacing: 8) {
+                    stepper.frame(maxWidth: .infinity)
+                    if showsShortcut { shortcutControl(expanded: true) }
+                }
+                commitControl
             }
         }
     }
 
     // MARK: Stepper
 
-    /// Adjust. A capsule, deliberately a different shape language from the commit
-    /// control, so the hand learns the difference without reading.
+    /// Adjust. A distinct inset track with full-size hit targets and rolling digits.
     private var stepper: some View {
         HStack(spacing: 0) {
             stepperButton(
@@ -6650,6 +6682,7 @@ private struct PPAccessoryCommerceDock: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .frame(minWidth: 26)
+                .animation(reduceMotion ? nil : .spring(response: 0.27, dampingFraction: 0.86), value: quantity)
                 .accessibilityHidden(true)
 
             stepperButton(
@@ -6662,18 +6695,14 @@ private struct PPAccessoryCommerceDock: View {
                 change(by: 1)
             }
         }
-        .frame(height: PPBottomDecisionBarGeometry.controlHeight)
+        .frame(height: dockControlHeight)
         .background(
-            PPAccessorySubviewBackground.baseSurface,
-            in: Capsule(style: .continuous)
+            Color.ppBackground,
+            in: RoundedRectangle(cornerRadius: dockControlRadius, style: .continuous)
         )
         .overlay {
-            Capsule(style: .continuous).strokeBorder(
-                colorSchemeContrast == .increased
-                    ? PPAccessoryPalette.brand.opacity(0.55)
-                    : PPAccessoryPalette.brand.opacity(0.20),
-                lineWidth: 1
-            )
+            RoundedRectangle(cornerRadius: dockControlRadius, style: .continuous)
+                .strokeBorder(Color.ppSeparator.opacity(colorSchemeContrast == .increased ? 1 : 0.60), lineWidth: 1)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(
@@ -6702,7 +6731,7 @@ private struct PPAccessoryCommerceDock: View {
                         ? PPAccessoryPalette.brand
                         : PPAccessoryPalette.inkSecondary.opacity(0.45)
                 )
-                .frame(width: 42, height: PPBottomDecisionBarGeometry.controlHeight)
+                .frame(width: 44, height: dockControlHeight)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PPAccessoryPressStyle(pressedScale: 0.88))
@@ -6737,7 +6766,7 @@ private struct PPAccessoryCommerceDock: View {
     /// the control is the amount being committed to.
     private var commitControl: some View {
         let shape = RoundedRectangle(
-            cornerRadius: PPBottomDecisionBarGeometry.controlRadius,
+            cornerRadius: dockControlRadius,
             style: .continuous
         )
         let enabled = commitIsEnabled
@@ -6749,37 +6778,36 @@ private struct PPAccessoryCommerceDock: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(commitTitle)
                         .font(PPAccessoryTypography.bodyBold)
-                        .lineLimit(1)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                         .minimumScaleFactor(0.74)
 
-                    if let detail = commitDetail {
-                        Text(detail)
-                            .font(PPAccessoryTypography.caption)
-                            .opacity(0.92)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.74)
-                            .priceHaloTransition(
-                                pulseToken: store.pricePulseToken
-                            )
-                    }
+                    Text(commitDetail ?? " ")
+                        .font(PPAccessoryTypography.caption)
+                        .opacity(commitDetail == nil ? 0 : 0.94)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.74)
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.20), value: commitDetail)
+                        .accessibilityHidden(commitDetail == nil)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .foregroundStyle(Color.white)
-            .padding(.horizontal, PPSpace.base)
-            .frame(
-                maxWidth: .infinity,
-                minHeight: PPBottomDecisionBarGeometry.controlHeight
-            )
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity)
+            .frame(height: dynamicTypeSize.isAccessibilitySize ? nil : dockControlHeight)
+            .frame(minHeight: dockControlHeight)
+            .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 8 : 0)
             .background(commitTone, in: shape)
             .overlay {
-                // One-shot flood confirming the write landed. Never decorative:
-                // it is the only non-textual signal that the cart changed.
-                shape
-                    .fill(PPAccessoryPalette.success)
-                    .scaleEffect(floodScale)
-                    .opacity(floodOpacity)
+                shape.strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
+            }
+            .overlay {
+                shape.strokeBorder(Color.white.opacity(confirmationOpacity), lineWidth: 2)
+                    .scaleEffect(confirmationScale)
                     .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
             .clipShape(shape)
             .contentShape(shape)
@@ -6806,20 +6834,25 @@ private struct PPAccessoryCommerceDock: View {
                 ProgressView()
                     .controlSize(.small)
                     .tint(Color.white)
+                    .transition(.opacity)
             case .succeeded:
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 17, weight: .black))
+                    .transition(.opacity.combined(with: .scale(scale: 0.85)))
             case .failed:
                 Image(systemName: "arrow.clockwise")
                     .font(.system(size: 16, weight: .black))
+                    .transition(.opacity)
             case .idle:
                 Image(
                     systemName: editsCartLine ? "cart.fill" : "cart.badge.plus"
                 )
                 .font(.system(size: 16, weight: .bold))
+                .transition(.opacity)
             }
         }
-        .frame(width: 22, height: 22)
+        .frame(width: 24, height: 24)
+        .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.78), value: commitPhase)
         .accessibilityHidden(true)
     }
 
@@ -6917,7 +6950,7 @@ private struct PPAccessoryCommerceDock: View {
 
     private func shortcutControl(expanded: Bool) -> some View {
         let shape = RoundedRectangle(
-            cornerRadius: PPBottomDecisionBarGeometry.controlRadius,
+            cornerRadius: dockControlRadius,
             style: .continuous
         )
 
@@ -6950,10 +6983,10 @@ private struct PPAccessoryCommerceDock: View {
                     ? nil
                     : PPBottomDecisionBarGeometry.utilityControlSize,
                 maxWidth: expanded ? .infinity : nil,
-                minHeight: PPBottomDecisionBarGeometry.controlHeight
+                minHeight: dockControlHeight
             )
             .background(
-                PPAccessorySubviewBackground.baseSurface,
+                Color.ppBackground,
                 in: shape
             )
             .overlay {
@@ -7127,12 +7160,14 @@ private struct PPAccessoryCommerceDock: View {
                 )
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .transition(
-            reduceMotion
-                ? .opacity
-                : .opacity.combined(with: .move(edge: .bottom))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+        .background(
+            (state.tone == .quiet ? Color.ppBackground : tone.opacity(0.08)),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
         )
+        .transition(.opacity)
         .accessibilityElement(children: .contain)
     }
 
@@ -7159,7 +7194,7 @@ private struct PPAccessoryCommerceDock: View {
                 _ = try await store.addToCartAsync()
                 if Task.isCancelled { return }
                 commitPhase = .succeeded
-                runFlood()
+                confirmMutation()
                 try? await Task.sleep(nanoseconds: 1_250_000_000)
                 if Task.isCancelled { return }
                 commitPhase = .idle
@@ -7184,6 +7219,7 @@ private struct PPAccessoryCommerceDock: View {
                 _ = try await store.updateCartQuantity(target)
                 if Task.isCancelled { return }
                 commitPhase = .idle
+                confirmMutation()
             } catch {
                 if Task.isCancelled { return }
                 failureMessage = PPAccessoryViewerL10n.text(
@@ -7195,13 +7231,13 @@ private struct PPAccessoryCommerceDock: View {
         }
     }
 
-    private func runFlood() {
+    private func confirmMutation() {
         guard !reduceMotion else { return }
-        floodScale = 0.62
-        floodOpacity = 0.58
-        withAnimation(.easeOut(duration: 0.52)) {
-            floodScale = 1.08
-            floodOpacity = 0.0
+        confirmationScale = 0.94
+        confirmationOpacity = 0.85
+        withAnimation(.easeOut(duration: 0.48)) {
+            confirmationScale = 1.06
+            confirmationOpacity = 0
         }
     }
 }

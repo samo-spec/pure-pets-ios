@@ -1,0 +1,103 @@
+{
+  "request": {
+    "platform": "ios",
+    "profile": "OMEGA",
+    "target": "Consumer iOS confirmed checkout entry presentation: PPOrderDetailsRouter, PPSelectPaymentVC, PPOrderDetailsMissionControlViewController, legacy details",
+    "domain": "Pure Pets confirmed commerce order handoff",
+    "purpose": "Replace generic success alert with a native celebratory receipt and useful next-step actions without fabricating fulfillment or payment status.",
+    "primaryOutcome": "Recognize confirmed order and choose view order, continue shopping, or return home without replaying checkout.",
+    "mode": "redesign",
+    "kind": "redesign",
+    "risk": "high",
+    "uncertainty": "medium",
+    "budgetMinutes": 180,
+    "constraints": [
+      "UIKit existing native ownership; Beiruti; semantic colors; RTL/LTR; Dynamic Type; Reduce Motion; no server writes or production order tests; no build or launch unless separately authorized."
+    ],
+    "preservedContracts": [
+      "Only PPCheckoutResultSuccess shows the new screen; pending verification and cancellation unchanged; existing order router and payment cleanup retained; use real order reference and COD status."
+    ],
+    "sourceEvidenceIds": [
+      "payment-result",
+      "coordinator-success",
+      "order-model",
+      "details-router",
+      "legacy-details",
+      "mission-control",
+      "brand-tokens"
+    ],
+    "capabilities": {
+      "modelReasoning": true,
+      "imageInspection": true,
+      "renderer": false,
+      "nativeBuild": false,
+      "deviceRuntime": false
+    }
+  },
+  "concepts": [
+    {
+      "id": "receipt",
+      "name": "The living receipt",
+      "mechanism": "A full-screen receipt above the existing order details, animated confirmation followed by explicit exit destinations.",
+      "tradeoff": "Retains the real order tracker and avoids creating another checkout navigation stack."
+    },
+    {
+      "id": "docket",
+      "name": "Expandable order docket",
+      "mechanism": "A compact confirmed header expands inline inside order details with a receipt and next steps.",
+      "tradeoff": "Less modal friction, but the confirmation may compete with the live details and the user explicitly wants a dedicated screen."
+    },
+    {
+      "id": "handoff",
+      "name": "Dedicated replacement navigation",
+      "mechanism": "A separate success controller replaces the payment controller before routing to details on demand.",
+      "tradeoff": "Stronger separation, but duplicates detail routing and checkout-stack cleanup."
+    },
+    {
+      "id": "guided",
+      "name": "Sequential journey walkthrough",
+      "mechanism": "Show receipt then reveal upcoming steps on a second screen before allowing browsing.",
+      "tradeoff": "Adds unnecessary decisions and delays useful actions; could overstate unknown delivery state."
+    },
+    {
+      "id": "sheet",
+      "name": "Single confirmation sheet",
+      "mechanism": "Large sheet above live details, with scrollable receipt and choices.",
+      "tradeoff": "Keeps previous context visible but offers less dedicated space and risks constrained accessibility layouts."
+    },
+    {
+      "id": "destination",
+      "name": "Destination-first action deck",
+      "mechanism": "Put view order, shop and Home actions before a compact confirmation detail.",
+      "tradeoff": "Useful for rapid exit but weakens the emotional confirmation and payment clarity."
+    }
+  ],
+  "selectedId": "receipt",
+  "rounds": [
+    {
+      "round": 1,
+      "conceptIds": [
+        "receipt",
+        "docket"
+      ],
+      "decision": "Dedicated success experience better distinguishes confirmation from live tracking."
+    },
+    {
+      "round": 2,
+      "conceptIds": [
+        "handoff",
+        "guided"
+      ],
+      "decision": "Preserve existing checkout and order detail owners instead of adding another task state."
+    },
+    {
+      "round": 3,
+      "conceptIds": [
+        "sheet",
+        "destination"
+      ],
+      "decision": "Full-screen scrollable receipt with immediate accessible exit actions balances recognition and utility."
+    }
+  ],
+  "reviewBoundary": "Host design judgment only; no independent rendered comparisons, participant trials, signed reviewer or device execution."
+}

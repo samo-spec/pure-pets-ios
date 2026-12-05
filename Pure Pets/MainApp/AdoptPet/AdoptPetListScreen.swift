@@ -299,7 +299,7 @@ private struct AdoptPetList_iPhone: View {
     // MARK: - iPhone Warm Editorial Hero Deck
 
     private var editorialHeroDeck: some View {
-        VStack(alignment: .leading, spacing: PPSpace.sm) {
+        VStack(alignment: .leading, spacing: PPSpace.xs) {
             HStack(spacing: 6) {
                 Circle()
                     .fill(Color.green)
@@ -315,7 +315,7 @@ private struct AdoptPetList_iPhone: View {
             .background(Color.ppQuickActionAdoption.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
             Text(PPAdoptLang("adopt_list_title"))
-                .font(AdoptFont.bold(28, relativeTo: .title))
+                .font(AdoptFont.bold(32, relativeTo: .largeTitle))
                 .foregroundStyle(Color.ppTextPrimary)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 .minimumScaleFactor(0.84)
@@ -327,8 +327,10 @@ private struct AdoptPetList_iPhone: View {
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.vertical, PPSpace.xs)
+        .padding(PPSpace.base)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Color.ppBorder, lineWidth: 0.75))
     }
 
     // MARK: - iPhone Discovery Cockpit
@@ -1171,12 +1173,13 @@ private struct AdoptPetLeadCard: View {
             // Media Container with Floating Badges
             ZStack(alignment: .top) {
                 AdoptPetMediaView(pet: pet)
-                    .frame(height: dynamicTypeSize.isAccessibilitySize ? 280 : 250)
+                    .frame(height: dynamicTypeSize.isAccessibilitySize ? 250 : 220)
                     .frame(maxWidth: .infinity)
 
                 // Top Floating Badges
                 HStack {
                     // Availability Status Pill
+                    if pet.visibility == 0 {
                     HStack(spacing: 5) {
                         Circle()
                             .fill(Color.green)
@@ -1193,12 +1196,14 @@ private struct AdoptPetLeadCard: View {
                             .strokeBorder(Color.ppBorder.opacity(0.8), lineWidth: 0.8)
                     }
 
+                    }
                     Spacer()
 
-                    // Quick Favorite Heart Badge
-                    Image(systemName: "heart.fill")
+                    // Decorative species mark, not an interactive favorite control
+                    Image(systemName: "pawprint.fill")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Color.ppQuickActionAdoption)
+                        .accessibilityHidden(true)
                         .frame(width: 36, height: 36)
                         .background(Color.ppSurface.opacity(0.92), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                         .overlay {
@@ -1214,7 +1219,7 @@ private struct AdoptPetLeadCard: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(adoptPetTitle(pet))
-                            .font(AdoptFont.bold(22, relativeTo: .title2))
+                            .font(AdoptFont.bold(28, relativeTo: .title))
                             .foregroundStyle(Color.ppTextPrimary)
                             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
 
@@ -1267,15 +1272,15 @@ private struct AdoptPetLeadCard: View {
                 HStack(spacing: 6) {
                     Text(PPAdoptLang("adopt_list_view_profile"))
                         .font(AdoptFont.bold(14, relativeTo: .subheadline))
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(Color.ppSurface)
 
                     Image(systemName: "chevron.forward")
                         .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(Color.ppSurface)
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: 44)
-                .background(Color.ppQuickActionAdoption, in: RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous))
+                .frame(minHeight: 48)
+                .background(Color.ppTextPrimary, in: RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous))
             }
             .padding(PPSpace.lg)
         }
@@ -1292,8 +1297,8 @@ private struct AdoptPetLeadCard: View {
         }
         .shadow(
             color: Color.black.opacity(colorScheme == .dark ? 0.22 : 0.06),
-            radius: 14,
-            y: 6
+            radius: 6,
+            y: 2
         )
     }
 }
@@ -1312,12 +1317,12 @@ private struct AdoptPetCompanionCard: View {
 
     var body: some View {
         Group {
-            if isCompact {
+            if isCompact && !dynamicTypeSize.isAccessibilitySize {
                 // Horizontal Split on iPhone
-                HStack(spacing: 0) {
+                HStack(spacing: 12) {
                     AdoptPetMediaView(pet: pet)
-                        .frame(width: 120, height: 148)
-                        .clipped()
+                        .frame(width: 108, height: 116)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
                     VStack(alignment: .leading, spacing: 6) {
                         Text(adoptPetTitle(pet))
@@ -1364,11 +1369,11 @@ private struct AdoptPetCompanionCard: View {
                         }
                         .foregroundStyle(Color.ppQuickActionAdoption)
                     }
-                    .padding(PPSpace.base)
+                    .padding(.vertical, PPSpace.sm)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(height: dynamicTypeSize <= .large ? 148 : nil)
-                .frame(minHeight: 148)
+                .padding(PPSpace.sm)
+                .frame(minHeight: 132)
             } else {
                 // Vertical Card on iPad
                 VStack(alignment: .leading, spacing: 0) {
@@ -1378,9 +1383,10 @@ private struct AdoptPetCompanionCard: View {
                             .frame(maxWidth: .infinity)
 
                         // Top Heart
-                        Image(systemName: "heart.fill")
+                        Image(systemName: "pawprint.fill")
                             .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(Color.ppQuickActionAdoption)
+                            .accessibilityHidden(true)
                             .frame(width: 32, height: 32)
                             .background(Color.ppSurface.opacity(0.9), in: Circle())
                             .padding(PPSpace.sm)

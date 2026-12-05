@@ -1320,6 +1320,15 @@ static AppDelegate *PPUserNotificationV2AppDelegate(void)
 
 - (void)updateCurrentUserProfileWithValues:(NSDictionary<NSString *,id> *)values
                                 completion:(FUCompletion)completion {
+    // Consumer profile changes never authorize role/claim mutations.
+    // Reject the entire request before any Auth or Firestore write.
+    if (values[FUUpdateKeyCustomClaims] != nil) {
+        NSError *err = [NSError errorWithDomain:FUErrorDomain
+                                           code:FUErrorCodeOperationNotAllowed
+                                       userInfo:@{NSLocalizedDescriptionKey: @"Account permissions must be managed through authorized staff commands."}];
+        if (completion) completion(err);
+        return;
+    }
     FIRUser *authUser = [FIRAuth auth].currentUser;
     if (!authUser) {
         NSError *err = [NSError errorWithDomain:FUErrorDomain
@@ -1589,28 +1598,6 @@ static AppDelegate *PPUserNotificationV2AppDelegate(void)
             }];
         }
     }
-    // If custom claims update is requested (admin)
-    id customClaims = normalizedValues[FUUpdateKeyCustomClaims];
-    if (customClaims) {
-        dispatch_group_enter(group);
-        if ([customClaims isKindOfClass:[NSDictionary class]]) {
-            // Call a Cloud Function to set custom claims for current user
-            [[_functions HTTPSCallableWithName:@"setCustomUserClaims"] callWithObject:@{@"claims": customClaims}
-                                                                          completion:^(FIRHTTPSCallableResult * _Nullable result, NSError * _Nullable error) {
-                if (error) {
-                    aggError = error;
-                    NSLog(@"[UserManager] Failed to set custom claims via Cloud Function: %@", error);
-                } else {
-                    NSLog(@"[UserManager] Custom claims update requested.");
-                }
-                dispatch_group_leave(group);
-            }];
-        } else {
-            // Invalid format
-            aggError = [NSError errorWithDomain:FUErrorDomain code:FUErrorCodeInvalidParameter userInfo:@{NSLocalizedDescriptionKey: @"CustomClaims must be a dictionary."}];
-            dispatch_group_async(group, dispatch_get_main_queue(), ^{ /* no async work, just mark group */ });
-        }
-    }
     // Firestore only fields (any other keys in values that are not handled above)
     NSMutableDictionary *firestoreFields = [NSMutableDictionary dictionary];
     for (NSString *key in normalizedValues) {
@@ -1658,47 +1645,15 @@ static AppDelegate *PPUserNotificationV2AppDelegate(void)
 - (void)updateUserProfileForUID:(NSString *)userUID
                          values:(NSDictionary<NSString *,id> *)values
                      completion:(FUCompletion)completion {
-    // For admin use: update another user's profile.
-    if (!userUID) {
-        NSError *err = [NSError errorWithDomain:FUErrorDomain code:FUErrorCodeInvalidParameter userInfo:@{NSLocalizedDescriptionKey: @"UserUID is required"}];
+    NSString *currentUID = [FIRAuth auth].currentUser.uid;
+    if (!currentUID.length || !userUID.length || ![userUID isEqualToString:currentUID]) {
+        NSError *err = [NSError errorWithDomain:FUErrorDomain
+                                           code:FUErrorCodePermissionDenied
+                                       userInfo:@{NSLocalizedDescriptionKey: @"Only your own profile can be updated here."}];
         if (completion) completion(err);
         return;
     }
-    // If updating someone other than current user, we likely need admin privileges (e.g., via Cloud Functions).
-    NSString *currentUID = [FIRAuth auth].currentUser.uid;
-    if (![userUID isEqualToString:currentUID]) {
-        // For updates to a different user, use Firestore and possibly Cloud Function for auth fields.
-        NSLog(@"[UserManager] Admin updating user %@ with values: %@", userUID, values);
-        // We cannot directly update another user's Auth profile from client SDK; only Firestore fields and custom claims via function.
-        NSMutableDictionary *firestoreFields = [NSMutableDictionary dictionary];
-        for (NSString *key in values) {
-            if ([key isEqualToString:FUUpdateKeyCustomClaims]) continue;
-            firestoreFields[key] = values[key];
-        }
-        // Update Firestore document fields
-        [self updateUserDocumentForUID:userUID fields:firestoreFields completion:^(NSError * _Nullable error) {
-            if (error) {
-                if (completion) completion(error);
-            } else {
-                // If custom claims provided, call function
-                id claims = values[FUUpdateKeyCustomClaims];
-                if (claims && [claims isKindOfClass:[NSDictionary class]]) {
-                    [[self->_functions HTTPSCallableWithName:@"setCustomUserClaims"] callWithObject:@{@"uid": userUID, @"claims": claims} completion:^(FIRHTTPSCallableResult * _Nullable result, NSError * _Nullable error) {
-                        if (error) {
-                            if (completion) completion(error);
-                        } else {
-                            if (completion) completion(nil);
-                        }
-                    }];
-                } else {
-                    if (completion) completion(nil);
-                }
-            }
-        }];
-    } else {
-        // If trying to update current user, just call the other method
-        [self updateCurrentUserProfileWithValues:values completion:completion];
-    }
+    [self updateCurrentUserProfileWithValues:values completion:completion];
 }
 
 - (void)updateCurrentUserEmail:(NSString *)email completion:(FUCompletion)completion {

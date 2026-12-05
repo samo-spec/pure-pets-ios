@@ -614,8 +614,19 @@ struct HomeView: View {
                     hasCart: store.state.cartCount > 0,
                     hasActiveOrder: store.state.featuredOrder != nil,
                     hasPet: !store.state.pets.isEmpty,
-                    hasLocation: store.state.location.hasCoordinate
+                    hasLocation: store.state.location.hasCoordinate,
+                    hasCareReminder: store.smartShortcutHasUpcomingCare,
+                    hasMarketplaceContext: store.state.selectedMainKindID != nil,
+                    isOnline: store.state.connectivity == .online,
+                    hasAvailableServices: {
+                        if case let .available(count) = store.state.marketplaceSignals.services { return count > 0 }
+                        return false
+                    }()
                 ),
+                cartCount: store.state.isUserLoggedIn ? store.state.cartCount : 0,
+                orderStatus: store.state.isUserLoggedIn ? store.state.featuredOrder?.statusTitle : nil,
+                orderProgress: store.state.isUserLoggedIn ? store.state.featuredOrder?.progress : nil,
+                careDetail: store.state.isUserLoggedIn && store.smartShortcutHasUpcomingCare ? store.careContextSubtitle : nil,
                 onSelect: store.openSmartShortcut
             )
             .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
@@ -902,7 +913,7 @@ struct HomeView: View {
                 title: HomeModelAdapter.localized("pet_care_title", fallback: "Pet Care"),
                 summary: PPHomeZoneCopy.petCareCardSummary,
                 categoryTitle: store.petCareCategoryTitle,
-                open: { store.openProviderCategory("veterinarians") }
+                open: store.openPetCareDirectory
             )
         }
     }
@@ -966,7 +977,7 @@ struct HomeView: View {
                 id: suppressed.rawID,
                 title: PPHomeZoneCopy.careGatewayTitle,
                 symbol: "stethoscope",
-                action: { store.openProviderCategory("veterinarians") }
+                action: store.openPetCareDirectory
             )
         case .adoption:
             return PPHomeExploreMoreRow.Entry(
@@ -1476,46 +1487,46 @@ private struct HomeAdoptionSection: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
     @State private var playing = false
+    @State private var lifted = false
 
     private var title: String { HomeModelAdapter.localized("home_adopt_title", fallback: "Meet your next companion") }
     private var detail: String { HomeModelAdapter.localized("home_adopt_subtitle", fallback: "Explore adoption listings") }
     private var actionTitle: String { HomeModelAdapter.localized("home_quick_action_adopt", fallback: "Adopt") }
-    private var showsIllustration: Bool { typeSize < .xxxLarge && !reduceMotion }
-    private var canPlay: Bool { showsIllustration && scenePhase == .active }
+    private var canPlay: Bool { !reduceMotion && scenePhase == .active && !typeSize.isAccessibilitySize }
 
     var body: some View {
         Button(action: action) {
-            HStack(alignment: .center, spacing: PPSpace.md) {
-                if showsIllustration {
-                    HomeHeroLottieRepresentable(
-                        animationName: "LottieAnimations/WomanPlayingWithCat.json",
-                        loadsFromFirebase: true,
-                        playbackEnabled: playing && canPlay
-                    )
-                    .frame(width: 85, height: 96)
-                    .accessibilityHidden(true)
-                    .allowsHitTesting(false)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Label(HomeModelAdapter.localized("home_adopt_new_eyebrow", fallback: "A new beginning"), systemImage: "heart")
+                        .font(HomeFont.semiBold(13))
+                        .foregroundStyle(Color.ppAccentText)
+                    Spacer(minLength: 4)
+                    Image(systemName: "arrow.up.forward")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.ppAccentText)
+                        .accessibilityHidden(true)
                 }
-                VStack(alignment: .leading, spacing: PPSpace.xs) {
-                    Text(verbatim: title).font(HomeFont.title2()).foregroundStyle(Color.ppTextPrimary)
-                    Text(verbatim: detail).font(HomeFont.callout()).foregroundStyle(Color.ppTextSecondary)
-                    Label {
-                        Text(verbatim: actionTitle).font(HomeFont.headline())
-                    } icon: {
-                        Image(systemName: "heart").font(.subheadline.weight(.semibold))
+                if typeSize.isAccessibilitySize {
+                    copy
+                } else {
+                    HStack(alignment: .center, spacing: 12) {
+                        copy
+                        artwork
                     }
-                    .foregroundStyle(Color.ppAccentText)
-                    .padding(.top, PPSpace.xs)
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.forward")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .accessibilityHidden(true)
+                HStack {
+                    Text(verbatim: actionTitle).font(HomeFont.headline())
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.forward").font(.system(size: 12, weight: .semibold))
+                }
+                .foregroundStyle(Color.ppAccentText)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .background(Color.homeSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
-            .multilineTextAlignment(.leading)
-            .padding(PPSpace.base)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.ppSoftRose, in: RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner, style: .continuous))
             .overlay {
                 HomeLiquidSectionBorder(shape: RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner, style: .continuous))
@@ -1530,11 +1541,53 @@ private struct HomeAdoptionSection: View {
         .accessibilityIdentifier("home.adoption")
         .task(id: canPlay) {
             playing = canPlay
+            lifted = false
             guard canPlay else { return }
-            defer { if !Task.isCancelled { playing = false } }
-            try? await Task.sleep(nanoseconds: 2_400_000_000)
+            // One finite welcoming motion per appearance; no permanent scroll animation.
+            withAnimation(.easeInOut(duration: 1.2).repeatCount(4, autoreverses: true)) { lifted = true }
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard !Task.isCancelled else { return }
+            playing = false
+            lifted = false
         }
-        .onDisappear { playing = false }
+        .onDisappear { playing = false; lifted = false }
+    }
+
+    private var copy: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(verbatim: title).font(HomeFont.bold(24)).foregroundStyle(Color.ppTextPrimary)
+            Text(verbatim: detail).font(HomeFont.callout()).foregroundStyle(Color.ppTextSecondary)
+        }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var artwork: some View {
+        ZStack(alignment: .bottomTrailing) {
+            Circle().fill(Color.ppAdoptionAccent.opacity(0.10)).frame(width: 94, height: 94)
+            if !reduceMotion {
+                HomeHeroLottieRepresentable(
+                    animationName: "LottieAnimations/WomanPlayingWithCat.json",
+                    loadsFromFirebase: true, playbackEnabled: playing && canPlay
+                )
+                .frame(width: 108, height: 108)
+            } else {
+                Image(systemName: "pawprint.fill")
+                    .font(.system(size: 38, weight: .semibold))
+                    .foregroundStyle(Color.ppAccentText)
+                    .frame(width: 94, height: 94)
+            }
+            Image(systemName: "heart.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color.ppAccentText)
+                .frame(width: 32, height: 32)
+                .background(Color.homeSurface, in: Circle())
+                .offset(y: lifted && canPlay ? -5 : 0)
+        }
+        .frame(width: 112, height: 112)
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
 }
 
@@ -2350,116 +2403,106 @@ private struct HomeSelectedCarousel<Content: View>: View {
 
 private struct HomeSmartShortcutDeck: View {
     let routes: [HomeSmartShortcut]
+    let cartCount: Int
+    let orderStatus: String?
+    let orderProgress: Double?
+    let careDetail: String?
     let onSelect: (HomeSmartShortcut) -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             if let primary = routes.first {
                 Button { onSelect(primary) } label: {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            Text(copy("home_shortcuts_suggested", "Suggested for you"))
-                                .font(HomeFont.medium(13))
-                                .foregroundStyle(Color.homeTextSecondary)
-                            Spacer(minLength: 0)
+                            Label(copy("home_shortcuts_next", "Your next step"), systemImage: "sparkle")
+                                .font(HomeFont.semiBold(13))
+                                .foregroundStyle(Color.ppAccentText)
+                            Spacer(minLength: 4)
                             Image(systemName: "arrow.up.forward")
                                 .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Color.homeBrand)
+                                .foregroundStyle(Color.ppAccentText)
                                 .accessibilityHidden(true)
                         }
-                        if typeSize.isAccessibilitySize {
-                            VStack(alignment: .leading, spacing: 10) {
-                                icon(primary, featured: true)
-                                routeCopy(primary, featured: true)
-                            }
-                        } else {
-                            HStack(alignment: .center, spacing: 12) {
-                                icon(primary, featured: true)
-                                routeCopy(primary, featured: true)
-                                Spacer(minLength: 0)
-                            }
+                        HStack(alignment: .center, spacing: 12) {
+                            if !typeSize.isAccessibilitySize { icon(primary, featured: true) }
+                            routeCopy(primary, featured: true)
+                            Spacer(minLength: 0)
                         }
+                        if primary == .trackOrder, let progress = orderProgress, progress.isFinite {
+                            ProgressView(value: min(max(progress, 0), 1))
+                                .tint(Color.ppAccentText)
+                        }
+                        HStack(spacing: 5) {
+                            Text(copy("home_shortcuts_open", "Open")).font(HomeFont.semiBold(14))
+                            Image(systemName: "chevron.forward").font(.system(size: 10, weight: .semibold))
+                        }
+                        .foregroundStyle(Color.ppAccentText)
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .background(Color.homeBrand.opacity(0.075), in: RoundedRectangle(cornerRadius: HomeVisualTokens.quickActionCorner, style: .continuous))
-                    .contentShape(RoundedRectangle(cornerRadius: HomeVisualTokens.quickActionCorner, style: .continuous))
+                    .background(Color.ppSoftRose, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(HomeCardPressStyle())
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("home.shortcuts.\(primary.rawValue)")
             }
-
             let alternatives = Array(routes.dropFirst())
-            VStack(spacing: 0) {
-                ForEach(alternatives) { route in
-                    if route != alternatives.first {
-                        Divider().padding(.horizontal, 12).accessibilityHidden(true)
-                    }
-                    Button { onSelect(route) } label: {
-                        Group {
-                            if typeSize.isAccessibilitySize {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    HStack {
-                                        icon(route, featured: false)
-                                        Spacer(minLength: 0)
-                                        routeChevron
-                                    }
-                                    routeCopy(route, featured: false)
-                                }
-                            } else {
-                                HStack(spacing: 11) {
+            if !alternatives.isEmpty {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .topLeading),
+                                           count: typeSize.isAccessibilitySize ? 1 : 2), alignment: .leading, spacing: 8) {
+                    ForEach(alternatives) { route in
+                        Button { onSelect(route) } label: {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
                                     icon(route, featured: false)
-                                    routeCopy(route, featured: false)
                                     Spacer(minLength: 0)
-                                    routeChevron
+                                    Image(systemName: "chevron.forward")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(Color.homeTextSecondary)
+                                        .accessibilityHidden(true)
                                 }
+                                routeCopy(route, featured: false)
                             }
+                            .padding(12)
+                            .frame(maxWidth: .infinity, minHeight: 100, alignment: .topLeading)
+                            .background(Color.homeSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .contentShape(Rectangle())
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 9)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
+                        .buttonStyle(HomeCardPressStyle())
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("home.shortcuts.\(route.rawValue)")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("home.shortcuts.\(route.rawValue)")
                 }
             }
-            .background(Color.homeSurface, in: RoundedRectangle(cornerRadius: HomeVisualTokens.quickActionCorner, style: .continuous))
         }
-        .padding(12)
-        .background(Color.homeRaisedSurface, in: RoundedRectangle(cornerRadius: HomeVisualTokens.quickActionCorner, style: .continuous))
         .accessibilityElement(children: .contain)
-    }
-
-    private var routeChevron: some View {
-        Image(systemName: "chevron.forward")
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(Color.homeTextSecondary)
-            .accessibilityHidden(true)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: routes)
     }
 
     private func routeCopy(_ route: HomeSmartShortcut, featured: Bool) -> some View {
-        VStack(alignment: .leading, spacing: featured ? 3 : 2) {
+        VStack(alignment: .leading, spacing: 3) {
             Text(title(route))
-                .font(featured ? HomeFont.bold(20) : HomeFont.medium(16))
+                .font(featured ? HomeFont.bold(23) : HomeFont.semiBold(16))
                 .foregroundStyle(Color.homeTextPrimary)
             Text(detail(route))
-                .font(HomeFont.regular(featured ? 14 : 13))
+                .font(HomeFont.regular(featured ? 15 : 13))
                 .foregroundStyle(Color.homeTextSecondary)
         }
         .fixedSize(horizontal: false, vertical: true)
+        .multilineTextAlignment(.leading)
     }
 
     private func icon(_ route: HomeSmartShortcut, featured: Bool) -> some View {
         Image(systemName: symbol(route))
-            .font(.system(size: featured ? 23 : 17, weight: .semibold))
-            .foregroundStyle(Color.homeBrand)
-            .frame(width: featured ? 52 : 38, height: featured ? 52 : 38)
-            .background(Color.homeBrand.opacity(0.10), in: RoundedRectangle(cornerRadius: HomeVisualTokens.quickActionIconCorner, style: .continuous))
+            .font(.system(size: featured ? 25 : 17, weight: .semibold))
+            .foregroundStyle(Color.ppAccentText)
+            .frame(width: featured ? 54 : 36, height: featured ? 54 : 36)
+            .background(Color.homeBrand.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .accessibilityHidden(true)
     }
 
@@ -2472,12 +2515,17 @@ private struct HomeSmartShortcutDeck: View {
     }
 
     private func detail(_ route: HomeSmartShortcut) -> String {
-        copy("home_shortcuts_\(route.rawValue)_detail", "")
+        if route == .trackOrder, let status = orderStatus, !status.isEmpty { return status }
+        if route == .care, let careDetail, !careDetail.isEmpty { return careDetail }
+        if route == .cart, cartCount > 0 {
+            return String(format: copy("home_shortcuts_cart_count", "%d in your cart"), cartCount)
+        }
+        return copy("home_shortcuts_\(route.rawValue)_detail", "")
     }
 
     private func symbol(_ route: HomeSmartShortcut) -> String {
         switch route {
-        case .trackOrder: return "truck.box"
+        case .trackOrder: return "shippingbox"
         case .cart: return "cart"
         case .pets: return "pawprint"
         case .care: return "heart.text.square"

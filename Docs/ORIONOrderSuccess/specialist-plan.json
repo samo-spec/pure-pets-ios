@@ -1,0 +1,119 @@
+{
+  "valid": true,
+  "status": "PLAN_READY",
+  "requestSha256": "a58fd1c755aa860fd1aee36a66b70aff86f450f125881a337a51e9b65a69c164",
+  "specialists": [
+    {
+      "id": "orion",
+      "title": "Orchestration",
+      "criteria": [
+        "scope-ownership",
+        "source-baseline",
+        "omega-plan",
+        "defect-convergence",
+        "handoff"
+      ],
+      "target": 100
+    },
+    {
+      "id": "orion-brand-steward",
+      "title": "Brand Steward",
+      "criteria": [
+        "token-provenance",
+        "contrast-states",
+        "type-locale",
+        "asset-authority",
+        "cross-screen-identity"
+      ],
+      "target": 100
+    },
+    {
+      "id": "orion-creative-director",
+      "title": "Creative Director",
+      "criteria": [
+        "product-dna",
+        "mechanism-divergence",
+        "comparative-falsification",
+        "rendered-critique",
+        "concept-synthesis"
+      ],
+      "target": 100
+    },
+    {
+      "id": "orion-motion-director",
+      "title": "Motion Director",
+      "criteria": [
+        "causal-transition",
+        "interrupt-reversal",
+        "reduce-motion",
+        "frame-profile",
+        "lifecycle-cancellation"
+      ],
+      "target": 100
+    },
+    {
+      "id": "orion-native-ux-intelligence",
+      "title": "Native UX Intelligence",
+      "criteria": [
+        "task-navigation",
+        "async-recovery",
+        "focus-ime",
+        "assistive-technology",
+        "adaptive-rtl"
+      ],
+      "target": 100
+    },
+    {
+      "id": "orion-parity",
+      "title": "Parity",
+      "criteria": [
+        "behavior-ledger",
+        "contract-preservation",
+        "action-coverage",
+        "state-owner",
+        "regression-diff"
+      ],
+      "target": 100
+    },
+    {
+      "id": "orion-proof",
+      "title": "Independent Proof",
+      "criteria": [
+        "artifact-integrity",
+        "target-binding",
+        "attester-independence",
+        "freshness",
+        "zero-open-defects"
+      ],
+      "target": 100
+    },
+    {
+      "id": "orion-studio",
+      "title": "Native Studio",
+      "criteria": [
+        "native-source",
+        "component-integration",
+        "state-coverage",
+        "build-test",
+        "performance"
+      ],
+      "target": 100
+    },
+    {
+      "id": "orion-visual-lab",
+      "title": "Visual Lab",
+      "criteria": [
+        "actual-render",
+        "appearance-pair",
+        "locale-size-matrix",
+        "pixel-regions",
+        "capture-provenance"
+      ],
+      "target": 100
+    }
+  ],
+  "targetCertified": false,
+  "verifiedScore": null,
+  "errors": [],
+  "readOnly": true
+}

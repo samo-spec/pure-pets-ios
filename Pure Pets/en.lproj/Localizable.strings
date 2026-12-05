@@ -216,7 +216,7 @@
 "SearchNoResultsTitle" = "No results";
 "SearchHere" = "Search here";
 "SearchPlaceholder" = "Search pets, accessories, services, vets";
-"SearchPlaceholderModern" = "Search pets, services, or accessories";
+"SearchPlaceholderModern" = "Search Pure Pets";
 "SelectCountryTitle" = "Select your country";
 "Select_address" = "Choose the Title";
 "Send" = "Send";
@@ -2976,7 +2976,7 @@
 
 /* ── Search Empty State ── */
 "SearchStartTitle" = "Start Searching";
-"SearchStartSubtitle" = "Type above to find pets, accessories, and services";
+"SearchStartSubtitle" = "Use the search field to find pets, accessories, and services.";
 "SearchNoResultsTitle" = "No Results Found";
 "SearchNoResultsMessage_fmt" = "No results found for \"%@\"";
 
@@ -4225,6 +4225,7 @@
 "checkout_summary_receipt_label" = "Total details";
 "checkout_context_review_order" = "Review order";
 "checkout_context_review_meta_format" = "%ld items · Tap to view details";
+"checkout_context_review_expanded_meta_format" = "%ld items · Tap to hide details";
 "checkout_context_review_payment_hint" = "Review payment details before continuing";
 "checkout_context_quantity" = "Qty";
 "checkout_context_fallback_item" = "PurePets item";
@@ -6432,3 +6433,33 @@
 "passport_guided_unit_g" = "g";
 "passport_guided_unit_cup" = "cup";
 "passport_guided_unit_cm" = "cm";
+
+/* AION Home companion and next-action surfaces */
+"home_adopt_new_eyebrow" = "A new beginning";
+"home_shortcuts_next" = "Your next step";
+"home_shortcuts_open" = "Open";
+"home_shortcuts_cart_count" = "%d in your cart";
+
+/* ORION confirmed order receipt */
+"order_success_title" = "Order placed successfully";
+"order_success_subtitle" = "Thank you for shopping with Pure Pets.";
+"order_success_reference" = "Order reference";
+"order_success_payment_label" = "Payment";
+"order_success_payment_unknown" = "Your order has been placed. Check your order details for the latest payment status.";
+"order_success_next_steps" = "What happens next";
+"order_success_received" = "Order received";
+"order_success_preparation" = "Next: preparation by the provider";
+"order_success_delivery" = "Then: delivery and handover";
+"order_success_tracking_hint" = "Open your order for the latest confirmed progress and delivery updates.";
+"order_success_home" = "Back to Home";
+
+"profile_workspace_unsaved" = "Unsaved changes — tap Save to apply.";
+"profile_workspace_no_changes" = "No unsaved changes";
+"profile_workspace_addresses" = "Saved addresses";
+"profile_workspace_pets" = "My pets";
+
+/* PURA V3 independent emergency guidance */
+"pura_v3_emergency_guidance_en" = "Seek emergency veterinary care immediately. Keep your pet calm and minimize handling during transport. Do not give medication or force food or water, and do not wait for symptoms to improve.";
+"pura_v3_emergency_guidance_ar" = "توجّه إلى أقرب طبيب بيطري للطوارئ فورًا. قلّل التعامل مع الحيوان وحافظ على هدوئه أثناء النقل. لا تعطِه أدوية أو طعامًا أو ماءً بالقوة، ولا تنتظر تحسّن الأعراض.";
+
+"pura_v3_open_form" = "Fill preferences";

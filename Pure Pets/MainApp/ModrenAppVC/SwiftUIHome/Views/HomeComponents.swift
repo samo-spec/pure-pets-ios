@@ -2915,7 +2915,7 @@ struct HomeCategoriesStripView: View {
             withAnimation(selectionAnimation) { onSelect(category) }
         } label: {
             HStack(spacing: PPSpace.xs) {
-                Image(systemName: isSelected ? "checkmark.circle.fill" : HomeCategoryModel.indicatorSymbol(for: category))
+                Image(systemName: isSelected ? "checkmark.square.fill" : HomeCategoryModel.indicatorSymbol(for: category))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(isSelected ? Color.ppAccentText : Color.homeTextSecondary)
                     .accessibilityHidden(true)
@@ -2932,7 +2932,7 @@ struct HomeCategoriesStripView: View {
                     selectionSurface
                 }
             }
-            .contentShape(RoundedRectangle(cornerRadius: HomeVisualTokens.compactCardCorner, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: HomeVisualTokens.compactCardCorner + PPSpace.xs, style: .continuous))
         }
         .buttonStyle(HomeCardPressStyle())
         .accessibilityElement(children: .ignore)
@@ -2943,8 +2943,9 @@ struct HomeCategoriesStripView: View {
 
     @ViewBuilder
     private var selectionSurface: some View {
-        let surface = Capsule().fill(Color.ppSoftRose)
-            .overlay { Capsule().strokeBorder(contrast == .increased ? Color.ppAccentText : Color.clear) }
+        let shape = RoundedRectangle(cornerRadius: HomeVisualTokens.compactCardCorner + PPSpace.xs, style: .continuous)
+        let surface = shape.fill(Color.ppSoftRose)
+            .overlay { shape.strokeBorder(contrast == .increased ? Color.ppAccentText : Color.clear) }
         if motionIsDisabled { surface }
         else { surface.matchedGeometryEffect(id: "home.category.selection", in: focusNamespace) }
     }

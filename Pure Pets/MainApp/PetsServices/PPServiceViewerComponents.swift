@@ -24,18 +24,21 @@ struct PPServiceViewerTopBar: View {
                 Image(systemName: "chevron.backward")
                     .font(.system(size: 18, weight: .semibold))
                     .frame(width: 44, height: 44)
+                    .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
                     .contentShape(Rectangle())
             }
             .accessibilityLabel(PPServiceViewerL10n.text("Back"))
 
             Text(PPServiceViewerL10n.text("service_view_default_title"))
                 .font(PPAccessoryTypography.subheadlineBold)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
 
             Button(action: onShare) {
                 Image(systemName: "square.and.arrow.up")
                     .font(.system(size: 18, weight: .medium))
                     .frame(width: 44, height: 44)
+                    .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
                     .contentShape(Rectangle())
             }
             .disabled(!canShare)
@@ -89,7 +92,11 @@ struct PPServiceViewerIntroduction: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .font(PPAccessoryTypography.subheadlineBold)
-            .foregroundStyle(snapshot.isLive ? Color.ppTextPrimary : Color.ppTextSecondary)
+            .foregroundStyle(snapshot.isLive ? Color.ppAccentText : Color.ppTextSecondary)
+            .padding(.horizontal, PPSpace.md)
+            .padding(.vertical, PPSpace.sm)
+            .background(snapshot.isLive ? Color.ppSoftRose : Color.ppSecondarySurface,
+                        in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
             .accessibilityElement(children: .combine)
 
             if snapshot.hasImage {
@@ -135,7 +142,9 @@ struct PPServiceViewerFacts: View {
                 fact(PPServiceViewerL10n.text("service_view_available_date"), value: date)
             }
         }
+        .padding(PPSpace.base)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
         .multilineTextAlignment(.leading)
     }
 
@@ -271,6 +280,23 @@ struct PPServiceViewerRecovery: View {
     }
 }
 
+struct PPServiceViewerRatingStars: View {
+    let rating: Double
+
+    var body: some View {
+        HStack(spacing: PPSpace.xs) {
+            ForEach(0..<5) { index in
+                let remaining = rating - Double(index)
+                Image(systemName: remaining >= 0.75 ? "star.fill" :
+                    (remaining >= 0.25 ? "star.leadinghalf.filled" : "star"))
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(remaining >= 0.25 ? Color.ppAccentText : Color.ppTextSecondary)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 struct PPServiceViewerReviewRow: View {
     let item: PPServiceViewerReviewItem
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -291,10 +317,12 @@ struct PPServiceViewerReviewRow: View {
                 Text(item.userName.isEmpty ? PPServiceViewerL10n.text("service_view_review_anonymous") : item.userName)
                     .font(PPAccessoryTypography.bodyBold)
                     .foregroundStyle(Color.ppTextPrimary)
-                Label(PPServiceViewerL10n.format("service_note_rating_format",
-                        PPServiceViewerL10n.number(Double(item.rating))), systemImage: "star.fill")
+                PPServiceViewerRatingStars(rating: Double(item.rating))
+                Text(PPServiceViewerL10n.format("service_note_rating_format",
+                        PPServiceViewerL10n.number(Double(item.rating))))
                     .font(PPAccessoryTypography.caption)
                     .foregroundStyle(Color.ppTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
           }

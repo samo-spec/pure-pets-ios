@@ -3076,8 +3076,12 @@ private struct PPUniversalCardRenderer: View {
     @ScaledMetric(relativeTo: .headline) private var homeTitleMinimumHeight: CGFloat = 26
     @ScaledMetric(relativeTo: .caption) private var discoveryNoticeMinimumHeight: CGFloat = 32
 
+    private var isCareMedicine: Bool {
+        store.viewModel?.modelType == "VetMedicineModel"
+    }
+
     private var cardRadius: CGFloat {
-        PPUniversalCardMetrics.cornerRadius
+        isCareMedicine ? 20 : PPUniversalCardMetrics.cornerRadius
     }
     private var mediaBottomRadius: CGFloat {
         (isFoodPresentation || isProductCommercePresentation) ? 0 : (isAdsMode ? 8 : 12)
@@ -3403,11 +3407,34 @@ private struct PPUniversalCardRenderer: View {
 
     @ViewBuilder
     private var discoveryInformation: some View {
-        if (isFoodPresentation || isProductCommercePresentation) && !isAdsMode {
+        if isCareMedicine {
+            careMedicineInformation
+        } else if (isFoodPresentation || isProductCommercePresentation) && !isAdsMode {
             foodInformation
         } else {
             petAdvertisementInformation
         }
+    }
+
+    // Care-only composition: package identity, factual availability and one
+    // existing details action. The measuring renderer takes this exact path.
+    private var careMedicineInformation: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            discoveryTitle
+            if let subtitle = discoveryText(store.model.subtitle) {
+                discoverySecondaryText(subtitle)
+            }
+            Rectangle()
+                .fill(store.palette.accent.opacity(0.16))
+                .frame(height: 1)
+                .accessibilityHidden(true)
+            foodPurchaseInformation
+            if showsBottomCTA && !store.isContextFocused {
+                foodPrimaryAction
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// A package, its sellable identity, then one purchase decision. Identity and
@@ -5942,7 +5969,7 @@ private struct PPUniversalCardRenderer: View {
 
     private var standardActionHeight: CGFloat {
         guard usesProductCardActionStyle || store.isHomePresentation else {
-            return dynamicTypeSize.isAccessibilitySize ? 52 : (HomeVisualTokens.minimumTouchTarget - 4)
+            return dynamicTypeSize.isAccessibilitySize ? 52 : (isCareMedicine ? 44 : HomeVisualTokens.minimumTouchTarget - 4)
         }
         return universalCardActionHeight
     }
@@ -5976,7 +6003,7 @@ private struct PPUniversalCardRenderer: View {
 
     private var actionShape: RoundedRectangle {
         RoundedRectangle(
-            cornerRadius: isAdAction ? HomeVisualTokens.advertisementActionCorner : 16,
+            cornerRadius: isCareMedicine ? 12 : (isAdAction ? HomeVisualTokens.advertisementActionCorner : 16),
             style: .continuous
         )
     }
@@ -6957,7 +6984,9 @@ public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMe
         let model = snapshot.model
         let isSold = (viewModel.modelObject as? PetAd)?.isSold ?? false
         var keyParts: [String] = []
-        keyParts.append("discovery-v4")
+        keyParts.append("discovery-v5")
+        let isCareMedicine = viewModel.modelType == "VetMedicineModel"
+        keyParts.append(String(isCareMedicine))
         keyParts.append(model.id)
         keyParts.append(String(describing: width))
         keyParts.append(contentSizeCategory)
@@ -6988,8 +7017,9 @@ public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMe
         if let cached = discoverySizingCache.object(forKey: key) { return CGFloat(cached.doubleValue) }
         let measurementStore = PPUniversalCardStore(
             model: model, context: snapshot.context, layout: .pinterest,
-            discountStyle: snapshot.discountStyle, palette: .purePets, actions: .init()
+            discountStyle: snapshot.discountStyle, palette: isCareMedicine ? .petCare : .purePets, actions: .init()
         )
+        measurementStore.usesCarePalette = isCareMedicine
         measurementStore.viewModel = viewModel
         measurementStore.isHomePresentation = false
         let root = PPUniversalCardRenderer(

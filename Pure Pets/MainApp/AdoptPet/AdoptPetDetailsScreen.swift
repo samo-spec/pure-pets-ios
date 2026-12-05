@@ -213,11 +213,8 @@ private struct AdoptPetDetails_iPhone: View {
                 .background(Color.ppBackground)
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 0) {
-                    heroGallerySection
-                        .frame(maxWidth: .infinity)
-                        .frame(height: heroHeight)
-                        .clipped()
-                    VStack(alignment: .leading, spacing: 24) {
+                    omegaGallery
+                    VStack(alignment: .leading, spacing: 20) {
                         profileIdentityCard
                         factsSection
                         storySection
@@ -240,7 +237,16 @@ private struct AdoptPetDetails_iPhone: View {
     }
 
     private var heroHeight: CGFloat {
-        dynamicTypeSize.isAccessibilitySize ? 340 : 400
+        dynamicTypeSize.isAccessibilitySize ? 280 : 320
+    }
+
+    private var omegaGallery: some View {
+        heroGallerySection
+            .frame(maxWidth: .infinity)
+            .frame(height: heroHeight)
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .padding(.horizontal, PPSpace.screenMargin)
+            .padding(.top, 8)
     }
 
     private var galleryImages: [AdoptionGalleryImage] {
@@ -363,7 +369,7 @@ private struct AdoptPetDetails_iPhone: View {
                 .foregroundStyle(Color.ppTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 3)
-            Divider().padding(.top, 6)
+            Divider().padding(.top, 3)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -377,8 +383,15 @@ private struct AdoptPetDetails_iPhone: View {
             let columns = dynamicTypeSize.isAccessibilitySize
                 ? [GridItem(.flexible(), alignment: .leading)]
                 : [GridItem(.adaptive(minimum: 142), spacing: 12, alignment: .leading)]
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
                 ForEach(facts) { fact in
+                    omegaFactTile(fact)
+                }
+            }
+        }
+    }
+
+    private func omegaFactTile(_ fact: AdoptionDetailFact) -> some View {
                     HStack(alignment: .top, spacing: 9) {
                         Image(systemName: fact.symbol)
                             .font(.system(size: 17, weight: .medium))
@@ -399,11 +412,9 @@ private struct AdoptPetDetails_iPhone: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityElement(children: .combine)
-                }
-            }
-            .padding(16)
-            .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        }
+                    .padding(12)
+                    .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 16))
+                    .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.ppBorder, lineWidth: 0.75))
     }
 
     // MARK: - Story Section
@@ -498,7 +509,7 @@ private struct AdoptPetDetails_iPhone: View {
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(Color.ppQuickActionAdoption)
                 Text(PPAdoptLang("community_adoption_safety_title"))
-                    .font(AdoptFont.bold(13, relativeTo: .subheadline))
+                    .font(AdoptFont.bold(19, relativeTo: .headline))
                     .foregroundStyle(Color.ppTextPrimary)
             }
 
@@ -509,6 +520,7 @@ private struct AdoptPetDetails_iPhone: View {
             }
         }
         .padding(PPSpace.base)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.ppQuickActionAdoption.opacity(colorScheme == .dark ? 0.12 : 0.06), in: RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
@@ -523,7 +535,7 @@ private struct AdoptPetDetails_iPhone: View {
                 .foregroundStyle(Color.ppQuickActionAdoption)
                 .padding(.top, 2)
             Text(text)
-                .font(AdoptFont.regular(12, relativeTo: .caption))
+                .font(AdoptFont.regular(15, relativeTo: .body))
                 .foregroundStyle(Color.ppTextSecondary)
                 .lineSpacing(2)
         }
@@ -545,7 +557,8 @@ private struct AdoptPetDetails_iPhone: View {
                 Image(systemName: layoutDirection == .rightToLeft ? "chevron.left" : "chevron.right")
                     .font(.system(size: 11, weight: .bold))
             }
-            .foregroundStyle(Color.ppTextTertiary)
+            .foregroundStyle(Color.ppTextSecondary)
+            .frame(minHeight: 44)
             .padding(.horizontal, PPSpace.md)
             .padding(.vertical, 12)
         }

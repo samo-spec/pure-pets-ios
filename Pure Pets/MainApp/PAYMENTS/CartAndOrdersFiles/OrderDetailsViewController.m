@@ -30,6 +30,7 @@
 #import "CountryModel.h"
 #import "CartManager.h"
 #import "PPHomeViewController.h"
+#import "PPOrderDetailsRouter.h"
 #import "Styling.h"
 #import "PPFirebaseSessionBridge.h"
 #import <AudioToolbox/AudioToolbox.h>
@@ -4153,28 +4154,14 @@ NSString *PPOrderTimelineSubtitle(PPOrderTimelineEvent *event)
 {
     if (self.didShowEntryPresentation || self.entryPresentationState == PPOrderDetailsEntryPresentationStateNone) return;
 
-    self.didShowEntryPresentation = YES;
     NSString *message = self.entryPresentationMessage.length > 0 ? self.entryPresentationMessage : kLang(@"order_paid_success_subtitle");
     if (self.entryPresentationState == PPOrderDetailsEntryPresentationStateCheckoutSuccess) {
-        BOOL shouldPlayCheckoutSuccessConfetti = [self pp_isPushedFromPaymentSelectionViewController];
-        if (shouldPlayCheckoutSuccessConfetti && message.length > 0) {
-            __weak typeof(self) weakSelf = self;
-            [PPAlertHelper showSuccessIn:self
-                                   title:kLang(@"Success")
-                                subtitle:message
-                                OKAction:^(__unused NSString * _Nullable text, __unused BOOL didConfirm) {
-                __strong typeof(weakSelf) strongSelf = weakSelf;
-                if (!strongSelf || !strongSelf.isOrderDetailsScreenVisible) {
-                    return;
-                }
-                [strongSelf pp_playCheckoutSuccessConfettiIfNeeded];
-            }];
-        } else {
-            [self showSuccessMessage:message];
-        }
+        // Retain the entry state until the full-screen receipt can actually present.
+        if (![PPOrderDetailsRouter presentCheckoutSuccessFrom:self order:self.order message:message]) return;
     } else if (self.entryPresentationState == PPOrderDetailsEntryPresentationStateVerificationPending) {
         [self showInfoMessage:message];
     }
+    self.didShowEntryPresentation = YES;
     self.entryPresentationState = PPOrderDetailsEntryPresentationStateNone;
 }
 

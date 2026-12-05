@@ -243,7 +243,7 @@ static NSString *PPPetCareNormalizedText(NSString *value)
 {
     UICollectionViewFlowLayout *layout = [[UICollectionViewFlowLayout alloc] init];
     layout.minimumLineSpacing = PPSpaceBase;
-    layout.minimumInteritemSpacing = PPSpaceMD;
+    layout.minimumInteritemSpacing = PPSpaceBase;
     layout.sectionInset = UIEdgeInsetsMake(PPSpaceSM, PPScreenMargin, PPSpaceXL, PPScreenMargin);
     self.collectionView = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:layout];
     self.collectionView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -326,7 +326,7 @@ static NSString *PPPetCareNormalizedText(NSString *value)
 {
     self.view.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     self.collectionView.semanticContentAttribute = self.view.semanticContentAttribute;
-    self.view.backgroundColor = PPPetCareDynamicHex(255, 255, 255, 1, 14, 11, 12, 1);
+    self.view.backgroundColor = PPPetCareCanvasColor();
     self.collectionView.backgroundColor = UIColor.clearColor;
     self.title = nil;
     self.navigationItem.title = nil;
@@ -1140,7 +1140,7 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     if (self.selectedSection == PPPetCareInitialSectionMedicines) {
         BOOL accessibility = PPPetCareUsesAccessibilityLayout(self.traitCollection);
         NSInteger columns = accessibility ? 1 : (available >= 680 ? 3 : (available >= 344 ? 2 : 1));
-        CGFloat itemWidth = floor((available - (columns - 1) * PPSpaceMD) / columns);
+        CGFloat itemWidth = floor((available - (columns - 1) * ((UICollectionViewFlowLayout *)collectionViewLayout).minimumInteritemSpacing) / columns);
         if (@available(iOS 16.0, *)) {
             if (indexPath.item < self.filteredMedicines.count) {
                 VetMedicineModel *medicine = self.filteredMedicines[indexPath.item];
@@ -1376,8 +1376,8 @@ presentingViewController:self
     vm.imageURL = medicine.imageUrl ?: @"";
     vm.blurHash = medicine.blurHash ?: @"";
     vm.placeholder = [UIImage imageNamed:@"petcare_placeholder"];
-    vm.preferredAspectRatio = 0.78;
-    vm.imageSize = CGSizeMake(1.0, 0.78);
+    vm.preferredAspectRatio = 1.0;
+    vm.imageSize = CGSizeMake(1.0, 1.0);
     vm.itemQuantitiy = MAX(medicine.stockQuantity, 0);
     vm.availabilityText = medicine.isAvailable && medicine.stockQuantity > 0
         ? PPPetCareLocalized(@"pet_care_medicine_available", @"Available")

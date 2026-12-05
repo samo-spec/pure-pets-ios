@@ -155,7 +155,10 @@ class OrderingContracts(unittest.TestCase):
         self.assertIn('contentStack.addArrangedSubview(pricingBreakdownStack)', self.summary)
         self.assertNotIn('itemsContainer.addSubview(pricingBreakdownStack)', self.summary)
         self.assertIn('self.pricingBreakdownStack.isHidden = !hasItems', self.summary)
-        self.assertIn('actionMaximumWidthConstraint?.isActive = !shouldStack', self.summary)
+        self.assertIn('decisionStack.axis = .vertical', self.summary)
+        self.assertIn('decisionStack.alignment = .fill', self.summary)
+        self.assertIn('decisionStack.addArrangedSubview(actionButton)', self.summary)
+        self.assertNotIn('actionMaximumWidthConstraint', self.summary)
 
     def test_hidden_checkout_actions_do_not_require_nonzero_stack_height(self):
         body = method(self.checkout, 'pp_reviewActionButtonWithTitle')
@@ -173,8 +176,11 @@ class OrderingContracts(unittest.TestCase):
         body = self.summary.split('private func updateAdaptiveDecisionLayout()', 1)[1]
         body = body.split('private func updateShadowPath()', 1)[0]
         self.assertNotIn('totalLabel.intrinsicContentSize', body)
-        self.assertIn('guard bounds.width.isFinite, bounds.width > 1 else { return }', body)
-        self.assertLess(body.index('guard decisionStack.axis != nextAxis'), body.index('actionMinimumWidthConstraint?.isActive'))
+        self.assertIn('guard width.isFinite, width > 1 else { return }', body)
+        self.assertIn('superview?.bounds.width ?? bounds.width', body)
+        self.assertIn('size(withAttributes:', body)
+        self.assertLess(body.index('lastAdaptiveLayoutWidth = width'), body.index('totalStack.axis = shouldStack'))
+        self.assertNotIn('layoutIfNeeded()', body)
 
     def test_new_copy_has_arabic_english_and_matching_format_arguments(self):
         sources = '\n'.join([self.checkout, self.cell, self.cart, self.form, self.picker, self.map])

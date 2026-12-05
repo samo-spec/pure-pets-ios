@@ -145,8 +145,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 + (void)playSoundWithName:(NSString *)name type:(NSString *)type;
 
-+ (void)sendPromptToGemini:(NSString *)prompt
-                completion:(void (^)(NSString *responseText, NSError *error))completion;
+
 
 + (NSTextAlignment)setAligment ;
 
