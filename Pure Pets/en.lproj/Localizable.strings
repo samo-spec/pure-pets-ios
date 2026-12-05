@@ -6459,7 +6459,50 @@
 "profile_workspace_pets" = "My pets";
 
 /* PURA V3 independent emergency guidance */
-"pura_v3_emergency_guidance_en" = "Seek emergency veterinary care immediately. Keep your pet calm and minimize handling during transport. Do not give medication or force food or water, and do not wait for symptoms to improve.";
-"pura_v3_emergency_guidance_ar" = "توجّه إلى أقرب طبيب بيطري للطوارئ فورًا. قلّل التعامل مع الحيوان وحافظ على هدوئه أثناء النقل. لا تعطِه أدوية أو طعامًا أو ماءً بالقوة، ولا تنتظر تحسّن الأعراض.";
+"pura_v3_emergency_guidance_en" = "If these signs are happening now or have just occurred, seek emergency veterinary care immediately. Do not wait for the app. Do not give medication or induce vomiting unless a veterinarian directs you.";
+"pura_v3_emergency_guidance_ar" = "إذا كانت هذه العلامات تحدث الآن أو حدثت للتو، توجّه فورًا إلى طبيب بيطري للطوارئ. لا تنتظر رد التطبيق. لا تعطِ دواءً أو تحاول إحداث القيء دون تعليمات بيطرية.";
 
 "pura_v3_open_form" = "Fill preferences";
+
+// ORION Living Companion
+"home_living_welcome" = "My companion";
+"home_living_welcome_detail" = "Profile and care reminders";
+"home_living_saved_activity" = "Saved activity";
+"home_living_activity" = "Also in progress";
+"home_living_explore" = "Explore Pure Pets";
+"home_living_order_progress" = "Order progress";
+"home_living_offline_title" = "You’re viewing saved information";
+"home_living_offline_detail" = "Some information may be out of date.";
+"home_living_order_title" = "Your order is in progress";
+"home_living_care_passed" = "A reminder’s scheduled date has passed";
+"home_living_care_upcoming" = "Review an upcoming care reminder";
+"home_living_cart_title" = "Continue where you left off";
+"home_living_search_title" = "What does your pet need?";
+"home_living_stores_title" = "Discover pet stores";
+"home_living_stores_detail" = "Explore pet stores on Pure Pets.";
+"home_living_your_order" = "Your order";
+"home_living_order_stage_format" = "Step %1$d of %2$d";
+"home_living_destination_stores" = "Stores";
+"home_living_destination_services" = "Services";
+"home_living_destination_supplies" = "Supplies";
+"home_living_retry" = "Try again";
+"home_living_review_profile" = "Open pet profile";
+"home_living_view_cart" = "View cart";
+
+/* ORION — Search workspace */
+"SearchDockIdleTitle" = "Find what your pet needs";
+"SearchDockIdleSubtitle" = "Search listings, services or accessories. Choose a scope to refine your results.";
+"SearchDockExamples" = "Try searching for";
+"SearchDockExampleFood" = "Cat food";
+"SearchDockExampleLitter" = "Cat litter";
+"SearchDockExampleToys" = "Pet toys";
+"SearchDockExampleGrooming" = "Grooming";
+"SearchDockExampleBoarding" = "Pet boarding";
+"SearchDockExampleTraining" = "Pet training";
+"SearchDockExampleCats" = "Cats";
+"SearchDockExampleDogs" = "Dogs";
+"SearchDockExampleBirds" = "Birds";
+"SearchDockNoMatchesHint" = "Try another keyword or switch to another category.";
+"SearchDockChangeQuery" = "Change search";
+"SearchDockPhotoErrorTitle" = "Photo search unavailable";
+"SearchDockPhotoLoading" = "Looking for matching listings. You can start a text search instead.";

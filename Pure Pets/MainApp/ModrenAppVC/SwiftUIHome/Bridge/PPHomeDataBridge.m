@@ -568,6 +568,7 @@ static NSString * const PPHomeBridgeConfigTitleModeKey = @"titleViewMode";
 static NSString * const PPHomeBridgeConfigPremiumCareVisibleKey = @"premiumCareVisible";
 static NSString * const PPHomeBridgeConfigNovaFloatingVisibleKey = @"novaFloatingVisible";
 static NSString * const PPHomeBridgeConfigBackgroundGlowsFadedKey = @"backgroundGlowsFaded";
+static NSString * const PPHomeBridgeConfigLivingCompanionKey = @"useLivingCompanion";
 static NSString * const PPHomeBridgeConfigNovaUseGenkitKey = @"novaUseGenkit";
 
 static NSString * const PPHomeBridgeLatitudeKey = @"pp.home.nearby.latitude";
@@ -1559,6 +1560,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
             payload[@"pureLensVisible"],
             YES
         );
+    BOOL useLivingCompanion = PPHomeBridgeBoolValue(payload[PPHomeBridgeConfigLivingCompanionKey], YES);
     BOOL novaUseGenkit =
         PPHomeBridgeBoolValue(
             payload[PPHomeBridgeConfigNovaUseGenkitKey],
@@ -1580,7 +1582,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
                                           forKey:@"pp_nova_use_genkit"];
     if (self.homeConfigDidChange) {
         self.homeConfigDidChange(merged, titleMode, premiumCareVisible,
-                                 novaVisible, glowsFaded, pureLensVisible, self.hasLocalHomeConfig);
+                                 novaVisible, glowsFaded, pureLensVisible, useLivingCompanion, self.hasLocalHomeConfig);
     }
 }
 
@@ -1659,6 +1661,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
         PPHomeBridgeBoolValue(data[@"backgroundGlowsFaded"], NO);
     BOOL pureLensVisible =
         PPHomeBridgeBoolValue(data[@"pureLensVisible"], YES);
+    BOOL useLivingCompanion = PPHomeBridgeBoolValue(data[PPHomeBridgeConfigLivingCompanionKey], YES);
     BOOL novaUseGenkit =
         PPHomeBridgeBoolValue(data[@"novaUseGenkit"], YES);
     NSString *titleMode = [data[@"titleViewMode"] isKindOfClass:NSString.class]
@@ -1681,6 +1684,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
             PPHomeBridgeConfigNovaFloatingVisibleKey : @(novaVisible),
             PPHomeBridgeConfigBackgroundGlowsFadedKey : @(glowsFaded),
             @"pureLensVisible" : @(pureLensVisible),
+            PPHomeBridgeConfigLivingCompanionKey : @(useLivingCompanion),
             PPHomeBridgeConfigNovaUseGenkitKey : @(novaUseGenkit),
         };
         [NSUserDefaults.standardUserDefaults setObject:cachePayload
@@ -1693,7 +1697,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
 
     if (self.homeConfigDidChange) {
         self.homeConfigDidChange(merged, titleMode, premiumCareVisible,
-                                 novaVisible, glowsFaded, pureLensVisible, fromCache);
+                                 novaVisible, glowsFaded, pureLensVisible, useLivingCompanion, fromCache);
     }
 }
 

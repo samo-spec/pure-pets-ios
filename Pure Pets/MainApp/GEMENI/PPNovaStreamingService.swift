@@ -174,34 +174,32 @@ indirect enum JSONValue: Codable, Sendable {
         Task {
             do {
                 let stream = try callable.stream(request)
-                var receivedResult = false
+                var receivedMetadata = false
 
                 for try await response in stream {
                     switch response {
                     case let .message(chunk):
-                        await Self.handleChunk(
-                            chunk.raw,
-                            onMetadata: onMetadata,
-                            onTextDelta: onTextDelta
-                        )
+                        let kind = chunk.raw["type"] as? String
+                        if kind == "metadata" {
+                            guard !receivedMetadata else { continue }
+                            receivedMetadata = true
+                        } else if kind == "text" {
+                            guard receivedMetadata else { continue }
+                        }
+                        Self.handleChunk(chunk.raw, onMetadata: onMetadata, onTextDelta: onTextDelta)
                     case let .result(result):
-                        receivedResult = true
                         let text: NSString? = (result.raw["text"] as? String).map { $0 as NSString }
                         let metadata: NSDictionary? =
                             (result.raw["metadata"] as? [String: Any]).map { $0 as NSDictionary }
-                        await MainActor.run {
-                            onComplete(text, metadata, nil)
+                        guard metadata != nil else {
+                            throw NSError(domain: "PPNovaStreamingService", code: -5, userInfo: [NSLocalizedDescriptionKey: "Missing final response metadata."])
                         }
+                        onComplete(text, metadata, nil)
+                        return // Exactly one terminal callback, even if more chunks arrive.
                     }
                 }
 
-                // Stream ended without a final `.result` — surface the absence
-                // rather than leave the completion handler stranded.
-                if !receivedResult {
-                    await MainActor.run {
-                        onComplete(nil, nil, nil)
-                    }
-                }
+                throw NSError(domain: "PPNovaStreamingService", code: -6, userInfo: [NSLocalizedDescriptionKey: "Stream ended before the final response."])
             } catch {
                 let nsError = error as NSError
                 await MainActor.run {

@@ -14,6 +14,7 @@
 #import "PPDesignTokens.h"
 #import "PPFirebaseSessionBridge.h"
 #import <AudioToolbox/AudioToolbox.h>
+#import <math.h>
 
 #ifndef PrimaryTextClr
 #define PrimaryTextClr (AppPrimaryTextClr ?: UIColor.labelColor)
@@ -83,7 +84,6 @@ static NSString *PPAlertTrimmedText(NSString *value) {
 @property (nonatomic, copy) NSString *iconSystemName;
 @property (nonatomic, strong) UIColor *badgeBackgroundColor;
 @property (nonatomic, strong) UIColor *badgeForegroundColor;
-@property (nonatomic, copy, nullable) NSString *eyebrowText;
 
 + (instancetype)appearanceForType:(PPAlertType)type;
 @end
@@ -95,33 +95,27 @@ static NSString *PPAlertTrimmedText(NSString *value) {
     switch (type) {
         case PPAlertTypeSuccess:
             appearance.accentColor = [UIColor ppSuccess];
-            appearance.iconSystemName = @"checkmark.seal.fill";
-            appearance.eyebrowText = [Language get:@"alert_eyebrow_success" alter:@"اكتمل"];
+            appearance.iconSystemName = @"checkmark";
             break;
         case PPAlertTypeError:
             appearance.accentColor = [UIColor ppError];
-            appearance.iconSystemName = @"xmark.seal.fill";
-            appearance.eyebrowText = [Language get:@"alert_eyebrow_error" alter:@"إجراء مطلوب"];
+            appearance.iconSystemName = @"exclamationmark.circle";
             break;
         case PPAlertTypeWarning:
             appearance.accentColor = [UIColor ppWarning];
-            appearance.iconSystemName = @"exclamationmark.triangle.fill";
-            appearance.eyebrowText = [Language get:@"alert_eyebrow_warning" alter:@"تتطلب المراجعة"];
+            appearance.iconSystemName = @"exclamationmark.triangle";
             break;
         case PPAlertTypeInfo:
             appearance.accentColor = AppPrimaryClr ?: [UIColor ppInfo];
-            appearance.iconSystemName = @"info.circle.fill";
-            appearance.eyebrowText = [Language get:@"alert_eyebrow_info" alter:@"معلومات"];
+            appearance.iconSystemName = @"info.circle";
             break;
         case PPAlertTypeConfirmation:
             appearance.accentColor = AppPrimaryClr ?: [UIColor systemBlueColor];
-            appearance.iconSystemName = @"questionmark.circle.fill";
-            appearance.eyebrowText = nil;
+            appearance.iconSystemName = @"questionmark.circle";
             break;
         case PPAlertTypeTextInput:
             appearance.accentColor = AppPrimaryClr ?: [UIColor systemBlueColor];
-            appearance.iconSystemName = @"square.and.pencil.circle.fill";
-            appearance.eyebrowText = nil;
+            appearance.iconSystemName = @"square.and.pencil";
             break;
     }
     appearance.badgeBackgroundColor = [appearance.accentColor colorWithAlphaComponent:0.12];
@@ -129,6 +123,50 @@ static NSString *PPAlertTrimmedText(NSString *value) {
     return appearance;
 }
 
+@end
+
+// MARK: - ORION Decision Surface
+
+static UIColor *PPAlertActionForeground(UIColor *background) {
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        UIColor *resolved = [background resolvedColorWithTraitCollection:traits];
+        CGFloat r = 0, g = 0, b = 0, a = 1, w = 0;
+        if (![resolved getRed:&r green:&g blue:&b alpha:&a]) {
+            if (![resolved getWhite:&w alpha:&a]) return UIColor.whiteColor;
+            r = g = b = w;
+        }
+        CGFloat (^linear)(CGFloat) = ^CGFloat(CGFloat c) {
+            return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
+        };
+        CGFloat luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+        return luminance > 0.179 ? UIColor.blackColor : UIColor.whiteColor;
+    }];
+}
+
+@interface PPAlertDecisionButton : UIButton
+@end
+@implementation PPAlertDecisionButton
+- (void)setHighlighted:(BOOL)highlighted {
+    [super setHighlighted:highlighted];
+    self.alpha = highlighted ? 0.76 : 1.0;
+}
+- (CGSize)intrinsicContentSize {
+    CGSize size = [super intrinsicContentSize];
+    CGFloat available = self.bounds.size.width - self.contentEdgeInsets.left - self.contentEdgeInsets.right;
+    if (available > 0) {
+        CGSize textSize = [self.titleLabel sizeThatFits:CGSizeMake(available, CGFLOAT_MAX)];
+        size.height = MAX(size.height, ceil(textSize.height) + self.contentEdgeInsets.top + self.contentEdgeInsets.bottom);
+    }
+    return size;
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat width = MAX(0, self.bounds.size.width - self.contentEdgeInsets.left - self.contentEdgeInsets.right);
+    if (fabs(self.titleLabel.preferredMaxLayoutWidth - width) > 0.5) {
+        self.titleLabel.preferredMaxLayoutWidth = width;
+        [self invalidateIntrinsicContentSize];
+    }
+}
 @end
 
 // MARK: - PPAlert View
@@ -146,13 +184,10 @@ static NSString *PPAlertTrimmedText(NSString *value) {
 @property (nonatomic, assign) UIKeyboardType keyboardType;
 @property (nonatomic, assign) BOOL shouldDismissOnBackgroundTap;
 
-@property (nonatomic, strong) UIVisualEffectView *backdropView;
 @property (nonatomic, strong) UIView *dimmingView;
 @property (nonatomic, strong) UIView *cardContainerView;
 @property (nonatomic, strong) UIView *badgeView;
 @property (nonatomic, strong) UIImageView *iconView;
-@property (nonatomic, strong, nullable) UIView *eyebrowCapsule;
-@property (nonatomic, strong, nullable) UILabel *eyebrowLabel;
 @property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, strong) UILabel *subtitleLabel;
 @property (nonatomic, strong) UIView *inputContainerView;
@@ -160,12 +195,12 @@ static NSString *PPAlertTrimmedText(NSString *value) {
 @property (nonatomic, strong) UILabel *footnoteLabel;
 @property (nonatomic, strong) UIStackView *buttonStackView;
 @property (nonatomic, strong) NSLayoutConstraint *cardCenterYConstraint;
-@property (nonatomic, strong) NSLayoutConstraint *cardWidthConstraint;
+@property (nonatomic, strong) UIScrollView *contentScrollView;
 
 @property (nonatomic, strong) PPAlertAppearance *appearance;
 @property (nonatomic, assign) BOOL didPreparePresentation;
 @property (nonatomic, assign) BOOL didRunPresentation;
-@property (nonatomic, assign) BOOL isPresentingAlert;
+@property (nonatomic, assign) BOOL isDismissingAlert;
 
 @end
 
@@ -241,7 +276,6 @@ static NSString *PPAlertTrimmedText(NSString *value) {
     [self buildHierarchy];
     [self applyStyling];
     [self buildActions];
-    [self registerForKeyboard];
     [self preparePresentationState];
     return self;
 }
@@ -253,117 +287,95 @@ static NSString *PPAlertTrimmedText(NSString *value) {
 #pragma mark - First-Principles Hierarchy Construction
 
 - (void)buildHierarchy {
-    // 1. Ambient Blur Backdrop
-    UIBlurEffect *backdropEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterial];
-    self.backdropView = [[UIVisualEffectView alloc] initWithEffect:backdropEffect];
-    self.backdropView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.backdropView.userInteractionEnabled = YES;
-    [self addSubview:self.backdropView];
-
-    // 2. Soft Dimming
+    // A single quiet decision surface; no full-screen blur or duplicate badge.
+    self.accessibilityViewIsModal = YES;
     self.dimmingView = [[UIView alloc] init];
     self.dimmingView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.dimmingView.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.35];
+    self.dimmingView.backgroundColor = [UIColor colorWithWhite:0 alpha:0.46];
+    self.dimmingView.isAccessibilityElement = NO;
     [self addSubview:self.dimmingView];
 
-    // 3. Background Dismiss Trigger
     UIButton *dismissButton = [UIButton buttonWithType:UIButtonTypeCustom];
     dismissButton.translatesAutoresizingMaskIntoConstraints = NO;
-    dismissButton.backgroundColor = UIColor.clearColor;
+    dismissButton.isAccessibilityElement = NO;
     [dismissButton addTarget:self action:@selector(backgroundTapped) forControlEvents:UIControlEventTouchUpInside];
     [self addSubview:dismissButton];
 
-    // 4. Elevated Continuous Card Container
     self.cardContainerView = [[UIView alloc] init];
     self.cardContainerView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.cardContainerView.backgroundColor = AppForgroundColr;
-    self.cardContainerView.layer.cornerRadius = 28.0;
+    self.cardContainerView.backgroundColor = AppForgroundColr ?: UIColor.secondarySystemBackgroundColor;
+    self.cardContainerView.layer.cornerRadius = 26;
     self.cardContainerView.layer.cornerCurve = kCACornerCurveContinuous;
-    self.cardContainerView.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
-    self.cardContainerView.layer.borderColor = [PrimaryTextClr colorWithAlphaComponent:0.08].CGColor;
-    self.cardContainerView.layer.shadowColor = UIColor.blackColor.CGColor;
-    self.cardContainerView.layer.shadowOpacity = 0.16;
-    self.cardContainerView.layer.shadowRadius = 32.0;
-    self.cardContainerView.layer.shadowOffset = CGSizeMake(0.0, 16.0);
-    self.cardContainerView.clipsToBounds = NO;
+    self.cardContainerView.clipsToBounds = YES;
     self.cardContainerView.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     [self addSubview:self.cardContainerView];
 
-    // 5. Tactile Icon Badge
+    self.contentScrollView = [[UIScrollView alloc] init];
+    self.contentScrollView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.contentScrollView.alwaysBounceVertical = NO;
+    self.contentScrollView.showsHorizontalScrollIndicator = NO;
+    self.contentScrollView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
+    self.contentScrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    [self.cardContainerView addSubview:self.contentScrollView];
+
+    UIStackView *content = [[UIStackView alloc] init];
+    content.translatesAutoresizingMaskIntoConstraints = NO;
+    content.axis = UILayoutConstraintAxisVertical;
+    content.alignment = UIStackViewAlignmentFill;
+    content.spacing = 12;
+    content.semanticContentAttribute = self.cardContainerView.semanticContentAttribute;
+    [self.contentScrollView addSubview:content];
+
+    // One semantic anchor, on the reading edge in both Arabic and English.
+    UIView *symbolRow = [[UIView alloc] init];
     self.badgeView = [[UIView alloc] init];
     self.badgeView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.badgeView.layer.cornerRadius = 24.0;
+    self.badgeView.layer.cornerRadius = 14;
     self.badgeView.layer.cornerCurve = kCACornerCurveContinuous;
-    self.badgeView.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
-    self.badgeView.layer.borderColor = [self.appearance.accentColor colorWithAlphaComponent:0.20].CGColor;
-    [self.cardContainerView addSubview:self.badgeView];
-
+    self.badgeView.isAccessibilityElement = NO;
+    [symbolRow addSubview:self.badgeView];
     self.iconView = [[UIImageView alloc] initWithImage:self.iconImage];
     self.iconView.translatesAutoresizingMaskIntoConstraints = NO;
     self.iconView.contentMode = UIViewContentModeScaleAspectFit;
     self.iconView.isAccessibilityElement = NO;
     [self.badgeView addSubview:self.iconView];
+    [content addArrangedSubview:symbolRow];
 
-    // 6. Optional Eyebrow Semantic Pill (Only for alerts requiring category guidance)
-    BOOL hasEyebrow = (self.appearance.eyebrowText.length > 0);
-    if (hasEyebrow) {
-        self.eyebrowCapsule = [[UIView alloc] init];
-        self.eyebrowCapsule.translatesAutoresizingMaskIntoConstraints = NO;
-        self.eyebrowCapsule.backgroundColor = [self.appearance.accentColor colorWithAlphaComponent:0.10];
-        self.eyebrowCapsule.layer.cornerRadius = 11.0;
-        self.eyebrowCapsule.layer.cornerCurve = kCACornerCurveContinuous;
-        [self.cardContainerView addSubview:self.eyebrowCapsule];
-
-        self.eyebrowLabel = [[UILabel alloc] init];
-        self.eyebrowLabel.translatesAutoresizingMaskIntoConstraints = NO;
-        self.eyebrowLabel.font = PPFontBold(10.5);
-        self.eyebrowLabel.textColor = self.appearance.accentColor;
-        self.eyebrowLabel.textAlignment = NSTextAlignmentCenter;
-        self.eyebrowLabel.numberOfLines = 1;
-        self.eyebrowLabel.text = self.appearance.eyebrowText;
-        self.eyebrowLabel.adjustsFontForContentSizeCategory = YES;
-        [self.eyebrowCapsule addSubview:self.eyebrowLabel];
-    }
-
-    // 7. Title Label (Centered Harmonic Axis)
     self.titleLabel = [[UILabel alloc] init];
-    self.titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    self.titleLabel.font = PPFontBold(23.0);
+    self.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle2] scaledFontForFont:PPFontBold(25)];
     self.titleLabel.textColor = PrimaryTextClr;
     self.titleLabel.adjustsFontForContentSizeCategory = YES;
     self.titleLabel.numberOfLines = 0;
-    self.titleLabel.textAlignment = NSTextAlignmentCenter;
+    self.titleLabel.textAlignment = Language.alignmentForCurrentLanguage;
     self.titleLabel.text = self.alertTitle;
-    [self.cardContainerView addSubview:self.titleLabel];
+    self.titleLabel.accessibilityTraits |= UIAccessibilityTraitHeader;
+    [content addArrangedSubview:self.titleLabel];
 
-    // 8. Subtitle Label
     self.subtitleLabel = [[UILabel alloc] init];
-    self.subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    self.subtitleLabel.font = PPFontRegular(14.5);
-    self.subtitleLabel.textColor = [SeconderyTextClr colorWithAlphaComponent:0.86];
+    self.subtitleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody] scaledFontForFont:PPFontRegular(16)];
+    self.subtitleLabel.textColor = SeconderyTextClr;
     self.subtitleLabel.adjustsFontForContentSizeCategory = YES;
     self.subtitleLabel.numberOfLines = 0;
-    self.subtitleLabel.textAlignment = NSTextAlignmentCenter;
+    self.subtitleLabel.textAlignment = Language.alignmentForCurrentLanguage;
     self.subtitleLabel.text = self.alertSubtitle;
-    [self.cardContainerView addSubview:self.subtitleLabel];
+    self.subtitleLabel.hidden = self.alertSubtitle.length == 0;
+    [content addArrangedSubview:self.subtitleLabel];
 
-    // 9. Optional Text Input Container
     self.inputContainerView = [[UIView alloc] init];
-    self.inputContainerView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.inputContainerView.backgroundColor = [AppBackgroundClr colorWithAlphaComponent:0.85];
-    self.inputContainerView.layer.cornerRadius = 16.0;
+    self.inputContainerView.backgroundColor = AppBackgroundClr ?: UIColor.systemBackgroundColor;
+    self.inputContainerView.layer.cornerRadius = 14;
     self.inputContainerView.layer.cornerCurve = kCACornerCurveContinuous;
     self.inputContainerView.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
-    self.inputContainerView.layer.borderColor = [SeconderyTextClr colorWithAlphaComponent:0.12].CGColor;
-    self.inputContainerView.hidden = (self.type != PPAlertTypeTextInput);
-    [self.cardContainerView addSubview:self.inputContainerView];
+    self.inputContainerView.hidden = self.type != PPAlertTypeTextInput;
+    [content addArrangedSubview:self.inputContainerView];
 
     self.textField = [[UITextField alloc] init];
     self.textField.translatesAutoresizingMaskIntoConstraints = NO;
-    self.textField.font = PPFontMedium(16.0);
+    self.textField.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody] scaledFontForFont:PPFontMedium(16)];
     self.textField.textColor = PrimaryTextClr;
     self.textField.tintColor = AppPrimaryClr;
     self.textField.placeholder = self.textPlaceholder ?: @"";
+    self.textField.accessibilityLabel = self.textPlaceholder.length ? self.textPlaceholder : self.alertTitle;
     self.textField.text = self.initialText ?: @"";
     self.textField.secureTextEntry = self.secureEntry;
     self.textField.keyboardType = self.keyboardType;
@@ -377,116 +389,93 @@ static NSString *PPAlertTrimmedText(NSString *value) {
     [self.inputContainerView addSubview:self.textField];
 
     self.footnoteLabel = [[UILabel alloc] init];
-    self.footnoteLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    self.footnoteLabel.font = PPFontRegular(12.0);
+    self.footnoteLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote] scaledFontForFont:PPFontRegular(13)];
     self.footnoteLabel.textColor = SeconderyTextClr;
     self.footnoteLabel.adjustsFontForContentSizeCategory = YES;
     self.footnoteLabel.numberOfLines = 0;
-    self.footnoteLabel.textAlignment = NSTextAlignmentCenter;
+    self.footnoteLabel.textAlignment = Language.alignmentForCurrentLanguage;
     self.footnoteLabel.hidden = YES;
-    [self.cardContainerView addSubview:self.footnoteLabel];
+    [content addArrangedSubview:self.footnoteLabel];
 
-    // 10. Button Stack View
     self.buttonStackView = [[UIStackView alloc] init];
-    self.buttonStackView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.buttonStackView.spacing = 10.0;
-    self.buttonStackView.distribution = UIStackViewDistributionFillEqually;
-    self.buttonStackView.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
-    [self.cardContainerView addSubview:self.buttonStackView];
+    self.buttonStackView.axis = UILayoutConstraintAxisVertical;
+    self.buttonStackView.spacing = 8;
+    self.buttonStackView.distribution = UIStackViewDistributionFill;
+    self.buttonStackView.semanticContentAttribute = self.cardContainerView.semanticContentAttribute;
+    [content addArrangedSubview:self.buttonStackView];
+    [content setCustomSpacing:16 afterView:self.titleLabel];
+    [content setCustomSpacing:20 afterView:self.subtitleLabel];
 
-    // Constraints Architecture
-    self.cardCenterYConstraint = [self.cardContainerView.centerYAnchor constraintEqualToAnchor:self.centerYAnchor];
-
-    BOOL isIPad = (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad);
-    CGFloat maxCardWidth = isIPad ? 460.0 : 380.0;
-    NSLayoutConstraint *cardWidthConstraint = [self.cardContainerView.widthAnchor constraintEqualToConstant:maxCardWidth];
-    cardWidthConstraint.priority = 999.0f;
-
-    NSMutableArray<NSLayoutConstraint *> *constraints = [NSMutableArray arrayWithArray:@[
-        // Backdrop
-        [self.backdropView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
-        [self.backdropView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
-        [self.backdropView.topAnchor constraintEqualToAnchor:self.topAnchor],
-        [self.backdropView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
-
-        // Dimming
+    UILayoutGuide *safe = self.safeAreaLayoutGuide;
+    self.cardCenterYConstraint = [self.cardContainerView.centerYAnchor constraintEqualToAnchor:safe.centerYAnchor];
+    self.cardCenterYConstraint.priority = UILayoutPriorityDefaultHigh;
+    NSLayoutConstraint *width = [self.cardContainerView.widthAnchor constraintEqualToConstant:UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? 440 : 366];
+    width.priority = 999;
+    NSLayoutConstraint *naturalHeight = [self.contentScrollView.heightAnchor constraintEqualToAnchor:self.contentScrollView.contentLayoutGuide.heightAnchor];
+    naturalHeight.priority = 998;
+    UILayoutGuide *frame = self.contentScrollView.frameLayoutGuide;
+    UILayoutGuide *body = self.contentScrollView.contentLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
         [self.dimmingView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
         [self.dimmingView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
         [self.dimmingView.topAnchor constraintEqualToAnchor:self.topAnchor],
         [self.dimmingView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
-
-        // Dismiss trigger
         [dismissButton.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
         [dismissButton.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
         [dismissButton.topAnchor constraintEqualToAnchor:self.topAnchor],
         [dismissButton.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
-
-        // Card Container Position & Proportions
-        self.cardCenterYConstraint,
-        [self.cardContainerView.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
-        [self.cardContainerView.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.safeAreaLayoutGuide.leadingAnchor constant:24.0],
-        [self.cardContainerView.trailingAnchor constraintLessThanOrEqualToAnchor:self.safeAreaLayoutGuide.trailingAnchor constant:-24.0],
-        cardWidthConstraint,
-
-        // Centered Badge View
-        [self.badgeView.topAnchor constraintEqualToAnchor:self.cardContainerView.topAnchor constant:26.0],
-        [self.badgeView.centerXAnchor constraintEqualToAnchor:self.cardContainerView.centerXAnchor],
-        [self.badgeView.widthAnchor constraintEqualToConstant:56.0],
-        [self.badgeView.heightAnchor constraintEqualToConstant:56.0],
-
+        [self.cardContainerView.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
+        self.cardCenterYConstraint, width,
+        [self.cardContainerView.leadingAnchor constraintGreaterThanOrEqualToAnchor:safe.leadingAnchor constant:20],
+        [self.cardContainerView.trailingAnchor constraintLessThanOrEqualToAnchor:safe.trailingAnchor constant:-20],
+        [self.cardContainerView.topAnchor constraintGreaterThanOrEqualToAnchor:safe.topAnchor constant:12],
+        [self.cardContainerView.bottomAnchor constraintLessThanOrEqualToAnchor:safe.bottomAnchor constant:-12],
+        [self.cardContainerView.bottomAnchor constraintLessThanOrEqualToAnchor:self.keyboardLayoutGuide.topAnchor constant:-12],
+        [self.contentScrollView.leadingAnchor constraintEqualToAnchor:self.cardContainerView.leadingAnchor],
+        [self.contentScrollView.trailingAnchor constraintEqualToAnchor:self.cardContainerView.trailingAnchor],
+        [self.contentScrollView.topAnchor constraintEqualToAnchor:self.cardContainerView.topAnchor],
+        [self.contentScrollView.bottomAnchor constraintEqualToAnchor:self.cardContainerView.bottomAnchor],
+        naturalHeight,
+        [body.widthAnchor constraintEqualToAnchor:frame.widthAnchor],
+        [content.leadingAnchor constraintEqualToAnchor:body.leadingAnchor constant:24],
+        [content.trailingAnchor constraintEqualToAnchor:body.trailingAnchor constant:-24],
+        [content.topAnchor constraintEqualToAnchor:body.topAnchor constant:24],
+        [content.bottomAnchor constraintEqualToAnchor:body.bottomAnchor constant:-24],
+        [self.badgeView.leadingAnchor constraintEqualToAnchor:symbolRow.leadingAnchor],
+        [self.badgeView.topAnchor constraintEqualToAnchor:symbolRow.topAnchor],
+        [self.badgeView.bottomAnchor constraintEqualToAnchor:symbolRow.bottomAnchor],
+        [self.badgeView.widthAnchor constraintEqualToConstant:44],
+        [self.badgeView.heightAnchor constraintEqualToConstant:44],
         [self.iconView.centerXAnchor constraintEqualToAnchor:self.badgeView.centerXAnchor],
         [self.iconView.centerYAnchor constraintEqualToAnchor:self.badgeView.centerYAnchor],
-        [self.iconView.widthAnchor constraintEqualToConstant:28.0],
-        [self.iconView.heightAnchor constraintEqualToConstant:28.0],
-
-        // Title Horizontal Bounds
-        [self.titleLabel.leadingAnchor constraintEqualToAnchor:self.cardContainerView.leadingAnchor constant:22.0],
-        [self.titleLabel.trailingAnchor constraintEqualToAnchor:self.cardContainerView.trailingAnchor constant:-22.0],
-
-        // Subtitle
-        [self.subtitleLabel.topAnchor constraintEqualToAnchor:self.titleLabel.bottomAnchor constant:8.0],
-        [self.subtitleLabel.leadingAnchor constraintEqualToAnchor:self.cardContainerView.leadingAnchor constant:22.0],
-        [self.subtitleLabel.trailingAnchor constraintEqualToAnchor:self.cardContainerView.trailingAnchor constant:-22.0],
-
-        // Text Input
-        [self.inputContainerView.topAnchor constraintEqualToAnchor:self.subtitleLabel.bottomAnchor constant:16.0],
-        [self.inputContainerView.leadingAnchor constraintEqualToAnchor:self.cardContainerView.leadingAnchor constant:22.0],
-        [self.inputContainerView.trailingAnchor constraintEqualToAnchor:self.cardContainerView.trailingAnchor constant:-22.0],
-
-        [self.textField.topAnchor constraintEqualToAnchor:self.inputContainerView.topAnchor constant:12.0],
-        [self.textField.leadingAnchor constraintEqualToAnchor:self.inputContainerView.leadingAnchor constant:14.0],
-        [self.textField.trailingAnchor constraintEqualToAnchor:self.inputContainerView.trailingAnchor constant:-14.0],
-        [self.textField.bottomAnchor constraintEqualToAnchor:self.inputContainerView.bottomAnchor constant:-12.0],
-
-        // Footnote
-        [self.footnoteLabel.topAnchor constraintEqualToAnchor:self.inputContainerView.bottomAnchor constant:8.0],
-        [self.footnoteLabel.leadingAnchor constraintEqualToAnchor:self.cardContainerView.leadingAnchor constant:22.0],
-        [self.footnoteLabel.trailingAnchor constraintEqualToAnchor:self.cardContainerView.trailingAnchor constant:-22.0],
-
-        // Action Buttons
-        [self.buttonStackView.topAnchor constraintEqualToAnchor:(self.type == PPAlertTypeTextInput ? self.footnoteLabel.bottomAnchor : self.subtitleLabel.bottomAnchor) constant:22.0],
-        [self.buttonStackView.leadingAnchor constraintEqualToAnchor:self.cardContainerView.leadingAnchor constant:20.0],
-        [self.buttonStackView.trailingAnchor constraintEqualToAnchor:self.cardContainerView.trailingAnchor constant:-20.0],
-        [self.buttonStackView.bottomAnchor constraintEqualToAnchor:self.cardContainerView.bottomAnchor constant:-22.0]
+        [self.iconView.widthAnchor constraintEqualToConstant:23],
+        [self.iconView.heightAnchor constraintEqualToConstant:23],
+        [self.textField.leadingAnchor constraintEqualToAnchor:self.inputContainerView.leadingAnchor constant:14],
+        [self.textField.trailingAnchor constraintEqualToAnchor:self.inputContainerView.trailingAnchor constant:-14],
+        [self.textField.topAnchor constraintEqualToAnchor:self.inputContainerView.topAnchor constant:(self.type == PPAlertTypeTextInput ? 12 : 0)],
+        [self.textField.bottomAnchor constraintEqualToAnchor:self.inputContainerView.bottomAnchor constant:(self.type == PPAlertTypeTextInput ? -12 : 0)]
     ]];
-
-    if (hasEyebrow && self.eyebrowCapsule && self.eyebrowLabel) {
-        [constraints addObjectsFromArray:@[
-            [self.eyebrowCapsule.topAnchor constraintEqualToAnchor:self.badgeView.bottomAnchor constant:14.0],
-            [self.eyebrowCapsule.centerXAnchor constraintEqualToAnchor:self.cardContainerView.centerXAnchor],
-            [self.eyebrowCapsule.heightAnchor constraintEqualToConstant:22.0],
-
-            [self.eyebrowLabel.leadingAnchor constraintEqualToAnchor:self.eyebrowCapsule.leadingAnchor constant:10.0],
-            [self.eyebrowLabel.trailingAnchor constraintEqualToAnchor:self.eyebrowCapsule.trailingAnchor constant:-10.0],
-            [self.eyebrowLabel.centerYAnchor constraintEqualToAnchor:self.eyebrowCapsule.centerYAnchor],
-
-            [self.titleLabel.topAnchor constraintEqualToAnchor:self.eyebrowCapsule.bottomAnchor constant:10.0]
-        ]];
-    } else {
-        [constraints addObject:[self.titleLabel.topAnchor constraintEqualToAnchor:self.badgeView.bottomAnchor constant:16.0]];
+    // Hidden arranged input views must be allowed to collapse without conflicts.
+    [self.textField setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisVertical];
+    for (UILabel *label in @[self.titleLabel, self.subtitleLabel, self.footnoteLabel]) {
+        [label setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
     }
+}
 
-    [NSLayoutConstraint activateConstraints:constraints];
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat width = CGRectGetWidth(self.cardContainerView.bounds) - 48;
+    BOOL vertical = self.actionItems.count != 2 || UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
+    for (UIButton *button in self.buttonStackView.arrangedSubviews) {
+        CGFloat required = [button.currentTitle sizeWithAttributes:@{NSFontAttributeName:button.titleLabel.font}].width + 32;
+        if (required > (width - 8) / 2) vertical = YES;
+    }
+    UILayoutConstraintAxis axis = vertical ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+    if (self.buttonStackView.axis != axis) {
+        self.buttonStackView.axis = axis;
+        self.buttonStackView.distribution = vertical ? UIStackViewDistributionFill : UIStackViewDistributionFillEqually;
+    }
+    self.inputContainerView.layer.borderColor = [[SeconderyTextClr colorWithAlphaComponent:0.30] resolvedColorWithTraitCollection:self.traitCollection].CGColor;
 }
 
 - (void)applyStyling {
@@ -497,20 +486,13 @@ static NSString *PPAlertTrimmedText(NSString *value) {
 #pragma mark - Action Buttons & iPad Pointer Interactions
 
 - (void)buildActions {
-    BOOL needsStackedActions = self.actionItems.count >= 3 || UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
-    for (PPAlertActionItem *item in self.actionItems) {
-        if (item.title.length > 18) needsStackedActions = YES;
-    }
-    self.buttonStackView.axis = needsStackedActions ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
-    self.buttonStackView.spacing = 10.0;
-
     for (NSInteger idx = 0; idx < self.actionItems.count; idx += 1) {
         PPAlertActionItem *item = self.actionItems[idx];
         UIButton *button = [self actionButtonForItem:item];
         button.tag = idx;
         [button addTarget:self action:@selector(actionButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
         [self.buttonStackView addArrangedSubview:button];
-        [button.heightAnchor constraintGreaterThanOrEqualToConstant:50.0].active = YES;
+        [button.heightAnchor constraintGreaterThanOrEqualToConstant:52.0].active = YES;
 
         // iPad Pointer Hover Integration
         if (@available(iOS 13.4, *)) {
@@ -521,47 +503,30 @@ static NSString *PPAlertTrimmedText(NSString *value) {
 }
 
 - (UIButton *)actionButtonForItem:(PPAlertActionItem *)item {
-    UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+    UIButton *button = [[PPAlertDecisionButton alloc] initWithFrame:CGRectZero];
     button.translatesAutoresizingMaskIntoConstraints = NO;
-    button.layer.cornerRadius = 18.0;
+    button.layer.cornerRadius = 15;
     button.layer.cornerCurve = kCACornerCurveContinuous;
-    button.titleLabel.font = (item.style == PPAlertActionStylePrimary || item.style == PPAlertActionStyleDestructive) ? PPFontBold(16.0) : PPFontMedium(15.5);
+    BOOL emphasized = item.style == PPAlertActionStylePrimary || item.style == PPAlertActionStyleDestructive;
+    button.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleHeadline] scaledFontForFont:emphasized ? PPFontBold(17) : PPFontMedium(16)];
     button.titleLabel.adjustsFontForContentSizeCategory = YES;
     button.titleLabel.numberOfLines = 0;
     button.titleLabel.textAlignment = NSTextAlignmentCenter;
     button.titleLabel.lineBreakMode = NSLineBreakByWordWrapping;
-    button.contentEdgeInsets = UIEdgeInsetsMake(12.0, 14.0, 12.0, 14.0);
+    button.contentEdgeInsets = UIEdgeInsetsMake(12, 14, 12, 14);
     [button setTitle:item.title forState:UIControlStateNormal];
-
-    switch (item.style) {
-        case PPAlertActionStylePrimary:
-            button.backgroundColor = self.appearance.accentColor;
-            [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-            button.layer.shadowColor = self.appearance.accentColor.CGColor;
-            button.layer.shadowOpacity = 0.28;
-            button.layer.shadowRadius = 8.0;
-            button.layer.shadowOffset = CGSizeMake(0.0, 4.0);
-            break;
-
-        case PPAlertActionStyleDestructive:
-            button.backgroundColor = [UIColor ppError];
-            [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-            button.layer.shadowColor = [UIColor ppError].CGColor;
-            button.layer.shadowOpacity = 0.28;
-            button.layer.shadowRadius = 8.0;
-            button.layer.shadowOffset = CGSizeMake(0.0, 4.0);
-            break;
-
-        case PPAlertActionStyleCancel:
-        case PPAlertActionStyleSecondary:
-        default:
-            button.backgroundColor = [AppBackgroundClr colorWithAlphaComponent:0.92];
-            [button setTitleColor:PrimaryTextClr forState:UIControlStateNormal];
-            button.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
-            button.layer.borderColor = [SeconderyTextClr colorWithAlphaComponent:0.12].CGColor;
-            break;
+    NSUInteger primaryCount = 0;
+    for (PPAlertActionItem *candidate in self.actionItems) {
+        if (candidate.style == PPAlertActionStylePrimary || candidate.style == PPAlertActionStyleDestructive) primaryCount++;
     }
-
+    if (emphasized && primaryCount == 1) {
+        UIColor *fill = item.style == PPAlertActionStyleDestructive ? [UIColor ppError] : (AppPrimaryClr ?: UIColor.systemBlueColor);
+        button.backgroundColor = fill;
+        [button setTitleColor:PPAlertActionForeground(fill) forState:UIControlStateNormal];
+    } else {
+        button.backgroundColor = AppBackgroundClr ?: UIColor.secondarySystemBackgroundColor;
+        [button setTitleColor:item.style == PPAlertActionStyleDestructive ? [UIColor ppError] : PrimaryTextClr forState:UIControlStateNormal];
+    }
     return button;
 }
 
@@ -609,35 +574,6 @@ static NSString *PPAlertTrimmedText(NSString *value) {
 
 #pragma mark - Keyboard Management
 
-- (void)registerForKeyboard {
-    if (self.type != PPAlertTypeTextInput) return;
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(keyboardWillChangeFrame:) name:UIKeyboardWillChangeFrameNotification object:nil];
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(keyboardWillHide:) name:UIKeyboardWillHideNotification object:nil];
-}
-
-- (void)keyboardWillChangeFrame:(NSNotification *)notification {
-    CGRect keyboardFrame = [notification.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
-    NSTimeInterval duration = [notification.userInfo[UIKeyboardAnimationDurationUserInfoKey] doubleValue];
-    UIViewAnimationOptions curve = [notification.userInfo[UIKeyboardAnimationCurveUserInfoKey] unsignedIntegerValue] << 16;
-
-    CGFloat keyboardHeight = CGRectGetHeight(keyboardFrame);
-    self.cardCenterYConstraint.constant = -keyboardHeight * 0.42;
-
-    [UIView animateWithDuration:duration delay:0.0 options:curve animations:^{
-        [self layoutIfNeeded];
-    } completion:nil];
-}
-
-- (void)keyboardWillHide:(NSNotification *)notification {
-    NSTimeInterval duration = [notification.userInfo[UIKeyboardAnimationDurationUserInfoKey] doubleValue];
-    UIViewAnimationOptions curve = [notification.userInfo[UIKeyboardAnimationCurveUserInfoKey] unsignedIntegerValue] << 16;
-
-    self.cardCenterYConstraint.constant = 0.0;
-    [UIView animateWithDuration:duration delay:0.0 options:curve animations:^{
-        [self layoutIfNeeded];
-    } completion:nil];
-}
-
 - (void)textFieldDidChange:(UITextField *)textField {
     // Dynamic validation hook if needed
 }
@@ -654,16 +590,16 @@ static NSString *PPAlertTrimmedText(NSString *value) {
     if (self.didPreparePresentation) return;
     self.didPreparePresentation = YES;
 
-    self.backdropView.alpha = 0.0;
     self.dimmingView.alpha = 0.0;
     self.cardContainerView.alpha = 0.0;
 
     if (!UIAccessibilityIsReduceMotionEnabled()) {
-        self.cardContainerView.transform = CGAffineTransformMakeScale(0.92, 0.92);
+        self.cardContainerView.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(0.98, 0.98), CGAffineTransformMakeTranslation(0, 10));
     }
 }
 
 - (void)showInViewController:(UIViewController * _Nullable)vc {
+    if (self.didRunPresentation || self.isDismissingAlert) return;
     UIWindow *window = vc.view.window;
     if (!window) {
         if (@available(iOS 13.0, *)) {
@@ -688,6 +624,7 @@ static NSString *PPAlertTrimmedText(NSString *value) {
     }
     if (!window) return;
 
+    self.didRunPresentation = YES;
     [window addSubview:self];
     [NSLayoutConstraint activateConstraints:@[
         [self.leadingAnchor constraintEqualToAnchor:window.leadingAnchor],
@@ -710,7 +647,6 @@ static NSString *PPAlertTrimmedText(NSString *value) {
                 [feedback notificationOccurred:UINotificationFeedbackTypeError];
                 break;
             case PPAlertTypeWarning:
-            case PPAlertTypeConfirmation:
                 [feedback notificationOccurred:UINotificationFeedbackTypeWarning];
                 break;
             default:
@@ -721,28 +657,32 @@ static NSString *PPAlertTrimmedText(NSString *value) {
     // Spring Animation Presentation
     if (UIAccessibilityIsReduceMotionEnabled()) {
         [UIView animateWithDuration:0.18 animations:^{
-            self.backdropView.alpha = 1.0;
             self.dimmingView.alpha = 1.0;
             self.cardContainerView.alpha = 1.0;
         } completion:^(BOOL finished) {
+            if (self.isDismissingAlert || !self.window) return;
             if (self.type == PPAlertTypeTextInput && self.autoFocusTextField) {
                 [self.textField becomeFirstResponder];
+            } else {
+                UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, self.titleLabel);
             }
         }];
     } else {
-        [UIView animateWithDuration:0.38
+        [UIView animateWithDuration:0.32
                               delay:0.0
-             usingSpringWithDamping:0.82
-              initialSpringVelocity:0.5
+             usingSpringWithDamping:0.92
+              initialSpringVelocity:0.0
                             options:UIViewAnimationOptionCurveEaseOut
                          animations:^{
-            self.backdropView.alpha = 1.0;
             self.dimmingView.alpha = 1.0;
             self.cardContainerView.alpha = 1.0;
             self.cardContainerView.transform = CGAffineTransformIdentity;
         } completion:^(BOOL finished) {
+            if (self.isDismissingAlert || !self.window) return;
             if (self.type == PPAlertTypeTextInput && self.autoFocusTextField) {
                 [self.textField becomeFirstResponder];
+            } else {
+                UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, self.titleLabel);
             }
         }];
     }
@@ -756,13 +696,15 @@ static NSString *PPAlertTrimmedText(NSString *value) {
 }
 
 - (void)dismissWithCompletion:(void(^ _Nullable)(void))completion {
+    if (self.isDismissingAlert) return;
+    self.isDismissingAlert = YES;
+    self.userInteractionEnabled = NO;
     [self endEditing:YES];
     [self resignFirstResponder];
 
     if (UIAccessibilityIsReduceMotionEnabled()) {
         [UIView animateWithDuration:0.15 animations:^{
-            self.backdropView.alpha = 0.0;
-            self.dimmingView.alpha = 0.0;
+                    self.dimmingView.alpha = 0.0;
             self.cardContainerView.alpha = 0.0;
         } completion:^(BOOL finished) {
             [self removeFromSuperview];
@@ -773,10 +715,9 @@ static NSString *PPAlertTrimmedText(NSString *value) {
                               delay:0.0
                             options:UIViewAnimationOptionCurveEaseIn
                          animations:^{
-            self.backdropView.alpha = 0.0;
-            self.dimmingView.alpha = 0.0;
+                    self.dimmingView.alpha = 0.0;
             self.cardContainerView.alpha = 0.0;
-            self.cardContainerView.transform = CGAffineTransformMakeScale(0.94, 0.94);
+            self.cardContainerView.transform = CGAffineTransformMakeTranslation(0, 5);
         } completion:^(BOOL finished) {
             [self removeFromSuperview];
             if (completion) completion();
@@ -785,7 +726,7 @@ static NSString *PPAlertTrimmedText(NSString *value) {
 }
 
 - (void)backgroundTapped {
-    if (!self.shouldDismissOnBackgroundTap) return;
+    if (self.isDismissingAlert || !self.shouldDismissOnBackgroundTap) return;
 
     for (NSInteger idx = 0; idx < self.actionItems.count; idx += 1) {
         if (self.actionItems[idx].style == PPAlertActionStyleCancel) {
@@ -796,7 +737,14 @@ static NSString *PPAlertTrimmedText(NSString *value) {
     [self dismissWithCompletion:nil];
 }
 
+- (BOOL)accessibilityPerformEscape {
+    if (!self.shouldDismissOnBackgroundTap || self.isDismissingAlert) return NO;
+    [self backgroundTapped];
+    return YES;
+}
+
 - (void)actionButtonTapped:(UIButton *)sender {
+    if (self.isDismissingAlert) return;
     if (@available(iOS 10.0, *)) {
         UIImpactFeedbackGenerator *impact = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
         [impact impactOccurred];
@@ -805,7 +753,7 @@ static NSString *PPAlertTrimmedText(NSString *value) {
 }
 
 - (void)handleActionIndex:(NSInteger)idx {
-    if (idx < 0 || idx >= self.actionItems.count) return;
+    if (self.isDismissingAlert || idx < 0 || idx >= self.actionItems.count) return;
     PPAlertActionItem *item = self.actionItems[idx];
     NSString *inputText = PPAlertTrimmedText(self.textField.text);
 
@@ -1090,7 +1038,7 @@ static NSString *PPAlertTrimmedText(NSString *value) {
         if (completion) completion(text, YES);
     } simpleCompletion:nil]];
 
-    UIImage *icon = destructive ? [UIImage systemImageNamed:@"exclamationmark.triangle.fill"] : [UIImage systemImageNamed:@"square.and.pencil.circle.fill"];
+    UIImage *icon = destructive ? [UIImage systemImageNamed:@"exclamationmark.triangle"] : [UIImage systemImageNamed:@"square.and.pencil"];
 
     PPAlert *alert = [[PPAlert alloc] initWithType:PPAlertTypeTextInput
                                              title:title
@@ -1131,7 +1079,7 @@ static NSString *PPAlertTrimmedText(NSString *value) {
         if (completion) completion(text, YES);
     } simpleCompletion:nil]];
 
-    UIImage *effectiveIcon = icon ?: [UIImage systemImageNamed:@"exclamationmark.triangle.fill"];
+    UIImage *effectiveIcon = icon ?: [UIImage systemImageNamed:@"exclamationmark.triangle"];
 
     PPAlert *alert = [[PPAlert alloc] initWithType:PPAlertTypeTextInput
                                              title:title

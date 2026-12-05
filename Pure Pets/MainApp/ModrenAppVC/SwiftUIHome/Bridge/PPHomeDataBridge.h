@@ -64,6 +64,7 @@ typedef void (^PPHomeExactCountCompletion)(NSInteger count,
                                                                     BOOL novaFloatingVisible,
                                                                     BOOL backgroundGlowsFaded,
                                                                     BOOL pureLensVisible,
+                                                                    BOOL useLivingCompanion,
                                                                     BOOL fromCache);
 @property (nonatomic, copy, nullable) void (^locationDidChange)(PPHomeBridgeLocationState state,
                                                                   NSString *areaName,

@@ -425,7 +425,13 @@ struct HomeView: View {
     private func renderRows(
         for resolvedPlan: PPHomePresentationPlan
     ) -> [HomeRenderRow] {
-        resolvedPlan.publishedModulesInOrder(store.state.config.orderedSectionIDs).map { module in
+        resolvedPlan.publishedModulesInOrder(store.state.config.orderedSectionIDs).filter { module in
+            if module.kind == .pureLensFeature {
+                if #available(iOS 16.0, *) { return pureLensAction != nil }
+                return false
+            }
+            return true
+        }.map { module in
             let zone = resolvedPlan.zones.first { $0.modules.contains(module) }?.id ?? .commerceDiscovery
             return HomeRenderRow(id: "section-\(module.rawID)", zone: zone, content: .module(module))
         }
@@ -440,8 +446,14 @@ struct HomeView: View {
         switch row.content {
         case let .module(module):
             if PPHomeHeroFlags.UseHeroV2 && module.kind == .marketingStage(.petContext) {
-                companionIndex
-                    .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
+                Group {
+                    if store.state.config.useLivingCompanion {
+                        livingCompanionIndex
+                    } else {
+                        companionIndex
+                    }
+                }
+                .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
             } else {
                 VStack(alignment: .leading, spacing: PPSpace.sm) {
                     if case .commerceRail = module.kind {
@@ -608,6 +620,7 @@ struct HomeView: View {
                 .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
 
         case .smartShortcuts:
+            let reminder = store.livingCompanionReminder
             HomeSmartShortcutDeck(
                 routes: HomeSmartShortcutPolicy.routes(
                     signedIn: store.state.isUserLoggedIn,
@@ -615,7 +628,7 @@ struct HomeView: View {
                     hasActiveOrder: store.state.featuredOrder != nil,
                     hasPet: !store.state.pets.isEmpty,
                     hasLocation: store.state.location.hasCoordinate,
-                    hasCareReminder: store.smartShortcutHasUpcomingCare,
+                    hasCareReminder: reminder?.timing == .upcoming,
                     hasMarketplaceContext: store.state.selectedMainKindID != nil,
                     isOnline: store.state.connectivity == .online,
                     hasAvailableServices: {
@@ -626,7 +639,9 @@ struct HomeView: View {
                 cartCount: store.state.isUserLoggedIn ? store.state.cartCount : 0,
                 orderStatus: store.state.isUserLoggedIn ? store.state.featuredOrder?.statusTitle : nil,
                 orderProgress: store.state.isUserLoggedIn ? store.state.featuredOrder?.progress : nil,
-                careDetail: store.state.isUserLoggedIn && store.smartShortcutHasUpcomingCare ? store.careContextSubtitle : nil,
+                careDetail: store.state.isUserLoggedIn ? reminder?.detail : nil,
+                showsFeatured: !hasLivingCompanion(in: resolvedPlan),
+                excludedRoute: hasLivingCompanion(in: resolvedPlan) ? store.livingCompanionPlan(reminderTiming: reminder?.timing).primary.shortcut : nil,
                 onSelect: store.openSmartShortcut
             )
             .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
@@ -672,6 +687,49 @@ struct HomeView: View {
     }
 
     // MARK: Zone 2
+
+    private func hasLivingCompanion(in plan: PPHomePresentationPlan) -> Bool {
+        PPHomeHeroFlags.UseHeroV2 && store.state.config.useLivingCompanion && plan.containsModule(rawID: 0)
+    }
+
+    /// Section 0 retains Console visibility/order, but its task no longer rotates.
+    private var livingCompanionIndex: some View {
+        let state = store.state
+        let petID = state.isUserLoggedIn ? store.selectedPriorityPet?.id : nil
+        let orderID = state.isUserLoggedIn ? state.featuredOrder?.id : nil
+        let reminder = store.livingCompanionReminder
+        return HomeLivingCompanionSurface(
+            plan: store.livingCompanionPlan(reminderTiming: reminder?.timing),
+            signedIn: state.isUserLoggedIn,
+            hasPet: petID != nil,
+            reminderTiming: reminder?.timing,
+            reminderDetail: reminder?.detail,
+            order: state.isUserLoggedIn ? state.featuredOrder : nil,
+            cartCount: state.isUserLoggedIn ? state.cartCount : 0,
+            onSelect: { action in
+                store.performLivingCompanionAction(action, petID: petID, orderID: orderID, categoryID: state.selectedMainKindID)
+            },
+            identity: {
+                HomeCompanionIdentity(
+                    pets: state.isUserLoggedIn ? state.pets : [],
+                    selectedPet: state.isUserLoggedIn ? store.selectedPriorityPet : nil,
+                    accent: petID != nil ? companionCategoryAccent : .ppPrimary,
+                    showsIdentityTag: true,
+                    onSelect: store.selectPet,
+                    onEdit: store.editSelectedPet,
+                    onOpenProfiles: store.openPetProfiles
+                )
+            },
+            scopeLine: {
+                HomeCompanionScopeLine(
+                    detail: store.heroPetContextDetail,
+                    restoreTitle: state.isUserLoggedIn ? store.restorePetContextTitle : nil,
+                    onRestore: store.restorePetContext,
+                    reflowsInHero: true
+                )
+            }
+        )
+    }
 
     /// Section 0 keeps the Home scope and companion stationary when its page changes.
     /// Sections 4 (promotions) and 17 (marketplace) have their own presentation.
@@ -2399,6 +2457,361 @@ private struct HomeSelectedCarousel<Content: View>: View {
 }
 
 
+// MARK: - ORION Living Companion
+
+/// The existing Home hero's configured position and identity remain unchanged.
+/// One stable, non-rotating decision surface presents real, source-owned facts.
+@available(iOS 15.0, *)
+private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View {
+    let plan: HomeLivingCompanionPlan
+    let signedIn: Bool
+    let hasPet: Bool
+    let reminderTiming: HomeLivingReminderTiming?
+    let reminderDetail: String?
+    let order: HomeOrderModel?
+    let cartCount: Int
+    let onSelect: (HomeLivingCompanionAction) -> Void
+    let identity: () -> Identity
+    let scopeLine: () -> ScopeLine
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var outline: RoundedRectangle {
+        RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner, style: .continuous)
+    }
+
+    private var secondaryInk: Color {
+        contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Group {
+                if hasPet || !signedIn {
+                    identity()
+                } else {
+                    // Profile management already has a button in the task or discovery area.
+                    HStack(alignment: .center, spacing: PPSpace.md) {
+                        HomeCompanionTag(pet: nil, accent: .ppAccentText, showsAdd: false)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(verbatim: copy("home_living_welcome", "My companion"))
+                                .font(HomeFont.bold(22))
+                                .foregroundStyle(Color.ppTextPrimary)
+                                .accessibilityAddTraits(.isHeader)
+                            Text(verbatim: copy("home_living_welcome_detail", "Profile and care reminders"))
+                                .font(HomeFont.subheadline())
+                                .foregroundStyle(secondaryInk)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .padding(.horizontal, PPSpace.base)
+            .padding(.vertical, PPSpace.md)
+
+            primaryAction
+
+            if !plan.activity.isEmpty {
+                VStack(alignment: .leading, spacing: PPSpace.xs) {
+                    Text(verbatim: plan.primary == .retry
+                         ? copy("home_living_saved_activity", "Saved activity")
+                         : copy("home_living_activity", "Also in progress"))
+                        .font(HomeFont.semiBold(15))
+                        .foregroundStyle(secondaryInk)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(plan.activity) { action in
+                        secondaryAction(action)
+                    }
+                }
+                .padding(.horizontal, PPSpace.base)
+                .padding(.vertical, PPSpace.sm)
+                Divider().overlay(Color.ppSeparator).accessibilityHidden(true)
+            }
+
+            VStack(alignment: .leading, spacing: PPSpace.sm) {
+                scopeLine()
+                discoveryActions
+            }
+            .padding(.horizontal, PPSpace.base)
+            .padding(.vertical, PPSpace.md)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.ppSurface)
+        .clipShape(outline)
+        .overlay {
+            outline.strokeBorder(HomeVisualTokens.cardBorder(colorScheme: scheme, contrast: contrast),
+                                 lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("home.livingCompanion")
+    }
+
+    /// The same tap opens the route from the headline, arrow, or progress marks.
+    private var primaryAction: some View {
+        let action = plan.primary
+        let featured = action == .trackOrder ? order : nil
+        let headline = featured.flatMap { $0.statusTitle.isEmpty ? nil : $0.statusTitle } ?? title(action)
+        let explanation = featured?.statusHint ?? primaryDetail(action)
+        let actionTitle = cta(action)
+        let reference = featured.flatMap { $0.reference.isEmpty ? nil : HomeModelAdapter.isolated($0.reference) }
+        let stage = featured.flatMap { PPOrderLivingHandoffRail.stageDescription(for: $0.statusKey) }
+        let context = [headline, explanation, reference, stage]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty && $0 != actionTitle }
+            .joined(separator: "\n")
+        return Button { onSelect(action) } label: {
+            VStack(alignment: .leading, spacing: PPSpace.sm) {
+                if featured != nil {
+                    let orderLabel = copy("home_living_your_order", "Your order")
+                    Text(verbatim: [orderLabel, reference].compactMap { $0 }.joined(separator: "  ·  "))
+                        .font(HomeFont.medium(15))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(alignment: .center, spacing: PPSpace.md) {
+                    VStack(alignment: .leading, spacing: PPSpace.xs) {
+                        Text(verbatim: headline)
+                            .font(HomeFont.bold(featured == nil ? 26 : 25))
+                        if let explanation, !explanation.isEmpty {
+                            Text(verbatim: explanation)
+                                .font(HomeFont.callout())
+                        }
+                        HStack(spacing: PPSpace.sm) {
+                            if stage == nil {
+                                Image(systemName: featured.flatMap { $0.symbol.isEmpty ? nil : $0.symbol } ?? symbol(action))
+                                    .font(.subheadline.weight(.semibold))
+                                    .accessibilityHidden(true)
+                            }
+                            Text(verbatim: actionTitle)
+                                .font(HomeFont.headline())
+                        }
+                        .padding(.top, PPSpace.xs)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if !typeSize.isAccessibilitySize {
+                        Image(systemName: action == .retry ? "arrow.clockwise" : "arrow.forward")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(Color.ppPrimaryDarker)
+                            .frame(width: 44, height: 44)
+                            .background(Color.white, in: Circle())
+                            .accessibilityHidden(true)
+                    }
+                }
+                if let order = featured, stage != nil {
+                    PPOrderLivingHandoffRail(
+                        statusKey: order.statusKey,
+                        statusTitle: order.statusTitle,
+                        statusHint: order.statusHint,
+                        fallbackStatusSymbol: order.symbol,
+                        accent: .ppPrimaryDarker,
+                        isRightToLeft: Language.isRTL(),
+                        presentation: .companion,
+                        showsFooter: false,
+                        animatesContinuously: false
+                    )
+                    .id(order.id)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, PPSpace.lg)
+            .padding(.top, PPSpace.base)
+            .padding(.bottom, featured == nil ? PPSpace.base : PPSpace.md)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .background(Color.ppPrimaryDarker)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HomeCardPressStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityLabel(Text(verbatim: actionTitle))
+        .accessibilityValue(Text(verbatim: context))
+        .accessibilityIdentifier("home.hero.primaryAction")
+    }
+
+    private func primaryDetail(_ action: HomeLivingCompanionAction) -> String? {
+        switch action {
+        case .retry, .care, .cart, .pets: return detail(action)
+        default: return nil
+        }
+    }
+
+    private func secondaryAction(_ action: HomeLivingCompanionAction) -> some View {
+        let headline = title(action)
+        let information = detail(action)
+        return Button { onSelect(action) } label: {
+            HStack(alignment: .center, spacing: PPSpace.sm) {
+                Image(systemName: symbol(action))
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(secondaryInk)
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: PPSpace.xxs) {
+                    Text(verbatim: headline)
+                        .font(HomeFont.semiBold(16))
+                        .foregroundStyle(Color.ppTextPrimary)
+                    Text(verbatim: information)
+                        .font(HomeFont.footnote())
+                        .foregroundStyle(secondaryInk)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: PPSpace.xxs)
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(secondaryInk)
+                    .accessibilityHidden(true)
+            }
+            .padding(.vertical, PPSpace.xs)
+            .frame(maxWidth: .infinity, minHeight: HomeVisualTokens.minimumTouchTarget, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HomeCardPressStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: headline))
+        .accessibilityValue(Text(verbatim: information))
+        .accessibilityIdentifier("home.livingCompanion.activity.\(action.rawValue)")
+    }
+
+    @ViewBuilder private var discoveryActions: some View {
+        if typeSize >= .xxLarge || plan.discovery.count > 3 {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(plan.discovery) { action in discoveryLink(action, stacked: true) }
+            }
+        } else {
+            HStack(spacing: 0) {
+                ForEach(plan.discovery) { action in
+                    if action != plan.discovery.first {
+                        Rectangle()
+                            .fill(Color.ppSeparator)
+                            .frame(width: 1, height: 22)
+                            .accessibilityHidden(true)
+                    }
+                    discoveryLink(action, stacked: false)
+                }
+            }
+        }
+    }
+
+    private func discoveryLink(_ action: HomeLivingCompanionAction, stacked: Bool) -> some View {
+        let icon = Image(systemName: symbol(action))
+            .font(.title3.weight(.medium))
+            .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppAccentText)
+            .accessibilityHidden(true)
+        let label = Text(verbatim: destinationName(action))
+            .font(HomeFont.medium(16))
+            .foregroundStyle(Color.ppTextPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+        return Button { onSelect(action) } label: {
+            Group {
+                if stacked {
+                    HStack(spacing: PPSpace.md) {
+                        icon.frame(width: 26)
+                        label
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.forward")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(secondaryInk)
+                            .accessibilityHidden(true)
+                    }
+                    .multilineTextAlignment(.leading)
+                } else {
+                    VStack(spacing: PPSpace.xs) {
+                        icon
+                        label
+                    }
+                    .multilineTextAlignment(.center)
+                }
+            }
+            .padding(.horizontal, PPSpace.xs)
+            .padding(.vertical, PPSpace.xs)
+            .frame(maxWidth: .infinity, minHeight: HomeVisualTokens.minimumTouchTarget)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HomeCardPressStyle())
+        .accessibilityLabel(Text(verbatim: cta(action)))
+        .accessibilityIdentifier("home.livingCompanion.explore.\(action.rawValue)")
+    }
+
+    private func destinationName(_ action: HomeLivingCompanionAction) -> String {
+        switch action {
+        case .stores: return copy("home_living_destination_stores", "Stores")
+        case .services: return copy("home_living_destination_services", "Services")
+        case .supplies: return copy("home_living_destination_supplies", "Supplies")
+        default: return cta(action)
+        }
+    }
+
+    private func copy(_ key: String, _ fallback: String) -> String {
+        HomeModelAdapter.localized(key, fallback: fallback)
+    }
+
+    private func title(_ action: HomeLivingCompanionAction) -> String {
+        switch action {
+        case .retry: return copy("home_living_offline_title", "You’re viewing saved information")
+        case .trackOrder: return copy("home_living_order_title", "Your order is in progress")
+        case .care:
+            return reminderTiming == .datePassed
+                ? copy("home_living_care_passed", "A reminder’s scheduled date has passed")
+                : copy("home_living_care_upcoming", "Review an upcoming care reminder")
+        case .cart: return copy("home_living_cart_title", "Continue where you left off")
+        case .pets: return copy("home_context_add_pet", "Add your companion")
+        case .search: return copy("home_living_search_title", "What does your pet need?")
+        case .stores: return copy("home_living_stores_title", "Discover pet stores")
+        case .services: return copy("home_shortcuts_services_title", "Care services")
+        case .supplies: return copy("home_index_browse_supplies", "Browse supplies")
+        }
+    }
+
+    private func detail(_ action: HomeLivingCompanionAction) -> String {
+        switch action {
+        case .retry: return copy("home_living_offline_detail", "Some information may be out of date.")
+        case .trackOrder: return (order.map { $0.statusTitle }).flatMap { $0.isEmpty ? nil : $0 } ?? copy("home_shortcuts_trackOrder_detail", "Follow your current delivery")
+        case .care: return reminderDetail ?? copy("home_shortcuts_care_detail", "Open your pet profile and care")
+        case .cart: return String(format: copy("home_shortcuts_cart_count", "%d in your cart"), cartCount)
+        case .pets: return copy("home_companion_add_detail", "Their profile and everyday care, together")
+        case .search: return copy("home_shortcuts_search_detail", "Search Pure Pets")
+        case .stores: return copy("home_living_stores_detail", "Explore pet stores on Pure Pets.")
+        case .services: return copy("home_shortcuts_services_detail", "Explore available providers")
+        case .supplies: return copy("home_shortcuts_shop_detail", "Browse essentials for your companion")
+        }
+    }
+
+    private func cta(_ action: HomeLivingCompanionAction) -> String {
+        switch action {
+        case .retry: return copy("home_living_retry", "Try again")
+        case .trackOrder: return copy("home_shortcuts_trackOrder_title", "Track your order")
+        case .care: return copy("home_living_review_profile", "Open pet profile")
+        case .cart: return copy("home_living_view_cart", "View cart")
+        case .pets: return copy("home_context_manage_pets", "Manage companions")
+        case .search: return copy("home_shortcuts_search_detail", "Search Pure Pets")
+        case .stores: return copy("home_index_browse_stores", "Browse stores")
+        case .services: return copy("home_index_browse_services", "Browse services")
+        case .supplies: return copy("home_index_browse_supplies", "Browse supplies")
+        }
+    }
+
+    private func symbol(_ action: HomeLivingCompanionAction) -> String {
+        switch action {
+        case .retry: return "wifi.slash"
+        case .trackOrder: return "shippingbox"
+        case .care: return "calendar.badge.clock"
+        case .cart: return "cart"
+        case .pets: return "pawprint"
+        case .search: return "magnifyingglass"
+        case .stores:
+            if #available(iOS 17.0, *) { return "storefront" }
+            return "bag"
+        case .services: return "heart.text.square"
+        case .supplies: return "basket"
+        }
+    }
+}
+
 // MARK: - Sovereign V12 contextual shortcut deck
 
 private struct HomeSmartShortcutDeck: View {
@@ -2407,6 +2820,8 @@ private struct HomeSmartShortcutDeck: View {
     let orderStatus: String?
     let orderProgress: Double?
     let careDetail: String?
+    var showsFeatured = true
+    var excludedRoute: HomeSmartShortcut? = nil
     let onSelect: (HomeSmartShortcut) -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -2414,7 +2829,7 @@ private struct HomeSmartShortcutDeck: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let primary = routes.first {
+            if showsFeatured, let primary = routes.first {
                 Button { onSelect(primary) } label: {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
@@ -2451,7 +2866,7 @@ private struct HomeSmartShortcutDeck: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("home.shortcuts.\(primary.rawValue)")
             }
-            let alternatives = Array(routes.dropFirst())
+            let alternatives = (showsFeatured ? Array(routes.dropFirst()) : routes).filter { $0 != excludedRoute }
             if !alternatives.isEmpty {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .topLeading),
                                            count: typeSize.isAccessibilitySize ? 1 : 2), alignment: .leading, spacing: 8) {
@@ -2470,7 +2885,7 @@ private struct HomeSmartShortcutDeck: View {
                             }
                             .padding(12)
                             .frame(maxWidth: .infinity, minHeight: 100, alignment: .topLeading)
-                            .background(Color.homeSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .background(Color.homeSurface, in: RoundedRectangle(cornerRadius: HomeVisualTokens.quickActionCorner, style: .continuous))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(HomeCardPressStyle())
@@ -2481,7 +2896,7 @@ private struct HomeSmartShortcutDeck: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: routes)
+        .animation(reduceMotion || !showsFeatured ? nil : .easeInOut(duration: 0.2), value: routes)
     }
 
     private func routeCopy(_ route: HomeSmartShortcut, featured: Bool) -> some View {
@@ -2502,7 +2917,7 @@ private struct HomeSmartShortcutDeck: View {
             .font(.system(size: featured ? 25 : 17, weight: .semibold))
             .foregroundStyle(Color.ppAccentText)
             .frame(width: featured ? 54 : 36, height: featured ? 54 : 36)
-            .background(Color.homeBrand.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(Color.homeBrand.opacity(0.10), in: RoundedRectangle(cornerRadius: HomeVisualTokens.quickActionIconCorner, style: .continuous))
             .accessibilityHidden(true)
     }
 

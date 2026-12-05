@@ -18,13 +18,16 @@ for p,signatures in [(nova,['- (void)pp_dispatchNovaRequest:','- (void)pp_startN
  for sig in signatures:
   # Exact definitions, skipping any forward declarations.
   current=method(read(p),sig)
+  baseline=method(original(p),sig)
   # V3 adds a bounded answer-envelope projection before the existing response handler.
   # Continue requiring every other line of that handler to match the baseline.
   if sig=='- (void)pp_handleNovaAgentProxyReply:':
    line='    if (![self pp_novaBoolFromValue:responseData[@"cardsRequired"] defaultValue:NO]) replyText = [self pp_puraV3PresentationText:responseData fallback:replyText];\n'
    assert current.count(line)==1
    current=current.replace(line,'',1)
-  assert current==method(original(p),sig),sig
+   assert baseline.count(line)<=1
+   baseline=baseline.replace(line,'',1)
+  assert current==baseline,sig
 print('PASS 12 existing request, search, image, voice, attachment and suggestion action contracts')
 n=read(nova);b=read(bubble);s=read(search);c=read(composer)
 assert 'self.view.safeAreaLayoutGuide.topAnchor' in method(n,'- (void)setupNovaHeader {')
@@ -34,7 +37,7 @@ assert 'repeatCount = 3' in method(b,'- (void)pp_startTypingAnimation {') and 'U
 assert 'self.typingAnimationView.hidden = YES' in method(b,'- (void)pp_startTypingAnimation {')
 assert 'HUGE_VALF' not in method(n,'- (void)pp_startHeaderLiveAnimations {')
 assert 'HUGE_VALF' not in method(s,'- (void)animateHeroIfNeeded')
-assert 'CGFloat bottomOffset = -8.0;' in method(s,'- (void)setupSearch')
-assert 'CGFloat bottomOffset = -8.0;' in method(s,'- (void)pp_keyboardWillHide:')
+assert '[container.topAnchor constraintEqualToAnchor:safe.topAnchor]' in method(s,'- (void)setupSearch')
+assert 'self.view.keyboardLayoutGuide.topAnchor' in method(s,'- (void)setupCollectionView')
 assert 'Color.ppBackground' in c and 'RoundedRectangle(cornerRadius: 19' in c
 print('PASS 10 ORION source geometry, accessibility, finite motion and composer isolation checks')

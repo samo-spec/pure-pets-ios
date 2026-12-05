@@ -428,6 +428,7 @@ struct HomeConfigModel {
     var novaFloatingVisible: Bool
     var backgroundGlowsFaded: Bool
     var pureLensVisible: Bool
+    var useLivingCompanion: Bool = true
     var cameFromCache: Bool
 
     var orderedSectionIDs: [Int] {

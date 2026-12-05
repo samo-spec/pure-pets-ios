@@ -622,40 +622,60 @@ struct HomeCompanionScopeLine: View {
     let detail: String
     let restoreTitle: String?
     let onRestore: () -> Void
+    var reflowsInHero = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        if let restoreTitle, !restoreTitle.isEmpty {
-            if #available(iOS 16.0, *), !typeSize.isAccessibilitySize {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: PPSpace.md) {
-                        scope.fixedSize(horizontal: true, vertical: true)
-                        Spacer(minLength: 0)
-                        restore(restoreTitle).fixedSize(horizontal: true, vertical: true)
+        if reflowsInHero {
+            if let restoreTitle, !restoreTitle.isEmpty {
+                if #available(iOS 16.0, *), typeSize < .xxLarge {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: PPSpace.md) {
+                            scope.fixedSize()
+                            Spacer(minLength: 0)
+                            restore(restoreTitle).fixedSize()
+                        }
+                        multilineScope(restoreTitle)
                     }
-                    stacked(restoreTitle)
+                } else {
+                    multilineScope(restoreTitle)
                 }
             } else {
-                stacked(restoreTitle)
+                scope.fixedSize(horizontal: false, vertical: true)
             }
         } else {
-            scope
+            compactScope
         }
     }
 
-    private func stacked(_ title: String) -> some View {
+    private func multilineScope(_ title: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             scope
             restore(title)
         }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var compactScope: some View {
+        HStack(spacing: PPSpace.md) {
+            scope
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 0)
+            if let restoreTitle, !restoreTitle.isEmpty {
+                restore(restoreTitle)
+                    .transition(.opacity)
+            }
+        }
+        .frame(minHeight: HomeVisualTokens.minimumTouchTarget)
     }
 
     private var scope: some View {
         Text(verbatim: detail)
             .font(HomeFont.medium(15))
             .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary)
-            .fixedSize(horizontal: false, vertical: true)
+            .lineLimit(reflowsInHero ? nil : 1)
             .accessibilityIdentifier("home.hero.browsingScope")
     }
 
@@ -665,7 +685,7 @@ struct HomeCompanionScopeLine: View {
                 Text(verbatim: title)
                     .font(HomeFont.semiBold(15))
                     .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(reflowsInHero ? nil : 1)
             } icon: {
                 Image(systemName: "arrow.uturn.backward")
                     .font(.footnote.weight(.semibold))
@@ -688,6 +708,7 @@ struct HomeCompanionIdentity: View {
     let selectedPet: HomePetModel?
     var accent: UIColor = .ppPrimary
     var compact = false
+    var showsIdentityTag = false
     let onSelect: (HomePetModel) -> Void
     let onEdit: () -> Void
     let onOpenProfiles: () -> Void
@@ -741,6 +762,12 @@ struct HomeCompanionIdentity: View {
         HomeModelAdapter.localized("home_context_add_pet", fallback: "Add your companion")
     }
 
+    private var nameSize: CGFloat {
+        if compact { return 16 }
+        if showsIdentityTag { return selectedPet == nil ? 22 : 25 }
+        return selectedPet == nil ? 24 : 30
+    }
+
     private func profileButton(_ pet: HomePetModel) -> some View {
         Button(action: onEdit) { identity(pet: pet) }
             .buttonStyle(HomeCardPressStyle())
@@ -772,8 +799,12 @@ struct HomeCompanionIdentity: View {
             .padding(.horizontal, PPSpace.md)
             .frame(minWidth: HomeVisualTokens.minimumTouchTarget, minHeight: HomeVisualTokens.minimumTouchTarget)
             .background(Color.ppSurface, in: Capsule())
-            .overlay { Capsule().strokeBorder(HomeVisualTokens.cardBorder(colorScheme: scheme, contrast: contrast),
-                                              lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast)) }
+            .overlay {
+                if !showsIdentityTag {
+                    Capsule().strokeBorder(HomeVisualTokens.cardBorder(colorScheme: scheme, contrast: contrast),
+                                          lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast))
+                }
+            }
             .contentShape(Capsule())
         }
         .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
@@ -784,40 +815,44 @@ struct HomeCompanionIdentity: View {
 
     private func identity(pet: HomePetModel?) -> some View {
         HStack(alignment: .center, spacing: PPSpace.md) {
-            let shape = RoundedRectangle(cornerRadius: compact ? PPCorner.medium : PPCorner.card, style: .continuous)
-            ZStack {
-                shape.fill(Color.ppSurface)
-                if let pet, let url = pet.imageURL, !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    HomeRemoteImage(urlString: url, placeholder: UIImage(systemName: "pawprint.fill"),
-                                    contentMode: .scaleAspectFill, cacheKey: pet.id,
-                                    displaySize: CGSize(width: portraitSide, height: portraitSide))
-                } else {
-                    Image(systemName: pet == nil ? "plus" : "pawprint.fill")
-                        .font(.title2.weight(.medium))
-                        .foregroundStyle(accentInk)
+            if showsIdentityTag {
+                HomeCompanionTag(pet: pet, accent: accentInk, showsAdd: pet == nil)
+            } else {
+                let shape = RoundedRectangle(cornerRadius: compact ? PPCorner.medium : PPCorner.card, style: .continuous)
+                ZStack {
+                    shape.fill(Color.ppSurface)
+                    if let pet, let url = pet.imageURL, !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        HomeRemoteImage(urlString: url, placeholder: UIImage(systemName: "pawprint.fill"),
+                                        contentMode: .scaleAspectFill, cacheKey: pet.id,
+                                        displaySize: CGSize(width: portraitSide, height: portraitSide))
+                    } else {
+                        Image(systemName: pet == nil ? "plus" : "pawprint.fill")
+                            .font(.title2.weight(.medium))
+                            .foregroundStyle(accentInk)
+                    }
                 }
+                .frame(width: portraitSide, height: portraitSide)
+                .clipShape(shape)
+                .overlay { shape.strokeBorder(HomeVisualTokens.cardBorder(colorScheme: scheme, contrast: contrast),
+                                              lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast)) }
+                .accessibilityHidden(true)
             }
-            .frame(width: portraitSide, height: portraitSide)
-            .clipShape(shape)
-            .overlay { shape.strokeBorder(HomeVisualTokens.cardBorder(colorScheme: scheme, contrast: contrast),
-                                          lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast)) }
-            .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 0) {
-                if pet != nil && !compact {
+                if pet != nil && !compact && !showsIdentityTag {
                     Text(HomeModelAdapter.localized("home_launcher_companions_hero_eyebrow", fallback: "Your companion"))
                         .font(HomeFont.medium(14))
                         .foregroundStyle(Color.ppTextSecondary)
                 }
                 Text(verbatim: pet.map(displayName) ?? addTitle)
-                    .font(HomeFont.bold(compact ? 16 : (pet == nil ? 24 : 30)))
+                    .font(HomeFont.bold(nameSize))
                     .foregroundStyle(Color.ppTextPrimary)
                 if let pet {
                     let species = pet.breedOrCategory.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !species.isEmpty {
                         Text(verbatim: HomeModelAdapter.isolated(species))
-                            .font(HomeFont.subheadline())
-                            .foregroundStyle(Color.ppTextSecondary)
+                            .font(showsIdentityTag ? HomeFont.medium(15) : HomeFont.subheadline())
+                            .foregroundStyle(accentInk)
                     }
                 } else if !compact {
                     Text(HomeModelAdapter.localized("home_companion_add_detail", fallback: "Their profile and everyday care, together"))
@@ -836,6 +871,54 @@ struct HomeCompanionIdentity: View {
     private func displayName(_ pet: HomePetModel) -> String {
         let name = pet.name.trimmingCharacters(in: .whitespacesAndNewlines)
         return HomeModelAdapter.isolated(name.isEmpty ? HomeModelAdapter.localized("pet_name_placeholder", fallback: "Pet name") : name)
+    }
+}
+
+/// A collar tag identifies the profile without implying ownership of the account's order.
+@available(iOS 15.0, *)
+struct HomeCompanionTag: View {
+    let pet: HomePetModel?
+    let accent: Color
+    let showsAdd: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let side: CGFloat = typeSize.isAccessibilitySize ? 48 : 64
+        ZStack(alignment: .bottomTrailing) {
+            ZStack {
+                Circle().fill(Color.ppSoftRose)
+                if let pet, let url = pet.imageURL, !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    HomeRemoteImage(urlString: url, placeholder: UIImage(systemName: "pawprint.fill"),
+                                    contentMode: .scaleAspectFill, cacheKey: pet.id,
+                                    displaySize: CGSize(width: side, height: side))
+                } else {
+                    Image(systemName: "pawprint.fill")
+                        .font(.system(size: side * 0.42, weight: .medium))
+                        .foregroundStyle(accent)
+                }
+            }
+            .frame(width: side - 8, height: side - 8)
+            .clipShape(Circle())
+            .frame(width: side, height: side)
+            .background(Color.ppSurface, in: Circle())
+            .overlay { Circle().strokeBorder(accent, lineWidth: 1.5) }
+            .background(alignment: .top) {
+                Circle().strokeBorder(accent, lineWidth: 1.5)
+                    .frame(width: 10, height: 10)
+                    .offset(y: -5)
+            }
+
+            if showsAdd {
+                Image(systemName: "plus")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 22, height: 22)
+                    .background(Color.ppPrimary, in: Circle())
+                    .overlay { Circle().strokeBorder(Color.ppSurface, lineWidth: 1.5) }
+            }
+        }
+        .padding(.top, 5)
+        .accessibilityHidden(true)
     }
 }
 
@@ -2915,8 +2998,8 @@ struct HomeCategoriesStripView: View {
             withAnimation(selectionAnimation) { onSelect(category) }
         } label: {
             HStack(spacing: PPSpace.xs) {
-                Image(systemName: isSelected ? "checkmark.square.fill" : HomeCategoryModel.indicatorSymbol(for: category))
-                    .font(.subheadline.weight(.semibold))
+                Image(systemName: isSelected ? "checkmark.circle.fill" : HomeCategoryModel.indicatorSymbol(for: category))
+                    .font(.subheadline.weight(isSelected ? .heavy : .semibold))
                     .foregroundStyle(isSelected ? Color.ppAccentText : Color.homeTextSecondary)
                     .accessibilityHidden(true)
                 Text(title)
@@ -4490,289 +4573,6 @@ private struct HomeMainKindCellRepresentable: UIViewRepresentable {
     }
 }
 
-/// Continuous order journey driven only by the bridge-owned scalar progress.
-/// NextGen V6 living motion with fluid spring retargeting, ambient beacon breathing halo,
-/// traveling active shimmer tracer, and waypoint nodes.
-private struct HomeOrderJourneyProgress: View {
-    let progress: Double
-    let accentColor: Color
-    let trackColor: Color
-    let beaconFillColor: Color
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var displayedProgress: Double
-    @State private var isPulseActive = false
-    @State private var shimmerPhase: CGFloat = 0.0
-
-    private let routeHeight = PPSpace.xl + PPSpace.xs
-    private let beaconDiameter = PPSpace.lg
-    private let waypoints: [Double] = [0.0, 0.33, 0.66, 1.0]
-
-    init(
-        progress: Double,
-        accentColor: Color,
-        trackColor: Color,
-        beaconFillColor: Color
-    ) {
-        self.progress = progress
-        self.accentColor = accentColor
-        self.trackColor = trackColor
-        self.beaconFillColor = beaconFillColor
-        _displayedProgress = State(
-            initialValue: min(max(progress, 0), 1)
-        )
-    }
-
-    var body: some View {
-        GeometryReader { geometry in
-            let totalWidth = max(geometry.size.width, 0)
-            let halfBeacon = beaconDiameter / 2
-            let availableWidth = max(totalWidth - beaconDiameter, 0)
-            let currentProgress = bounded(displayedProgress)
-            let travelDistance = availableWidth * currentProgress
-            let beaconCenterX = halfBeacon + travelDistance
-
-            ZStack {
-                baseTrackLayer(
-                    totalWidth: totalWidth,
-                    halfBeacon: halfBeacon,
-                    availableWidth: availableWidth
-                )
-
-                activeTrackLayer(
-                    totalWidth: totalWidth,
-                    halfBeacon: halfBeacon,
-                    availableWidth: availableWidth,
-                    beaconCenterX: beaconCenterX,
-                    currentProgress: currentProgress
-                )
-
-                beaconNode(centerX: beaconCenterX)
-            }
-            .frame(width: totalWidth, height: routeHeight)
-        }
-        .frame(height: routeHeight)
-        .accessibilityHidden(true)
-        .onAppear {
-            startLivingMotion()
-        }
-        .onChange(of: progress) { newProgress in
-            retarget(to: newProgress)
-        }
-        .onChange(of: reduceMotion) { enabled in
-            if enabled {
-                displayedProgress = bounded(progress)
-                isPulseActive = false
-            } else {
-                startLivingMotion()
-            }
-        }
-    }
-
-    private func baseTrackLayer(
-        totalWidth: CGFloat,
-        halfBeacon: CGFloat,
-        availableWidth: CGFloat
-    ) -> some View {
-        ZStack {
-            Capsule(style: .continuous)
-                .fill(trackColor)
-                .frame(height: trackHeight)
-                .padding(.horizontal, halfBeacon)
-
-            ForEach(waypoints, id: \.self) { fraction in
-                let x = halfBeacon + (availableWidth * fraction)
-                Circle()
-                    .fill(trackColor)
-                    .frame(width: endpointDiameter, height: endpointDiameter)
-                    .position(x: x, y: routeHeight / 2)
-            }
-        }
-        .frame(width: totalWidth, height: routeHeight)
-    }
-
-    @ViewBuilder
-    private func activeTrackLayer(
-        totalWidth: CGFloat,
-        halfBeacon: CGFloat,
-        availableWidth: CGFloat,
-        beaconCenterX: CGFloat,
-        currentProgress: Double
-    ) -> some View {
-        let startX = halfBeacon
-        let activeWidth = max(beaconCenterX - startX, 0)
-
-        ZStack {
-            ForEach(waypoints, id: \.self) { fraction in
-                if fraction <= currentProgress + 0.01 {
-                    let x = halfBeacon + (availableWidth * fraction)
-                    Circle()
-                        .fill(accentColor)
-                        .frame(width: endpointDiameter, height: endpointDiameter)
-                        .position(x: x, y: routeHeight / 2)
-                }
-            }
-
-            if activeWidth > 0 {
-                ZStack {
-                    Capsule(style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    accentColor.opacity(0.85),
-                                    accentColor
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
-                        .frame(width: activeWidth, height: trackHeight)
-
-                    if !reduceMotion && activeWidth > 12 {
-                        Capsule(style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [
-                                        Color.clear,
-                                        Color.white.opacity(colorScheme == .dark ? 0.45 : 0.65),
-                                        Color.clear
-                                    ],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
-                            )
-                            .frame(width: min(activeWidth * 0.40, 36), height: trackHeight)
-                            .offset(x: (shimmerPhase * activeWidth) - (activeWidth / 2))
-                            .clipShape(Capsule(style: .continuous))
-                    }
-                }
-                .position(x: startX + (activeWidth / 2), y: routeHeight / 2)
-            }
-        }
-        .frame(width: totalWidth, height: routeHeight)
-    }
-
-    private func beaconNode(centerX: CGFloat) -> some View {
-        ZStack {
-            if !reduceMotion {
-                Circle()
-                    .stroke(
-                        accentColor.opacity(isPulseActive ? 0.0 : 0.40),
-                        lineWidth: 2.0
-                    )
-                    .frame(
-                        width: isPulseActive ? beaconDiameter * 1.52 : beaconDiameter * 0.96,
-                        height: isPulseActive ? beaconDiameter * 1.52 : beaconDiameter * 0.96
-                    )
-                    .scaleEffect(isPulseActive ? 1.0 : 0.85)
-
-                Circle()
-                    .fill(accentColor.opacity(colorScheme == .dark ? 0.20 : 0.12))
-                    .frame(width: beaconDiameter * 1.28, height: beaconDiameter * 1.28)
-                    .blur(radius: 3.5)
-            }
-
-            Circle()
-                .fill(beaconFillColor)
-                .frame(width: beaconDiameter, height: beaconDiameter)
-                .shadow(
-                    color: accentColor.opacity(
-                        contrast == .increased
-                            ? 0
-                            : (colorScheme == .dark ? 0.30 : 0.18)
-                    ),
-                    radius: 4,
-                    y: 1.5
-                )
-
-            Circle()
-                .stroke(
-                    accentColor,
-                    lineWidth: contrast == .increased ? 3.5 : 2.5
-                )
-                .frame(width: beaconDiameter, height: beaconDiameter)
-
-            Circle()
-                .fill(accentColor)
-                .frame(
-                    width: contrast == .increased
-                        ? PPSpace.sm
-                        : PPSpace.md / 2,
-                    height: contrast == .increased
-                        ? PPSpace.sm
-                        : PPSpace.md / 2
-                )
-                .scaleEffect(isPulseActive ? 1.12 : 0.94)
-        }
-        .position(x: centerX, y: routeHeight / 2)
-    }
-
-    private func startLivingMotion() {
-        let target = bounded(progress)
-        if reduceMotion {
-            displayedProgress = target
-            return
-        }
-
-        withAnimation(
-            .spring(
-                response: 0.65,
-                dampingFraction: 0.82,
-                blendDuration: 0.10
-            )
-        ) {
-            displayedProgress = target
-        }
-
-        withAnimation(
-            .easeInOut(duration: 1.8)
-                .repeatForever(autoreverses: true)
-                .delay(0.2)
-        ) {
-            isPulseActive = true
-        }
-
-        withAnimation(
-            .linear(duration: 2.4)
-                .repeatForever(autoreverses: false)
-                .delay(0.35)
-        ) {
-            shimmerPhase = 1.0
-        }
-    }
-
-    private func retarget(to target: Double) {
-        let resolvedTarget = bounded(target)
-        if reduceMotion {
-            displayedProgress = resolvedTarget
-        } else {
-            withAnimation(
-                .spring(
-                    response: 0.58,
-                    dampingFraction: 0.82,
-                    blendDuration: 0.10
-                )
-            ) {
-                displayedProgress = resolvedTarget
-            }
-        }
-    }
-
-    private func bounded(_ value: Double) -> Double {
-        min(max(value, 0), 1)
-    }
-
-    private var trackHeight: CGFloat {
-        contrast == .increased ? PPSpace.md / 2 : PPSpace.xs
-    }
-
-    private var endpointDiameter: CGFloat {
-        contrast == .increased ? PPSpace.sm + PPSpace.xxs : PPSpace.sm
-    }
-}
-
 @available(iOS 15.0, *)
 struct HomeOrderCard: View {
     let order: HomeOrderModel
@@ -4870,33 +4670,23 @@ struct HomeOrderCard: View {
         }
     }
 
-    @ViewBuilder
     private var statusJourney: some View {
-        if #available(iOS 17.0, *) {
-            PPOrderLivingHandoffRail(
-                statusKey: order.statusKey,
-                statusTitle: order.statusTitle,
-                statusHint: order.statusHint,
-                fallbackStatusSymbol: statusSymbolName,
-                accent: statusAccent,
-                isRightToLeft: Language.isRTL(),
-                presentation: .compact,
-                showsFooter: false,
-                titleForStep: { key, fallback in
-                    Self.localizedStepTitle(for: key, fallback: fallback)
-                }
-            )
-            .id(order.id)
-        } else {
-            HomeOrderJourneyProgress(
-                progress: resolvedProgress,
-                accentColor: statusAccent,
-                trackColor: journeyTrackColor,
-                beaconFillColor: statusStrongSurface
-            )
-            .id(order.id)
-        }
+        PPOrderLivingHandoffRail(
+            statusKey: order.statusKey,
+            statusTitle: order.statusTitle,
+            statusHint: order.statusHint,
+            fallbackStatusSymbol: statusSymbolName,
+            accent: statusAccent,
+            isRightToLeft: Language.isRTL(),
+            presentation: .compact,
+            showsFooter: false,
+            titleForStep: { key, fallback in
+                Self.localizedStepTitle(for: key, fallback: fallback)
+            }
+        )
+        .id(order.id)
     }
+
 
     private static let canonicalJourneyStepKeys = [
         "pending",

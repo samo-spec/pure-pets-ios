@@ -66,6 +66,8 @@ static NSInteger const kPPSearchMinimumQueryLength = 2;
 static NSInteger const kPPSearchSegmentIconTag = 9101;
 static NSInteger const kPPSearchSegmentTitleTag = 9102;
 static NSInteger const kPPSearchSegmentCountTag = 9103;
+static NSInteger const kPPSearchScopeRailTag = 9104;
+static CGFloat const kPPSearchControlHeight = 56.0;
 static NSTimeInterval const kPPSearchDebounceDelay = 0.22;
 static BOOL const kPPImageSearchUseLegacyLoadingCAAnimations = YES;
 static NSString * const kPPImageSearchLoadingLottiePath = @"LottieAnimations/Shop.json";
@@ -256,6 +258,15 @@ PHPickerViewControllerDelegate>
 @property (nonatomic, strong) UIImageView *emptyStateIconView;
 @property (nonatomic, strong) UILabel *emptyTitleLabel;
 @property (nonatomic, strong) UILabel *emptySubtitleLabel;
+@property (nonatomic, strong) UIStackView *discoveryActionsStack;
+@property (nonatomic, copy) NSArray<UIButton *> *discoveryButtons;
+@property (nonatomic, strong) UIButton *searchRecoveryButton;
+@property (nonatomic, strong) NSArray<NSString *> *discoveryQueries;
+@property (nonatomic, assign) BOOL imageSearchFailed;
+@property (nonatomic, strong) UIView *searchProgressTrack;
+@property (nonatomic, strong) CALayer *searchProgressSegment;
+@property (nonatomic, assign) CGFloat searchProgressWidth;
+@property (nonatomic, assign) BOOL searchPresentationVisible;
 @property (nonatomic, strong) UIView *imageSearchLoadingView;
 @property (nonatomic, strong) UIView *imageSearchLoadingCardView;
 @property (nonatomic, strong) UIView *imageSearchLoadingOrbView;
@@ -306,7 +317,7 @@ PHPickerViewControllerDelegate>
     [super viewDidLoad];
     self.view.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
 
-    self.view.backgroundColor = AppBackgroundClr;
+    self.view.backgroundColor = UIColor.ppBackground;
     self.results = @[];
     self.allSearchResults = @[];
     self.searchQueue = dispatch_queue_create("com.purepets.search.controller", DISPATCH_QUEUE_SERIAL);
@@ -331,16 +342,17 @@ PHPickerViewControllerDelegate>
     dismissTap.cancelsTouchesInView = NO;
     [self.view addGestureRecognizer:dismissTap];
 
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_keyboardWillShow:) name:UIKeyboardWillShowNotification object:nil];
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_keyboardWillHide:) name:UIKeyboardWillHideNotification object:nil];
-
     self.pendingSearchFieldFocus = NO;
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_searchMotionSettingsChanged) name:UIAccessibilityReduceMotionStatusDidChangeNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_searchMotionSettingsChanged) name:UIApplicationDidBecomeActiveNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_searchMotionSettingsChanged) name:UIApplicationWillResignActiveNotification object:nil];
 }
 
 - (void)viewDidAppear:(BOOL)animated
 {
     [super viewDidAppear:animated];
-    // Force gradient relayout on first appear — heroCardView now has correct bounds
+    self.searchPresentationVisible = YES;
+    [self pp_updateSearchProgress];
     [self.heroCardView setNeedsLayout];
     [self.heroCardView layoutIfNeeded];
     [self.view setNeedsLayout];
@@ -367,6 +379,8 @@ PHPickerViewControllerDelegate>
 - (void)viewWillDisappear:(BOOL)animated
 {
     [super viewWillDisappear:animated];
+    self.searchPresentationVisible = NO;
+    [self pp_updateSearchProgress];
     [[self pp_searchTextField] resignFirstResponder];
     [[NovaAmbientAssistantCoordinator sharedCoordinator] hideNova];
     [self pp_restoreSearchKeyboardManagerOverridesIfNeeded];
@@ -401,45 +415,8 @@ PHPickerViewControllerDelegate>
 - (void)viewDidLayoutSubviews
 {
     [super viewDidLayoutSubviews];
-
-    [self pp_applyPremiumHeroBackgroundStyle];
-
-    CGRect heroBounds = self.heroCardView.bounds;
-    // Use screen-based fallback if hero hasn't been laid out yet (first pass)
-    CGFloat gradientW = heroBounds.size.width;
-    if (gradientW < 1.0) {
-        gradientW = UIScreen.mainScreen.bounds.size.width - (PPScreenMargin * 2);
-    }
-    CGFloat fixedGradientH = MAX(heroBounds.size.height, 300.0);
-    CGRect gradientRect = CGRectMake(0, 0, gradientW, fixedGradientH);
-    self.heroGradientLayer.frame = gradientRect;
-    self.heroMeshLayer.frame = gradientRect;
-    self.heroShineLayer.frame = gradientRect;
-    self.heroCardShadowView.layer.shadowPath =
-        [UIBezierPath bezierPathWithRoundedRect:self.heroCardShadowView.bounds cornerRadius:22.0].CGPath;
-    self.searchFieldChromeView.layer.shadowPath =
-        [UIBezierPath bezierPathWithRoundedRect:self.searchFieldChromeView.bounds
-                                   cornerRadius:self.searchFieldChromeView.layer.cornerRadius].CGPath;
-    if (CGRectGetWidth(self.imageSearchLoadingCardView.bounds) > 1.0 && CGRectGetHeight(self.imageSearchLoadingCardView.bounds) > 1.0) {
-        self.imageSearchLoadingCardView.layer.shadowPath =
-            [UIBezierPath bezierPathWithRoundedRect:self.imageSearchLoadingCardView.bounds
-                                       cornerRadius:self.imageSearchLoadingCardView.layer.cornerRadius].CGPath;
-    } else {
-        self.imageSearchLoadingCardView.layer.shadowPath = nil;
-    }
-    self.imageSearchLoadingOrbGradientLayer.frame = self.imageSearchLoadingOrbView.bounds;
-    self.imageSearchLoadingOrbView.layer.cornerRadius = CGRectGetWidth(self.imageSearchLoadingOrbView.bounds) * 0.5;
-#if PPSEARCH_HAS_LOTTIE
-    if (self.imageSearchLoadingLottieView) {
-        [self.imageSearchLoadingLottieView setNeedsLayout];
-    }
-#endif
-    self.primaryGlowView.layer.cornerRadius = CGRectGetWidth(self.primaryGlowView.bounds) * 0.5;
-    self.secondaryGlowView.layer.cornerRadius = CGRectGetWidth(self.secondaryGlowView.bounds) * 0.5;
-    [self pp_updateBottomSearchFadeLayer];
+    [self pp_updateSearchProgress];
     [self pp_updateSearchLayering];
-
-    [self.view bringSubviewToFront:self.searchBarContainerView];
 }
 
 - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection
@@ -447,6 +424,7 @@ PHPickerViewControllerDelegate>
     [super traitCollectionDidChange:previousTraitCollection];
     if (previousTraitCollection &&
         ![previousTraitCollection.preferredContentSizeCategory isEqualToString:self.traitCollection.preferredContentSizeCategory]) {
+        self.pinterestLayout.columnCount = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory) ? 1 : 0;
         [self.collectionView.collectionViewLayout invalidateLayout];
     }
     if (@available(iOS 13.0, *)) {
@@ -470,30 +448,19 @@ PHPickerViewControllerDelegate>
     }
     [self pp_restoreSearchKeyboardManagerOverridesIfNeeded];
     [[NSNotificationCenter defaultCenter] removeObserver:self name:UIKeyboardWillShowNotification object:nil];
-    [[NSNotificationCenter defaultCenter] removeObserver:self name:UIKeyboardWillHideNotification object:nil];
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
 - (void)pp_keyboardWillShow:(NSNotification *)notification
 {
-    if (@available(iOS 15.0, *)) {
-        self.searchBarBottomConstraint.active = NO;
-        self.searchBarBottomConstraint = [self.searchBarContainerView.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor constant:-12.0];
-        self.searchBarBottomConstraint.active = YES;
-    }
-
-    CGRect keyboardScreenFrame = [notification.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
-    CGRect keyboardFrame = [self.view convertRect:keyboardScreenFrame fromView:nil];
-    CGFloat emptyOffset = [self pp_emptyStateCenterYOffsetForKeyboardFrame:keyboardFrame];
-    [self pp_applyEmptyStateCenterYOffset:emptyOffset notification:notification];
+    // The persistent query header never moves. Results and recovery scroll
+    // views share the collection's keyboard-layout-guide boundary.
+    (void)notification;
 }
 
 - (void)pp_keyboardWillHide:(NSNotification *)notification
 {
-    CGFloat bottomOffset = -8.0;
-    self.searchBarBottomConstraint.active = NO;
-    self.searchBarBottomConstraint = [self.searchBarContainerView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:bottomOffset];
-    self.searchBarBottomConstraint.active = YES;
-    [self pp_applyEmptyStateCenterYOffset:-18.0 notification:notification];
+    (void)notification;
 }
 
 - (CGFloat)pp_emptyStateCenterYOffsetForKeyboardFrame:(CGRect)keyboardFrame
@@ -602,46 +569,7 @@ PHPickerViewControllerDelegate>
 
 - (void)setupBackdrop
 {
-    UIView *primaryGlow = [UIView new];
-    primaryGlow.translatesAutoresizingMaskIntoConstraints = NO;
-    primaryGlow.userInteractionEnabled = NO;
-    primaryGlow.backgroundColor = [[UIColor colorWithRed:0.92 green:0.78 blue:0.66 alpha:1.0] colorWithAlphaComponent:0.26];
-    [primaryGlow pp_setShadowColor:[UIColor colorWithRed:0.92 green:0.78 blue:0.66 alpha:1.0]];
-    primaryGlow.layer.shadowOpacity = 0.30;
-    primaryGlow.layer.shadowRadius = 120.0;
-    primaryGlow.layer.shadowOffset = CGSizeZero;
-    primaryGlow.layer.cornerRadius = 50.0;
-
-    UIView *secondaryGlow = [UIView new];
-    secondaryGlow.translatesAutoresizingMaskIntoConstraints = NO;
-    secondaryGlow.userInteractionEnabled = NO;
-    secondaryGlow.backgroundColor = [[UIColor colorWithRed:0.48 green:0.25 blue:0.33 alpha:1.0] colorWithAlphaComponent:0.16];
-    [secondaryGlow pp_setShadowColor:[UIColor colorWithRed:0.48 green:0.25 blue:0.33 alpha:1.0]];
-    secondaryGlow.layer.shadowOpacity = 0.22;
-    secondaryGlow.layer.shadowRadius = 96.0;
-    secondaryGlow.layer.shadowOffset = CGSizeZero;
-    secondaryGlow.layer.cornerRadius = 45.0;
-    [self.view addSubview:primaryGlow];
-    [self.view addSubview:secondaryGlow];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [primaryGlow.widthAnchor constraintEqualToConstant:320.0],
-        [primaryGlow.heightAnchor constraintEqualToConstant:320.0],
-        [primaryGlow.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:-120.0],
-        [primaryGlow.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:120.0],
-
-        [secondaryGlow.widthAnchor constraintEqualToConstant:250.0],
-        [secondaryGlow.heightAnchor constraintEqualToConstant:250.0],
-        [secondaryGlow.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:140.0],
-        [secondaryGlow.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:-110.0]
-    ]];
-
-    self.primaryGlowView = primaryGlow;
-    self.secondaryGlowView = secondaryGlow;
-    [self pp_sendBackdropGlowsToBack];
-    // Start hidden — animateHeroIfNeeded fades them in with breathing
-    primaryGlow.alpha = 0.0;
-    secondaryGlow.alpha = 0.0;
+    self.view.backgroundColor = UIColor.ppBackground;
 }
 
 - (void)pp_sendBackdropGlowsToBack
@@ -912,201 +840,104 @@ PHPickerViewControllerDelegate>
 
 - (void)setupSearch
 {
-    UISemanticContentAttribute semanticAttribute = Language.semanticAttributeForCurrentLanguage;
-
     UIView *container = [UIView new];
     container.translatesAutoresizingMaskIntoConstraints = NO;
-    container.semanticContentAttribute = semanticAttribute;
-    container.backgroundColor = UIColor.clearColor;
-    container.preservesSuperviewLayoutMargins = YES;
-    container.layer.zPosition = 1000.0;
-     if (@available(iOS 11.0, *)) {
-        container.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(0.0,
-                                                                        kPPSearchHorizontalInset,
-                                                                        8.0,
-                                                                        kPPSearchHorizontalInset);
-    } else {
-        container.layoutMargins = UIEdgeInsetsMake(0.0, kPPSearchHorizontalInset, 8.0, kPPSearchHorizontalInset);
-    }
+    container.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    container.backgroundColor = UIColor.ppBackground;
 
-    NSString *placeholderText = [self pp_modernSearchPlaceholderText];
-    UIView *chromeView = [UIView new];
-    chromeView.translatesAutoresizingMaskIntoConstraints = NO;
-    if (@available(iOS 13.0, *)) {
-        chromeView.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor * _Nonnull(UITraitCollection * _Nonnull traitCollection) {
-            if (traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark) {
-                return [[UIColor colorWithRed:0.10 green:0.08 blue:0.11 alpha:1.0] colorWithAlphaComponent:0.96];
-            }
-            return [[UIColor whiteColor] colorWithAlphaComponent:0.96];
-        }];
-    } else {
-        chromeView.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.96];
-    }
-    chromeView.semanticContentAttribute = semanticAttribute;
-    chromeView.layer.cornerRadius = 18.0;
-    chromeView.layer.masksToBounds = NO;
-    chromeView.layer.borderWidth = 1.0;
-    [chromeView pp_setBorderColor:UIColor.separatorColor];
-    [chromeView pp_setShadowColor:[UIColor colorWithWhite:0.09 alpha:1.0]];
-    chromeView.layer.shadowOpacity = 0.0f;
-    chromeView.layer.shadowRadius = 18.0f;
-    chromeView.layer.shadowOffset = CGSizeMake(0.0, 8.0);
-    if (@available(iOS 13.0, *)) {
-        chromeView.layer.cornerCurve = kCACornerCurveContinuous;
-    }
+    UIView *chrome = [UIView new];
+    chrome.translatesAutoresizingMaskIntoConstraints = NO;
+    chrome.backgroundColor = UIColor.ppSurface;
+    chrome.layer.cornerRadius = 14.0;
+    chrome.layer.cornerCurve = kCACornerCurveContinuous;
+    chrome.layer.borderWidth = 1.0;
+    [chrome pp_setBorderColor:UIColor.ppSurfaceBorder];
 
-    UIView *accentView = [UIView new];
-    accentView.translatesAutoresizingMaskIntoConstraints = NO;
-    accentView.backgroundColor = AppPrimaryClr ?: [UIColor colorWithRed:0.72 green:0.22 blue:0.36 alpha:1.0];
-    accentView.layer.cornerRadius = 1.5;
-    accentView.layer.masksToBounds = YES;
-    accentView.hidden = YES;
+    UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"magnifyingglass"
+                                                        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:19 weight:UIImageSymbolWeightMedium]]];
+    icon.translatesAutoresizingMaskIntoConstraints = NO;
+    icon.tintColor = UIColor.ppTextSecondary;
+    icon.contentMode = UIViewContentModeScaleAspectFit;
+    icon.isAccessibilityElement = NO;
 
-    UIImageSymbolConfiguration *iconConfig =
-        [UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIImageSymbolWeightSemibold];
-    UIImageView *iconView =
-        [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"magnifyingglass" withConfiguration:iconConfig]];
-    iconView.translatesAutoresizingMaskIntoConstraints = NO;
-    iconView.semanticContentAttribute = semanticAttribute;
-    iconView.tintColor = UIColor.secondaryLabelColor;
-    iconView.contentMode = UIViewContentModeScaleAspectFit;
+    UITextField *field = [UITextField new];
+    field.translatesAutoresizingMaskIntoConstraints = NO;
+    field.delegate = self;
+    field.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    field.textAlignment = NSTextAlignmentNatural;
+    field.textColor = UIColor.ppTextPrimary;
+    field.tintColor = UIColor.ppAccentText;
+    field.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody]
+                  scaledFontForFont:([GM MidFontWithSize:17] ?: [UIFont systemFontOfSize:17])
+                  maximumPointSize:30.0];
+    field.adjustsFontForContentSizeCategory = YES;
+    field.clearButtonMode = UITextFieldViewModeWhileEditing;
+    field.returnKeyType = UIReturnKeySearch;
+    field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    field.autocorrectionType = UITextAutocorrectionTypeDefault;
+    NSString *placeholder = [self pp_modernSearchPlaceholderText];
+    field.attributedPlaceholder = [[NSAttributedString alloc] initWithString:placeholder ?: @""
+                                                                 attributes:@{NSForegroundColorAttributeName:UIColor.ppTextSecondary}];
+    field.accessibilityLabel = placeholder;
+    field.accessibilityHint = kLang(@"a11y_search_field_hint");
+    field.accessibilityIdentifier = @"pp.search.query";
+    [field addTarget:self action:@selector(searchTextFieldEditingChanged:) forControlEvents:UIControlEventEditingChanged];
+    [field setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
 
-    UITextField *textField = [UITextField new];
-    textField.translatesAutoresizingMaskIntoConstraints = NO;
-    textField.delegate = self;
-    textField.semanticContentAttribute = semanticAttribute;
-    textField.textAlignment = NSTextAlignmentNatural;
-    textField.textColor = UIColor.labelColor;
-    textField.tintColor = AppPrimaryClr;
-    UIFont *searchBaseFont =
-        [GM MidFontWithSize:15.5] ?: [UIFont systemFontOfSize:15.5 weight:UIFontWeightMedium];
-    textField.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody]
-        scaledFontForFont:searchBaseFont
-        maximumPointSize:22.0];
-    textField.adjustsFontForContentSizeCategory = YES;
-    textField.borderStyle = UITextBorderStyleNone;
-    textField.backgroundColor = UIColor.clearColor;
-    textField.clearButtonMode = UITextFieldViewModeWhileEditing;
-    textField.returnKeyType = UIReturnKeySearch;
-    textField.enablesReturnKeyAutomatically = NO;
-    textField.autocapitalizationType = UITextAutocapitalizationTypeNone;
-    textField.autocorrectionType = UITextAutocorrectionTypeDefault;
-    textField.spellCheckingType = UITextSpellCheckingTypeDefault;
-    textField.accessibilityLabel = placeholderText;
-    textField.accessibilityHint  = NSLocalizedString(@"a11y_search_field_hint", @"Type to search for pets, services, or accessories");
-    [textField addTarget:self
-                  action:@selector(searchTextFieldEditingChanged:)
-        forControlEvents:UIControlEventEditingChanged];
+    UIButton *camera = [UIButton buttonWithType:UIButtonTypeSystem];
+    camera.translatesAutoresizingMaskIntoConstraints = NO;
+    UIImageSymbolConfiguration *cameraConfig = [UIImageSymbolConfiguration configurationWithPointSize:23 weight:UIImageSymbolWeightMedium];
+    [camera setImage:[UIImage systemImageNamed:@"camera.viewfinder" withConfiguration:cameraConfig] forState:UIControlStateNormal];
+    camera.tintColor = UIColor.ppAccentText;
+    camera.accessibilityLabel = kLang(@"ImageSearchButtonAccessibilityLabel");
+    camera.accessibilityHint = kLang(@"ImageSearchButtonAccessibilityHint");
+    camera.accessibilityIdentifier = @"pp.search.photo";
+    [camera addTarget:self action:@selector(didTapImageSearchButton) forControlEvents:UIControlEventTouchUpInside];
+    [camera addTarget:self action:@selector(pp_imageSearchButtonTouchDown:) forControlEvents:UIControlEventTouchDown];
+    [camera addTarget:self action:@selector(pp_imageSearchButtonTouchUp:) forControlEvents:UIControlEventTouchUpOutside | UIControlEventTouchCancel];
 
-    UILabel *placeholderLabel = [UILabel new];
-    placeholderLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    placeholderLabel.userInteractionEnabled = NO;
-    placeholderLabel.semanticContentAttribute = semanticAttribute;
-    placeholderLabel.text = placeholderText;
-    placeholderLabel.font = textField.font;
-    placeholderLabel.adjustsFontForContentSizeCategory = YES;
-    placeholderLabel.numberOfLines = 1;
-    placeholderLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-    placeholderLabel.textColor = UIColor.secondaryLabelColor;
-    placeholderLabel.textAlignment = NSTextAlignmentNatural;
-
-    [chromeView addSubview:accentView];
-    [chromeView addSubview:iconView];
-    [chromeView addSubview:textField];
-    [chromeView addSubview:placeholderLabel];
-
-    UIButton *cameraButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    cameraButton.translatesAutoresizingMaskIntoConstraints = NO;
-    cameraButton.semanticContentAttribute = semanticAttribute;
-    UIImageSymbolConfiguration *cameraCfg =
-        [self pp_imageSearchCameraSymbolConfigurationWithPointSize:22.0
-                                                            weight:UIImageSymbolWeightSemibold];
-    [cameraButton setPreferredSymbolConfiguration:cameraCfg forImageInState:UIControlStateNormal];
-    [cameraButton setImage:[self pp_imageSearchCameraSymbolWithConfiguration:cameraCfg]
-                  forState:UIControlStateNormal];
-    cameraButton.tintColor = AppPrimaryClr ?: [UIColor colorWithRed:0.72 green:0.22 blue:0.36 alpha:1.0];
-    cameraButton.backgroundColor = [cameraButton.tintColor colorWithAlphaComponent:0.10];
-    cameraButton.layer.cornerRadius = 14.0;
-    cameraButton.layer.masksToBounds = NO;
-    cameraButton.layer.borderWidth = 0.0;
-    [cameraButton pp_setBorderColor:UIColor.clearColor];
-    [cameraButton pp_setShadowColor:UIColor.clearColor];
-    cameraButton.layer.shadowOpacity = 0.0f;
-    cameraButton.layer.shadowRadius = 0.0f;
-    cameraButton.layer.shadowOffset = CGSizeZero;
-    cameraButton.accessibilityLabel = kLang(@"ImageSearchButtonAccessibilityLabel");
-    cameraButton.accessibilityHint = kLang(@"ImageSearchButtonAccessibilityHint");
-    cameraButton.accessibilityTraits = UIAccessibilityTraitButton;
-    [cameraButton addTarget:self action:@selector(didTapImageSearchButton) forControlEvents:UIControlEventTouchUpInside];
-    [cameraButton addTarget:self action:@selector(pp_imageSearchButtonTouchDown:) forControlEvents:UIControlEventTouchDown];
-    [cameraButton addTarget:self action:@selector(pp_imageSearchButtonTouchUp:) forControlEvents:UIControlEventTouchUpOutside];
-    [cameraButton addTarget:self action:@selector(pp_imageSearchButtonTouchUp:) forControlEvents:UIControlEventTouchCancel];
-    [cameraButton addTarget:self action:@selector(pp_imageSearchButtonTouchUp:) forControlEvents:UIControlEventTouchDragExit];
-    [chromeView addSubview:cameraButton];
-
-    [iconView setContentCompressionResistancePriority:UILayoutPriorityRequired
-                                             forAxis:UILayoutConstraintAxisHorizontal];
-    [cameraButton setContentCompressionResistancePriority:UILayoutPriorityRequired
-                                                   forAxis:UILayoutConstraintAxisHorizontal];
-    [textField setContentCompressionResistancePriority:UILayoutPriorityDefaultLow
-                                               forAxis:UILayoutConstraintAxisHorizontal];
-    [placeholderLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow
-                                                      forAxis:UILayoutConstraintAxisHorizontal];
-
-    [container addSubview:chromeView];
+    UIView *divider = [UIView new];
+    divider.translatesAutoresizingMaskIntoConstraints = NO;
+    divider.backgroundColor = UIColor.ppSurfaceBorder;
+    divider.userInteractionEnabled = NO;
+    [chrome addSubview:icon];
+    [chrome addSubview:field];
+    [chrome addSubview:divider];
+    [chrome addSubview:camera];
+    [container addSubview:chrome];
     [self.view addSubview:container];
-
-    NSMutableArray<NSLayoutConstraint *> *constraints = [NSMutableArray arrayWithArray:@[
-        [container.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [container.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [container.heightAnchor constraintEqualToConstant:64.0],
-
-        [chromeView.leadingAnchor constraintEqualToAnchor:container.layoutMarginsGuide.leadingAnchor],
-        [chromeView.trailingAnchor constraintEqualToAnchor:container.layoutMarginsGuide.trailingAnchor],
-        [chromeView.bottomAnchor constraintEqualToAnchor:container.layoutMarginsGuide.bottomAnchor],
-        [chromeView.heightAnchor constraintEqualToConstant:56.0],
-
-        [accentView.leadingAnchor constraintEqualToAnchor:chromeView.leadingAnchor constant:12.0],
-        [accentView.centerYAnchor constraintEqualToAnchor:chromeView.centerYAnchor],
-        [accentView.widthAnchor constraintEqualToConstant:0.0],
-        [accentView.heightAnchor constraintEqualToConstant:18.0],
-
-        [iconView.leadingAnchor constraintEqualToAnchor:chromeView.leadingAnchor constant:14.0],
-        [iconView.centerYAnchor constraintEqualToAnchor:chromeView.centerYAnchor],
-        [iconView.widthAnchor constraintEqualToConstant:18.0],
-        [iconView.heightAnchor constraintEqualToConstant:18.0],
-
-        [textField.leadingAnchor constraintEqualToAnchor:iconView.trailingAnchor constant:10.0],
-        [textField.trailingAnchor constraintEqualToAnchor:cameraButton.leadingAnchor constant:-8.0],
-        [textField.topAnchor constraintEqualToAnchor:chromeView.topAnchor],
-        [textField.bottomAnchor constraintEqualToAnchor:chromeView.bottomAnchor],
-
-        [cameraButton.trailingAnchor constraintEqualToAnchor:chromeView.trailingAnchor constant:-10.0],
-        [cameraButton.centerYAnchor constraintEqualToAnchor:chromeView.centerYAnchor],
-        [cameraButton.widthAnchor constraintEqualToConstant:44.0],
-        [cameraButton.heightAnchor constraintEqualToConstant:44.0],
-
-        [placeholderLabel.leadingAnchor constraintEqualToAnchor:textField.leadingAnchor],
-        [placeholderLabel.trailingAnchor constraintLessThanOrEqualToAnchor:textField.trailingAnchor],
-        [placeholderLabel.centerYAnchor constraintEqualToAnchor:textField.centerYAnchor]
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [container.topAnchor constraintEqualToAnchor:safe.topAnchor],
+        [container.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+        [container.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+        [chrome.topAnchor constraintEqualToAnchor:container.topAnchor constant:8],
+        [chrome.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:kPPSearchHorizontalInset],
+        [chrome.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-kPPSearchHorizontalInset],
+        [chrome.bottomAnchor constraintEqualToAnchor:container.bottomAnchor constant:-8],
+        [chrome.heightAnchor constraintGreaterThanOrEqualToConstant:kPPSearchControlHeight],
+        [icon.leadingAnchor constraintEqualToAnchor:chrome.leadingAnchor constant:14],
+        [icon.centerYAnchor constraintEqualToAnchor:chrome.centerYAnchor],
+        [icon.widthAnchor constraintEqualToConstant:22],
+        [icon.heightAnchor constraintEqualToConstant:22],
+        [field.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:10],
+        [field.trailingAnchor constraintEqualToAnchor:divider.leadingAnchor constant:-8],
+        [field.topAnchor constraintEqualToAnchor:chrome.topAnchor constant:8],
+        [field.bottomAnchor constraintEqualToAnchor:chrome.bottomAnchor constant:-8],
+        [divider.trailingAnchor constraintEqualToAnchor:camera.leadingAnchor],
+        [divider.centerYAnchor constraintEqualToAnchor:chrome.centerYAnchor],
+        [divider.widthAnchor constraintEqualToConstant:1],
+        [divider.heightAnchor constraintEqualToConstant:26],
+        [camera.trailingAnchor constraintEqualToAnchor:chrome.trailingAnchor constant:-4],
+        [camera.centerYAnchor constraintEqualToAnchor:chrome.centerYAnchor],
+        [camera.widthAnchor constraintEqualToConstant:48],
+        [camera.heightAnchor constraintEqualToConstant:48]
     ]];
-
-    CGFloat bottomOffset = -8.0;
-    NSLayoutConstraint *bottomConstraint =
-        [container.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:bottomOffset];
-    [constraints addObject:bottomConstraint];
-    self.searchBarBottomConstraint = bottomConstraint;
-
-    [NSLayoutConstraint activateConstraints:constraints];
-
     self.searchBarContainerView = container;
-    self.searchFieldChromeView = chromeView;
-    self.searchFieldIconView = iconView;
-    self.searchTextField = textField;
-    self.searchPlaceholderLabel = placeholderLabel;
-    self.imageSearchButton = cameraButton;
-    [self pp_applyImageSearchButtonSymbolEffectIfAvailable:cameraButton];
-    [self pp_updateSearchPlaceholderVisibility];
+    self.searchFieldChromeView = chrome;
+    self.searchFieldIconView = icon;
+    self.searchTextField = field;
+    self.imageSearchButton = camera;
 }
 
 - (UIColor *)pp_imageSearchSymbolColor
@@ -1144,30 +975,8 @@ PHPickerViewControllerDelegate>
 
 - (void)pp_applyImageSearchButtonSymbolEffectIfAvailable:(UIButton *)button
 {
-    if (!button.imageView || UIAccessibilityIsReduceMotionEnabled()) {
-        return;
-    }
-
-    if (@available(iOS 18.0, *)) {
-        @try {
-            if (![button.imageView respondsToSelector:@selector(addSymbolEffect:options:)]) {
-                return;
-            }
-            Class wiggleClass = NSClassFromString(@"NSSymbolWiggleEffect");
-            if (![wiggleClass respondsToSelector:@selector(effect)]) {
-                return;
-            }
-            NSSymbolWiggleEffect *wiggle = [NSSymbolWiggleEffect effect];
-            if ([wiggle respondsToSelector:@selector(effectWithByLayer)]) {
-                wiggle = [wiggle effectWithByLayer];
-            }
-            NSSymbolEffectOptions *options =
-                [NSSymbolEffectOptions optionsWithRepeatBehavior:[NSSymbolEffectOptionsRepeatBehavior behaviorPeriodicWithDelay:3.0]];
-            [button.imageView addSymbolEffect:wiggle options:options];
-        } @catch (NSException *exception) {
-            NSLog(@"[PPSearchViewController] Symbol effect exception: %@", exception);
-        }
-    }
+    // No idle symbol effects in a search control.
+    (void)button;
 }
 
 - (BOOL)pp_heroUsesDarkSurface
@@ -1208,288 +1017,110 @@ PHPickerViewControllerDelegate>
 
 - (void)pp_applyPremiumHeroBackgroundStyle
 {
-    if (!self.heroCardView) return;
-    UIColor *accent = AppPrimaryClr ?: UIColor.systemPinkColor;
-    self.heroCardView.backgroundColor = UIColor.secondarySystemBackgroundColor;
-    [self.heroCardView pp_setBorderColor:UIColor.separatorColor];
-    self.heroCardShadowView.layer.shadowOpacity = 0.0;
-    self.heroGradientLayer.hidden = YES;
-    self.heroMeshLayer.hidden = YES;
-    self.heroShineLayer.hidden = YES;
-    self.eyebrowLabel.textColor = accent;
-    self.heroTitleLabel.textColor = UIColor.labelColor;
-    self.heroSubtitleLabel.textColor = UIColor.secondaryLabelColor;
-    self.heroCollapseToggleButton.tintColor = UIColor.secondaryLabelColor;
-    self.segmentGlassView.backgroundColor = UIColor.systemBackgroundColor;
-    [self.segmentGlassView pp_setBorderColor:UIColor.separatorColor];
-    [self.searchFieldChromeView pp_setBorderColor:UIColor.separatorColor];
+    [self.searchFieldChromeView pp_setBorderColor:(self.searchTextField.isFirstResponder
+                                                  ? UIColor.ppAccentText : UIColor.ppSurfaceBorder)];
 }
 
 - (void)setupHeroHeader
 {
-   // UISemanticContentAttribute semanticAttribute = Language.semanticAttributeForCurrentLanguage;
-    NSTextAlignment textAlignment = Language.alignmentForCurrentLanguage;
+    // A single persistent scope rail, with measured counts rather than
+    // decorative pills. At large text sizes it scrolls instead of shrinking.
+    UIView *header = [UIView new];
+    header.translatesAutoresizingMaskIntoConstraints = NO;
+    header.backgroundColor = UIColor.ppBackground;
+    header.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    UIScrollView *scroller = [UIScrollView new];
+    scroller.translatesAutoresizingMaskIntoConstraints = NO;
+    scroller.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    scroller.showsHorizontalScrollIndicator = YES;
+    scroller.delaysContentTouches = NO;
+    scroller.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    UIStackView *rail = [[UIStackView alloc] init];
+    rail.translatesAutoresizingMaskIntoConstraints = NO;
+    rail.axis = UILayoutConstraintAxisHorizontal;
+    rail.alignment = UIStackViewAlignmentFill;
+    rail.distribution = UIStackViewDistributionFillEqually;
+    rail.spacing = 0;
+    rail.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    [scroller addSubview:rail];
 
-    UIView *heroShadowView = [UIView new];
-    heroShadowView.translatesAutoresizingMaskIntoConstraints = NO;
-    heroShadowView.backgroundColor = UIColor.clearColor;
-  //  heroShadowView.semanticContentAttribute = semanticAttribute;
-    heroShadowView.layer.cornerRadius = 22.0;
-    [heroShadowView pp_setShadowColor:[UIColor colorWithWhite:0.0 alpha:1.0]];
-    heroShadowView.layer.shadowOpacity = 0.10f;
-    heroShadowView.layer.shadowRadius = 24.0f;
-    heroShadowView.layer.shadowOffset = CGSizeMake(0.0, 14.0);
-    if (@available(iOS 13.0, *)) {
-        heroShadowView.layer.cornerCurve = kCACornerCurveContinuous;
-    }
-
-    UIView *heroCard = [UIView new];
-    heroCard.translatesAutoresizingMaskIntoConstraints = NO;
-//    heroCard.semanticContentAttribute = semanticAttribute;
-    heroCard.layer.cornerRadius = 22.0;
-    heroCard.layer.masksToBounds = YES;
-    heroCard.layer.borderWidth = 1.0;
-    [heroCard pp_setBorderColor:[UIColor colorWithWhite:0.0 alpha:0.06]];
-    if (@available(iOS 13.0, *)) {
-        heroCard.layer.cornerCurve = kCACornerCurveContinuous;
-    }
-
-    CAGradientLayer *gradient = [CAGradientLayer layer];
-    gradient.locations = @[@0.0, @0.58, @1.0];
-    gradient.startPoint = CGPointMake(0.08, 0.0);
-    gradient.endPoint = CGPointMake(0.92, 1.0);
-    [heroCard.layer insertSublayer:gradient atIndex:0];
-
-    CAGradientLayer *mesh = [CAGradientLayer layer];
-    mesh.locations = @[@0.0, @0.36, @0.70, @1.0];
-    mesh.startPoint = CGPointMake(0.0, 0.0);
-    mesh.endPoint = CGPointMake(1.0, 1.0);
-    [heroCard.layer insertSublayer:mesh above:gradient];
-
-    CAGradientLayer *shine = [CAGradientLayer layer];
-    shine.locations = @[@0.0, @0.12, @0.34];
-    shine.startPoint = CGPointMake(0.0, 0.0);
-    shine.endPoint = CGPointMake(1.0, 0.62);
-    [heroCard.layer insertSublayer:shine above:mesh];
-
-    // Set initial gradient frames so they render on the first frame (before viewDidLayoutSubviews)
-    CGFloat initialW = UIScreen.mainScreen.bounds.size.width - (PPScreenMargin * 2);
-    CGRect initialGradientFrame = CGRectMake(0, 0, initialW, 300.0);
-    gradient.frame = initialGradientFrame;
-    mesh.frame = initialGradientFrame;
-    shine.frame = initialGradientFrame;
-
-    UILabel *eyebrow = [UILabel new];
-    eyebrow.translatesAutoresizingMaskIntoConstraints = NO;
-    eyebrow.font = [GM boldFontWithSize:PPFontFootnote];
-    eyebrow.textColor = AppPrimaryClr ?: [UIColor colorWithRed:0.72 green:0.22 blue:0.36 alpha:1.0];
-    eyebrow.textAlignment = textAlignment;
-    eyebrow.text = kLang(@"SearchHeroEyebrow");
-
-    UILabel *statusPill = [self makeHeroPillLabel];
-
-    UILabel *titleLabel = [UILabel new];
-    titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    titleLabel.font = [GM boldFontWithSize:24] ?: [UIFont systemFontOfSize:24.0 weight:UIFontWeightBold];
-    titleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
-    titleLabel.numberOfLines = 2;
-    titleLabel.textAlignment = textAlignment;
-    titleLabel.text = kLang(@"SearchHeroTitle");
-
-    UILabel *subtitleLabel = [UILabel new];
-    subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    subtitleLabel.font = [GM MidFontWithSize:15.0] ?: [UIFont systemFontOfSize:15.0 weight:UIFontWeightMedium];
-    subtitleLabel.textColor = [AppSecondaryTextClr colorWithAlphaComponent:0.78] ?: UIColor.secondaryLabelColor;
-    subtitleLabel.numberOfLines = 3;
-    subtitleLabel.textAlignment = textAlignment;
-
-    UILabel *scopePill = [self makeHeroPillLabel];
-    UILabel *countPill = [self makeHeroPillLabel];
-    UILabel *queryPill = [self makeHeroPillLabel];
-
-    UIView *segmentRowView = [UIView new];
-    segmentRowView.translatesAutoresizingMaskIntoConstraints = NO;
-   // segmentRowView.semanticContentAttribute = semanticAttribute;
-    segmentRowView.backgroundColor = [self pp_heroPanelBackgroundColor];
-    segmentRowView.layer.cornerRadius = 16.0;
-    segmentRowView.layer.masksToBounds = NO;
-    segmentRowView.clipsToBounds = NO;
-    segmentRowView.layer.borderWidth = 1.0;
-    [segmentRowView pp_setBorderColor:[self pp_heroPanelBorderColor]];
-    if (@available(iOS 13.0, *)) {
-        segmentRowView.layer.cornerCurve = kCACornerCurveContinuous;
-    }
-
-    UIScrollView *segmentScrollView = [UIScrollView new];
-    segmentScrollView.translatesAutoresizingMaskIntoConstraints = NO;
-    segmentScrollView.backgroundColor = UIColor.clearColor;
-    segmentScrollView.showsHorizontalScrollIndicator = NO;
-    segmentScrollView.alwaysBounceHorizontal = NO;
-    segmentScrollView.delaysContentTouches = NO;
-    segmentScrollView.userInteractionEnabled = YES;
-  //  segmentScrollView.semanticContentAttribute = semanticAttribute;
-    segmentScrollView.clipsToBounds = NO;
-    if (@available(iOS 11.0, *)) {
-        segmentScrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
-    }
-
-    UIStackView *segmentStackView = [[UIStackView alloc] init];
-    segmentStackView.translatesAutoresizingMaskIntoConstraints = NO;
-    segmentStackView.axis = UILayoutConstraintAxisHorizontal;
-    segmentStackView.alignment = UIStackViewAlignmentFill;
-    segmentStackView.distribution = UIStackViewDistributionFillEqually;
-    segmentStackView.spacing = 8.0;
-  //  segmentStackView.semanticContentAttribute = semanticAttribute;
-    [segmentScrollView addSubview:segmentStackView];
-
-    NSArray<NSDictionary<NSString *, id> *> *segmentDescriptors = [self pp_searchSegmentDescriptors];
-    NSMutableArray<UIButton *> *segmentButtons = [NSMutableArray arrayWithCapacity:segmentDescriptors.count];
-    __block UILabel *adsBadge = nil;
-    __block UILabel *servicesBadge = nil;
-    __block UILabel *accessoriesBadge = nil;
-    [segmentDescriptors enumerateObjectsUsingBlock:^(NSDictionary<NSString *,id> * _Nonnull descriptor, __unused NSUInteger idx, __unused BOOL * _Nonnull stop) {
+    NSMutableArray<UIButton *> *buttons = [NSMutableArray array];
+    for (NSDictionary *descriptor in [self pp_searchSegmentDescriptors]) {
         PPSearchSegment segment = (PPSearchSegment)[descriptor[@"segment"] integerValue];
         UIButton *button = [self pp_makeSegmentBadgeButtonWithTitle:descriptor[@"title"]
-                                                           iconName:descriptor[@"icon"]
-                                                            segment:segment];
-        UILabel *countLabel = [self pp_segmentCountLabelForButton:button];
-        switch (segment) {
-            case PPSearchSegmentAds:
-                adsBadge = countLabel;
-                break;
-            case PPSearchSegmentServices:
-                servicesBadge = countLabel;
-                break;
-            case PPSearchSegmentAccessories:
-                accessoriesBadge = countLabel;
-                break;
-        }
-        [segmentStackView addArrangedSubview:button];
-        [segmentButtons addObject:button];
-    }];
+                                                           iconName:descriptor[@"icon"] segment:segment];
+        UILabel *count = [self pp_segmentCountLabelForButton:button];
+        if (segment == PPSearchSegmentAds) self.adsBadge = count;
+        else if (segment == PPSearchSegmentServices) self.servicesBadge = count;
+        else self.accessoriesBadge = count;
+        [rail addArrangedSubview:button];
+        [buttons addObject:button];
+    }
 
-    UIStackView *metaStack = [[UIStackView alloc] initWithArrangedSubviews:@[scopePill, countPill, queryPill]];
-    metaStack.translatesAutoresizingMaskIntoConstraints = NO;
-    metaStack.axis = UILayoutConstraintAxisHorizontal;
-    metaStack.spacing = PPSpaceSM;
-    metaStack.alignment = UIStackViewAlignmentCenter;
-    metaStack.distribution = UIStackViewDistributionFill;
- //   metaStack.semanticContentAttribute = semanticAttribute;
+    UIView *seam = [UIView new];
+    seam.translatesAutoresizingMaskIntoConstraints = NO;
+    seam.backgroundColor = UIColor.ppSurfaceBorder;
+    seam.userInteractionEnabled = NO;
+    UILabel *status = [UILabel new];
+    status.translatesAutoresizingMaskIntoConstraints = NO;
+    status.textColor = UIColor.ppTextSecondary;
+    status.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline]
+                   scaledFontForFont:([GM MidFontWithSize:15] ?: [UIFont systemFontOfSize:15])];
+    status.adjustsFontForContentSizeCategory = YES;
+    status.textAlignment = NSTextAlignmentNatural;
+    status.numberOfLines = 0;
+    status.accessibilityIdentifier = @"pp.search.status";
+    status.accessibilityTraits = UIAccessibilityTraitStaticText;
+    // The seam becomes an indeterminate activity track while work is active.
+    // Its moving segment represents activity, never fabricated completion.
+    UIView *track = [UIView new];
+    track.translatesAutoresizingMaskIntoConstraints = NO;
+    track.clipsToBounds = YES;
+    track.backgroundColor = UIColor.ppSurfaceBorder;
+    track.userInteractionEnabled = NO;
+    track.isAccessibilityElement = NO;
+    track.layer.cornerRadius = 1.5;
+    CALayer *segment = [CALayer layer];
+    segment.cornerRadius = 1.5;
+    segment.hidden = YES;
+    [track.layer addSublayer:segment];
+    self.searchProgressTrack = track;
+    self.searchProgressSegment = segment;
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[scroller,seam,track,status]];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 4;
+    [header addSubview:stack];
+    [self.view addSubview:header];
 
-    [heroShadowView addSubview:heroCard];
-    [heroCard addSubview:eyebrow];
-    [heroCard addSubview:statusPill];
-    [heroCard addSubview:titleLabel];
-    [heroCard addSubview:subtitleLabel];
-    [heroCard addSubview:segmentRowView];
-    [segmentRowView addSubview:segmentScrollView];
-
-    // Collapse/expand toggle
-    UIButton *toggleButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    toggleButton.translatesAutoresizingMaskIntoConstraints = NO;
-    UIImageSymbolConfiguration *toggleCfg =
-        [UIImageSymbolConfiguration configurationWithPointSize:10.0 weight:UIImageSymbolWeightBold];
-    [toggleButton setImage:[UIImage systemImageNamed:@"chevron.up" withConfiguration:toggleCfg]
-                  forState:UIControlStateNormal];
-    toggleButton.tintColor = [[self pp_heroSecondaryTextColor] colorWithAlphaComponent:0.56];
-    toggleButton.accessibilityLabel = kLang(@"home_pet_profile_collapse");
-    [toggleButton addTarget:self action:@selector(heroCollapseToggleTapped) forControlEvents:UIControlEventTouchUpInside];
-    [heroCard addSubview:toggleButton];
-
-    [self.view addSubview:heroShadowView];
-
-    CGFloat cardPadding = 16.0;
-
-    // Dual top constraints for collapse/expand animation
-    NSLayoutConstraint *segTopExpanded =
-        [segmentRowView.topAnchor constraintEqualToAnchor:subtitleLabel.bottomAnchor constant:12.0];
-    NSLayoutConstraint *segTopCollapsed =
-        [segmentRowView.topAnchor constraintEqualToAnchor:heroCard.topAnchor constant:PPSpaceSM];
-    segTopCollapsed.active = NO;
-    // Bottom constraint anchored to toggle grip
-    NSLayoutConstraint *heroBottom =
-        [toggleButton.bottomAnchor constraintEqualToAnchor:heroCard.bottomAnchor constant:-PPSpaceXS];
-
+    NSLayoutConstraint *equalWidth = [rail.widthAnchor constraintEqualToAnchor:scroller.frameLayoutGuide.widthAnchor];
+    equalWidth.priority = UILayoutPriorityDefaultHigh;
+    NSLayoutConstraint *trackHeight = [track.heightAnchor constraintEqualToConstant:3];
+    trackHeight.priority = 999; // UIStackView may collapse a hidden track.
     [NSLayoutConstraint activateConstraints:@[
-        [heroShadowView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:PPSpaceSM],
-        [heroShadowView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:PPScreenMargin],
-        [heroShadowView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-PPScreenMargin],
-
-        [heroCard.topAnchor constraintEqualToAnchor:heroShadowView.topAnchor],
-        [heroCard.leadingAnchor constraintEqualToAnchor:heroShadowView.leadingAnchor],
-        [heroCard.trailingAnchor constraintEqualToAnchor:heroShadowView.trailingAnchor],
-        [heroCard.bottomAnchor constraintEqualToAnchor:heroShadowView.bottomAnchor],
-
-        [eyebrow.topAnchor constraintEqualToAnchor:heroCard.topAnchor constant:cardPadding],
-        [eyebrow.leadingAnchor constraintEqualToAnchor:heroCard.leadingAnchor constant:cardPadding],
-        [eyebrow.trailingAnchor constraintLessThanOrEqualToAnchor:statusPill.leadingAnchor constant:-PPSpaceSM],
-
-        [statusPill.centerYAnchor constraintEqualToAnchor:eyebrow.centerYAnchor],
-        [statusPill.trailingAnchor constraintEqualToAnchor:heroCard.trailingAnchor constant:-cardPadding],
-
-        [titleLabel.topAnchor constraintEqualToAnchor:eyebrow.bottomAnchor constant:6.0],
-        [titleLabel.leadingAnchor constraintEqualToAnchor:heroCard.leadingAnchor constant:cardPadding],
-        [titleLabel.trailingAnchor constraintEqualToAnchor:heroCard.trailingAnchor constant:-cardPadding],
-
-        [subtitleLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:5.0],
-        [subtitleLabel.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
-        [subtitleLabel.trailingAnchor constraintEqualToAnchor:titleLabel.trailingAnchor],
-
-        segTopExpanded,
-        [segmentRowView.leadingAnchor constraintEqualToAnchor:heroCard.leadingAnchor constant:PPSpaceMD],
-        [segmentRowView.trailingAnchor constraintEqualToAnchor:heroCard.trailingAnchor constant:-PPSpaceMD],
-        [segmentRowView.heightAnchor constraintEqualToConstant:64.0],
-
-        [toggleButton.topAnchor constraintEqualToAnchor:segmentRowView.bottomAnchor constant:2.0],
-        [toggleButton.centerXAnchor constraintEqualToAnchor:heroCard.centerXAnchor],
-        [toggleButton.widthAnchor constraintEqualToConstant:44.0],
-        [toggleButton.heightAnchor constraintEqualToConstant:44.0],
-        heroBottom,
-
-        [segmentScrollView.topAnchor constraintEqualToAnchor:segmentRowView.topAnchor constant:4.0],
-        [segmentScrollView.leadingAnchor constraintEqualToAnchor:segmentRowView.leadingAnchor constant:4.0],
-        [segmentScrollView.trailingAnchor constraintEqualToAnchor:segmentRowView.trailingAnchor constant:-4.0],
-        [segmentScrollView.bottomAnchor constraintEqualToAnchor:segmentRowView.bottomAnchor constant:-4.0],
-
-        [segmentStackView.topAnchor constraintEqualToAnchor:segmentScrollView.contentLayoutGuide.topAnchor],
-        [segmentStackView.bottomAnchor constraintEqualToAnchor:segmentScrollView.contentLayoutGuide.bottomAnchor],
-        [segmentStackView.leadingAnchor constraintEqualToAnchor:segmentScrollView.contentLayoutGuide.leadingAnchor],
-        [segmentStackView.trailingAnchor constraintEqualToAnchor:segmentScrollView.contentLayoutGuide.trailingAnchor],
-        [segmentStackView.heightAnchor constraintEqualToAnchor:segmentScrollView.frameLayoutGuide.heightAnchor],
-        [segmentStackView.widthAnchor constraintEqualToAnchor:segmentScrollView.frameLayoutGuide.widthAnchor]
+        [header.topAnchor constraintEqualToAnchor:self.searchBarContainerView.bottomAnchor],
+        [header.leadingAnchor constraintEqualToAnchor:self.searchBarContainerView.leadingAnchor],
+        [header.trailingAnchor constraintEqualToAnchor:self.searchBarContainerView.trailingAnchor],
+        [stack.topAnchor constraintEqualToAnchor:header.topAnchor],
+        [stack.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:kPPSearchHorizontalInset],
+        [stack.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-kPPSearchHorizontalInset],
+        [stack.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-4],
+        [seam.heightAnchor constraintEqualToConstant:1.0 / MAX(UIScreen.mainScreen.scale,1)],
+        trackHeight,
+        [rail.topAnchor constraintEqualToAnchor:scroller.contentLayoutGuide.topAnchor],
+        [rail.bottomAnchor constraintEqualToAnchor:scroller.contentLayoutGuide.bottomAnchor],
+        [rail.leadingAnchor constraintEqualToAnchor:scroller.contentLayoutGuide.leadingAnchor],
+        [rail.trailingAnchor constraintEqualToAnchor:scroller.contentLayoutGuide.trailingAnchor],
+        [rail.heightAnchor constraintEqualToAnchor:scroller.frameLayoutGuide.heightAnchor],
+        [rail.widthAnchor constraintGreaterThanOrEqualToAnchor:scroller.frameLayoutGuide.widthAnchor],
+        [scroller.heightAnchor constraintGreaterThanOrEqualToConstant:52],
+        equalWidth
     ]];
-
-    self.segmentRowTopExpandedConstraint = segTopExpanded;
-    self.segmentRowTopCollapsedConstraint = segTopCollapsed;
-    self.heroBottomConstraint = heroBottom;
-    self.heroCollapseToggleButton = toggleButton;
-    self.heroCardShadowView = heroShadowView;
-    self.heroCardView = heroCard;
-    self.heroGradientLayer = gradient;
-    self.heroMeshLayer = mesh;
-    self.heroShineLayer = shine;
-    self.eyebrowLabel = eyebrow;
-    self.heroTitleLabel = titleLabel;
-    self.heroSubtitleLabel = subtitleLabel;
-    self.segmentGlassView = segmentRowView;
-    self.segmentScrollView = segmentScrollView;
-    self.segmentButtonsStackView = segmentStackView;
-    self.segmentButtons = segmentButtons.copy;
-    self.metaStackView = metaStack;
-    self.statusPillLabel = statusPill;
-    self.scopePillLabel = scopePill;
-    self.countPillLabel = countPill;
-    self.queryPillLabel = queryPill;
-    self.adsBadge = adsBadge;
-    self.servicesBadge = servicesBadge;
-    self.accessoriesBadge = accessoriesBadge;
-    // All hero content starts hidden — animateHeroIfNeeded reveals with staggered spring
-    self.eyebrowLabel.alpha = 0.0;
-    self.statusPillLabel.alpha = 0.0;
-    self.heroTitleLabel.alpha = 0.0;
-    self.heroSubtitleLabel.alpha = 0.0;
-    self.segmentGlassView.alpha = 0.0;
-    self.heroCollapseToggleButton.alpha = 0.0;
+    self.heroCardView = header; // Compatibility anchor for existing collection layout.
+    self.segmentScrollView = scroller;
+    self.segmentButtonsStackView = rail;
+    self.segmentButtons = buttons.copy;
+    self.heroTitleLabel = status;
     [self pp_applyPremiumHeroBackgroundStyle];
 }
 
@@ -1497,65 +1128,40 @@ PHPickerViewControllerDelegate>
 {
     PPPinterestLayout *layout = [[PPPinterestLayout alloc] init];
     layout.delegate = self;
-    layout.columnCount = 0;
+    layout.columnCount = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory) ? 1 : 0;
     layout.minimumInteritemSpacing = kPPSearchInteritemSpacing;
     layout.minimumLineSpacing = kPPSearchLineSpacing;
     layout.spacing = kPPSearchInteritemSpacing;
-    layout.sectionInset = UIEdgeInsetsMake(0.0,
-                                           kPPSearchHorizontalInset,
-                                           96.0,
-                                           kPPSearchHorizontalInset);
+    layout.sectionInset = UIEdgeInsetsMake(0, kPPSearchHorizontalInset, 16, kPPSearchHorizontalInset);
     self.pinterestLayout = layout;
-
-    UICollectionView *collectionView = [[UICollectionView alloc] initWithFrame:CGRectZero
-                                                           collectionViewLayout:layout];
-    collectionView.backgroundColor = UIColor.clearColor;
-    collectionView.alwaysBounceVertical = YES;
-    collectionView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
-    collectionView.delegate = self;
-    collectionView.showsVerticalScrollIndicator = NO;
-    collectionView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.collectionView = collectionView;
-    [PPUniversalCell pp_registerInCollectionView:collectionView];
-
-    [self.view addSubview:collectionView];
-    [self pp_sendBackdropGlowsToBack];
+    UICollectionView *collection = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:layout];
+    collection.backgroundColor = UIColor.ppBackground;
+    collection.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    collection.alwaysBounceVertical = YES;
+    collection.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
+    collection.delegate = self;
+    collection.translatesAutoresizingMaskIntoConstraints = NO;
+    collection.accessibilityIdentifier = @"pp.search.results";
+    self.collectionView = collection;
+    [PPUniversalCell pp_registerInCollectionView:collection];
+    [self.view addSubview:collection];
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    NSLayoutYAxisAnchor *bottom = safe.bottomAnchor;
+    if (@available(iOS 15.0, *)) bottom = self.view.keyboardLayoutGuide.topAnchor;
+    NSLayoutConstraint *bottomConstraint = [collection.bottomAnchor constraintEqualToAnchor:bottom];
+    bottomConstraint.priority = 999;
     [NSLayoutConstraint activateConstraints:@[
-        [collectionView.topAnchor constraintEqualToAnchor:self.heroCardView.bottomAnchor constant:14.0],
-        [collectionView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [collectionView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [collectionView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor constant:-0.0]
+        [collection.topAnchor constraintEqualToAnchor:self.heroCardView.bottomAnchor constant:8],
+        [collection.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+        [collection.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+        [collection.heightAnchor constraintGreaterThanOrEqualToConstant:0],
+        bottomConstraint
     ]];
 }
 
 - (void)setupBottomSearchFade
 {
-    if (self.bottomSearchFadeView || !self.searchBarContainerView) {
-        return;
-    }
-
-    UIView *fadeView = [UIView new];
-    fadeView.translatesAutoresizingMaskIntoConstraints = NO;
-    fadeView.userInteractionEnabled = NO;
-    fadeView.backgroundColor = UIColor.clearColor;
-
-    CAGradientLayer *fadeLayer = [CAGradientLayer layer];
-    fadeLayer.startPoint = CGPointMake(0.5, 0.0);
-    fadeLayer.endPoint = CGPointMake(0.5, 1.0);
-    fadeLayer.locations = @[@0.0, @0.62, @1.0];
-    [fadeView.layer addSublayer:fadeLayer];
-
-    [self.view addSubview:fadeView];
-    [NSLayoutConstraint activateConstraints:@[
-        [fadeView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [fadeView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [fadeView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
-        [fadeView.heightAnchor constraintEqualToConstant:98.0]
-    ]];
-
-    self.bottomSearchFadeView = fadeView;
-    self.bottomSearchFadeLayer = fadeLayer;
-    [self pp_updateBottomSearchFadeLayer];
+    // No bottom overlay: collection content ends at the keyboard/safe area.
 }
 
 - (void)pp_updateBottomSearchFadeLayer
@@ -1579,16 +1185,9 @@ PHPickerViewControllerDelegate>
 
 - (void)pp_updateSearchLayering
 {
-    [self pp_sendBackdropGlowsToBack];
-    UIView *topGlowView = self.secondaryGlowView.superview == self.view ? self.secondaryGlowView : self.primaryGlowView;
-    if (self.collectionView.superview == self.view && topGlowView.superview == self.view) {
-        [self.view insertSubview:self.collectionView aboveSubview:topGlowView];
-    }
-    if (self.bottomSearchFadeView.superview == self.view) {
-        [self.view bringSubviewToFront:self.bottomSearchFadeView];
-    }
-    if (self.searchBarContainerView.superview == self.view) {
-        [self.view bringSubviewToFront:self.searchBarContainerView];
+    // The header, results and recovery views occupy separate layout regions.
+    if (self.imageSearchLoadingVisible && self.imageSearchLoadingView.superview == self.view) {
+        [self.view bringSubviewToFront:self.imageSearchLoadingView];
     }
 }
 
@@ -1640,242 +1239,192 @@ PHPickerViewControllerDelegate>
 
 - (void)setupEmptyState
 {
-    UIView *container = [UIView new];
-    container.translatesAutoresizingMaskIntoConstraints = NO;
-    container.hidden = YES;
-    container.alpha = 0.0;
+    // Idle discovery and empty/recovery share one scrollable, accessible
+    // surface. Nothing claims these examples are popular or in stock.
+    UIScrollView *scroll = [UIScrollView new];
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    scroll.backgroundColor = UIColor.ppBackground;
+    scroll.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    scroll.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
+    scroll.hidden = YES;
+    scroll.accessibilityIdentifier = @"pp.search.recovery";
+    UIStackView *content = [[UIStackView alloc] init];
+    content.translatesAutoresizingMaskIntoConstraints = NO;
+    content.axis = UILayoutConstraintAxisVertical;
+    content.alignment = UIStackViewAlignmentFill;
+    content.spacing = 10;
+    UILabel *title = [UILabel new];
+    title.numberOfLines = 0;
+    title.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle1]
+                  scaledFontForFont:([GM boldFontWithSize:27] ?: [UIFont boldSystemFontOfSize:27])];
+    title.adjustsFontForContentSizeCategory = YES;
+    title.textColor = UIColor.ppTextPrimary;
+    title.textAlignment = NSTextAlignmentNatural;
+    title.accessibilityTraits = UIAccessibilityTraitHeader;
+    UILabel *subtitle = [UILabel new];
+    subtitle.numberOfLines = 0;
+    subtitle.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody]
+                     scaledFontForFont:([GM MidFontWithSize:16] ?: [UIFont systemFontOfSize:16])];
+    subtitle.adjustsFontForContentSizeCategory = YES;
+    subtitle.textColor = UIColor.ppTextSecondary;
+    subtitle.textAlignment = NSTextAlignmentNatural;
+    [content addArrangedSubview:title];
+    [content addArrangedSubview:subtitle];
+    [content setCustomSpacing:24 afterView:subtitle];
 
-    UIImageView *iconView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"sparkle.magnifyingglass"]];
-    iconView.translatesAutoresizingMaskIntoConstraints = NO;
-    iconView.tintColor = AppPrimaryClr ?: UIColor.systemPinkColor;
-    iconView.contentMode = UIViewContentModeScaleAspectFit;
-    iconView.preferredSymbolConfiguration = [UIImageSymbolConfiguration configurationWithPointSize:30 weight:UIImageSymbolWeightSemibold];
+    UIStackView *actions = [[UIStackView alloc] init];
+    actions.axis = UILayoutConstraintAxisVertical;
+    actions.alignment = UIStackViewAlignmentFill;
+    actions.spacing = 8;
+    UILabel *examples = [UILabel new];
+    examples.text = kLang(@"SearchDockExamples");
+    examples.textColor = UIColor.ppTextSecondary;
+    examples.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote]
+                     scaledFontForFont:([GM MidFontWithSize:14] ?: [UIFont systemFontOfSize:14])];
+    examples.adjustsFontForContentSizeCategory = YES;
+    examples.numberOfLines = 0;
+    examples.accessibilityTraits = UIAccessibilityTraitHeader;
+    [actions addArrangedSubview:examples];
+    NSMutableArray<UIButton *> *buttons = [NSMutableArray array];
+    for (NSInteger index=0; index<3; index++) {
+        UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+        button.tag = index;
+        button.tintColor = UIColor.ppTextPrimary;
+        button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+        button.contentEdgeInsets = UIEdgeInsetsMake(10, 14, 10, 14);
+        button.backgroundColor = UIColor.ppSurface;
+        button.layer.cornerRadius = 10;
+        button.layer.cornerCurve = kCACornerCurveContinuous;
+        button.layer.borderWidth = 1;
+        [button pp_setBorderColor:UIColor.ppSurfaceBorder];
+        button.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody]
+                                  scaledFontForFont:([GM MidFontWithSize:16] ?: [UIFont systemFontOfSize:16])];
+        button.titleLabel.adjustsFontForContentSizeCategory = YES;
+        button.titleLabel.numberOfLines = 0;
+        button.accessibilityIdentifier = [NSString stringWithFormat:@"pp.search.example.%ld",(long)index];
+        [button.heightAnchor constraintGreaterThanOrEqualToConstant:48].active = YES;
+        [button addTarget:self action:@selector(pp_searchExampleTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [actions addArrangedSubview:button];
+        [buttons addObject:button];
+    }
+    [content addArrangedSubview:actions];
+    UIButton *recovery = [UIButton buttonWithType:UIButtonTypeSystem];
+    recovery.tintColor = UIColor.ppAccentText;
+    recovery.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+    recovery.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody]
+                                scaledFontForFont:([GM boldFontWithSize:17] ?: [UIFont boldSystemFontOfSize:17])];
+    recovery.titleLabel.adjustsFontForContentSizeCategory = YES;
+    recovery.titleLabel.numberOfLines = 0;
+    recovery.accessibilityIdentifier = @"pp.search.recoveryAction";
+    [recovery.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    [recovery addTarget:self action:@selector(pp_searchRecoveryTapped) forControlEvents:UIControlEventTouchUpInside];
+    [content addArrangedSubview:recovery];
 
-    UILabel *titleLabel = [UILabel new];
-    titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    titleLabel.textAlignment = NSTextAlignmentCenter;
-    titleLabel.font = [GM boldFontWithSize:22];
-    titleLabel.textColor = UIColor.labelColor;
-    titleLabel.numberOfLines = 2;
-
-    UILabel *subtitleLabel = [UILabel new];
-    subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    subtitleLabel.textAlignment = NSTextAlignmentCenter;
-    subtitleLabel.font = [GM MidFontWithSize:14];
-    subtitleLabel.textColor = UIColor.secondaryLabelColor;
-    subtitleLabel.numberOfLines = 3;
-
-    UIView *iconTile = [UIView new];
-    iconTile.translatesAutoresizingMaskIntoConstraints = NO;
-    iconTile.backgroundColor = [(AppPrimaryClr ?: UIColor.systemPinkColor) colorWithAlphaComponent:0.10];
-    iconTile.layer.cornerRadius = 22.0;
-    iconTile.layer.cornerCurve = kCACornerCurveContinuous;
-    [container addSubview:iconTile];
-    [iconTile addSubview:iconView];
-    [container addSubview:titleLabel];
-    [container addSubview:subtitleLabel];
-    [self.view addSubview:container];
-
-    NSLayoutConstraint *centerYConstraint = [container.centerYAnchor constraintEqualToAnchor:self.collectionView.centerYAnchor constant:-18.0];
-    self.emptyStateCenterYConstraint = centerYConstraint;
-
+    [scroll addSubview:content];
+    [self.view addSubview:scroll];
+    UILayoutGuide *guide = scroll.contentLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
-        [container.centerXAnchor constraintEqualToAnchor:self.collectionView.centerXAnchor],
-        centerYConstraint,
-        [container.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.view.leadingAnchor constant:36.0],
-        [container.trailingAnchor constraintLessThanOrEqualToAnchor:self.view.trailingAnchor constant:-36.0],
-
-        [iconTile.topAnchor constraintEqualToAnchor:container.topAnchor],
-        [iconTile.centerXAnchor constraintEqualToAnchor:container.centerXAnchor],
-        [iconTile.widthAnchor constraintEqualToConstant:70.0],
-        [iconTile.heightAnchor constraintEqualToConstant:70.0],
-        [iconView.centerYAnchor constraintEqualToAnchor:iconTile.centerYAnchor],
-        [iconView.centerXAnchor constraintEqualToAnchor:container.centerXAnchor],
-        [iconView.widthAnchor constraintEqualToConstant:32.0],
-        [iconView.heightAnchor constraintEqualToConstant:32.0],
-
-        [titleLabel.topAnchor constraintEqualToAnchor:iconTile.bottomAnchor constant:12.0],
-        [titleLabel.leadingAnchor constraintEqualToAnchor:container.leadingAnchor],
-        [titleLabel.trailingAnchor constraintEqualToAnchor:container.trailingAnchor],
-
-        [subtitleLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:10.0],
-        [subtitleLabel.leadingAnchor constraintEqualToAnchor:container.leadingAnchor],
-        [subtitleLabel.trailingAnchor constraintEqualToAnchor:container.trailingAnchor],
-        [subtitleLabel.bottomAnchor constraintEqualToAnchor:container.bottomAnchor]
+        [scroll.topAnchor constraintEqualToAnchor:self.collectionView.topAnchor],
+        [scroll.leadingAnchor constraintEqualToAnchor:self.collectionView.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:self.collectionView.trailingAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:self.collectionView.bottomAnchor],
+        [content.topAnchor constraintEqualToAnchor:guide.topAnchor constant:24],
+        [content.leadingAnchor constraintEqualToAnchor:guide.leadingAnchor constant:kPPSearchHorizontalInset],
+        [content.trailingAnchor constraintEqualToAnchor:guide.trailingAnchor constant:-kPPSearchHorizontalInset],
+        [content.bottomAnchor constraintEqualToAnchor:guide.bottomAnchor constant:-24],
+        [content.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-2*kPPSearchHorizontalInset]
     ]];
+    self.emptyStateView = scroll;
+    self.emptyTitleLabel = title;
+    self.emptySubtitleLabel = subtitle;
+    self.discoveryActionsStack = actions;
+    self.discoveryButtons = buttons.copy;
+    self.searchRecoveryButton = recovery;
+}
 
-    self.emptyStateView = container;
-    self.emptyStateIconView = iconView;
-    self.emptyTitleLabel = titleLabel;
-    self.emptySubtitleLabel = subtitleLabel;
+- (void)pp_updateDiscoveryExamples
+{
+    NSArray<NSString *> *keys;
+    switch (self.selectedSearchSegment) {
+        case PPSearchSegmentAccessories: keys = @[@"SearchDockExampleFood",@"SearchDockExampleLitter",@"SearchDockExampleToys"]; break;
+        case PPSearchSegmentServices: keys = @[@"SearchDockExampleGrooming",@"SearchDockExampleBoarding",@"SearchDockExampleTraining"]; break;
+        default: keys = @[@"SearchDockExampleCats",@"SearchDockExampleDogs",@"SearchDockExampleBirds"]; break;
+    }
+    NSMutableArray<NSString *> *queries = [NSMutableArray arrayWithCapacity:keys.count];
+    for (NSUInteger index=0; index<keys.count; index++) {
+        NSString *query = kLang(keys[index]) ?: @"";
+        [queries addObject:query];
+        UIButton *button = self.discoveryButtons[index];
+        [button setTitle:query forState:UIControlStateNormal];
+        button.accessibilityLabel = query;
+    }
+    self.discoveryQueries = queries.copy;
+}
+
+- (void)pp_searchExampleTapped:(UIButton *)button
+{
+    if (button.tag < 0 || (NSUInteger)button.tag >= self.discoveryQueries.count) return;
+    self.searchTextField.text = self.discoveryQueries[(NSUInteger)button.tag];
+    [self searchTextFieldEditingChanged:self.searchTextField];
+    [self.searchTextField resignFirstResponder];
+    [PPFunc triggerLightHaptic];
+}
+
+- (void)pp_searchRecoveryTapped
+{
+    if (self.imageSearchFailed || [self pp_isImageSearchMode]) {
+        [self didTapImageSearchButton];
+        return;
+    }
+    self.searchTextField.text = @"";
+    [self resetSearchState];
+    [self.searchTextField becomeFirstResponder];
 }
 
 - (void)setupImageSearchLoadingState
 {
-    UIView *hostView = [UIView new];
-    hostView.translatesAutoresizingMaskIntoConstraints = NO;
-    hostView.userInteractionEnabled = NO;
-    hostView.hidden = YES;
-    hostView.alpha = 0.0;
-
-    UIView *cardView = [UIView new];
-    cardView.translatesAutoresizingMaskIntoConstraints = NO;
-    cardView.backgroundColor = [AppForgroundColr colorWithAlphaComponent:0.96] ?: [[UIColor whiteColor] colorWithAlphaComponent:0.96];
-    cardView.layer.cornerRadius = 24.0;
-    cardView.layer.masksToBounds = NO;
-    cardView.layer.borderWidth = 1.0;
-    [cardView pp_setBorderColor:[UIColor colorWithWhite:1.0 alpha:0.28]];
-    [cardView pp_setShadowColor:[UIColor colorWithWhite:0.05 alpha:1.0]];
-    cardView.layer.shadowOpacity = 0.16f;
-    cardView.layer.shadowRadius = 28.0f;
-    cardView.layer.shadowOffset = CGSizeMake(0.0, 14.0);
-    if (@available(iOS 13.0, *)) {
-        cardView.layer.cornerCurve = kCACornerCurveContinuous;
-    }
-
-    UIView *orbView = [UIView new];
-    orbView.translatesAutoresizingMaskIntoConstraints = NO;
-    orbView.clipsToBounds = NO;
-    orbView.layer.masksToBounds = NO;
-    orbView.layer.cornerRadius = 48.0;
-
-    CAGradientLayer *orbGradient = [CAGradientLayer layer];
-    orbGradient.colors = @[
-        (id)[(AppPrimaryClr ?: [UIColor colorWithRed:0.72 green:0.22 blue:0.36 alpha:1.0]) colorWithAlphaComponent:0.98].CGColor,
-        (id)[[UIColor colorWithRed:0.98 green:0.78 blue:0.46 alpha:1.0] colorWithAlphaComponent:0.92].CGColor,
-        (id)[[UIColor colorWithRed:0.31 green:0.54 blue:0.64 alpha:1.0] colorWithAlphaComponent:0.92].CGColor
-    ];
-    orbGradient.startPoint = CGPointMake(0.0, 0.0);
-    orbGradient.endPoint = CGPointMake(1.0, 1.0);
-    orbGradient.hidden = YES;
-    [orbView.layer insertSublayer:orbGradient atIndex:0];
-
-    UIView *orbInnerGlow = [UIView new];
-    orbInnerGlow.translatesAutoresizingMaskIntoConstraints = NO;
-    orbInnerGlow.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.18];
-    orbInnerGlow.layer.cornerRadius = 18.0;
-    orbInnerGlow.layer.masksToBounds = YES;
-    orbInnerGlow.hidden = YES;
-
-    UIImageSymbolConfiguration *iconConfig =
-        [UIImageSymbolConfiguration configurationWithPointSize:28.0 weight:UIImageSymbolWeightSemibold];
-    UIImage *iconImage = [UIImage systemImageNamed:@"camera.viewfinder" withConfiguration:iconConfig];
-    if (!iconImage) {
-        iconImage = [UIImage systemImageNamed:@"camera.fill" withConfiguration:iconConfig];
-    }
-    UIImageView *iconView = [[UIImageView alloc] initWithImage:iconImage];
-    iconView.translatesAutoresizingMaskIntoConstraints = NO;
-    iconView.tintColor = UIColor.whiteColor;
-    iconView.contentMode = UIViewContentModeScaleAspectFit;
-
-    UIActivityIndicatorView *activityIndicator = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
-    activityIndicator.translatesAutoresizingMaskIntoConstraints = NO;
-    activityIndicator.color = AppPrimaryClr ?: [UIColor colorWithRed:0.72 green:0.22 blue:0.36 alpha:1.0];
-    activityIndicator.hidesWhenStopped = YES;
-
-#if PPSEARCH_HAS_LOTTIE
-    LOTAnimationView *lottieView = [[LOTAnimationView alloc] init];
-    lottieView.translatesAutoresizingMaskIntoConstraints = NO;
-    lottieView.contentMode = UIViewContentModeScaleAspectFit;
-    lottieView.userInteractionEnabled = NO;
-    lottieView.backgroundColor = UIColor.clearColor;
-    lottieView.opaque = NO;
-    lottieView.clipsToBounds = YES;
-    lottieView.hidden = YES;
-    lottieView.alpha = 0.0;
-#endif
-
-    UILabel *titleLabel = [UILabel new];
-    titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    titleLabel.font = [GM boldFontWithSize:17.0] ?: [UIFont systemFontOfSize:17.0 weight:UIFontWeightBold];
-    titleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
-    titleLabel.textAlignment = NSTextAlignmentCenter;
-    titleLabel.numberOfLines = 1;
-    titleLabel.text = kLang(@"ImageSearchLoadingTitle");
-
-    UILabel *subtitleLabel = [UILabel new];
-    subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    subtitleLabel.font = [GM MidFontWithSize:13.5] ?: [UIFont systemFontOfSize:13.5 weight:UIFontWeightMedium];
-    subtitleLabel.textColor = [AppSecondaryTextClr colorWithAlphaComponent:0.78] ?: [UIColor.secondaryLabelColor colorWithAlphaComponent:0.78];
-    subtitleLabel.textAlignment = NSTextAlignmentCenter;
-    subtitleLabel.numberOfLines = 2;
-    subtitleLabel.text = kLang(@"ImageSearchLoadingSubtitle");
-
-    [orbView addSubview:orbInnerGlow];
-    [orbView addSubview:iconView];
-    [orbView addSubview:activityIndicator];
-#if PPSEARCH_HAS_LOTTIE
-    [orbView addSubview:lottieView];
-#endif
-    [cardView addSubview:orbView];
-    [cardView addSubview:titleLabel];
-    [cardView addSubview:subtitleLabel];
-    [hostView addSubview:cardView];
-    [self.view addSubview:hostView];
-
+    UIView *host = [UIView new];
+    host.translatesAutoresizingMaskIntoConstraints = NO;
+    host.backgroundColor = UIColor.ppBackground;
+    host.hidden = YES;
+    host.userInteractionEnabled = NO;
+    UIActivityIndicatorView *spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+    spinner.color = UIColor.ppAccentText;
+    spinner.hidesWhenStopped = YES;
+    UILabel *title = [UILabel new];
+    title.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleHeadline]
+                  scaledFontForFont:([GM boldFontWithSize:18] ?: [UIFont boldSystemFontOfSize:18])];
+    title.adjustsFontForContentSizeCategory = YES;
+    title.textColor = UIColor.ppTextPrimary;
+    title.numberOfLines = 0;
+    title.textAlignment = NSTextAlignmentCenter;
+    UILabel *subtitle = [UILabel new];
+    subtitle.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody]
+                     scaledFontForFont:([GM MidFontWithSize:15] ?: [UIFont systemFontOfSize:15])];
+    subtitle.adjustsFontForContentSizeCategory = YES;
+    subtitle.textColor = UIColor.ppTextSecondary;
+    subtitle.numberOfLines = 0;
+    subtitle.textAlignment = NSTextAlignmentCenter;
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[spinner,title,subtitle]];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.alignment = UIStackViewAlignmentCenter;
+    stack.spacing = 10;
+    [host addSubview:stack];
+    [self.view addSubview:host];
     [NSLayoutConstraint activateConstraints:@[
-        [hostView.topAnchor constraintEqualToAnchor:self.collectionView.topAnchor],
-        [hostView.leadingAnchor constraintEqualToAnchor:self.collectionView.leadingAnchor],
-        [hostView.trailingAnchor constraintEqualToAnchor:self.collectionView.trailingAnchor],
-        [hostView.bottomAnchor constraintEqualToAnchor:self.collectionView.bottomAnchor],
-
-        [cardView.centerXAnchor constraintEqualToAnchor:hostView.centerXAnchor],
-        [cardView.centerYAnchor constraintEqualToAnchor:hostView.centerYAnchor constant:-18.0],
-        [cardView.leadingAnchor constraintGreaterThanOrEqualToAnchor:hostView.leadingAnchor constant:34.0],
-        [cardView.trailingAnchor constraintLessThanOrEqualToAnchor:hostView.trailingAnchor constant:-34.0],
-        [cardView.widthAnchor constraintGreaterThanOrEqualToConstant:248.0],
-        [cardView.widthAnchor constraintLessThanOrEqualToConstant:314.0],
-
-        [orbView.topAnchor constraintEqualToAnchor:cardView.topAnchor constant:24.0],
-        [orbView.centerXAnchor constraintEqualToAnchor:cardView.centerXAnchor],
-        [orbView.widthAnchor constraintEqualToConstant:96.0],
-        [orbView.heightAnchor constraintEqualToConstant:96.0],
-
-        [orbInnerGlow.centerXAnchor constraintEqualToAnchor:orbView.centerXAnchor constant:-10.0],
-        [orbInnerGlow.centerYAnchor constraintEqualToAnchor:orbView.centerYAnchor constant:-10.0],
-        [orbInnerGlow.widthAnchor constraintEqualToConstant:36.0],
-        [orbInnerGlow.heightAnchor constraintEqualToConstant:36.0],
-
-        [iconView.centerXAnchor constraintEqualToAnchor:orbView.centerXAnchor],
-        [iconView.centerYAnchor constraintEqualToAnchor:orbView.centerYAnchor],
-        [iconView.widthAnchor constraintEqualToConstant:34.0],
-        [iconView.heightAnchor constraintEqualToConstant:34.0],
-
-        [activityIndicator.centerXAnchor constraintEqualToAnchor:orbView.centerXAnchor],
-        [activityIndicator.centerYAnchor constraintEqualToAnchor:orbView.centerYAnchor],
-
-        [titleLabel.topAnchor constraintEqualToAnchor:orbView.bottomAnchor constant:18.0],
-        [titleLabel.leadingAnchor constraintEqualToAnchor:cardView.leadingAnchor constant:22.0],
-        [titleLabel.trailingAnchor constraintEqualToAnchor:cardView.trailingAnchor constant:-22.0],
-
-        [subtitleLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:8.0],
-        [subtitleLabel.leadingAnchor constraintEqualToAnchor:cardView.leadingAnchor constant:24.0],
-        [subtitleLabel.trailingAnchor constraintEqualToAnchor:cardView.trailingAnchor constant:-24.0],
-        [subtitleLabel.bottomAnchor constraintEqualToAnchor:cardView.bottomAnchor constant:-24.0]
+        [host.topAnchor constraintEqualToAnchor:self.collectionView.topAnchor],
+        [host.leadingAnchor constraintEqualToAnchor:self.collectionView.leadingAnchor],
+        [host.trailingAnchor constraintEqualToAnchor:self.collectionView.trailingAnchor],
+        [host.bottomAnchor constraintEqualToAnchor:self.collectionView.bottomAnchor],
+        [stack.topAnchor constraintEqualToAnchor:host.topAnchor constant:24],
+        [stack.leadingAnchor constraintEqualToAnchor:host.leadingAnchor constant:20],
+        [stack.trailingAnchor constraintEqualToAnchor:host.trailingAnchor constant:-20]
     ]];
-
-#if PPSEARCH_HAS_LOTTIE
-    [NSLayoutConstraint activateConstraints:@[
-        [lottieView.topAnchor constraintEqualToAnchor:orbView.topAnchor],
-        [lottieView.leadingAnchor constraintEqualToAnchor:orbView.leadingAnchor],
-        [lottieView.trailingAnchor constraintEqualToAnchor:orbView.trailingAnchor],
-        [lottieView.bottomAnchor constraintEqualToAnchor:orbView.bottomAnchor]
-    ]];
-#endif
-
-    self.imageSearchLoadingView = hostView;
-    self.imageSearchLoadingCardView = cardView;
-    self.imageSearchLoadingOrbView = orbView;
-    self.imageSearchLoadingIconView = iconView;
-    self.imageSearchLoadingActivityIndicator = activityIndicator;
-    self.imageSearchLoadingTitleLabel = titleLabel;
-    self.imageSearchLoadingSubtitleLabel = subtitleLabel;
-    self.imageSearchLoadingOrbGradientLayer = orbGradient;
-    self.imageSearchLoadingOrbInnerGlowView = orbInnerGlow;
-#if PPSEARCH_HAS_LOTTIE
-    self.imageSearchLoadingLottieView = lottieView;
-    [self pp_prepareImageSearchLoadingLottieIfNeeded];
-#endif
+    self.imageSearchLoadingView = host;
+    self.imageSearchLoadingActivityIndicator = spinner;
+    self.imageSearchLoadingTitleLabel = title;
+    self.imageSearchLoadingSubtitleLabel = subtitle;
 }
 
 #pragma mark - UITextFieldDelegate
@@ -1908,12 +1457,14 @@ PHPickerViewControllerDelegate>
 {
     (void)textField;
     [self setHeroCollapsed:YES animated:YES];
+    [self pp_applyPremiumHeroBackgroundStyle];
     [[NovaAmbientAssistantCoordinator sharedCoordinator] searchDidFocus];
 }
 
 - (void)textFieldDidEndEditing:(UITextField *)textField
 {
     (void)textField;
+    [self pp_applyPremiumHeroBackgroundStyle];
     [[NovaAmbientAssistantCoordinator sharedCoordinator] searchDidBlur];
     if (self.lastQuery.length < kPPSearchMinimumQueryLength) {
         [self setHeroCollapsed:NO animated:YES];
@@ -1972,6 +1523,7 @@ PHPickerViewControllerDelegate>
         return;
     }
 
+    BOOL reuseSkeletons = self.isSearching && ![self pp_isImageSearchMode] && self.lastQuery.length >= kPPSearchMinimumQueryLength;
     if ([self pp_isImageSearchMode]) {
         self.imageSearchRequestGeneration += 1;
         [self pp_clearImageSearchState];
@@ -1982,8 +1534,16 @@ PHPickerViewControllerDelegate>
         return;
     }
 
+    self.imageSearchFailed = NO;
+    self.currentSearchRequestID += 1;
     self.lastQuery = query;
-    [self updateHeaderStateAnimated:YES];
+    self.allSearchResults = @[];
+    [self pp_hideAllBadges];
+    // Never show the previous query's results or counts under a new query.
+    self.isSearching = YES;
+    if (!reuseSkeletons) [self pp_showSkeletonCells];
+    [self updateEmptyState];
+    [self updateHeaderStateAnimated:NO];
     [self performSearchDebounced:query];
 }
 
@@ -2117,6 +1677,7 @@ PHPickerViewControllerDelegate>
     self.currentSearchRequestID += 1;
     self.imageSearchRequestGeneration += 1;
     self.lastQuery = nil;
+    self.imageSearchFailed = NO;
     [self pp_clearImageSearchState];
     self.allSearchResults = @[];
     self.results = @[];
@@ -2135,48 +1696,11 @@ PHPickerViewControllerDelegate>
 
 - (void)setHeroCollapsed:(BOOL)collapsed animated:(BOOL)animated
 {
-    if (self.isHeroCollapsed == collapsed) return;
+    // Existing callers retain their intent; the new fixed header has no
+    // expandable decorative region and never shifts the query field.
     self.isHeroCollapsed = collapsed;
-
-    // Deactivate both first to avoid momentary constraint conflicts
-    self.segmentRowTopExpandedConstraint.active = NO;
-    self.segmentRowTopCollapsedConstraint.active = NO;
-
-    if (collapsed) {
-        self.segmentRowTopCollapsedConstraint.active = YES;
-    } else {
-        self.segmentRowTopExpandedConstraint.active = YES;
-    }
-
-    // Flip toggle direction
-    UIImageSymbolConfiguration *toggleCfg =
-        [UIImageSymbolConfiguration configurationWithPointSize:10.0 weight:UIImageSymbolWeightBold];
-    NSString *chevronName = collapsed ? @"chevron.down" : @"chevron.up";
-    self.heroCollapseToggleButton.accessibilityLabel = kLang(collapsed ? @"home_pet_profile_expand" : @"home_pet_profile_collapse");
-    [self.heroCollapseToggleButton setImage:[UIImage systemImageNamed:chevronName withConfiguration:toggleCfg]
-                                  forState:UIControlStateNormal];
-
-    void (^updates)(void) = ^{
-        CGFloat contentAlpha = collapsed ? 0.0 : 1.0;
-        self.eyebrowLabel.alpha = contentAlpha;
-        self.statusPillLabel.alpha = contentAlpha;
-        self.heroTitleLabel.alpha = contentAlpha;
-        self.heroSubtitleLabel.alpha = contentAlpha;
-        [self.view layoutIfNeeded];
-    };
-
-    if (!animated || UIAccessibilityIsReduceMotionEnabled()) {
-        updates();
-        return;
-    }
-
-    [UIView animateWithDuration:0.38
-                          delay:0.0
-         usingSpringWithDamping:0.88
-          initialSpringVelocity:0.6
-                        options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseInOut
-                     animations:updates
-                     completion:nil];
+    (void)animated;
+    [self pp_applyPremiumHeroBackgroundStyle];
 }
 
 - (void)heroCollapseToggleTapped
@@ -2197,7 +1721,7 @@ PHPickerViewControllerDelegate>
     if (self.selectedSearchSegment != segment) {
         self.selectedSearchSegment = segment;
         [self pp_updateSegmentButtonsSelectionAnimated:YES];
-        [self applySegmentFilter];
+        if (!self.isSearching) [self applySegmentFilter];
         [[NovaAmbientAssistantCoordinator sharedCoordinator] categoryDidOpen:[self selectedSegmentTitle]];
     } else {
         [self pp_scrollSegmentButtonIntoView:sender animated:YES];
@@ -2321,150 +1845,93 @@ PHPickerViewControllerDelegate>
 
 - (void)updateHeaderStateAnimated:(BOOL)animated
 {
-    BOOL hasValidQuery = self.lastQuery.length >= kPPSearchMinimumQueryLength;
-    BOOL hasImageSearchMode = [self pp_isImageSearchMode];
-    NSString *segmentTitle = [self selectedSegmentTitle];
-    NSString *statusText = nil;
-    NSString *subtitleText = nil;
-    NSString *countText = nil;
-    BOOL showQueryPill = hasValidQuery && !hasImageSearchMode;
-    BOOL showCountPill = YES;
-
-    self.eyebrowLabel.text = kLang(@"SearchHeroEyebrow");
-    self.heroTitleLabel.text = kLang(@"SearchHeroTitle");
-
-    if (hasImageSearchMode) {
-        if (self.isSearching) {
-            statusText = kLang(@"SearchHeroSearchingBadge");
-            subtitleText = kLang(@"ImageSearchPreparing");
-            countText = kLang(@"ImageSearchHeroBadge");
-        } else if (self.results.count > 0) {
-            statusText = kLang(@"ImageSearchHeroBadge");
-            subtitleText = [NSString stringWithFormat:kLang(@"ImageSearchHeroResultsSubtitleFormat"),
-                            (long)self.results.count];
-            countText = [NSString stringWithFormat:kLang(@"SearchHeroResultsCountFormat"), (long)self.results.count];
-        } else {
-            statusText = kLang(@"SearchHeroReady");
-            subtitleText = kLang(@"ImageSearchNoResultsSubtitle");
-            countText = [NSString stringWithFormat:kLang(@"SearchHeroResultsCountFormat"), (long)0];
-        }
-    } else if (!hasValidQuery) {
-        statusText = kLang(@"SearchHeroReady");
-        subtitleText = kLang(@"SearchHeroIdleSubtitle");
-        countText = kLang(@"SearchHeroTypingHint");
-    } else if (self.isSearching) {
-        statusText = kLang(@"SearchHeroSearchingBadge");
-        subtitleText = kLang(@"SearchHeroSearching");
-        countText = [NSString stringWithFormat:kLang(@"SearchHeroResultsCountFormat"), (long)self.results.count];
-    } else if (self.results.count > 0) {
-        statusText = kLang(@"SearchHeroLive");
-        subtitleText = [NSString stringWithFormat:kLang(@"SearchHeroResultsSubtitleFormat"),
-                        (long)self.results.count,
-                        self.lastQuery ?: @""];
-        countText = [NSString stringWithFormat:kLang(@"SearchHeroResultsCountFormat"), (long)self.results.count];
-    } else {
-        statusText = kLang(@"SearchHeroReady");
-        subtitleText = [NSString stringWithFormat:kLang(@"SearchNoResultsMessage_fmt"), self.lastQuery ?: @""];
-        countText = [NSString stringWithFormat:kLang(@"SearchHeroResultsCountFormat"), (long)0];
+    BOOL photo = [self pp_isImageSearchMode];
+    BOOL hasQuery = self.lastQuery.length >= kPPSearchMinimumQueryLength;
+    NSString *status = @"";
+    if (self.isSearching || self.imageSearchLoadingVisible) {
+        status = kLang(photo ? @"ImageSearchPreparing" : @"SearchHeroSearchingBadge");
+    } else if (self.imageSearchFailed) {
+        status = kLang(@"ImageSearchHeroBadge");
+    } else if (photo || hasQuery) {
+        NSString *count = [NSString stringWithFormat:kLang(@"SearchHeroResultsCountFormat"),(long)self.results.count];
+        status = [NSString stringWithFormat:@"%@ · %@", photo ? kLang(@"ImageSearchHeroBadge") : [self selectedSegmentTitle],count];
     }
+    self.heroTitleLabel.text = status;
+    self.heroTitleLabel.hidden = status.length == 0;
+    [self pp_updateSearchProgress];
+    [self pp_updateSegmentButtonsSelectionAnimated:animated && !UIAccessibilityIsReduceMotionEnabled()];
+}
 
-    [self setLabel:self.heroSubtitleLabel text:subtitleText animated:animated];
-    [self setLabel:self.statusPillLabel text:statusText animated:animated];
-    [self setLabel:self.scopePillLabel text:segmentTitle animated:animated];
-    [self setLabel:self.countPillLabel text:countText animated:animated];
-    [self setLabel:self.queryPillLabel text:(hasValidQuery ? self.lastQuery : @"") animated:animated];
-    [self setPill:self.queryPillLabel hidden:!showQueryPill animated:animated];
-    [self setPill:self.countPillLabel hidden:!showCountPill animated:animated];
+- (void)pp_searchMotionSettingsChanged
+{
+    [self pp_updateSearchProgress];
+}
 
-    UIColor *scopeTint = [self pp_scopeTintColorForSelectedSegment];
-    UIColor *primaryText = [self pp_heroPrimaryTextColor];
-    UIColor *secondaryText = [self pp_heroSecondaryTextColor];
-    UIColor *neutralPillBackground = [self pp_heroPanelBackgroundColor];
-    UIColor *neutralPillBorder = [self pp_heroPanelBorderColor];
-    BOOL darkHero = [self pp_heroUsesDarkSurface];
-    UIColor *statusBackground = nil;
-    UIColor *statusForeground = nil;
-
-    if (hasImageSearchMode && self.isSearching) {
-        statusBackground = [[UIColor colorWithRed:0.95 green:0.67 blue:0.22 alpha:1.0] colorWithAlphaComponent:(darkHero ? 0.22 : 0.13)];
-        statusForeground = darkHero ? [UIColor colorWithRed:1.0 green:0.88 blue:0.58 alpha:1.0] : [UIColor colorWithRed:0.55 green:0.34 blue:0.06 alpha:1.0];
-    } else if (hasImageSearchMode && self.results.count > 0) {
-        statusBackground = [scopeTint colorWithAlphaComponent:(darkHero ? 0.22 : 0.12)];
-        statusForeground = darkHero ? [UIColor colorWithWhite:0.98 alpha:1.0] : scopeTint;
-    } else if (hasImageSearchMode) {
-        statusBackground = neutralPillBackground;
-        statusForeground = secondaryText;
-    } else if (!hasValidQuery) {
-        statusBackground = [scopeTint colorWithAlphaComponent:(darkHero ? 0.18 : 0.10)];
-        statusForeground = darkHero ? [UIColor colorWithWhite:0.96 alpha:1.0] : scopeTint;
-    } else if (self.isSearching) {
-        statusBackground = [[UIColor colorWithRed:0.95 green:0.67 blue:0.22 alpha:1.0] colorWithAlphaComponent:(darkHero ? 0.22 : 0.13)];
-        statusForeground = darkHero ? [UIColor colorWithRed:1.0 green:0.88 blue:0.58 alpha:1.0] : [UIColor colorWithRed:0.55 green:0.34 blue:0.06 alpha:1.0];
-    } else if (self.results.count > 0) {
-        statusBackground = [scopeTint colorWithAlphaComponent:(darkHero ? 0.22 : 0.12)];
-        statusForeground = darkHero ? [UIColor colorWithWhite:0.98 alpha:1.0] : scopeTint;
-    } else {
-        statusBackground = neutralPillBackground;
-        statusForeground = secondaryText;
+- (void)pp_updateSearchProgress
+{
+    UIView *track = self.searchProgressTrack;
+    CALayer *segment = self.searchProgressSegment;
+    if (!track || !segment) return;
+    BOOL loading = self.isSearching || self.imageSearchLoadingVisible;
+    BOOL visible = loading && self.searchPresentationVisible && self.view.window != nil;
+    if (track.hidden != !visible) track.hidden = !visible;
+    CGFloat width = CGRectGetWidth(track.bounds);
+    BOOL animate = visible && width > 0 &&
+        UIApplication.sharedApplication.applicationState == UIApplicationStateActive &&
+        !UIAccessibilityIsReduceMotionEnabled();
+    BOOL rtl = self.view.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    CGFloat extent = MIN(width, MAX(24.0, width * 0.28));
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    segment.backgroundColor = [UIColor.ppAccentText resolvedColorWithTraitCollection:self.traitCollection].CGColor;
+    segment.hidden = !visible;
+    segment.bounds = CGRectMake(0, 0, extent, 3);
+    segment.position = CGPointMake(rtl ? width - extent/2 : extent/2, 1.5);
+    [CATransaction commit];
+    if (!animate) {
+        [segment removeAnimationForKey:@"pp.search.activity"];
+        self.searchProgressWidth = 0;
+        return;
     }
-
-    self.statusPillLabel.backgroundColor = statusBackground;
-    self.statusPillLabel.textColor = statusForeground;
-    [self.statusPillLabel pp_setBorderColor:[statusForeground colorWithAlphaComponent:(darkHero ? 0.16 : 0.10)]];
-
-    self.scopePillLabel.backgroundColor = [scopeTint colorWithAlphaComponent:(darkHero ? 0.20 : 0.11)];
-    self.scopePillLabel.textColor = darkHero ? [UIColor colorWithWhite:0.98 alpha:1.0] : scopeTint;
-    [self.scopePillLabel pp_setBorderColor:[scopeTint colorWithAlphaComponent:(darkHero ? 0.24 : 0.15)]];
-
-    self.countPillLabel.backgroundColor = neutralPillBackground;
-    self.countPillLabel.textColor = secondaryText;
-    [self.countPillLabel pp_setBorderColor:neutralPillBorder];
-
-    self.queryPillLabel.backgroundColor = [scopeTint colorWithAlphaComponent:(darkHero ? 0.18 : 0.10)];
-    self.queryPillLabel.textColor = primaryText;
-    [self.queryPillLabel pp_setBorderColor:[scopeTint colorWithAlphaComponent:(darkHero ? 0.24 : 0.14)]];
-
-    [self pp_updateSegmentButtonsSelectionAnimated:animated];
+    if (fabs(self.searchProgressWidth-width)<0.5 && [segment animationForKey:@"pp.search.activity"]) return;
+    [segment removeAnimationForKey:@"pp.search.activity"];
+    self.searchProgressWidth = width;
+    CABasicAnimation *sweep = [CABasicAnimation animationWithKeyPath:@"position.x"];
+    sweep.fromValue = @(rtl ? width + extent/2 : -extent/2);
+    sweep.toValue = @(rtl ? -extent/2 : width + extent/2);
+    sweep.duration = 1.35;
+    sweep.repeatCount = HUGE_VALF;
+    sweep.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+    [segment addAnimation:sweep forKey:@"pp.search.activity"];
 }
 
 - (void)updateEmptyState
 {
-    BOOL hasValidQuery = self.lastQuery.length >= kPPSearchMinimumQueryLength;
-    BOOL hasImageSearchMode = [self pp_isImageSearchMode];
-    BOOL isImageSearchLoading = hasImageSearchMode && (self.isSearching || self.imageSearchLoadingVisible);
-    BOOL noImageResults = hasImageSearchMode && !isImageSearchLoading && self.results.count == 0;
-    BOOL noResults = !hasImageSearchMode && hasValidQuery && !self.isSearching && self.results.count == 0;
-    BOOL idleState = !hasImageSearchMode && !hasValidQuery && !self.isSearching && !self.imageSearchLoadingVisible;
-
-    BOOL shouldShow = !isImageSearchLoading && (noImageResults || noResults || idleState);
-
-    if (noImageResults) {
-        self.emptyStateIconView.image = [UIImage systemImageNamed:@"camera.metering.none"];
-        self.emptyStateIconView.tintColor = AppPrimaryClr ?: UIColor.systemPinkColor;
-        self.emptyTitleLabel.text = kLang(@"ImageSearchNoResultsTitle");
-        self.emptySubtitleLabel.text = kLang(@"ImageSearchNoResultsSubtitle");
-        [self pp_animateImageSearchEmptyStateIfNeeded];
+    BOOL photo = [self pp_isImageSearchMode];
+    BOOL query = self.lastQuery.length >= kPPSearchMinimumQueryLength;
+    BOOL loading = self.isSearching || self.imageSearchLoadingVisible;
+    BOOL idle = !photo && !query && !loading && !self.imageSearchFailed;
+    BOOL noResults = !loading && (photo || query) && self.results.count == 0;
+    BOOL failed = !loading && self.imageSearchFailed;
+    BOOL visible = idle || noResults || failed;
+    self.discoveryActionsStack.hidden = !idle;
+    self.searchRecoveryButton.hidden = idle || !visible;
+    if (idle) {
+        self.emptyTitleLabel.text = kLang(@"SearchDockIdleTitle");
+        self.emptySubtitleLabel.text = kLang(@"SearchDockIdleSubtitle");
+        [self pp_updateDiscoveryExamples];
+    } else if (failed) {
+        self.emptyTitleLabel.text = kLang(@"SearchDockPhotoErrorTitle");
+        self.emptySubtitleLabel.text = kLang(@"ImageSearchError");
+        [self.searchRecoveryButton setTitle:kLang(@"ImageSearchChoosePhoto") forState:UIControlStateNormal];
     } else if (noResults) {
-        // No results found
-        self.emptyStateIconView.image = [UIImage systemImageNamed:@"sparkle.magnifyingglass"];
-        self.emptyStateIconView.tintColor = AppPrimaryClr ?: UIColor.systemPinkColor;
-        self.emptyTitleLabel.text = kLang(@"SearchNoResultsTitle");
-        self.emptySubtitleLabel.text = [NSString stringWithFormat:kLang(@"SearchNoResultsMessage_fmt"), self.lastQuery ?: @""];
-    } else if (idleState) {
-        // Start searching prompt
-        self.emptyStateIconView.image = [UIImage systemImageNamed:@"text.magnifyingglass"];
-        self.emptyStateIconView.tintColor = AppPrimaryClr ?: UIColor.systemPinkColor;
-        self.emptyTitleLabel.text = kLang(@"SearchStartTitle");
-        self.emptySubtitleLabel.text = kLang(@"SearchStartSubtitle");
+        self.emptyTitleLabel.text = kLang(photo ? @"ImageSearchNoResultsTitle" : @"SearchNoResultsTitle");
+        self.emptySubtitleLabel.text = kLang(photo ? @"ImageSearchNoResultsSubtitle" : @"SearchDockNoMatchesHint");
+        [self.searchRecoveryButton setTitle:kLang(photo ? @"ImageSearchSourceTitle" : @"SearchDockChangeQuery") forState:UIControlStateNormal];
     }
-
-    // Hide collection view when showing empty/idle, show when we have results
-    self.collectionView.hidden = shouldShow;
-
-    [self setEmptyStateVisible:shouldShow animated:YES];
-    if (noImageResults || noResults) {
-        [[NovaAmbientAssistantCoordinator sharedCoordinator] emptyStateDidAppear];
-    }
+    self.collectionView.hidden = visible || (photo && loading);
+    [self setEmptyStateVisible:visible animated:NO];
+    if (noResults || failed) [[NovaAmbientAssistantCoordinator sharedCoordinator] emptyStateDidAppear];
 }
 
 - (NSString *)searchableTextForObject:(id)obj
@@ -2545,19 +2012,15 @@ PHPickerViewControllerDelegate>
 
 - (UILabel *)makeBadgeLabel
 {
-    PPInsetLabel *label = [PPInsetLabel new];
+    UILabel *label = [UILabel new];
     label.translatesAutoresizingMaskIntoConstraints = NO;
-    label.textInsets = UIEdgeInsetsMake(3.0, 7.0, 3.0, 7.0);
+    label.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleCaption1]
+                  scaledFontForFont:([GM MidFontWithSize:12] ?: [UIFont systemFontOfSize:12])];
+    label.adjustsFontForContentSizeCategory = YES;
+    label.textColor = UIColor.ppTextSecondary;
     label.textAlignment = NSTextAlignmentCenter;
-    label.font = [GM boldFontWithSize:10.0] ?: [UIFont systemFontOfSize:10.0 weight:UIFontWeightBold];
-    label.textColor = [self pp_heroSecondaryTextColor];
-    label.backgroundColor = [self pp_heroPanelBackgroundColor];
-    label.layer.cornerRadius = 10.0;
-    label.layer.masksToBounds = YES;
-    label.alpha = 0.0;
-    [NSLayoutConstraint activateConstraints:@[
-        [label.heightAnchor constraintEqualToConstant:20.0]
-    ]];
+    label.isAccessibilityElement = NO;
+    label.hidden = YES;
     return label;
 }
 
@@ -2570,79 +2033,14 @@ PHPickerViewControllerDelegate>
 
 - (void)pp_updateBadge:(UILabel *)badge count:(NSInteger)count
 {
-    if (badge == nil) {
-        return;
-    }
-
-    UIView *hostView = badge.superview;
-    while (hostView && ![hostView isKindOfClass:UIButton.class]) {
-        hostView = hostView.superview;
-    }
-    UIButton *hostButton = (UIButton *)hostView;
-
-    if (count <= 0) {
-        [UIView animateWithDuration:0.2 animations:^{
-            badge.hidden = NO;
-            badge.alpha = 0.0;
-            badge.transform = CGAffineTransformMakeScale(0.8, 0.8);
-        } completion:^(__unused BOOL finished) {
-            badge.hidden = YES;
-            badge.text = nil;
-        }];
-        hostButton.accessibilityValue = nil;
-        return;
-    }
-
-    NSString *nextText = (count > 99) ? @"99+" : [NSString stringWithFormat:@"%ld", (long)count];
-    BOOL wasVisible = (badge.alpha > 0.01 && !badge.hidden);
-    BOOL didChangeValue = ![badge.text isEqualToString:nextText];
-
-    badge.hidden = NO;
-    hostButton.accessibilityValue = nextText;
-
-    if (wasVisible) {
-        if (didChangeValue) {
-            [UIView transitionWithView:badge
-                              duration:0.18
-                               options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionBeginFromCurrentState
-                            animations:^{
-                badge.text = nextText;
-            } completion:nil];
-
-            if (!UIAccessibilityIsReduceMotionEnabled()) {
-                badge.transform = CGAffineTransformMakeScale(1.12, 1.12);
-                [UIView animateWithDuration:0.20
-                                      delay:0.0
-                     usingSpringWithDamping:0.58
-                      initialSpringVelocity:0.55
-                                    options:UIViewAnimationOptionBeginFromCurrentState
-                                 animations:^{
-                    badge.transform = CGAffineTransformIdentity;
-                } completion:nil];
-            } else {
-                badge.transform = CGAffineTransformIdentity;
-            }
-        }
-
-        badge.transform = CGAffineTransformIdentity;
-        return;
-    }
-
-    badge.text = nextText;
-    badge.transform = CGAffineTransformMakeScale(0.6, 0.6);
-    [UIView animateWithDuration:0.25
-                          delay:0.0
-         usingSpringWithDamping:0.55
-          initialSpringVelocity:0.8
-                        options:UIViewAnimationOptionBeginFromCurrentState
-                     animations:^{
-        badge.alpha = 1.0;
-        badge.transform = CGAffineTransformIdentity;
-    } completion:^(BOOL finished) {
-        if (finished) {
-            [PPFunc triggerLightHaptic];
-        }
-    }];
+    if (!badge) return;
+    UIView *parent = badge.superview;
+    while (parent && ![parent isKindOfClass:UIButton.class]) parent = parent.superview;
+    UIButton *button = (UIButton *)parent;
+    NSString *value = count > 0 ? [NSNumberFormatter localizedStringFromNumber:@(count) numberStyle:NSNumberFormatterDecimalStyle] : nil;
+    badge.text = value;
+    badge.hidden = value.length == 0;
+    button.accessibilityValue = value;
 }
 
 - (void)pp_showSkeletonIfNeeded
@@ -2679,8 +2077,7 @@ PHPickerViewControllerDelegate>
 
 - (void)pp_startSearchLoadingAnimation
 {
-    [self pp_startSearchBarLoadingPulse];
-    [self pp_startHeroLoadingShimmer];
+    // The inline status and existing skeleton cells provide feedback.
 }
 
 - (void)pp_stopSearchLoadingAnimation
@@ -2824,8 +2221,7 @@ PHPickerViewControllerDelegate>
 
 - (void)pp_updateSearchPlaceholderVisibility
 {
-    BOOL shouldHidePlaceholder = self.searchTextField.text.length > 0;
-    self.searchPlaceholderLabel.hidden = shouldHidePlaceholder;
+    // UITextField owns its native attributed placeholder.
 }
 
 - (NSArray<NSDictionary<NSString *, id> *> *)pp_searchSegmentDescriptors
@@ -2853,94 +2249,58 @@ PHPickerViewControllerDelegate>
                                         iconName:(NSString *)iconName
                                          segment:(PPSearchSegment)segment
 {
+    (void)iconName;
     UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
     button.translatesAutoresizingMaskIntoConstraints = NO;
     button.tag = segment;
-   // button.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
-    button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
-    button.backgroundColor = [self pp_heroPanelBackgroundColor];
-    button.layer.cornerRadius = 12.0;
-    button.layer.borderWidth = 1.0;
-    [button pp_setBorderColor:[self pp_heroPanelBorderColor]];
-    button.layer.shadowOpacity = 0.0f;
-    button.layer.shadowRadius = 12.0f;
-    button.layer.shadowOffset = CGSizeMake(0.0, 6.0);
-    if (@available(iOS 13.0, *)) {
-        button.layer.cornerCurve = kCACornerCurveContinuous;
-    }
-
-    // --- Row 1: Icon (centered) with badge overlay ---
-    UIImageSymbolConfiguration *iconConfiguration =
-        [UIImageSymbolConfiguration configurationWithPointSize:16.0 weight:UIImageSymbolWeightSemibold];
-    UIImageView *iconView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:iconName
-                                                                        withConfiguration:iconConfiguration]];
-    iconView.translatesAutoresizingMaskIntoConstraints = NO;
-    iconView.tag = kPPSearchSegmentIconTag;
-    iconView.tintColor = [self pp_heroSecondaryTextColor];
-    iconView.contentMode = UIViewContentModeScaleAspectFit;
-
-    UILabel *countLabel = [self makeBadgeLabel];
-    countLabel.tag = kPPSearchSegmentCountTag;
-    countLabel.hidden = YES;
-    [countLabel setContentCompressionResistancePriority:UILayoutPriorityRequired
-                                                forAxis:UILayoutConstraintAxisHorizontal];
-
-    UIView *iconContainer = [UIView new];
-    iconContainer.translatesAutoresizingMaskIntoConstraints = NO;
-    iconContainer.userInteractionEnabled = NO;
-    iconContainer.clipsToBounds = NO;
-    [iconContainer addSubview:iconView];
-    [iconContainer addSubview:countLabel];
-
-    // --- Row 2: Title (centered, no truncation) ---
-    UILabel *titleLabel = [UILabel new];
-    titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    titleLabel.tag = kPPSearchSegmentTitleTag;
-    titleLabel.text = title ?: @"";
-    titleLabel.font = [GM boldFontWithSize:11.0] ?: [UIFont systemFontOfSize:11.0 weight:UIFontWeightSemibold];
-    titleLabel.textColor = [self pp_heroSecondaryTextColor];
-    titleLabel.textAlignment = NSTextAlignmentCenter;
-    titleLabel.numberOfLines = 1;
-    titleLabel.adjustsFontSizeToFitWidth = YES;
-    titleLabel.minimumScaleFactor = 0.78;
-
-    // --- Vertical stack: icon row → title row ---
-    UIStackView *vStack = [[UIStackView alloc] initWithArrangedSubviews:@[iconContainer, titleLabel]];
-    vStack.translatesAutoresizingMaskIntoConstraints = NO;
-    vStack.axis = UILayoutConstraintAxisVertical;
-    vStack.alignment = UIStackViewAlignmentCenter;
-    vStack.spacing = 4.0;
-    vStack.userInteractionEnabled = NO;
-
-    [button addSubview:vStack];
-
+    button.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    UILabel *name = [UILabel new];
+    name.tag = kPPSearchSegmentTitleTag;
+    name.text = title ?: @"";
+    name.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline]
+                 scaledFontForFont:([GM boldFontWithSize:15] ?: [UIFont boldSystemFontOfSize:15])];
+    name.adjustsFontForContentSizeCategory = YES;
+    name.textColor = UIColor.ppTextPrimary;
+    name.textAlignment = NSTextAlignmentCenter;
+    name.numberOfLines = 1;
+    [name setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [name setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
+    UILabel *count = [self makeBadgeLabel];
+    count.tag = kPPSearchSegmentCountTag;
+    UIStackView *labels = [[UIStackView alloc] initWithArrangedSubviews:@[name,count]];
+    labels.translatesAutoresizingMaskIntoConstraints = NO;
+    labels.axis = UILayoutConstraintAxisVertical;
+    labels.alignment = UIStackViewAlignmentCenter;
+    labels.spacing = 0;
+    labels.userInteractionEnabled = NO;
+    UIView *indicator = [UIView new];
+    indicator.translatesAutoresizingMaskIntoConstraints = NO;
+    indicator.tag = kPPSearchScopeRailTag;
+    indicator.backgroundColor = UIColor.ppAccentText;
+    indicator.layer.cornerRadius = 1.5;
+    indicator.alpha = 0;
+    indicator.userInteractionEnabled = NO;
+    [button addSubview:labels];
+    [button addSubview:indicator];
     [NSLayoutConstraint activateConstraints:@[
-        [iconView.centerXAnchor constraintEqualToAnchor:iconContainer.centerXAnchor],
-        [iconView.centerYAnchor constraintEqualToAnchor:iconContainer.centerYAnchor],
-        [iconView.widthAnchor constraintEqualToConstant:22.0],
-        [iconView.heightAnchor constraintEqualToConstant:22.0],
-
-        [countLabel.centerYAnchor constraintEqualToAnchor:iconView.topAnchor constant:-1.0],
-        [countLabel.leadingAnchor constraintEqualToAnchor:iconView.trailingAnchor constant:-6.0],
-
-        [iconContainer.widthAnchor constraintGreaterThanOrEqualToConstant:36.0],
-        [iconContainer.heightAnchor constraintEqualToConstant:26.0],
-
-        [vStack.centerXAnchor constraintEqualToAnchor:button.centerXAnchor],
-        [vStack.centerYAnchor constraintEqualToAnchor:button.centerYAnchor],
-        [vStack.leadingAnchor constraintGreaterThanOrEqualToAnchor:button.leadingAnchor constant:4.0],
-        [vStack.trailingAnchor constraintLessThanOrEqualToAnchor:button.trailingAnchor constant:-4.0],
+        [button.widthAnchor constraintGreaterThanOrEqualToConstant:88],
+        [button.heightAnchor constraintGreaterThanOrEqualToConstant:52],
+        [labels.topAnchor constraintGreaterThanOrEqualToAnchor:button.topAnchor constant:5],
+        [labels.bottomAnchor constraintLessThanOrEqualToAnchor:button.bottomAnchor constant:-8],
+        [labels.centerYAnchor constraintEqualToAnchor:button.centerYAnchor constant:-2],
+        [labels.centerXAnchor constraintEqualToAnchor:button.centerXAnchor],
+        [labels.leadingAnchor constraintGreaterThanOrEqualToAnchor:button.leadingAnchor constant:6],
+        [labels.trailingAnchor constraintLessThanOrEqualToAnchor:button.trailingAnchor constant:-6],
+        [indicator.centerXAnchor constraintEqualToAnchor:button.centerXAnchor],
+        [indicator.bottomAnchor constraintEqualToAnchor:button.bottomAnchor],
+        [indicator.widthAnchor constraintEqualToConstant:28],
+        [indicator.heightAnchor constraintEqualToConstant:3]
     ]];
-
     button.isAccessibilityElement = YES;
-    button.accessibilityLabel = title ?: @"";
-    button.accessibilityHint = NSLocalizedString(@"a11y_search_segment_hint", @"Choose between Ads, Services, or Accessories");
+    button.accessibilityLabel = title;
     button.accessibilityTraits = UIAccessibilityTraitButton;
-
+    button.accessibilityIdentifier = [NSString stringWithFormat:@"pp.search.scope.%ld",(long)segment];
     [button addTarget:self action:@selector(segmentBadgeTapped:) forControlEvents:UIControlEventTouchUpInside];
-    [button addTarget:self action:@selector(pp_segmentButtonTouchDown:) forControlEvents:UIControlEventTouchDown];
-    [button addTarget:self action:@selector(pp_segmentButtonTouchUp:) forControlEvents:UIControlEventTouchUpOutside];
-    [button addTarget:self action:@selector(pp_segmentButtonTouchUp:) forControlEvents:UIControlEventTouchCancel];
     return button;
 }
 
@@ -3009,49 +2369,13 @@ PHPickerViewControllerDelegate>
 
 - (void)pp_applySegmentButton:(UIButton *)button selected:(BOOL)selected animated:(BOOL)animated
 {
-    UIColor *accentColor = [self pp_scopeTintColorForSegment:(PPSearchSegment)button.tag];
-    UIImageView *iconView = [self pp_segmentIconViewForButton:button];
-    UILabel *titleLabel = [self pp_segmentTitleLabelForButton:button];
-    UILabel *countLabel = [self pp_segmentCountLabelForButton:button];
+    UILabel *name = [self pp_segmentTitleLabelForButton:button];
+    UIView *rail = [button viewWithTag:kPPSearchScopeRailTag];
     button.accessibilityTraits = UIAccessibilityTraitButton | (selected ? UIAccessibilityTraitSelected : 0);
-
-    void (^updates)(void) = ^{
-        BOOL darkHero = [self pp_heroUsesDarkSurface];
-        CGFloat selectedFillAlpha = darkHero ? 0.24 : 0.12;
-        CGFloat selectedBorderAlpha = darkHero ? 0.34 : 0.18;
-        button.backgroundColor = selected
-            ? [accentColor colorWithAlphaComponent:selectedFillAlpha]
-            : [self pp_heroPanelBackgroundColor];
-        [button pp_setBorderColor:(selected
-            ? [accentColor colorWithAlphaComponent:selectedBorderAlpha]
-            : [self pp_heroPanelBorderColor])];
-        [button pp_setShadowColor:accentColor];
-        button.layer.shadowOpacity = (selected && darkHero) ? 0.12f : 0.0f;
-
-        UIColor *contentColor = selected
-            ? (darkHero ? [UIColor colorWithWhite:0.98 alpha:1.0] : accentColor)
-            : [self pp_heroSecondaryTextColor];
-        iconView.tintColor = contentColor;
-        titleLabel.textColor = contentColor;
-
-        countLabel.backgroundColor = selected
-            ? [accentColor colorWithAlphaComponent:(darkHero ? 0.30 : 0.16)]
-            : [self pp_heroPanelBackgroundColor];
-        countLabel.textColor = selected
-            ? (darkHero ? [UIColor colorWithWhite:0.98 alpha:1.0] : accentColor)
-            : [self pp_heroSecondaryTextColor];
-    };
-
-    if (!animated) {
-        updates();
-        return;
-    }
-
-    [UIView animateWithDuration:0.22
-                          delay:0.0
-                        options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseInOut
-                     animations:updates
-                     completion:nil];
+    name.textColor = selected ? UIColor.ppTextPrimary : UIColor.ppTextSecondary;
+    void (^changes)(void) = ^{ rail.alpha = selected ? 1.0 : 0.0; };
+    if (!animated || UIAccessibilityIsReduceMotionEnabled()) changes();
+    else [UIView animateWithDuration:0.16 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction animations:changes completion:nil];
 }
 
 - (void)pp_scrollSegmentButtonIntoView:(UIButton *)button animated:(BOOL)animated
@@ -3063,7 +2387,7 @@ PHPickerViewControllerDelegate>
     CGRect buttonRect = [button convertRect:button.bounds toView:self.segmentScrollView];
     CGFloat horizontalInset = 18.0;
     CGRect targetRect = CGRectInset(buttonRect, -horizontalInset, 0.0);
-    [self.segmentScrollView scrollRectToVisible:targetRect animated:animated];
+    [self.segmentScrollView scrollRectToVisible:targetRect animated:animated && !UIAccessibilityIsReduceMotionEnabled()];
 }
 
 - (UIColor *)pp_scopeTintColorForSelectedSegment
@@ -3140,72 +2464,20 @@ PHPickerViewControllerDelegate>
 
 - (void)setEmptyStateVisible:(BOOL)visible animated:(BOOL)animated
 {
-    if (visible == !self.emptyStateView.hidden &&
-        fabs(self.emptyStateView.alpha - (visible ? 1.0 : 0.0)) < 0.01) {
-        return;
-    }
-
-    void (^changes)(void) = ^{
-        self.emptyStateView.hidden = NO;
-        self.emptyStateView.alpha = visible ? 1.0 : 0.0;
-        self.emptyStateView.transform = visible ? CGAffineTransformIdentity : CGAffineTransformMakeTranslation(0.0, 10.0);
-    };
-
-    void (^completion)(BOOL) = ^(BOOL finished) {
-        if (finished) {
-            self.emptyStateView.hidden = !visible;
-        }
-    };
-
-    if (!animated) {
-        changes();
-        completion(YES);
-        return;
-    }
-
-    [UIView animateWithDuration:0.24
-                          delay:0.0
-         usingSpringWithDamping:0.92
-          initialSpringVelocity:0.42
-                        options:UIViewAnimationOptionBeginFromCurrentState
-                     animations:changes
-                     completion:completion];
+    (void)animated;
+    self.emptyStateView.hidden = !visible;
+    self.emptyStateView.alpha = 1;
 }
 
 - (void)animateHeroIfNeeded
 {
-    if (self.didAnimateHero) return;
     self.didAnimateHero = YES;
-    self.primaryGlowView.hidden = YES;
-    self.secondaryGlowView.hidden = YES;
-    // All actions remain available on the first frame. No idle decoration loops.
-    void (^reveal)(void) = ^{
-        for (UIView *view in @[self.eyebrowLabel, self.statusPillLabel, self.heroTitleLabel,
-                               self.heroSubtitleLabel, self.segmentGlassView, self.heroCollapseToggleButton]) {
-            view.transform = CGAffineTransformIdentity;
-            BOOL isCompactControl = view == self.segmentGlassView || view == self.heroCollapseToggleButton;
-            view.alpha = self.isHeroCollapsed && !isCompactControl ? 0.0 : 1.0;
-        }
-    };
-    if (UIAccessibilityIsReduceMotionEnabled()) reveal();
-    else [UIView animateWithDuration:0.20 delay:0
-                             options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
-                          animations:reveal completion:nil];
+    // Every action is present and interactive on the first frame.
 }
 
 - (void)updateBackdropForOffset:(CGFloat)offset
 {
-    CGFloat positiveOffset = MAX(0.0, offset);
-    CGFloat drift = MIN(positiveOffset, 180.0);
-
-    self.primaryGlowView.transform = CGAffineTransformConcat(
-        CGAffineTransformMakeTranslation(-drift * 0.12, drift * 0.10),
-        CGAffineTransformMakeScale(1.0 + drift / 1200.0, 1.0 + drift / 1200.0)
-    );
-    self.secondaryGlowView.transform = CGAffineTransformConcat(
-        CGAffineTransformMakeTranslation(drift * 0.10, -drift * 0.08),
-        CGAffineTransformMakeScale(1.0 + drift / 1500.0, 1.0 + drift / 1500.0)
-    );
+    (void)offset;
 }
 
 #pragma mark - PPPinterestLayoutDelegate
@@ -3271,7 +2543,8 @@ PHPickerViewControllerDelegate>
     }
 
     CGFloat availableWidth = collectionView.bounds.size.width - sectionInset.left - sectionInset.right;
-    CGFloat gridWidth = floor((availableWidth - interitemSpacing) / 2.0);
+    NSUInteger columns = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory) ? 1 : 2;
+    CGFloat gridWidth = floor((availableWidth - interitemSpacing * (columns - 1)) / columns);
     CGFloat itemWidth = MAX(1.0, gridWidth);
 
     CGFloat itemHeight = [self collectionView:collectionView
@@ -3839,6 +3112,11 @@ PHPickerViewControllerDelegate>
     self.imageSearchRequestGeneration = generation;
     self.currentSearchRequestID += 1;
     self.lastImageSearchImage = image;
+    self.imageSearchFailed = NO;
+    if (self.pendingDebounceBlock) {
+        dispatch_block_cancel(self.pendingDebounceBlock);
+        self.pendingDebounceBlock = nil;
+    }
     self.lastQuery = nil;
     self.searchTextField.text = @"";
     [self pp_updateSearchPlaceholderVisibility];
@@ -3879,6 +3157,7 @@ PHPickerViewControllerDelegate>
             if (error) {
                 NSLog(@"Image search error: %@", error.localizedDescription);
                 [strongSelf pp_clearImageSearchState];
+                strongSelf.imageSearchFailed = YES;
                 [strongSelf pp_hideAllBadges];
                 strongSelf.results = @[];
                 [strongSelf applyResultsAnimated:NO];
@@ -4100,116 +3379,25 @@ PHPickerViewControllerDelegate>
 
 - (void)pp_setImageSearchLoading:(BOOL)loading
 {
-    UIButton *button = self.imageSearchButton;
-    if (!button) {
-        return;
-    }
-
-    UIImageSymbolConfiguration *config =
-        [UIImageSymbolConfiguration configurationWithPointSize:18.0 weight:UIImageSymbolWeightSemibold];
-    if (loading) {
-        [button setImage:[UIImage systemImageNamed:@"magnifyingglass" withConfiguration:config]
-                forState:UIControlStateNormal];
-    } else {
-        config = [self pp_imageSearchCameraSymbolConfigurationWithPointSize:26.0
-                                                                     weight:UIImageSymbolWeightSemibold];
-        [button setPreferredSymbolConfiguration:config forImageInState:UIControlStateNormal];
-        [button setImage:[self pp_imageSearchCameraSymbolWithConfiguration:config]
-                forState:UIControlStateNormal];
-        [self pp_applyImageSearchButtonSymbolEffectIfAvailable:button];
-    }
-    button.enabled = !loading;
-    button.alpha = loading ? 0.82 : 1.0;
-    button.accessibilityValue = loading ? kLang(@"ImageSearchPreparing") : nil;
-
-    [button.layer removeAnimationForKey:@"pp.imageSearch.loadingPulse"];
-    button.transform = CGAffineTransformIdentity;
-
-    if (loading && !UIAccessibilityIsReduceMotionEnabled()) {
-        CABasicAnimation *pulse = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
-        pulse.fromValue = @(0.96);
-        pulse.toValue = @(1.045);
-        pulse.duration = 0.72;
-        pulse.autoreverses = YES;
-        pulse.repeatCount = HUGE_VALF;
-        pulse.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-        [button.layer addAnimation:pulse forKey:@"pp.imageSearch.loadingPulse"];
-    }
+    self.imageSearchButton.enabled = !loading;
+    self.imageSearchButton.alpha = loading ? 0.55 : 1.0;
+    self.imageSearchButton.accessibilityValue = loading ? kLang(@"ImageSearchPreparing") : nil;
+    self.imageSearchButton.transform = CGAffineTransformIdentity;
 }
 
 - (void)pp_setImageSearchLoadingOverlayVisible:(BOOL)visible animated:(BOOL)animated
 {
-    UIView *hostView = self.imageSearchLoadingView;
-    UIView *cardView = self.imageSearchLoadingCardView;
-    if (!hostView || !cardView) {
-        return;
-    }
-
-    self.imageSearchLoadingTitleLabel.text = kLang(@"ImageSearchLoadingTitle");
-    self.imageSearchLoadingSubtitleLabel.text = kLang(@"ImageSearchLoadingSubtitle");
-
-    if (visible == self.imageSearchLoadingVisible && hostView.hidden == !visible) {
-        if (visible) {
-            [self pp_startImageSearchLoadingAnimations];
-        }
-        return;
-    }
-
+    (void)animated;
     self.imageSearchLoadingVisible = visible;
-    BOOL reduceMotion = UIAccessibilityIsReduceMotionEnabled();
-
+    self.imageSearchLoadingView.hidden = !visible;
+    self.imageSearchLoadingTitleLabel.text = kLang(@"ImageSearchLoadingTitle");
+    self.imageSearchLoadingSubtitleLabel.text = kLang(@"SearchDockPhotoLoading");
     if (visible) {
-        hostView.hidden = NO;
-        [hostView layoutIfNeeded];
         [self pp_startImageSearchLoadingAnimations];
-
-        if (!animated || reduceMotion) {
-            hostView.alpha = 1.0;
-            cardView.alpha = 1.0;
-            cardView.transform = CGAffineTransformIdentity;
-            return;
-        }
-
-        hostView.alpha = 0.0;
-        cardView.alpha = 0.0;
-        cardView.transform = CGAffineTransformConcat(CGAffineTransformMakeTranslation(0.0, 12.0),
-                                                     CGAffineTransformMakeScale(0.975, 0.975));
-        [UIView animateWithDuration:0.34
-                              delay:0.0
-             usingSpringWithDamping:0.88
-              initialSpringVelocity:0.42
-                            options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseOut
-                         animations:^{
-            hostView.alpha = 1.0;
-            cardView.alpha = 1.0;
-            cardView.transform = CGAffineTransformIdentity;
-        } completion:nil];
-        return;
-    }
-
-    void (^finishHidden)(void) = ^{
-        hostView.hidden = YES;
-        hostView.alpha = 0.0;
-        cardView.alpha = 1.0;
-        cardView.transform = CGAffineTransformIdentity;
+        [self pp_updateSearchLayering];
+    } else {
         [self pp_stopImageSearchLoadingAnimations];
-    };
-
-    if (!animated || reduceMotion) {
-        finishHidden();
-        return;
     }
-
-    [UIView animateWithDuration:0.20
-                          delay:0.0
-                        options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseIn
-                     animations:^{
-        hostView.alpha = 0.0;
-        cardView.transform = CGAffineTransformConcat(CGAffineTransformMakeTranslation(0.0, -6.0),
-                                                     CGAffineTransformMakeScale(0.985, 0.985));
-    } completion:^(__unused BOOL finished) {
-        finishHidden();
-    }];
 }
 
 - (void)pp_prepareImageSearchLoadingLottieIfNeeded
@@ -4322,28 +3510,7 @@ PHPickerViewControllerDelegate>
 
 - (void)pp_applyImageSearchLoadingLottieVisualState
 {
-    BOOL showLottie = self.imageSearchLoadingLottieReady;
-    BOOL showLegacyCircle = !showLottie;
-    self.imageSearchLoadingOrbGradientLayer.hidden = !showLegacyCircle;
-    self.imageSearchLoadingOrbInnerGlowView.hidden = !showLegacyCircle;
-    self.imageSearchLoadingIconView.alpha = showLottie ? 0.0 : 1.0;
-
-    if (showLottie) {
-        self.imageSearchLoadingOrbView.backgroundColor = [(AppPrimaryClr ?: [UIColor systemPinkColor]) colorWithAlphaComponent:0.08];
-        self.imageSearchLoadingOrbView.layer.borderColor = [(AppPrimaryClr ?: [UIColor systemPinkColor]) colorWithAlphaComponent:0.20].CGColor;
-        self.imageSearchLoadingOrbView.layer.borderWidth = 1.0;
-        self.imageSearchLoadingOrbView.clipsToBounds = NO;
-    } else {
-        self.imageSearchLoadingOrbView.backgroundColor = UIColor.clearColor;
-        self.imageSearchLoadingOrbView.layer.borderWidth = 0.0;
-        self.imageSearchLoadingOrbView.clipsToBounds = YES;
-    }
-
-#if PPSEARCH_HAS_LOTTIE
-    self.imageSearchLoadingLottieView.hidden = !showLottie;
-    self.imageSearchLoadingLottieView.alpha = showLottie ? 1.0 : 0.0;
-#endif
-    [self.imageSearchLoadingOrbView bringSubviewToFront:self.imageSearchLoadingActivityIndicator];
+    // Legacy decorative image-loading layers are not mounted.
 }
 
 - (void)pp_updateImageSearchLoadingLottiePlayback
@@ -4399,65 +3566,11 @@ PHPickerViewControllerDelegate>
 - (void)pp_startImageSearchLoadingAnimations
 {
     [self.imageSearchLoadingActivityIndicator startAnimating];
-    [self.imageSearchLoadingOrbView bringSubviewToFront:self.imageSearchLoadingActivityIndicator];
-    [self pp_pauseLegacyImageSearchLoadingCAAnimations];
-    [self pp_prepareImageSearchLoadingLottieIfNeeded];
-    [self pp_applyImageSearchLoadingLottieVisualState];
-    [self pp_updateImageSearchLoadingLottiePlayback];
-
-    if (self.imageSearchLoadingLottieReady) {
-        return;
-    }
-
-    if (!kPPImageSearchUseLegacyLoadingCAAnimations) {
-        return;
-    }
-
-    if (UIAccessibilityIsReduceMotionEnabled()) {
-        self.imageSearchLoadingOrbView.transform = CGAffineTransformIdentity;
-        self.imageSearchLoadingIconView.alpha = 1.0;
-        return;
-    }
-
-    CABasicAnimation *orbSpin = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
-    orbSpin.fromValue = @(0.0);
-    orbSpin.toValue = @(M_PI * 2.0);
-    orbSpin.duration = 2.4;
-    orbSpin.repeatCount = HUGE_VALF;
-    orbSpin.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
-    [self.imageSearchLoadingOrbView.layer addAnimation:orbSpin forKey:@"pp.imageSearch.loading.orbSpin"];
-
-    CABasicAnimation *orbPulse = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
-    orbPulse.fromValue = @(0.965);
-    orbPulse.toValue = @(1.035);
-    orbPulse.duration = 0.9;
-    orbPulse.autoreverses = YES;
-    orbPulse.repeatCount = HUGE_VALF;
-    orbPulse.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-    [self.imageSearchLoadingOrbView.layer addAnimation:orbPulse forKey:@"pp.imageSearch.loading.orbPulse"];
-
-    CABasicAnimation *iconPulse = [CABasicAnimation animationWithKeyPath:@"opacity"];
-    iconPulse.fromValue = @(0.70);
-    iconPulse.toValue = @(1.0);
-    iconPulse.duration = 0.72;
-    iconPulse.autoreverses = YES;
-    iconPulse.repeatCount = HUGE_VALF;
-    iconPulse.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-    [self.imageSearchLoadingIconView.layer addAnimation:iconPulse forKey:@"pp.imageSearch.loading.iconPulse"];
 }
 
 - (void)pp_stopImageSearchLoadingAnimations
 {
     [self.imageSearchLoadingActivityIndicator stopAnimating];
-    [self pp_pauseLegacyImageSearchLoadingCAAnimations];
-#if PPSEARCH_HAS_LOTTIE
-    @try {
-        [self.imageSearchLoadingLottieView stop];
-        self.imageSearchLoadingLottieView.animationProgress = 0.0;
-    } @catch (NSException *exception) {
-        NSLog(@"[PPSearchViewController] Lottie stop exception: %@", exception);
-    }
-#endif
 }
 
 - (void)pp_imageSearchButtonTouchDown:(UIButton *)button
@@ -4493,47 +3606,8 @@ PHPickerViewControllerDelegate>
 
 - (void)pp_animateVisibleImageSearchResultsIfNeeded
 {
-    if (UIAccessibilityIsReduceMotionEnabled()) {
-        return;
-    }
-
-    __weak typeof(self) weakSelf = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self) {
-            return;
-        }
-
-        NSArray<UICollectionViewCell *> *visibleCells = self.collectionView.visibleCells;
-        NSArray<UICollectionViewCell *> *sortedCells =
-            [visibleCells sortedArrayUsingComparator:^NSComparisonResult(UICollectionViewCell *cellA,
-                                                                         UICollectionViewCell *cellB) {
-            NSIndexPath *indexPathA = [self.collectionView indexPathForCell:cellA];
-            NSIndexPath *indexPathB = [self.collectionView indexPathForCell:cellB];
-            if (!indexPathA || !indexPathB) {
-                return NSOrderedSame;
-            }
-            return [indexPathA compare:indexPathB];
-        }];
-
-        [sortedCells enumerateObjectsUsingBlock:^(UICollectionViewCell *cell,
-                                                  NSUInteger idx,
-                                                  __unused BOOL *stop) {
-            cell.alpha = 0.0;
-            cell.transform = CGAffineTransformConcat(CGAffineTransformMakeTranslation(0.0, 14.0),
-                                                     CGAffineTransformMakeScale(0.985, 0.985));
-            [UIView animateWithDuration:0.34
-                                  delay:MIN(0.045 * idx, 0.18)
-                 usingSpringWithDamping:0.86
-                  initialSpringVelocity:0.48
-                                options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseOut
-                             animations:^{
-                cell.alpha = 1.0;
-                cell.transform = CGAffineTransformIdentity;
-            } completion:nil];
-        }];
-    });
+    // The diffable data source owns result insertion; no delayed mutations
+    // to reusable cell transforms or opacity.
 }
 
 - (void)pp_animateImageSearchEmptyStateIfNeeded

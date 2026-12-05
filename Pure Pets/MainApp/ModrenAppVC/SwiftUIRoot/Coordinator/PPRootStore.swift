@@ -107,11 +107,10 @@ public final class PPRootStore: ObservableObject {
         }
 
         if #available(iOS 17.0, *) {
-            // The deck rests a fixed distance from the screen edge, so this
-            // clearance already spans the bottom safe area and must not add it
-            // again.
+            // Measured dock height already includes its bottom safe-area
+            // surface. Only the pre-measurement fallback adds that inset.
             let fallbackClearance =
-                PPCommandDeckTabBar.minimumBottomContentClearance
+                PPCommandDeckTabBar.minimumBottomContentClearance + activeSafeAreaBottom
             return ceil(max(bottomOverlayHeight, fallbackClearance))
         }
 

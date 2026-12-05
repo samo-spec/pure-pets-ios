@@ -139,6 +139,19 @@ final class PPRootParityTests: XCTestCase {
         XCTAssertEqual(store.computedBottomContentClearance, 0)
     }
     
+    @available(iOS 17.0, *)
+    func testPinnedDockClearanceIncludesPhysicalSafeAreaOnce() {
+        store.setUsesLegacyBar(false)
+        let row = PPCommandDeckTabBar.minimumBottomContentClearance
+        XCTAssertTrue(store.shouldShowDock)
+        store.updateMeasuredBottomOverlayHeight(row + 34, safeAreaBottom: 34)
+        XCTAssertEqual(store.computedBottomContentClearance, row + 34)
+        store.updateMeasuredBottomOverlayHeight(row, safeAreaBottom: 0)
+        XCTAssertEqual(store.computedBottomContentClearance, row)
+        store.setDockHidden(true, animated: false)
+        XCTAssertEqual(store.computedBottomContentClearance, 0)
+    }
+
     func testNavigationDelegateProxyForwarding() {
         let primaryMock = MockNavigationDelegate()
         let secondaryMock = MockNavigationDelegate()

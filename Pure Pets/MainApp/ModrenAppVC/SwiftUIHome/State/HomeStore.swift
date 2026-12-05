@@ -979,15 +979,71 @@ final class HomeStore: ObservableObject {
             .filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    /// Urgency comes from the selected pet's enabled, scheduled reminder, not a guessed care need.
+    /// A date-passed reminder is not described as completed, missed medication,
+    /// or clinically urgent: only its enabled schedule is known here.
+    var livingCompanionReminder: (timing: HomeLivingReminderTiming, detail: String)? {
+        guard state.isUserLoggedIn, let pet = selectedPet else { return nil }
+        let now = Date()
+        let candidates = petReminders.compactMap { reminder -> (Date, HomeLivingReminderTiming, String)? in
+            let value = PPHomeDataBridge.reminderPresentation(for: reminder)
+            guard value["petID"] as? String == pet.id,
+                  (value["enabled"] as? NSNumber)?.boolValue == true,
+                  let date = value["fireDate"] as? Date,
+                  let timing = HomeLivingReminderTiming.resolve(date: date, now: now),
+                  let title = value["title"] as? String,
+                  !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return (date, timing, title)
+        }
+        // Prefer an imminent scheduled task; a recent past date is only a fallback.
+        let past = candidates.filter { $0.1 == .datePassed }.max { $0.0 < $1.0 }
+        let upcoming = candidates.filter { $0.1 == .upcoming }.min { $0.0 < $1.0 }
+        guard let candidate = upcoming ?? past else { return nil }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = Locale(identifier: state.languageCode)
+        formatter.unitsStyle = .full
+        let dateText = formatter.localizedString(for: candidate.0, relativeTo: now)
+        return (candidate.1, [candidate.2, dateText].filter { !$0.isEmpty }.joined(separator: " · "))
+    }
+
     var smartShortcutHasUpcomingCare: Bool {
-        guard state.isUserLoggedIn, let pet = selectedPet,
-              let reminder = nextReminder(for: pet) else { return false }
-        let presentation = PPHomeDataBridge.reminderPresentation(for: reminder)
-        guard let date = presentation["fireDate"] as? Date,
-              let title = presentation["title"] as? String,
-              !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-        return date.timeIntervalSinceNow <= 48 * 3600
+        livingCompanionReminder?.timing == .upcoming
+    }
+
+    func livingCompanionPlan(reminderTiming: HomeLivingReminderTiming?) -> HomeLivingCompanionPlan {
+        HomeLivingCompanionPolicy.resolve(signedIn: state.isUserLoggedIn,
+            hasPet: selectedPet != nil, hasOrder: state.featuredOrder != nil,
+            hasCart: state.cartCount > 0, reminder: reminderTiming,
+            online: state.connectivity == .online)
+    }
+
+    /// Revalidate the identity that was actually rendered before opening a route.
+    /// No new data write, query, navigation owner, or inferred medical action.
+    func performLivingCompanionAction(_ action: HomeLivingCompanionAction,
+                                      petID: String?, orderID: String?, categoryID: Int?) {
+        if action == .stores || action == .services || action == .supplies {
+            guard state.selectedMainKindID == categoryID else { return }
+        }
+        switch action {
+        case .retry: retryAll()
+        case .trackOrder:
+            guard state.isUserLoggedIn, UserManager.shared().isUserLoggedIn(),
+                  let order = state.featuredOrder, order.id == orderID else { return }
+            openOrder(order)
+        case .care:
+            guard state.isUserLoggedIn, UserManager.shared().isUserLoggedIn(),
+                  let pet = selectedPet, pet.id == petID else { return }
+            router.editPet(pet)
+        case .cart:
+            guard state.isUserLoggedIn, UserManager.shared().isUserLoggedIn(), state.cartCount > 0 else { return }
+            router.openCart()
+        case .pets: openPetProfiles()
+        case .search: router.openSearch()
+        case .stores:
+            if let page = state.heroPages.first(where: { $0.kind == .marketplace }) { performHeroAction(page) }
+        case .services:
+            if let page = state.heroPages.first(where: { $0.kind == .marketplace }) { performHeroSecondaryAction(page) }
+        case .supplies: exploreMarketplace()
+        }
     }
 
     func openSelectedPetCare() { editSelectedPet() }
@@ -1160,8 +1216,10 @@ final class HomeStore: ObservableObject {
             novaFloatingVisible,
             backgroundGlowsFaded,
             pureLensVisible,
+            useLivingCompanion,
             fromCache
         ):
+            let previousLivingCompanion = state.config.useLivingCompanion
             state.config = HomeModelAdapter.config(
                 sections: sections,
                 titleViewMode: titleViewMode,
@@ -1169,8 +1227,12 @@ final class HomeStore: ObservableObject {
                 novaFloatingVisible: novaFloatingVisible,
                 backgroundGlowsFaded: backgroundGlowsFaded,
                 pureLensVisible: pureLensVisible,
+                useLivingCompanion: useLivingCompanion,
                 fromCache: fromCache
             )
+            if previousLivingCompanion != state.config.useLivingCompanion {
+                restartHeroRotation()
+            }
             if fromCache && !hasPublishedLoadedState {
                 state.phase = .warmLoading
             }
@@ -3098,6 +3160,8 @@ final class HomeStore: ObservableObject {
     private func restartHeroRotation() {
         heroRotationTask?.cancel()
         heroRotationTask = nil
+        // Living Companion is a stable action surface, not a rotating task carousel.
+        guard !PPHomeHeroFlags.UseHeroV2 || !state.config.useLivingCompanion else { return }
         guard visible,
               sceneActive,
               !verticalScrollActive,

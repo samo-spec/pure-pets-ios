@@ -26,6 +26,27 @@ class Freshness(unittest.TestCase):
             f.write_text("#import <Foundation/Foundation.h>\n#include <assert.h>\n"+policy+"\nint main(void) {\n"+body+"\nreturn 0; }")
             subprocess.run(["clang","-framework","Foundation",str(f),"-o",str(exe)],check=True)
             subprocess.run([str(exe)],check=True)
+    def test_living_companion_boolean_round_trip(self):
+        a = S.index("static BOOL PPHomeBridgeBoolValue(")
+        b = S.index("\n}", a)+2
+        policy = S[a:b]
+        with tempfile.TemporaryDirectory() as tmp:
+            f=Path(tmp)/"flag.m"
+            exe=Path(tmp)/"flag"
+            f.write_text('#import <Foundation/Foundation.h>\n#include <assert.h>\n'+policy+'''
+int main(void) { @autoreleasepool {
+  assert(PPHomeBridgeBoolValue(nil, YES));
+  assert(PPHomeBridgeBoolValue(@YES, YES));
+  assert(!PPHomeBridgeBoolValue(@NO, YES));
+  NSDictionary *cached = @{ @"useLivingCompanion": @NO };
+  NSData *bytes = [NSPropertyListSerialization dataWithPropertyList:cached format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
+  NSDictionary *restored = [NSPropertyListSerialization propertyListWithData:bytes options:0 format:nil error:nil];
+  assert(!PPHomeBridgeBoolValue(restored[@"useLivingCompanion"], YES));
+  assert(PPHomeBridgeBoolValue(NSNull.null, YES));
+} return 0; }
+''')
+            subprocess.run(["clang","-framework","Foundation",str(f),"-o",str(exe)],check=True)
+            subprocess.run([str(exe)],check=True)
     def test_server_refresh_and_order_authority(self):
         self.assertIn("getDocumentWithSource:FIRFirestoreSourceServer",S)
         self.assertIn("PPHomeBridgeConfigVersionKey : @(incomingVersion)",S)

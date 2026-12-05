@@ -5241,7 +5241,7 @@ private struct PPExploreDestinationTile: View {
                 if featured && dynamicTypeSize < .xxLarge {
                     HStack(spacing: PPSpace.sm) {
                         copy
-                        PPExploreShopArtwork(accent: iconInk, symbol: symbol)
+                        PPExploreShopArtwork(accent: iconInk, symbol: "cart.fill")
                             .frame(width: 76, height: 58)
                             .accessibilityHidden(true)
                             .allowsHitTesting(false)
@@ -5262,13 +5262,18 @@ private struct PPExploreDestinationTile: View {
                 ZStack {
                     shape.fill(Color.ppSurfaceElevated)
                     if featured {
-                        shape.fill(accent.opacity(colorScheme == .dark ? 0.14 : 0.055))
+                        shape.fill(LinearGradient(
+                            colors: [accent.opacity(colorScheme == .dark ? 0.17 : 0.075),
+                                     accent.opacity(colorScheme == .dark ? 0.06 : 0.015),
+                                     Color.clear],
+                            startPoint: .trailing, endPoint: .leading
+                        ))
                     }
                 }
             }
             .overlay {
-                if contrast == .increased {
-                    shape.strokeBorder(Color.ppTextSecondary, lineWidth: 1)
+                if featured || contrast == .increased {
+                    shape.strokeBorder(contrast == .increased ? Color.ppTextSecondary : accent.opacity(colorScheme == .dark ? 0.16 : 0.08), lineWidth: contrast == .increased ? 1 : 0.5)
                         .allowsHitTesting(false)
                 }
             }

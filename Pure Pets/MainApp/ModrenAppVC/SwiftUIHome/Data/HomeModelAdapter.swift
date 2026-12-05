@@ -146,6 +146,7 @@ enum HomeModelAdapter {
         novaFloatingVisible: Bool,
         backgroundGlowsFaded: Bool,
         pureLensVisible: Bool,
+        useLivingCompanion: Bool = true,
         fromCache: Bool
     ) -> HomeConfigModel {
         var seen = Set<Int>()
@@ -191,6 +192,7 @@ enum HomeModelAdapter {
             novaFloatingVisible: novaFloatingVisible,
             backgroundGlowsFaded: backgroundGlowsFaded,
             pureLensVisible: pureLensVisible,
+            useLivingCompanion: useLivingCompanion,
             cameFromCache: fromCache
         )
     }

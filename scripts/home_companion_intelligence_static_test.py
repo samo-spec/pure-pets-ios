@@ -41,12 +41,12 @@ class CompanionContract(unittest.TestCase):
     def test_browsing_restore_shares_compact_row(self):
         s=(H/'Views/HomeComponents.swift').read_text()
         row=s.split('struct HomeCompanionScopeLine: View',1)[1].split('struct HomeCompanionIdentity: View',1)[0]
-        self.assertIn('ViewThatFits(in: .horizontal)',row)
         self.assertIn('HStack(spacing:',row)
         self.assertIn('Spacer(minLength:',row)
-        self.assertIn('typeSize.isAccessibilitySize',row)
         self.assertIn('restore(restoreTitle)',row)
-        self.assertIn('stacked(restoreTitle)',row)
+        self.assertIn('.frame(minHeight: HomeVisualTokens.minimumTouchTarget)',row)
+        self.assertNotIn('stacked(restoreTitle)',row)
+        self.assertIn('checkmark.circle.fill',s.split('private func categoryCell(',1)[1].split('private var selectionSurface',1)[0])
         self.assertIn('home.hero.restorePetScope',row)
         self.assertIn('home.hero.browsingScope',row)
         self.assertIn('Button(action: onRestore)',row)

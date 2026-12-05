@@ -6444,7 +6444,50 @@
 "profile_workspace_pets" = "حيواناتي";
 
 /* PURA V3 independent emergency guidance */
-"pura_v3_emergency_guidance_en" = "Seek emergency veterinary care immediately. Keep your pet calm and minimize handling during transport. Do not give medication or force food or water, and do not wait for symptoms to improve.";
-"pura_v3_emergency_guidance_ar" = "توجّه إلى أقرب طبيب بيطري للطوارئ فورًا. قلّل التعامل مع الحيوان وحافظ على هدوئه أثناء النقل. لا تعطِه أدوية أو طعامًا أو ماءً بالقوة، ولا تنتظر تحسّن الأعراض.";
+"pura_v3_emergency_guidance_en" = "If these signs are happening now or have just occurred, seek emergency veterinary care immediately. Do not wait for the app. Do not give medication or induce vomiting unless a veterinarian directs you.";
+"pura_v3_emergency_guidance_ar" = "إذا كانت هذه العلامات تحدث الآن أو حدثت للتو، توجّه فورًا إلى طبيب بيطري للطوارئ. لا تنتظر رد التطبيق. لا تعطِ دواءً أو تحاول إحداث القيء دون تعليمات بيطرية.";
 
 "pura_v3_open_form" = "تعبئة التفضيلات";
+
+// ORION Living Companion
+"home_living_welcome" = "رفيقي";
+"home_living_welcome_detail" = "الملف وتذكيرات الرعاية";
+"home_living_saved_activity" = "النشاط المحفوظ";
+"home_living_activity" = "جارٍ أيضًا";
+"home_living_explore" = "استكشف بيور بيتس";
+"home_living_order_progress" = "تقدّم الطلب";
+"home_living_offline_title" = "أنت تعرض معلومات محفوظة";
+"home_living_offline_detail" = "قد تكون بعض المعلومات غير محدّثة.";
+"home_living_order_title" = "طلبك قيد التنفيذ";
+"home_living_care_passed" = "مضى الموعد المحدد لأحد التذكيرات";
+"home_living_care_upcoming" = "راجع تذكير الرعاية القادم";
+"home_living_cart_title" = "تابع من حيث توقفت";
+"home_living_search_title" = "ماذا يحتاج رفيقك؟";
+"home_living_stores_title" = "اكتشف متاجر الحيوانات";
+"home_living_stores_detail" = "تعرّف على متاجر الحيوانات في بيور بيتس.";
+"home_living_your_order" = "طلبك";
+"home_living_order_stage_format" = "المرحلة %1$d من %2$d";
+"home_living_destination_stores" = "المتاجر";
+"home_living_destination_services" = "الخدمات";
+"home_living_destination_supplies" = "المستلزمات";
+"home_living_retry" = "حاول مجددًا";
+"home_living_review_profile" = "افتح ملف رفيقك";
+"home_living_view_cart" = "عرض السلة";
+
+/* ORION — Search workspace */
+"SearchDockIdleTitle" = "اعثر على ما يحتاجه حيوانك";
+"SearchDockIdleSubtitle" = "ابحث في الإعلانات أو الخدمات أو المستلزمات. اختر فئة لتضييق النتائج.";
+"SearchDockExamples" = "جرّب البحث عن";
+"SearchDockExampleFood" = "طعام القطط";
+"SearchDockExampleLitter" = "رمل القطط";
+"SearchDockExampleToys" = "ألعاب الحيوانات";
+"SearchDockExampleGrooming" = "العناية بالحيوانات";
+"SearchDockExampleBoarding" = "إيواء الحيوانات";
+"SearchDockExampleTraining" = "تدريب الحيوانات";
+"SearchDockExampleCats" = "قطط";
+"SearchDockExampleDogs" = "كلاب";
+"SearchDockExampleBirds" = "طيور";
+"SearchDockNoMatchesHint" = "جرّب كلمة أخرى أو اختر فئة مختلفة.";
+"SearchDockChangeQuery" = "تغيير البحث";
+"SearchDockPhotoErrorTitle" = "البحث بالصورة غير متاح";
+"SearchDockPhotoLoading" = "نبحث عن إعلانات مطابقة. يمكنك بدء بحث نصي بدلاً من ذلك.";

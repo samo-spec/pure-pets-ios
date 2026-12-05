@@ -70,18 +70,9 @@ public struct PPRootBottomOverlayView: View {
                         if #available(iOS 17.0, *) {
                             PPRootCommandDeck(store: store)
                                 .reportsBottomOverlayInteractiveFrame()
-                                .padding(
-                                    .horizontal,
-                                    PPCommandDeckTabBar.hostHorizontalInset
-                                )
-                                .padding(
-                                    .top,
-                                    PPCommandDeckTabBar.hostTopInset
-                                )
-                                .padding(
-                                    .bottom,
-                                    max(PPCommandDeckTabBar.hostBottomInset, proxy.safeAreaInsets.bottom)
-                                )
+                                // The dock owns its full-width surface and
+                                // extends that surface into the home-indicator area.
+                                // No host padding: the controls stay inside the safe area.
                                 .transition(
                                     reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity)
                                 )
@@ -110,7 +101,7 @@ public struct PPRootBottomOverlayView: View {
                     GeometryReader { geo in
                         Color.clear.preference(
                             key: PPRootBottomOverlayHeightKey.self,
-                            value: geo.size.height
+                            value: geo.size.height + (store.shouldShowDock ? proxy.safeAreaInsets.bottom : 0)
                         )
                     }
                 }

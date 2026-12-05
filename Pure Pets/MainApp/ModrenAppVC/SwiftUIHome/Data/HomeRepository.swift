@@ -32,6 +32,7 @@ enum HomeRepositoryEvent {
         novaFloatingVisible: Bool,
         backgroundGlowsFaded: Bool,
         pureLensVisible: Bool,
+        useLivingCompanion: Bool,
         fromCache: Bool
     )
     case location(
@@ -242,6 +243,7 @@ final class HomeRepository {
             novaFloatingVisible,
             backgroundGlowsFaded,
             pureLensVisible,
+            useLivingCompanion,
             fromCache in
             self?.forward(
                 .homeConfig(
@@ -251,6 +253,7 @@ final class HomeRepository {
                     novaFloatingVisible: novaFloatingVisible,
                     backgroundGlowsFaded: backgroundGlowsFaded,
                     pureLensVisible: pureLensVisible,
+                    useLivingCompanion: useLivingCompanion,
                     fromCache: fromCache
                 )
             )

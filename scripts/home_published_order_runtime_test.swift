@@ -104,6 +104,38 @@ struct HomeViewState {
             }
             contexts += 1
         }
+        // Exhaustive decision surface combinations; stale private flags on a guest must never leak.
+        var livingChecks = 0
+        let timings: [HomeLivingReminderTiming?] = [nil, .upcoming, .datePassed]
+        for mask in 0..<32 {
+            for reminder in timings {
+                let signedIn = mask & 1 != 0
+                let pet = mask & 2 != 0
+                let order = mask & 4 != 0
+                let cart = mask & 8 != 0
+                let online = mask & 16 != 0
+                let plan = HomeLivingCompanionPolicy.resolve(signedIn: signedIn, hasPet: pet, hasOrder: order, hasCart: cart, reminder: reminder, online: online)
+                let expected: HomeLivingCompanionAction = !online ? .retry : !signedIn ? .search : order ? .trackOrder : pet && reminder != nil ? .care : cart ? .cart : pet ? .stores : .pets
+                precondition(plan.primary == expected)
+                let all = [plan.primary] + plan.activity + plan.discovery
+                precondition(Set(all).count == all.count && plan.activity.count <= 2)
+                precondition(all.contains(.stores) && all.contains(.services) && all.contains(.supplies))
+                if !signedIn { precondition(!all.contains(.trackOrder) && !all.contains(.care) && !all.contains(.cart) && !all.contains(.pets)) }
+                if signedIn && !pet { precondition(all.contains(.pets) && !all.contains(.care)) }
+                if !online { precondition(plan.primary == .retry) }
+                livingChecks += 1
+            }
+        }
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        for (offset, expected) in [(0.0, HomeLivingReminderTiming.upcoming), (172800.0, .upcoming), (-172800.0, .datePassed), (-1.0, .datePassed)] {
+            precondition(HomeLivingReminderTiming.resolve(date: now.addingTimeInterval(offset), now: now) == expected)
+            livingChecks += 1
+        }
+        for offset in [-172801.0, 172801.0] {
+            precondition(HomeLivingReminderTiming.resolve(date: now.addingTimeInterval(offset), now: now) == nil)
+            livingChecks += 1
+        }
+        print("PASS \(livingChecks) Living Companion action, privacy, reachability and reminder boundary cases")
         print("PASS \(checks) executable Swift ordering, visibility, identity, duplicate and unknown-ID cases; \(contexts) shortcut context combinations")
     }
 }

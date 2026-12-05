@@ -48,3 +48,35 @@ assert 'requirePermission(request, "home_control.manage")' in backend and 'write
 assert 'configVersion' in backend and 'publishReceipt(nextVersion, commandId, sections)' in backend
 assert 'sectionID != PPHomeSectionMarketplaceHero && sectionID != PPHomeSectionProviderCategoryNav' in b
 print('PASS backend + native catalogs + bridge order + legacy publisher + server acknowledgement parity')
+
+# Living Companion toggle sync is an additive global boolean, not a catalog row.
+repo=(u/'Data/HomeRepository.swift').read_text()
+model=(u/'State/HomeViewState.swift').read_text()
+adapter=(u/'Data/HomeModelAdapter.swift').read_text()
+store=(u/'State/HomeStore.swift').read_text()
+header=(u/'Bridge/PPHomeDataBridge.h').read_text()
+assert 'public var useLivingCompanion: Bool = true' in admin
+assert 'loadedSettings.useLivingCompanion = (data["useLivingCompanion"] as? Bool) ?? true' in admin
+assert 'binding: $viewModel.globalSettings.useLivingCompanion' in admin
+assert '"useLivingCompanion": publishingSettings.useLivingCompanion' in admin
+assert 'response["useLivingCompanion"] as? Bool == publishingSettings.useLivingCompanion' in admin
+assert '"useLivingCompanion",' in backend.split('const BOOLEAN_FIELDS',1)[1].split(']);',1)[0]
+assert 'result.useLivingCompanion = config.useLivingCompanion' in backend
+assert 'PPHomeBridgeConfigLivingCompanionKey = @"useLivingCompanion"' in b
+assert 'PPHomeBridgeBoolValue(payload[PPHomeBridgeConfigLivingCompanionKey], YES)' in b
+assert 'PPHomeBridgeBoolValue(data[PPHomeBridgeConfigLivingCompanionKey], YES)' in b
+assert 'PPHomeBridgeConfigLivingCompanionKey : @(useLivingCompanion)' in b
+assert b.count('glowsFaded, pureLensVisible, useLivingCompanion,') == 2
+assert 'BOOL useLivingCompanion,' in header
+assert 'useLivingCompanion: Bool,' in repo and 'useLivingCompanion: useLivingCompanion' in repo
+assert 'var useLivingCompanion: Bool = true' in model
+assert 'useLivingCompanion: useLivingCompanion' in adapter and 'useLivingCompanion: useLivingCompanion' in store
+assert 'if previousLivingCompanion != state.config.useLivingCompanion {\n                restartHeroRotation()' in store
+assert 'heroRotationTask?.cancel()' in store and '!state.config.useLivingCompanion' in store
+assert 'if store.state.config.useLivingCompanion {' in v and 'store.state.config.useLivingCompanion && plan.containsModule(rawID: 0)' in v
+assert 'static let UseLivingCompanion' not in v
+for lang in ('ar','en'):
+    strings=(a/f'{lang}.lproj/Localizable.strings').read_text()
+    assert strings.count('"HomeControl_LivingCompanion"')==1
+    assert strings.count('"HomeControl_LivingCompanion_Description"')==1
+print('PASS Living Companion toggle sync: Admin draft/receipt, backend, cache/listener, Swift bridge/store, hero and timer selection')

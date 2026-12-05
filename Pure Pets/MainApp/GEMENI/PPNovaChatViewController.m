@@ -2245,11 +2245,45 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 }
 
 - (BOOL)pp_puraV3LocalEmergency:(NSString *)text {
-    NSString *lower = text.lowercaseString;
-    NSArray *negated = @[@"not choking", @"can breathe normally", @"how to prevent", @"what if", @"كيف أمنع", @"كيف اتجنب"];
-    for (NSString *term in negated) if ([lower containsString:term]) return NO;
-    NSArray *urgent = @[@"cannot breathe", @"can't breathe", @"can’t breathe", @"unable to breathe", @"struggling to breathe", @"cannot urinate", @"can't urinate", @"unable to urinate", @"severe bleeding", @"is choking", @"لا يستطيع التنفس", @"لا تستطيع التنفس", @"لا يستطيع التبول", @"ما قادر يتبول", @"مش قادر يتبول", @"صعوبة في التنفس", @"نزيف شديد"];
-    for (NSString *term in urgent) if ([lower containsString:term]) return YES;
+    // Same provisional red-flag vocabulary as the server. A match is not a
+    // diagnosis; the local guidance is conditional and never suggests a purchase.
+    NSString *normalized = [[text precomposedStringWithCompatibilityMapping] lowercaseString];
+    normalized = [normalized stringByReplacingOccurrencesOfString:@"[\\u064b-\\u065f\\u0670\\u0640]"
+                                                      withString:@""
+                                                         options:NSRegularExpressionSearch
+                                                           range:NSMakeRange(0, normalized.length)];
+    normalized = [normalized stringByReplacingOccurrencesOfString:@"[أإآ]" withString:@"ا" options:NSRegularExpressionSearch range:NSMakeRange(0, normalized.length)];
+    normalized = [normalized stringByReplacingOccurrencesOfString:@"ى" withString:@"ي"];
+    normalized = [normalized stringByReplacingOccurrencesOfString:@"’" withString:@"'"];
+    normalized = [normalized stringByReplacingOccurrencesOfString:@"‘" withString:@"'"];
+    static NSArray<NSRegularExpression *> *rules;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSArray<NSString *> *patterns = @[
+        @"\\b(?:is choking|severe bleeding|suspected poisoning)\\b|اختناق|ابتلع سم",
+        @"\\b(?:gums|tongue|lips)\\s+(?:are|is|look|looks|turned|have turned|has turned)\\s+(?:blue|gray|grey|purple)\\b",
+        @"\\b(?:stopped breathing|blue gums|blue tongue|having a seizure|not passed urine|no urine all day)\\b",
+        @"\\b(?:trying to vomit|retching).{0,100}(?:nothing comes out|swollen (?:belly|abdomen)|belly is swollen)\\b",
+        @"\\b(?:rabbit|bunny)\\b.{0,80}\\b(?:stopped eating|not eating|hasn't eaten|has not eaten)\\b",
+        @"\\b(?:bird|parrot|budgie|cockatiel)\\b.{0,80}\\b(?:open beak|open mouth|open-mouth|labored breathing)\\b",
+        @"(?:مفيش|مافي|ما في|لا يوجد)\\s*بول|(?:لسانه|لسانها|لثته|لثتها)\\s*ازرق|ارنبي.{0,35}(?:بطل اكل|مش بياكل|ما ياكل)",
+        @"\\b(?:cannot|can not|can't|cant|unable to|struggling to|difficulty|trouble)\\s+(?:breathe|breathing|urinate|pee|pass urine)\\b",
+        @"\\b(?:not breathing|gasping for air|straining to (?:pee|urinate) (?:but|and) (?:nothing|no urine)|collapsed|unconscious|bleeding heavily|seizing|ongoing seizure)\\b",
+        @"\\b(?:ate|swallowed|ingested|drank)\\s+(?:some\\s+)?(?:rat poison|antifreeze|ibuprofen|paracetamol|acetaminophen)\\b",
+        @"(?:مش قادر|مش عارف|ما يقدر|ما تقدر|ما قادر|لا يستطيع|لا تستطيع|مو قادر|مو قادره|مش قادرة|ما عم يقدر)\\s+(?:يتنفس|تتنفس|يتبول|تتبول|يعمل بول|تبول|يتنفسش)",
+        @"(?:صعوبه|صعوبة|ضيق)\\s*(?:في\\s*)?(?:التنفس|تنفس)|(?:لا يتنفس|لا تتنفس|مش بيتنفس|مش بتتنفس|ما بيتنفس|ما يتنفس|ما يتبول|ما عم يتبول|ما عم تتبول|ما تتبول|مش بيبول|مش بيعمل بول|نزيف شديد|فاقد الوعي|تشنجات مستمره|تشنجات مستمرة)",
+        @"(?:اكل|اكلت|بلع|بلعت|شرب|شربت)\\s*(?:سم فئران|سم الفئران|مضاد التجمد|باراسيتامول|ايبوبروفين)"
+        ];
+        NSMutableArray<NSRegularExpression *> *compiled = [NSMutableArray array];
+        for (NSString *pattern in patterns) {
+            NSRegularExpression *rule = [NSRegularExpression regularExpressionWithPattern:pattern options:0 error:nil];
+            if (rule) [compiled addObject:rule];
+        }
+        rules = compiled.copy;
+    });
+    for (NSRegularExpression *rule in rules) {
+        if ([rule firstMatchInString:normalized options:0 range:NSMakeRange(0, normalized.length)]) return YES;
+    }
     return NO;
 }
 

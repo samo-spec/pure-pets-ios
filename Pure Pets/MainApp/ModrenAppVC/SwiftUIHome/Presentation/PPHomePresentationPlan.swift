@@ -529,6 +529,61 @@ enum HomeSmartShortcut: String, Hashable, Identifiable {
     var id: String { rawValue }
 }
 
+// MARK: - Living Companion decision policy
+
+/// Only observed facts participate. A scheduled date is not a clinical diagnosis.
+enum HomeLivingReminderTiming: Equatable {
+    case datePassed, upcoming
+
+    static func resolve(date: Date, now: Date) -> Self? {
+        let interval = date.timeIntervalSince(now)
+        guard interval.isFinite, abs(interval) <= 48 * 3600 else { return nil }
+        return interval < 0 ? .datePassed : .upcoming
+    }
+}
+
+enum HomeLivingCompanionAction: String, Hashable, Identifiable {
+    case retry, trackOrder, care, cart, pets, search, stores, services, supplies
+    var id: String { rawValue }
+    var shortcut: HomeSmartShortcut? {
+        switch self {
+        case .trackOrder: return .trackOrder
+        case .care: return .care
+        case .cart: return .cart
+        case .pets: return .pets
+        case .search: return .search
+        case .supplies: return .shop
+        case .services, .stores, .retry: return nil // distinct destinations or recovery
+        }
+    }
+}
+
+struct HomeLivingCompanionPlan: Equatable {
+    let primary: HomeLivingCompanionAction
+    let activity: [HomeLivingCompanionAction]
+    let discovery: [HomeLivingCompanionAction]
+}
+
+enum HomeLivingCompanionPolicy {
+    static func resolve(signedIn: Bool, hasPet: Bool, hasOrder: Bool,
+                        hasCart: Bool, reminder: HomeLivingReminderTiming?,
+                        online: Bool) -> HomeLivingCompanionPlan {
+        var facts: [HomeLivingCompanionAction] = []
+        if signedIn {
+            if hasOrder { facts.append(.trackOrder) }
+            if hasPet && reminder != nil { facts.append(.care) }
+            if hasCart { facts.append(.cart) }
+        }
+        let primary: HomeLivingCompanionAction = !online ? .retry
+            : facts.first ?? (signedIn ? (hasPet ? .stores : .pets) : .search)
+        let activity = Array(facts.filter { $0 != primary }.prefix(2))
+        // Preserve the former context hero's storefront, services and supplies paths.
+        let discovery: [HomeLivingCompanionAction] = (signedIn && !hasPet ? [.pets] : []) + [.stores, .services, .supplies]
+        return HomeLivingCompanionPlan(primary: primary, activity: activity,
+            discovery: discovery.filter { $0 != primary })
+    }
+}
+
 /// Deterministic, device-local recommendations. No history collection, requests,
 /// inferred medical needs, or account-specific routes offered to guests.
 enum HomeSmartShortcutPolicy {
