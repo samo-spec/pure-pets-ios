@@ -4187,6 +4187,14 @@
 "saved_for_later_delete_confirm_action" = "Delete";
 "saved_for_later_delete_success" = "Removed from saved for later.";
 "saved_for_later_delete_failed" = "We could not delete this saved item. Please try again.";
+"saved_for_later_unsave_action" = "Unsave";
+"saved_for_later_unsaving" = "Unsaving...";
+"saved_for_later_unsave_hint" = "Removes this item from your saved items only."; 
+"saved_for_later_unsave_confirm_title" = "Unsave this item?";
+"saved_for_later_unsave_confirm_message" = "This removes the item from your saved items only. It does not delete the product or change your cart or orders.";
+"saved_for_later_unsave_confirm_action" = "Unsave";
+"saved_for_later_unsave_success" = "Removed from saved items.";
+"saved_for_later_unsave_failed" = "We could not remove this item from your saved items. Please try again.";
 "saved_for_later_moved_action" = "Moved";
 "saved_for_later_move_partial_error" = "Added to cart, but could not remove it from saved items. Please try again.";
 "saved_for_later_remove_hint" = "Removes this item from saved for later";
