@@ -505,7 +505,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
 @property (nonatomic, strong) UICollectionView *collectionView;
 @property (nonatomic, copy) NSArray<CartItem *> *items;
 @property (nonatomic, copy, nullable) void (^onMoveToCart)(CartItem *item);
-@property (nonatomic, copy, nullable) void (^onRemove)(CartItem *item);
+@property (nonatomic, copy, nullable) void (^onUnsave)(CartItem *item);
 - (void)configureWithItems:(NSArray<CartItem *> *)items;
 - (UICollectionViewCell * _Nullable)cellForItemID:(NSString *)itemID;
 + (CGFloat)heightForWidth:(CGFloat)width itemCount:(NSInteger)itemCount accessibility:(BOOL)accessibility;
@@ -556,7 +556,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     [super prepareForReuse];
     self.items = @[];
     self.onMoveToCart = nil;
-    self.onRemove = nil;
+    self.onUnsave = nil;
     [self.collectionView reloadData];
 }
 
@@ -571,7 +571,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     if (itemCount <= 0 || width <= 0.0) return 0.0;
     CGFloat availableWidth = MAX(0.0, width - 32.0);
     CGFloat cardWidth = MAX(1.0, (availableWidth - 10.0) / 2.0);
-    CGFloat cardHeight = accessibility ? MAX(332.0, cardWidth * 1.62) : MAX(294.0, cardWidth * 1.58);
+    CGFloat cardHeight = accessibility ? MAX(420.0, cardWidth + 232.0) : MAX(356.0, cardWidth + 163.0);
     NSInteger rowCount = (itemCount + 1) / 2;
     return (rowCount * cardHeight) + (MAX(0, rowCount - 1) * 12.0) + 8.0;
 }
@@ -598,14 +598,14 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     return viewModel;
 }
 
-- (void)pp_removeButtonTapped:(UIButton *)button
+- (void)pp_unsaveButtonTapped:(UIButton *)button
 {
     NSIndexPath *indexPath = [self.collectionView indexPathForCell:(UICollectionViewCell *)button.superview];
-    if (!indexPath || indexPath.item >= (NSInteger)self.items.count || !self.onRemove) return;
-    self.onRemove(self.items[indexPath.item]);
+    if (!indexPath || indexPath.item >= (NSInteger)self.items.count || !self.onUnsave) return;
+    self.onUnsave(self.items[indexPath.item]);
 }
 
-- (void)pp_addRemoveButtonToCell:(UICollectionViewCell *)cell
+- (void)pp_addUnsaveButtonToCell:(UICollectionViewCell *)cell
 {
     UIView *oldButton = [cell viewWithTag:9741];
     [oldButton removeFromSuperview];
@@ -613,15 +613,16 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     button.translatesAutoresizingMaskIntoConstraints = NO;
     button.tag = 9741;
-    button.accessibilityLabel = kLang(@"delete");
-    button.tintColor = UIColor.systemRedColor;
+    button.accessibilityLabel = kLang(@"saved_for_later_unsave_action");
+    button.accessibilityHint = kLang(@"saved_for_later_unsave_hint");
+    button.tintColor = PPSavedCartAccent();
     button.backgroundColor = [UIColor systemBackgroundColor];
     button.layer.cornerRadius = 12.0;
     button.layer.masksToBounds = YES;
     button.layer.borderWidth = 0.7;
-    button.layer.borderColor = [UIColor.systemRedColor colorWithAlphaComponent:0.22].CGColor;
-    [button setImage:[UIImage systemImageNamed:@"trash"] forState:UIControlStateNormal];
-    [button addTarget:self action:@selector(pp_removeButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
+    button.layer.borderColor = [PPSavedCartAccent() colorWithAlphaComponent:0.22].CGColor;
+    [button setImage:[UIImage systemImageNamed:@"bookmark.slash"] forState:UIControlStateNormal];
+    [button addTarget:self action:@selector(pp_unsaveButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
     [cell addSubview:button];
     [NSLayoutConstraint activateConstraints:@[
         [button.topAnchor constraintEqualToAnchor:cell.topAnchor constant:10.0],
@@ -657,7 +658,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
         (void)card;
         [GM setImageFromUrlString:url imageView:imageView phImage:@"placeholder"];
     }];
-    [self pp_addRemoveButtonToCell:cell];
+    [self pp_addUnsaveButtonToCell:cell];
     return cell;
 }
 
@@ -675,7 +676,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     CGFloat width = collectionView.bounds.size.width - insets.left - insets.right;
     CGFloat cardWidth = MAX(1.0, (width - 10.0) / 2.0);
     BOOL accessibility = UIContentSizeCategoryIsAccessibilityCategory(UIApplication.sharedApplication.preferredContentSizeCategory);
-    CGFloat cardHeight = accessibility ? MAX(332.0, cardWidth * 1.62) : MAX(294.0, cardWidth * 1.58);
+    CGFloat cardHeight = accessibility ? MAX(420.0, cardWidth + 232.0) : MAX(356.0, cardWidth + 163.0);
     return CGSizeMake(cardWidth, cardHeight);
 }
 
@@ -3387,7 +3388,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (strongSelf) [strongSelf pp_moveSavedForLaterItemToCart:item];
     };
-    cell.onRemove = ^(CartItem *item) {
+    cell.onUnsave = ^(CartItem *item) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (strongSelf) [strongSelf pp_confirmRemoveSavedForLaterItem:item];
     };
@@ -4102,7 +4103,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
         if (error) {
             strongSelf.isPerformingTableMutation = NO;
             [strongSelf pp_clearSavedForLaterPendingStateAndReload];
-            [PPHUD showError:showLoading ? kLang(@"saved_for_later_delete_failed") : kLang(@"saved_for_later_move_partial_error")];
+            [PPHUD showError:showLoading ? kLang(@"saved_for_later_unsave_failed") : kLang(@"saved_for_later_move_partial_error")];
             return;
         }
 
@@ -4110,7 +4111,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
             [[PPCommerceFeedbackManager shared] playEvent:PPCommerceFeedbackEventCartItemRemoved];
         }
         if (showLoading) {
-            [PPHUD showSuccess:kLang(@"saved_for_later_delete_success")];
+            [PPHUD showSuccess:kLang(@"saved_for_later_unsave_success")];
         }
         [strongSelf pp_finishSuccessfulSavedForLaterRemovalForItemID:item.itemID
                                                         oldIndexPath:oldIndexPath
@@ -4128,11 +4129,11 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     [self pp_setSavedForLaterPendingItemID:item.itemID operation:@"remove"];
     __weak typeof(self) weakSelf = self;
     [PPAlertHelper showConfirmationIn:self
-                                title:kLang(@"saved_for_later_delete_confirm_title")
-                             subtitle:kLang(@"saved_for_later_delete_confirm_message")
-                        confirmButton:kLang(@"saved_for_later_delete_confirm_action")
+                                title:kLang(@"saved_for_later_unsave_confirm_title")
+                             subtitle:kLang(@"saved_for_later_unsave_confirm_message")
+                        confirmButton:kLang(@"saved_for_later_unsave_confirm_action")
                          cancelButton:kLang(@"cancel")
-                                 icon:[UIImage systemImageNamed:@"trash"]
+                                 icon:[UIImage systemImageNamed:@"bookmark.slash"]
                          confirmBlock:^(NSString * _Nullable text, BOOL didConfirm) {
         (void)text;
         __strong typeof(weakSelf) strongSelf = weakSelf;
