@@ -1321,21 +1321,21 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
         primaryLabel = kLang(@"saved_for_later_moved_action");
     }
 
-    NSString *removeSymbol = pendingRemove ? @"hourglass" : @"trash";
+    NSString *removeSymbol = pendingRemove ? @"hourglass" : @"bookmark.slash";
     [self pp_setActionButton:self.minusButton systemName:removeSymbol];
     [self pp_setActionButton:self.plusButton systemName:primarySymbol];
     self.quantityLabel.text = primaryLabel;
 
-    self.minusButton.accessibilityLabel = kLang(@"saved_for_later_delete_action");
-    self.minusButton.accessibilityHint = kLang(@"saved_for_later_remove_hint");
+    self.minusButton.accessibilityLabel = kLang(@"saved_for_later_unsave_action");
+    self.minusButton.accessibilityHint = kLang(@"saved_for_later_unsave_hint");
     self.plusButton.accessibilityLabel = primaryLabel;
     self.plusButton.accessibilityHint = primaryHint;
 
     [self pp_configureSavedActionButton:self.savedRemoveButton
-                                  title:pendingRemove ? kLang(@"saved_for_later_removing") : kLang(@"saved_for_later_remove_action")
+                                  title:pendingRemove ? kLang(@"saved_for_later_unsaving") : kLang(@"saved_for_later_unsave_action")
                              systemName:removeSymbol
                                 primary:NO
-                            destructive:YES
+                            destructive:NO
                                 enabled:!hasPending && !completed];
     [self pp_configureSavedActionButton:self.savedPrimaryButton
                                   title:primaryLabel
@@ -1343,12 +1343,12 @@ typedef NS_ENUM(NSInteger, PPCartStepperKeyKind) {
                                 primary:YES
                             destructive:NO
                                 enabled:!hasPending && !completed];
-    self.savedRemoveButton.accessibilityHint = kLang(@"saved_for_later_remove_hint");
+    self.savedRemoveButton.accessibilityHint = kLang(@"saved_for_later_unsave_hint");
     self.savedPrimaryButton.accessibilityHint = primaryHint;
 
     [self pp_applyVisualTheme];
     [self pp_styleActionButton:self.minusButton
-                          kind:PPCartActionButtonKindDestructive
+                          kind:PPCartActionButtonKindAccent
                        enabled:!hasPending && !completed];
     [self pp_styleActionButton:self.plusButton
                           kind:completed ? PPCartActionButtonKindSuccess : PPCartActionButtonKindAccent
