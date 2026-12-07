@@ -3412,11 +3412,42 @@ private struct PPUniversalCardRenderer: View {
     private var discoveryInformation: some View {
         if isCareMedicine {
             careMedicineInformation
+        } else if store.context == .savedForLater {
+            savedForLaterInformation
         } else if (isFoodPresentation || isProductCommercePresentation) && !isAdsMode {
             foodInformation
         } else {
             petAdvertisementInformation
         }
+    }
+
+    /// Saved items need a real purchase action in the Pinterest card.
+    /// Keep the CTA in the information stack so the saved context cannot
+    /// fall through to the non-purchasing pet-advertisement presentation.
+    private var savedForLaterInformation: some View {
+        VStack(alignment: .leading, spacing: store.isHomePresentation ? 4 : 8) {
+            discoveryTitle
+            if hasPrice {
+                discoveryPrice
+            }
+            if let identity = discoveryText(store.model.availability?.text) {
+                discoverySecondaryText(identity)
+            }
+            if let metadata = discoveryText(store.model.availability?.metaText) {
+                discoveryFact(
+                    metadata,
+                    symbol: store.model.availability?.metaSystemImage ?? "info.circle",
+                    color: store.palette.secondaryInk
+                )
+            }
+            if showsBottomCTA && !store.isContextFocused {
+                bottomCTA
+                    .padding(.top, 6)
+                    .padding(.bottom, 2)
+            }
+        }
+        .padding(store.isHomePresentation ? 8 : 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // Care-only composition: package identity, factual availability and one
@@ -5848,6 +5879,9 @@ private struct PPUniversalCardRenderer: View {
     }
 
     private var primaryActionIcon: String {
+        if store.context == .savedForLater {
+            return "cart.badge.plus"
+        }
         guard store.model.usesQuantityControl else {
             if isAdAction {
                 return "megaphone.fill"
