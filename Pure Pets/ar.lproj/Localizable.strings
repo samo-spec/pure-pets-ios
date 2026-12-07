@@ -4163,6 +4163,14 @@
 "saved_for_later_delete_confirm_action" = "حذف";
 "saved_for_later_delete_success" = "تمت إزالته من المحفوظات لاحقاً.";
 "saved_for_later_delete_failed" = "تعذر حذف هذا المنتج من المحفوظات. حاول مرة أخرى.";
+"saved_for_later_unsave_action" = "إلغاء الحفظ";
+"saved_for_later_unsaving" = "جارٍ إلغاء الحفظ...";
+"saved_for_later_unsave_hint" = "يزيل هذا المنتج من المحفوظات فقط.";
+"saved_for_later_unsave_confirm_title" = "إلغاء حفظ هذا المنتج؟";
+"saved_for_later_unsave_confirm_message" = "سيتم إزالة المنتج من المحفوظات فقط، ولن يتم حذف المنتج أو تغيير السلة أو الطلبات.";
+"saved_for_later_unsave_confirm_action" = "إلغاء الحفظ";
+"saved_for_later_unsave_success" = "تمت إزالة المنتج من المحفوظات.";
+"saved_for_later_unsave_failed" = "تعذر إزالة هذا المنتج من المحفوظات. حاول مرة أخرى.";
 "saved_for_later_moved_action" = "تم النقل";
 "saved_for_later_move_partial_error" = "تمت الإضافة للسلة، لكن تعذرت إزالته من المحفوظات. حاول مرة أخرى.";
 "saved_for_later_remove_hint" = "يزيل هذا المنتج من المحفوظات لاحقاً";
