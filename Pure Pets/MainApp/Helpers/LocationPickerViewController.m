@@ -368,10 +368,10 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
 
     self.topCockpitContainerView.layer.shadowPath =
         [UIBezierPath bezierPathWithRoundedRect:self.topCockpitContainerView.bounds
-                                   cornerRadius:24.0].CGPath;
+                                   cornerRadius:self.topCockpitContainerView.layer.cornerRadius].CGPath;
     self.dockContainerView.layer.shadowPath =
         [UIBezierPath bezierPathWithRoundedRect:self.dockContainerView.bounds
-                                   cornerRadius:PPCornerHero].CGPath;
+                                   cornerRadius:self.dockContainerView.layer.cornerRadius].CGPath;
     self.telemetryRailContainerView.layer.shadowPath =
         [UIBezierPath bezierPathWithRoundedRect:self.telemetryRailContainerView.bounds
                                    cornerRadius:24.0].CGPath;
@@ -389,9 +389,12 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     panel.translatesAutoresizingMaskIntoConstraints = NO;
     panel.clipsToBounds = YES;
     PPApplyContinuousCorners(panel, cornerRadius);
-    // Border removed — shadow containers already provide depth separation.
-    panel.contentView.backgroundColor =
-        [UIColor.systemBackgroundColor colorWithAlphaComponent:0.62];
+    // Discovery uses an opaque, adaptive surface; transactional callers keep
+    // their original material and layout.
+    panel.contentView.backgroundColor = self.nearbyDiscoveryPresentation
+        ? [GM AppForegroundColor]
+        : [UIColor.systemBackgroundColor colorWithAlphaComponent:0.62];
+    if (self.nearbyDiscoveryPresentation) panel.effect = nil;
     return panel;
 }
 
@@ -402,6 +405,11 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     container.backgroundColor = UIColor.clearColor;
     PPApplyContinuousCorners(container, cornerRadius);
     PPApplyCardShadow(container);
+    if (self.nearbyDiscoveryPresentation) {
+        container.layer.shadowOpacity = 0.10;
+        container.layer.shadowRadius = 8.0;
+        container.layer.shadowOffset = CGSizeMake(0, 3);
+    }
     return container;
 }
 
@@ -577,10 +585,11 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
 
 - (void)pp_setupTopCockpit
 {
-    self.topCockpitContainerView = [self pp_makeShadowContainerWithCornerRadius:24.0];
+    CGFloat deckRadius = self.nearbyDiscoveryPresentation ? 16.0 : 24.0;
+    self.topCockpitContainerView = [self pp_makeShadowContainerWithCornerRadius:deckRadius];
     [self.view addSubview:self.topCockpitContainerView];
 
-    self.topCockpitChromeView = [self pp_makeChromePanelWithCornerRadius:24.0];
+    self.topCockpitChromeView = [self pp_makeChromePanelWithCornerRadius:deckRadius];
     [self.topCockpitContainerView addSubview:self.topCockpitChromeView];
 
     self.topCockpitStackView = [[UIStackView alloc] init];
@@ -610,8 +619,8 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     // Search Bar Input Container
     self.searchBarContainerView = [[UIView alloc] init];
     self.searchBarContainerView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.searchBarContainerView.backgroundColor = [UIColor.systemBackgroundColor colorWithAlphaComponent:0.75];
-    PPApplyContinuousCorners(self.searchBarContainerView, 20.0);
+    self.searchBarContainerView.backgroundColor = self.nearbyDiscoveryPresentation ? AppBackgroundClr : [UIColor.systemBackgroundColor colorWithAlphaComponent:0.75];
+    PPApplyContinuousCorners(self.searchBarContainerView, self.nearbyDiscoveryPresentation ? 12.0 : 20.0);
     // Border removed — contained inside the chrome panel which provides separation.
     [searchRow addArrangedSubview:self.searchBarContainerView];
 
@@ -639,6 +648,7 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     self.searchTextField.textAlignment = Language.alignmentForCurrentLanguage;
     self.searchTextField.font = PPLocationPickerScaledFont([GM MidFontWithSize:PPFontSubheadline] ?: [UIFont systemFontOfSize:15.0 weight:UIFontWeightMedium], UIFontTextStyleSubheadline);
     self.searchTextField.textColor = PPLocationPickerPrimaryTextColor();
+    if (self.nearbyDiscoveryPresentation) self.searchTextField.adjustsFontForContentSizeCategory = YES;
     self.searchTextField.returnKeyType = UIReturnKeySearch;
     self.searchTextField.clearButtonMode = UITextFieldViewModeNever;
     [self.searchTextField addTarget:self action:@selector(pp_searchFieldDidChange:) forControlEvents:UIControlEventEditingChanged];
@@ -663,7 +673,7 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
         [searchFieldStack.trailingAnchor constraintEqualToAnchor:self.searchBarContainerView.trailingAnchor constant:-PPSpaceMD],
         [searchFieldStack.topAnchor constraintEqualToAnchor:self.searchBarContainerView.topAnchor constant:PPSpaceXS],
         [searchFieldStack.bottomAnchor constraintEqualToAnchor:self.searchBarContainerView.bottomAnchor constant:-PPSpaceXS],
-        [self.searchBarContainerView.heightAnchor constraintEqualToConstant:44.0],
+        (self.nearbyDiscoveryPresentation ? [self.searchBarContainerView.heightAnchor constraintGreaterThanOrEqualToConstant:44.0] : [self.searchBarContainerView.heightAnchor constraintEqualToConstant:44.0]),
         [self.searchIconImageView.widthAnchor constraintEqualToConstant:20.0],
         [self.clearSearchButton.widthAnchor constraintEqualToConstant:24.0]
     ]];
@@ -683,6 +693,8 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     self.areasStackView.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     [self.areasScrollView addSubview:self.areasStackView];
 
+    NSLayoutConstraint *areaHeight = [self.areasScrollView.heightAnchor constraintEqualToConstant:self.nearbyDiscoveryPresentation ? 44.0 : 34.0];
+    if (self.nearbyDiscoveryPresentation) areaHeight.priority = UILayoutPriorityRequired - 1;
     [NSLayoutConstraint activateConstraints:@[
         [self.topCockpitContainerView.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:PPSpaceMD],
         [self.topCockpitContainerView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-PPSpaceMD],
@@ -698,7 +710,7 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
         [self.topCockpitStackView.topAnchor constraintEqualToAnchor:self.topCockpitChromeView.contentView.topAnchor constant:PPSpaceSM],
         [self.topCockpitStackView.bottomAnchor constraintEqualToAnchor:self.topCockpitChromeView.contentView.bottomAnchor constant:-PPSpaceSM],
 
-        [self.areasScrollView.heightAnchor constraintEqualToConstant:34.0],
+        areaHeight,
         [self.areasStackView.leadingAnchor constraintEqualToAnchor:self.areasScrollView.contentLayoutGuide.leadingAnchor],
         [self.areasStackView.trailingAnchor constraintEqualToAnchor:self.areasScrollView.contentLayoutGuide.trailingAnchor],
         [self.areasStackView.topAnchor constraintEqualToAnchor:self.areasScrollView.contentLayoutGuide.topAnchor],
@@ -804,10 +816,11 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
 
 - (void)pp_setupPrecisionDock
 {
-    self.dockContainerView = [self pp_makeShadowContainerWithCornerRadius:PPCornerHero];
+    CGFloat dockRadius = self.nearbyDiscoveryPresentation ? 18.0 : PPCornerHero;
+    self.dockContainerView = [self pp_makeShadowContainerWithCornerRadius:dockRadius];
     [self.view addSubview:self.dockContainerView];
 
-    self.dockChromeView = [self pp_makeChromePanelWithCornerRadius:PPCornerHero];
+    self.dockChromeView = [self pp_makeChromePanelWithCornerRadius:dockRadius];
     [self.dockContainerView addSubview:self.dockChromeView];
 
     self.dockScrollView = [[UIScrollView alloc] init];
@@ -821,7 +834,7 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     self.dockStackView.translatesAutoresizingMaskIntoConstraints = NO;
     self.dockStackView.axis = UILayoutConstraintAxisVertical;
     self.dockStackView.alignment = UIStackViewAlignmentFill;
-    self.dockStackView.spacing = PPSpaceMD;
+    self.dockStackView.spacing = self.nearbyDiscoveryPresentation ? 8.0 : PPSpaceMD;
     self.dockStackView.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     [self.dockScrollView addSubview:self.dockStackView];
 
@@ -830,7 +843,18 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     [self pp_buildPermissionState];
 
     self.confirmButton = [self pp_makePrimaryConfirmButton];
-    [self.dockStackView addArrangedSubview:self.confirmButton];
+    if (self.nearbyDiscoveryPresentation) {
+        // The primary action remains visible even when long addresses or
+        // permission-recovery instructions require scrolling.
+        [self.dockChromeView.contentView addSubview:self.confirmButton];
+        [NSLayoutConstraint activateConstraints:@[
+            [self.confirmButton.leadingAnchor constraintEqualToAnchor:self.dockChromeView.contentView.leadingAnchor constant:12.0],
+            [self.confirmButton.trailingAnchor constraintEqualToAnchor:self.dockChromeView.contentView.trailingAnchor constant:-12.0],
+            [self.confirmButton.bottomAnchor constraintEqualToAnchor:self.dockChromeView.contentView.bottomAnchor constant:-12.0]
+        ]];
+    } else {
+        [self.dockStackView addArrangedSubview:self.confirmButton];
+    }
 
     self.dockHeightConstraint = [self.dockContainerView.heightAnchor constraintEqualToConstant:254.0];
 
@@ -848,7 +872,9 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
         [self.dockScrollView.leadingAnchor constraintEqualToAnchor:self.dockChromeView.contentView.leadingAnchor],
         [self.dockScrollView.trailingAnchor constraintEqualToAnchor:self.dockChromeView.contentView.trailingAnchor],
         [self.dockScrollView.topAnchor constraintEqualToAnchor:self.dockChromeView.contentView.topAnchor],
-        [self.dockScrollView.bottomAnchor constraintEqualToAnchor:self.dockChromeView.contentView.bottomAnchor],
+        (self.nearbyDiscoveryPresentation
+            ? [self.dockScrollView.bottomAnchor constraintEqualToAnchor:self.confirmButton.topAnchor constant:-4.0]
+            : [self.dockScrollView.bottomAnchor constraintEqualToAnchor:self.dockChromeView.contentView.bottomAnchor]),
 
         [self.dockStackView.leadingAnchor constraintEqualToAnchor:self.dockScrollView.contentLayoutGuide.leadingAnchor constant:PPSpaceBase],
         [self.dockStackView.trailingAnchor constraintEqualToAnchor:self.dockScrollView.contentLayoutGuide.trailingAnchor constant:-PPSpaceBase],
@@ -901,7 +927,7 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     self.statusLabel = [[UILabel alloc] init];
     self.statusLabel.font = PPLocationPickerScaledFont([GM boldFontWithSize:PPFontCaption1] ?: [UIFont systemFontOfSize:PPFontCaption1 weight:UIFontWeightSemibold], UIFontTextStyleCaption1);
     self.statusLabel.adjustsFontForContentSizeCategory = YES;
-    self.statusLabel.numberOfLines = 1;
+    self.statusLabel.numberOfLines = self.nearbyDiscoveryPresentation ? 0 : 1;
     self.statusLabel.textAlignment = Language.alignmentForCurrentLanguage;
     self.statusLabel.isAccessibilityElement = NO;
 
@@ -956,10 +982,10 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     [self.quickActionsStackView addArrangedSubview:self.shareLocationButton];
 
     [NSLayoutConstraint activateConstraints:@[
-        [self.coordinatesCopyButton.widthAnchor constraintEqualToConstant:34.0],
-        [self.coordinatesCopyButton.heightAnchor constraintEqualToConstant:34.0],
-        [self.shareLocationButton.widthAnchor constraintEqualToConstant:34.0],
-        [self.shareLocationButton.heightAnchor constraintEqualToConstant:34.0]
+        [self.coordinatesCopyButton.widthAnchor constraintEqualToConstant:self.nearbyDiscoveryPresentation ? 44.0 : 34.0],
+        [self.coordinatesCopyButton.heightAnchor constraintEqualToConstant:self.nearbyDiscoveryPresentation ? 44.0 : 34.0],
+        [self.shareLocationButton.widthAnchor constraintEqualToConstant:self.nearbyDiscoveryPresentation ? 44.0 : 34.0],
+        [self.shareLocationButton.heightAnchor constraintEqualToConstant:self.nearbyDiscoveryPresentation ? 44.0 : 34.0]
     ]];
 }
 
@@ -1094,7 +1120,12 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
         [view removeFromSuperview];
     }
 
-    CountryModel *currentCountry = CitiesManager.shared.CurrentCountry ?: [CitiesManager.shared qatarCountry];
+    CountryModel *currentCountry = CitiesManager.shared.CurrentCountry;
+    if (!currentCountry && self.nearbyDiscoveryPresentation) {
+        self.areasScrollView.hidden = YES;
+        return;
+    }
+    currentCountry = currentCountry ?: [CitiesManager.shared qatarCountry];
     NSArray<CityModel *> *cities = [CitiesManager.shared citiesForCountryCode:currentCountry.iso];
     if (cities.count == 0) {
         cities = [CitiesManager.shared citiesForCurrentCountry];
@@ -1113,7 +1144,7 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     }
 
     // Default regional key hubs fallback if cities list is empty
-    if (areaItems.count == 0) {
+    if (areaItems.count == 0 && !self.nearbyDiscoveryPresentation) {
         NSArray *defaultHubs = @[
             @{@"name": Language.isRTL ? @"الدوحة" : @"Doha", @"lat": @(25.2854), @"lng": @(51.5310)},
             @{@"name": Language.isRTL ? @"لوسيل" : @"Lusail", @"lat": @(25.4207), @"lng": @(51.4900)},
@@ -1125,6 +1156,9 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
         [areaItems addObjectsFromArray:defaultHubs];
     }
 
+    if (self.nearbyDiscoveryPresentation) {
+        self.areasScrollView.hidden = areaItems.count == 0;
+    }
     UIImageSymbolConfiguration *chipSymbolConfig =
         [UIImageSymbolConfiguration configurationWithPointSize:11.0 weight:UIImageSymbolWeightSemibold];
     UIImage *chipPinImage = [UIImage systemImageNamed:@"mappin" withConfiguration:chipSymbolConfig];
@@ -1132,14 +1166,17 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
     for (NSDictionary *area in areaItems) {
         UIButton *chip = [UIButton buttonWithType:UIButtonTypeSystem];
         chip.translatesAutoresizingMaskIntoConstraints = NO;
-        chip.backgroundColor = [UIColor.systemBackgroundColor colorWithAlphaComponent:0.80];
+        chip.backgroundColor = self.nearbyDiscoveryPresentation ? AppBackgroundClr : [UIColor.systemBackgroundColor colorWithAlphaComponent:0.80];
         chip.tintColor = PPLocationPickerPrimaryTextColor();
         PPApplyContinuousCorners(chip, 14.0);
         // Border removed — chip background provides separation against map.
         [chip setImage:chipPinImage forState:UIControlStateNormal];
         chip.imageView.tintColor = PPLocationPickerAccentColor();
         [chip setTitle:area[@"name"] forState:UIControlStateNormal];
-        chip.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
+        chip.titleLabel.font = self.nearbyDiscoveryPresentation
+            ? ([GM MidFontWithSize:13] ?: [UIFont systemFontOfSize:13 weight:UIFontWeightMedium])
+            : [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
+        if (self.nearbyDiscoveryPresentation) [chip.heightAnchor constraintGreaterThanOrEqualToConstant:44.0].active = YES;
         chip.contentEdgeInsets = UIEdgeInsetsMake(PPSpaceXS, PPSpaceSM, PPSpaceXS, PPSpaceSM);
         chip.titleEdgeInsets = UIEdgeInsetsMake(0.0, 4.0, 0.0, -4.0);
 
@@ -1443,7 +1480,14 @@ typedef NS_ENUM(NSUInteger, PPLocationPickerDisplayState) {
         [self.dockStackView systemLayoutSizeFittingSize:fittingSize
                          withHorizontalFittingPriority:UILayoutPriorityRequired
                                verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
-    CGFloat desiredHeight = MAX(200.0, contentSize.height + (PPSpaceBase * 2.0));
+    CGFloat actionHeight = 0.0;
+    if (self.nearbyDiscoveryPresentation) {
+        CGFloat buttonWidth = MAX(1.0, CGRectGetWidth(self.dockContainerView.bounds) - 24.0);
+        CGSize buttonSize = [self.confirmButton sizeThatFits:CGSizeMake(buttonWidth, CGFLOAT_MAX)];
+        actionHeight = MAX(PPButtonHeightLG, buttonSize.height) + 16.0;
+    }
+    CGFloat desiredHeight = MAX(self.nearbyDiscoveryPresentation ? 160.0 : 200.0,
+                               contentSize.height + (PPSpaceBase * 2.0) + actionHeight);
     CGFloat safeHeight = CGRectGetHeight(self.view.safeAreaLayoutGuide.layoutFrame);
     CGFloat heightRatio = self.traitCollection.verticalSizeClass == UIUserInterfaceSizeClassCompact ? 0.60 : 0.54;
     CGFloat maximumHeight = MAX(180.0, floor(safeHeight * heightRatio));

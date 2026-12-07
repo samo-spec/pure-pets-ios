@@ -4,6 +4,7 @@
 #import "PPFormEngine.h"
 #import "PPDesignTokens.h"
 #import <Pure_Pets-Swift.h>
+#import <math.h>
 
 static UIFont *PPExitFont(CGFloat size, UIFontTextStyle style, BOOL bold) {
     UIFont *base = bold ? [GM boldFontWithSize:size] : [GM MidFontWithSize:size];
@@ -45,24 +46,24 @@ static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
     self = [super initWithFrame:CGRectZero];
     if (!self) return nil;
     self.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
-    self.layer.cornerRadius = PPCornerSmall;
+    self.layer.cornerRadius = 10.0;
     self.layer.cornerCurve = kCACornerCurveContinuous;
-    self.layer.borderWidth = 1;
+    self.layer.borderWidth = 0;
     self.symbolPlate = [UIView new];
-    self.symbolPlate.layer.cornerRadius = PPCornerSmall;
+    self.symbolPlate.layer.cornerRadius = 9.0;
     self.symbolPlate.layer.cornerCurve = kCACornerCurveContinuous;
     self.symbol = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:icon
-        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightMedium]]];
+        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIImageSymbolWeightMedium]]];
     self.symbol.contentMode = UIViewContentModeScaleAspectFit;
     self.symbol.translatesAutoresizingMaskIntoConstraints = NO;
     [self.symbolPlate addSubview:self.symbol];
     [NSLayoutConstraint activateConstraints:@[
-        [self.symbolPlate.widthAnchor constraintEqualToConstant:36],
-        [self.symbolPlate.heightAnchor constraintEqualToConstant:36],
+        [self.symbolPlate.widthAnchor constraintEqualToConstant:32],
+        [self.symbolPlate.heightAnchor constraintEqualToConstant:32],
         [self.symbol.centerXAnchor constraintEqualToAnchor:self.symbolPlate.centerXAnchor],
         [self.symbol.centerYAnchor constraintEqualToAnchor:self.symbolPlate.centerYAnchor],
-        [self.symbol.widthAnchor constraintEqualToConstant:22],
-        [self.symbol.heightAnchor constraintEqualToConstant:22]
+        [self.symbol.widthAnchor constraintEqualToConstant:18],
+        [self.symbol.heightAnchor constraintEqualToConstant:18]
     ]];
     self.reasonLabel = PPExitLabel(reason, 16, UIFontTextStyleBody, NO, UIColor.ppTextPrimary);
     self.indicator = [UIImageView new];
@@ -71,7 +72,7 @@ static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
     [self.indicator.heightAnchor constraintEqualToConstant:22].active = YES;
     UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[self.symbolPlate, self.reasonLabel, self.indicator]];
     row.alignment = UIStackViewAlignmentCenter;
-    row.spacing = PPSpaceMD;
+    row.spacing = 10.0;
     row.semanticContentAttribute = self.semanticContentAttribute;
     row.translatesAutoresizingMaskIntoConstraints = NO;
     row.userInteractionEnabled = NO;
@@ -90,13 +91,14 @@ static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
 }
 - (void)renderSelection:(BOOL)selected {
     self.selected = selected;
-    self.backgroundColor = selected ? UIColor.ppSoftRose : UIColor.ppSurface;
+    self.backgroundColor = selected ? UIColor.ppSoftRose : UIColor.clearColor;
     self.symbolPlate.backgroundColor = selected ? UIColor.ppSurface : UIColor.ppSecondarySurface;
     self.symbol.tintColor = selected ? UIColor.ppAccentText : UIColor.ppTextSecondary;
     self.reasonLabel.textColor = selected ? UIColor.ppAccentText : UIColor.ppTextPrimary;
     self.indicator.image = [UIImage systemImageNamed:selected ? @"checkmark.circle.fill" : @"circle"];
     self.indicator.tintColor = selected ? UIColor.ppAccentText : UIColor.ppTextSecondary;
     UIColor *border = selected ? UIColor.ppAccentText : UIColor.ppSurfaceBorder;
+    self.layer.borderWidth = selected || self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh ? 1.0 : 0.0;
     self.layer.borderColor = [border resolvedColorWithTraitCollection:self.traitCollection].CGColor;
     self.accessibilityTraits = UIAccessibilityTraitButton | (selected ? UIAccessibilityTraitSelected : 0);
 }
@@ -122,9 +124,45 @@ static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
 @property (nonatomic, strong) UIStackView *actionStack;
 @property (nonatomic, strong) UILabel *errorLabel;
 @property (nonatomic, assign) BOOL isSigningOut;
+@property (nonatomic, strong) UIStackView *contentStack;
+@property (nonatomic, strong) UIStackView *feedbackStack;
+@property (nonatomic, strong) UIButton *feedbackToggle;
+@property (nonatomic, assign) BOOL feedbackExpanded;
+@property (nonatomic, assign) CGFloat preferredDetentHeight;
+@property (nonatomic, assign) BOOL dismissing;
+
 @end
 
 @implementation LeaveFeedbackViewController
+
+- (void)pp_presentFrom:(UIViewController *)presenter {
+    if (presenter.presentedViewController || presenter.isBeingDismissed) return;
+    self.modalPresentationStyle = UIModalPresentationPageSheet;
+    self.preferredDetentHeight = 290.0;
+    if (@available(iOS 15.0, *)) {
+        UISheetPresentationController *sheet = self.sheetPresentationController;
+        if (@available(iOS 16.0, *)) {
+            __weak typeof(self) weakSelf = self;
+            sheet.detents = @[
+                [UISheetPresentationControllerDetent customDetentWithIdentifier:@"pp.logout.content"
+                    resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> context) {
+                        CGFloat desired = weakSelf.preferredDetentHeight;
+                        return MIN(MAX(250.0, desired), context.maximumDetentValue * 0.94);
+                    }],
+                UISheetPresentationControllerDetent.largeDetent
+            ];
+            sheet.selectedDetentIdentifier = @"pp.logout.content";
+        } else {
+            sheet.detents = @[UISheetPresentationControllerDetent.mediumDetent,
+                              UISheetPresentationControllerDetent.largeDetent];
+            sheet.selectedDetentIdentifier = UISheetPresentationControllerDetentIdentifierMedium;
+        }
+        sheet.prefersGrabberVisible = YES;
+        sheet.preferredCornerRadius = 28.0;
+        sheet.prefersScrollingExpandsWhenScrolledToEdge = YES;
+    }
+    [presenter presentViewController:self animated:YES completion:nil];
+}
 
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -140,17 +178,17 @@ static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
 - (UIView *)pp_header {
     UIView *plate = [UIView new];
     plate.backgroundColor = UIColor.ppSoftRose;
-    plate.layer.cornerRadius = PPCorner16;
+    plate.layer.cornerRadius = 14.0;
     plate.layer.cornerCurve = kCACornerCurveContinuous;
     UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"rectangle.portrait.and.arrow.right"
-        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:27 weight:UIImageSymbolWeightMedium]]];
+        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:23 weight:UIImageSymbolWeightMedium]]];
     icon.tintColor = UIColor.ppAccentText;
     icon.contentMode = UIViewContentModeScaleAspectFit;
     icon.translatesAutoresizingMaskIntoConstraints = NO;
     [plate addSubview:icon];
     [NSLayoutConstraint activateConstraints:@[
-        [plate.widthAnchor constraintEqualToConstant:56],
-        [plate.heightAnchor constraintEqualToConstant:56],
+        [plate.widthAnchor constraintEqualToConstant:48],
+        [plate.heightAnchor constraintEqualToConstant:48],
         [icon.centerXAnchor constraintEqualToAnchor:plate.centerXAnchor],
         [icon.centerYAnchor constraintEqualToAnchor:plate.centerYAnchor],
         [icon.widthAnchor constraintEqualToConstant:32],
@@ -162,8 +200,11 @@ static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
     title.accessibilityTraits |= UIAccessibilityTraitHeader;
     UILabel *subtitle = PPExitLabel(kLang(@"logout_feedback_optional"), 14, UIFontTextStyleSubheadline, NO, UIColor.ppTextSecondary);
     UIStackView *copy = PPExitStack(@[title, subtitle], PPSpaceXS);
-    UIStackView *header = PPExitStack(@[plate, copy], PPSpaceMD);
-    header.alignment = UIStackViewAlignmentLeading;
+    UIStackView *header = PPExitStack(@[plate, copy], 12.0);
+    BOOL largeType = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
+    header.axis = largeType ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+    header.alignment = largeType ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
+    [plate setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     return header;
 }
 
@@ -175,7 +216,7 @@ static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
     style.groupedMode = NO;
     style.hideAccentStrip = YES;
     style.accentTop = 0;
-    style.fieldBackgroundColor = UIColor.ppSurface;
+    style.fieldBackgroundColor = [GM AppForegroundColor];
     style.fieldBorderColor = UIColor.ppSurfaceBorder;
     style.fieldBorderWidth = 1;
     style.accentColor = UIColor.ppAccentText;
@@ -217,8 +258,10 @@ static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
     config.attributedTitle = [[NSAttributedString alloc] initWithString:title
         attributes:@{NSFontAttributeName:PPExitFont(17, UIFontTextStyleHeadline, YES)}];
     config.baseForegroundColor = primary ? UIColor.whiteColor : UIColor.ppTextPrimary;
-    config.background.backgroundColor = primary ? UIColor.ppPrimary : UIColor.ppSecondarySurface;
-    config.background.cornerRadius = PPCornerSmall;
+    config.background.backgroundColor = primary ? UIColor.ppPrimary : [GM AppForegroundColor];
+    config.background.strokeColor = primary ? UIColor.clearColor : UIColor.ppSurfaceBorder;
+    config.background.strokeWidth = primary ? 0 : 1;
+    config.background.cornerRadius = 13.0;
     config.cornerStyle = UIButtonConfigurationCornerStyleFixed;
     config.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceMD, PPSpaceSM, PPSpaceMD, PPSpaceSM);
     config.titleAlignment = UIButtonConfigurationTitleAlignmentCenter;
@@ -233,7 +276,8 @@ static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
 - (void)pp_buildUI {
     self.scrollView = [UIScrollView new];
     self.scrollView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.scrollView.alwaysBounceVertical = YES;
+    self.scrollView.alwaysBounceVertical = NO;
+    self.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
     self.scrollView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
     [self.view addSubview:self.scrollView];
     NSArray *symbols = @[@"bell.slash", @"hand.thumbsdown", @"moon.zzz", @"ellipsis.bubble"];
@@ -249,8 +293,29 @@ static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
     self.feedbackForm = [self pp_feedbackForm];
     self.errorLabel = PPExitLabel(@"", 14, UIFontTextStyleFootnote, NO, UIColor.ppError);
     self.errorLabel.hidden = YES;
-    UIStackView *content = PPExitStack(@[[self pp_header], PPExitStack(controls, PPSpaceSM),
-        self.feedbackForm, self.errorLabel], PPSpaceBase);
+    UIStackView *reasonsStack = PPExitStack(controls, 2.0);
+    UIView *reasonSurface = [UIView new];
+    reasonSurface.backgroundColor = [GM AppForegroundColor];
+    reasonSurface.layer.cornerRadius = 14.0;
+    reasonSurface.layer.cornerCurve = kCACornerCurveContinuous;
+    [reasonSurface addSubview:reasonsStack];
+    [NSLayoutConstraint activateConstraints:@[
+        [reasonsStack.leadingAnchor constraintEqualToAnchor:reasonSurface.leadingAnchor constant:4.0],
+        [reasonsStack.trailingAnchor constraintEqualToAnchor:reasonSurface.trailingAnchor constant:-4.0],
+        [reasonsStack.topAnchor constraintEqualToAnchor:reasonSurface.topAnchor constant:4.0],
+        [reasonsStack.bottomAnchor constraintEqualToAnchor:reasonSurface.bottomAnchor constant:-4.0]
+    ]];
+    UILabel *privacy = PPExitLabel(kLang(@"logout_feedback_local_only"), 13, UIFontTextStyleFootnote, NO, UIColor.ppTextSecondary);
+    self.feedbackStack = PPExitStack(@[privacy, reasonSurface, self.feedbackForm], 10.0);
+
+    self.feedbackToggle = [UIButton buttonWithType:UIButtonTypeSystem];
+    [self.feedbackToggle addTarget:self action:@selector(pp_toggleFeedback) forControlEvents:UIControlEventTouchUpInside];
+    [self.feedbackToggle.heightAnchor constraintGreaterThanOrEqualToConstant:44.0].active = YES;
+    self.feedbackToggle.accessibilityIdentifier = @"logout.feedback.toggle";
+    [self pp_updateFeedbackToggle];
+
+    self.contentStack = PPExitStack(@[[self pp_header], self.feedbackToggle, self.errorLabel], 12.0);
+    UIStackView *content = self.contentStack;
     [self.scrollView addSubview:content];
 
     self.logoutButton = [self pp_buttonWithTitle:kLang(@"logout") primary:YES action:@selector(logoutTapped)];
@@ -279,6 +344,62 @@ static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
     [self pp_adaptActions];
 }
 
+- (void)pp_updateFeedbackToggle {
+    UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
+    config.attributedTitle = [[NSAttributedString alloc] initWithString:kLang(@"logout_feedback_expand")
+        attributes:@{NSFontAttributeName:PPExitFont(15, UIFontTextStyleBody, YES)}];
+    config.image = [UIImage systemImageNamed:self.feedbackExpanded ? @"chevron.up" : @"chevron.down"
+        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:12 weight:UIImageSymbolWeightSemibold]];
+    config.imagePlacement = NSDirectionalRectEdgeTrailing;
+    config.imagePadding = 10.0;
+    config.baseForegroundColor = UIColor.ppTextSecondary;
+    config.background.backgroundColor = [GM AppForegroundColor];
+    config.background.cornerRadius = 12.0;
+    config.contentInsets = NSDirectionalEdgeInsetsMake(10, 12, 10, 12);
+    config.titleLineBreakMode = NSLineBreakByWordWrapping;
+    self.feedbackToggle.configuration = config;
+    self.feedbackToggle.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+    self.feedbackToggle.accessibilityValue = kLang(self.feedbackExpanded ? @"logout_feedback_expanded" : @"logout_feedback_collapsed");
+}
+
+- (void)pp_toggleFeedback {
+    if (self.isSigningOut || self.dismissing) return;
+    self.feedbackExpanded = !self.feedbackExpanded;
+    if (!self.feedbackExpanded) [self.view endEditing:YES];
+    if (self.feedbackExpanded) {
+        [self.contentStack insertArrangedSubview:self.feedbackStack atIndex:2];
+    } else {
+        [self.contentStack removeArrangedSubview:self.feedbackStack];
+        [self.feedbackStack removeFromSuperview];
+    }
+    [self pp_updateFeedbackToggle];
+    [self.view setNeedsLayout];
+    if (@available(iOS 15.0, *)) {
+        UISheetPresentationController *sheet = self.sheetPresentationController;
+        if (@available(iOS 16.0, *)) {
+            // Refit the content detent; the full height remains available by dragging.
+            [sheet animateChanges:^{ sheet.selectedDetentIdentifier = @"pp.logout.content"; }];
+        } else {
+            [sheet animateChanges:^{ sheet.selectedDetentIdentifier = self.feedbackExpanded
+                ? UISheetPresentationControllerDetentIdentifierLarge : UISheetPresentationControllerDetentIdentifierMedium; }];
+        }
+    }
+    UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, self.feedbackToggle);
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGFloat width = CGRectGetWidth(self.contentStack.bounds);
+    if (width <= 0) return;
+    CGSize size = [self.contentStack systemLayoutSizeFittingSize:CGSizeMake(width, UILayoutFittingCompressedSize.height)
+        withHorizontalFittingPriority:UILayoutPriorityRequired verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+    CGFloat desired = ceil(size.height + CGRectGetHeight(self.actionStack.bounds) + PPSpaceBase * 2 + PPSpaceSM * 2 + 12);
+    if (fabs(self.preferredDetentHeight - desired) > 2.0) {
+        self.preferredDetentHeight = desired;
+        if (@available(iOS 16.0, *)) [self.sheetPresentationController invalidateDetents];
+    }
+}
+
 - (void)pp_adaptActions {
     self.actionStack.axis = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory)
         ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
@@ -292,6 +413,7 @@ static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
         [control renderSelection:control.tag == self.selectedReasonIndex];
         control.enabled = !self.isSigningOut;
     }
+    self.feedbackToggle.enabled = !self.isSigningOut;
     self.logoutButton.enabled = !self.isSigningOut;
     self.cancelButton.enabled = !self.isSigningOut;
     self.modalInPresentation = self.isSigningOut;
@@ -302,7 +424,7 @@ static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
 }
 - (void)reasonTapped:(PPExitReasonControl *)sender {
     if (self.isSigningOut) return;
-    self.selectedReasonIndex = sender.tag;
+    self.selectedReasonIndex = self.selectedReasonIndex == sender.tag ? -1 : sender.tag;
     [self.customReasonField resignFirstResponder];
     [self pp_render];
 }
@@ -311,6 +433,9 @@ static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
     return YES;
 }
 - (void)textViewDidBeginEditing:(UITextView *)textView {
+    if (@available(iOS 15.0, *)) {
+        self.sheetPresentationController.selectedDetentIdentifier = UISheetPresentationControllerDetentIdentifierLarge;
+    }
     dispatch_async(dispatch_get_main_queue(), ^{
         [self.view layoutIfNeeded];
         CGRect rect = [textView convertRect:textView.bounds toView:self.scrollView];
@@ -318,11 +443,13 @@ static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
     });
 }
 - (void)cancelTapped {
-    if (!self.isSigningOut) [self dismissViewControllerAnimated:YES completion:nil];
+    if (self.isSigningOut || self.dismissing) return;
+    self.dismissing = YES;
+    [self dismissViewControllerAnimated:YES completion:nil];
 }
 
 - (void)logoutTapped {
-    if (self.isSigningOut) return;
+    if (self.isSigningOut || self.dismissing) return;
     [self.view endEditing:YES];
     NSString *selectedReason = self.selectedReasonIndex >= 0 ? self.reasons[self.selectedReasonIndex] : @"";
     NSString *typedReason = [self.feedbackForm valueForIdentifier:@"logout.feedback"];

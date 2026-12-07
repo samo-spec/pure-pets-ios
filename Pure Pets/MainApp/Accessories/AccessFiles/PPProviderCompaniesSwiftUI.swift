@@ -367,7 +367,7 @@ struct PPProviderCompaniesScreen: View {
                     Image(systemName: "chevron.backward")
                         .font(.system(size: 17, weight: .bold))
                         .frame(width: 44, height: 44)
-                        .modifier(PPStorefrontControlSurface())
+                        .ppNavigationControlSurface()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(PPProviderStorefrontL10n.text("Back"))
@@ -383,7 +383,7 @@ struct PPProviderCompaniesScreen: View {
                 Image(systemName: store.prefersCompactLayout ? "square.grid.2x2" : "list.bullet")
                     .font(.system(size: 17, weight: .semibold))
                     .frame(width: 44, height: 44)
-                    .modifier(PPStorefrontControlSurface(emphasized: store.prefersCompactLayout))
+                    .ppNavigationControlSurface(fill: store.prefersCompactLayout ? Color.ppPrimary.opacity(0.10) : Color.ppSurfaceElevated, stroke: store.prefersCompactLayout ? Color.ppPrimary.opacity(0.32) : Color.ppSurfaceBorder)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(PPProviderStorefrontL10n.text(store.prefersCompactLayout

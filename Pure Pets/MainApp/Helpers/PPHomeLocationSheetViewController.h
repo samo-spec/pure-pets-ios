@@ -16,6 +16,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface PPHomeLocationSheetViewController : UIViewController
 
+- (void)pp_presentFrom:(UIViewController *)presenter completion:(nullable void (^)(void))completion;
+
 @property (nonatomic, copy) NSString *sheetTitleText;
 @property (nonatomic, copy) NSString *sheetSubtitleText;
 @property (nonatomic, copy) NSString *currentLocationTitle;

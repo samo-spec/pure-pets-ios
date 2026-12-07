@@ -19,12 +19,20 @@ class PassportTests(unittest.TestCase):
         self.assertIn('.id(order.id)', PRIMARY)
         self.assertIn('home.hero.primaryAction', PRIMARY)
     def test_causal_motion_only_on_confirmed_status(self):
-        self.assertIn('enabled: statusMotionAllowed && featured != nil', PRIMARY)
+        self.assertIn('enabled: statusMotionAllowed && isOrder', PRIMARY)
+        self.assertIn('primaryHeadlineBlock(headline, explanation: explanation, isOrder: true)', PRIMARY)
+        self.assertIn('primaryHeadlineBlock(headline, explanation: explanation, isOrder: false)', PRIMARY)
         self.assertIn('allowsOrderMotion && !reduceMotion && !voiceOverEnabled && !switchControlEnabled && scenePhase == .active', V)
         self.assertIn('.contentTransition(.opacity)', V)
         self.assertIn('.animation(.easeInOut(duration: 0.18), value: value)', V)
         self.assertIn('if #available(iOS 16.0, *), enabled', V)
-        self.assertNotIn('TimelineView', V)
+        # The requested decorative halo is the only local timeline; order
+        # status transitions and the surrounding panel remain finite/static.
+        halo = V.split('private var primaryEmblemHalo:',1)[1].split('private var primaryAction:',1)[0]
+        self.assertEqual(V.count('TimelineView('),1)
+        self.assertIn('TimelineView(',halo)
+        self.assertIn('if orbitMotionAllowed',halo)
+        self.assertNotIn('TimelineView',PRIMARY)
     def test_compact_identity_is_opt_in(self):
         self.assertIn('passportStyle: true', H)
         self.assertIn('var passportStyle = false', C)

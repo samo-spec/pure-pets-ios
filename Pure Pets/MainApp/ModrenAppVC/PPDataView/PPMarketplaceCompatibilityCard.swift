@@ -31,12 +31,17 @@ struct PPMarketplaceCompatibilityCard: View {
         usesQuantity && stockLimit == 0
     }
 
+    private var usesProductMedia: Bool {
+        usesQuantity || viewModel.modelObject is PetAccessory ||
+            context == .forMarket || context == .forFood || context == .forContextAccessory
+    }
+
     private var usesContainedMedia: Bool {
-        if usesQuantity || viewModel.modelObject is PetAccessory ||
-            context == .forMarket || context == .forFood || context == .forContextAccessory {
-            return false
-        }
-        return PPUniversalCellSwiftUIBridge.prefersContainedImage(for: viewModel)
+        usesProductMedia || PPUniversalCellSwiftUIBridge.prefersContainedImage(for: viewModel)
+    }
+
+    private var mediaImageInset: CGFloat {
+        usesContainedMedia && !usesProductMedia ? PPSpace.md : 0
     }
 
     private var metadataText: String? {
@@ -45,6 +50,16 @@ struct PPMarketplaceCompatibilityCard: View {
 
     private var metadataSystemImage: String? {
         PPUniversalCellSwiftUIBridge.metadataSystemImage(for: viewModel)
+    }
+
+    private var showsMediaMeasurement: Bool {
+        usesProductMedia && viewModel.modelObject is PetAccessory &&
+            PPUniversalMediaMeasurement.canOverlay(
+                text: metadataText, symbol: metadataSystemImage,
+                dynamicTypeSize: dynamicTypeSize, compact: layout == .compact,
+                hasCompetingNotices: !viewModel.badgeText.isEmpty,
+                hasVideo: viewModel.isVideoMedia
+            )
     }
 
     private var showsSaveForLater: Bool {
@@ -58,7 +73,7 @@ struct PPMarketplaceCompatibilityCard: View {
     var body: some View {
         layoutContent
         .background(
-            Color.ppMarketplaceSurface,
+            Color.ppForeground,
             in: RoundedRectangle(cornerRadius: HomeVisualTokens.universalCardCorner, style: .continuous)
         )
         .clipShape(
@@ -79,11 +94,6 @@ struct PPMarketplaceCompatibilityCard: View {
                 )
             )
         }
-        .shadow(
-            color: Color.black.opacity(colorScheme == .dark ? 0.13 : 0.045),
-            radius: 13,
-            y: 6
-        )
         .contentShape(
             RoundedRectangle(cornerRadius: HomeVisualTokens.universalCardCorner, style: .continuous)
         )
@@ -122,7 +132,7 @@ struct PPMarketplaceCompatibilityCard: View {
         if layout == .compact && !dynamicTypeSize.isAccessibilitySize {
             return AnyView(
                 HStack(alignment: .top, spacing: 8) {
-                    media.frame(width: 120)
+                    media.frame(width: 120).frame(minHeight: 140, maxHeight: .infinity)
                     information
                         .padding(.vertical, 8)
                         .padding(.trailing, 8)
@@ -132,7 +142,7 @@ struct PPMarketplaceCompatibilityCard: View {
         }
         return AnyView(
             VStack(alignment: .leading, spacing: 0) {
-                media.frame(height: mediaHeight)
+                media.frame(maxWidth: .infinity).frame(height: mediaHeight)
                 information
                     .padding(8)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -141,27 +151,35 @@ struct PPMarketplaceCompatibilityCard: View {
     }
 
     private var media: some View {
-        ZStack {
-            (usesQuantity ? Color.ppSecondarySurface : Color(uiColor: .secondarySystemBackground))
-
-            if let image = viewModel.image ?? viewModel.placeholder,
-               viewModel.imageURL?.isEmpty != false {
-                Image(uiImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: usesContainedMedia ? .fit : .fill)
-                    .padding(usesContainedMedia ? PPSpace.md : 0)
-            } else {
-                AppRemoteImage(
-                    urlString: viewModel.imageURL,
-                    cacheKey: viewModel.modelID,
-                    displaySize: remoteImageSize,
-                    contentMode: usesContainedMedia ? .fit : .fill,
-                    showsRetryAction: true
-                )
-                .padding(usesContainedMedia ? PPSpace.md : 0)
+        (usesQuantity ? Color.ppSecondarySurface : Color(uiColor: .secondarySystemBackground))
+            .overlay(alignment: .center) {
+                Group {
+                    if usesProductMedia {
+                        PPMarketplaceAdaptiveProductMedia(
+                            url: viewModel.imageURL, cacheKey: viewModel.modelID,
+                            size: remoteImageSize, localImage: viewModel.image,
+                            placeholder: viewModel.placeholder
+                        )
+                        .id(viewModel.imageURL ?? viewModel.modelID ?? "")
+                    } else if let image = viewModel.image ?? viewModel.placeholder,
+                       viewModel.imageURL?.isEmpty != false {
+                        Image(uiImage: image)
+                            .resizable()
+                            .aspectRatio(contentMode: usesContainedMedia ? .fit : .fill)
+                    } else {
+                        AppRemoteImage(
+                            urlString: viewModel.imageURL,
+                            cacheKey: viewModel.modelID,
+                            displaySize: remoteImageSize,
+                            contentMode: usesContainedMedia ? .fit : .fill,
+                            showsRetryAction: true
+                        )
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                .padding(mediaImageInset)
             }
-        }
-        .clipped()
+        .clipShape(PPUniversalMediaRoundedShape(topRadius: PPUniversalCardMetrics.mediaCornerRadius, bottomRadius: PPUniversalCardMetrics.mediaCornerRadius))
         .overlay(alignment: .topLeading) {
             if !viewModel.badgeText.isEmpty {
                 Text(viewModel.badgeText)
@@ -181,7 +199,10 @@ struct PPMarketplaceCompatibilityCard: View {
                 .padding(PPSpace.sm)
         }
         .overlay(alignment: .bottomTrailing) {
-            if viewModel.isVideoMedia {
+            if showsMediaMeasurement, let text = metadataText, let symbol = metadataSystemImage {
+                PPUniversalMediaMeasurementBadge(text: text, symbol: symbol)
+                    .padding(6)
+            } else if viewModel.isVideoMedia {
                 Button {
                     bridge.playVideo(for: viewModel)
                 } label: {
@@ -216,56 +237,15 @@ struct PPMarketplaceCompatibilityCard: View {
                 bridge.toggleSaveForLater(for: viewModel)
                 isSavedForLater.toggle()
             } label: {
-                ZStack {
-                    Circle()
-                        .fill(
-                            isSavedForLater
-                                ? Color(uiColor: bridge.accentColor).opacity(colorScheme == .dark ? 0.22 : 0.14)
-                                : (colorScheme == .dark ? Color.black.opacity(0.52) : Color.white.opacity(0.88))
-                        )
-                        .background(.ultraThinMaterial, in: Circle())
-
-                    Circle()
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: isSavedForLater
-                                    ? [
-                                        Color(uiColor: bridge.accentColor).opacity(colorScheme == .dark ? 0.85 : 0.75),
-                                        Color(uiColor: bridge.accentColor).opacity(colorScheme == .dark ? 0.40 : 0.30)
-                                    ]
-                                    : [
-                                        Color.white.opacity(colorScheme == .dark ? 0.35 : 0.90),
-                                        Color.white.opacity(colorScheme == .dark ? 0.10 : 0.30)
-                                    ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: isSavedForLater ? 1.0 : 0.85
-                        )
-
-                    Image(systemName: isSavedForLater ? "bookmark.fill" : "bookmark")
-                        .font(.system(size: 14.5, weight: isSavedForLater ? .bold : .semibold))
-                        .foregroundStyle(
-                            isSavedForLater
-                                ? Color(uiColor: bridge.accentColor)
-                                : (colorScheme == .dark ? Color.white.opacity(0.92) : Color.black.opacity(0.78))
-                        )
-                        .scaleEffect(isSavedForLater ? 1.05 : 1.0)
-                }
-                .frame(width: 32, height: 32)
-                .shadow(
-                    color: isSavedForLater
-                        ? Color(uiColor: bridge.accentColor).opacity(colorScheme == .dark ? 0.40 : 0.28)
-                        : Color.black.opacity(colorScheme == .dark ? 0.40 : 0.10),
-                    radius: isSavedForLater ? 6 : 4,
-                    x: 0,
-                    y: isSavedForLater ? 2 : 1.5
-                )
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+                Image(systemName: isSavedForLater ? "bookmark.fill" : "bookmark")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(isSavedForLater ? Color(uiColor: bridge.accentColor) : Color.ppTextPrimary)
+                    .frame(width: PPUniversalCardMetrics.minimumTouchTarget, height: PPUniversalCardMetrics.minimumTouchTarget)
+                    .background(PPUniversalCardUtilitySurface(selected: isSavedForLater, tint: Color(uiColor: bridge.accentColor)))
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .animation(.spring(response: 0.28, dampingFraction: 0.72), value: isSavedForLater)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isSavedForLater)
             .accessibilityLabel(
                 PPMarketplaceText.localized(
                     isSavedForLater
@@ -283,16 +263,17 @@ struct PPMarketplaceCompatibilityCard: View {
                 accentColor: bridge.accentColor
             )
             .frame(width: 44, height: 44)
+            .background(PPUniversalCardUtilitySurface())
         }
     }
 
     private var information: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(viewModel.title)
-                .font(HomeFont.subheadline())
+                .font(.custom("Beiruti-Bold", size: 18, relativeTo: .headline))
                 .foregroundStyle(Color.ppMarketplaceTextPrimary)
                 .multilineTextAlignment(.leading)
-                .lineLimit(layout == .focus ? 3 : 1)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : (layout == .focus ? 3 : 2))
                 .minimumScaleFactor(0.85)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -312,7 +293,7 @@ struct PPMarketplaceCompatibilityCard: View {
 
             HStack(alignment: .firstTextBaseline, spacing: PPSpace.xs) {
                 Text(viewModel.priceText)
-                    .font(HomeFont.bold(layout == .focus ? 22 : 18))
+                    .font(.custom("Beiruti-Bold", size: layout == .focus ? 26 : 24, relativeTo: .title2))
                     .foregroundStyle(Color.ppMarketplaceTextPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
@@ -327,7 +308,7 @@ struct PPMarketplaceCompatibilityCard: View {
                 Spacer(minLength: 0)
             }
 
-            if !viewModel.availabilityText.isEmpty || (viewModel.variantInfoText?.isEmpty == false) || (metadataText?.isEmpty == false) {
+            if !viewModel.availabilityText.isEmpty || (viewModel.variantInfoText?.isEmpty == false) || (!showsMediaMeasurement && metadataText?.isEmpty == false) {
                 HStack(alignment: .center, spacing: 4) {
                     if !viewModel.availabilityText.isEmpty {
                         Text(viewModel.availabilityText)
@@ -347,7 +328,7 @@ struct PPMarketplaceCompatibilityCard: View {
                             .lineLimit(1)
                     }
 
-                    if let meta = metadataText, !meta.isEmpty {
+                    if !showsMediaMeasurement, let meta = metadataText, !meta.isEmpty {
                         if let icon = metadataSystemImage, !icon.isEmpty {
                             Label(meta, systemImage: icon)
                                 .foregroundStyle(Color.ppMarketplaceTextSecondary)
@@ -409,7 +390,7 @@ struct PPMarketplaceCompatibilityCard: View {
     }
 
     private var actionHeight: CGFloat {
-        dynamicTypeSize.isAccessibilitySize ? 46 : 34
+        PPProductCardActionMetrics.height(for: dynamicTypeSize)
     }
 
     private func actionLabel(title: String, symbol: String, loading: Bool = false) -> some View {
@@ -418,7 +399,8 @@ struct PPMarketplaceCompatibilityCard: View {
             symbol: symbol,
             height: actionHeight,
             tint: usesQuantity ? .ppPrimary : Color(uiColor: bridge.accentColor),
-            isProcessing: loading
+            isProcessing: loading,
+            prominent: usesQuantity && quantity > 0 && !isUnavailable
         )
     }
 
@@ -491,8 +473,9 @@ struct PPMarketplaceCompatibilityCard: View {
         }
         .frame(height: actionHeight)
         .padding(.horizontal, PPSpace.xs)
+        .foregroundStyle(Color.white)
         .background(
-            Color.ppSecondarySurface,
+            Color.ppPrimary,
             in: RoundedRectangle(cornerRadius: 9, style: .continuous)
         )
     }
@@ -505,7 +488,7 @@ struct PPMarketplaceCompatibilityCard: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Color(uiColor: bridge.accentColor))
+                .foregroundStyle(Color.white)
                 .frame(width: 44, height: 44)
         }
         .buttonStyle(.plain)
@@ -661,7 +644,7 @@ private struct PPMarketplaceCompatibilityFavorite: UIViewRepresentable {
 
     func makeUIView(context: Context) -> FavoriteFloatingButton {
         let button = FavoriteFloatingButton(type: .custom)
-        button.hidesBackground = false
+        button.hidesBackground = true
         return button
     }
 
@@ -683,5 +666,53 @@ private struct PPMarketplaceCompatibilityFavorite: UIViewRepresentable {
 
     final class Coordinator {
         var signature = ""
+    }
+}
+
+// Compatibility path keeps AppRemoteImage's loading/error/retry UI, then
+// overlays the same product canvas as the modern Universal Cell.
+private struct PPMarketplaceAdaptiveProductMedia: View {
+    let url: String?
+    let cacheKey: String?
+    let size: CGSize
+    let localImage: UIImage?
+    let placeholder: UIImage?
+    @State private var loaded: UIImage?
+
+    var body: some View {
+        if (url ?? "").isEmpty {
+            PPMarketplaceAdaptiveProductBitmap(image: localImage ?? placeholder,
+                                                isPlaceholder: localImage == nil)
+        } else {
+            AppRemoteImage(urlString: url, cacheKey: cacheKey, displaySize: size,
+                           contentMode: .fit, showsRetryAction: true,
+                           onImageLoaded: { loaded = $0 })
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay {
+                    if let loaded {
+                        PPMarketplaceAdaptiveProductBitmap(image: loaded, isPlaceholder: false)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .allowsHitTesting(false)
+                    }
+                }
+        }
+    }
+}
+
+private struct PPMarketplaceAdaptiveProductBitmap: UIViewRepresentable {
+    let image: UIImage?
+    let isPlaceholder: Bool
+
+    func makeUIView(context: Context) -> PPUniversalAdaptiveProductImageView {
+        let view = PPUniversalAdaptiveProductImageView()
+        view.contentMode = .scaleAspectFit
+        view.clipsToBounds = true
+        view.adaptiveProductMedia = true
+        return view
+    }
+
+    func updateUIView(_ view: PPUniversalAdaptiveProductImageView, context: Context) {
+        view.adaptivePlaceholder = isPlaceholder ? image : nil
+        view.image = image
     }
 }

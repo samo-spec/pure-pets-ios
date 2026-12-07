@@ -13,7 +13,8 @@ checks={
  'ambient tracks respect scroll phase': zones.count('homeVerticalScrollActive') >= 4,
  'separate carousel observation': 'HomeCarouselSelection' in store and 'HomeSelectedCarousel(selection:' in home and '@Published private(set) var promotionIndex' not in store,
  'public snapshot deduplication': 'pendingPublicEvents[index] = event' in store,
- 'hero avoids per-offset unstructured task': 'Task { @MainActor [weak self] in self?.scheduleMotionUpdate() }' not in hero,
+ 'hero avoids per-frame offset observation and stops mask animation': 'scroll.observe(' not in hero and 'scheduleMotionUpdate' not in hero and 'membrane.removeAnimation(forKey: "home.plate.contour")' in hero,
+ 'feed suppresses implicit animation transactions during active scroll': 'if verticalScrollActive' in home and 'transaction.disablesAnimations = true' in home,
 }
 for name, passed in checks.items(): print(('PASS ' if passed else 'FAIL ')+name)
 assert all(checks.values())

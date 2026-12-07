@@ -720,9 +720,93 @@ typedef NS_ENUM(NSInteger, PPSettingsRowType) {
 
 #pragma mark - SwiftyMax V6 Settings Presentation
 
+// APEX Settings: restrained brand canvas, quiet paper surfaces and
+// selection state that remains readable without color alone.
+static UIColor *PPSettingsStudioCanvasColor(void)
+{
+    return AppBackgroundClr ?: UIColor.systemGroupedBackgroundColor;
+}
+
+static void PPSettingsApplyStudioPanel(UIView *view)
+{
+    view.backgroundColor = AppForgroundColr ?: UIColor.secondarySystemGroupedBackgroundColor;
+    PPApplyContinuousCorners(view, PPCornerMedium);
+    view.layer.borderWidth = 0;
+    view.layer.shadowOpacity = 0;
+}
+
+static void PPSettingsApplyStudioSelection(UIControl *control, BOOL selected)
+{
+    UIColor *accent = AppPrimaryClr ?: UIColor.systemPinkColor;
+    control.backgroundColor = selected ? [accent colorWithAlphaComponent:0.075] : UIColor.clearColor;
+    control.layer.borderWidth = 0;
+    control.layer.shadowOpacity = 0;
+    control.isAccessibilityElement = YES;
+    control.accessibilityTraits = UIAccessibilityTraitButton | (selected ? UIAccessibilityTraitSelected : 0);
+}
+
+static void PPSettingsApplyIndexGroup(UIView *surface, BOOL first, BOOL last)
+{
+    PPSettingsApplyStudioPanel(surface);
+    surface.layer.cornerRadius = first || last ? PPCornerMedium : 0;
+    CACornerMask corners = 0;
+    if (first) corners |= kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
+    if (last) corners |= kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
+    surface.layer.maskedCorners = corners;
+}
+
 static UIColor *PPSettingsV6SurfaceColor(void)
 {
-    return AppForgroundColr ?: UIColor.secondarySystemBackgroundColor;
+    return AppForgroundColr ?: UIColor.secondarySystemGroupedBackgroundColor;
+}
+
+static UILabel *PPSettingsIndexLabel(CGFloat size, UIFontTextStyle style, BOOL bold, UIColor *color)
+{
+    UILabel *label = [UILabel new];
+    UIFont *font = bold ? [GM boldFontWithSize:size] : [GM fontWithSize:size];
+    label.font = [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:font ?: [UIFont systemFontOfSize:size weight:bold ? UIFontWeightSemibold : UIFontWeightRegular]];
+    label.adjustsFontForContentSizeCategory = YES;
+    label.textColor = color;
+    label.numberOfLines = 0;
+    label.textAlignment = [Language alignmentForCurrentLanguage];
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    return label;
+}
+
+static UIStackView *PPSettingsIndexStack(NSArray<UIView *> *views, UILayoutConstraintAxis axis, CGFloat spacing)
+{
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:views];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    stack.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    stack.axis = axis;
+    stack.spacing = spacing;
+    stack.alignment = axis == UILayoutConstraintAxisHorizontal ? UIStackViewAlignmentCenter : UIStackViewAlignmentFill;
+    return stack;
+}
+
+static UIImageView *PPSettingsIndexSymbol(NSString *name, UIColor *tint, CGFloat side)
+{
+    UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:name withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:side * 0.7 weight:UIImageSymbolWeightMedium]]];
+    icon.translatesAutoresizingMaskIntoConstraints = NO;
+    icon.tintColor = tint;
+    icon.contentMode = UIViewContentModeScaleAspectFit;
+    icon.isAccessibilityElement = NO;
+    [NSLayoutConstraint activateConstraints:@[
+        [icon.widthAnchor constraintEqualToConstant:side],
+        [icon.heightAnchor constraintEqualToConstant:side]
+    ]];
+    return icon;
+}
+
+static void PPSettingsIndexPin(UIView *child, UIView *parent, CGFloat horizontal, CGFloat vertical)
+{
+    [parent addSubview:child];
+    [NSLayoutConstraint activateConstraints:@[
+        [child.leadingAnchor constraintEqualToAnchor:parent.leadingAnchor constant:horizontal],
+        [child.trailingAnchor constraintEqualToAnchor:parent.trailingAnchor constant:-horizontal],
+        [child.topAnchor constraintEqualToAnchor:parent.topAnchor constant:vertical],
+        [child.bottomAnchor constraintEqualToAnchor:parent.bottomAnchor constant:-vertical]
+    ]];
 }
 
 static UIColor *PPSettingsV6HairlineColor(void)
@@ -739,11 +823,6 @@ static UIColor *PPSettingsV6BrandWashColor(void)
 }
 
 @interface PPSettingsV6HeroCell : UITableViewCell
-@property (nonatomic, strong) UIView *brandDot;
-@property (nonatomic, strong) UILabel *eyebrowLabel;
-@property (nonatomic, strong) UIView *statusPill;
-@property (nonatomic, strong) UILabel *statusLabel;
-@property (nonatomic, strong) UILabel *titleLabelV6;
 @property (nonatomic, strong) UILabel *subtitleLabelV6;
 @property (nonatomic, strong) UIView *identityCard;
 @property (nonatomic, strong) UIImageView *avatarImageView;
@@ -759,244 +838,69 @@ static UIColor *PPSettingsV6BrandWashColor(void)
 
 @implementation PPSettingsV6HeroCell
 
+
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier
 {
     self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
     if (!self) return nil;
-
     self.backgroundColor = UIColor.clearColor;
     self.contentView.backgroundColor = UIColor.clearColor;
     self.selectionStyle = UITableViewCellSelectionStyleNone;
-    self.isAccessibilityElement = NO;
     self.contentView.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    UIColor *ink = AppPrimaryTextClr ?: UIColor.labelColor;
+    UIColor *secondary = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
+    UIColor *accent = AppPrimaryClr ?: UIColor.systemPinkColor;
 
-    // Brand Dot
-    UIView *dot = [UIView new];
-    dot.translatesAutoresizingMaskIntoConstraints = NO;
-    dot.backgroundColor = AppPrimaryClr ?: UIColor.systemPinkColor;
-    PPApplyContinuousCorners(dot, 4.0);
-    [self.contentView addSubview:dot];
-    self.brandDot = dot;
-
-    // Eyebrow Label
-    UILabel *eyebrow = [UILabel new];
-    eyebrow.translatesAutoresizingMaskIntoConstraints = NO;
-    eyebrow.text = PPSettingsLocalizedString(@"settings_studio_eyebrow", @"PURE PETS • STUDIO");
-    eyebrow.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleCaption1]
-                    scaledFontForFont:([GM boldFontWithSize:PPFontCaption1] ?: [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold])];
-    eyebrow.adjustsFontForContentSizeCategory = YES;
-    eyebrow.textColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
-    eyebrow.textAlignment = [Language alignmentForCurrentLanguage];
-    eyebrow.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    [self.contentView addSubview:eyebrow];
-    self.eyebrowLabel = eyebrow;
-
-    // Neutral local-app status. Connectivity is not inferred from a decorative indicator.
-    UIView *statusPill = [UIView new];
-    statusPill.translatesAutoresizingMaskIntoConstraints = NO;
-    statusPill.backgroundColor = [(AppPrimaryClr ?: UIColor.systemPinkColor) colorWithAlphaComponent:0.08];
-    statusPill.layer.borderWidth = 1.0;
-    [statusPill pp_setBorderColor:[(AppPrimaryClr ?: UIColor.systemPinkColor) colorWithAlphaComponent:0.18]];
-    PPApplyContinuousCorners(statusPill, 11.0);
-    statusPill.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    [self.contentView addSubview:statusPill];
-    self.statusPill = statusPill;
-
-    UIView *statusDot = [UIView new];
-    statusDot.translatesAutoresizingMaskIntoConstraints = NO;
-    statusDot.backgroundColor = AppPrimaryClr ?: UIColor.systemPinkColor;
-    PPApplyContinuousCorners(statusDot, 3.0);
-    [statusPill addSubview:statusDot];
-
-    UILabel *statusLabel = [UILabel new];
-    statusLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    statusLabel.text = PPSettingsLocalizedString(@"settings_studio_app_status_ready", @"App ready");
-    statusLabel.font = [GM boldFontWithSize:11.0] ?: [UIFont systemFontOfSize:11.0 weight:UIFontWeightBold];
-    statusLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
-    statusLabel.textAlignment = [Language alignmentForCurrentLanguage];
-    [statusPill addSubview:statusLabel];
-    self.statusLabel = statusLabel;
-
-    // Title Label
-    UILabel *title = [UILabel new];
-    title.translatesAutoresizingMaskIntoConstraints = NO;
-    title.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleLargeTitle]
-                  scaledFontForFont:([GM boldFontWithSize:PPFontLargeTitle] ?: [UIFont systemFontOfSize:34 weight:UIFontWeightBold])];
-    title.adjustsFontForContentSizeCategory = YES;
-    title.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
-    title.textAlignment = [Language alignmentForCurrentLanguage];
-    title.numberOfLines = 0;
-    title.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    [self.contentView addSubview:title];
-    self.titleLabelV6 = title;
-
-    // Subtitle Label
-    UILabel *subtitle = [UILabel new];
-    subtitle.translatesAutoresizingMaskIntoConstraints = NO;
-    subtitle.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline]
-                     scaledFontForFont:([GM fontWithSize:PPFontSubheadline] ?: [UIFont systemFontOfSize:15])];
-    subtitle.adjustsFontForContentSizeCategory = YES;
-    subtitle.textColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
-    subtitle.textAlignment = [Language alignmentForCurrentLanguage];
-    subtitle.numberOfLines = 0;
-    subtitle.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    [self.contentView addSubview:subtitle];
+    UILabel *subtitle = PPSettingsIndexLabel(PPFontBody, UIFontTextStyleBody, NO, secondary);
     self.subtitleLabelV6 = subtitle;
+    UIControl *account = [UIControl new];
+    account.translatesAutoresizingMaskIntoConstraints = NO;
+    PPSettingsApplyStudioPanel(account);
+    account.isAccessibilityElement = YES;
+    account.accessibilityTraits = UIAccessibilityTraitButton;
+    [account addTarget:self action:@selector(pp_identityCardTapped) forControlEvents:UIControlEventTouchUpInside];
+    self.identityCard = account;
 
-    // Identity Capsule Card
-    UIView *identityCard = [UIView new];
-    identityCard.translatesAutoresizingMaskIntoConstraints = NO;
-    identityCard.backgroundColor = PPSettingsV6SurfaceColor();
-    identityCard.layer.borderWidth = 1.0;
-    [identityCard pp_setBorderColor:PPSettingsHeroBorderColor()];
-    PPApplyContinuousCorners(identityCard, 20.0);
-    PPApplyCardShadow(identityCard);
-    identityCard.layer.shadowOpacity = 0.04;
-    identityCard.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    [self.contentView addSubview:identityCard];
-    self.identityCard = identityCard;
-
-    UITapGestureRecognizer *identityTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(pp_identityCardTapped)];
-    [identityCard addGestureRecognizer:identityTap];
-
-    // Avatar View
     UIImageView *avatar = [UIImageView new];
     avatar.translatesAutoresizingMaskIntoConstraints = NO;
     avatar.contentMode = UIViewContentModeScaleAspectFill;
     avatar.clipsToBounds = YES;
-    PPApplyContinuousCorners(avatar, 22.0);
     avatar.backgroundColor = PPSettingsV6BrandWashColor();
-    [identityCard addSubview:avatar];
+    PPApplyContinuousCorners(avatar, PPCornerSmall);
+    [NSLayoutConstraint activateConstraints:@[
+        [avatar.widthAnchor constraintEqualToConstant:52],
+        [avatar.heightAnchor constraintEqualToConstant:52]
+    ]];
     self.avatarImageView = avatar;
 
-    // User Name
-    UILabel *nameLabel = [UILabel new];
-    nameLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    nameLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleHeadline]
-                      scaledFontForFont:([GM boldFontWithSize:16.0] ?: [UIFont systemFontOfSize:16.0 weight:UIFontWeightBold])];
-    nameLabel.adjustsFontForContentSizeCategory = YES;
-    nameLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
-    nameLabel.textAlignment = [Language alignmentForCurrentLanguage];
-    [identityCard addSubview:nameLabel];
-    self.userNameLabel = nameLabel;
-
-    // User Meta / Subtitle
-    UILabel *metaLabel = [UILabel new];
-    metaLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    metaLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleCaption1]
-                      scaledFontForFont:([GM fontWithSize:12.5] ?: [UIFont systemFontOfSize:12.5])];
-    metaLabel.adjustsFontForContentSizeCategory = YES;
-    metaLabel.textColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
-    metaLabel.textAlignment = [Language alignmentForCurrentLanguage];
-    metaLabel.numberOfLines = 1;
-    [identityCard addSubview:metaLabel];
-    self.userMetaLabel = metaLabel;
-
-    // Identity Badge / Action Pill
-    UIView *badgeView = [UIView new];
-    badgeView.translatesAutoresizingMaskIntoConstraints = NO;
-    badgeView.backgroundColor = [(AppPrimaryClr ?: UIColor.systemPinkColor) colorWithAlphaComponent:0.10];
-    PPApplyContinuousCorners(badgeView, 12.0);
-    badgeView.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    [identityCard addSubview:badgeView];
-    self.identityBadgeView = badgeView;
-
-    UIImageView *badgeIcon = [UIImageView new];
-    badgeIcon.translatesAutoresizingMaskIntoConstraints = NO;
-    badgeIcon.contentMode = UIViewContentModeScaleAspectFit;
-    [badgeView addSubview:badgeIcon];
+    UILabel *name = PPSettingsIndexLabel(PPFontTitle3, UIFontTextStyleHeadline, YES, ink);
+    UILabel *meta = PPSettingsIndexLabel(PPFontFootnote, UIFontTextStyleFootnote, NO, secondary);
+    UILabel *badge = PPSettingsIndexLabel(PPFontFootnote, UIFontTextStyleFootnote, YES, accent);
+    UIImageView *badgeIcon = PPSettingsIndexSymbol(@"checkmark.seal.fill", accent, 16);
+    UIStackView *badgeLine = PPSettingsIndexStack(@[badgeIcon, badge], UILayoutConstraintAxisHorizontal, PPSpaceXS);
+    badgeLine.alignment = UIStackViewAlignmentCenter;
+    self.userNameLabel = name;
+    self.userMetaLabel = meta;
+    self.identityBadgeLabel = badge;
     self.identityBadgeIcon = badgeIcon;
+    self.identityBadgeView = badgeLine;
+    UIStackView *details = PPSettingsIndexStack(@[name, meta, badgeLine], UILayoutConstraintAxisVertical, PPSpaceXXS);
+    [details setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    UIImageView *chevron = PPSettingsIndexSymbol(Language.isRTL ? @"chevron.left" : @"chevron.right", secondary, 18);
+    UIStackView *row = PPSettingsIndexStack(@[avatar, details, chevron], UILayoutConstraintAxisHorizontal, PPSpaceMD);
+    row.userInteractionEnabled = NO;
+    PPSettingsIndexPin(row, account, PPSpaceBase, PPSpaceMD);
 
-    UILabel *badgeLabel = [UILabel new];
-    badgeLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    badgeLabel.font = [GM boldFontWithSize:11.5] ?: [UIFont systemFontOfSize:11.5 weight:UIFontWeightBold];
-    badgeLabel.textColor = AppPrimaryClr ?: UIColor.systemPinkColor;
-    badgeLabel.textAlignment = [Language alignmentForCurrentLanguage];
-    [badgeView addSubview:badgeLabel];
-    self.identityBadgeLabel = badgeLabel;
-
-    [NSLayoutConstraint activateConstraints:@[
-        // Brand Dot & Eyebrow
-        [dot.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:PPScreenMargin],
-        [dot.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:PPSpaceLG],
-        [dot.widthAnchor constraintEqualToConstant:8.0],
-        [dot.heightAnchor constraintEqualToConstant:8.0],
-
-        [eyebrow.leadingAnchor constraintEqualToAnchor:dot.trailingAnchor constant:PPSpaceSM],
-        [eyebrow.centerYAnchor constraintEqualToAnchor:dot.centerYAnchor],
-
-        // Status Pill
-        [statusPill.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-PPScreenMargin],
-        [statusPill.centerYAnchor constraintEqualToAnchor:dot.centerYAnchor],
-        [statusPill.leadingAnchor constraintGreaterThanOrEqualToAnchor:eyebrow.trailingAnchor constant:PPSpaceMD],
-        [statusPill.heightAnchor constraintEqualToConstant:22.0],
-
-        [statusDot.leadingAnchor constraintEqualToAnchor:statusPill.leadingAnchor constant:8.0],
-        [statusDot.centerYAnchor constraintEqualToAnchor:statusPill.centerYAnchor],
-        [statusDot.widthAnchor constraintEqualToConstant:6.0],
-        [statusDot.heightAnchor constraintEqualToConstant:6.0],
-
-        [statusLabel.leadingAnchor constraintEqualToAnchor:statusDot.trailingAnchor constant:5.0],
-        [statusLabel.trailingAnchor constraintEqualToAnchor:statusPill.trailingAnchor constant:-8.0],
-        [statusLabel.centerYAnchor constraintEqualToAnchor:statusPill.centerYAnchor],
-
-        // Title
-        [title.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:PPScreenMargin],
-        [title.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-PPScreenMargin],
-        [title.topAnchor constraintEqualToAnchor:dot.bottomAnchor constant:PPSpaceMD],
-
-        // Subtitle
-        [subtitle.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
-        [subtitle.trailingAnchor constraintEqualToAnchor:title.trailingAnchor],
-        [subtitle.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:PPSpaceXS],
-
-        // Identity Card
-        [identityCard.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:PPScreenMargin],
-        [identityCard.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-PPScreenMargin],
-        [identityCard.topAnchor constraintEqualToAnchor:subtitle.bottomAnchor constant:PPSpaceMD],
-        [identityCard.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-PPSpaceSM],
-
-        // Avatar
-        [avatar.leadingAnchor constraintEqualToAnchor:identityCard.leadingAnchor constant:14.0],
-        [avatar.centerYAnchor constraintEqualToAnchor:identityCard.centerYAnchor],
-        [avatar.widthAnchor constraintEqualToConstant:44.0],
-        [avatar.heightAnchor constraintEqualToConstant:44.0],
-
-        // Name & Meta
-        [nameLabel.leadingAnchor constraintEqualToAnchor:avatar.trailingAnchor constant:12.0],
-        [nameLabel.topAnchor constraintEqualToAnchor:identityCard.topAnchor constant:14.0],
-        [nameLabel.trailingAnchor constraintLessThanOrEqualToAnchor:badgeView.leadingAnchor constant:-8.0],
-
-        [metaLabel.leadingAnchor constraintEqualToAnchor:nameLabel.leadingAnchor],
-        [metaLabel.topAnchor constraintEqualToAnchor:nameLabel.bottomAnchor constant:2.0],
-        [metaLabel.trailingAnchor constraintLessThanOrEqualToAnchor:badgeView.leadingAnchor constant:-8.0],
-        [metaLabel.bottomAnchor constraintEqualToAnchor:identityCard.bottomAnchor constant:-14.0],
-
-        // Badge / Action Pill
-        [badgeView.trailingAnchor constraintEqualToAnchor:identityCard.trailingAnchor constant:-14.0],
-        [badgeView.centerYAnchor constraintEqualToAnchor:identityCard.centerYAnchor],
-        [badgeView.heightAnchor constraintEqualToConstant:28.0],
-
-        [badgeIcon.leadingAnchor constraintEqualToAnchor:badgeView.leadingAnchor constant:8.0],
-        [badgeIcon.centerYAnchor constraintEqualToAnchor:badgeView.centerYAnchor],
-        [badgeIcon.widthAnchor constraintEqualToConstant:14.0],
-        [badgeIcon.heightAnchor constraintEqualToConstant:14.0],
-
-        [badgeLabel.leadingAnchor constraintEqualToAnchor:badgeIcon.trailingAnchor constant:4.0],
-        [badgeLabel.trailingAnchor constraintEqualToAnchor:badgeView.trailingAnchor constant:-8.0],
-        [badgeLabel.centerYAnchor constraintEqualToAnchor:badgeView.centerYAnchor]
-    ]];
-
+    UIStackView *body = PPSettingsIndexStack(@[subtitle, account], UILayoutConstraintAxisVertical, PPSpaceMD);
+    PPSettingsIndexPin(body, self.contentView, PPScreenMargin, PPSpaceSM);
+    self.accessibilityIdentifier = @"settings.index.identity";
     return self;
 }
 
 - (void)configureWithRow:(PPSettingsRowModel *)row
 {
-    self.titleLabelV6.text = row.title ?: @"";
     self.subtitleLabelV6.text = row.subtitle ?: @"";
     self.contentView.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    self.eyebrowLabel.textAlignment = [Language alignmentForCurrentLanguage];
-    self.titleLabelV6.textAlignment = [Language alignmentForCurrentLanguage];
     self.subtitleLabelV6.textAlignment = [Language alignmentForCurrentLanguage];
 
     // Configure Identity Capsule
@@ -1005,16 +909,19 @@ static UIColor *PPSettingsV6BrandWashColor(void)
         UserModel *user = UserManager.sharedManager.currentUser;
         NSString *name = user.UserName.length > 0 ? user.UserName : (user.FirstName.length > 0 ? [NSString stringWithFormat:@"%@ %@", user.FirstName, user.LastName ?: @""] : (kLang(@"Account") ?: @"Member"));
         self.userNameLabel.text = name;
-        NSString *contact = user.MobileNo.length > 0 ? user.MobileNo : (user.UserEmail.length > 0 ? user.UserEmail : @"Pure Pets Verified");
+        NSString *contact = user.MobileNo.length > 0 ? user.MobileNo : (user.UserEmail.length > 0 ? user.UserEmail : @"");
         self.userMetaLabel.text = contact;
-        self.identityBadgeLabel.text = kLang(@"Verified") ?: @"Verified";
+        self.userMetaLabel.hidden = contact.length == 0;
+        self.identityBadgeView.hidden = !user.isVerified;
+        self.identityBadgeLabel.text = user.isVerified ? (kLang(@"Verified") ?: @"Verified") : @"";
         self.identityBadgeIcon.image = [[UIImage systemImageNamed:@"checkmark.seal.fill" withConfiguration:symConfig]
                                         imageWithTintColor:(AppPrimaryClr ?: UIColor.systemPinkColor)
                                         renderingMode:UIImageRenderingModeAlwaysOriginal];
-        self.identityBadgeView.backgroundColor = [(AppPrimaryClr ?: UIColor.systemPinkColor) colorWithAlphaComponent:0.10];
+        self.identityBadgeView.backgroundColor = UIColor.clearColor;
         self.identityBadgeLabel.textColor = AppPrimaryClr ?: UIColor.systemPinkColor;
         
         UIImage *defaultAvatar = [UIImage systemImageNamed:@"person.crop.circle.fill"];
+        self.avatarImageView.image = defaultAvatar;
         if (user.UserImageUrl.absoluteString.length > 0) {
             [GM setImageFromUrlString:user.UserImageUrl.absoluteString imageView:self.avatarImageView phImage:nil];
         } else {
@@ -1022,6 +929,8 @@ static UIColor *PPSettingsV6BrandWashColor(void)
             self.avatarImageView.tintColor = AppPrimaryClr ?: UIColor.systemPinkColor;
         }
     } else {
+        self.identityBadgeView.hidden = NO;
+        self.userMetaLabel.hidden = NO;
         self.userNameLabel.text = PPSettingsLocalizedString(@"settings_studio_account_guest_title", @"Guest Profile");
         self.userMetaLabel.text = PPSettingsLocalizedString(@"settings_studio_account_guest_desc", @"Sign in to sync your preferences");
         self.identityBadgeLabel.text = PPSettingsLocalizedString(@"settings_studio_account_signin_cta", @"Sign In");
@@ -1029,11 +938,13 @@ static UIColor *PPSettingsV6BrandWashColor(void)
         self.identityBadgeIcon.image = [[UIImage systemImageNamed:chevron withConfiguration:symConfig]
                                         imageWithTintColor:(AppPrimaryClr ?: UIColor.systemPinkColor)
                                         renderingMode:UIImageRenderingModeAlwaysOriginal];
-        self.identityBadgeView.backgroundColor = [(AppPrimaryClr ?: UIColor.systemPinkColor) colorWithAlphaComponent:0.12];
+        self.identityBadgeView.backgroundColor = UIColor.clearColor;
         self.identityBadgeLabel.textColor = AppPrimaryClr ?: UIColor.systemPinkColor;
         self.avatarImageView.image = [UIImage systemImageNamed:@"person.crop.circle.badge.plus"];
         self.avatarImageView.tintColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
     }
+    self.identityCard.accessibilityLabel = self.userNameLabel.text;
+    self.identityCard.accessibilityValue = self.identityBadgeView.hidden ? self.userMetaLabel.text : [NSString stringWithFormat:@"%@, %@", self.userMetaLabel.text ?: @"", self.identityBadgeLabel.text ?: @""];
 }
 
 - (void)pp_identityCardTapped
@@ -1064,16 +975,13 @@ static UIColor *PPSettingsV6BrandWashColor(void)
 
 @interface PPSettingsV6LocationCell : UITableViewCell
 @property (nonatomic, strong) UIView *cardView;
-@property (nonatomic, strong) UIView *radarBeaconOuter;
-@property (nonatomic, strong) UIView *radarBeaconInner;
-@property (nonatomic, strong) UIImageView *radarIcon;
+@property (nonatomic, copy) NSString *locationDetail;
 @property (nonatomic, strong) UILabel *eyebrowLabel;
 @property (nonatomic, strong) UILabel *titleLabelV6;
 @property (nonatomic, strong) UIView *coverageContainer;
 @property (nonatomic, strong) UIView *statusDot;
 @property (nonatomic, strong) UILabel *coverageLabel;
 @property (nonatomic, strong) UIActivityIndicatorView *spinner;
-@property (nonatomic, strong) UIView *actionPill;
 @property (nonatomic, strong) UILabel *actionLabel;
 @property (nonatomic, strong) UIImageView *chevronView;
 @property (nonatomic, copy, nullable) dispatch_block_t onActivate;
@@ -1088,212 +996,55 @@ static UIColor *PPSettingsV6BrandWashColor(void)
 
 @implementation PPSettingsV6LocationCell
 
+
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier
 {
     self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
     if (!self) return nil;
-
     self.backgroundColor = UIColor.clearColor;
     self.contentView.backgroundColor = UIColor.clearColor;
     self.selectionStyle = UITableViewCellSelectionStyleNone;
     self.contentView.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-
-    // Card Surface
-    UIView *card = [UIView new];
+    UIColor *accent = AppPrimaryClr ?: UIColor.systemPinkColor;
+    UIColor *secondary = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
+    UIControl *card = [UIControl new];
     card.translatesAutoresizingMaskIntoConstraints = NO;
-    card.backgroundColor = PPSettingsV6SurfaceColor();
-    card.layer.borderWidth = 1.0;
-    [card pp_setBorderColor:PPSettingsHeroBorderColor()];
-    PPApplyContinuousCorners(card, 24.0);
-    PPApplyCardShadow(card);
-    card.layer.shadowOpacity = 0.05;
-    card.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    [self.contentView addSubview:card];
+    PPSettingsApplyStudioPanel(card);
     self.cardView = card;
+    PPSettingsIndexPin(card, self.contentView, PPScreenMargin, PPSpaceXS);
 
-    // Radar Beacon Outer Halo
-    UIView *radarOuter = [UIView new];
-    radarOuter.translatesAutoresizingMaskIntoConstraints = NO;
-    radarOuter.backgroundColor = [(AppPrimaryClr ?: UIColor.systemPinkColor) colorWithAlphaComponent:0.09];
-    PPApplyContinuousCorners(radarOuter, 26.0);
-    [card addSubview:radarOuter];
-    self.radarBeaconOuter = radarOuter;
-
-    // Radar Beacon Inner Core
-    UIView *radarInner = [UIView new];
-    radarInner.translatesAutoresizingMaskIntoConstraints = NO;
-    radarInner.backgroundColor = [(AppPrimaryClr ?: UIColor.systemPinkColor) colorWithAlphaComponent:0.18];
-    PPApplyContinuousCorners(radarInner, 19.0);
-    [radarOuter addSubview:radarInner];
-    self.radarBeaconInner = radarInner;
-
-    UIImageView *radarIcon = [UIImageView new];
-    radarIcon.translatesAutoresizingMaskIntoConstraints = NO;
-    radarIcon.contentMode = UIViewContentModeScaleAspectFit;
-    UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightBold];
-    radarIcon.image = [[UIImage systemImageNamed:@"location.fill" withConfiguration:config]
-                       imageWithTintColor:(AppPrimaryClr ?: UIColor.systemPinkColor)
-                       renderingMode:UIImageRenderingModeAlwaysOriginal];
-    [radarInner addSubview:radarIcon];
-    self.radarIcon = radarIcon;
-
-    // Eyebrow Label
-    UILabel *eyebrow = [UILabel new];
-    eyebrow.translatesAutoresizingMaskIntoConstraints = NO;
-    eyebrow.text = PPSettingsLocalizedString(@"settings_location_eyebrow", @"SMART LOCATION");
-    eyebrow.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleCaption2]
-                    scaledFontForFont:([GM boldFontWithSize:PPFontCaption2] ?: [UIFont systemFontOfSize:11 weight:UIFontWeightBold])];
-    eyebrow.adjustsFontForContentSizeCategory = YES;
-    eyebrow.textColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
-    eyebrow.textAlignment = [Language alignmentForCurrentLanguage];
-    [card addSubview:eyebrow];
+    UIImageView *pin = PPSettingsIndexSymbol(@"location.circle", accent, 32);
+    UILabel *eyebrow = PPSettingsIndexLabel(PPFontFootnote, UIFontTextStyleFootnote, NO, secondary);
+    eyebrow.text = PPSettingsLocalizedString(@"settings_index_location", @"Browsing location");
+    UILabel *title = PPSettingsIndexLabel(PPFontTitle3, UIFontTextStyleHeadline, YES, AppPrimaryTextClr ?: UIColor.labelColor);
+    UILabel *detail = PPSettingsIndexLabel(PPFontFootnote, UIFontTextStyleFootnote, NO, secondary);
+    UILabel *action = PPSettingsIndexLabel(PPFontFootnote, UIFontTextStyleFootnote, YES, accent);
     self.eyebrowLabel = eyebrow;
-
-    // Detected City / Area Title
-    UILabel *title = [UILabel new];
-    title.translatesAutoresizingMaskIntoConstraints = NO;
-    title.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle3]
-                  scaledFontForFont:([GM boldFontWithSize:PPFontTitle3] ?: [UIFont systemFontOfSize:20 weight:UIFontWeightBold])];
-    title.adjustsFontForContentSizeCategory = YES;
-    title.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
-    title.textAlignment = [Language alignmentForCurrentLanguage];
-    title.numberOfLines = 1;
-    [card addSubview:title];
     self.titleLabelV6 = title;
-
-    // Coverage Row Container
-    UIView *coverageContainer = [UIView new];
-    coverageContainer.translatesAutoresizingMaskIntoConstraints = NO;
-    coverageContainer.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    [card addSubview:coverageContainer];
-    self.coverageContainer = coverageContainer;
-
-    UIView *status = [UIView new];
-    status.translatesAutoresizingMaskIntoConstraints = NO;
-    PPApplyContinuousCorners(status, 3.5);
-    status.backgroundColor = [UIColor colorWithRed:0.18 green:0.80 blue:0.44 alpha:1.0];
-    [coverageContainer addSubview:status];
-    self.statusDot = status;
-
-    UIActivityIndicatorView *spinner;
-    if (@available(iOS 13.0, *)) {
-        spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
-    } else {
-        spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleGray];
-    }
-    spinner.translatesAutoresizingMaskIntoConstraints = NO;
-    spinner.color = AppPrimaryClr ?: UIColor.systemPinkColor;
-    spinner.hidesWhenStopped = YES;
-    [coverageContainer addSubview:spinner];
-    self.spinner = spinner;
-
-    UILabel *coverageLabel = [UILabel new];
-    coverageLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    coverageLabel.text = PPSettingsLocalizedString(@"settings_studio_coverage_full", @"Full marketplace & clinic coverage");
-    coverageLabel.font = [GM fontWithSize:12.0] ?: [UIFont systemFontOfSize:12.0];
-    coverageLabel.textColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
-    coverageLabel.textAlignment = [Language alignmentForCurrentLanguage];
-    coverageLabel.numberOfLines = 1;
-    [coverageContainer addSubview:coverageLabel];
-    self.coverageLabel = coverageLabel;
-
-    // Action Pill (Trailing)
-    UIView *actionPill = [UIView new];
-    actionPill.translatesAutoresizingMaskIntoConstraints = NO;
-    actionPill.backgroundColor = [(AppPrimaryClr ?: UIColor.systemPinkColor) colorWithAlphaComponent:0.08];
-    actionPill.layer.borderWidth = 1.0;
-    [actionPill pp_setBorderColor:[(AppPrimaryClr ?: UIColor.systemPinkColor) colorWithAlphaComponent:0.18]];
-    PPApplyContinuousCorners(actionPill, 14.0);
-    actionPill.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    [card addSubview:actionPill];
-    self.actionPill = actionPill;
-
-    UILabel *action = [UILabel new];
-    action.translatesAutoresizingMaskIntoConstraints = NO;
-    action.font = [GM boldFontWithSize:12.5] ?: [UIFont systemFontOfSize:12.5 weight:UIFontWeightBold];
-    action.textColor = AppPrimaryClr ?: UIColor.systemPinkColor;
-    action.textAlignment = [Language alignmentForCurrentLanguage];
-    [actionPill addSubview:action];
+    self.coverageLabel = detail;
     self.actionLabel = action;
-
-    UIImageView *chevron = [UIImageView new];
-    chevron.translatesAutoresizingMaskIntoConstraints = NO;
-    chevron.contentMode = UIViewContentModeScaleAspectFit;
-    NSString *chevronName = Language.isRTL ? @"chevron.backward" : @"chevron.forward";
-    chevron.image = [[UIImage systemImageNamed:chevronName] imageWithTintColor:(AppPrimaryClr ?: UIColor.systemPinkColor)
-                                                                 renderingMode:UIImageRenderingModeAlwaysOriginal];
-    [actionPill addSubview:chevron];
+    UIView *dot = [UIView new];
+    dot.translatesAutoresizingMaskIntoConstraints = NO;
+    PPApplyContinuousCorners(dot, 4);
+    NSLayoutConstraint *dotWidth = [dot.widthAnchor constraintEqualToConstant:8];
+    dotWidth.priority = UILayoutPriorityRequired - 1; // UIStackView may collapse the dot while loading.
+    [NSLayoutConstraint activateConstraints:@[dotWidth, [dot.heightAnchor constraintEqualToConstant:8]]];
+    self.statusDot = dot;
+    UIActivityIndicatorView *spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+    spinner.hidesWhenStopped = YES;
+    spinner.color = accent;
+    self.spinner = spinner;
+    UIStackView *status = PPSettingsIndexStack(@[dot, spinner, detail], UILayoutConstraintAxisHorizontal, PPSpaceXS);
+    self.coverageContainer = status;
+    UIStackView *text = PPSettingsIndexStack(@[eyebrow, title, status, action], UILayoutConstraintAxisVertical, PPSpaceXS);
+    [text setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    UIImageView *chevron = PPSettingsIndexSymbol(Language.isRTL ? @"chevron.left" : @"chevron.right", secondary, 18);
     self.chevronView = chevron;
-
-    UITapGestureRecognizer *cardTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(pp_locationCardTapped)];
-    [card addGestureRecognizer:cardTap];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [card.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:PPScreenMargin],
-        [card.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-PPScreenMargin],
-        [card.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:PPSpaceXS],
-        [card.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-PPSpaceSM],
-
-        // Radar Shell (Leading)
-        [radarOuter.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14.0],
-        [radarOuter.centerYAnchor constraintEqualToAnchor:card.centerYAnchor],
-        [radarOuter.widthAnchor constraintEqualToConstant:52.0],
-        [radarOuter.heightAnchor constraintEqualToConstant:52.0],
-
-        [radarInner.centerXAnchor constraintEqualToAnchor:radarOuter.centerXAnchor],
-        [radarInner.centerYAnchor constraintEqualToAnchor:radarOuter.centerYAnchor],
-        [radarInner.widthAnchor constraintEqualToConstant:38.0],
-        [radarInner.heightAnchor constraintEqualToConstant:38.0],
-
-        [radarIcon.centerXAnchor constraintEqualToAnchor:radarInner.centerXAnchor],
-        [radarIcon.centerYAnchor constraintEqualToAnchor:radarInner.centerYAnchor],
-        [radarIcon.widthAnchor constraintEqualToConstant:20.0],
-        [radarIcon.heightAnchor constraintEqualToConstant:20.0],
-
-        // Eyebrow
-        [eyebrow.leadingAnchor constraintEqualToAnchor:radarOuter.trailingAnchor constant:12.0],
-        [eyebrow.topAnchor constraintEqualToAnchor:card.topAnchor constant:14.0],
-        [eyebrow.trailingAnchor constraintLessThanOrEqualToAnchor:actionPill.leadingAnchor constant:-8.0],
-
-        // Detected Area Title
-        [title.leadingAnchor constraintEqualToAnchor:eyebrow.leadingAnchor],
-        [title.topAnchor constraintEqualToAnchor:eyebrow.bottomAnchor constant:2.0],
-        [title.trailingAnchor constraintLessThanOrEqualToAnchor:actionPill.leadingAnchor constant:-8.0],
-
-        // Coverage Row
-        [coverageContainer.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
-        [coverageContainer.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:4.0],
-        [coverageContainer.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-14.0],
-        [coverageContainer.trailingAnchor constraintLessThanOrEqualToAnchor:actionPill.leadingAnchor constant:-8.0],
-        [coverageContainer.heightAnchor constraintEqualToConstant:18.0],
-
-        [status.leadingAnchor constraintEqualToAnchor:coverageContainer.leadingAnchor],
-        [status.centerYAnchor constraintEqualToAnchor:coverageContainer.centerYAnchor],
-        [status.widthAnchor constraintEqualToConstant:7.0],
-        [status.heightAnchor constraintEqualToConstant:7.0],
-
-        [spinner.centerXAnchor constraintEqualToAnchor:status.centerXAnchor],
-        [spinner.centerYAnchor constraintEqualToAnchor:status.centerYAnchor],
-
-        [coverageLabel.leadingAnchor constraintEqualToAnchor:status.trailingAnchor constant:6.0],
-        [coverageLabel.centerYAnchor constraintEqualToAnchor:coverageContainer.centerYAnchor],
-        [coverageLabel.trailingAnchor constraintEqualToAnchor:coverageContainer.trailingAnchor],
-
-        // Action Pill (Trailing)
-        [actionPill.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14.0],
-        [actionPill.centerYAnchor constraintEqualToAnchor:card.centerYAnchor],
-        [actionPill.heightAnchor constraintEqualToConstant:32.0],
-
-        [action.leadingAnchor constraintEqualToAnchor:actionPill.leadingAnchor constant:10.0],
-        [action.centerYAnchor constraintEqualToAnchor:actionPill.centerYAnchor],
-
-        [chevron.leadingAnchor constraintEqualToAnchor:action.trailingAnchor constant:4.0],
-        [chevron.trailingAnchor constraintEqualToAnchor:actionPill.trailingAnchor constant:-10.0],
-        [chevron.centerYAnchor constraintEqualToAnchor:actionPill.centerYAnchor],
-        [chevron.widthAnchor constraintEqualToConstant:11.0],
-        [chevron.heightAnchor constraintEqualToConstant:14.0]
-    ]];
-
+    UIStackView *row = PPSettingsIndexStack(@[pin, text, chevron], UILayoutConstraintAxisHorizontal, PPSpaceMD);
+    row.userInteractionEnabled = NO;
+    PPSettingsIndexPin(row, card, PPSpaceBase, PPSpaceMD);
+    [card addTarget:self action:@selector(pp_locationCardTapped) forControlEvents:UIControlEventTouchUpInside];
+    self.accessibilityIdentifier = @"settings.index.location";
     return self;
 }
 
@@ -1314,27 +1065,29 @@ static UIColor *PPSettingsV6BrandWashColor(void)
                   animated:(BOOL)animated
 {
     self.titleLabelV6.text = title ?: @"";
-    self.actionLabel.text = action ?: (kLang(@"change") ?: @"Change");
+    self.actionLabel.text = action;
+    self.actionLabel.hidden = action.length == 0;
     self.statusDot.backgroundColor = statusColor ?: [UIColor colorWithRed:0.18 green:0.80 blue:0.44 alpha:1.0];
     self.statusDot.hidden = loading;
+    self.spinner.hidden = !loading;
     
     if (loading) {
         [self.spinner startAnimating];
         self.coverageLabel.text = PPSettingsLocalizedString(@"settings_studio_coverage_loading", @"Locating nearby zone...");
     } else {
         [self.spinner stopAnimating];
-        self.coverageLabel.text = PPSettingsLocalizedString(@"settings_studio_coverage_full", @"Full marketplace & clinic coverage");
+        self.coverageLabel.text = self.locationDetail ?: @"";
     }
 
     self.cardView.isAccessibilityElement = NO;
     self.isAccessibilityElement = YES;
     self.accessibilityLabel = title ?: @"";
-    self.accessibilityValue = action ?: @"";
+    self.accessibilityValue = self.coverageLabel.text ?: @"";
     self.accessibilityHint = accessibilityHint ?: action;
     self.accessibilityTraits = UIAccessibilityTraitButton;
     self.contentView.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
 
-    NSString *chevronName = Language.isRTL ? @"chevron.backward" : @"chevron.forward";
+    NSString *chevronName = Language.isRTL ? @"chevron.left" : @"chevron.right";
     self.chevronView.image = [[UIImage systemImageNamed:chevronName] imageWithTintColor:(AppPrimaryClr ?: UIColor.systemPinkColor)
                                                                  renderingMode:UIImageRenderingModeAlwaysOriginal];
     if (animated && !UIAccessibilityIsReduceMotionEnabled()) {
@@ -1370,16 +1123,8 @@ static UIColor *PPSettingsV6BrandWashColor(void)
 
 - (void)runEntranceIfNeeded
 {
-    if (UIAccessibilityIsReduceMotionEnabled()) return;
-    self.contentView.alpha = 0.0;
-    self.contentView.transform = CGAffineTransformMakeTranslation(0.0, 10.0);
-    [UIView animateWithDuration:PPAnimDurationSlow
-                          delay:0.06
-                        options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState
-                     animations:^{
-        self.contentView.alpha = 1.0;
-        self.contentView.transform = CGAffineTransformIdentity;
-    } completion:nil];
+    self.contentView.alpha = 1.0;
+    self.contentView.transform = CGAffineTransformIdentity;
 }
 
 @end
@@ -1449,7 +1194,7 @@ static UIColor *PPSettingsV6BrandWashColor(void)
     subtitle.adjustsFontForContentSizeCategory = YES;
     subtitle.textColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
     subtitle.textAlignment = [Language alignmentForCurrentLanguage];
-    subtitle.numberOfLines = 2;
+    subtitle.numberOfLines = 0;
     [surface addSubview:subtitle];
     self.subtitleLabelV6 = subtitle;
 
@@ -1500,7 +1245,7 @@ static UIColor *PPSettingsV6BrandWashColor(void)
         [separator.bottomAnchor constraintEqualToAnchor:surface.bottomAnchor],
         [separator.heightAnchor constraintEqualToConstant:1.0 / UIScreen.mainScreen.scale],
 
-        [surface.heightAnchor constraintGreaterThanOrEqualToConstant:72.0]
+        [surface.heightAnchor constraintGreaterThanOrEqualToConstant:64.0]
     ]];
 
     [title setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
@@ -1527,7 +1272,7 @@ static UIColor *PPSettingsV6BrandWashColor(void)
     UIColor *accent = isDeleteAction ? UIColor.systemRedColor : (AppPrimaryClr ?: UIColor.systemPinkColor);
     UIColor *titleColor = isDeleteAction ? UIColor.systemRedColor : (AppPrimaryTextClr ?: UIColor.labelColor);
     self.titleLabelV6.textColor = row.enabled ? titleColor : (AppSecondaryTextClr ?: UIColor.secondaryLabelColor);
-    self.iconShell.backgroundColor = [accent colorWithAlphaComponent:0.10];
+    self.iconShell.backgroundColor = UIColor.clearColor;
 
     UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightSemibold];
     UIImage *image = [UIImage systemImageNamed:(row.iconName ?: @"circle") withConfiguration:config];
@@ -1610,7 +1355,7 @@ static UIColor *PPSettingsV6BrandWashColor(void)
     self = [super initWithFrame:frame];
     if (self) {
         self.translatesAutoresizingMaskIntoConstraints = NO;
-        PPApplyContinuousCorners(self, 16.0);
+        PPApplyContinuousCorners(self, 12.0);
         self.clipsToBounds = YES;
         self.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
 
@@ -1633,19 +1378,17 @@ static UIColor *PPSettingsV6BrandWashColor(void)
         UILabel *title = [UILabel new];
         title.translatesAutoresizingMaskIntoConstraints = NO;
         title.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote]
-                      scaledFontForFont:([GM boldFontWithSize:13.0] ?: [UIFont systemFontOfSize:13.0 weight:UIFontWeightBold])];
+                      scaledFontForFont:([GM boldFontWithSize:14.0] ?: [UIFont systemFontOfSize:13.0 weight:UIFontWeightBold])];
         title.adjustsFontForContentSizeCategory = YES;
         title.textAlignment = NSTextAlignmentCenter;
-        title.numberOfLines = 1;
+        title.numberOfLines = 0;
         title.userInteractionEnabled = NO;
-        [self addSubview:title];
         self.titleLabel = title;
 
         UIImageView *check = [UIImageView new];
         check.translatesAutoresizingMaskIntoConstraints = NO;
         check.contentMode = UIViewContentModeScaleAspectFit;
         check.userInteractionEnabled = NO;
-        [self addSubview:check];
         self.checkBadgeView = check;
 
         self.minHeightConstraint = [self.heightAnchor constraintGreaterThanOrEqualToConstant:50.0];
@@ -1653,25 +1396,27 @@ static UIColor *PPSettingsV6BrandWashColor(void)
 
         [NSLayoutConstraint activateConstraints:@[
             [self.iconView.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
-            [self.iconView.topAnchor constraintEqualToAnchor:self.topAnchor constant:12.0],
+            [self.iconView.topAnchor constraintEqualToAnchor:self.topAnchor constant:PPSpaceSM],
             [self.iconView.widthAnchor constraintEqualToConstant:22.0],
             [self.iconView.heightAnchor constraintEqualToConstant:22.0],
-
             [self.miniPreviewView.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
-            [self.miniPreviewView.topAnchor constraintEqualToAnchor:self.topAnchor constant:8.0],
+            [self.miniPreviewView.topAnchor constraintEqualToAnchor:self.topAnchor constant:PPSpaceSM],
             [self.miniPreviewView.widthAnchor constraintEqualToConstant:40.0],
             [self.miniPreviewView.heightAnchor constraintEqualToConstant:24.0],
-
-            [self.titleLabel.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:6.0],
-            [self.titleLabel.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-6.0],
-            [self.titleLabel.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-10.0],
-            [self.titleLabel.topAnchor constraintGreaterThanOrEqualToAnchor:self.iconView.bottomAnchor constant:8.0],
-
-            [self.checkBadgeView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-6.0],
-            [self.checkBadgeView.topAnchor constraintEqualToAnchor:self.topAnchor constant:6.0],
             [self.checkBadgeView.widthAnchor constraintEqualToConstant:14.0],
             [self.checkBadgeView.heightAnchor constraintEqualToConstant:14.0]
         ]];
+        UIStackView *caption = PPSettingsIndexStack(@[title, check], UILayoutConstraintAxisHorizontal, PPSpaceXS);
+        [self addSubview:caption];
+        [NSLayoutConstraint activateConstraints:@[
+            [caption.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.leadingAnchor constant:PPSpaceXS],
+            [caption.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-PPSpaceXS],
+            [caption.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
+            [caption.topAnchor constraintGreaterThanOrEqualToAnchor:self.miniPreviewView.bottomAnchor constant:PPSpaceSM],
+            [caption.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-PPSpaceSM]
+        ]];
+        caption.userInteractionEnabled = NO;
+
     }
     return self;
 }
@@ -1688,7 +1433,7 @@ static UIColor *PPSettingsV6BrandWashColor(void)
     UIImage *img = [UIImage systemImageNamed:(iconName ?: @"circle.fill") withConfiguration:config];
 
     if (isTheme) {
-        self.minHeightConstraint.constant = 78.0;
+        self.minHeightConstraint.constant = 72.0;
         self.miniPreviewView.hidden = NO;
         self.iconView.hidden = YES;
 
@@ -1702,7 +1447,7 @@ static UIColor *PPSettingsV6BrandWashColor(void)
             self.miniPreviewView.layer.borderColor = [UIColor colorWithWhite:0.85 alpha:1.0].CGColor;
             
             UIView *sunHeader = [[UIView alloc] initWithFrame:CGRectMake(4.0, 3.0, 32.0, 5.0)];
-            sunHeader.backgroundColor = [UIColor colorWithRed:0.98 green:0.75 blue:0.18 alpha:0.9];
+            sunHeader.backgroundColor = [(AppPrimaryClr ?: UIColor.systemPinkColor) resolvedColorWithTraitCollection:[UITraitCollection traitCollectionWithUserInterfaceStyle:UIUserInterfaceStyleLight]];
             PPApplyContinuousCorners(sunHeader, 2.5);
             [self.miniPreviewView addSubview:sunHeader];
 
@@ -1717,7 +1462,7 @@ static UIColor *PPSettingsV6BrandWashColor(void)
             self.miniPreviewView.layer.borderColor = [UIColor colorWithWhite:0.25 alpha:1.0].CGColor;
             
             UIView *moonHeader = [[UIView alloc] initWithFrame:CGRectMake(4.0, 3.0, 32.0, 5.0)];
-            moonHeader.backgroundColor = [UIColor colorWithRed:0.35 green:0.55 blue:0.95 alpha:0.85];
+            moonHeader.backgroundColor = [(AppPrimaryClr ?: UIColor.systemPinkColor) resolvedColorWithTraitCollection:[UITraitCollection traitCollectionWithUserInterfaceStyle:UIUserInterfaceStyleDark]];
             PPApplyContinuousCorners(moonHeader, 2.5);
             [self.miniPreviewView addSubview:moonHeader];
 
@@ -1740,7 +1485,7 @@ static UIColor *PPSettingsV6BrandWashColor(void)
             [self.miniPreviewView addSubview:rightHalf];
         }
     } else {
-        self.minHeightConstraint.constant = 70.0;
+        self.minHeightConstraint.constant = 60.0;
         self.miniPreviewView.hidden = YES;
         self.iconView.hidden = NO;
         self.iconView.image = img;
@@ -1748,12 +1493,12 @@ static UIColor *PPSettingsV6BrandWashColor(void)
 
     if (isChosen) {
         self.backgroundColor = [(AppPrimaryClr ?: UIColor.systemPinkColor) colorWithAlphaComponent:0.10];
-        self.layer.borderWidth = 2.0;
+        self.layer.borderWidth = 1.5;
         [self pp_setBorderColor:(AppPrimaryClr ?: UIColor.systemPinkColor)];
         self.titleLabel.textColor = AppPrimaryClr ?: UIColor.systemPinkColor;
         self.iconView.tintColor = AppPrimaryClr ?: UIColor.systemPinkColor;
         self.layer.shadowColor = (AppPrimaryClr ?: UIColor.systemPinkColor).CGColor;
-        self.layer.shadowOpacity = 0.14;
+        self.layer.shadowOpacity = 0.0;
         self.layer.shadowRadius = 6.0;
         self.layer.shadowOffset = CGSizeMake(0, 2);
 
@@ -1770,11 +1515,15 @@ static UIColor *PPSettingsV6BrandWashColor(void)
         }];
         self.layer.borderWidth = 1.0;
         [self pp_setBorderColor:PPSettingsV6HairlineColor()];
-        self.titleLabel.textColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
+        self.titleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
         self.iconView.tintColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
         self.layer.shadowOpacity = 0.0;
-        self.checkBadgeView.hidden = YES;
+        self.checkBadgeView.image = [UIImage systemImageNamed:@"circle"];
+        self.checkBadgeView.tintColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
+        self.checkBadgeView.hidden = NO;
     }
+    PPSettingsApplyStudioSelection(self, isChosen);
+    self.accessibilityLabel = title;
 }
 
 - (void)setHighlighted:(BOOL)highlighted
@@ -1782,7 +1531,7 @@ static UIColor *PPSettingsV6BrandWashColor(void)
     [super setHighlighted:highlighted];
     if (UIAccessibilityIsReduceMotionEnabled()) return;
     [UIView animateWithDuration:0.12 animations:^{
-        self.transform = highlighted ? CGAffineTransformMakeScale(0.96, 0.96) : CGAffineTransformIdentity;
+        self.transform = highlighted ? CGAffineTransformMakeScale(0.985, 0.985) : CGAffineTransformIdentity;
         self.alpha = highlighted ? 0.85 : 1.0;
     }];
 }
@@ -1824,14 +1573,14 @@ static UIColor *PPSettingsV6BrandWashColor(void)
 
     UIView *surface = [UIView new];
     surface.translatesAutoresizingMaskIntoConstraints = NO;
-    surface.backgroundColor = PPSettingsV6SurfaceColor();
+    PPSettingsApplyStudioPanel(surface);
     surface.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     [self.contentView addSubview:surface];
     self.surfaceView = surface;
 
     UIView *iconShell = [UIView new];
     iconShell.translatesAutoresizingMaskIntoConstraints = NO;
-    iconShell.backgroundColor = PPSettingsV6BrandWashColor();
+    iconShell.backgroundColor = UIColor.clearColor;
     PPApplyContinuousCorners(iconShell, 12.0);
     [surface addSubview:iconShell];
 
@@ -1844,17 +1593,19 @@ static UIColor *PPSettingsV6BrandWashColor(void)
     UILabel *title = [UILabel new];
     title.translatesAutoresizingMaskIntoConstraints = NO;
     title.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody]
-                  scaledFontForFont:([GM MidFontWithSize:PPFontBody] ?: [UIFont systemFontOfSize:17 weight:UIFontWeightMedium])];
+                  scaledFontForFont:([GM boldFontWithSize:18.0] ?: [UIFont systemFontOfSize:17 weight:UIFontWeightMedium])];
     title.adjustsFontForContentSizeCategory = YES;
     title.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
     title.textAlignment = [Language alignmentForCurrentLanguage];
+    title.numberOfLines = 0;
+    title.accessibilityTraits |= UIAccessibilityTraitHeader;
     [surface addSubview:title];
     self.titleLabelV6 = title;
 
     UIStackView *stack = [UIStackView new];
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     stack.axis = UILayoutConstraintAxisHorizontal;
-    stack.spacing = 10.0;
+    stack.spacing = PPSpaceXS;
     stack.distribution = UIStackViewDistributionFillEqually;
     stack.alignment = UIStackViewAlignmentFill;
     stack.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
@@ -1875,8 +1626,8 @@ static UIColor *PPSettingsV6BrandWashColor(void)
 
         [iconShell.leadingAnchor constraintEqualToAnchor:surface.leadingAnchor constant:PPSpaceBase],
         [iconShell.topAnchor constraintEqualToAnchor:surface.topAnchor constant:PPSpaceMD],
-        [iconShell.widthAnchor constraintEqualToConstant:36.0],
-        [iconShell.heightAnchor constraintEqualToConstant:36.0],
+        [iconShell.widthAnchor constraintEqualToConstant:24.0],
+        [iconShell.heightAnchor constraintEqualToConstant:24.0],
         [icon.centerXAnchor constraintEqualToAnchor:iconShell.centerXAnchor],
         [icon.centerYAnchor constraintEqualToAnchor:iconShell.centerYAnchor],
         [icon.widthAnchor constraintEqualToConstant:18.0],
@@ -1884,11 +1635,12 @@ static UIColor *PPSettingsV6BrandWashColor(void)
 
         [title.leadingAnchor constraintEqualToAnchor:iconShell.trailingAnchor constant:PPSpaceMD],
         [title.trailingAnchor constraintEqualToAnchor:surface.trailingAnchor constant:-PPSpaceBase],
-        [title.centerYAnchor constraintEqualToAnchor:iconShell.centerYAnchor],
+        [title.topAnchor constraintEqualToAnchor:surface.topAnchor constant:PPSpaceMD],
 
         [stack.leadingAnchor constraintEqualToAnchor:surface.leadingAnchor constant:PPSpaceBase],
         [stack.trailingAnchor constraintEqualToAnchor:surface.trailingAnchor constant:-PPSpaceBase],
-        [stack.topAnchor constraintEqualToAnchor:iconShell.bottomAnchor constant:PPSpaceMD],
+        [stack.topAnchor constraintGreaterThanOrEqualToAnchor:iconShell.bottomAnchor constant:PPSpaceSM],
+        [stack.topAnchor constraintGreaterThanOrEqualToAnchor:title.bottomAnchor constant:PPSpaceSM],
         [stack.bottomAnchor constraintEqualToAnchor:surface.bottomAnchor constant:-PPSpaceBase],
 
         [separator.leadingAnchor constraintEqualToAnchor:surface.leadingAnchor constant:PPSpaceBase],
@@ -1917,6 +1669,7 @@ static UIColor *PPSettingsV6BrandWashColor(void)
     self.titleLabelV6.textAlignment = [Language alignmentForCurrentLanguage];
     self.contentView.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     self.stackView.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    self.stackView.axis = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory) ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
     self.onChoice = onChoice;
 
     for (UIView *subview in self.stackView.arrangedSubviews) {
@@ -1941,14 +1694,7 @@ static UIColor *PPSettingsV6BrandWashColor(void)
     self.iconViewV6.image = [image imageWithTintColor:(AppPrimaryClr ?: UIColor.systemPinkColor)
                                          renderingMode:UIImageRenderingModeAlwaysOriginal];
 
-    self.surfaceView.layer.cornerRadius = (first || last) ? PPCornerCard : 0.0;
-    if (@available(iOS 13.0, *)) self.surfaceView.layer.cornerCurve = kCACornerCurveContinuous;
-    if (@available(iOS 11.0, *)) {
-        CACornerMask mask = 0;
-        if (first) mask |= (kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner);
-        if (last) mask |= (kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner);
-        self.surfaceView.layer.maskedCorners = mask;
-    }
+    PPSettingsApplyIndexGroup(self.surfaceView, first, last);
     self.separatorViewV6.hidden = last;
 }
 
@@ -1993,14 +1739,14 @@ static UIColor *PPSettingsV6BrandWashColor(void)
 
     UIView *surface = [UIView new];
     surface.translatesAutoresizingMaskIntoConstraints = NO;
-    surface.backgroundColor = PPSettingsV6SurfaceColor();
+    PPSettingsApplyStudioPanel(surface);
     surface.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     [self.contentView addSubview:surface];
     self.surfaceView = surface;
 
     UIView *iconShell = [UIView new];
     iconShell.translatesAutoresizingMaskIntoConstraints = NO;
-    iconShell.backgroundColor = PPSettingsV6BrandWashColor();
+    iconShell.backgroundColor = UIColor.clearColor;
     PPApplyContinuousCorners(iconShell, 12.0);
     [surface addSubview:iconShell];
     self.iconShell = iconShell;
@@ -2018,10 +1764,12 @@ static UIColor *PPSettingsV6BrandWashColor(void)
     UILabel *title = [UILabel new];
     title.translatesAutoresizingMaskIntoConstraints = NO;
     title.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody]
-                  scaledFontForFont:([GM MidFontWithSize:PPFontBody] ?: [UIFont systemFontOfSize:17 weight:UIFontWeightMedium])];
+                  scaledFontForFont:([GM boldFontWithSize:18.0] ?: [UIFont systemFontOfSize:17 weight:UIFontWeightMedium])];
     title.adjustsFontForContentSizeCategory = YES;
     title.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
     title.textAlignment = [Language alignmentForCurrentLanguage];
+    title.numberOfLines = 0;
+    title.accessibilityTraits |= UIAccessibilityTraitHeader;
     title.text = PPSettingsLocalizedString(@"settings_marketplace_accent_title", @"Marketplace Accent Color");
     [surface addSubview:title];
     self.titleLabelV6 = title;
@@ -2033,7 +1781,7 @@ static UIColor *PPSettingsV6BrandWashColor(void)
     subtitle.adjustsFontForContentSizeCategory = YES;
     subtitle.textColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
     subtitle.textAlignment = [Language alignmentForCurrentLanguage];
-    subtitle.numberOfLines = 2;
+    subtitle.numberOfLines = 0;
     subtitle.text = PPSettingsLocalizedString(@"settings_marketplace_accent_subtitle", @"Choose how category accents and highlights appear across the marketplace.");
     [surface addSubview:subtitle];
     self.subtitleLabelV6 = subtitle;
@@ -2041,9 +1789,9 @@ static UIColor *PPSettingsV6BrandWashColor(void)
     // Dual Cards Container
     UIStackView *cardsStack = [UIStackView new];
     cardsStack.translatesAutoresizingMaskIntoConstraints = NO;
-    cardsStack.axis = UILayoutConstraintAxisHorizontal;
-    cardsStack.spacing = 10.0;
-    cardsStack.distribution = UIStackViewDistributionFillEqually;
+    cardsStack.axis = UILayoutConstraintAxisVertical;
+    cardsStack.spacing = PPSpaceXS;
+    cardsStack.distribution = UIStackViewDistributionFill;
     cardsStack.alignment = UIStackViewAlignmentFill;
     cardsStack.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     [surface addSubview:cardsStack];
@@ -2051,7 +1799,7 @@ static UIColor *PPSettingsV6BrandWashColor(void)
     // 1. Brand Crimson Card
     UIControl *brandCard = [UIControl new];
     brandCard.translatesAutoresizingMaskIntoConstraints = NO;
-    PPApplyContinuousCorners(brandCard, 16.0);
+    PPApplyContinuousCorners(brandCard, 12.0);
     brandCard.clipsToBounds = YES;
     brandCard.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     [cardsStack addArrangedSubview:brandCard];
@@ -2061,19 +1809,25 @@ static UIColor *PPSettingsV6BrandWashColor(void)
     brandSwatch.translatesAutoresizingMaskIntoConstraints = NO;
     brandSwatch.backgroundColor = AppPrimaryClr ?: [UIColor colorWithRed:0.90 green:0.0 blue:0.27 alpha:1.0];
     PPApplyContinuousCorners(brandSwatch, 8.0);
+    brandSwatch.userInteractionEnabled = NO;
     [brandCard addSubview:brandSwatch];
 
     UILabel *brandTitle = [UILabel new];
     brandTitle.translatesAutoresizingMaskIntoConstraints = NO;
     brandTitle.text = PPSettingsLocalizedString(@"settings_marketplace_accent_brand", @"Pure Pets Brand");
-    brandTitle.font = [GM boldFontWithSize:13.0] ?: [UIFont systemFontOfSize:13.0 weight:UIFontWeightBold];
+    brandTitle.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody] scaledFontForFont:([GM boldFontWithSize:15.0] ?: [UIFont systemFontOfSize:15.0])];
+    brandTitle.adjustsFontForContentSizeCategory = YES;
+    brandTitle.numberOfLines = 0;
+    brandTitle.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
     brandTitle.textAlignment = [Language alignmentForCurrentLanguage];
     [brandCard addSubview:brandTitle];
 
     UILabel *brandDesc = [UILabel new];
     brandDesc.translatesAutoresizingMaskIntoConstraints = NO;
     brandDesc.text = PPSettingsLocalizedString(@"settings_marketplace_accent_brand_desc", @"Signature Pure Pets luxury brand accent across the marketplace");
-    brandDesc.font = [GM fontWithSize:11.0] ?: [UIFont systemFontOfSize:11.0];
+    brandDesc.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote] scaledFontForFont:([GM fontWithSize:13.0] ?: [UIFont systemFontOfSize:13.0])];
+    brandDesc.adjustsFontForContentSizeCategory = YES;
+    brandDesc.numberOfLines = 0;
     brandDesc.textColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
     brandDesc.textAlignment = [Language alignmentForCurrentLanguage];
     [brandCard addSubview:brandDesc];
@@ -2087,7 +1841,7 @@ static UIColor *PPSettingsV6BrandWashColor(void)
     // 2. Species Dynamic Palette Card
     UIControl *speciesCard = [UIControl new];
     speciesCard.translatesAutoresizingMaskIntoConstraints = NO;
-    PPApplyContinuousCorners(speciesCard, 16.0);
+    PPApplyContinuousCorners(speciesCard, 12.0);
     speciesCard.clipsToBounds = YES;
     speciesCard.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     [cardsStack addArrangedSubview:speciesCard];
@@ -2095,6 +1849,7 @@ static UIColor *PPSettingsV6BrandWashColor(void)
 
     UIView *paletteContainer = [UIView new];
     paletteContainer.translatesAutoresizingMaskIntoConstraints = NO;
+    paletteContainer.userInteractionEnabled = NO;
     [speciesCard addSubview:paletteContainer];
 
     NSArray<UIColor *> *paletteColors = @[
@@ -2113,17 +1868,26 @@ static UIColor *PPSettingsV6BrandWashColor(void)
     UILabel *speciesTitle = [UILabel new];
     speciesTitle.translatesAutoresizingMaskIntoConstraints = NO;
     speciesTitle.text = PPSettingsLocalizedString(@"settings_marketplace_accent_main_kind", @"Pet Categories");
-    speciesTitle.font = [GM boldFontWithSize:13.0] ?: [UIFont systemFontOfSize:13.0 weight:UIFontWeightBold];
+    speciesTitle.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody] scaledFontForFont:([GM boldFontWithSize:15.0] ?: [UIFont systemFontOfSize:15.0])];
+    speciesTitle.adjustsFontForContentSizeCategory = YES;
+    speciesTitle.numberOfLines = 0;
+    speciesTitle.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
     speciesTitle.textAlignment = [Language alignmentForCurrentLanguage];
     [speciesCard addSubview:speciesTitle];
 
     UILabel *speciesDesc = [UILabel new];
     speciesDesc.translatesAutoresizingMaskIntoConstraints = NO;
     speciesDesc.text = PPSettingsLocalizedString(@"settings_marketplace_accent_main_kind_desc", @"Dynamic color highlights for dogs, cats, birds, and small pets");
-    speciesDesc.font = [GM fontWithSize:11.0] ?: [UIFont systemFontOfSize:11.0];
+    speciesDesc.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote] scaledFontForFont:([GM fontWithSize:13.0] ?: [UIFont systemFontOfSize:13.0])];
+    speciesDesc.adjustsFontForContentSizeCategory = YES;
+    speciesDesc.numberOfLines = 0;
     speciesDesc.textColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
     speciesDesc.textAlignment = [Language alignmentForCurrentLanguage];
     [speciesCard addSubview:speciesDesc];
+    brandCard.accessibilityLabel = brandTitle.text;
+    brandCard.accessibilityHint = brandDesc.text;
+    speciesCard.accessibilityLabel = speciesTitle.text;
+    speciesCard.accessibilityHint = speciesDesc.text;
 
     UIImageView *speciesCheck = [UIImageView new];
     speciesCheck.translatesAutoresizingMaskIntoConstraints = NO;
@@ -2148,8 +1912,8 @@ static UIColor *PPSettingsV6BrandWashColor(void)
 
         [iconShell.leadingAnchor constraintEqualToAnchor:surface.leadingAnchor constant:PPSpaceBase],
         [iconShell.topAnchor constraintEqualToAnchor:surface.topAnchor constant:PPSpaceMD],
-        [iconShell.widthAnchor constraintEqualToConstant:36.0],
-        [iconShell.heightAnchor constraintEqualToConstant:36.0],
+        [iconShell.widthAnchor constraintEqualToConstant:24.0],
+        [iconShell.heightAnchor constraintEqualToConstant:24.0],
         [icon.centerXAnchor constraintEqualToAnchor:iconShell.centerXAnchor],
         [icon.centerYAnchor constraintEqualToAnchor:iconShell.centerYAnchor],
         [icon.widthAnchor constraintEqualToConstant:18.0],
@@ -2165,8 +1929,8 @@ static UIColor *PPSettingsV6BrandWashColor(void)
 
         [cardsStack.leadingAnchor constraintEqualToAnchor:surface.leadingAnchor constant:PPSpaceBase],
         [cardsStack.trailingAnchor constraintEqualToAnchor:surface.trailingAnchor constant:-PPSpaceBase],
-        [cardsStack.topAnchor constraintEqualToAnchor:subtitle.bottomAnchor constant:PPSpaceMD],
-        [cardsStack.heightAnchor constraintEqualToConstant:74.0],
+        [cardsStack.topAnchor constraintGreaterThanOrEqualToAnchor:subtitle.bottomAnchor constant:PPSpaceMD],
+        [cardsStack.topAnchor constraintGreaterThanOrEqualToAnchor:iconShell.bottomAnchor constant:PPSpaceMD],
         [cardsStack.bottomAnchor constraintEqualToAnchor:surface.bottomAnchor constant:-PPSpaceBase],
 
         // Brand Card Interior
@@ -2176,15 +1940,17 @@ static UIColor *PPSettingsV6BrandWashColor(void)
         [brandSwatch.heightAnchor constraintEqualToConstant:24.0],
 
         [brandTitle.leadingAnchor constraintEqualToAnchor:brandSwatch.trailingAnchor constant:10.0],
-        [brandTitle.topAnchor constraintEqualToAnchor:brandCard.topAnchor constant:16.0],
-        [brandTitle.trailingAnchor constraintLessThanOrEqualToAnchor:brandCheck.leadingAnchor constant:-4.0],
+        [brandTitle.topAnchor constraintEqualToAnchor:brandCard.topAnchor constant:PPSpaceMD],
+        [brandTitle.trailingAnchor constraintEqualToAnchor:brandCheck.leadingAnchor constant:-8.0],
 
         [brandDesc.leadingAnchor constraintEqualToAnchor:brandTitle.leadingAnchor],
         [brandDesc.topAnchor constraintEqualToAnchor:brandTitle.bottomAnchor constant:2.0],
-        [brandDesc.trailingAnchor constraintLessThanOrEqualToAnchor:brandCheck.leadingAnchor constant:-4.0],
+        [brandDesc.trailingAnchor constraintEqualToAnchor:brandTitle.trailingAnchor],
+        [brandDesc.bottomAnchor constraintEqualToAnchor:brandCard.bottomAnchor constant:-12.0],
+        [brandCard.heightAnchor constraintGreaterThanOrEqualToConstant:60.0],
 
         [brandCheck.trailingAnchor constraintEqualToAnchor:brandCard.trailingAnchor constant:-8.0],
-        [brandCheck.topAnchor constraintEqualToAnchor:brandCard.topAnchor constant:8.0],
+        [brandCheck.centerYAnchor constraintEqualToAnchor:brandCard.centerYAnchor],
         [brandCheck.widthAnchor constraintEqualToConstant:16.0],
         [brandCheck.heightAnchor constraintEqualToConstant:16.0],
 
@@ -2195,15 +1961,17 @@ static UIColor *PPSettingsV6BrandWashColor(void)
         [paletteContainer.heightAnchor constraintEqualToConstant:24.0],
 
         [speciesTitle.leadingAnchor constraintEqualToAnchor:paletteContainer.trailingAnchor constant:10.0],
-        [speciesTitle.topAnchor constraintEqualToAnchor:speciesCard.topAnchor constant:16.0],
-        [speciesTitle.trailingAnchor constraintLessThanOrEqualToAnchor:speciesCheck.leadingAnchor constant:-4.0],
+        [speciesTitle.topAnchor constraintEqualToAnchor:speciesCard.topAnchor constant:PPSpaceMD],
+        [speciesTitle.trailingAnchor constraintEqualToAnchor:speciesCheck.leadingAnchor constant:-8.0],
 
         [speciesDesc.leadingAnchor constraintEqualToAnchor:speciesTitle.leadingAnchor],
         [speciesDesc.topAnchor constraintEqualToAnchor:speciesTitle.bottomAnchor constant:2.0],
-        [speciesDesc.trailingAnchor constraintLessThanOrEqualToAnchor:speciesCheck.leadingAnchor constant:-4.0],
+        [speciesDesc.trailingAnchor constraintEqualToAnchor:speciesTitle.trailingAnchor],
+        [speciesDesc.bottomAnchor constraintEqualToAnchor:speciesCard.bottomAnchor constant:-12.0],
+        [speciesCard.heightAnchor constraintGreaterThanOrEqualToConstant:60.0],
 
         [speciesCheck.trailingAnchor constraintEqualToAnchor:speciesCard.trailingAnchor constant:-8.0],
-        [speciesCheck.topAnchor constraintEqualToAnchor:speciesCard.topAnchor constant:8.0],
+        [speciesCheck.centerYAnchor constraintEqualToAnchor:speciesCard.centerYAnchor],
         [speciesCheck.widthAnchor constraintEqualToConstant:16.0],
         [speciesCheck.heightAnchor constraintEqualToConstant:16.0],
 
@@ -2239,7 +2007,9 @@ static UIColor *PPSettingsV6BrandWashColor(void)
         }];
         self.brandCard.layer.borderWidth = 1.0;
         [self.brandCard pp_setBorderColor:PPSettingsV6HairlineColor()];
-        self.brandCheck.hidden = YES;
+        self.brandCheck.image = [UIImage systemImageNamed:@"circle"];
+        self.brandCheck.tintColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
+        self.brandCheck.hidden = NO;
     }
 
     // Style Species Card
@@ -2255,17 +2025,14 @@ static UIColor *PPSettingsV6BrandWashColor(void)
         }];
         self.speciesCard.layer.borderWidth = 1.0;
         [self.speciesCard pp_setBorderColor:PPSettingsV6HairlineColor()];
-        self.speciesCheck.hidden = YES;
+        self.speciesCheck.image = [UIImage systemImageNamed:@"circle"];
+        self.speciesCheck.tintColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
+        self.speciesCheck.hidden = NO;
     }
 
-    self.surfaceView.layer.cornerRadius = (first || last) ? PPCornerCard : 0.0;
-    if (@available(iOS 13.0, *)) self.surfaceView.layer.cornerCurve = kCACornerCurveContinuous;
-    if (@available(iOS 11.0, *)) {
-        CACornerMask mask = 0;
-        if (first) mask |= (kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner);
-        if (last) mask |= (kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner);
-        self.surfaceView.layer.maskedCorners = mask;
-    }
+    PPSettingsApplyStudioSelection(self.brandCard, !usesMainKind);
+    PPSettingsApplyStudioSelection(self.speciesCard, usesMainKind);
+    PPSettingsApplyIndexGroup(self.surfaceView, first, last);
     self.separatorViewV6.hidden = last;
 }
 
@@ -2329,7 +2096,7 @@ static UIColor *PPSettingsV6BrandWashColor(void)
 
     UIView *iconShell = [UIView new];
     iconShell.translatesAutoresizingMaskIntoConstraints = NO;
-    iconShell.backgroundColor = PPSettingsV6BrandWashColor();
+    iconShell.backgroundColor = UIColor.clearColor;
     PPApplyContinuousCorners(iconShell, 12.0);
     [surface addSubview:iconShell];
     self.iconShell = iconShell;
@@ -2405,7 +2172,7 @@ static UIColor *PPSettingsV6BrandWashColor(void)
     UIControl *purgeBtn = [UIControl new];
     purgeBtn.translatesAutoresizingMaskIntoConstraints = NO;
     purgeBtn.backgroundColor = [(AppPrimaryClr ?: UIColor.systemPinkColor) colorWithAlphaComponent:0.10];
-    purgeBtn.layer.borderWidth = 1.0;
+    purgeBtn.layer.borderWidth = 0;
     [purgeBtn pp_setBorderColor:[(AppPrimaryClr ?: UIColor.systemPinkColor) colorWithAlphaComponent:0.25]];
     PPApplyContinuousCorners(purgeBtn, 14.0);
     purgeBtn.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
@@ -2424,13 +2191,18 @@ static UIColor *PPSettingsV6BrandWashColor(void)
     UILabel *purgeLabel = [UILabel new];
     purgeLabel.translatesAutoresizingMaskIntoConstraints = NO;
     purgeLabel.text = PPSettingsLocalizedString(@"settings_studio_clear_cache_cta", @"Purge Temporary Cache");
-    purgeLabel.font = [GM boldFontWithSize:13.5] ?: [UIFont systemFontOfSize:13.5 weight:UIFontWeightBold];
+    purgeLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody] scaledFontForFont:[GM boldFontWithSize:PPFontBody] ?: [UIFont systemFontOfSize:PPFontBody weight:UIFontWeightBold]];
+    purgeLabel.adjustsFontForContentSizeCategory = YES;
+    purgeLabel.numberOfLines = 0;
     purgeLabel.textColor = AppPrimaryClr ?: UIColor.systemPinkColor;
     purgeLabel.textAlignment = [Language alignmentForCurrentLanguage];
     [purgeBtn addSubview:purgeLabel];
     self.purgeButtonLabel = purgeLabel;
 
     [purgeBtn addTarget:self action:@selector(pp_purgeTapped) forControlEvents:UIControlEventTouchUpInside];
+    purgeBtn.isAccessibilityElement = YES;
+    purgeBtn.accessibilityTraits = UIAccessibilityTraitButton;
+    purgeBtn.accessibilityLabel = purgeLabel.text;
 
     UIView *separator = [UIView new];
     separator.translatesAutoresizingMaskIntoConstraints = NO;
@@ -2483,7 +2255,7 @@ static UIColor *PPSettingsV6BrandWashColor(void)
         [purgeBtn.leadingAnchor constraintEqualToAnchor:surface.leadingAnchor constant:PPSpaceBase],
         [purgeBtn.trailingAnchor constraintEqualToAnchor:surface.trailingAnchor constant:-PPSpaceBase],
         [purgeBtn.topAnchor constraintEqualToAnchor:track.bottomAnchor constant:PPSpaceMD],
-        [purgeBtn.heightAnchor constraintEqualToConstant:44.0],
+        [purgeBtn.heightAnchor constraintGreaterThanOrEqualToConstant:PPTouchTargetMin],
         [purgeBtn.bottomAnchor constraintEqualToAnchor:surface.bottomAnchor constant:-PPSpaceBase],
 
         [trashIcon.leadingAnchor constraintEqualToAnchor:purgeBtn.leadingAnchor constant:14.0],
@@ -2493,7 +2265,8 @@ static UIColor *PPSettingsV6BrandWashColor(void)
 
         [purgeLabel.leadingAnchor constraintEqualToAnchor:trashIcon.trailingAnchor constant:8.0],
         [purgeLabel.trailingAnchor constraintEqualToAnchor:purgeBtn.trailingAnchor constant:-14.0],
-        [purgeLabel.centerYAnchor constraintEqualToAnchor:purgeBtn.centerYAnchor],
+        [purgeLabel.topAnchor constraintEqualToAnchor:purgeBtn.topAnchor constant:PPSpaceSM],
+        [purgeLabel.bottomAnchor constraintEqualToAnchor:purgeBtn.bottomAnchor constant:-PPSpaceSM],
 
         [separator.leadingAnchor constraintEqualToAnchor:surface.leadingAnchor constant:PPSpaceBase],
         [separator.trailingAnchor constraintEqualToAnchor:surface.trailingAnchor constant:-PPSpaceBase],
@@ -3136,13 +2909,13 @@ static NSString *const kStorageMeterCellID  = @"PPStorageMeterCell";
     self.alertAppear = NO;
     self.cachedStorageSizeString = PPSettingsLocalizedString(@"settings_studio_storage_calculating", @"Calculating…");
     self.cachedStorageUsageFraction = 0.0;
-    self.view.backgroundColor = AppBackgroundClr;
+    self.view.backgroundColor = PPSettingsStudioCanvasColor();
     self.navigationItem.title = @"";
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
 
     [self pp_navBarApplyBase:PPNavBarBaseLayoutAuto
                       button:nil
-                       title:nil
+                       title:PPSettingsLocalizedString(@"settings_v6_title", @"Settings")
                     showBack:YES];
 
     [self pp_setupTableView];
@@ -3162,7 +2935,7 @@ static NSString *const kStorageMeterCellID  = @"PPStorageMeterCell";
     }
     [self pp_navBarApplyBase:PPNavBarBaseLayoutAuto
                       button:nil
-                       title:nil
+                       title:PPSettingsLocalizedString(@"settings_v6_title", @"Settings")
                     showBack:YES];
     [self pp_configureSettingsLocationStateMachine];
     [self pp_buildSections];
@@ -3197,8 +2970,8 @@ static NSString *const kStorageMeterCellID  = @"PPStorageMeterCell";
     self.tableView.backgroundColor = UIColor.clearColor;
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
     self.tableView.rowHeight = UITableViewAutomaticDimension;
-    self.tableView.estimatedRowHeight = 76.0;
-    self.tableView.estimatedSectionHeaderHeight = 44.0;
+    self.tableView.estimatedRowHeight = 64.0;
+    self.tableView.estimatedSectionHeaderHeight = 36.0;
     self.tableView.estimatedSectionFooterHeight = 52.0;
     self.tableView.contentInset = UIEdgeInsetsMake(0.0, 0.0, PPSpaceXXL, 0.0);
     self.tableView.verticalScrollIndicatorInsets = UIEdgeInsetsMake(0.0, 0.0, PPSpaceBase, 0.0);
@@ -3335,7 +3108,7 @@ static NSString *const kStorageMeterCellID  = @"PPStorageMeterCell";
 
     // Storage & Device Health Studio
     PPSettingsSectionModel *storageSection = [PPSettingsSectionModel new];
-    storageSection.headerTitle = PPSettingsLocalizedString(@"settings_studio_storage_title", @"Storage & Cache");
+    storageSection.headerTitle = PPSettingsLocalizedString(@"settings_index_device", @"Device");
 
     PPSettingsRowModel *storageRow = [PPSettingsRowModel new];
     storageRow.type = PPSettingsRowTypeStorageMeter;
@@ -3620,7 +3393,7 @@ static NSString *const kStorageMeterCellID  = @"PPStorageMeterCell";
     };
 
     [self pp_emitSettingsSelectionHaptic];
-    [PPFunc presentFloatingSheetFrom:self sheetVC:sheet detentStyle:PPSheetDetentStyle80 withCompletion:^{
+    [sheet pp_presentFrom:self completion:^{
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) return;
         self.isPresentingSettingsLocationSheet = NO;
@@ -3649,6 +3422,7 @@ static NSString *const kStorageMeterCellID  = @"PPStorageMeterCell";
 - (void)pp_openSettingsLocationPicker
 {
     LocationPickerViewController *picker = [[LocationPickerViewController alloc] init];
+    picker.nearbyDiscoveryPresentation = YES;
     picker.hidesBottomBarWhenPushed = YES;
     if (self.hasSettingsSelectedCoordinate &&
         CLLocationCoordinate2DIsValid(self.settingsSelectedCoordinate)) {
@@ -3859,12 +3633,17 @@ static NSString *const kStorageMeterCellID  = @"PPStorageMeterCell";
 
     PPSettingsV6LocationCell *cell = [self.tableView cellForRowAtIndexPath:indexPath];
     if ([cell isKindOfClass:PPSettingsV6LocationCell.class]) {
+        cell.locationDetail = [self pp_settingsLocationCurrentSubtitle];
         [cell configureWithTitle:[self pp_settingsLocationTitleText]
                           action:[self pp_settingsLocationActionTitle]
                      statusColor:[self pp_settingsLocationStatusColor]
                          loading:[self pp_settingsLocationShowsLoading]
                accessibilityHint:[self pp_settingsLocationAccessibilityHint]
                         animated:animated];
+        [UIView performWithoutAnimation:^{
+            [self.tableView beginUpdates];
+            [self.tableView endUpdates];
+        }];
     }
 }
 
@@ -4053,6 +3832,7 @@ static NSString *const kStorageMeterCellID  = @"PPStorageMeterCell";
     }
     __weak typeof(self) weakSelf = self;
     cell.onActivate = ^{ [weakSelf pp_presentSettingsLocationOptions]; };
+    cell.locationDetail = [self pp_settingsLocationCurrentSubtitle];
     [cell configureWithTitle:[self pp_settingsLocationTitleText]
                       action:[self pp_settingsLocationActionTitle]
                  statusColor:[self pp_settingsLocationStatusColor]
@@ -4417,10 +4197,11 @@ static NSString *const kStorageMeterCellID  = @"PPStorageMeterCell";
     UILabel *label = [UILabel new];
     label.translatesAutoresizingMaskIntoConstraints = NO;
     label.text = title;
-    label.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote]
-                  scaledFontForFont:([GM boldFontWithSize:PPFontFootnote] ?: [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold])];
+    label.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleHeadline]
+                  scaledFontForFont:([GM boldFontWithSize:19.0] ?: [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold])];
     label.adjustsFontForContentSizeCategory = YES;
-    label.textColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
+    label.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
+    label.accessibilityTraits |= UIAccessibilityTraitHeader;
     label.textAlignment = [Language alignmentForCurrentLanguage];
     label.numberOfLines = 0;
     [container addSubview:label];
@@ -4600,37 +4381,13 @@ forRowAtIndexPath:(NSIndexPath *)indexPath
         return 60.0;
     }
     PPSettingsRowModel *row = self.sections[indexPath.section].rows[indexPath.row];
-    if (row.type == PPSettingsRowTypeHero) return 220.0;
-    if (row.type == PPSettingsRowTypeLocation) return 84.0;
-    if (row.type == PPSettingsRowTypeThemePicker) return 132.0;
-    if (row.type == PPSettingsRowTypeAccentStudio) return 144.0;
+    if (row.type == PPSettingsRowTypeHero) return 124.0;
+    if (row.type == PPSettingsRowTypeLocation) return 112.0;
+    if (row.type == PPSettingsRowTypeThemePicker) return 116.0;
+    if (row.type == PPSettingsRowTypeAccentStudio) return 190.0;
     if (row.type == PPSettingsRowTypeStorageMeter) return 144.0;
-    if (row.type == PPSettingsRowTypeLanguage) return 132.0;
+    if (row.type == PPSettingsRowTypeLanguage) return 100.0;
     return 60.0;
-}
-
-- (void)scrollViewDidScroll:(UIScrollView *)scrollView
-{
-    // Fluid dynamic navigation bar adaptation
-    CGFloat offsetY = scrollView.contentOffset.y;
-    CGFloat threshold = 80.0;
-    CGFloat alpha = 0.0;
-    if (offsetY > threshold) {
-        alpha = MIN(1.0, (offsetY - threshold) / 36.0);
-    }
-    // Fade in title if present in navigation bar
-    for (UIView *subview in self.view.subviews) {
-        if ([subview isKindOfClass:NSClassFromString(@"PPNavBarView")] || [NSStringFromClass(subview.class) containsString:@"Nav"]) {
-            for (UIView *inner in subview.subviews) {
-                if ([inner isKindOfClass:UILabel.class]) {
-                    UILabel *lbl = (UILabel *)inner;
-                    if ([lbl.text isEqualToString:PPSettingsLocalizedString(@"settings_v6_title", @"Settings")]) {
-                        lbl.alpha = alpha;
-                    }
-                }
-            }
-        }
-    }
 }
 
 

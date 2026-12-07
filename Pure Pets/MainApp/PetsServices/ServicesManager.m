@@ -300,6 +300,26 @@ static NSError *PPServiceWriteError(NSInteger code, NSString *key) {
 
 #pragma mark - Global Services Fetching
 
+- (void)fetchPublicServicesForSearchWithCompletion:(void (^)(NSArray<ServiceModel *> *, NSError * _Nullable))completion
+{
+    // The public search index must not inherit the discovery preview's limit or
+    // availableDate order, which would omit otherwise valid modern service offers.
+    FIRQuery *query = [[FIRFirestore firestore] collectionWithPath:@"serviceOffers"];
+    [query getDocumentsWithCompletion:^(FIRQuerySnapshot *snapshot, NSError *error) {
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            NSMutableArray<ServiceModel *> *services = [NSMutableArray array];
+            for (FIRDocumentSnapshot *doc in snapshot.documents ?: @[]) {
+                ServiceModel *model = [[ServiceModel alloc] initWithDictionary:doc.data documentID:doc.documentID];
+                if (model.isLive) [services addObject:model];
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (completion) completion(services.copy, error);
+            });
+        });
+    }];
+}
+
+
 - (void)fetchServicesForAllMainKinds:(void (^)(NSArray<ServiceModel *> *services,
                                                NSError * _Nullable error))completion
 {

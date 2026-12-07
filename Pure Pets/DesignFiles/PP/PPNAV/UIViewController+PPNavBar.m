@@ -6,6 +6,7 @@
 
 
 #import "UIViewController+PPNavBar.h"
+#import "PPAuthScaffoldView.h"
 #import <objc/runtime.h>
 #import "Language.h"
 #import "ChatPresenceManager.h"
@@ -896,7 +897,7 @@ static NSString * const kPPOnlinePulseKey = @"pp_online_pulse";
     
     // Ensure default back on the leading side (left in LTR, right in RTL)
     if (!PPDictForVC(self, NO)[kPPKeyBaseBack]) {
-        UIButton *back = [self pp_ButtonWithSystemName:(isRTL ? @"arrow.right" : @"arrow.left")
+        UIButton *back = [self pp_ButtonWithSystemName:(isRTL ? @"chevron.right" : @"chevron.left")
                                                 action:@selector(onBack)];
         back.accessibilityLabel = isRTL ? @"رجوع" : @"Back";
         [self _pp_addLeftButton:back key:kPPKeyBaseBack];
@@ -943,7 +944,7 @@ static NSString * const kPPOnlinePulseKey = @"pp_online_pulse";
     // Default back on leading side (left in LTR, right in RTL)
     if (showBack) {
         if (!PPDictForVC(self, NO)[kPPKeyBaseBack]) {
-            UIButton *back = [self pp_ButtonWithSystemName:(isRTL ? @"arrow.right" : @"arrow.left")
+            UIButton *back = [self pp_ButtonWithSystemName:(isRTL ? @"chevron.right" : @"chevron.left")
                                                     action:@selector(onBack)];
             back.accessibilityLabel = isRTL ? @"رجوع" : @"Back";
             [self _pp_addLeftButton:back key:kPPKeyBaseBack];
@@ -1159,92 +1160,27 @@ static NSString * const kPPOnlinePulseKey = @"pp_online_pulse";
 }
 #pragma mark - PPButton semi-square button helper
 - (UIButton *)pp_ButtonWithSystemName:(NSString *)imageName action:(SEL)action {
-    UIButton *btn;
-    CGFloat btnSize = 40.0;
-    if (@available(iOS 26.0, *)) {
-        btnSize = 44.0;
+    NSString *selectorName = action ? NSStringFromSelector(action).lowercaseString : @"";
+    if ([selectorName containsString:@"back"] || [selectorName containsString:@"close"] || [selectorName containsString:@"dismiss"]) {
+        if ([imageName isEqualToString:@"arrow.left"]) imageName = @"chevron.left";
+        if ([imageName isEqualToString:@"arrow.right"]) imageName = @"chevron.right";
     }
-    CGFloat cornerRadius = (btnSize >= 44.0) ? 13.0 : 12.0;
-
-    if (@available(iOS 26.0, *)) {
-        UIButtonConfiguration *cfg = [UIButtonConfiguration glassButtonConfiguration];
-        cfg.contentInsets = NSDirectionalEdgeInsetsMake(6, 6, 6, 6);
-        cfg.baseForegroundColor = AppPrimaryClr;
-        cfg.cornerStyle = UIButtonConfigurationCornerStyleFixed;
-        cfg.background.cornerRadius = cornerRadius;
-
-        btn = [UIButton buttonWithConfiguration:cfg primaryAction:nil];
-        [btn setImage:[UIImage systemImageNamed:imageName] forState:UIControlStateNormal];
-    }
-    else if (@available(iOS 15.0, *)) {
-        UIButtonConfiguration *cfg = [UIButtonConfiguration plainButtonConfiguration];
-        cfg.contentInsets = NSDirectionalEdgeInsetsMake(6, 6, 6, 6);
-        
-        // ✅ Set background color through configuration
-        cfg.background.backgroundColor = AppBackgroundClrShiner ?: [UIColor colorWithWhite:0.95 alpha:1.0];
-        cfg.cornerStyle = UIButtonConfigurationCornerStyleFixed;
-        cfg.background.cornerRadius = cornerRadius;
-        
-        btn = [UIButton buttonWithConfiguration:cfg primaryAction:nil];
-    } else {
-        btn = [UIButton buttonWithType:UIButtonTypeSystem];
-        btn.contentEdgeInsets = UIEdgeInsetsMake(6, 6, 6, 6);
-        btn.backgroundColor = AppBackgroundClrShiner ?: [UIColor colorWithWhite:0.95 alpha:1.0];
-    }
-
-    // Semi-square continuous squircle corners
-    btn.layer.cornerRadius = cornerRadius;
-    if (@available(iOS 13.0, *)) {
-        btn.layer.cornerCurve = kCACornerCurveContinuous;
-    }
-
-    // Try SF Symbol first → fallback to asset
+    UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
     UIImage *icon = [UIImage systemImageNamed:imageName];
     if (!icon) {
-        icon = [UIImage imageNamed:imageName];
-        icon = [UIImage pp_resizedImage:icon toPointSize:18];
+        UIImage *asset = [UIImage imageNamed:imageName];
+        if (asset) icon = [UIImage pp_resizedImage:asset toPointSize:18];
     }
-
-    if (!icon) {
-        DLog(@"[pp_ButtonWithSystemName] ⚠️ No image found for name: %@", imageName);
-        icon = [UIImage new]; // fallback empty
-    }
-    
-    if([imageName isEqualToString:@"headset"]) {
-        icon = [[UIImage pp_resizedImage:icon toPointSize:18] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-    }
-
-    [btn setImage:icon forState:UIControlStateNormal];
-
-    btn.translatesAutoresizingMaskIntoConstraints = NO;
-    btn.tintColor = AppPrimaryClr;
-    
-    if (action) {
-        [btn addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
-    }
-    [btn.widthAnchor constraintEqualToConstant:btnSize].active = YES;
-    [btn.heightAnchor constraintEqualToConstant:btnSize].active = YES;
-
-    btn.layer.shadowColor = PPPetsUIShadowColor().CGColor;
-    btn.layer.shadowOpacity = 0.10;
-    btn.layer.shadowOffset = CGSizeMake(0, 2);
-    btn.layer.shadowRadius = 6.0;
-    btn.layer.masksToBounds = NO; // shadow needs this
-
-    // 🔹 If it's SF Symbol, apply config
-    if ([UIImage systemImageNamed:imageName]) {
-        UIImageSymbolConfiguration *config =
-        [UIImageSymbolConfiguration configurationWithPointSize:20
-                                                        weight:UIImageSymbolWeightRegular
-                                                         scale:UIImageSymbolScaleMedium];
-        [btn setImage:[icon imageByApplyingSymbolConfiguration:config]
-              forState:UIControlStateNormal];
-        btn.imageView.contentMode = UIViewContentModeScaleAspectFit;
-    } else {
-        btn.imageView.contentMode = UIViewContentModeScaleAspectFit;
-    }
-
-     return btn;
+    [btn setImage:icon ?: [UIImage new] forState:UIControlStateNormal];
+    btn.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    [PPAuthScaffoldView applyNavigationButtonStyleToButton:btn];
+    BOOL isBack = [imageName hasPrefix:@"chevron"] || [imageName isEqualToString:@"xmark"] ||
+                  [imageName isEqualToString:@"multiply"] || [imageName isEqualToString:@"house.fill"];
+    [btn setPreferredSymbolConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17.0
+        weight:isBack ? UIImageSymbolWeightBold : UIImageSymbolWeightSemibold] forImageInState:UIControlStateNormal];
+    btn.imageView.contentMode = UIViewContentModeScaleAspectFit;
+    if (action) [btn addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    return btn;
 }
 
 - (UIButton *)pp_ButtonForNav:(NSString *)imageName action:(SEL)action {

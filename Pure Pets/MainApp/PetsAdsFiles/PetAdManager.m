@@ -1089,6 +1089,23 @@ static NSSet<NSString *> *PPGeoHashPrefixesAroundCoordinate(CLLocationCoordinate
 
 #pragma mark - CRUD Operations
 
+- (void)fetchPublicAdsForSearchWithCompletion:(PetAdListCompletion)completion {
+    FIRQuery *query = PPPublicPetAdsQuery([self.db collectionWithPath:kPetAdsCollection]);
+    [query getDocumentsWithCompletion:^(FIRQuerySnapshot *snapshot, NSError *error) {
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            NSMutableArray<PetAd *> *ads = [NSMutableArray array];
+            for (FIRDocumentSnapshot *doc in snapshot.documents ?: @[]) {
+                PetAd *ad = [PetAd adFromFirestoreData:doc.data documentID:doc.documentID];
+                if (ad) [ads addObject:ad];
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                NSArray<PetAd *> *eligible = PPPubliclyVisibleNonExpiredAds(ads);
+                if (completion) completion(eligible, error);
+            });
+        });
+    }];
+}
+
 - (void)fetchAllAdsWithCompletion:(PetAdListCompletion)completion {
     [[self.db collectionWithPath:kPetAdsCollection]
      getDocumentsWithCompletion:^(FIRQuerySnapshot *snapshot, NSError *error) {

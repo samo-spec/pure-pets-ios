@@ -21,6 +21,7 @@ final class HomeRouter: NSObject {
 
     func openSearch() { performOnce("search") { [weak self] in self?.owner?.pp_homeOpenSearch() } }
     func openCart() { performOnce("cart") { [weak self] in self?.owner?.pp_homeOpenCart() } }
+    func openNotifications() { performOnce("notifications") { [weak self] in self?.owner?.pp_homeOpenNotifications() } }
     func openDetails(for card: HomeCardModel) {
         guard let object = card.viewModel.modelObject else { return }
         performOnce("details:\(card.id)") { [weak self] in self?.owner?.pp_homeOpenObject(object) }

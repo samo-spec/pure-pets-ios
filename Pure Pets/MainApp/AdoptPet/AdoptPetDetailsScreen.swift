@@ -124,6 +124,7 @@ struct AdoptPetDetailsScreen: View {
                 )
             }
         }
+        .tint(Color.ppAdoptionInk)
         .navigationBarHidden(true)
         .onAppear(perform: beginEntrance)
     }
@@ -333,7 +334,7 @@ private struct AdoptPetDetails_iPhone: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(selected ? Color.ppQuickActionAdoption : Color.ppTextPrimary)
+                .foregroundStyle(selected ? Color.ppAdoptionInk : Color.ppTextPrimary)
                 .frame(width: 44, height: 44)
                 .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -395,9 +396,9 @@ private struct AdoptPetDetails_iPhone: View {
                     HStack(alignment: .top, spacing: 9) {
                         Image(systemName: fact.symbol)
                             .font(.system(size: 17, weight: .medium))
-                            .foregroundStyle(Color.ppQuickActionAdoption)
+                            .foregroundStyle(Color.ppAdoptionInk)
                             .frame(width: 34, height: 34)
-                            .background(Color.ppQuickActionAdoption.opacity(0.10),
+                            .background(Color.ppAdoptionPrimary.opacity(0.10),
                                         in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 3) {
@@ -431,7 +432,7 @@ private struct AdoptPetDetails_iPhone: View {
 
             HStack(alignment: .top, spacing: PPSpace.md) {
                 RoundedRectangle(cornerRadius: 2)
-                    .fill(Color.ppQuickActionAdoption)
+                    .fill(Color.ppAdoptionPrimary)
                     .frame(width: 3.5)
 
                 Text(details.isEmpty ? PPAdoptLang("adopt_detail_no_details") : details)
@@ -507,7 +508,7 @@ private struct AdoptPetDetails_iPhone: View {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark.shield.fill")
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Color.ppQuickActionAdoption)
+                    .foregroundStyle(Color.ppAdoptionInk)
                 Text(PPAdoptLang("community_adoption_safety_title"))
                     .font(AdoptFont.bold(19, relativeTo: .headline))
                     .foregroundStyle(Color.ppTextPrimary)
@@ -521,10 +522,10 @@ private struct AdoptPetDetails_iPhone: View {
         }
         .padding(PPSpace.base)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.ppQuickActionAdoption.opacity(colorScheme == .dark ? 0.12 : 0.06), in: RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
+        .background(Color.ppAdoptionPrimary.opacity(colorScheme == .dark ? 0.12 : 0.06), in: RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
-                .strokeBorder(Color.ppQuickActionAdoption.opacity(0.2), lineWidth: 0.8)
+                .strokeBorder(Color.ppAdoptionPrimary.opacity(0.2), lineWidth: 0.8)
         }
     }
 
@@ -532,7 +533,7 @@ private struct AdoptPetDetails_iPhone: View {
         HStack(alignment: .top, spacing: 6) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Color.ppQuickActionAdoption)
+                .foregroundStyle(Color.ppAdoptionInk)
                 .padding(.top, 2)
             Text(text)
                 .font(AdoptFont.regular(15, relativeTo: .body))
@@ -580,11 +581,11 @@ private struct AdoptPetDetails_iPhone: View {
                         .font(AdoptFont.bold(19, relativeTo: .headline))
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .foregroundStyle(Color.ppSurface)
+                .foregroundStyle(Color.white)
                 .padding(.vertical, 12)
                 .padding(.horizontal, 14)
                 .frame(maxWidth: .infinity, minHeight: 52)
-                .background(Color.ppTextPrimary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(Color.ppAdoptionPrimary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
             .buttonStyle(AdoptDetailsPressStyle())
             .disabled(!store.isApplicationAvailable)
@@ -611,7 +612,7 @@ private struct AdoptPetDetails_iPhone: View {
             HStack(spacing: 6) {
                 Image(systemName: symbol)
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Color.ppQuickActionAdoption)
+                    .foregroundStyle(Color.ppAdoptionInk)
                 Text(title)
                     .font(AdoptFont.bold(17, relativeTo: .headline))
                     .foregroundStyle(Color.ppTextPrimary)
@@ -737,12 +738,12 @@ private struct AdoptPetDetails_iPad: View {
                 }) {
                     Image(systemName: store.isFavorited ? "heart.fill" : "heart")
                         .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(store.isFavorited ? Color.ppQuickActionAdoption : Color.ppTextPrimary)
+                        .foregroundStyle(store.isFavorited ? Color.ppAdoptionInk : Color.ppTextPrimary)
                         .frame(width: 40, height: 40)
                         .background(Color.ppSurface, in: Circle())
                         .overlay {
                             Circle().strokeBorder(
-                                store.isFavorited ? Color.ppQuickActionAdoption.opacity(0.6) : Color.ppBorder.opacity(0.8),
+                                store.isFavorited ? Color.ppAdoptionPrimary.opacity(0.6) : Color.ppBorder.opacity(0.8),
                                 lineWidth: 0.8
                             )
                         }
@@ -823,7 +824,7 @@ private struct AdoptPetDetails_iPad: View {
                                     .overlay {
                                         RoundedRectangle(cornerRadius: PPCorner.small)
                                             .strokeBorder(
-                                                image.ordinal == currentImageIndex ? Color.ppQuickActionAdoption : Color.clear,
+                                                image.ordinal == currentImageIndex ? Color.ppAdoptionPrimary : Color.clear,
                                                 lineWidth: 2
                                             )
                                     }
@@ -844,17 +845,17 @@ private struct AdoptPetDetails_iPad: View {
             HStack {
                 Text(PPAdoptLang("adopt_detail_eyebrow"))
                     .font(AdoptFont.bold(12, relativeTo: .caption))
-                    .foregroundStyle(Color.ppQuickActionAdoption)
+                    .foregroundStyle(Color.ppAdoptionInk)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .background(Color.ppQuickActionAdoption.opacity(0.12), in: Capsule())
+                    .background(Color.ppAdoptionPrimary.opacity(0.12), in: Capsule())
 
                 Spacer()
 
                 HStack(spacing: 4) {
                     Image(systemName: "mappin.and.ellipse")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color.ppQuickActionAdoption)
+                        .foregroundStyle(Color.ppAdoptionInk)
                     Text(store.pet.mCityName.isEmpty ? PPAdoptLang("Location") : store.pet.mCityName)
                         .font(AdoptFont.medium(14, relativeTo: .subheadline))
                         .foregroundStyle(Color.ppTextSecondary)
@@ -888,9 +889,9 @@ private struct AdoptPetDetails_iPad: View {
                 HStack(spacing: PPSpace.md) {
                     Image(systemName: fact.symbol)
                         .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(Color.ppQuickActionAdoption)
+                        .foregroundStyle(Color.ppAdoptionInk)
                         .frame(width: 42, height: 42)
-                        .background(Color.ppQuickActionAdoption.opacity(0.12), in: Circle())
+                        .background(Color.ppAdoptionPrimary.opacity(0.12), in: Circle())
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(fact.title)
@@ -920,7 +921,7 @@ private struct AdoptPetDetails_iPad: View {
             HStack(spacing: 6) {
                 Image(systemName: "quote.bubble.fill")
                     .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Color.ppQuickActionAdoption)
+                    .foregroundStyle(Color.ppAdoptionInk)
                 Text(PPAdoptLang("adopt_detail_story_title"))
                     .font(AdoptFont.bold(18, relativeTo: .headline))
                     .foregroundStyle(Color.ppTextPrimary)
@@ -980,7 +981,7 @@ private struct AdoptPetDetails_iPad: View {
                             .foregroundStyle(Color.white)
                             .padding(.horizontal, PPSpace.lg)
                             .frame(height: 42)
-                            .background(Color.ppQuickActionAdoption, in: RoundedRectangle(cornerRadius: PPCorner.small))
+                            .background(Color.ppAdoptionPrimary, in: RoundedRectangle(cornerRadius: PPCorner.small))
                     }
                     .buttonStyle(AdoptDetailsPressStyle())
                     .disabled(!store.isApplicationAvailable)
@@ -1000,7 +1001,7 @@ private struct AdoptPetDetails_iPad: View {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark.shield.fill")
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Color.ppQuickActionAdoption)
+                    .foregroundStyle(Color.ppAdoptionInk)
                 Text(PPAdoptLang("community_adoption_safety_title"))
                     .font(AdoptFont.bold(14, relativeTo: .subheadline))
                     .foregroundStyle(Color.ppTextPrimary)
@@ -1013,9 +1014,9 @@ private struct AdoptPetDetails_iPad: View {
             }
         }
         .padding(PPSpace.base)
-        .background(Color.ppQuickActionAdoption.opacity(colorScheme == .dark ? 0.12 : 0.06), in: RoundedRectangle(cornerRadius: PPCorner.card))
+        .background(Color.ppAdoptionPrimary.opacity(colorScheme == .dark ? 0.12 : 0.06), in: RoundedRectangle(cornerRadius: PPCorner.card))
         .overlay {
-            RoundedRectangle(cornerRadius: PPCorner.card).strokeBorder(Color.ppQuickActionAdoption.opacity(0.2), lineWidth: 0.8)
+            RoundedRectangle(cornerRadius: PPCorner.card).strokeBorder(Color.ppAdoptionPrimary.opacity(0.2), lineWidth: 0.8)
         }
     }
 
@@ -1023,7 +1024,7 @@ private struct AdoptPetDetails_iPad: View {
         HStack(spacing: 6) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Color.ppQuickActionAdoption)
+                .foregroundStyle(Color.ppAdoptionInk)
             Text(text)
                 .font(AdoptFont.regular(12, relativeTo: .caption))
                 .foregroundStyle(Color.ppTextSecondary)
@@ -1042,7 +1043,7 @@ private struct AdoptPetStudioArtworkFallback: View {
         ZStack {
             LinearGradient(
                 colors: [
-                    Color.ppQuickActionAdoption.opacity(colorScheme == .dark ? 0.25 : 0.14),
+                    Color.ppAdoptionPrimary.opacity(colorScheme == .dark ? 0.25 : 0.14),
                     Color.ppSecondarySurface
                 ],
                 startPoint: .topLeading,
@@ -1050,7 +1051,7 @@ private struct AdoptPetStudioArtworkFallback: View {
             )
 
             Circle()
-                .fill(Color.ppQuickActionAdoption.opacity(colorScheme == .dark ? 0.18 : 0.09))
+                .fill(Color.ppAdoptionPrimary.opacity(colorScheme == .dark ? 0.18 : 0.09))
                 .frame(width: 180, height: 180)
                 .blur(radius: 20)
 
@@ -1060,18 +1061,18 @@ private struct AdoptPetStudioArtworkFallback: View {
                         .fill(Color.ppSurface.opacity(0.9))
                         .frame(width: 76, height: 76)
                         .overlay {
-                            Circle().strokeBorder(Color.ppQuickActionAdoption.opacity(0.28), lineWidth: 1)
+                            Circle().strokeBorder(Color.ppAdoptionPrimary.opacity(0.28), lineWidth: 1)
                         }
 
                     Image(systemName: "pawprint.fill")
                         .font(.system(size: 34, weight: .semibold))
-                        .foregroundStyle(Color.ppQuickActionAdoption)
+                        .foregroundStyle(Color.ppAdoptionInk)
                 }
 
                 HStack(spacing: 5) {
                     Image(systemName: "heart.fill")
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(Color.ppQuickActionAdoption)
+                        .foregroundStyle(Color.ppAdoptionInk)
                     Text(PPAdoptLang("adopt_detail_available_now"))
                         .font(AdoptFont.medium(12, relativeTo: .caption))
                         .foregroundStyle(Color.ppTextSecondary)

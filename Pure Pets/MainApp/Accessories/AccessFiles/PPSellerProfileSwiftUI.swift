@@ -636,7 +636,7 @@ private struct PPSellerProfileScreen: View {
                 Image(systemName: "chevron.backward")
                     .font(.system(size: 17, weight: .bold))
                     .frame(width: 44, height: 44)
-                    .modifier(PPStorefrontControlSurface())
+                    .ppNavigationControlSurface()
                     .contentShape(Rectangle())
             }
             .buttonStyle(PPSellerProfileScaleButtonStyle())
@@ -660,7 +660,7 @@ private struct PPSellerProfileScreen: View {
                 Image(systemName: "cart")
                     .font(.system(size: 17, weight: .semibold))
                     .frame(width: 44, height: 44)
-                    .modifier(PPStorefrontControlSurface())
+                    .ppNavigationControlSurface()
                     .contentShape(Rectangle())
                     .overlay(alignment: .topTrailing) {
                         if store.cartCount > 0 {

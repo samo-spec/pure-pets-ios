@@ -2396,6 +2396,18 @@ static void PPMarketplaceReadQueryPages(
         }];
     }
 
+    + (void)fetchPublicMarketSearchItemsOfKind:(AccessKindType)kind
+                                    completion:(void (^)(NSArray<PetAccessory *> *, NSError * _Nullable))completion
+    {
+        if (kind != AccessTypeAccessory && kind != AccessTypeFood) {
+            if (completion) completion(@[], [NSError errorWithDomain:@"PetAccessoryManager" code:-52 userInfo:nil]);
+            return;
+        }
+        [self pp_fetchPublicAccessoriesForKinds:@[@(kind)]
+                    requiresAppMarketVisibility:YES
+                                    completion:completion];
+    }
+
     + (void)fetchPublicPharmacyAccessoriesWithCompletion:(void (^)(NSArray<PetAccessory *> *accessories,
                                                                   NSError * _Nullable error))completion
     {

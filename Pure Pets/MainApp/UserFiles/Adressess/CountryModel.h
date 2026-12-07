@@ -28,6 +28,7 @@
 @property (nonatomic, strong) NSArray<CityModel *> *cities;
 @property (nonatomic, copy) NSString *name;
 + (CountryModel *)safeUserCountryModel;
++ (nonnull NSString *)profileCountryNameForID:(NSInteger)countryID NS_SWIFT_NAME(profileCountryName(forID:));
 + (NSString *)safeCurrentCountryISOCode;
 + (NSString *)safeCurrentCurrencyCode;
 @end

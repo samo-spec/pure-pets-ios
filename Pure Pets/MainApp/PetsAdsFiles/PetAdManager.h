@@ -31,6 +31,8 @@ typedef NS_ENUM(NSInteger, PPItemInteractionType) {
 - (void)approveAllAdsOnceWithCompletion:(void (^)(NSError * _Nullable error))completion;
 @property (nonatomic, strong) UIViewController *ParentVC;
 - (void)fetchAllAdsWithCompletion:(PetAdListCompletion)completion;
+/// Complete public search catalogue; separate from the capped Home preview.
+- (void)fetchPublicAdsForSearchWithCompletion:(PetAdListCompletion)completion;
 
 - (void)addPetAd:(PetAd *)ad completion:(PetAdCompletion)completion;
 

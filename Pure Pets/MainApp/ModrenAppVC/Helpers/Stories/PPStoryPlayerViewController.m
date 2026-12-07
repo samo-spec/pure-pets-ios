@@ -6,6 +6,7 @@
 //
 
 #import "PPStory.h"
+#import "PPAuthScaffoldView.h"
 #import "PPStoryPlayerViewController.h"
 #import "PPStoriesManager.h"
 #import "PPImageLoaderManager.h"
@@ -100,20 +101,13 @@ static CAMediaTimingFunction *PPPremiumEaseIn(void)
     self.title = kLang(@"story_edit_title");
     [self pp_applyNavigationAppearance];
     UIButton *cancelBtn = [self pp_ButtonWithSystemName:@"xmark" action:@selector(pp_cancelTapped)];
-    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:cancelBtn];
+    self.navigationItem.leftBarButtonItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:cancelBtn];
 
     UIButton *saveButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    saveButton.frame = CGRectMake(0, 0, 102.0, 38.0);
-    saveButton.layer.cornerRadius = 19.0;
-    saveButton.backgroundColor = editorAccentColor;
-    saveButton.titleLabel.font = [GM boldFontWithSize:14.0];
-    [saveButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    [saveButton pp_setShadowColor:[editorAccentColor colorWithAlphaComponent:0.55]];
-    saveButton.layer.shadowOpacity = 1.0;
-    saveButton.layer.shadowRadius = 14.0;
-    saveButton.layer.shadowOffset = CGSizeMake(0.0, 8.0);
+    [saveButton setTitle:kLang(@"story_edit_save") forState:UIControlStateNormal];
+    [PPAuthScaffoldView applyNavigationButtonStyleToButton:saveButton];
     [saveButton addTarget:self action:@selector(pp_saveTapped) forControlEvents:UIControlEventTouchUpInside];
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:saveButton];
+    self.navigationItem.rightBarButtonItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:saveButton];
     self.saveButton = saveButton;
     [self pp_updateSaveButtonTitle];
 

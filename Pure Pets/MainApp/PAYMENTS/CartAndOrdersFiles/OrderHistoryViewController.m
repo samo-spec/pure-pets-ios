@@ -6,6 +6,7 @@
 //
 
 #import "OrderHistoryViewController.h"
+#import "PPAuthScaffoldView.h"
 #import "OrderCell.h"
 #import "PPOrderStatusAppearance.h"
 #import "PPOrderDetailsRouter.h"
@@ -364,8 +365,8 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
 
     UIButton *supportButton = [self pp_ButtonWithSystemName:@"headphones.dots" action:@selector(contactSupportTapped)];
     UIButton *refreshButton = [self pp_ButtonWithSystemName:@"arrow.clockwise" action:@selector(refreshOrders)];
-    UIBarButtonItem *supportItem = [[UIBarButtonItem alloc] initWithCustomView:supportButton];
-    UIBarButtonItem *refreshItem = [[UIBarButtonItem alloc] initWithCustomView:refreshButton];
+    UIBarButtonItem *supportItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:supportButton];
+    UIBarButtonItem *refreshItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:refreshButton];
     self.navigationItem.rightBarButtonItems = @[refreshItem, supportItem];
 }
 

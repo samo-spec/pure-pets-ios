@@ -2,15 +2,17 @@ from pathlib import Path
 r=Path(__file__).resolve().parents[1]/"Pure Pets"
 s=(r/"MainApp/UserFiles/PetsProfiles/PPReminderEditorViewController.m").read_text()
 d=(r/"MainApp/ModrenAppVC/SwiftUIRoot/Views/ PPCommandDeckTabBar.swift").read_text()
-assert '#import "PPFormEngine.h"' in s
-assert 'PPFormInputTypeTextView' in s and s.count('PPFormInputTypePicker') >= 2
+assert '#import "PPFormEngine.h"' not in s
+assert 'PPRemEdActionRow *petRow' in s and 'PPRemEdActionRow *repeatRow' in s
 assert 'PPRemEdTitleView' not in s
 assert 'UIButtonConfigurationCornerStyleCapsule' not in s
-assert 'static let tileCornerRadius: CGFloat = PPCorner.small' in d
+assert 'hostBottomInset: CGFloat =' in d and 'PPCommandDeckMetrics.floatingBottomBreathingInset' in d
 assert 'UIDatePickerStyleCompact' in s and 'UISwitch new' in s
+assert 'scheduleColumns.axis = stackDates ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal' in s
+assert 'textViewDidChange:' in s and 'titlePlaceholderLabel.hidden' in s
+assert 'reminderEditor.title' in s and 'reminderEditor.pet' in s and 'reminderEditor.repeat' in s
 assert 'PPRemEdMatchesOwner' in s and 'savePetReminder:savedReminder' in s
 assert 'scheduleNotificationForReminder:savedReminder' in s
-assert 'reminderEditor.title' in s and 'reminderEditor.pet' in s and 'reminderEditor.repeat' in s
-e=(r/"DesignFiles/PP/PPFormEngine/PPFormEngine.m").read_text()
-assert 'return [self.externalTextViewDelegate textView:textView shouldChangeTextInRange:range replacementText:text];' in e
-print("PASS: reminder editor form-engine and navigation source contract")
+assert 'reminder_editor_pets_error' in s and 'reminder_editor_add_pet' in s
+assert 'reminder_editor_notifications_setup' in s and 'reminder_editor_future_date' in s
+print("PASS: care reminder composer source and behavior contract")

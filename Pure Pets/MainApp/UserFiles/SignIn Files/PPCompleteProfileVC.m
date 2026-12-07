@@ -241,6 +241,8 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
 @property (nonatomic, copy) NSString *draftFirstName;
 @property (nonatomic, copy) NSString *draftLastName;
 @property (nonatomic, copy) NSString *draftUserEmail;
+@property (nonatomic, copy) NSString *pendingVerificationEmail;
+@property (nonatomic, copy) NSString *pendingVerificationUID;
 @property (nonatomic, copy) NSString *draftUserAbout;
 @property (nonatomic, copy) NSString *draftMobileLocal;
 
@@ -680,7 +682,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     tableView.delaysContentTouches = NO;
     tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
     tableView.rowHeight = UITableViewAutomaticDimension;
-    tableView.estimatedRowHeight = 64.0;
+    tableView.estimatedRowHeight = 72.0;
     tableView.contentInset = UIEdgeInsetsMake(0.0, 0.0, self.baseBottomContentInset, 0.0);
     tableView.scrollIndicatorInsets = tableView.contentInset;
     tableView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
@@ -698,7 +700,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     self.saveBTN.hidden = YES;
     UIView *footer = [[UIView alloc] init];
     footer.translatesAutoresizingMaskIntoConstraints = NO;
-    footer.backgroundColor = [PPAuthScaffoldView identityCanvasColor];
+    footer.backgroundColor = UIColor.ppSurfaceElevated;
     [self.view addSubview:footer];
     self.profileSaveFooter = footer;
     UIButton *saveAction = [self pp_actionButtonWithTitle:kLang(@"Save") systemImageName:nil filled:YES action:@selector(saveTapped)];
@@ -751,12 +753,8 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     UIView *cardView = [[UIView alloc] init];
     cardView.translatesAutoresizingMaskIntoConstraints = NO;
     [PPAuthScaffoldView applyPremiumCardStyleToView:cardView];
-    cardView.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        if (tc.userInterfaceStyle == UIUserInterfaceStyleDark) {
-            return [UIColor colorWithWhite:1.0 alpha:0.075];
-        }
-        return [AppPrimaryClr colorWithAlphaComponent:0.055];
-    }];
+    cardView.backgroundColor = UIColor.clearColor;
+    cardView.layer.borderWidth = 0.0;
     cardView.layer.cornerRadius = 18.0;
     cardView.layer.shadowOpacity = 0.0;
     cardView.layer.shadowRadius = 28.0;
@@ -842,7 +840,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     titleLabel.font = [GM boldFontWithSize:20.0] ?: [UIFont systemFontOfSize:30.0 weight:UIFontWeightBold];
     titleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
     titleLabel.textAlignment = NSTextAlignmentCenter;
-    titleLabel.numberOfLines = 2;
+    titleLabel.numberOfLines = 0;
     [cardView addSubview:titleLabel];
     self.headerTitleLabel = titleLabel;
 
@@ -872,7 +870,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
         return [[UIColor whiteColor] colorWithAlphaComponent:alpha];
     }];
     progressPill.layer.cornerRadius = 17.0;
-    progressPill.layer.borderWidth = 1.0;
+    progressPill.layer.borderWidth = 0.0;
     [progressPill pp_setBorderColor:[[self pp_brandColor] colorWithAlphaComponent:0.10]];
     progressPill.layer.masksToBounds = YES;
     progressPill.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
@@ -922,8 +920,8 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
         [eyebrowLabel.widthAnchor constraintEqualToConstant:0.0],
         [eyebrowLabel.heightAnchor constraintEqualToConstant:0.0],
 
-        [avatarHalo.leadingAnchor constraintEqualToAnchor:cardView.leadingAnchor constant:16.0],
-        [avatarHalo.topAnchor constraintEqualToAnchor:cardView.topAnchor constant:16.0],
+        [avatarHalo.centerXAnchor constraintEqualToAnchor:cardView.centerXAnchor],
+        [avatarHalo.topAnchor constraintEqualToAnchor:cardView.topAnchor constant:PPSpaceSM],
         [avatarHalo.widthAnchor constraintEqualToConstant:76.0],
         [avatarHalo.heightAnchor constraintEqualToConstant:76.0],
         [avatarHalo.bottomAnchor constraintLessThanOrEqualToAnchor:cardView.bottomAnchor constant:-16.0],
@@ -936,8 +934,8 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
         [editBadge.trailingAnchor constraintEqualToAnchor:avatarHalo.trailingAnchor constant:8.0],
         [editBadge.bottomAnchor constraintEqualToAnchor:avatarHalo.bottomAnchor constant:4.0],
 
-        [titleLabel.topAnchor constraintEqualToAnchor:cardView.topAnchor constant:16.0],
-        [titleLabel.leadingAnchor constraintEqualToAnchor:avatarHalo.trailingAnchor constant:18.0],
+        [titleLabel.topAnchor constraintEqualToAnchor:avatarHalo.bottomAnchor constant:PPSpaceBase],
+        [titleLabel.leadingAnchor constraintEqualToAnchor:cardView.leadingAnchor constant:16.0],
         [titleLabel.trailingAnchor constraintEqualToAnchor:cardView.trailingAnchor constant:-16.0],
         [handleLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:2.0],
         [handleLabel.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
@@ -948,12 +946,15 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
         [subtitleLabel.heightAnchor constraintEqualToConstant:0.0],
 
         [progressPill.topAnchor constraintEqualToAnchor:handleLabel.bottomAnchor constant:8.0],
-        [progressPill.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
+        [progressPill.centerXAnchor constraintEqualToAnchor:cardView.centerXAnchor],
+        [progressPill.leadingAnchor constraintGreaterThanOrEqualToAnchor:titleLabel.leadingAnchor],
         [progressPill.trailingAnchor constraintLessThanOrEqualToAnchor:titleLabel.trailingAnchor],
         [progressPill.heightAnchor constraintGreaterThanOrEqualToConstant:30.0],
-        [identityProgress.topAnchor constraintEqualToAnchor:progressPill.bottomAnchor constant:6.0],
-        [identityProgress.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
-        [identityProgress.trailingAnchor constraintEqualToAnchor:titleLabel.trailingAnchor],
+        [identityProgress.topAnchor constraintEqualToAnchor:progressPill.bottomAnchor constant:12.0],
+        [identityProgress.topAnchor constraintGreaterThanOrEqualToAnchor:avatarHalo.bottomAnchor constant:12.0],
+        [identityProgress.leadingAnchor constraintEqualToAnchor:cardView.leadingAnchor constant:16.0],
+        [identityProgress.trailingAnchor constraintEqualToAnchor:cardView.trailingAnchor constant:-16.0],
+        [identityProgress.heightAnchor constraintEqualToConstant:4.0],
         [identityProgress.bottomAnchor constraintEqualToAnchor:cardView.bottomAnchor constant:-16.0],
 
         [progressIcon.leadingAnchor constraintEqualToAnchor:progressPill.leadingAnchor constant:12.0],
@@ -1008,10 +1009,8 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     self.draftUserName = [self pp_trimmedString:self.editingUser.UserName];
     self.draftFirstName = [self pp_trimmedString:self.editingUser.FirstName];
     self.draftLastName = [self pp_trimmedString:self.editingUser.LastName];
-    self.draftUserEmail = [self pp_trimmedString:self.editingUser.UserEmail];
-    if (self.draftUserEmail.length == 0) {
-        self.draftUserEmail = [self pp_trimmedString:[FIRAuth auth].currentUser.email];
-    }
+    // Firebase Auth owns email identity; a stale Firestore mirror is not a verified address.
+    self.draftUserEmail = [self pp_trimmedString:[FIRAuth auth].currentUser.email];
     self.draftUserAbout = [self pp_trimmedString:self.editingUser.UserAbout];
     if (effectiveMobile.length > 0 && self.selectedCountry.phoneCode.length > 0) {
         self.draftMobileLocal = [self pp_localPhonePartFromE164:effectiveMobile dialCode:self.selectedCountry.phoneCode];
@@ -1085,8 +1084,10 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     if ([self pp_trimmedString:self.draftUserName].length >= 3) completed += 1;
     if ([self pp_trimmedString:self.draftFirstName].length > 0) completed += 1;
     if ([self pp_trimmedString:self.draftLastName].length > 0) completed += 1;
-    if ([self pp_isValidEmail:[[self pp_trimmedString:self.draftUserEmail] lowercaseString]] &&
-        [self pp_trimmedString:self.draftUserEmail].length > 0) completed += 1;
+    FIRUser *authUser = [FIRAuth auth].currentUser;
+    NSString *draftEmail = [self pp_trimmedString:self.draftUserEmail].lowercaseString;
+    if (authUser.emailVerified && draftEmail.length > 0 &&
+        [draftEmail isEqualToString:authUser.email.lowercaseString]) completed += 1;
     if ([self pp_trimmedString:self.draftMobileLocal].length > 0) completed += 1;
     if (self.selectedCountry.ID > 0) completed += 1;
 
@@ -1223,11 +1224,45 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     cell.backgroundColor = UIColor.clearColor;
     cell.clipsToBounds = NO;
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
-    cell.contentView.backgroundColor = [self pp_surfaceColor];
-    cell.contentView.layer.cornerRadius = 12.0;
+    cell.contentView.backgroundColor = UIColor.clearColor;
+    BOOL first = indexPath.row == 0;
+    BOOL last = indexPath.row == [self tableView:tableView numberOfRowsInSection:indexPath.section] - 1;
+    CACornerMask corners = 0;
+    if (first) corners |= kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
+    if (last) corners |= kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
+    cell.contentView.layer.cornerRadius = 0.0;
+    cell.contentView.layer.maskedCorners = corners;
     cell.contentView.layer.masksToBounds = YES;
-    cell.contentView.layer.borderWidth = 1.0;
-    [cell.contentView pp_setBorderColor:[self pp_surfaceBorderColor]];
+    cell.contentView.layer.borderWidth = 0.0;
+    UIView *separator = [cell.contentView viewWithTag:81731];
+    if (!separator) {
+        separator = [UIView new];
+        separator.tag = 81731;
+        separator.translatesAutoresizingMaskIntoConstraints = NO;
+        separator.userInteractionEnabled = NO;
+        [cell.contentView addSubview:separator];
+        [NSLayoutConstraint activateConstraints:@[
+            [separator.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:18.0],
+            [separator.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-18.0],
+            [separator.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor],
+            [separator.heightAnchor constraintEqualToConstant:1.0 / UIScreen.mainScreen.scale]
+        ]];
+    }
+    separator.backgroundColor = UIColor.ppSurfaceBorder;
+    separator.hidden = NO;
+    if ([cell isKindOfClass:PPProfileTextFieldCell.class]) {
+        PPProfileTextFieldCell *field = (PPProfileTextFieldCell *)cell;
+        field.titleLabel.textColor = UIColor.ppTextSecondary;
+        field.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote] scaledFontForFont:[GM MidFontWithSize:13.0]];
+        field.textField.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody] scaledFontForFont:[GM boldFontWithSize:17.0]];
+        field.titleLabel.adjustsFontForContentSizeCategory = YES;
+        field.textField.adjustsFontForContentSizeCategory = YES;
+    }
+    if ([cell isKindOfClass:PPProfilePhoneCell.class]) {
+        PPProfilePhoneCell *phone = (PPProfilePhoneCell *)cell;
+        phone.prefixLabel.textColor = UIColor.ppTextPrimary;
+        phone.prefixLabel.backgroundColor = UIColor.ppSecondarySurface;
+    }
     [cell pp_setShadowColor:UIColor.blackColor];
     cell.layer.shadowOpacity = 0.0;
     cell.layer.shadowRadius = 12.0;
@@ -1255,12 +1290,12 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
 
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section
 {
-    return 60.0;
+    return 66.0;
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section
 {
-    return 0.000001;
+    return 8.0;
 }
 
 - (UIView *)tableView:(UITableView *)tableView viewForFooterInSection:(NSInteger)section
@@ -1276,7 +1311,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
         case PPCompleteProfileSectionContact:
             return @[kLang(@"contact_and_bio"), kLang(@"contact_and_bio_hint")];
         case PPCompleteProfileSectionBio:
-            return @[kLang(@"UserAbout_Palce"), kLang(@"profile_identity_hint")];
+            return @[kLang(@"UserAbout_Palce"), kLang(@"auth_profile_bio_optional_hint")];
         default:
             return @[@"", @""];
     }
@@ -1297,11 +1332,13 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     accentBar.translatesAutoresizingMaskIntoConstraints = NO;
     accentBar.backgroundColor = [self pp_brandColor];
     accentBar.layer.cornerRadius = 2.0;
+    accentBar.hidden = YES;
     [container addSubview:accentBar];
 
     UILabel *titleLabel = [[UILabel alloc] init];
     titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    titleLabel.font = [GM boldFontWithSize:14.0] ?: [UIFont systemFontOfSize:14.0 weight:UIFontWeightSemibold];
+    titleLabel.font = [GM boldFontWithSize:17.0] ?: [UIFont systemFontOfSize:17.0 weight:UIFontWeightSemibold];
+    titleLabel.accessibilityTraits |= UIAccessibilityTraitHeader;
     titleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
     titleLabel.text = title ?: @"";
     titleLabel.textAlignment = PPCompleteProfileCurrentTextAlignment();
@@ -1309,7 +1346,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
 
     UILabel *subtitleLabel = [[UILabel alloc] init];
     subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    subtitleLabel.font = [GM MidFontWithSize:11.0] ?: [UIFont systemFontOfSize:11.0 weight:UIFontWeightMedium];
+    subtitleLabel.font = [GM MidFontWithSize:13.0] ?: [UIFont systemFontOfSize:13.0 weight:UIFontWeightMedium];
     subtitleLabel.textColor = [UIColor.secondaryLabelColor colorWithAlphaComponent:0.9];
     subtitleLabel.text = subtitle ?: @"";
     subtitleLabel.textAlignment = PPCompleteProfileCurrentTextAlignment();
@@ -1322,7 +1359,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
         [accentBar.widthAnchor constraintEqualToConstant:28.0],
         [accentBar.heightAnchor constraintEqualToConstant:4.0],
 
-        [titleLabel.topAnchor constraintEqualToAnchor:accentBar.bottomAnchor constant:5.0],
+        [titleLabel.topAnchor constraintEqualToAnchor:container.topAnchor constant:12.0],
         [titleLabel.leadingAnchor constraintEqualToAnchor:accentBar.leadingAnchor],
         [titleLabel.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-20.0],
 
@@ -1495,7 +1532,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
         return;
     }
 
-    [self.tableView scrollToRowAtIndexPath:indexPath atScrollPosition:UITableViewScrollPositionMiddle animated:YES];
+    [self.tableView scrollRectToVisible:[self.tableView rectForRowAtIndexPath:indexPath] animated:NO];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.16 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         UITableViewCell *cell = [self.tableView cellForRowAtIndexPath:indexPath];
         if ([cell isKindOfClass:PPProfileTextFieldCell.class]) {
@@ -1519,13 +1556,11 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     [self.tableView endUpdates];
 
     void (^layoutBlock)(void) = ^{
-        [self.tableView scrollToRowAtIndexPath:indexPath
-                              atScrollPosition:UITableViewScrollPositionMiddle
-                                      animated:NO];
+        [self.tableView scrollRectToVisible:[self.tableView rectForRowAtIndexPath:indexPath] animated:NO];
         [self.view layoutIfNeeded];
     };
 
-    if (animated) {
+    if (animated && !UIAccessibilityIsReduceMotionEnabled()) {
         [UIView animateWithDuration:0.22
                               delay:0.0
              usingSpringWithDamping:0.92
@@ -1582,6 +1617,11 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
 
 - (void)saveTapped
 {
+    [self pp_saveProfileIgnoringEmail:NO];
+}
+
+- (void)pp_saveProfileIgnoringEmail:(BOOL)ignoreEmail
+{
     if (self.isSavingProfile) {
         return;
     }
@@ -1601,7 +1641,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     NSString *about = [self pp_trimmedString:self.draftUserAbout];
     NSString *mobileInput = [self pp_trimmedString:self.draftMobileLocal];
 
-    if (userEmail.length > 0 && ![self pp_isValidEmail:userEmail]) {
+    if (!ignoreEmail && userEmail.length > 0 && ![self pp_isValidEmail:userEmail]) {
         [self pp_showValidationErrorForField:PPProfileFieldKindEmail subtitle:kLang(@"UserEmail_Palce")];
         return;
     }
@@ -1653,14 +1693,9 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     }
 
     NSString *currentAuthEmail = [[self pp_trimmedString:authUser.email] lowercaseString];
-    BOOL emailDiffersFromAuth = userEmail.length > 0 && currentAuthEmail.length > 0 && ![userEmail isEqualToString:currentAuthEmail];
-    if (emailDiffersFromAuth) {
-        if ([self pp_authUser:authUser hasProviderID:@"google.com"] ||
-            [self pp_authUser:authUser hasProviderID:@"apple.com"]) {
-            [self pp_presentAlertWithTitle:kLang(@"UserEmail_Palce") message:kLang(@"profile_email_managed_by_provider")];
-            return;
-        }
-        [self pp_presentAlertWithTitle:kLang(@"UserEmail_Palce") message:kLang(@"profile_email_reauth_required")];
+    BOOL emailDiffersFromAuth = userEmail.length > 0 && ![userEmail isEqualToString:currentAuthEmail];
+    if (!ignoreEmail && emailDiffersFromAuth) {
+        [self pp_presentEmailChoice:userEmail uid:authUser.uid];
         return;
     }
 
@@ -1668,7 +1703,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     updates[@"FirstName"] = firstName ?: @"";
     updates[@"LastName"] = lastName ?: @"";
     updates[@"UserAbout"] = about ?: @"";
-    updates[@"UserEmail"] = userEmail ?: @"";
+    // Email is never part of this general profile write. Firebase Auth owns verification.
 
     if (userName.length > 0) {
         updates[@"UserName"] = userName;
@@ -1693,6 +1728,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
         if (!self) {
             return;
         }
+        if (![authUser.uid isEqualToString:[FIRAuth auth].currentUser.uid]) return;
         [self pp_commitProfileUpdates:updates authUID:authUser.uid];
     };
 
@@ -1717,6 +1753,123 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     commitUpdates();
 }
 
+// Email verification is optional during onboarding and independent of the general save.
+- (void)pp_presentEmailChoice:(NSString *)email uid:(NSString *)uid
+{
+    FIRUser *user = [FIRAuth auth].currentUser;
+    if (self.isSavingProfile || ![uid isEqualToString:user.uid] || self.presentedViewController) return;
+    BOOL managed = user.email.length > 0 &&
+        ([self pp_authUser:user hasProviderID:@"google.com"] || [self pp_authUser:user hasProviderID:@"apple.com"]);
+    BOOL pending = [self.pendingVerificationUID isEqualToString:uid] &&
+                   [self.pendingVerificationEmail isEqualToString:email];
+    NSString *message = managed ? kLang(@"profile_email_managed_by_provider") :
+        (pending ? [NSString stringWithFormat:kLang(@"auth_profile_email_sent"), email] :
+                   [NSString stringWithFormat:kLang(@"auth_profile_email_verify_prompt"), email]);
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:kLang(@"profile_email_verify_title")
+        message:message preferredStyle:UIAlertControllerStyleAlert];
+    __weak typeof(self) weakSelf = self;
+    if (!managed) {
+        if (pending) {
+            [alert addAction:[UIAlertAction actionWithTitle:kLang(@"profile_email_check") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+                [weakSelf pp_checkOnboardingEmail:email uid:uid];
+            }]];
+        }
+        [alert addAction:[UIAlertAction actionWithTitle:kLang(pending ? @"profile_email_resend" : @"auth_profile_email_send") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+            [weakSelf pp_sendOnboardingEmail:email uid:uid];
+        }]];
+    }
+    [alert addAction:[UIAlertAction actionWithTitle:kLang(@"auth_profile_save_without_email") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+        if ([uid isEqualToString:[FIRAuth auth].currentUser.uid]) [weakSelf pp_saveProfileIgnoringEmail:YES];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:kLang(@"profile_email_later") style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)pp_sendOnboardingEmail:(NSString *)email uid:(NSString *)uid
+{
+    FIRUser *user = [FIRAuth auth].currentUser;
+    if (self.isSavingProfile || !uid.length || ![uid isEqualToString:user.uid]) return;
+    [self pp_setSaving:YES];
+    [PPHUD showLoading:kLang(@"profile_email_sending")];
+    __weak typeof(self) weakSelf = self;
+    [user sendEmailVerificationBeforeUpdatingEmail:email completion:^(NSError *error) {
+        PPCompleteProfileDispatchMain(^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            [self pp_setSaving:NO];
+            [PPHUD dismiss];
+            if (![uid isEqualToString:[FIRAuth auth].currentUser.uid]) return;
+            if (error) {
+                NSString *message = error.code == FIRAuthErrorCodeRequiresRecentLogin
+                    ? kLang(@"profile_email_reauth_required") : error.localizedDescription;
+                [self pp_presentOnboardingEmailError:message uid:uid];
+                return;
+            }
+            self.pendingVerificationEmail = email;
+            self.pendingVerificationUID = uid;
+            [self pp_presentEmailChoice:email uid:uid];
+        });
+    }];
+}
+
+- (void)pp_presentOnboardingEmailError:(NSString *)message uid:(NSString *)uid
+{
+    if (![uid isEqualToString:[FIRAuth auth].currentUser.uid] || self.presentedViewController) return;
+    NSString *safeMessage = [PPFirebaseSessionBridge publicMessageForText:message ?: @"" fallbackKey:@"SomethingWentWrong"];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:kLang(@"auth_profile_email_unavailable")
+        message:safeMessage preferredStyle:UIAlertControllerStyleAlert];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:kLang(@"auth_profile_save_without_email") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+        if ([uid isEqualToString:[FIRAuth auth].currentUser.uid]) [weakSelf pp_saveProfileIgnoringEmail:YES];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:kLang(@"profile_email_later") style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)pp_checkOnboardingEmail:(NSString *)email uid:(NSString *)uid
+{
+    FIRUser *user = [FIRAuth auth].currentUser;
+    if (self.isSavingProfile || !uid.length || ![uid isEqualToString:user.uid]) return;
+    [self pp_setSaving:YES];
+    [PPHUD showLoading:kLang(@"profile_email_check")];
+    __weak typeof(self) weakSelf = self;
+    [user reloadWithCompletion:^(NSError *error) {
+        PPCompleteProfileDispatchMain(^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            FIRUser *current = [FIRAuth auth].currentUser;
+            if (![uid isEqualToString:current.uid] || error || !current.emailVerified ||
+                ![current.email.lowercaseString isEqualToString:email.lowercaseString]) {
+                [self pp_setSaving:NO];
+                [PPHUD dismiss];
+                if (![uid isEqualToString:current.uid]) return;
+                if (error) [self pp_presentOnboardingEmailError:error.localizedDescription uid:uid];
+                else [self pp_presentEmailChoice:email uid:uid];
+                return;
+            }
+            [current getIDTokenForcingRefresh:YES completion:^(__unused NSString *token, NSError *tokenError) {
+                PPCompleteProfileDispatchMain(^{
+                    __strong typeof(weakSelf) self = weakSelf;
+                    if (!self) return;
+                    [self pp_setSaving:NO];
+                    [PPHUD dismiss];
+                    if (![uid isEqualToString:[FIRAuth auth].currentUser.uid]) return;
+                    if (tokenError) {
+                        [self pp_presentOnboardingEmailError:tokenError.localizedDescription uid:uid];
+                        return;
+                    }
+                    self.pendingVerificationEmail = nil;
+                    self.pendingVerificationUID = nil;
+                    self.draftUserEmail = [FIRAuth auth].currentUser.email ?: @"";
+                    [self pp_updateProfileProgressUI];
+                    // The existing post-save reload repairs the Firestore mirror from Auth.
+                    [self pp_saveProfileIgnoringEmail:NO];
+                });
+            }];
+        });
+    }];
+}
+
 - (void)pp_commitProfileUpdates:(NSMutableDictionary<NSString *, id> *)updates authUID:(NSString *)authUID
 {
     [self pp_setSaving:YES];
@@ -1729,6 +1882,11 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
             return;
         }
 
+        if (![authUID isEqualToString:[FIRAuth auth].currentUser.uid]) {
+            [self pp_setSaving:NO];
+            [PPHUD dismiss];
+            return;
+        }
         [UsrMgr updateCurrentUserProfileWithValues:updates completion:^(NSError * _Nullable error) {
             PPCompleteProfileDispatchMain(^{
                 __strong typeof(weakSelf) self = weakSelf;
@@ -1834,7 +1992,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
 {
     NSIndexPath *indexPath = [self pp_indexPathForFieldKind:fieldKind];
     if (indexPath) {
-        [self.tableView scrollToRowAtIndexPath:indexPath atScrollPosition:UITableViewScrollPositionMiddle animated:YES];
+        [self.tableView scrollRectToVisible:[self.tableView rectForRowAtIndexPath:indexPath] animated:NO];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             [self pp_animateCell:[self.tableView cellForRowAtIndexPath:indexPath]];
         });
@@ -1845,7 +2003,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
 - (void)pp_showCountryValidationError
 {
     NSIndexPath *indexPath = [NSIndexPath indexPathForRow:PPCompleteProfileContactRowCountry inSection:PPCompleteProfileSectionContact];
-    [self.tableView scrollToRowAtIndexPath:indexPath atScrollPosition:UITableViewScrollPositionMiddle animated:YES];
+    [self.tableView scrollRectToVisible:[self.tableView rectForRowAtIndexPath:indexPath] animated:NO];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [self pp_animateCell:[self.tableView cellForRowAtIndexPath:indexPath]];
     });

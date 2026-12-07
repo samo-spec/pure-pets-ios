@@ -255,7 +255,7 @@ static inline void PPDispatchMain(void (^block)(void)) {
     // Container Stack
     self.containerStack = [[UIStackView alloc] init];
     self.containerStack.axis = UILayoutConstraintAxisVertical;
-    self.containerStack.spacing = 14;
+    self.containerStack.spacing = 18;
     self.containerStack.alignment = UIStackViewAlignmentFill;
     self.containerStack.translatesAutoresizingMaskIntoConstraints = NO;
     [self.scrollView addSubview:self.containerStack];
@@ -263,9 +263,10 @@ static inline void PPDispatchMain(void (^block)(void)) {
     // Header
     self.stepIndicatorView = [[PPAuthStepIndicatorView alloc] initWithStepTitles:[PPAuthScaffoldView defaultStepTitles]];
     [self.stepIndicatorView updateCurrentStepIndex:0 completedStepIndex:-1 animated:NO];
+    [self setupHeader];
     [self.containerStack addArrangedSubview:self.stepIndicatorView];
     [self.stepIndicatorView.heightAnchor constraintEqualToConstant:38.0].active = YES;
-    [self setupHeader];
+    [self.containerStack setCustomSpacing:PPSpaceLG afterView:self.stepIndicatorView];
     
     // Phone Auth Section
     [self setupPhoneAuthSection];
@@ -287,11 +288,34 @@ static inline void PPDispatchMain(void (^block)(void)) {
     [PPAuthScaffoldView headerStackWithTitle:kLang(@"auth_title_welcome")
                                     subtitle:kLang(@"auth_subtitle_continue")
                                      eyebrow:nil];
-    self.titleLabel = (UILabel *)(headerStack.arrangedSubviews.count > 0 ? headerStack.arrangedSubviews[0] : nil);
-    self.subtitleLabel = (UILabel *)(headerStack.arrangedSubviews.count > 1 ? headerStack.arrangedSubviews[1] : nil);
+    self.titleLabel = (UILabel *)headerStack.arrangedSubviews[0];
+    self.subtitleLabel = (UILabel *)headerStack.arrangedSubviews[1];
+    self.titleLabel.textAlignment = NSTextAlignmentCenter;
+    self.subtitleLabel.textAlignment = NSTextAlignmentCenter;
+    UIImageView *mark = [[UIImageView alloc] initWithImage:[[UIImage imageNamed:@"tintLogo"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]];
+    mark.tintColor = AppPrimaryClr;
+    mark.contentMode = UIViewContentModeScaleAspectFit;
+    mark.isAccessibilityElement = NO;
+    mark.translatesAutoresizingMaskIntoConstraints = NO;
+    UIView *markRow = [UIView new];
+    [markRow addSubview:mark];
+    [NSLayoutConstraint activateConstraints:@[
+        [mark.centerXAnchor constraintEqualToAnchor:markRow.centerXAnchor],
+        [mark.topAnchor constraintEqualToAnchor:markRow.topAnchor],
+        [mark.bottomAnchor constraintEqualToAnchor:markRow.bottomAnchor],
+        [mark.heightAnchor constraintEqualToConstant:64.0],
+        [mark.widthAnchor constraintEqualToConstant:64.0]
+    ]];
+    [headerStack insertArrangedSubview:markRow atIndex:0];
+    [headerStack setCustomSpacing:PPSpaceBase afterView:markRow];
+    headerStack.layoutMarginsRelativeArrangement = YES;
+    headerStack.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(PPSpaceLG, PPSpaceBase, PPSpaceLG, PPSpaceBase);
+    headerStack.backgroundColor = [AppPrimaryClr colorWithAlphaComponent:0.065];
+    headerStack.layer.cornerRadius = 26.0;
+    headerStack.layer.cornerCurve = kCACornerCurveContinuous;
     self.heroBadgeView = nil;
-    // The large headline lives in the scroll content, not in compressed navigation chrome.
     [self.containerStack addArrangedSubview:headerStack];
+    [self.containerStack setCustomSpacing:PPSpaceBase afterView:headerStack];
 }
 
 - (void)pp_configureNavigationChrome {
@@ -341,7 +365,9 @@ static inline void PPDispatchMain(void (^block)(void)) {
     UIColor *subtleBorder = [AppPrimaryClr colorWithAlphaComponent:0.16];
 
     if (self.phoneSectionCard) {
-        [PPAuthScaffoldView applyPremiumCardStyleToView:self.phoneSectionCard];
+        self.phoneSectionCard.backgroundColor = UIColor.clearColor;
+    self.phoneSectionCard.layer.borderWidth = 0.0;
+    self.phoneSectionCard.layer.shadowOpacity = 0.0;
     }
 
     if (self.socialSectionCard) {
@@ -552,13 +578,13 @@ static inline void PPDispatchMain(void (^block)(void)) {
 
     UIFont *pickerFont = PPAuthScaledFont([GM boldFontWithSize:17.0] ?: [UIFont systemFontOfSize:17.0 weight:UIFontWeightBold], UIFontTextStyleHeadline);
     self.countryCodePickerBtn = [PPButtonHelper pp_buttonWithTitle:self.currentPhoneCode font:pickerFont textColor:AppPrimaryClr corners:16 imageName:@"" target:self config:glassConfig btnSize:56 action:@selector(showCountries)];
-    self.countryCodePickerBtn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:PPIOS26() ? 0.12 : 0.78];
+    self.countryCodePickerBtn.backgroundColor = UIColor.ppSurfaceElevated;
     self.countryCodePickerBtn.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
     self.countryCodePickerBtn.layer.cornerRadius = 16.0;
     if (@available(iOS 13.0, *)) {
         self.countryCodePickerBtn.layer.cornerCurve = kCACornerCurveContinuous;
     }
-    [self.countryCodePickerBtn.widthAnchor constraintGreaterThanOrEqualToConstant:112.0].active = YES;
+    [self.countryCodePickerBtn.widthAnchor constraintGreaterThanOrEqualToConstant:96.0].active = YES;
     [self.countryCodePickerBtn setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [self.countryCodePickerBtn setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     
@@ -579,7 +605,12 @@ static inline void PPDispatchMain(void (^block)(void)) {
     // Keep international number entry physical order stable across languages.
     self.phoneStack = [[UIStackView alloc] initWithArrangedSubviews:@[self.countryCodePickerBtn, self.phoneNumberField]];
     self.phoneStack.axis = UILayoutConstraintAxisHorizontal;
-    self.phoneStack.spacing = 10;
+    self.phoneStack.spacing = PPSpaceXS;
+    self.phoneStack.layoutMarginsRelativeArrangement = YES;
+    self.phoneStack.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(PPSpaceXS, PPSpaceXS, PPSpaceXS, PPSpaceXS);
+    self.phoneStack.backgroundColor = UIColor.ppSurfaceElevated;
+    self.phoneStack.layer.cornerRadius = PPCornerMedium;
+    self.phoneStack.layer.cornerCurve = kCACornerCurveContinuous;
     self.phoneStack.distribution = UIStackViewDistributionFill;
     self.phoneStack.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
     
@@ -593,8 +624,10 @@ static inline void PPDispatchMain(void (^block)(void)) {
     phoneSectionTitleLabel.text = kLang(@"login_with_phone");
     phoneSectionTitleLabel.font = PPAuthScaledFont([GM boldFontWithSize:18.0] ?: [UIFont systemFontOfSize:18.0 weight:UIFontWeightBold], UIFontTextStyleHeadline);
     phoneSectionTitleLabel.adjustsFontForContentSizeCategory = YES;
-    phoneSectionTitleLabel.textColor = UIColor.labelColor;
+    phoneSectionTitleLabel.textColor = UIColor.ppTextPrimary;
     phoneSectionTitleLabel.textAlignment = NSTextAlignmentNatural;
+    phoneSectionTitleLabel.numberOfLines = 0;
+    phoneSectionTitleLabel.accessibilityTraits |= UIAccessibilityTraitHeader;
 
     self.phoneLiveLabel = [[UILabel alloc] init];
     self.phoneLiveLabel.font = PPAuthScaledFont([GM MidFontWithSize:13.5] ?: [UIFont systemFontOfSize:13.5 weight:UIFontWeightMedium], UIFontTextStyleFootnote);
@@ -605,20 +638,23 @@ static inline void PPDispatchMain(void (^block)(void)) {
 
     UIStackView *phoneSectionStack = [[UIStackView alloc] initWithArrangedSubviews:@[phoneSectionTitleLabel, self.phoneStack, self.phoneLiveLabel, self.continuePhoneButton]];
     phoneSectionStack.axis = UILayoutConstraintAxisVertical;
-    phoneSectionStack.spacing = 10;
+    phoneSectionStack.spacing = 12;
+    [phoneSectionStack setCustomSpacing:18.0 afterView:self.phoneLiveLabel];
     phoneSectionStack.translatesAutoresizingMaskIntoConstraints = NO;
 
     self.phoneSectionCard = [[UIView alloc] initWithFrame:CGRectZero];
     self.phoneSectionCard.translatesAutoresizingMaskIntoConstraints = NO;
-    [PPAuthScaffoldView applyPremiumCardStyleToView:self.phoneSectionCard];
+    self.phoneSectionCard.backgroundColor = UIColor.clearColor;
+    self.phoneSectionCard.layer.borderWidth = 0.0;
+    self.phoneSectionCard.layer.shadowOpacity = 0.0;
     [self.phoneSectionCard addSubview:phoneSectionStack];
     [self.containerStack addArrangedSubview:self.phoneSectionCard];
 
     [NSLayoutConstraint activateConstraints:@[
-        [phoneSectionStack.topAnchor constraintEqualToAnchor:self.phoneSectionCard.topAnchor constant:14],
-        [phoneSectionStack.leadingAnchor constraintEqualToAnchor:self.phoneSectionCard.leadingAnchor constant:14],
-        [phoneSectionStack.trailingAnchor constraintEqualToAnchor:self.phoneSectionCard.trailingAnchor constant:-14],
-        [phoneSectionStack.bottomAnchor constraintEqualToAnchor:self.phoneSectionCard.bottomAnchor constant:-14]
+        [phoneSectionStack.topAnchor constraintEqualToAnchor:self.phoneSectionCard.topAnchor],
+        [phoneSectionStack.leadingAnchor constraintEqualToAnchor:self.phoneSectionCard.leadingAnchor],
+        [phoneSectionStack.trailingAnchor constraintEqualToAnchor:self.phoneSectionCard.trailingAnchor],
+        [phoneSectionStack.bottomAnchor constraintEqualToAnchor:self.phoneSectionCard.bottomAnchor]
     ]];
 
     [self refreshPhoneLiveState];
@@ -794,7 +830,7 @@ static inline void PPDispatchMain(void (^block)(void)) {
     button.layer.shadowRadius = 18.0;
     button.layer.shadowOffset = CGSizeMake(0.0, 10.0);
     [PPAuthScaffoldView addPressMotionToControl:button];
-    [button.heightAnchor constraintEqualToConstant:56].active = YES;
+    [button.heightAnchor constraintGreaterThanOrEqualToConstant:52].active = YES;
     
     return button;
 }
@@ -835,7 +871,9 @@ static inline void PPDispatchMain(void (^block)(void)) {
     
     [UIView animateWithDuration:duration animations:^{
         UIEdgeInsets contentInset = self.scrollView.contentInset;
-        contentInset.bottom = keyboardFrame.size.height - self.view.safeAreaInsets.bottom;
+        CGRect keyboardInView = [self.view convertRect:keyboardFrame fromView:nil];
+        CGFloat overlap = CGRectGetHeight(CGRectIntersection(self.view.bounds, keyboardInView));
+        contentInset.bottom = MAX(0.0, overlap - self.view.safeAreaInsets.bottom);
         self.scrollView.contentInset = contentInset;
         self.scrollView.scrollIndicatorInsets = contentInset;
     }];

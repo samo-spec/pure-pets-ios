@@ -137,26 +137,44 @@ public struct PPCommandDeckCopy {
 
 @available(iOS 17.0, *)
 private enum PPCommandDeckMetrics {
-    /// Deck height drives the hosted content clearance, so it is the single
-    /// source of vertical truth for the whole bottom system.
+    /// Base row height; the floating host margins and physical safe-area
+    /// spacer are added once by the overlay's measured-clearance contract.
     static let deckHeight: CGFloat = 64
+    static let accessibilityDeckHeight: CGFloat = 120
     static let deckHorizontalPadding: CGFloat = 8
     static let maximumRowWidth: CGFloat = 600
     static let floatingHorizontalInset: CGFloat = 16
-    static let floatingVerticalInset: CGFloat = 8
+    static let floatingTopInset: CGFloat = 8
+    /// Additional separation beneath the floating dock, above the untouched
+    /// system home-indicator safe area. This lifts the surface by 8pt.
+    static let floatingBottomBreathingInset: CGFloat = 16
     static let floatingCornerRadius: CGFloat = 23
     static let floatingShadowRadius: CGFloat = 18
     static let floatingShadowYOffset: CGFloat = 8
     static let minimumBottomContentClearance: CGFloat =
-        deckHeight + (floatingVerticalInset * 2)
+        deckHeight + floatingTopInset + floatingBottomBreathingInset
     static let iconPointSize: CGFloat = 21
     static let labelPointSize: CGFloat = 11
+    static let accessibilityLabelPointSize: CGFloat = 10
     static let labelSpacing: CGFloat = 2
     static let minimumTouchWidth: CGFloat = 44
     static let activeRailWidth: CGFloat = 30
     static let activeRailHeight: CGFloat = 3
     static let createButtonSize: CGFloat = 38
-    static var tileHeight: CGFloat { deckHeight }
+}
+
+/// One motion vocabulary for the dock: quick selection continuity, restrained
+/// press feedback, and a short-distance entrance with a Reduce Motion fallback.
+@available(iOS 17.0, *)
+enum PPCommandDeckMotion {
+    static let selectionSpring: Animation =
+        .spring(response: 0.18, dampingFraction: 0.98, blendDuration: 0.02)
+    static let pressFeedback: Animation = .easeOut(duration: 0.12)
+    static let unreadCount: Animation = .snappy(duration: 0.18)
+
+    static func dockTransition(reduceMotion: Bool) -> AnyTransition {
+        reduceMotion ? .opacity : .offset(y: 10).combined(with: .opacity)
+    }
 }
 
 // MARK: - Public Command Deck
@@ -164,7 +182,8 @@ private enum PPCommandDeckMetrics {
 /// Pure Pets Signal Rail:
 /// - Home / My Ads / Chats / Menu are persistent destinations.
 /// - Create is an independent central command and never becomes selected.
-/// - The edge-to-edge surface stops above the host-owned home-indicator spacer.
+/// - The floating surface stays detached from screen edges and above the
+///   host-owned, empty home-indicator spacer.
 /// - SwiftUI owns RTL mirroring and the UIKit host owns route/state transitions.
 @available(iOS 17.0, *)
 public struct PPCommandDeckTabBar: View {
@@ -173,13 +192,21 @@ public struct PPCommandDeckTabBar: View {
     public static let hostHorizontalInset: CGFloat =
         PPCommandDeckMetrics.floatingHorizontalInset
     public static let hostTopInset: CGFloat =
-        PPCommandDeckMetrics.floatingVerticalInset
+        PPCommandDeckMetrics.floatingTopInset
     public static let hostBottomInset: CGFloat =
-        PPCommandDeckMetrics.floatingVerticalInset
+        PPCommandDeckMetrics.floatingBottomBreathingInset
     public static let hostMaximumWidth: CGFloat =
         PPCommandDeckMetrics.maximumRowWidth
     public static let minimumBottomContentClearance: CGFloat =
         PPCommandDeckMetrics.minimumBottomContentClearance
+    public static let accessibilityExpandedDeckHeight: CGFloat =
+        PPCommandDeckMetrics.accessibilityDeckHeight
+
+    /// Keep the five-action horizontal navigation topology at every size;
+    /// only its vertical label treatment expands for accessibility categories.
+    public static func usesExpandedLayout(for size: DynamicTypeSize) -> Bool {
+        size >= .xxxLarge
+    }
 
     @Binding private var selection: PPCommandDeckTab
 
@@ -226,61 +253,47 @@ public struct PPCommandDeckTabBar: View {
             .accessibilityHidden(sessionState.isAnyBlocked)
     }
 
+    private var usesExpandedAccessibilityLayout: Bool {
+        Self.usesExpandedLayout(for: dynamicTypeSize)
+    }
+
+    private var activeDeckHeight: CGFloat {
+        usesExpandedAccessibilityLayout
+            ? PPCommandDeckMetrics.accessibilityDeckHeight
+            : PPCommandDeckMetrics.deckHeight
+    }
+
     private var deckContent: some View {
         HStack(alignment: .center, spacing: 0) {
-            PPCommandDeckTile(
-                tab: .home,
-                isSelected: selection == .home,
-                unreadChats: unreadChats,
-                sessionState: sessionState,
-                theme: theme,
-                selectionNamespace: selectionNamespace,
-                onTap: { handleTap(on: .home) }
-            )
-
-            PPCommandDeckTile(
-                tab: .myAds,
-                isSelected: selection == .myAds,
-                unreadChats: unreadChats,
-                sessionState: sessionState,
-                theme: theme,
-                selectionNamespace: selectionNamespace,
-                onTap: { handleTap(on: .myAds) }
-            )
+            destinationTile(.home)
+            destinationTile(.myAds)
 
             createButton
                 .frame(maxWidth: .infinity)
 
-            PPCommandDeckTile(
-                tab: .chats,
-                isSelected: selection == .chats,
-                unreadChats: unreadChats,
-                sessionState: sessionState,
-                theme: theme,
-                selectionNamespace: selectionNamespace,
-                onTap: { handleTap(on: .chats) }
-            )
-
-            PPCommandDeckTile(
-                tab: .menu,
-                isSelected: selection == .menu,
-                unreadChats: unreadChats,
-                sessionState: sessionState,
-                theme: theme,
-                selectionNamespace: selectionNamespace,
-                onTap: { handleTap(on: .menu) }
-            )
+            destinationTile(.chats)
+            destinationTile(.menu)
         }
         .padding(.horizontal, PPCommandDeckMetrics.deckHorizontalPadding)
         .frame(maxWidth: PPCommandDeckMetrics.maximumRowWidth)
         .frame(maxWidth: .infinity)
-        .frame(height: PPCommandDeckMetrics.deckHeight)
+        .frame(minHeight: activeDeckHeight)
         .contentShape(Rectangle())
         .animation(
-            reduceMotion
-                ? nil
-                : .interpolatingSpring(mass: 1.0, stiffness: 386, damping: 36),
+            reduceMotion ? nil : PPCommandDeckMotion.selectionSpring,
             value: selection
+        )
+    }
+
+    private func destinationTile(_ tab: PPCommandDeckTab) -> some View {
+        PPCommandDeckTile(
+            tab: tab,
+            isSelected: selection == tab,
+            unreadChats: unreadChats,
+            sessionState: sessionState,
+            theme: theme,
+            selectionNamespace: selectionNamespace,
+            onTap: { handleTap(on: tab) }
         )
     }
 
@@ -329,10 +342,10 @@ public struct PPCommandDeckTabBar: View {
             createLabel
                 .foregroundStyle(Color.ppTextPrimary)
                 .frame(minWidth: PPCommandDeckMetrics.minimumTouchWidth, maxWidth: .infinity)
-                .frame(height: PPCommandDeckMetrics.tileHeight)
+                .frame(minHeight: activeDeckHeight)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(PPCommandDeckPressStyle(pressedScale: 0.93))
+        .buttonStyle(PPCommandDeckPressStyle(pressedScale: 0.96))
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(copy.createLabel)
@@ -345,20 +358,37 @@ public struct PPCommandDeckTabBar: View {
 
     @ViewBuilder
     private var createLabel: some View {
-        if dynamicTypeSize < .xxxLarge {
+        if usesExpandedAccessibilityLayout {
+            VStack(spacing: PPCommandDeckMetrics.labelSpacing) {
+                createIcon
+                Text(Language.get("Add", alter: "Add") ?? "Add")
+                    .font(.custom(
+                        "Beiruti-Medium",
+                        size: PPCommandDeckMetrics.accessibilityLabelPointSize,
+                        relativeTo: .caption2
+                    ))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+                    .frame(maxWidth: .infinity)
+            }
+            .frame(maxWidth: .infinity)
+        } else {
             ViewThatFits(in: .horizontal) {
                 VStack(spacing: PPCommandDeckMetrics.labelSpacing) {
                     createIcon
                     Text(Language.get("Add", alter: "Add") ?? "Add")
-                        .font(PPFont.medium(PPCommandDeckMetrics.labelPointSize))
+                        .font(.custom(
+                            "Beiruti-Medium",
+                            size: PPCommandDeckMetrics.labelPointSize,
+                            relativeTo: .caption2
+                        ))
                         .lineLimit(1)
+                        .minimumScaleFactor(0.72)
                 }
-                .fixedSize(horizontal: true, vertical: false)
+                .frame(maxWidth: .infinity)
 
                 createIcon
             }
-        } else {
-            createIcon
         }
     }
 
@@ -416,11 +446,21 @@ private struct PPCommandDeckTile: View {
     @Environment(\.accessibilityReduceMotion)
     private var reduceMotion
 
+    private var usesExpandedAccessibilityLayout: Bool {
+        PPCommandDeckTabBar.usesExpandedLayout(for: dynamicTypeSize)
+    }
+
+    private var tileHeight: CGFloat {
+        usesExpandedAccessibilityLayout
+            ? PPCommandDeckMetrics.accessibilityDeckHeight
+            : PPCommandDeckMetrics.deckHeight
+    }
+
     var body: some View {
         Button(action: onTap) {
             labelContent
                 .frame(minWidth: PPCommandDeckMetrics.minimumTouchWidth, maxWidth: .infinity)
-                .frame(height: PPCommandDeckMetrics.tileHeight)
+                .frame(minHeight: tileHeight)
                 .overlay(alignment: .top) {
                     if isSelected {
                         Capsule()
@@ -449,24 +489,34 @@ private struct PPCommandDeckTile: View {
         }
     }
 
-    /// The system large-content viewer supplies full labels when a destination
-    /// cannot fit its navigation slot. The accessibility environment remains
-    /// uncapped so the viewer can present the user's full preferred text size.
-    private var showsLabel: Bool {
-        dynamicTypeSize < .xxxLarge
-    }
-
+    /// Accessibility categories retain the same five destinations and order,
+    /// but trade horizontal density for a taller, two-line label rail. The
+    /// label font scales with Dynamic Type instead of disappearing at AX sizes.
     @ViewBuilder
     private var labelContent: some View {
-        if showsLabel {
+        if usesExpandedAccessibilityLayout {
+            VStack(spacing: PPCommandDeckMetrics.labelSpacing) {
+                icon
+                Text(tab.title)
+                    .font(.custom(
+                        isSelected ? "Beiruti-Bold" : "Beiruti-Medium",
+                        size: PPCommandDeckMetrics.accessibilityLabelPointSize,
+                        relativeTo: .caption2
+                    ))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.72)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+            }
+            .frame(maxWidth: .infinity)
+            .foregroundStyle(ink)
+        } else {
             ViewThatFits(in: .horizontal) {
                 fullLabel
                 icon
             }
             .foregroundStyle(ink)
-        } else {
-            icon
-                .foregroundStyle(ink)
         }
     }
 
@@ -474,14 +524,16 @@ private struct PPCommandDeckTile: View {
         VStack(spacing: PPCommandDeckMetrics.labelSpacing) {
             icon
             Text(tab.title)
-                .font(
-                    isSelected
-                        ? PPFont.bold(PPCommandDeckMetrics.labelPointSize)
-                        : PPFont.medium(PPCommandDeckMetrics.labelPointSize)
-                )
+                .font(.custom(
+                    isSelected ? "Beiruti-Bold" : "Beiruti-Medium",
+                    size: PPCommandDeckMetrics.labelPointSize,
+                    relativeTo: .caption2
+                ))
                 .lineLimit(1)
+                .minimumScaleFactor(0.72)
+                .frame(maxWidth: .infinity)
         }
-        .fixedSize(horizontal: true, vertical: false)
+        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
@@ -498,25 +550,16 @@ private struct PPCommandDeckTile: View {
                     ? tab.selectedSystemImage
                     : tab.systemImage
             )
-            if reduceMotion {
-                image
-                    .font(
-                        .system(
-                            size: dynamicTypeSize.isAccessibilitySize ? 24 : PPCommandDeckMetrics.iconPointSize,
-                            weight: isSelected ? .semibold : .regular
-                        )
+            image
+                .font(
+                    .system(
+                        size: dynamicTypeSize.isAccessibilitySize ? 24 : PPCommandDeckMetrics.iconPointSize,
+                        weight: isSelected ? .semibold : .regular
                     )
-                    .contentTransition(.opacity)
-            } else {
-                image
-                    .font(
-                        .system(
-                            size: dynamicTypeSize.isAccessibilitySize ? 24 : PPCommandDeckMetrics.iconPointSize,
-                            weight: isSelected ? .semibold : .regular
-                        )
-                    )
-                    .symbolEffect(.bounce, value: isSelected)
-            }
+                )
+                .contentTransition(
+                    reduceMotion ? .opacity : .symbolEffect(.replace)
+                )
         }
     }
 
@@ -546,7 +589,7 @@ private struct PPCommandDeckTile: View {
                 }
             }
             .animation(
-                reduceMotion ? nil : .snappy(duration: 0.24),
+                reduceMotion ? nil : PPCommandDeckMotion.unreadCount,
                 value: unreadChats
             )
     }
@@ -651,7 +694,7 @@ private struct PPCommandDeckPressStyle: ButtonStyle {
             )
             .opacity(configuration.isPressed ? 0.94 : 1)
             .animation(
-                reduceMotion ? nil : .easeOut(duration: 0.12),
+                reduceMotion ? nil : PPCommandDeckMotion.pressFeedback,
                 value: configuration.isPressed
             )
     }
@@ -710,9 +753,16 @@ private struct PPCommandDeckPreviewHost: View {
 }
 
 @available(iOS 17.0, *)
-#Preview("Command Deck — AX5") {
+#Preview("Command Deck — AX5 Arabic RTL") {
     PPCommandDeckPreviewHost()
         .environment(\.layoutDirection, .rightToLeft)
+        .environment(\.dynamicTypeSize, .accessibility5)
+}
+
+@available(iOS 17.0, *)
+#Preview("Command Deck — AX5 English LTR") {
+    PPCommandDeckPreviewHost()
+        .environment(\.layoutDirection, .leftToRight)
         .environment(\.dynamicTypeSize, .accessibility5)
 }
 #endif

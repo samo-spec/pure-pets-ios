@@ -655,6 +655,7 @@ static AppDelegate *PPUserNotificationV2AppDelegate(void)
                     if (![storedEmail isEqualToString:email]) {
                         repairData[@"UserEmail"] = email;
                         repairData[@"email"] = email;
+                        repairData[@"emailVerified"] = @(authUser.emailVerified);
                     }
                 }
 
@@ -1349,31 +1350,19 @@ static AppDelegate *PPUserNotificationV2AppDelegate(void)
         normalizedValues[key] = obj;
     }];
 
-    NSNumber *allowEmailChangeAfterReauth = normalizedValues[@"ppAllowEmailChangeAfterReauth"];
-    BOOL didExplicitReauth = [allowEmailChangeAfterReauth respondsToSelector:@selector(boolValue)] && [allowEmailChangeAfterReauth boolValue];
     [normalizedValues removeObjectForKey:@"ppAllowEmailChangeAfterReauth"];
-
-    NSString *newEmail = normalizedValues[FUUpdateKeyEmail];
-    if (newEmail && [newEmail isKindOfClass:[NSString class]]) {
-        NSString *trimmedEmail = [newEmail lowercaseString];
-        if (trimmedEmail.length == 0) {
-            NSError *invalidEmailError = [NSError errorWithDomain:FUErrorDomain
-                                                             code:FUErrorCodeInvalidParameter
-                                                         userInfo:@{NSLocalizedDescriptionKey: @"Email cannot be empty."}];
-            if (completion) completion(invalidEmailError);
+    for (NSString *emailKey in @[FUUpdateKeyEmail, @"UserEmail"]) {
+        id proposed = normalizedValues[emailKey];
+        if (proposed != nil && (![proposed isKindOfClass:NSString.class] ||
+            ![[(NSString *)proposed lowercaseString] isEqualToString:[authUser.email ?: @"" lowercaseString]])) {
+            NSError *error = [NSError errorWithDomain:FUErrorDomain code:FUErrorCodeOperationNotAllowed
+                userInfo:@{NSLocalizedDescriptionKey: kLang(@"profile_email_verify_title")}];
+            if (completion) completion(error);
             return;
         }
-        if (trimmedEmail.length > 0 &&
-            ![trimmedEmail isEqualToString:[authUser.email ?: @"" lowercaseString]] &&
-            !didExplicitReauth) {
-            NSError *reauthError = [NSError errorWithDomain:FUErrorDomain
-                                                       code:FUErrorCodeRequiresRecentLogin
-                                                   userInfo:@{NSLocalizedDescriptionKey:
-                                                                  @"Please reauthenticate before changing email."}];
-            if (completion) completion(reauthError);
-            return;
-        }
+        [normalizedValues removeObjectForKey:emailKey];
     }
+    [normalizedValues removeObjectForKey:@"emailVerified"];
     NSString *newDisplayName = normalizedValues[FUUpdateKeyDisplayName];
     if (newDisplayName && [newDisplayName isKindOfClass:[NSString class]] && newDisplayName.length == 0) {
         NSError *invalidNameError = [NSError errorWithDomain:FUErrorDomain
@@ -1510,27 +1499,6 @@ static AppDelegate *PPUserNotificationV2AppDelegate(void)
     // Prepare group dispatch to handle multiple updates
     dispatch_group_t group = dispatch_group_create();
     __block NSError *aggError = nil;
-    // If email update is requested
-    if (newEmail && [newEmail isKindOfClass:[NSString class]]) {
-        NSString *trimmedEmail = [newEmail lowercaseString];
-        dispatch_group_enter(group);
-        [authUser updateEmail:trimmedEmail completion:^(NSError * _Nullable error) {
-            if (error) {
-                aggError = error;
-                NSLog(@"[UserManager] Failed to update email: %@", error);
-            } else {
-                NSLog(@"[UserManager] Email updated in Auth.");
-                // Also update Firestore document field
-                [self updateUserDocumentForUID:authUser.uid
-                                        fields:@{
-                                            @"UserEmail": trimmedEmail,
-                                            @"emailVerified": @(NO)
-                                        }
-                                    completion:nil];
-            }
-            dispatch_group_leave(group);
-        }];
-    }
     // If phone number update is requested (requires reauth with credential)
     // We won't handle phone here in bulk (use updatePhoneNumberForCurrentUser instead).
     // If displayName update is requested

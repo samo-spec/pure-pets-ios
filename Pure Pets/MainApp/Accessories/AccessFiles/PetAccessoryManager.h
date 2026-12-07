@@ -116,6 +116,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)fetchPublicMarketplaceAccessoriesForMainCategoryID:(NSInteger)mainCategoryID
                                                 completion:(void (^)(NSArray<PetAccessory *> *accessories,
                                                                      NSError * _Nullable error))completion;
+/// Individually report errors for each public market search scope.
++ (void)fetchPublicMarketSearchItemsOfKind:(AccessKindType)kind
+                                completion:(void (^)(NSArray<PetAccessory *> *items,
+                                                     NSError * _Nullable error))completion;
 + (void)fetchPublicPharmacyAccessoriesWithCompletion:(void (^)(NSArray<PetAccessory *> *accessories,
                                                               NSError * _Nullable error))completion;
 @property (nonatomic, strong) UIViewController *ParentVC;

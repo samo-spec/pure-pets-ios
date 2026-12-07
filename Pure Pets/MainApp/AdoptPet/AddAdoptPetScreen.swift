@@ -1113,6 +1113,7 @@ struct AddAdoptPetScreen: View {
                     .zIndex(100)
             }
         }
+        .tint(Color.ppAdoptionInk)
         .environment(\.layoutDirection, isRTL ? .rightToLeft : .leftToRight)
         .environment(\.locale, Locale(identifier: isRTL ? "ar" : "en"))
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("LanguageDidChangeNotification"))) { _ in
@@ -1166,7 +1167,7 @@ struct AddAdoptPetScreen: View {
                     .offset(x: -w * 0.2, y: -100)
 
                 Circle()
-                    .fill(Color(hex: 0xC41E3A).opacity(0.06))
+                    .fill(Color.ppAdoptionPrimary.opacity(0.06))
                     .frame(width: w * 0.75, height: w * 0.75)
                     .blur(radius: 80)
                     .offset(x: w * 0.4, y: 250)
@@ -1176,7 +1177,7 @@ struct AddAdoptPetScreen: View {
 
     private var speciesAmbientColor: Color {
         guard let kind = store.selectedKind else {
-            return Color(hex: 0xC41E3A)
+            return Color.ppAdoptionPrimary
         }
         let kName = (kind.kindNameAr ?? "").lowercased()
         if kName.contains("قطط") || kName.contains("cat") {
@@ -1243,12 +1244,12 @@ private struct AdoptSubmittingHUD: View {
                 ZStack {
                     // Soft ambient backdrop circle
                     Circle()
-                        .fill(Color(hex: 0xC41E3A).opacity(0.08))
+                        .fill(Color.ppAdoptionPrimary.opacity(0.08))
                         .frame(width: 68, height: 68)
 
                     // Ambient outer track
                     Circle()
-                        .stroke(Color(hex: 0xC41E3A).opacity(0.16), lineWidth: 3.5)
+                        .stroke(Color.ppAdoptionPrimary.opacity(0.16), lineWidth: 3.5)
                         .frame(width: 60, height: 60)
 
                     // Rotating gradient orbital arc
@@ -1258,9 +1259,9 @@ private struct AdoptSubmittingHUD: View {
                             .stroke(
                                 AngularGradient(
                                     gradient: Gradient(colors: [
-                                        Color(hex: 0xC41E3A),
-                                        Color(hex: 0xFF6B6B),
-                                        Color(hex: 0xC41E3A).opacity(0.05)
+                                        Color.ppAdoptionPrimary,
+                                        Color.ppAdoptionInk,
+                                        Color.ppAdoptionPrimary.opacity(0.05)
                                     ]),
                                     center: .center
                                 ),
@@ -1270,14 +1271,14 @@ private struct AdoptSubmittingHUD: View {
                             .rotationEffect(.degrees(isSpinning ? 360 : 0))
                     } else {
                         ProgressView()
-                            .progressViewStyle(CircularProgressViewStyle(tint: Color(hex: 0xC41E3A)))
+                            .progressViewStyle(CircularProgressViewStyle(tint: Color.ppAdoptionPrimary))
                             .scaleEffect(1.2)
                     }
 
                     // Center breathing pawprint badge
                     Image(systemName: "pawprint.fill")
                         .font(.system(size: 20, weight: .semibold))
-                        .foregroundColor(Color(hex: 0xC41E3A))
+                        .foregroundColor(Color.ppAdoptionInk)
                         .scaleEffect(isPulsing && !reduceMotion ? 1.08 : 0.92)
                 }
                 .frame(width: 72, height: 72)
@@ -1333,7 +1334,7 @@ private struct AdoptSubmittingHUD: View {
                         lineWidth: 1
                     )
             )
-            .shadow(color: Color(hex: 0xC41E3A).opacity(0.08), radius: 24, x: 0, y: 12)
+            .shadow(color: Color.ppAdoptionPrimary.opacity(0.08), radius: 24, x: 0, y: 12)
             .shadow(color: Color.black.opacity(0.18), radius: 28, x: 0, y: 14)
             .scaleEffect(1.0)
             .transition(.scale(scale: 0.92).combined(with: .opacity))
@@ -1357,7 +1358,7 @@ private struct AdoptFormPickerRow: View {
     let value: String?
     let placeholder: String
     let icon: String
-    var iconTint: Color = Color(hex: 0xC41E3A)
+    var iconTint: Color = Color.ppAdoptionPrimary
     var isEnabled: Bool = true
     var isRequired: Bool = true
     let action: () -> Void
@@ -1372,7 +1373,7 @@ private struct AdoptFormPickerRow: View {
                 if isRequired {
                     Text("*")
                         .font(AdoptFont.bold(13))
-                        .foregroundColor(Color(hex: 0xC41E3A))
+                        .foregroundColor(Color.ppAdoptionInk)
                 }
             }
 
@@ -1463,11 +1464,11 @@ private struct iPhoneAddAdoptPetDeck: View {
                         }) {
                             HStack(spacing: 10) {
                                 Image(systemName: "exclamationmark.circle.fill")
-                                    .foregroundColor(Color(hex: 0xC41E3A))
+                                    .foregroundColor(Color.ppError)
                                     .font(.system(size: 16, weight: .bold))
                                 Text(err)
                                     .font(AdoptFont.bold(14))
-                                    .foregroundColor(Color(hex: 0xC41E3A))
+                                    .foregroundColor(Color.ppError)
                                     .multilineTextAlignment(.leading)
                                 Spacer()
 
@@ -1478,19 +1479,19 @@ private struct iPhoneAddAdoptPetDeck: View {
                                         Image(systemName: Language.isRTL() ? "chevron.left" : "chevron.right")
                                             .font(.system(size: 10, weight: .bold))
                                     }
-                                    .foregroundColor(Color(hex: 0xC41E3A))
+                                    .foregroundColor(Color.ppError)
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 4)
                                     .background(
                                         Capsule()
-                                            .fill(Color(hex: 0xC41E3A).opacity(0.12))
+                                            .fill(Color.ppError.opacity(0.12))
                                     )
                                 }
                             }
                             .padding(14)
                             .background(
                                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .fill(Color(hex: 0xFFF1F2))
+                                    .fill(Color.ppError.opacity(0.09))
                             )
                         }
                         .buttonStyle(.plain)
@@ -1690,7 +1691,7 @@ private struct iPhoneAddAdoptPetDeck: View {
         } else if store.completedCheckpointsCount >= 4 {
             return Color(hex: 0xD97706) // Amber
         }
-        return Color(hex: 0xC41E3A) // Crimson
+        return Color.ppAdoptionInk
     }
 
     private var readinessBadgeBackground: Color {
@@ -1699,7 +1700,7 @@ private struct iPhoneAddAdoptPetDeck: View {
         } else if store.completedCheckpointsCount >= 4 {
             return Color(hex: 0xFEF3C7)
         }
-        return Color(hex: 0xFFF1F2)
+        return Color.ppAdoptionSoftSurface
     }
 
     // MARK: - Mission Hero Card
@@ -1709,7 +1710,7 @@ private struct iPhoneAddAdoptPetDeck: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(PPAdoptLang("adopt_form_eyebrow"))
                     .font(AdoptFont.bold(12))
-                    .foregroundColor(Color(hex: 0xC41E3A))
+                    .foregroundColor(Color.ppAdoptionInk)
                     .textCase(.uppercase)
                     .multilineTextAlignment(.leading)
 
@@ -1731,12 +1732,12 @@ private struct iPhoneAddAdoptPetDeck: View {
 
             ZStack {
                 Circle()
-                    .fill(Color(hex: 0xC41E3A).opacity(0.12))
+                    .fill(Color.ppAdoptionPrimary.opacity(0.12))
                     .frame(width: 52, height: 52)
 
                 Image(systemName: "heart.text.square.fill")
                     .font(.system(size: 24))
-                    .foregroundColor(Color(hex: 0xC41E3A))
+                    .foregroundColor(Color.ppAdoptionInk)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1746,7 +1747,7 @@ private struct iPhoneAddAdoptPetDeck: View {
                 .fill(Color(UIColor.secondarySystemGroupedBackground))
                 .overlay(
                     RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .stroke(Color(hex: 0xC41E3A).opacity(0.15), lineWidth: 1)
+                        .stroke(Color.ppAdoptionPrimary.opacity(0.15), lineWidth: 1)
                 )
                 .shadow(color: .black.opacity(0.04), radius: 10, y: 3)
         )
@@ -1762,7 +1763,7 @@ private struct iPhoneAddAdoptPetDeck: View {
                         .font(AdoptFont.bold(16))
                 } icon: {
                     Image(systemName: "photo.stack.fill")
-                        .foregroundColor(Color(hex: 0xC41E3A))
+                        .foregroundColor(Color.ppAdoptionInk)
                 }
 
                 Spacer()
@@ -1783,7 +1784,7 @@ private struct iPhoneAddAdoptPetDeck: View {
                             VStack(spacing: 8) {
                                 Image(systemName: "plus.circle.fill")
                                     .font(.system(size: 28))
-                                    .foregroundColor(Color(hex: 0xC41E3A))
+                                    .foregroundColor(Color.ppAdoptionInk)
 
                                 Text(PPAdoptLang("adopt_form_media_add_button"))
                                     .font(AdoptFont.bold(13))
@@ -1796,7 +1797,7 @@ private struct iPhoneAddAdoptPetDeck: View {
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 18, style: .continuous)
                                             .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [5]))
-                                            .foregroundColor(Color(hex: 0xC41E3A).opacity(0.4))
+                                            .foregroundColor(Color.ppAdoptionInk.opacity(0.4))
                                     )
                             )
                         }
@@ -1832,7 +1833,7 @@ private struct iPhoneAddAdoptPetDeck: View {
                     .font(AdoptFont.bold(16))
             } icon: {
                 Image(systemName: "tag.fill")
-                    .foregroundColor(Color(hex: 0xC41E3A))
+                    .foregroundColor(Color.ppAdoptionInk)
             }
 
             // Pet Name Field
@@ -1843,7 +1844,7 @@ private struct iPhoneAddAdoptPetDeck: View {
                         .foregroundColor(.secondary)
                     Text("*")
                         .font(AdoptFont.bold(13))
-                        .foregroundColor(Color(hex: 0xC41E3A))
+                        .foregroundColor(Color.ppAdoptionInk)
                 }
 
                 HStack {
@@ -1885,7 +1886,7 @@ private struct iPhoneAddAdoptPetDeck: View {
                 value: store.selectedBreed?.localizedName,
                 placeholder: store.selectedKind == nil ? PPAdoptLang("adopt_form_select_species_first") : PPAdoptLang("adopt_form_select_breed"),
                 icon: "tag.fill",
-                iconTint: Color(hex: 0xC41E3A),
+                iconTint: Color.ppAdoptionPrimary,
                 isEnabled: store.selectedKind != nil,
                 isRequired: true
             ) {
@@ -1902,7 +1903,7 @@ private struct iPhoneAddAdoptPetDeck: View {
 
     private var speciesPickerTint: Color {
         guard let kind = store.selectedKind else {
-            return Color(hex: 0xC41E3A)
+            return Color.ppAdoptionPrimary
         }
         let kName = (kind.kindNameAr ?? "").lowercased()
         if kName.contains("قطط") || kName.contains("cat") {
@@ -1924,7 +1925,7 @@ private struct iPhoneAddAdoptPetDeck: View {
                     .font(AdoptFont.bold(16))
             } icon: {
                 Image(systemName: "slider.horizontal.3")
-                    .foregroundColor(Color(hex: 0xC41E3A))
+                    .foregroundColor(Color.ppAdoptionInk)
             }
 
             // Age Stepper & Presets
@@ -1936,14 +1937,14 @@ private struct iPhoneAddAdoptPetDeck: View {
                             .foregroundColor(.secondary)
                         Text("*")
                             .font(AdoptFont.bold(13))
-                            .foregroundColor(Color(hex: 0xC41E3A))
+                            .foregroundColor(Color.ppAdoptionInk)
                     }
 
                     Spacer()
 
                     Text(formattedAge(months: store.ageMonths))
                         .font(AdoptFont.bold(15))
-                        .foregroundColor(Color(hex: 0xC41E3A))
+                        .foregroundColor(Color.ppAdoptionInk)
                 }
 
                 // Age Presets
@@ -2028,7 +2029,7 @@ private struct iPhoneAddAdoptPetDeck: View {
                 value: store.selectedCity?.localizedName,
                 placeholder: PPAdoptLang("adopt_form_select_city"),
                 icon: "mappin.circle.fill",
-                iconTint: Color(hex: 0xC41E3A),
+                iconTint: Color.ppAdoptionPrimary,
                 isEnabled: true,
                 isRequired: true
             ) {
@@ -2071,7 +2072,7 @@ private struct iPhoneAddAdoptPetDeck: View {
                 .padding(.vertical, 7)
                 .background(
                     Capsule()
-                        .fill(isSelected ? Color(hex: 0xC41E3A) : Color(UIColor.tertiarySystemGroupedBackground))
+                        .fill(isSelected ? Color.ppAdoptionPrimary : Color(UIColor.tertiarySystemGroupedBackground))
                 )
         }
         .buttonStyle(AdoptPressStyle())
@@ -2087,7 +2088,7 @@ private struct iPhoneAddAdoptPetDeck: View {
                         .font(AdoptFont.bold(16))
                 } icon: {
                     Image(systemName: "quote.bubble.fill")
-                        .foregroundColor(Color(hex: 0xC41E3A))
+                        .foregroundColor(Color.ppAdoptionInk)
                 }
 
                 Spacer()
@@ -2171,7 +2172,7 @@ private struct iPhoneAddAdoptPetDeck: View {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 }
                 .font(AdoptFont.bold(14))
-                .foregroundColor(Color(hex: 0xC41E3A))
+                .foregroundColor(Color.ppAdoptionInk)
             }
         }
     }
@@ -2205,24 +2206,24 @@ private struct iPhoneAddAdoptPetDeck: View {
                                 Image(systemName: Language.isRTL() ? "chevron.left" : "chevron.right")
                                     .font(.system(size: 10, weight: .bold))
                             }
-                            .foregroundColor(Color(hex: 0xC41E3A))
+                            .foregroundColor(Color.ppError)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4)
                             .background(
                                 Capsule()
-                                    .fill(Color(hex: 0xC41E3A).opacity(0.12))
+                                    .fill(Color.ppError.opacity(0.12))
                             )
                         }
                     }
-                    .foregroundColor(Color(hex: 0xC41E3A))
+                    .foregroundColor(Color.ppError)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
                     .background(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(Color(hex: 0xFFF1F2))
+                            .fill(Color.ppError.opacity(0.09))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(Color(hex: 0xFCA5A5).opacity(0.4), lineWidth: 1)
+                                    .stroke(Color.ppError.opacity(0.4), lineWidth: 1)
                             )
                     )
                 }
@@ -2275,8 +2276,8 @@ private struct iPhoneAddAdoptPetDeck: View {
                     .frame(maxWidth: .infinity, minHeight: 52)
                     .background(
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(store.isFormReadyToSubmit ? Color(hex: 0xC41E3A) : Color(hex: 0xC41E3A).opacity(0.6))
-                            .shadow(color: Color(hex: 0xC41E3A).opacity(0.35), radius: 12, y: 4)
+                            .fill(store.isFormReadyToSubmit ? Color.ppAdoptionPrimary : Color.ppAdoptionPrimary.opacity(0.6))
+                            .shadow(color: Color.ppAdoptionPrimary.opacity(0.35), radius: 12, y: 4)
                     )
                 }
                 .buttonStyle(AdoptPressStyle())
@@ -2359,11 +2360,11 @@ private struct iPadAddAdoptPetCockpit: View {
                             }) {
                                 HStack(spacing: 10) {
                                     Image(systemName: "exclamationmark.circle.fill")
-                                        .foregroundColor(Color(hex: 0xC41E3A))
+                                        .foregroundColor(Color.ppError)
                                         .font(.system(size: 16, weight: .bold))
                                     Text(err)
                                         .font(AdoptFont.bold(14))
-                                        .foregroundColor(Color(hex: 0xC41E3A))
+                                        .foregroundColor(Color.ppError)
                                         .multilineTextAlignment(.leading)
                                     Spacer()
 
@@ -2374,19 +2375,19 @@ private struct iPadAddAdoptPetCockpit: View {
                                             Image(systemName: Language.isRTL() ? "chevron.left" : "chevron.right")
                                                 .font(.system(size: 10, weight: .bold))
                                         }
-                                        .foregroundColor(Color(hex: 0xC41E3A))
+                                        .foregroundColor(Color.ppError)
                                         .padding(.horizontal, 10)
                                         .padding(.vertical, 4)
                                         .background(
                                             Capsule()
-                                                .fill(Color(hex: 0xC41E3A).opacity(0.12))
+                                                .fill(Color.ppError.opacity(0.12))
                                         )
                                     }
                                 }
                                 .padding(14)
                                 .background(
                                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .fill(Color(hex: 0xFFF1F2))
+                                        .fill(Color.ppError.opacity(0.09))
                                 )
                             }
                             .buttonStyle(.plain)
@@ -2548,7 +2549,7 @@ private struct iPadAddAdoptPetCockpit: View {
 
                 Text(PPAdoptLang("adopt_form_eyebrow"))
                     .font(AdoptFont.medium(12))
-                    .foregroundColor(Color(hex: 0xC41E3A))
+                    .foregroundColor(Color.ppAdoptionInk)
             }
 
             Spacer()
@@ -2596,8 +2597,8 @@ private struct iPadAddAdoptPetCockpit: View {
                     .padding(.vertical, 8)
                     .background(
                         Capsule()
-                            .fill(store.isFormReadyToSubmit ? Color(hex: 0xC41E3A) : Color(hex: 0xC41E3A).opacity(0.6))
-                            .shadow(color: Color(hex: 0xC41E3A).opacity(0.3), radius: 8, y: 3)
+                            .fill(store.isFormReadyToSubmit ? Color.ppAdoptionPrimary : Color.ppAdoptionPrimary.opacity(0.6))
+                            .shadow(color: Color.ppAdoptionPrimary.opacity(0.3), radius: 8, y: 3)
                     )
                 }
                 .buttonStyle(AdoptPressStyle())
@@ -2626,7 +2627,7 @@ private struct iPadAddAdoptPetCockpit: View {
                         .font(AdoptFont.bold(17))
                 } icon: {
                     Image(systemName: "photo.stack.fill")
-                        .foregroundColor(Color(hex: 0xC41E3A))
+                        .foregroundColor(Color.ppAdoptionInk)
                 }
 
                 Spacer()
@@ -2646,7 +2647,7 @@ private struct iPadAddAdoptPetCockpit: View {
                             VStack(spacing: 8) {
                                 Image(systemName: "plus.circle.fill")
                                     .font(.system(size: 32))
-                                    .foregroundColor(Color(hex: 0xC41E3A))
+                                    .foregroundColor(Color.ppAdoptionInk)
 
                                 Text(PPAdoptLang("adopt_form_media_add_button"))
                                     .font(AdoptFont.bold(13))
@@ -2659,7 +2660,7 @@ private struct iPadAddAdoptPetCockpit: View {
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 18, style: .continuous)
                                             .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [5]))
-                                            .foregroundColor(Color(hex: 0xC41E3A).opacity(0.4))
+                                            .foregroundColor(Color.ppAdoptionInk.opacity(0.4))
                                     )
                             )
                         }
@@ -2693,7 +2694,7 @@ private struct iPadAddAdoptPetCockpit: View {
                     .font(AdoptFont.bold(17))
             } icon: {
                 Image(systemName: "tag.fill")
-                    .foregroundColor(Color(hex: 0xC41E3A))
+                    .foregroundColor(Color.ppAdoptionInk)
             }
 
             // Name Field
@@ -2704,7 +2705,7 @@ private struct iPadAddAdoptPetCockpit: View {
                         .foregroundColor(.secondary)
                     Text("*")
                         .font(AdoptFont.bold(13))
-                        .foregroundColor(Color(hex: 0xC41E3A))
+                        .foregroundColor(Color.ppAdoptionInk)
                 }
 
                 TextField(PPAdoptLang("adopt_form_pet_name_placeholder"), text: $store.name)
@@ -2739,7 +2740,7 @@ private struct iPadAddAdoptPetCockpit: View {
                     value: store.selectedBreed?.localizedName,
                     placeholder: store.selectedKind == nil ? PPAdoptLang("adopt_form_select_species_first") : PPAdoptLang("adopt_form_select_breed"),
                     icon: "tag.fill",
-                    iconTint: Color(hex: 0xC41E3A),
+                    iconTint: Color.ppAdoptionPrimary,
                     isEnabled: store.selectedKind != nil,
                     isRequired: true
                 ) {
@@ -2758,7 +2759,7 @@ private struct iPadAddAdoptPetCockpit: View {
 
     private var speciesPickerTint: Color {
         guard let kind = store.selectedKind else {
-            return Color(hex: 0xC41E3A)
+            return Color.ppAdoptionPrimary
         }
         let kName = (kind.kindNameAr ?? "").lowercased()
         if kName.contains("قطط") || kName.contains("cat") {
@@ -2778,7 +2779,7 @@ private struct iPadAddAdoptPetCockpit: View {
                     .font(AdoptFont.bold(17))
             } icon: {
                 Image(systemName: "slider.horizontal.3")
-                    .foregroundColor(Color(hex: 0xC41E3A))
+                    .foregroundColor(Color.ppAdoptionInk)
             }
 
             // Row 1: Age & Gender
@@ -2792,12 +2793,12 @@ private struct iPadAddAdoptPetCockpit: View {
                                 .foregroundColor(.secondary)
                             Text("*")
                                 .font(AdoptFont.bold(13))
-                                .foregroundColor(Color(hex: 0xC41E3A))
+                                .foregroundColor(Color.ppAdoptionInk)
                         }
                         Spacer()
                         Text(PPAdoptFormattedAge(months: store.ageMonths))
                             .font(AdoptFont.bold(14))
-                            .foregroundColor(Color(hex: 0xC41E3A))
+                            .foregroundColor(Color.ppAdoptionInk)
                     }
 
                     HStack(spacing: 6) {
@@ -2862,7 +2863,7 @@ private struct iPadAddAdoptPetCockpit: View {
                     value: store.selectedCity?.localizedName,
                     placeholder: PPAdoptLang("adopt_form_select_city"),
                     icon: "mappin.circle.fill",
-                    iconTint: Color(hex: 0xC41E3A),
+                    iconTint: Color.ppAdoptionPrimary,
                     isEnabled: true,
                     isRequired: true
                 ) {
@@ -2905,7 +2906,7 @@ private struct iPadAddAdoptPetCockpit: View {
                 .frame(maxWidth: .infinity, minHeight: 30)
                 .background(
                     Capsule()
-                        .fill(isSelected ? Color(hex: 0xC41E3A) : Color(UIColor.tertiarySystemGroupedBackground))
+                        .fill(isSelected ? Color.ppAdoptionPrimary : Color(UIColor.tertiarySystemGroupedBackground))
                 )
         }
         .buttonStyle(AdoptPressStyle())
@@ -2919,7 +2920,7 @@ private struct iPadAddAdoptPetCockpit: View {
                         .font(AdoptFont.bold(17))
                 } icon: {
                     Image(systemName: "quote.bubble.fill")
-                        .foregroundColor(Color(hex: 0xC41E3A))
+                        .foregroundColor(Color.ppAdoptionInk)
                 }
 
                 Spacer()
@@ -3003,7 +3004,7 @@ private struct iPadAddAdoptPetCockpit: View {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 }
                 .font(AdoptFont.bold(14))
-                .foregroundColor(Color(hex: 0xC41E3A))
+                .foregroundColor(Color.ppAdoptionInk)
             }
         }
     }
@@ -3128,10 +3129,10 @@ private struct AdoptLiveListingPreviewCard: View {
                     if let kind = store.selectedKind {
                         Text(kind.localizedName)
                             .font(AdoptFont.bold(12))
-                            .foregroundColor(Color(hex: 0xC41E3A))
+                            .foregroundColor(Color.ppAdoptionInk)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
-                            .background(Capsule().fill(Color(hex: 0xC41E3A).opacity(0.12)))
+                            .background(Capsule().fill(Color.ppAdoptionPrimary.opacity(0.12)))
                     }
                 }
 
@@ -3206,7 +3207,7 @@ private struct AdoptReadinessRadarCard: View {
 
                 Text(String(format: PPAdoptLang("adopt_form_readiness_complete"), store.completedCheckpointsCount))
                     .font(AdoptFont.bold(13))
-                    .foregroundColor(store.isFormReadyToSubmit ? Color(hex: 0x059669) : Color(hex: 0xC41E3A))
+                    .foregroundColor(store.isFormReadyToSubmit ? Color(hex: 0x059669) : Color.ppAdoptionInk)
             }
 
             // Segmented Progress Bar
@@ -3218,7 +3219,7 @@ private struct AdoptReadinessRadarCard: View {
                         .frame(height: 6)
 
                     Capsule()
-                        .fill(store.isFormReadyToSubmit ? Color(hex: 0x10B981) : Color(hex: 0xC41E3A))
+                        .fill(store.isFormReadyToSubmit ? Color(hex: 0x10B981) : Color.ppAdoptionPrimary)
                         .frame(width: w * CGFloat(store.readinessFraction), height: 6)
                         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: store.readinessFraction)
                 }
@@ -3302,7 +3303,7 @@ private struct AdoptMediaThumbnailCard: View {
             .cornerRadius(18)
             .overlay(
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(isCover ? Color(hex: 0xC41E3A) : Color.primary.opacity(0.06), lineWidth: isCover ? 2 : 1)
+                    .stroke(isCover ? Color.ppAdoptionPrimary : Color.primary.opacity(0.06), lineWidth: isCover ? 2 : 1)
             )
 
             // Video Indicator
@@ -3322,7 +3323,7 @@ private struct AdoptMediaThumbnailCard: View {
                     .foregroundColor(.white)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
-                    .background(Capsule().fill(Color(hex: 0xC41E3A)))
+                    .background(Capsule().fill(Color.ppAdoptionPrimary))
                     .padding(8)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             }
@@ -3397,11 +3398,11 @@ private struct AdoptSpeciesPickerSheet: View {
                         HStack(spacing: 12) {
                             ZStack {
                                 Circle()
-                                    .fill(isSelected ? Color(hex: 0xC41E3A).opacity(0.12) : Color(UIColor.tertiarySystemGroupedBackground))
+                                    .fill(isSelected ? Color.ppAdoptionPrimary.opacity(0.12) : Color(UIColor.tertiarySystemGroupedBackground))
                                     .frame(width: 36, height: 36)
                                 Image(systemName: PPKindIcon(for: kind.localizedName))
                                     .font(.system(size: 16, weight: .semibold))
-                                    .foregroundColor(isSelected ? Color(hex: 0xC41E3A) : .secondary)
+                                    .foregroundColor(isSelected ? Color.ppAdoptionInk : .secondary)
                             }
 
                             Text(kind.localizedName)
@@ -3413,7 +3414,7 @@ private struct AdoptSpeciesPickerSheet: View {
                             if isSelected {
                                 Image(systemName: "checkmark")
                                     .font(.system(size: 14, weight: .bold))
-                                    .foregroundColor(Color(hex: 0xC41E3A))
+                                    .foregroundColor(Color.ppAdoptionInk)
                             }
                         }
                         .padding(.vertical, 6)
@@ -3507,7 +3508,7 @@ private struct AdoptBreedPickerSheet: View {
                                 if isSelected {
                                     Image(systemName: "checkmark")
                                         .font(.system(size: 14, weight: .bold))
-                                        .foregroundColor(Color(hex: 0xC41E3A))
+                                        .foregroundColor(Color.ppAdoptionInk)
                                 }
                             }
                             .padding(.vertical, 6)
@@ -3674,10 +3675,10 @@ private struct AdoptCityPickerSheet: View {
                         HStack(spacing: 12) {
                             ZStack {
                                 Circle()
-                                    .fill(isSelected ? Color(hex: 0xC41E3A).opacity(0.12) : Color(UIColor.tertiarySystemGroupedBackground))
+                                    .fill(isSelected ? Color.ppAdoptionPrimary.opacity(0.12) : Color(UIColor.tertiarySystemGroupedBackground))
                                     .frame(width: 36, height: 36)
                                 Image(systemName: "mappin.circle.fill")
-                                    .foregroundColor(Color(hex: 0xC41E3A))
+                                    .foregroundColor(Color.ppAdoptionInk)
                                     .font(.system(size: 16))
                             }
 
@@ -3690,7 +3691,7 @@ private struct AdoptCityPickerSheet: View {
                             if isSelected {
                                 Image(systemName: "checkmark")
                                     .font(.system(size: 14, weight: .bold))
-                                    .foregroundColor(Color(hex: 0xC41E3A))
+                                    .foregroundColor(Color.ppAdoptionInk)
                             }
                         }
                         .padding(.vertical, 6)

@@ -5,7 +5,9 @@
 //  Created by Mohammed Ahmed on 29/06/2025.
 
 #import "CartViewController.h"
+#import "PPAuthScaffoldView.h"
 #import "PPSavedCartAppearance.h"
+#import "PPDesignTokens.h"
 
 #import "CartManager.h"
 #import "PPSaveForLaterManager.h"
@@ -61,20 +63,6 @@ static os_log_t PPCartCheckoutInteractionLog(void)
 static UIColor *PPCartScreenBackgroundColor(void)
 {
     return PPBackgroundColorForIOS26(AppBackgroundClr);
-}
-
-static UIBarButtonItem *PPCartStandaloneBarButtonItem(UIView *customView)
-{
-    UIBarButtonItem *item = [[UIBarButtonItem alloc] initWithCustomView:customView];
-    if (@available(iOS 26.0, *)) {
-        if ([item respondsToSelector:@selector(setHidesSharedBackground:)]) {
-            item.hidesSharedBackground = YES;
-        }
-        if ([item respondsToSelector:@selector(setSharesBackground:)]) {
-            item.sharesBackground = NO;
-        }
-    }
-    return item;
 }
 
 static UIColor *PPSavedForLaterDeferredAccentColor(void) { return PPSavedCartAccent(); }
@@ -501,6 +489,26 @@ static UIFont *PPCartScaledFont(NSString *fontName,
 
 @end
 
+// A single geometry policy owns both the table row and its nested collection.
+static CGFloat const kPPSavedGridColumnSpacing = PPSpaceSM + PPSpaceXS;
+static CGFloat const kPPSavedGridRowSpacing = PPSpaceMD;
+static NSInteger const kPPSavedGridColumns = 2;
+
+static CGSize PPSavedGridCardSize(CGFloat width, BOOL accessibility)
+{
+    CGFloat available = MAX(0.0, width - 2.0 * kCartScreenHorizontalInset);
+    CGFloat cardWidth = MAX(1.0, floor((available - kPPSavedGridColumnSpacing) / kPPSavedGridColumns));
+    CGFloat cardHeight = accessibility ? MAX(420.0, cardWidth + 232.0) : MAX(356.0, cardWidth + 163.0);
+    return CGSizeMake(cardWidth, ceil(cardHeight));
+}
+
+@interface PPSavedForLaterFlowLayout : UICollectionViewFlowLayout
+@end
+
+@implementation PPSavedForLaterFlowLayout
+- (BOOL)flipsHorizontallyInOppositeLayoutDirection { return YES; }
+@end
+
 @interface PPSavedForLaterGridTableCell : UITableViewCell <UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, PPUniversalCellDelegate>
 @property (nonatomic, strong) UICollectionView *collectionView;
 @property (nonatomic, copy) NSArray<CartItem *> *items;
@@ -524,16 +532,17 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     self.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     self.contentView.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
 
-    UICollectionViewFlowLayout *layout = [[UICollectionViewFlowLayout alloc] init];
+    UICollectionViewFlowLayout *layout = [[PPSavedForLaterFlowLayout alloc] init];
     layout.scrollDirection = UICollectionViewScrollDirectionVertical;
-    layout.minimumInteritemSpacing = 10.0;
-    layout.minimumLineSpacing = 12.0;
-    layout.sectionInset = UIEdgeInsetsMake(0.0, 16.0, 8.0, 16.0);
+    layout.minimumInteritemSpacing = kPPSavedGridColumnSpacing;
+    layout.minimumLineSpacing = kPPSavedGridRowSpacing;
+    layout.sectionInset = UIEdgeInsetsMake(0.0, kCartScreenHorizontalInset, PPSpaceSM, kCartScreenHorizontalInset);
 
     _collectionView = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:layout];
     _collectionView.translatesAutoresizingMaskIntoConstraints = NO;
     _collectionView.backgroundColor = UIColor.clearColor;
     _collectionView.scrollEnabled = NO;
+    _collectionView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
     _collectionView.alwaysBounceVertical = NO;
     _collectionView.showsVerticalScrollIndicator = NO;
     _collectionView.dataSource = self;
@@ -569,11 +578,9 @@ static UIFont *PPCartScaledFont(NSString *fontName,
 + (CGFloat)heightForWidth:(CGFloat)width itemCount:(NSInteger)itemCount accessibility:(BOOL)accessibility
 {
     if (itemCount <= 0 || width <= 0.0) return 0.0;
-    CGFloat availableWidth = MAX(0.0, width - 32.0);
-    CGFloat cardWidth = MAX(1.0, (availableWidth - 10.0) / 2.0);
-    CGFloat cardHeight = accessibility ? MAX(332.0, cardWidth * 1.62) : MAX(294.0, cardWidth * 1.58);
-    NSInteger rowCount = (itemCount + 1) / 2;
-    return (rowCount * cardHeight) + (MAX(0, rowCount - 1) * 12.0) + 8.0;
+    CGSize cardSize = PPSavedGridCardSize(width, accessibility);
+    NSInteger rowCount = (itemCount + kPPSavedGridColumns - 1) / kPPSavedGridColumns;
+    return (rowCount * cardSize.height) + (MAX(0, rowCount - 1) * kPPSavedGridRowSpacing) + PPSpaceSM;
 }
 
 - (PPUniversalCellViewModel *)pp_viewModelForItem:(CartItem *)item indexPath:(NSIndexPath *)indexPath
@@ -600,34 +607,43 @@ static UIFont *PPCartScaledFont(NSString *fontName,
 
 - (void)pp_removeButtonTapped:(UIButton *)button
 {
-    NSIndexPath *indexPath = [self.collectionView indexPathForCell:(UICollectionViewCell *)button.superview];
+    UIView *ancestor = button.superview;
+    while (ancestor && ![ancestor isKindOfClass:UICollectionViewCell.class]) {
+        ancestor = ancestor.superview;
+    }
+    if (!ancestor) return;
+    NSIndexPath *indexPath = [self.collectionView indexPathForCell:(UICollectionViewCell *)ancestor];
     if (!indexPath || indexPath.item >= (NSInteger)self.items.count || !self.onRemove) return;
     self.onRemove(self.items[indexPath.item]);
 }
 
 - (void)pp_addRemoveButtonToCell:(UICollectionViewCell *)cell
 {
-    UIView *oldButton = [cell viewWithTag:9741];
-    [oldButton removeFromSuperview];
+    UIButton *existing = (UIButton *)[cell viewWithTag:9741];
+    if ([existing isKindOfClass:UIButton.class]) {
+        [existing removeTarget:nil action:NULL forControlEvents:UIControlEventTouchUpInside];
+        [existing addTarget:self action:@selector(pp_removeButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [existing.superview bringSubviewToFront:existing];
+        return;
+    }
 
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     button.translatesAutoresizingMaskIntoConstraints = NO;
     button.tag = 9741;
-    button.accessibilityLabel = kLang(@"delete");
-    button.tintColor = UIColor.systemRedColor;
+    button.accessibilityLabel = kLang(@"saved_for_later_unsave_action");
+    button.accessibilityHint = kLang(@"saved_for_later_unsave_hint");
+    button.tintColor = PPSavedCartAccent();
     button.backgroundColor = [UIColor systemBackgroundColor];
-    button.layer.cornerRadius = 12.0;
+    PPApplyContinuousCorners(button, PPCornerSmall);
     button.layer.masksToBounds = YES;
-    button.layer.borderWidth = 0.7;
-    button.layer.borderColor = [UIColor.systemRedColor colorWithAlphaComponent:0.22].CGColor;
-    [button setImage:[UIImage systemImageNamed:@"trash"] forState:UIControlStateNormal];
+    [button setImage:[UIImage systemImageNamed:@"bookmark.slash"] forState:UIControlStateNormal];
     [button addTarget:self action:@selector(pp_removeButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
     [cell addSubview:button];
     [NSLayoutConstraint activateConstraints:@[
-        [button.topAnchor constraintEqualToAnchor:cell.topAnchor constant:10.0],
-        [button.trailingAnchor constraintEqualToAnchor:cell.trailingAnchor constant:-10.0],
-        [button.widthAnchor constraintEqualToConstant:44.0],
-        [button.heightAnchor constraintEqualToConstant:44.0]
+        [button.topAnchor constraintEqualToAnchor:cell.topAnchor constant:PPSpaceMD],
+        [button.trailingAnchor constraintEqualToAnchor:cell.trailingAnchor constant:-PPSpaceMD],
+        [button.widthAnchor constraintEqualToConstant:PPTouchTargetMin],
+        [button.heightAnchor constraintEqualToConstant:PPTouchTargetMin]
     ]];
 }
 
@@ -671,12 +687,9 @@ static UIFont *PPCartScaledFont(NSString *fontName,
 - (CGSize)collectionView:(UICollectionView *)collectionView layout:(UICollectionViewLayout *)layout sizeForItemAtIndexPath:(NSIndexPath *)indexPath
 {
     (void)indexPath;
-    UIEdgeInsets insets = ((UICollectionViewFlowLayout *)layout).sectionInset;
-    CGFloat width = collectionView.bounds.size.width - insets.left - insets.right;
-    CGFloat cardWidth = MAX(1.0, (width - 10.0) / 2.0);
+    (void)layout;
     BOOL accessibility = UIContentSizeCategoryIsAccessibilityCategory(UIApplication.sharedApplication.preferredContentSizeCategory);
-    CGFloat cardHeight = accessibility ? MAX(332.0, cardWidth * 1.62) : MAX(294.0, cardWidth * 1.58);
-    return CGSizeMake(cardWidth, cardHeight);
+    return PPSavedGridCardSize(CGRectGetWidth(collectionView.bounds), accessibility);
 }
 
 - (UICollectionViewCell *)cellForItemID:(NSString *)itemID
@@ -1072,68 +1085,10 @@ static UIFont *PPCartScaledFont(NSString *fontName,
 
 - (UIButton *)pp_cartTrailingEditButtonWithTitle:(NSString *)title isEditing:(BOOL)isEditing
 {
-    CGFloat btnSize = 40.0;
-    if (@available(iOS 26.0, *)) {
-        btnSize = 44.0;
-    }
-    CGFloat cornerRadius = (btnSize >= 44.0) ? 13.0 : 12.0;
-    UIColor *foregroundColor = isEditing
-        ? (AppPrimaryClr ?: UIColor.labelColor)
-        : (AppPrimaryTextClr ?: UIColor.labelColor);
-    UIFont *font = [GM MidFontWithSize:16] ?: [UIFont systemFontOfSize:16 weight:UIFontWeightMedium];
-
-    UIButton *button = nil;
-    if (@available(iOS 26.0, *)) {
-        UIButtonConfiguration *cfg = [UIButtonConfiguration glassButtonConfiguration];
-        cfg.cornerStyle = UIButtonConfigurationCornerStyleFixed;
-        cfg.background.cornerRadius = cornerRadius;
-        cfg.contentInsets = NSDirectionalEdgeInsetsMake(6.0, 14.0, 6.0, 14.0);
-        cfg.baseForegroundColor = foregroundColor;
-        cfg.attributedTitle = [[NSAttributedString alloc] initWithString:title ?: @""
-                                                              attributes:@{
-            NSFontAttributeName: font,
-            NSForegroundColorAttributeName: foregroundColor
-        }];
-        button = [UIButton buttonWithConfiguration:cfg primaryAction:nil];
-    } else if (@available(iOS 15.0, *)) {
-        UIButtonConfiguration *cfg = [UIButtonConfiguration plainButtonConfiguration];
-        cfg.cornerStyle = UIButtonConfigurationCornerStyleFixed;
-        cfg.background.cornerRadius = cornerRadius;
-        cfg.background.backgroundColor = AppBackgroundClrShiner ?: [UIColor colorWithWhite:0.95 alpha:1.0];
-        cfg.contentInsets = NSDirectionalEdgeInsetsMake(6.0, 14.0, 6.0, 14.0);
-        cfg.baseForegroundColor = foregroundColor;
-        cfg.attributedTitle = [[NSAttributedString alloc] initWithString:title ?: @""
-                                                              attributes:@{
-            NSFontAttributeName: font,
-            NSForegroundColorAttributeName: foregroundColor
-        }];
-        button = [UIButton buttonWithConfiguration:cfg primaryAction:nil];
-    } else {
-        button = [UIButton buttonWithType:UIButtonTypeSystem];
-        button.contentEdgeInsets = UIEdgeInsetsMake(6.0, 14.0, 6.0, 14.0);
-        button.backgroundColor = AppBackgroundClrShiner ?: [UIColor colorWithWhite:0.95 alpha:1.0];
-        [button setTitle:title ?: @"" forState:UIControlStateNormal];
-        [button setTitleColor:foregroundColor forState:UIControlStateNormal];
-        button.titleLabel.font = font;
-    }
-
-    button.translatesAutoresizingMaskIntoConstraints = NO;
-    button.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
-    button.tintColor = foregroundColor;
-    button.adjustsImageWhenHighlighted = NO;
-    button.layer.cornerRadius = cornerRadius;
-    if (@available(iOS 13.0, *)) {
-        button.layer.cornerCurve = kCACornerCurveContinuous;
-    }
-    button.layer.borderWidth = 0.0;
-    button.layer.shadowColor = PPPetsUIShadowColor().CGColor;
-    button.layer.shadowOpacity = 0.10;
-    button.layer.shadowOffset = CGSizeMake(0.0, 2.0);
-    button.layer.shadowRadius = 6.0;
-    button.layer.masksToBounds = NO;
-
-    [button.heightAnchor constraintEqualToConstant:btnSize].active = YES;
-    [button.widthAnchor constraintGreaterThanOrEqualToConstant:btnSize].active = YES;
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    [button setTitle:title ?: @"" forState:UIControlStateNormal];
+    button.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    [PPAuthScaffoldView applyNavigationButtonStyleToButton:button];
     [button addTarget:self action:@selector(pp_toggleCartEditMode) forControlEvents:UIControlEventTouchUpInside];
     return button;
 }
@@ -1150,7 +1105,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     editButton.accessibilityHint = kLang(@"editing_mode");
     editButton.accessibilityIdentifier = @"cart.editButton";
 
-    UIBarButtonItem *editItem = PPCartStandaloneBarButtonItem(editButton);
+    UIBarButtonItem *editItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:editButton];
     editItem.enabled = hasItems || isEditing;
     editItem.accessibilityLabel = title;
     editItem.accessibilityHint = kLang(@"editing_mode");
@@ -1172,9 +1127,13 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     [self pp_applyCartScreenBackgroundColor];
     [self pp_updatePremiumCartBackgroundAppearance];
 
-    NSString *leadingSymbol = [self pp_cartCanNavigateBackInStack] ? PPChevronName : @"house.fill";
-    UIButton *leadingBtn = [self pp_ButtonWithSystemName:leadingSymbol action:@selector(pp_handleLeadingCartNavigation)];
-    UIBarButtonItem *leadingItem = PPCartStandaloneBarButtonItem(leadingBtn);
+    NSString *leadingSymbol = [self pp_cartCanNavigateBackInStack] ? ([Language isRTL] ? @"chevron.right" : @"chevron.left") : @"house.fill";
+    UIButton *leadingBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    [leadingBtn setImage:[UIImage systemImageNamed:leadingSymbol] forState:UIControlStateNormal];
+    [leadingBtn addTarget:self action:@selector(pp_handleLeadingCartNavigation) forControlEvents:UIControlEventTouchUpInside];
+    leadingBtn.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    [PPAuthScaffoldView applyNavigationButtonStyleToButton:leadingBtn];
+    UIBarButtonItem *leadingItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:leadingBtn];
     leadingItem.accessibilityLabel =
     [self pp_cartCanNavigateBackInStack]
     ? NSLocalizedString(@"Back", @"Navigate back")
@@ -2764,7 +2723,8 @@ static UIFont *PPCartScaledFont(NSString *fontName,
 
 - (BOOL)pp_savedForLaterGridMode
 {
-    return ![PPSaveForLaterManager userFullWidthCellInSavedForLater];
+    // Saved for Later is a two-column collection, independently of legacy row preferences.
+    return YES;
 }
 
 - (NSInteger)pp_savedForLaterInlineRowCount
@@ -4102,7 +4062,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
         if (error) {
             strongSelf.isPerformingTableMutation = NO;
             [strongSelf pp_clearSavedForLaterPendingStateAndReload];
-            [PPHUD showError:showLoading ? kLang(@"saved_for_later_delete_failed") : kLang(@"saved_for_later_move_partial_error")];
+            [PPHUD showError:showLoading ? kLang(@"saved_for_later_unsave_failed") : kLang(@"saved_for_later_move_partial_error")];
             return;
         }
 
@@ -4110,7 +4070,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
             [[PPCommerceFeedbackManager shared] playEvent:PPCommerceFeedbackEventCartItemRemoved];
         }
         if (showLoading) {
-            [PPHUD showSuccess:kLang(@"saved_for_later_delete_success")];
+            [PPHUD showSuccess:kLang(@"saved_for_later_unsave_success")];
         }
         [strongSelf pp_finishSuccessfulSavedForLaterRemovalForItemID:item.itemID
                                                         oldIndexPath:oldIndexPath
@@ -4128,11 +4088,11 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     [self pp_setSavedForLaterPendingItemID:item.itemID operation:@"remove"];
     __weak typeof(self) weakSelf = self;
     [PPAlertHelper showConfirmationIn:self
-                                title:kLang(@"saved_for_later_delete_confirm_title")
-                             subtitle:kLang(@"saved_for_later_delete_confirm_message")
-                        confirmButton:kLang(@"saved_for_later_delete_confirm_action")
+                                title:kLang(@"saved_for_later_unsave_confirm_title")
+                             subtitle:kLang(@"saved_for_later_unsave_confirm_message")
+                        confirmButton:kLang(@"saved_for_later_unsave_confirm_action")
                          cancelButton:kLang(@"cancel")
-                                 icon:[UIImage systemImageNamed:@"trash"]
+                                 icon:[UIImage systemImageNamed:@"bookmark.slash"]
                          confirmBlock:^(NSString * _Nullable text, BOOL didConfirm) {
         (void)text;
         __strong typeof(weakSelf) strongSelf = weakSelf;

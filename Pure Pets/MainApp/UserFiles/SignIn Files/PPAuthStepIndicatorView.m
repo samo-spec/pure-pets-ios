@@ -227,33 +227,44 @@ static NSString * const PPAuthStepHaloOpacityKey = @"pp_auth_step_halo_opacity";
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-
     NSInteger count = self.stepTitles.count;
     if (count <= 0) return;
-    CGFloat gap = 6.0;
-    CGFloat width = MAX(0.0, (CGRectGetWidth(self.bounds) - gap * (count - 1)) / count);
+    CGFloat total = CGRectGetWidth(self.bounds);
+    CGFloat marker = 22.0;
+    CGFloat gap = 7.0;
+    CGFloat cluster = count * marker + (count - 1) * gap;
+    BOOL rtl = [Language isRTL];
     UIColor *brand = AppPrimaryClr ?: UIColor.labelColor;
     for (NSInteger index = 0; index < count; index++) {
         NSInteger visualIndex = [self pp_visualIndexForLogicalIndex:index];
-        CGFloat x = visualIndex * (width + gap);
         BOOL completed = index <= self.completedStepIndex;
         BOOL current = index == self.currentStepIndex;
         UIView *segment = self.dotViews[index];
         UIView *halo = self.haloViews[index];
         UILabel *label = self.labelViews[index];
+        UIImageView *icon = self.iconViews[index];
         [self pp_removeMotionFromDot:segment halo:halo];
         halo.hidden = YES;
-        self.iconViews[index].hidden = YES;
-        segment.frame = CGRectMake(x, current ? 0.0 : 1.0, width, current ? 5.0 : 3.0);
-        segment.layer.cornerRadius = 2.0;
-        segment.layer.borderWidth = 0.0;
-        segment.backgroundColor = current ? brand : (completed ? [brand colorWithAlphaComponent:0.75] : UIColor.tertiarySystemFillColor);
-        label.frame = CGRectMake(x, 10.0, width, MAX(0.0, CGRectGetHeight(self.bounds) - 10.0));
-        label.font = current ? [GM boldFontWithSize:12.0] : [GM MidFontWithSize:11.0];
-        label.textColor = current ? UIColor.labelColor : UIColor.secondaryLabelColor;
-        label.alpha = 1.0;
-        label.isAccessibilityElement = YES;
-        label.accessibilityTraits = UIAccessibilityTraitStaticText | (current ? UIAccessibilityTraitSelected : 0);
+        CGFloat start = rtl ? 0 : total - cluster;
+        segment.frame = CGRectMake(start + visualIndex * (marker + gap), (CGRectGetHeight(self.bounds)-marker)/2, marker, marker);
+        segment.layer.cornerRadius = marker/2;
+        segment.layer.borderWidth = current ? 1.5 : 0.0;
+        segment.layer.borderColor = brand.CGColor;
+        segment.backgroundColor = completed ? brand : (current ? [brand colorWithAlphaComponent:0.10] : UIColor.tertiarySystemFillColor);
+        icon.hidden = !completed && !current;
+        icon.image = [UIImage systemImageNamed:completed ? @"checkmark" : @"circle.fill"];
+        icon.tintColor = completed ? UIColor.whiteColor : brand;
+        icon.frame = CGRectInset(segment.bounds, 5.0, 5.0);
+        segment.isAccessibilityElement = NO;
+        label.hidden = !current;
+        label.frame = CGRectMake(rtl ? cluster + 12.0 : 0, 0, MAX(0, total-cluster-12.0), CGRectGetHeight(self.bounds));
+        label.font = [GM boldFontWithSize:15.0] ?: [UIFont systemFontOfSize:15.0 weight:UIFontWeightSemibold];
+        label.textAlignment = rtl ? NSTextAlignmentRight : NSTextAlignmentLeft;
+        label.text = self.stepTitles[index];
+        label.textColor = UIColor.labelColor;
+        label.isAccessibilityElement = current;
+        label.accessibilityTraits = UIAccessibilityTraitStaticText | UIAccessibilityTraitSelected;
+        label.accessibilityLabel = [NSString stringWithFormat:@"%@ · %ld / %ld", self.stepTitles[index], (long)(index+1), (long)count];
     }
     for (UIView *connector in self.connectorViews) connector.hidden = YES;
 }

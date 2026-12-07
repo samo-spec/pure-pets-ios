@@ -118,6 +118,7 @@ struct PPMarketplaceDataViewScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var hasPresentedEntrance = false
     @State private var bridgeScrollInteractionIsActive = false
+    @State private var dockIsPinned = false
     @State private var measuredScrollContentHeight: CGFloat = 0
     @State private var retainedScrollContentHeight: CGFloat = 0
     @State private var seamLifetime = PPMarketplaceSeamLifetime()
@@ -138,10 +139,10 @@ struct PPMarketplaceDataViewScreen: View {
                                 .id("pp.marketplace.top.anchor")
                                 .accessibilityHidden(true)
 
-                            PPMarketplaceIdentityHeaderV3(
+                            PPMarketplaceHero(
                                 store: store,
                                 availableWidth: proxy.size.width,
-                                seamDriver: seamDriver
+                                showsBackControl: !dockIsPinned
                             )
                             .ppMarketplaceEntrance(
                                 isPresented: hasPresentedEntrance
@@ -217,9 +218,10 @@ struct PPMarketplaceDataViewScreen: View {
                                     )
                                     .accessibilityHidden(true)
                             } header: {
-                                PPMarketplaceCommandDockV3(
+                                PPMarketplaceCurrentDock(
                                     store: store,
-                                    availableWidth: proxy.size.width,
+                                    showsPinnedBackControl: dockIsPinned,
+                                    statusBarHeight: proxy.safeAreaInsets.top,
                                     seamDriver: seamDriver
                                 )
                                 .ppMarketplaceEntrance(
@@ -261,11 +263,6 @@ struct PPMarketplaceDataViewScreen: View {
                         ) { dockBounds in
                             GeometryReader { deckProxy in
                                 if let dockBounds {
-                                    // Resolve the live dock boundary rather
-                                    // than guessing a height: the same field
-                                    // therefore spans the status area, hero,
-                                    // sections and filters in every locale and
-                                    // Dynamic Type size.
                                     let dockFrame = deckProxy[dockBounds]
                                     let safeAreaTop = max(0, proxy.safeAreaInsets.top)
 
@@ -313,6 +310,10 @@ struct PPMarketplaceDataViewScreen: View {
                         PPMarketplaceDockMinYPreferenceKey.self
                     ) { minY in
                         seamDriver.update(dockMinY: minY)
+                        let pinThreshold: CGFloat = dockIsPinned ? 4 : 1
+                        let nextPinned = minY <= pinThreshold
+                        guard dockIsPinned != nextPinned else { return }
+                        dockIsPinned = nextPinned
                     }
                     .onPreferenceChange(
                         PPMarketplaceScrollStackMinYPreferenceKey.self
@@ -348,6 +349,7 @@ struct PPMarketplaceDataViewScreen: View {
                     }
                     .onChange(of: store.currentSection.rawValue) { _ in
                         seamDriver.resetScroll()
+                        dockIsPinned = false
                         seamDriver.triggerPulse()
                         scrollProxy.scrollTo("pp.marketplace.top.anchor", anchor: .top)
                     }

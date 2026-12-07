@@ -7,6 +7,7 @@
 //
 
 #import "PPPetRemindersViewController.h"
+#import "PPAuthScaffoldView.h"
 #import "PPReminderEditorViewController.h"
 #import "PPPetProfilesViewController.h"
 #import "PPPetReminder.h"
@@ -798,9 +799,9 @@ static NSString *const kRemEmptyID = @"PPReminderEmptyCell";
 
     // Nav — AddressFormVC style
     UIButton *backBtn = [self pp_ButtonWithSystemName:PPChevronName action:@selector(pp_handleBack)];
-    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:backBtn];
+    self.navigationItem.leftBarButtonItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:backBtn];
     UIButton *addBtn = [self pp_ButtonWithSystemName:@"plus" action:@selector(pp_addReminder)];
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:addBtn];
+    self.navigationItem.rightBarButtonItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:addBtn];
 
     self.tableView = [[UITableView alloc] initWithFrame:self.view.bounds style:UITableViewStylePlain];
     self.tableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;

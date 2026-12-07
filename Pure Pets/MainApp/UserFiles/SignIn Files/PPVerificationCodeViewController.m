@@ -103,7 +103,7 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
                       (unsigned long)self.phone.length,
                       NSStringFromClass(self.navigationController.class),
                       NSStringFromClass(self.presentingViewController.class));
-    self.view.backgroundColor = PPBackgroundColorForIOS26(AppBackgroundClr);
+    self.view.backgroundColor = [PPAuthScaffoldView identityCanvasColor];
     self.edgesForExtendedLayout = UIRectEdgeAll;
     self.extendedLayoutIncludesOpaqueBars = YES;
     self.modalInPresentation = (self.navigationController == nil);
@@ -187,11 +187,13 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
 }
 
 - (void)pp_applyModernChrome {
-    self.view.backgroundColor = PPBackgroundColorForIOS26(AppBackgroundClr);
-    [PPAuthScaffoldView applyPremiumCardStyleToView:self.cardView];
+    self.view.backgroundColor = [PPAuthScaffoldView identityCanvasColor];
+    self.cardView.backgroundColor = UIColor.clearColor;
+    self.cardView.layer.borderWidth = 0.0;
+    self.cardView.layer.shadowOpacity = 0.0;
 
-    self.heroIconWrapView.backgroundColor = [AppPrimaryClr colorWithAlphaComponent:PPIOS26() ? 0.16 : 0.10];
-    self.titleLabel.font = [GM boldFontWithSize:27];
+    self.heroIconWrapView.backgroundColor = [AppPrimaryClr colorWithAlphaComponent:0.10];
+    self.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle1] scaledFontForFont:[GM boldFontWithSize:30.0]];
     self.instructionLabel.font = [GM MidFontWithSize:14];
     self.codeField.keyboardType = UIKeyboardTypeNumberPad;
     self.codeField.textContentType = UITextContentTypeOneTimeCode;
@@ -231,7 +233,9 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
 
 - (void)setupCard {
     self.cardView = [[UIView alloc] init];
-    [PPAuthScaffoldView applyPremiumCardStyleToView:self.cardView];
+    self.cardView.backgroundColor = UIColor.clearColor;
+    self.cardView.layer.borderWidth = 0.0;
+    self.cardView.layer.shadowOpacity = 0.0;
     self.cardView.translatesAutoresizingMaskIntoConstraints = NO;
     self.cardView.userInteractionEnabled = YES;
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(focusField)];
@@ -247,8 +251,8 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
 
     self.heroIconWrapView = [[UIView alloc] init];
     self.heroIconWrapView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.heroIconWrapView.backgroundColor = [AppPrimaryClr colorWithAlphaComponent:PPIOS26() ? 0.18 : 0.12];
-    self.heroIconWrapView.layer.cornerRadius = 14.0;
+    self.heroIconWrapView.backgroundColor = [AppPrimaryClr colorWithAlphaComponent:0.10];
+    self.heroIconWrapView.layer.cornerRadius = 32.0;
     self.heroIconWrapView.layer.masksToBounds = YES;
     [self.cardView addSubview:self.heroIconWrapView];
 
@@ -269,12 +273,12 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
 
     self.titleLabel = [[UILabel alloc] init];
     self.titleLabel.text = kLang(@"verification_title");
-    self.titleLabel.font =  [GM boldFontWithSize:27];
-    self.titleLabel.textAlignment = [Language alignmentForCurrentLanguage];
+    self.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle1] scaledFontForFont:[GM boldFontWithSize:30.0]];
+    self.titleLabel.adjustsFontForContentSizeCategory = YES;
+    self.titleLabel.textAlignment = NSTextAlignmentCenter;
     self.titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    self.titleLabel.numberOfLines = 1;
-    self.titleLabel.adjustsFontSizeToFitWidth = YES;
-    self.titleLabel.minimumScaleFactor = 0.72;
+    self.titleLabel.numberOfLines = 0;
+    self.titleLabel.accessibilityTraits |= UIAccessibilityTraitHeader;
     self.titleLabel.textColor = UIColor.labelColor;
 
     self.subtitleLabel = [[UILabel alloc] init];
@@ -283,7 +287,8 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
     self.subtitleLabel.font = [GM MidFontWithSize:15];
     self.subtitleLabel.textColor = UIColor.secondaryLabelColor;
     self.subtitleLabel.numberOfLines = 0;
-    self.subtitleLabel.textAlignment = [Language alignmentForCurrentLanguage];
+    self.subtitleLabel.textAlignment = NSTextAlignmentCenter;
+    self.subtitleLabel.adjustsFontForContentSizeCategory = YES;
     self.subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     self.subtitleLabel.alpha = 0.92;
 
@@ -301,6 +306,7 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
     self.instructionLabel.font = [GM MidFontWithSize:14];
     self.instructionLabel.textAlignment = NSTextAlignmentCenter;
     self.instructionLabel.textColor = UIColor.secondaryLabelColor;
+    self.instructionLabel.hidden = YES;
 
     [self.cardView addSubview:self.titleLabel];
     [self.cardView addSubview:self.subtitleLabel];
@@ -308,13 +314,13 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
 
     [NSLayoutConstraint activateConstraints:@[
         [self.heroIconWrapView.topAnchor constraintEqualToAnchor:self.cardView.topAnchor constant:22],
-        [self.heroIconWrapView.leadingAnchor constraintEqualToAnchor:self.cardView.leadingAnchor constant:20],
-        [self.heroIconWrapView.widthAnchor constraintEqualToConstant:42],
-        [self.heroIconWrapView.heightAnchor constraintEqualToConstant:42],
+        [self.heroIconWrapView.centerXAnchor constraintEqualToAnchor:self.cardView.centerXAnchor],
+        [self.heroIconWrapView.widthAnchor constraintEqualToConstant:72],
+        [self.heroIconWrapView.heightAnchor constraintEqualToConstant:72],
         [self.heroIconView.centerXAnchor constraintEqualToAnchor:self.heroIconWrapView.centerXAnchor],
         [self.heroIconView.centerYAnchor constraintEqualToAnchor:self.heroIconWrapView.centerYAnchor],
-        [self.heroIconView.widthAnchor constraintEqualToConstant:20],
-        [self.heroIconView.heightAnchor constraintEqualToConstant:20]
+        [self.heroIconView.widthAnchor constraintEqualToConstant:34],
+        [self.heroIconView.heightAnchor constraintEqualToConstant:34]
     ]];
 }
 
@@ -370,7 +376,8 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
     self.codeField.spellCheckingType = UITextSpellCheckingTypeNo;
     self.codeField.smartInsertDeleteType = UITextSmartInsertDeleteTypeNo;
     self.codeField.tintColor = UIColor.clearColor;
-    self.codeField.textAlignment = NSTextAlignmentCenter;
+    self.codeField.textAlignment = NSTextAlignmentLeft;
+    self.codeField.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
     self.codeField.font =  [GM boldFontWithSize:1];
     self.codeField.delegate = self;
     self.codeField.textColor = UIColor.clearColor;
@@ -395,8 +402,8 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
         UIView *digitView = [[UIView alloc] init];
         digitView.translatesAutoresizingMaskIntoConstraints = NO;
         [PPAuthScaffoldView applyInputStyleToView:digitView];
-        digitView.layer.cornerRadius = 12.0;
-        [digitView.heightAnchor constraintEqualToConstant:54].active = YES;
+        digitView.layer.cornerRadius = PPCornerSmall;
+        [digitView.heightAnchor constraintEqualToConstant:58].active = YES;
 
         UILabel *digitLabel = [[UILabel alloc] init];
         digitLabel.translatesAutoresizingMaskIntoConstraints = NO;
@@ -498,7 +505,7 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
         [self.stepIndicatorView.widthAnchor constraintLessThanOrEqualToConstant:560.0],
         [self.stepIndicatorView.heightAnchor constraintEqualToConstant:38.0],
 
-        [self.cardView.topAnchor constraintEqualToAnchor:self.stepIndicatorView.bottomAnchor constant:18],
+        [self.cardView.topAnchor constraintEqualToAnchor:self.stepIndicatorView.bottomAnchor constant:PPSpaceLG],
         cardLeading,
         cardTrailing,
         [self.cardView.centerXAnchor constraintEqualToAnchor:self.contentView.centerXAnchor],
@@ -510,11 +517,11 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
         [self.backButton.widthAnchor constraintEqualToConstant:44],
         [self.backButton.heightAnchor constraintEqualToConstant:44],
 
-        [self.titleLabel.centerYAnchor constraintEqualToAnchor:self.heroIconWrapView.centerYAnchor],
-        [self.titleLabel.leadingAnchor constraintEqualToAnchor:self.heroIconWrapView.trailingAnchor constant:12],
-        [self.titleLabel.trailingAnchor constraintEqualToAnchor:self.cardView.trailingAnchor constant:-16],
+        [self.titleLabel.topAnchor constraintEqualToAnchor:self.heroIconWrapView.bottomAnchor constant:PPSpaceBase],
+        [self.titleLabel.leadingAnchor constraintEqualToAnchor:self.cardView.leadingAnchor constant:8],
+        [self.titleLabel.trailingAnchor constraintEqualToAnchor:self.cardView.trailingAnchor constant:-8],
 
-        [self.subtitleLabel.topAnchor constraintEqualToAnchor:self.heroIconWrapView.bottomAnchor constant:12],
+        [self.subtitleLabel.topAnchor constraintEqualToAnchor:self.titleLabel.bottomAnchor constant:PPSpaceSM],
         [self.subtitleLabel.leadingAnchor constraintEqualToAnchor:self.cardView.leadingAnchor constant:16],
         [self.subtitleLabel.trailingAnchor constraintEqualToAnchor:self.cardView.trailingAnchor constant:-16],
 
@@ -522,20 +529,21 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
         [self.changeNumberButton.centerXAnchor constraintEqualToAnchor:self.cardView.centerXAnchor],
         [self.changeNumberButton.heightAnchor constraintGreaterThanOrEqualToConstant:44.0],
 
-        [self.instructionLabel.topAnchor constraintEqualToAnchor:self.changeNumberButton.bottomAnchor constant:14],
+        [self.instructionLabel.topAnchor constraintEqualToAnchor:self.changeNumberButton.bottomAnchor],
+        [self.instructionLabel.heightAnchor constraintEqualToConstant:0.0],
         [self.instructionLabel.leadingAnchor constraintEqualToAnchor:self.cardView.leadingAnchor constant:24],
         [self.instructionLabel.trailingAnchor constraintEqualToAnchor:self.cardView.trailingAnchor constant:-24],
 
-        [self.digitStackView.topAnchor constraintEqualToAnchor:self.instructionLabel.bottomAnchor constant:12],
+        [self.digitStackView.topAnchor constraintEqualToAnchor:self.changeNumberButton.bottomAnchor constant:PPSpaceLG],
         [self.digitStackView.centerXAnchor constraintEqualToAnchor:self.cardView.centerXAnchor],
         digitLeading,
         digitTrailing,
         [self.digitStackView.widthAnchor constraintLessThanOrEqualToConstant:360.0],
 
-        [self.codeField.topAnchor constraintEqualToAnchor:self.digitStackView.bottomAnchor constant:2],
-        [self.codeField.leadingAnchor constraintEqualToAnchor:self.cardView.leadingAnchor constant:30],
-        [self.codeField.trailingAnchor constraintEqualToAnchor:self.cardView.trailingAnchor constant:-30],
-        [self.codeField.heightAnchor constraintEqualToConstant:1],
+        [self.codeField.topAnchor constraintEqualToAnchor:self.digitStackView.topAnchor],
+        [self.codeField.leadingAnchor constraintEqualToAnchor:self.digitStackView.leadingAnchor],
+        [self.codeField.trailingAnchor constraintEqualToAnchor:self.digitStackView.trailingAnchor],
+        [self.codeField.bottomAnchor constraintEqualToAnchor:self.digitStackView.bottomAnchor],
 
         [self.continueButton.topAnchor constraintEqualToAnchor:self.digitStackView.bottomAnchor constant:16],
         [self.continueButton.leadingAnchor constraintEqualToAnchor:self.cardView.leadingAnchor constant:16],
@@ -632,16 +640,18 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
         BOOL current = (index == (NSInteger)length && length < 6);
 
         NSString *character = filled ? [self.codeField.text substringWithRange:NSMakeRange(index, 1)] : @"";
-        digitLabel.text = character;
+        BOOL newlyFilled = filled && ![digitLabel.text isEqualToString:character];
+        digitLabel.text = filled ? character : @"–";
+        digitLabel.isAccessibilityElement = NO;
         digitView.isAccessibilityElement = NO;
         digitLabel.textColor = filled ? UIColor.labelColor : UIColor.tertiaryLabelColor;
-        digitView.backgroundColor = filled
-        ? [AppPrimaryClr colorWithAlphaComponent:PPIOS26() ? 0.16 : 0.10]
-        : UIColor.secondarySystemBackgroundColor;
-        digitView.layer.borderWidth = current ? 1.4 : 1.0;
+        digitView.backgroundColor = current || filled
+        ? [AppPrimaryClr colorWithAlphaComponent:0.08]
+        : UIColor.ppSurfaceElevated;
+        digitView.layer.borderWidth = current ? 2.0 : 0.8;
         [digitView pp_setBorderColor:(current ? AppPrimaryClr : (filled ? [AppPrimaryClr colorWithAlphaComponent:0.55] : UIColor.separatorColor))];
 
-        if (animated && filled && !UIAccessibilityIsReduceMotionEnabled()) {
+        if (animated && newlyFilled && !UIAccessibilityIsReduceMotionEnabled()) {
             digitView.transform = CGAffineTransformMakeScale(0.94, 0.94);
             [UIView animateWithDuration:0.20
                                   delay:0.0
@@ -893,7 +903,9 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
 - (void)keyboardWillShow:(NSNotification *)note {
     CGRect kb = [[note.userInfo objectForKey:UIKeyboardFrameEndUserInfoKey] CGRectValue];
     UIEdgeInsets inset = self.scrollView.contentInset;
-    inset.bottom = kb.size.height + 20;
+    CGRect keyboardInView = [self.view convertRect:kb fromView:nil];
+    CGFloat overlap = CGRectGetHeight(CGRectIntersection(self.view.bounds, keyboardInView));
+    inset.bottom = MAX(0.0, overlap - self.view.safeAreaInsets.bottom);
     self.scrollView.contentInset = inset;
     self.scrollView.scrollIndicatorInsets = inset;
     

@@ -10,6 +10,7 @@ final class PPAccessoryViewerStore: ObservableObject {
 
     @Published private(set) var phase: PPAccessoryViewerScreenPhase = .loading
     @Published private(set) var snapshot: PPAccessoryViewerSnapshot?
+    @Published private(set) var hostTransitionDidComplete = false
     @Published private(set) var ownerPhase: PPAccessoryViewerSectionPhase = .idle
     @Published private(set) var owner: PPAccessoryViewerOwner?
     @Published private(set) var suggestionsPhase:
@@ -109,6 +110,11 @@ final class PPAccessoryViewerStore: ObservableObject {
         }
     }
 
+    func markHostTransitionDidComplete() {
+        guard !hostTransitionDidComplete else { return }
+        hostTransitionDidComplete = true
+    }
+
     func load() async {
         guard !didLoad else {
             refreshCartState()
@@ -116,12 +122,6 @@ final class PPAccessoryViewerStore: ObservableObject {
         }
         didLoad = true
 
-        // Preserve the prepared loading frame before resolving injected data.
-        await Task.yield()
-        guard !Task.isCancelled else {
-            didLoad = false
-            return
-        }
         guard let accessory else {
             phase = .failed(
                 message: PPAccessoryViewerL10n.text(

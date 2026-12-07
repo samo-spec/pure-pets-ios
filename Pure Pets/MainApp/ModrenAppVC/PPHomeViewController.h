@@ -36,6 +36,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)pp_homeOpenSearch;
 - (void)pp_homeOpenCart;
+- (void)pp_homeOpenNotifications;
 - (void)pp_homeOpenObject:(id)object
     NS_SWIFT_NAME(pp_homeOpenObject(_:));
 - (void)pp_homeOpenMainKind:(NSObject *)mainKind

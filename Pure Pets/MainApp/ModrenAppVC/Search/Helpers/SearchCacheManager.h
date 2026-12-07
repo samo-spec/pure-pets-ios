@@ -20,7 +20,14 @@ typedef void(^SearchCacheCompletion)(void);
 
 + (instancetype)shared;
 
-/// Load ALL searchable data once (Ads + Accessories + Services)
+/// Load public ads, market products, pharmacy products, services and veterinarians.
+@property (atomic, readonly) BOOL hasPartialResults;
+/// The immutable snapshot used by the controller's single ranking pass.
+- (NSArray *)cachedSearchableItems;
++ (NSString *)searchableTextForObject:(id)object;
+/// Retry the missing sources through the same cache owner.
+- (void)retryIncompleteCacheWithCompletion:(nullable SearchCacheCompletion)completion;
+/// Load ALL supported searchable data once.
 - (void)warmUpCacheIfNeeded:(nullable SearchCacheCompletion)completion;
 
 /// Search locally (contains / prefix / end)

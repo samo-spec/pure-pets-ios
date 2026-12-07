@@ -6,6 +6,7 @@
 //
 
 #import "OrderDetailsViewController.h"
+#import "PPAuthScaffoldView.h"
 #import "OrderItemCell.h"
 #import "AccessViewerVC.h"
 #import "PetAccessoryManager.h"
@@ -360,7 +361,7 @@ NSString *PPOrderTimelineSubtitle(PPOrderTimelineEvent *event)
 - (void)pp_orderApplyChevronBackButton
 {
     UIButton *backButton = [self pp_ButtonWithSystemName:PPChevronName action:@selector(pp_orderHandleChevronBack)];
-    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:backButton];
+    self.navigationItem.leftBarButtonItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:backButton];
 }
 
 - (void)pp_orderHandleChevronBack
@@ -839,12 +840,12 @@ NSString *PPOrderTimelineSubtitle(PPOrderTimelineEvent *event)
         leftButtonImageName = PPChevronName;
     }
     UIButton *backButton = [self pp_ButtonWithSystemName:leftButtonImageName action:@selector(onBackBarButtonTapped)];
-    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:backButton];
+    self.navigationItem.leftBarButtonItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:backButton];
 
     UIButton *supportButton = [self pp_ButtonWithSystemName:@"headphones.dots" action:@selector(contactSupportTapped)];
     UIButton *shareButton = [self pp_ButtonWithSystemName:@"square.and.arrow.up" action:@selector(shareOrderTapped)];
-    UIBarButtonItem *supportItem =  [[UIBarButtonItem alloc] initWithCustomView:supportButton];
-    UIBarButtonItem *shareItem = [[UIBarButtonItem alloc] initWithCustomView:shareButton];
+    UIBarButtonItem *supportItem =  [PPAuthScaffoldView standaloneNavigationItemWithButton:supportButton];
+    UIBarButtonItem *shareItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:shareButton];
     self.navigationItem.rightBarButtonItems = @[shareItem, supportItem];
 }
 

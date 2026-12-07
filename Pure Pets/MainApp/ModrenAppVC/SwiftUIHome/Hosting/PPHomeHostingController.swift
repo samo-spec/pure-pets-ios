@@ -107,6 +107,13 @@ public final class PPHomeHostingController: UIViewController {
         store.requestAutomaticLocation()
     }
 
+    @objc public var homeLocationCoordinate: CLLocationCoordinate2D {
+        guard let latitude = store.state.location.latitude,
+              let longitude = store.state.location.longitude else { return kCLLocationCoordinate2DInvalid }
+        let coordinate = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+        return CLLocationCoordinate2DIsValid(coordinate) ? coordinate : kCLLocationCoordinate2DInvalid
+    }
+
     @objc public var homeLocationAreaName: String {
         store.state.location.areaName
     }

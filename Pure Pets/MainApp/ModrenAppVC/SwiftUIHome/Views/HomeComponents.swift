@@ -336,6 +336,8 @@ struct HomeCommandBar: View {
     let searchAction: () -> Void
     let cartAction: () -> Void
     let locationAction: () -> Void
+    let notificationsAction: () -> Void
+    @ObservedObject var notificationBadge: HomeNotificationBadgeStore
     var novaAction: (() -> Void)?
     var searchDestinationAction: ((HomePriorityAction) -> Void)? = nil
 
@@ -348,9 +350,8 @@ struct HomeCommandBar: View {
     static let controlSide: CGFloat = 44
     static var controlShape: Capsule { Capsule(style: .continuous) }
 
-    private var showsLocation: Bool { state.config.titleViewMode == "location" }
     private var stacksControls: Bool {
-        typeSize >= .xxxLarge || (searchProminence == .spotlight && showsLocation)
+        typeSize >= .xxxLarge || searchProminence == .spotlight
     }
 
     var body: some View {
@@ -359,7 +360,7 @@ struct HomeCommandBar: View {
                 VStack(alignment: .leading, spacing: PPSpace.xs) {
                     searchField
                     HStack(spacing: PPSpace.xs) {
-                        if showsLocation { locationButton(expanded: true) }
+                        notificationButton
                         Spacer(minLength: 0)
                         directoryMenu
                         novaButton
@@ -370,7 +371,7 @@ struct HomeCommandBar: View {
                 HStack(spacing: PPSpace.xxs) {
                     searchField
                     directoryMenu
-                    if showsLocation { locationButton(expanded: false) }
+                    notificationButton
                     novaButton
                     cartButton
                 }
@@ -421,6 +422,10 @@ struct HomeCommandBar: View {
     private var directoryMenu: some View {
         if let searchDestinationAction {
             Menu {
+                Button(action: locationAction) {
+                    Label(HomeModelAdapter.localized("home_pulse_location_context", fallback: "Your area"), systemImage: "location")
+                }
+                Divider()
                 ForEach(state.priorityActions.filter { $0.destination != .petProfile }) { destination in
                     Button { searchDestinationAction(destination) } label: {
                         Label(destination.title, systemImage: destination.destination == .food ? "carrot" : destination.systemImage)
@@ -434,35 +439,27 @@ struct HomeCommandBar: View {
         }
     }
 
-    private func locationButton(expanded: Bool) -> some View {
-        Button(action: locationAction) {
-            if expanded {
-                Label(locationTitle, systemImage: "location")
-                    .font(HomeFont.medium(15))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(minHeight: Self.controlSide, alignment: .leading)
-                    .contentShape(Rectangle())
-            } else {
-                commandGlyph("location")
-            }
+    private var notificationButton: some View {
+        let hasUnread = state.isUserLoggedIn && notificationBadge.hasUnread
+        return Button(action: notificationsAction) {
+            commandGlyph("bell")
+                .overlay(alignment: .topTrailing) {
+                    if hasUnread {
+                        Circle()
+                            .fill(Color.ppPrimary)
+                            .frame(width: 8, height: 8)
+                            .padding(6)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
         }
         .buttonStyle(HomeCardPressStyle())
-        .accessibilityLabel(HomeModelAdapter.localized("home_pulse_location_context", fallback: "Your area"))
-        .accessibilityValue(locationTitle)
-    }
-
-    private var locationTitle: String {
-        let area = state.location.areaName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !area.isEmpty { return area }
-        switch state.location.presentation {
-        case .loading:
-            return HomeModelAdapter.localized("Loading...", fallback: "Loading")
-        case .denied, .restricted:
-            return HomeModelAdapter.localized("Location permission denied", fallback: "Location unavailable")
-        case .notDetermined, .ready, .failed:
-            return HomeModelAdapter.localized("Select your location", fallback: "Choose an area")
-        }
+        .accessibilityLabel(HomeModelAdapter.localized("notifications_inbox_tab", fallback: "Notifications"))
+        .accessibilityValue(hasUnread
+            ? HomeModelAdapter.localized("home_notifications_unread", fallback: "Unread notifications")
+            : "")
+        .accessibilityIdentifier("home.notifications.open")
     }
 
     @ViewBuilder
@@ -628,6 +625,10 @@ struct HomeCompanionScopeLine: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorSchemeContrast) private var contrast
 
+    // Both hero chips share one optical height; the action retains its
+    // separate 44pt minimum interactive area.
+    private let heroChipHeight: CGFloat = 36
+
     var body: some View {
         if reflowsInHero {
             if let restoreTitle, !restoreTitle.isEmpty {
@@ -670,7 +671,8 @@ struct HomeCompanionScopeLine: View {
                     .transition(.opacity)
             }
         }
-        .frame(minHeight: HomeVisualTokens.minimumTouchTarget)
+        // This scope row is informational when no restore action exists.
+        // The restore button itself retains its 44pt hit target when present.
     }
 
     private var scopeInk: Color {
@@ -693,7 +695,9 @@ struct HomeCompanionScopeLine: View {
                 .foregroundStyle(scopeInk)
                 .padding(.horizontal, PPSpace.sm)
                 .padding(.vertical, PPSpace.xs)
+                .frame(minHeight: heroChipHeight)
                 .background(Color.ppSecondarySurface.opacity(0.6), in: RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous))
+                .frame(minHeight: HomeVisualTokens.minimumTouchTarget)
             } else {
                 Text(verbatim: detail)
                     .font(HomeFont.medium(15))
@@ -717,13 +721,17 @@ struct HomeCompanionScopeLine: View {
             }
             .foregroundStyle(Color.ppAccentText)
             .padding(.horizontal, reflowsInHero ? PPSpace.sm : 0)
-            .frame(minWidth: HomeVisualTokens.minimumTouchTarget, minHeight: HomeVisualTokens.minimumTouchTarget, alignment: .leading)
+            .padding(.vertical, reflowsInHero ? PPSpace.xs : 0)
+            .frame(minWidth: HomeVisualTokens.minimumTouchTarget,
+                   minHeight: reflowsInHero ? heroChipHeight : HomeVisualTokens.minimumTouchTarget,
+                   alignment: .leading)
             .background {
                 if reflowsInHero {
                     RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
                         .fill(Color.ppSoftRose.opacity(0.55))
                 }
             }
+            .frame(minHeight: HomeVisualTokens.minimumTouchTarget)
             .contentShape(Rectangle())
         }
         .buttonStyle(HomeCardPressStyle())
@@ -745,8 +753,8 @@ struct HomeCompanionIdentity: View {
     let onSelect: (HomePetModel) -> Void
     let onEdit: () -> Void
     let onOpenProfiles: () -> Void
-    var showsBrowseAllCategoriesAction = false
-    var onBrowseAllCategories: () -> Void = {}
+    var isBrowsingAllCategories = false
+    var onBrowseAllCategories: (() -> Void)? = nil
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var scheme
@@ -820,19 +828,20 @@ struct HomeCompanionIdentity: View {
                     Label(displayName(candidate), systemImage: candidate.id == pet.id ? "checkmark" : "pawprint")
                 }
             }
-            if showsBrowseAllCategoriesAction {
+            if let onBrowseAllCategories {
                 Divider()
                 Button(action: onBrowseAllCategories) {
                     Label(
-                        HomeModelAdapter.localized("home_context_browse_all_categories", fallback: "Browse all categories"),
-                        systemImage: "square.grid.2x2"
+                        HomeModelAdapter.localized("home_companion_menu_all_categories", fallback: "All categories"),
+                        systemImage: isBrowsingAllCategories ? "checkmark" : "square.grid.2x2"
                     )
                 }
+                .disabled(isBrowsingAllCategories)
                 .accessibilityIdentifier("home.hero.switchPet.browseAllCategories")
             }
             Divider()
             Button(action: onOpenProfiles) {
-                Label(HomeModelAdapter.localized("home_context_manage_pets", fallback: "Manage companions"), systemImage: "pawprint")
+                Label(HomeModelAdapter.localized("home_companion_menu_manage_pets", fallback: "Manage pets"), systemImage: "pawprint")
             }
         } label: {
             HStack(spacing: PPSpace.xs) {
@@ -5144,14 +5153,88 @@ struct HomeFeedSection: View {
     }
 
     private var shelfWidth: CGFloat {
-        // Use the pre-redesign width policy for every shelf and its skeleton.
-        HomeCarouselMetrics.cardWidth(
-            viewport: viewportWidth > 0 ? viewportWidth : 390,
+        let viewport = viewportWidth > 0 ? viewportWidth : 390
+        let baseWidth = HomeCarouselMetrics.cardWidth(
+            viewport: viewport,
             accessibility: dynamicTypeSize.isAccessibilitySize
         )
+        // Widen only the Discover Services rail, including its loading cards.
+        guard section.kind == .services, !dynamicTypeSize.isAccessibilitySize else {
+            return baseWidth
+        }
+        return min(max(1, viewport - HomeCarouselMetrics.inset * 2), baseWidth + 32)
     }
 
+    private var usesCompactDirectory: Bool {
+        switch section.kind {
+        case .advertisements, .nearbyAdvertisements, .services:
+            if case let .empty(_, _, action) = section.state {
+                return action != nil || section.seeAllTitle != nil
+            }
+            return false
+        default: return false
+        }
+    }
+
+    @ViewBuilder
+    private var compactDirectoryLink: some View {
+        if case let .empty(title, message, actionTitle) = section.state,
+           let destination = actionTitle ?? section.seeAllTitle {
+            Button { store.seeAll(section.kind) } label: {
+                HStack(alignment: .center, spacing: PPSpace.sm) {
+                    Image(systemName: section.kind == .services ? "stethoscope" :
+                            (section.kind == .nearbyAdvertisements ? "location" : "pawprint"))
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(Color.ppAccentText)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: PPSpace.xs) {
+                        Text(section.kind == .services
+                            ? HomeModelAdapter.localized("home_pulse_section_services", fallback: "Services")
+                            : section.title)
+                            .font(HomeFont.bold(16))
+                            .foregroundStyle(Color.ppTextPrimary)
+                        Text(actionTitle != nil ? title : HomeModelAdapter.localized(
+                            "home_discovery_no_preview", fallback: "No results to preview right now"))
+                            .font(HomeFont.subheadline())
+                            .foregroundStyle(Color.ppTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if actionTitle != nil {
+                            Text(message).font(HomeFont.subheadline())
+                                .foregroundStyle(Color.ppTextSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Text(destination)
+                            .font(HomeFont.bold(14))
+                            .foregroundStyle(Color.ppAccentText)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.forward")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.ppAccentText)
+                        .accessibilityHidden(true)
+                }
+                .padding(PPSpace.sm)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .background(Color.homeSurface, in: RoundedRectangle(cornerRadius: PPCorner.card))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("home.directory.\(section.id)")
+            .padding(.horizontal, HomeCarouselMetrics.inset)
+        }
+    }
+
+    @ViewBuilder
     var body: some View {
+        if usesCompactDirectory {
+            compactDirectoryLink
+        } else {
+            standardShelf
+        }
+    }
+
+    private var standardShelf: some View {
         VStack(
             alignment: .leading,
             spacing: PPHomeSectionHeaderMetrics.contentSpacing
@@ -5245,6 +5328,9 @@ struct HomeFeedSection: View {
                 entrancePresented: entrancePresented,
                 entranceOrdinal: ordinal
             )
+            .environment(\.isHomeDiscoverServicesShelf, section.kind == .services)
+            .environment(\.homeDiscoverServiceCardWidth,
+                         section.kind == .services ? width : nil)
             .frame(width: width)
         }
     }
@@ -5450,15 +5536,6 @@ private struct HomeCardSkeletonRail: View {
                         height: cardHeight
                     )
                     .background(Color.ppSurfaceRaised)
-                    .overlay {
-                        HomeSkeletonShimmer(phaseOffset: Double(index) * 0.18)
-                            .clipShape(
-                                RoundedRectangle(
-                                    cornerRadius: HomeVisualTokens.universalCardCorner,
-                                    style: .continuous
-                                )
-                            )
-                    }
                     .clipShape(
                         RoundedRectangle(
                             cornerRadius: HomeVisualTokens.universalCardCorner,
@@ -5581,137 +5658,16 @@ private struct HomePetPillCascade: ViewModifier {
     }
 }
 
-/// Traveling shimmer overlay for skeleton placeholder cards.
-/// A translucent gradient sweeps across the card surface to communicate
-/// loading progress. Each card receives a phase offset so the wave
-/// cascades across the rail rather than pulsing in unison.
-private struct HomeSkeletonShimmer: View {
-    let phaseOffset: Double
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.homeVerticalScrollActive) private var verticalScrollActive
-    @State private var phase: CGFloat = 0
-
-    var body: some View {
-        if reduceMotion || verticalScrollActive {
-            Color.clear
-        } else {
-            GeometryReader { geometry in
-                let shimmerWidth = geometry.size.width * 0.45
-                LinearGradient(
-                    colors: [
-                        Color.white.opacity(0),
-                        Color.white.opacity(0.06),
-                        Color.white.opacity(0.12),
-                        Color.white.opacity(0.06),
-                        Color.white.opacity(0),
-                    ],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-                .frame(width: shimmerWidth)
-                .offset(x: -shimmerWidth + (phase * (geometry.size.width + shimmerWidth)))
-                .onAppear {
-                    phase = 0
-                    withAnimation(
-                        .linear(duration: 1.6)
-                        .repeatForever(autoreverses: false)
-                        .delay(phaseOffset)
-                    ) {
-                        phase = 1
-                    }
-                }
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
-    }
-}
-
 // MARK: - Home horizontal cell appearance
 
-/// Home owns initial section movement. A cell snapshots that ownership at
-/// construction, so a later parent update cannot turn it into a second reveal.
-/// High-frequency horizontal browsing uses alpha only, at unchanged bounds.
-private struct HomeHorizontalCellReveal: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.homeVerticalScrollActive) private var verticalScrollActive
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
-    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
-    @Environment(\.colorSchemeContrast) private var contrast
-    @State private var revealed: Bool
-    @State private var isStopped = false
-
-    init(entranceAlreadyPlayed: Bool) {
-        _revealed = State(initialValue: !entranceAlreadyPlayed)
-    }
-
-    func body(content: Content) -> some View {
-        content
-            .modifier(HomeCellOpacityPose(
-                progress: revealed ? 1 : 0,
-                isStatic: isStopped || verticalScrollActive || reduceMotion || voiceOverEnabled
-                    || switchControlEnabled || contrast == .increased
-            ))
-            .onAppear(perform: revealIfNeeded)
-            .onChange(of: verticalScrollActive) { if $0 { settleImmediately() } }
-            .onChange(of: reduceMotion) { if $0 { settleImmediately() } }
-            .onChange(of: voiceOverEnabled) { if $0 { settleImmediately() } }
-            .onChange(of: switchControlEnabled) { if $0 { settleImmediately() } }
-            .onChange(of: contrast) { if $0 == .increased { settleImmediately() } }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
-                settleImmediately()
-            }
-            .onDisappear(perform: settleImmediately)
-    }
-
-    private func revealIfNeeded() {
-        guard !revealed else { return }
-        guard !verticalScrollActive, !reduceMotion, !voiceOverEnabled, !switchControlEnabled,
-              contrast != .increased,
-              UIApplication.shared.applicationState == .active else {
-            settleImmediately()
-            return
-        }
-        // The existing ForEach record identity retains this consumed phase
-        // through category, quantity and image updates. No queue or delay.
-        withAnimation(.easeOut(duration: 0.16)) { revealed = true }
-    }
-
-    private func settleImmediately() {
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            isStopped = true
-            revealed = true
-        }
-    }
-}
-
-private struct HomeCellOpacityPose: AnimatableModifier {
-    var progress: Double
-    let isStatic: Bool
-
-    var animatableData: Double {
-        get { progress }
-        set { progress = newValue }
-    }
-
-    func body(content: Content) -> some View {
-        let amount = isStatic ? 1 : min(max(progress, 0), 1)
-        content.opacity(0.94 + 0.06 * amount)
-    }
-}
-
+/// Native scrolling supplies the spatial reveal. Keep cells fully rendered
+/// at their final pose on first display, reuse, and horizontal/vertical flings.
 extension View {
-    /// Keep caller ordering inputs; scrolling never gets an ordinal delay.
     func homeHorizontalCellReveal(
         ordinal _: Int,
-        entranceAlreadyPlayed: Bool
+        entranceAlreadyPlayed _: Bool
     ) -> some View {
-        modifier(HomeHorizontalCellReveal(
-            entranceAlreadyPlayed: entranceAlreadyPlayed
-        ))
+        self
     }
 }
 
@@ -6013,6 +5969,7 @@ struct PureLensCardV2: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.homeVerticalScrollActive) private var scrollActive
     @State private var hasAcquiredFocus = false
     @State private var scanBeamProgress: CGFloat = 0
 
@@ -6033,8 +5990,8 @@ struct PureLensCardV2: View {
                 purpose: purpose,
                 openCamera: openCamera,
                 motionReady: motionReady,
-                hasAcquiredFocus: hasAcquiredFocus,
-                scanBeamProgress: scanBeamProgress
+                hasAcquiredFocus: scrollActive || hasAcquiredFocus,
+                scanBeamProgress: scrollActive ? 1 : scanBeamProgress
             )
         }
         .buttonStyle(HomeLensPressStyle())
@@ -6042,12 +5999,10 @@ struct PureLensCardV2: View {
             handleReadiness(motionReady)
         }
         .onChange(of: motionReady, perform: handleReadiness)
-        .onChange(of: scenePhase) { newPhase in
-            if newPhase != .active && !hasAcquiredFocus {
-                hasAcquiredFocus = true
-                scanBeamProgress = 1
-            }
-        }
+        .onChange(of: scrollActive) { if $0 { settleFocus() } }
+        .onChange(of: reduceMotion) { if $0 { settleFocus() } }
+        .onChange(of: scenePhase) { if $0 != .active { settleFocus() } }
+        .onDisappear(perform: settleFocus)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: spokenAction))
         .accessibilityHint(Text(verbatim: purpose))
@@ -6061,17 +6016,23 @@ struct PureLensCardV2: View {
         if !motionAlreadyPlayed {
             onMotionSettled()
         }
-        if motionAlreadyPlayed || reduceMotion || scenePhase != .active {
-            hasAcquiredFocus = true
-            scanBeamProgress = 1
+        if motionAlreadyPlayed || reduceMotion || scrollActive || scenePhase != .active {
+            settleFocus()
             return
         }
         guard !hasAcquiredFocus else { return }
         scanBeamProgress = 0
-        withAnimation(.spring(response: 0.46, dampingFraction: 0.78)) {
+        withAnimation(.easeOut(duration: 0.28)) {
             hasAcquiredFocus = true
+            scanBeamProgress = 1
         }
-        withAnimation(.easeOut(duration: 0.68)) {
+    }
+
+    private func settleFocus() {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            hasAcquiredFocus = true
             scanBeamProgress = 1
         }
     }
@@ -6255,42 +6216,21 @@ private struct HomeLensCardLabel: View {
 private struct HomeLensOpticalBackground: View {
     let motionReady: Bool
 
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @State private var phase: CGFloat = 0
-
-    private var canAnimate: Bool {
-        motionReady && scenePhase == .active && !reduceMotion && !reduceTransparency
-    }
 
     var body: some View {
         let ink = scheme == .dark ? Color.white : HomeLensPalette.accent
         ZStack {
             ForEach(0..<3, id: \.self) { index in
-                HomeLensOpticalContour(phase: phase, index: index)
+                HomeLensOpticalContour(phase: 0, index: index)
                     .stroke(ink.opacity(index == 0 ? 0.19 : 0.10),
                             style: StrokeStyle(lineWidth: index == 0 ? 1.0 : 0.75, lineCap: .round))
             }
         }
-        .task(id: canAnimate) {
-            resetPhase()
-            guard canAnimate, !Task.isCancelled else { return }
-            // Finite, slow lens breathing. Its final artwork equals its resting pose.
-            withAnimation(.easeInOut(duration: 5.2)) { phase = 2 }
-        }
-        .onDisappear { resetPhase() }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
-    @MainActor
-    private func resetPhase() {
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) { phase = 0 }
-    }
 }
 
 private struct HomeLensOpticalContour: Shape {

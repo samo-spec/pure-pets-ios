@@ -124,6 +124,7 @@ struct HomeHeroV2View: View {
     var onCompanionSignal: ((HomeHeroPage) -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.homeVerticalScrollActive) private var verticalScrollActive
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -305,9 +306,9 @@ struct HomeHeroV2View: View {
                 .accessibilityHidden(true)
             }
         }
-        .animation(reduceMotion || (discloseCampaign && promotionMotionDirection == 0)
+        .animation(reduceMotion || verticalScrollActive || (discloseCampaign && promotionMotionDirection == 0)
                    ? nil : .easeOut(duration: onAdvance != nil && promotionMotionDirection != 0 ? 0.28 : 0.22), value: page.presentationID)
-        .animation(reduceMotion || discloseCampaign ? nil : .easeOut(duration: 0.22), value: selectedCategoryID)
+        .animation(reduceMotion || verticalScrollActive || discloseCampaign ? nil : .easeOut(duration: 0.22), value: selectedCategoryID)
         .modifier(HomeHeroV2PagingGestureModifier(
             isEnabled: allowsPaging,
             selectedIndex: selectedIndex,
@@ -701,6 +702,7 @@ struct HomeHeroV2PageArtwork: View {
 private struct HomeHeroV2LivingPlate: View {
     let accent: UIColor
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.homeVerticalScrollActive) private var verticalScrollActive
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var colorScheme
     @State private var mounted = false
@@ -708,7 +710,7 @@ private struct HomeHeroV2LivingPlate: View {
     var body: some View {
         HomeHeroV2PlateRenderer(
             accent: accent,
-            motionEnabled: mounted && !reduceMotion,
+            motionEnabled: mounted && !reduceMotion && !verticalScrollActive,
             usesStaticShape: reduceMotion,
             isDark: colorScheme == .dark,
             isOpaque: reduceTransparency
@@ -743,14 +745,11 @@ private struct HomeHeroV2PlateRenderer: UIViewRepresentable {
         private let wash = CAGradientLayer()
         private var hasPlayedContour = false
         private let membrane = CAShapeLayer()
-        private var scrollObservations: [NSKeyValueObservation] = []
         private var lifecycleObservers: [NSObjectProtocol] = []
-        private weak var observedScrollView: UIScrollView?
         private var motionEnabled = false
         private var usesStaticShape = false
         private var lastSize: CGSize = .zero
         private var applicationActive = false
-        private var motionUpdateScheduled = false
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -815,51 +814,17 @@ private struct HomeHeroV2PlateRenderer: UIViewRepresentable {
                 membrane.removeAnimation(forKey: "home.plate.contour")
                 CATransaction.commit()
             }
-            observeScrollViewIfNeeded()
             updateMotion()
         }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if window == nil { scrollObservations.removeAll(); observedScrollView = nil }
-            else { observeScrollViewIfNeeded() }
             updateMotion()
         }
 
         private func platePath(phase: CGFloat) -> CGPath {
             PPHomeHeroLivingBlobShape(phase: phase)
                 .path(in: CGRect(origin: .zero, size: bounds.size).insetBy(dx: 4, dy: 4)).cgPath
-        }
-
-        private func observeScrollViewIfNeeded() {
-            var ancestor = superview
-            while let view = ancestor {
-                if let scroll = view as? UIScrollView {
-                    guard observedScrollView !== scroll else { return }
-                    observedScrollView = scroll
-                    scrollObservations = [
-                        scroll.observe(\.contentOffset, options: [.new]) { [weak self] _, _ in
-                            MainActor.assumeIsolated { self?.scheduleMotionUpdate() }
-                        }
-                    ]
-                    return
-                }
-                ancestor = view.superview
-            }
-        }
-
-        private func scheduleMotionUpdate() {
-            guard !motionUpdateScheduled else { return }
-            motionUpdateScheduled = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
-                guard let self else { return }
-                self.motionUpdateScheduled = false
-                self.updateMotion()
-                if let scroll = self.observedScrollView,
-                   scroll.isDragging || scroll.isDecelerating || scroll.isTracking {
-                    self.scheduleMotionUpdate()
-                }
-            }
         }
 
         private var isInViewport: Bool {
@@ -877,13 +842,25 @@ private struct HomeHeroV2PlateRenderer: UIViewRepresentable {
         }
 
         private func updateMotion() {
-            if usesStaticShape {
-                membrane.removeAnimation(forKey: "home.plate.contour")
+            // Home's native scroll phase (with its iOS 15–17 gesture fallback)
+            // is the single activity authority. Do not add a second per-offset
+            // observer or a timer that wakes the main thread during a fling.
+            let shouldRun = motionEnabled && applicationActive &&
+                !usesStaticShape &&
+                !ProcessInfo.processInfo.isLowPowerModeEnabled &&
+                isInViewport
+
+            guard shouldRun else {
+                // The contour is a separate mask layer. Pausing only the wash
+                // leaves this path animation running underneath the scroll.
+                if membrane.animation(forKey: "home.plate.contour") != nil {
+                    membrane.removeAnimation(forKey: "home.plate.contour")
+                }
+                pauseWashMotion()
                 return
             }
-            let scrolling = observedScrollView.map { $0.isDragging || $0.isDecelerating || $0.isTracking } ?? false
-            let shouldRun = motionEnabled && applicationActive && !scrolling && !ProcessInfo.processInfo.isLowPowerModeEnabled && isInViewport
-            if shouldRun, !hasPlayedContour, membrane.animation(forKey: "home.plate.contour") == nil {
+
+            if !hasPlayedContour, membrane.animation(forKey: "home.plate.contour") == nil {
                 hasPlayedContour = true
                 // Integer harmonics close exactly after one revolution. Sampling
                 // once leaves interpolation with Core Animation, off the feed.
@@ -894,25 +871,28 @@ private struct HomeHeroV2PlateRenderer: UIViewRepresentable {
                 contour.calculationMode = .linear
                 membrane.add(contour, forKey: "home.plate.contour")
             }
-            if shouldRun && wash.speed == 0 {
+
+            if wash.speed == 0 {
                 let pausedTime = wash.timeOffset
                 wash.speed = 1
                 wash.timeOffset = 0
                 wash.beginTime = 0
                 wash.beginTime = wash.convertTime(CACurrentMediaTime(), from: nil) - pausedTime
-            } else if !shouldRun && wash.speed != 0 {
-                let pausedTime = wash.convertTime(CACurrentMediaTime(), from: nil)
-                wash.speed = 0
-                wash.timeOffset = pausedTime
             }
         }
 
+        private func pauseWashMotion() {
+            guard wash.speed != 0 else { return }
+            let pausedTime = wash.convertTime(CACurrentMediaTime(), from: nil)
+            wash.speed = 0
+            wash.timeOffset = pausedTime
+        }
+
         func stop() {
-            scrollObservations.removeAll()
             lifecycleObservers.forEach(NotificationCenter.default.removeObserver)
             lifecycleObservers.removeAll()
-            observedScrollView = nil
             membrane.removeAllAnimations()
+            wash.removeAllAnimations()
             motionEnabled = false
         }
     }

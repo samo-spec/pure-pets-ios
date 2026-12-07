@@ -6,6 +6,7 @@
 //
 
 #import "PPHomeLocationSheetViewController.h"
+#import <math.h>
 
 
 @implementation PPHomeLocationActionCard {
@@ -37,7 +38,7 @@
     _surfaceView = [[UIView alloc] init];
     _surfaceView.translatesAutoresizingMaskIntoConstraints = NO;
     _surfaceView.userInteractionEnabled = NO;
-    _surfaceView.layer.cornerRadius = PPCornerMedium;
+    _surfaceView.layer.cornerRadius = 13.0;
     _surfaceView.layer.cornerCurve = kCACornerCurveContinuous;
     _surfaceView.layer.borderWidth = 1.0;
     _surfaceView.clipsToBounds = YES;
@@ -48,7 +49,7 @@
     _iconChipView = [[UIView alloc] init];
     _iconChipView.translatesAutoresizingMaskIntoConstraints = NO;
     _iconChipView.userInteractionEnabled = NO;
-    _iconChipView.layer.cornerRadius = PPCornerSmall;
+    _iconChipView.layer.cornerRadius = 10.0;
     _iconChipView.layer.cornerCurve = kCACornerCurveContinuous;
     [_surfaceView addSubview:_iconChipView];
 
@@ -99,38 +100,41 @@
     _chevronView.contentMode = UIViewContentModeScaleAspectFit;
     [_surfaceView addSubview:_chevronView];
 
+    UIStackView *textStack = [[UIStackView alloc] initWithArrangedSubviews:@[_titleLabel, _subtitleLabel]];
+    textStack.axis = UILayoutConstraintAxisVertical;
+    textStack.spacing = 2.0;
+    textStack.alignment = UIStackViewAlignmentFill;
+
+    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[_iconChipView, textStack, _chevronView]];
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    row.axis = UILayoutConstraintAxisHorizontal;
+    row.alignment = UIStackViewAlignmentCenter;
+    row.spacing = 10.0;
+    row.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    [_surfaceView addSubview:row];
+    [_iconChipView setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [_chevronView setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+
+    NSLayoutConstraint *chevronWidth = [_chevronView.widthAnchor constraintEqualToConstant:12.0];
+    chevronWidth.priority = UILayoutPriorityRequired - 1;
     [NSLayoutConstraint activateConstraints:@[
         [_surfaceView.topAnchor constraintEqualToAnchor:self.topAnchor],
         [_surfaceView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
         [_surfaceView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
         [_surfaceView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
-
-
-
-        [_iconChipView.leadingAnchor constraintEqualToAnchor:_surfaceView.leadingAnchor constant:PPSpaceBase],
-        [_iconChipView.centerYAnchor constraintEqualToAnchor:_surfaceView.centerYAnchor],
-        [_iconChipView.widthAnchor constraintEqualToConstant:40.0],
-        [_iconChipView.heightAnchor constraintEqualToConstant:40.0],
-
+        [row.leadingAnchor constraintEqualToAnchor:_surfaceView.leadingAnchor constant:12.0],
+        [row.trailingAnchor constraintEqualToAnchor:_surfaceView.trailingAnchor constant:-12.0],
+        [row.topAnchor constraintEqualToAnchor:_surfaceView.topAnchor constant:10.0],
+        [row.bottomAnchor constraintEqualToAnchor:_surfaceView.bottomAnchor constant:-10.0],
+        [_iconChipView.widthAnchor constraintEqualToConstant:36.0],
+        [_iconChipView.heightAnchor constraintEqualToConstant:36.0],
         [_iconView.centerXAnchor constraintEqualToAnchor:_iconChipView.centerXAnchor],
         [_iconView.centerYAnchor constraintEqualToAnchor:_iconChipView.centerYAnchor],
         [_iconView.widthAnchor constraintEqualToConstant:18.0],
         [_iconView.heightAnchor constraintEqualToConstant:18.0],
-
-        [_chevronView.trailingAnchor constraintEqualToAnchor:_surfaceView.trailingAnchor constant:-22.0],
-        [_chevronView.centerYAnchor constraintEqualToAnchor:_surfaceView.centerYAnchor],
-        [_chevronView.widthAnchor constraintEqualToConstant:12.0],
+        chevronWidth,
         [_chevronView.heightAnchor constraintEqualToConstant:12.0],
-
-        [_titleLabel.leadingAnchor constraintEqualToAnchor:_iconChipView.trailingAnchor constant:12.0],
-        [_titleLabel.trailingAnchor constraintEqualToAnchor:_chevronView.leadingAnchor constant:-PPSpaceMD],
-        [_titleLabel.topAnchor constraintEqualToAnchor:_surfaceView.topAnchor constant:17.0],
-
-        [_subtitleLabel.leadingAnchor constraintEqualToAnchor:_titleLabel.leadingAnchor],
-        [_subtitleLabel.trailingAnchor constraintEqualToAnchor:_titleLabel.trailingAnchor],
-        [_subtitleLabel.topAnchor constraintEqualToAnchor:_titleLabel.bottomAnchor constant:4.0],
-        [_subtitleLabel.bottomAnchor constraintLessThanOrEqualToAnchor:_surfaceView.bottomAnchor constant:-17.0],
-        [self.heightAnchor constraintGreaterThanOrEqualToConstant:78.0]
+        [self.heightAnchor constraintGreaterThanOrEqualToConstant:56.0]
     ]];
 
     [self addTarget:self action:@selector(pp_touchDown) forControlEvents:UIControlEventTouchDown];
@@ -172,6 +176,7 @@
         showsChevron ? UIAccessibilityTraitButton : UIAccessibilityTraitStaticText;
     _surfaceView.accessibilityElementsHidden = YES;
     _chevronView.hidden = !showsChevron;
+    self.userInteractionEnabled = showsChevron;
     _iconView.image =
         [UIImage pp_symbolNamed:PPSafeString(iconName)
                       pointSize:17
@@ -185,10 +190,10 @@
 - (void)pp_applyVisualState
 {
     UIColor *resolvedTint = _currentTintColor ?: (AppPrimaryClr ?: UIColor.systemPinkColor);
-    _surfaceView.backgroundColor = _showsChevron ? AppCardColor : [UIColor ppSoftRose];
-    [_surfaceView pp_setBorderColor:[UIColor ppSurfaceBorder]];
-    _iconChipView.backgroundColor = _showsChevron
-        ? [resolvedTint colorWithAlphaComponent:0.10] : AppCardColor;
+    _surfaceView.backgroundColor = _showsChevron ? UIColor.clearColor : [GM AppForegroundColor];
+    _surfaceView.layer.borderWidth = _showsChevron ? 0.0 : 1.0;
+    [_surfaceView pp_setBorderColor:_showsChevron ? UIColor.clearColor : [resolvedTint colorWithAlphaComponent:0.25]];
+    _iconChipView.backgroundColor = [resolvedTint colorWithAlphaComponent:0.10];
     _iconChipView.layer.borderWidth = 0.0;
     _titleLabel.textColor = AppPrimaryTextClr;
     _subtitleLabel.textColor = AppSecondaryTextClr;
@@ -237,170 +242,133 @@
 
 
 @implementation PPHomeLocationSheetViewController {
-    UIView *_backdropView;
-    UIView *_heroEyebrowView;
     UIScrollView *_scrollView;
     UIStackView *_contentStack;
     UIStackView *_recentStack;
+    UIStackView *_choiceStack;
+    UIView *_choiceSurface;
+    UIView *_recentSurface;
+    UIStackView *_header;
     PPHomeLocationActionCard *_currentCard;
     PPHomeLocationActionCard *_useCurrentCard;
     PPHomeLocationActionCard *_changeAreaCard;
     PPHomeLocationActionCard *_settingsCard;
+    UILabel *_titleLabel;
+    UILabel *_subtitleLabel;
     UILabel *_recentTitleLabel;
-    UIView *_heroSurfaceView;
+    UILabel *_currentTitleLabel;
+    UILabel *_choicesTitleLabel;
     UIButton *_backButton;
+    CGFloat _preferredDetentHeight;
+    BOOL _dismissingAction;
+}
+
+- (void)pp_presentFrom:(UIViewController *)presenter completion:(void (^)(void))completion
+{
+    self.modalPresentationStyle = UIModalPresentationPageSheet;
+    _preferredDetentHeight = 400.0;
+    if (@available(iOS 15.0, *)) {
+        UISheetPresentationController *sheet = self.sheetPresentationController;
+        if (@available(iOS 16.0, *)) {
+            __weak typeof(self) weakSelf = self;
+            sheet.detents = @[
+                [UISheetPresentationControllerDetent customDetentWithIdentifier:@"pp.location.content"
+                    resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> context) {
+                        __strong typeof(weakSelf) self = weakSelf;
+                        CGFloat desired = self ? self->_preferredDetentHeight : 400.0;
+                        return MIN(MAX(280.0, desired), context.maximumDetentValue * 0.9);
+                    }],
+                UISheetPresentationControllerDetent.largeDetent
+            ];
+            sheet.selectedDetentIdentifier = @"pp.location.content";
+        } else {
+            sheet.detents = @[UISheetPresentationControllerDetent.mediumDetent,
+                              UISheetPresentationControllerDetent.largeDetent];
+            sheet.selectedDetentIdentifier = UISheetPresentationControllerDetentIdentifierMedium;
+        }
+        sheet.prefersGrabberVisible = YES;
+        sheet.prefersScrollingExpandsWhenScrolledToEdge = YES;
+        sheet.preferredCornerRadius = 28.0;
+    }
+    [presenter presentViewController:self animated:YES completion:completion];
+}
+
+- (UILabel *)pp_labelWithSize:(CGFloat)size bold:(BOOL)bold style:(UIFontTextStyle)style
+{
+    UILabel *label = [[UILabel alloc] init];
+    UIFont *font = bold ? [GM boldFontWithSize:size] : [GM MidFontWithSize:size];
+    label.font = [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:
+                  font ?: [UIFont systemFontOfSize:size weight:bold ? UIFontWeightSemibold : UIFontWeightRegular]];
+    label.adjustsFontForContentSizeCategory = YES;
+    label.numberOfLines = 0;
+    label.textAlignment = Language.alignmentForCurrentLanguage;
+    label.textColor = bold ? AppPrimaryTextClr : AppSecondaryTextClr;
+    return label;
+}
+
+- (UIView *)pp_groupForStack:(UIStackView *)stack
+{
+    UIView *surface = [[UIView alloc] init];
+    surface.backgroundColor = [GM AppForegroundColor];
+    surface.layer.cornerRadius = 16.0;
+    surface.layer.cornerCurve = kCACornerCurveContinuous;
+    surface.layer.borderWidth = 1.0;
+    [surface pp_setBorderColor:[UIColor ppSurfaceBorder]];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [surface addSubview:stack];
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.leadingAnchor constraintEqualToAnchor:surface.leadingAnchor constant:3.0],
+        [stack.trailingAnchor constraintEqualToAnchor:surface.trailingAnchor constant:-3.0],
+        [stack.topAnchor constraintEqualToAnchor:surface.topAnchor constant:3.0],
+        [stack.bottomAnchor constraintEqualToAnchor:surface.bottomAnchor constant:-3.0]
+    ]];
+    return surface;
 }
 
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    self.view.backgroundColor = UIColor.clearColor;
+    self.view.backgroundColor = AppBackgroundClr;
     self.view.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     [self pp_buildUI];
-    [self pp_applyAppearance];
-    [self pp_applySheetConfigurationIfNeeded];
-    [self pp_reloadContent];
-}
-
-- (void)viewDidLayoutSubviews
-{
-    [super viewDidLayoutSubviews];
-    _backButton.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:_backButton.bounds cornerRadius:_backButton.layer.cornerRadius].CGPath;
-    _heroSurfaceView.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:_heroSurfaceView.bounds cornerRadius:_heroSurfaceView.layer.cornerRadius].CGPath;
-}
-
-- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection
-{
-    [super traitCollectionDidChange:previousTraitCollection];
-    [self pp_applyAppearance];
     [self pp_reloadContent];
 }
 
 - (void)pp_buildUI
 {
-    _backdropView = [[UIView alloc] init];
-    _backdropView.translatesAutoresizingMaskIntoConstraints = NO;
-    _backdropView.backgroundColor = UIColor.clearColor;
-    _backdropView.layer.cornerRadius = PPIOS26() ? 34.0 : 28.0;
-    _backdropView.layer.cornerCurve = kCACornerCurveContinuous;
-    _backdropView.clipsToBounds = YES;
-    [self.view addSubview:_backdropView];
+    _titleLabel = [self pp_labelWithSize:24 bold:YES style:UIFontTextStyleTitle2];
+    _titleLabel.accessibilityTraits = UIAccessibilityTraitHeader;
+    _backButton = [self pp_ButtonWithSystemName:@"xmark" action:@selector(pp_handleBack)];
+    _backButton.accessibilityLabel = kLang(@"Close") ?: @"Close";
+    _backButton.backgroundColor = [GM AppForegroundColor];
+    _backButton.tintColor = AppPrimaryTextClr;
+    _header = [[UIStackView alloc] initWithArrangedSubviews:@[_titleLabel, _backButton]];
+    _header.translatesAutoresizingMaskIntoConstraints = NO;
+    _header.axis = UILayoutConstraintAxisHorizontal;
+    _header.alignment = UIStackViewAlignmentCenter;
+    _header.spacing = 12.0;
+    _header.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    [self.view addSubview:_header];
 
     _scrollView = [[UIScrollView alloc] init];
     _scrollView.translatesAutoresizingMaskIntoConstraints = NO;
-    _scrollView.showsVerticalScrollIndicator = NO;
-    _scrollView.alwaysBounceVertical = YES;
-    _scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentAlways;
-    _scrollView.backgroundColor = UIColor.clearColor;
-    [_backdropView addSubview:_scrollView];
-
-    UIImage *backIcon = [UIImage pp_symbolNamed:(Language.isRTL ? @"chevron.right" : @"chevron.left")
-                                      pointSize:16
-                                         weight:UIImageSymbolWeightSemibold
-                                          scale:UIImageSymbolScaleMedium
-                                        palette:@[AppPrimaryTextClr ?: UIColor.labelColor]
-                                   makeTemplate:YES];
-    _backButton = [self pp_ButtonWithSystemName:PPChevronName action:@selector(pp_handleBack)];
-    _backButton.accessibilityLabel = kLang(@"Back") ?: @"Back";
-    [_backdropView addSubview:_backButton];
-
-    UIView *contentView = [[UIView alloc] init];
-    contentView.translatesAutoresizingMaskIntoConstraints = NO;
-    contentView.backgroundColor = UIColor.clearColor;
-    [_scrollView addSubview:contentView];
-
+    _scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    _scrollView.showsVerticalScrollIndicator = YES;
+    [self.view addSubview:_scrollView];
     _contentStack = [[UIStackView alloc] init];
     _contentStack.translatesAutoresizingMaskIntoConstraints = NO;
     _contentStack.axis = UILayoutConstraintAxisVertical;
-    _contentStack.spacing = PPSpaceMD;
+    _contentStack.spacing = 10.0;
     _contentStack.alignment = UIStackViewAlignmentFill;
-    [contentView addSubview:_contentStack];
+    [_scrollView addSubview:_contentStack];
 
-    _heroSurfaceView = [[UIView alloc] init];
-    _heroSurfaceView.translatesAutoresizingMaskIntoConstraints = NO;
-    _heroSurfaceView.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.58];
-    _heroSurfaceView.layer.cornerRadius = PPCornerCard;
-    _heroSurfaceView.layer.cornerCurve = kCACornerCurveContinuous;
-    _heroSurfaceView.layer.borderWidth = 0.0;
-    [_heroSurfaceView pp_setBorderColor:[UIColor colorWithRed:0.81 green:0.77 blue:0.78 alpha:0.34]];
-    [_heroSurfaceView pp_setShadowColor:[UIColor colorWithWhite:0.0 alpha:1.0]];
-    _heroSurfaceView.layer.shadowOpacity = 0.0f;
-    _heroSurfaceView.layer.shadowRadius = 24.0f;
-    _heroSurfaceView.layer.shadowOffset = CGSizeMake(0.0, 14.0);
-
-    _heroEyebrowView = [[UIView alloc] init];
-    _heroEyebrowView.translatesAutoresizingMaskIntoConstraints = NO;
-    _heroEyebrowView.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.72];
-    _heroEyebrowView.layer.cornerRadius = 13.0;
-    _heroEyebrowView.layer.cornerCurve = kCACornerCurveContinuous;
-    _heroEyebrowView.layer.borderWidth = 1.0;
-    [_heroEyebrowView pp_setBorderColor:[UIColor colorWithRed:0.82 green:0.76 blue:0.78 alpha:0.26]];
-    [_heroSurfaceView addSubview:_heroEyebrowView];
-
-    UILabel *eyebrowLabel = [[UILabel alloc] init];
-    eyebrowLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    UIFont *eyebrowFont =
-        [GM boldFontWithSize:11] ?:
-            [UIFont systemFontOfSize:11.0 weight:UIFontWeightSemibold];
-    eyebrowLabel.font =
-        [[UIFontMetrics metricsForTextStyle:UIFontTextStyleCaption1]
-            scaledFontForFont:eyebrowFont];
-    eyebrowLabel.adjustsFontForContentSizeCategory = YES;
-    eyebrowLabel.textAlignment = Language.alignmentForCurrentLanguage;
-    eyebrowLabel.textColor = [UIColor colorWithRed:0.50 green:0.34 blue:0.39 alpha:1.0];
-    eyebrowLabel.text = kLang(@"Hero_LocationChipReady");
-    eyebrowLabel.tag = 603;
-    [_heroEyebrowView addSubview:eyebrowLabel];
-
-    UILabel *titleLabel = [[UILabel alloc] init];
-    titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    UIFont *heroTitleFont =
-        [GM boldFontWithSize:26] ?:
-            [UIFont systemFontOfSize:26.0 weight:UIFontWeightBold];
-    titleLabel.font =
-        [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle1]
-            scaledFontForFont:heroTitleFont];
-    titleLabel.adjustsFontForContentSizeCategory = YES;
-    titleLabel.textAlignment = Language.alignmentForCurrentLanguage;
-    titleLabel.textColor = [UIColor colorWithRed:0.10 green:0.09 blue:0.12 alpha:1.0];
-    titleLabel.numberOfLines = 0;
-    titleLabel.tag = 601;
-    [_heroSurfaceView addSubview:titleLabel];
-
-    UILabel *subtitleLabel = [[UILabel alloc] init];
-    subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    UIFont *heroSubtitleFont =
-        [GM MidFontWithSize:14] ?:
-            [UIFont systemFontOfSize:14.0 weight:UIFontWeightMedium];
-    subtitleLabel.font =
-        [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody]
-            scaledFontForFont:heroSubtitleFont];
-    subtitleLabel.adjustsFontForContentSizeCategory = YES;
-    subtitleLabel.textAlignment = Language.alignmentForCurrentLanguage;
-    subtitleLabel.textColor = [UIColor colorWithRed:0.31 green:0.28 blue:0.32 alpha:0.78];
-    subtitleLabel.numberOfLines = 0;
-    subtitleLabel.tag = 602;
-    [_heroSurfaceView addSubview:subtitleLabel];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [_heroEyebrowView.topAnchor constraintEqualToAnchor:_heroSurfaceView.topAnchor constant:18.0],
-        [_heroEyebrowView.leadingAnchor constraintEqualToAnchor:_heroSurfaceView.leadingAnchor constant:18.0],
-        [_heroEyebrowView.heightAnchor constraintGreaterThanOrEqualToConstant:26.0],
-
-        [eyebrowLabel.leadingAnchor constraintEqualToAnchor:_heroEyebrowView.leadingAnchor constant:10.0],
-        [eyebrowLabel.trailingAnchor constraintEqualToAnchor:_heroEyebrowView.trailingAnchor constant:-10.0],
-        [eyebrowLabel.topAnchor constraintEqualToAnchor:_heroEyebrowView.topAnchor constant:5.0],
-        [eyebrowLabel.bottomAnchor constraintEqualToAnchor:_heroEyebrowView.bottomAnchor constant:-5.0],
-
-        [titleLabel.topAnchor constraintEqualToAnchor:_heroEyebrowView.bottomAnchor constant:PPSpaceSM],
-        [titleLabel.leadingAnchor constraintEqualToAnchor:_heroSurfaceView.leadingAnchor constant:18.0],
-        [titleLabel.trailingAnchor constraintEqualToAnchor:_heroSurfaceView.trailingAnchor constant:-18.0],
-        [subtitleLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:8.0],
-        [subtitleLabel.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
-        [subtitleLabel.trailingAnchor constraintEqualToAnchor:titleLabel.trailingAnchor],
-        [subtitleLabel.bottomAnchor constraintEqualToAnchor:_heroSurfaceView.bottomAnchor constant:-20.0]
-    ]];
-
+    _subtitleLabel = [self pp_labelWithSize:14 bold:NO style:UIFontTextStyleSubheadline];
+    _currentTitleLabel = [self pp_labelWithSize:13 bold:YES style:UIFontTextStyleCaption1];
+    _currentTitleLabel.text = kLang(@"home_location_sheet_active_area") ?: @"Browsing around";
+    _currentTitleLabel.accessibilityTraits = UIAccessibilityTraitHeader;
+    _choicesTitleLabel = [self pp_labelWithSize:13 bold:YES style:UIFontTextStyleCaption1];
+    _choicesTitleLabel.text = kLang(@"home_location_sheet_methods") ?: @"Change browsing area";
+    _choicesTitleLabel.accessibilityTraits = UIAccessibilityTraitHeader;
     _currentCard = [[PPHomeLocationActionCard alloc] init];
     _useCurrentCard = [[PPHomeLocationActionCard alloc] init];
     _changeAreaCard = [[PPHomeLocationActionCard alloc] init];
@@ -408,112 +376,75 @@
     [_useCurrentCard addTarget:self action:@selector(pp_handleUseCurrentLocation) forControlEvents:UIControlEventTouchUpInside];
     [_changeAreaCard addTarget:self action:@selector(pp_handleChangeArea) forControlEvents:UIControlEventTouchUpInside];
     [_settingsCard addTarget:self action:@selector(pp_handleOpenSettings) forControlEvents:UIControlEventTouchUpInside];
+    _choiceStack = [[UIStackView alloc] initWithArrangedSubviews:@[_useCurrentCard, _settingsCard, _changeAreaCard]];
+    _choiceStack.axis = UILayoutConstraintAxisVertical;
+    _choiceStack.spacing = 0;
+    _choiceSurface = [self pp_groupForStack:_choiceStack];
 
-    _recentTitleLabel = [[UILabel alloc] init];
-    _recentTitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    UIFont *recentTitleFont =
-        [GM boldFontWithSize:13] ?:
-            [UIFont systemFontOfSize:13.0 weight:UIFontWeightSemibold];
-    _recentTitleLabel.font =
-        [[UIFontMetrics metricsForTextStyle:UIFontTextStyleHeadline]
-            scaledFontForFont:recentTitleFont];
-    _recentTitleLabel.adjustsFontForContentSizeCategory = YES;
-    _recentTitleLabel.numberOfLines = 0;
-    _recentTitleLabel.textAlignment = Language.alignmentForCurrentLanguage;
-    _recentTitleLabel.textColor = [UIColor colorWithRed:0.49 green:0.43 blue:0.46 alpha:1.0];
-
+    _recentTitleLabel = [self pp_labelWithSize:13 bold:YES style:UIFontTextStyleCaption1];
+    _recentTitleLabel.accessibilityTraits = UIAccessibilityTraitHeader;
     _recentStack = [[UIStackView alloc] init];
-    _recentStack.translatesAutoresizingMaskIntoConstraints = NO;
     _recentStack.axis = UILayoutConstraintAxisVertical;
-    _recentStack.spacing = 12.0;
-    _recentStack.alignment = UIStackViewAlignmentFill;
+    _recentStack.spacing = 0;
+    _recentSurface = [self pp_groupForStack:_recentStack];
 
-    [_contentStack addArrangedSubview:_heroSurfaceView];
-    [_contentStack addArrangedSubview:_currentCard];
-    [_contentStack addArrangedSubview:_useCurrentCard];
-    [_contentStack addArrangedSubview:_changeAreaCard];
-    [_contentStack addArrangedSubview:_settingsCard];
-    [_contentStack addArrangedSubview:_recentTitleLabel];
-    [_contentStack addArrangedSubview:_recentStack];
-
+    for (UIView *section in @[_subtitleLabel, _currentTitleLabel, _currentCard,
+                              _choicesTitleLabel, _choiceSurface, _recentTitleLabel, _recentSurface]) {
+        [_contentStack addArrangedSubview:section];
+    }
+    [_contentStack setCustomSpacing:5.0 afterView:_currentTitleLabel];
+    [_contentStack setCustomSpacing:5.0 afterView:_choicesTitleLabel];
+    [_contentStack setCustomSpacing:5.0 afterView:_recentTitleLabel];
+    [_contentStack setCustomSpacing:16.0 afterView:_currentCard];
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
-        [_backdropView.topAnchor constraintEqualToAnchor:self.view.topAnchor],
-        [_backdropView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [_backdropView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [_backdropView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
-
-        [_backButton.topAnchor constraintEqualToAnchor:_backdropView.topAnchor constant:14.0],
-        [_backButton.leadingAnchor constraintEqualToAnchor:_backdropView.leadingAnchor constant:16.0],
+        [_header.topAnchor constraintEqualToAnchor:safe.topAnchor constant:14.0],
+        [_header.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:18.0],
+        [_header.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-18.0],
         [_backButton.widthAnchor constraintEqualToConstant:44.0],
         [_backButton.heightAnchor constraintEqualToConstant:44.0],
-
-        [_scrollView.topAnchor constraintEqualToAnchor:_backButton.bottomAnchor constant:8.0],
-        [_scrollView.leadingAnchor constraintEqualToAnchor:_backdropView.leadingAnchor],
-        [_scrollView.trailingAnchor constraintEqualToAnchor:_backdropView.trailingAnchor],
-        [_scrollView.bottomAnchor constraintEqualToAnchor:_backdropView.bottomAnchor],
-
-        [contentView.topAnchor constraintEqualToAnchor:_scrollView.contentLayoutGuide.topAnchor],
-        [contentView.leadingAnchor constraintEqualToAnchor:_scrollView.contentLayoutGuide.leadingAnchor],
-        [contentView.trailingAnchor constraintEqualToAnchor:_scrollView.contentLayoutGuide.trailingAnchor],
-        [contentView.bottomAnchor constraintEqualToAnchor:_scrollView.contentLayoutGuide.bottomAnchor],
-        [contentView.widthAnchor constraintEqualToAnchor:_scrollView.frameLayoutGuide.widthAnchor],
-
-        [_contentStack.topAnchor constraintEqualToAnchor:contentView.topAnchor constant:PPSpaceSM],
-        [_contentStack.leadingAnchor constraintEqualToAnchor:contentView.leadingAnchor constant:16.0],
-        [_contentStack.trailingAnchor constraintEqualToAnchor:contentView.trailingAnchor constant:-16.0],
-        [_contentStack.bottomAnchor constraintEqualToAnchor:contentView.bottomAnchor constant:-28.0]
+        [_scrollView.topAnchor constraintEqualToAnchor:_header.bottomAnchor constant:4.0],
+        [_scrollView.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+        [_scrollView.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+        [_scrollView.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
+        [_contentStack.topAnchor constraintEqualToAnchor:_scrollView.contentLayoutGuide.topAnchor],
+        [_contentStack.leadingAnchor constraintEqualToAnchor:_scrollView.contentLayoutGuide.leadingAnchor constant:18.0],
+        [_contentStack.trailingAnchor constraintEqualToAnchor:_scrollView.contentLayoutGuide.trailingAnchor constant:-18.0],
+        [_contentStack.bottomAnchor constraintEqualToAnchor:_scrollView.contentLayoutGuide.bottomAnchor constant:-16.0],
+        [_contentStack.widthAnchor constraintEqualToAnchor:_scrollView.frameLayoutGuide.widthAnchor constant:-36.0]
     ]];
-
 }
 
-- (void)pp_applySheetConfigurationIfNeeded
+- (void)viewDidLayoutSubviews
 {
-    self.modalPresentationStyle = UIModalPresentationPageSheet;
-    if (@available(iOS 15.0, *)) {
-        UISheetPresentationController *sheet = self.sheetPresentationController;
-        if (!sheet) {
-            return;
-        }
-        sheet.detents = @[
-            UISheetPresentationControllerDetent.mediumDetent,
-            UISheetPresentationControllerDetent.largeDetent
-        ];
-        sheet.selectedDetentIdentifier = UISheetPresentationControllerDetentIdentifierMedium;
-        sheet.prefersGrabberVisible = YES;
-        sheet.prefersScrollingExpandsWhenScrolledToEdge = NO;
-        sheet.preferredCornerRadius = PPIOS26() ? 34.0 : 28.0;
+    [super viewDidLayoutSubviews];
+    CGFloat width = CGRectGetWidth(_contentStack.bounds);
+    if (width <= 0.0) return;
+    CGSize fitting = [_contentStack systemLayoutSizeFittingSize:CGSizeMake(width, UILayoutFittingCompressedSize.height)
+        withHorizontalFittingPriority:UILayoutPriorityRequired verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+    CGFloat desired = ceil(CGRectGetHeight(_header.bounds) + fitting.height + 34.0);
+    if (fabs(_preferredDetentHeight - desired) > 2.0) {
+        _preferredDetentHeight = desired;
         if (@available(iOS 16.0, *)) {
-            sheet.prefersEdgeAttachedInCompactHeight = YES;
-            sheet.widthFollowsPreferredContentSizeWhenEdgeAttached = YES;
+            [self.sheetPresentationController invalidateDetents];
         }
     }
 }
 
-- (void)pp_applyAppearance
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection
 {
-    _backdropView.backgroundColor = AppBackgroundClr;
-    _backButton.tintColor = AppPrimaryTextClr;
-    _backButton.backgroundColor = AppCardColor;
-    [_backButton pp_setBorderColor:[UIColor ppSurfaceBorder]];
-    _heroSurfaceView.backgroundColor = UIColor.clearColor;
-    _heroEyebrowView.backgroundColor = [UIColor ppSoftRose];
-    [_heroEyebrowView pp_setBorderColor:UIColor.clearColor];
-
-    UILabel *eyebrowLabel = [_heroSurfaceView viewWithTag:603];
-    eyebrowLabel.textColor = AppPrimaryTextClr;
-    UILabel *titleLabel = [_heroSurfaceView viewWithTag:601];
-    UILabel *subtitleLabel = [_heroSurfaceView viewWithTag:602];
-    titleLabel.textColor = AppPrimaryTextClr;
-    subtitleLabel.textColor = AppSecondaryTextClr;
-    _recentTitleLabel.textColor = AppSecondaryTextClr;
+    [super traitCollectionDidChange:previousTraitCollection];
+    if (!self.isViewLoaded) return;
+    self.view.backgroundColor = AppBackgroundClr;
+    [_choiceSurface pp_setBorderColor:[UIColor ppSurfaceBorder]];
+    [_recentSurface pp_setBorderColor:[UIColor ppSurfaceBorder]];
+    [self.view setNeedsLayout];
 }
 
 - (void)pp_reloadContent
 {
-    UILabel *titleLabel = [_heroSurfaceView viewWithTag:601];
-    UILabel *subtitleLabel = [_heroSurfaceView viewWithTag:602];
-    titleLabel.text = PPSafeString(self.sheetTitleText);
-    subtitleLabel.text = PPSafeString(self.sheetSubtitleText);
+    _titleLabel.text = PPSafeString(self.sheetTitleText);
+    _subtitleLabel.text = PPSafeString(self.sheetSubtitleText);
 
     [_currentCard configureWithTitle:(self.currentLocationTitle.length > 0 ? self.currentLocationTitle : (kLang(@"Select your location") ?: @"Select your location"))
                             subtitle:PPSafeString(self.currentLocationSubtitle)
@@ -567,7 +498,7 @@
         [_recentStack addArrangedSubview:card];
         index += 1;
     }
-    _recentStack.hidden = (self.recentLocations.count == 0);
+    _recentSurface.hidden = (self.recentLocations.count == 0);
 }
 
 - (void)pp_handleUseCurrentLocation
@@ -608,6 +539,8 @@
 
 - (void)pp_dismissThenRun:(dispatch_block_t)block
 {
+    if (_dismissingAction) return;
+    _dismissingAction = YES;
     if (self.presentingViewController) {
         [self dismissViewControllerAnimated:YES completion:block];
     } else if (block) {

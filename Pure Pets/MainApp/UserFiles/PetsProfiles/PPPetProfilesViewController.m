@@ -6,6 +6,7 @@
 //
 
 #import "PPPetProfilesViewController.h"
+#import "PPAuthScaffoldView.h"
 #import "PPPetProfileEditorViewController.h"
 #import "PPPetRemindersViewController.h"
 #import "PPPetProfile.h"
@@ -1182,16 +1183,16 @@ typedef NS_ENUM(NSInteger, PPPetProfilesStateKind) {
 - (void)pp_configureNavigation
 {
     UIButton *backBtn = [self pp_ButtonWithSystemName:PPChevronName action:@selector(pp_handleBack)];
-    UIBarButtonItem *backItem = [[UIBarButtonItem alloc] initWithCustomView:backBtn];
+    UIBarButtonItem *backItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:backBtn];
     backItem.accessibilityLabel = kLang(@"Back");
     self.navigationItem.leftBarButtonItem = backItem;
 
     UIButton *addBtn = [self pp_ButtonWithSystemName:@"plus" action:@selector(pp_addPet)];
-    UIBarButtonItem *addItem = [[UIBarButtonItem alloc] initWithCustomView:addBtn];
+    UIBarButtonItem *addItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:addBtn];
     addItem.accessibilityLabel = kLang(@"pet_add_title");
 
     UIButton *remindersBtn = [self pp_ButtonWithSystemName:@"bell" action:@selector(pp_openReminders)];
-    UIBarButtonItem *remindersItem = [[UIBarButtonItem alloc] initWithCustomView:remindersBtn];
+    UIBarButtonItem *remindersItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:remindersBtn];
     remindersItem.accessibilityLabel = kLang(@"pet_reminders_tab");
     self.navigationItem.rightBarButtonItems = @[addItem, remindersItem];
 }

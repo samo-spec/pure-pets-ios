@@ -600,7 +600,7 @@ private struct PPPetEditorNavigationBar: View {
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(Color.ppTextPrimary)
                         .frame(width: 44, height: 44)
-                        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .ppNavigationControlSurface()
                 }
                 .buttonStyle(PPPetProfilePressStyle())
                 .disabled(store.isSaving || store.saveSucceeded)
@@ -624,11 +624,11 @@ private struct PPPetEditorNavigationBar: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .font(PPPetProfileFont.medium())
-                    .foregroundStyle(store.canSave ? Color.white : Color.ppTextPrimary)
+                    .foregroundStyle(Color.ppTextPrimary)
                     .padding(.horizontal, 20)
                     .padding(.vertical, 8)
                     .frame(minWidth: 64, minHeight: 44)
-                    .background(store.canSave ? Color.ppPrimary : Color.ppSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .ppNavigationControlSurface()
                 }
                 .buttonStyle(PPPetProfilePressStyle())
                 .disabled(!store.canSave)
@@ -715,7 +715,7 @@ private enum PPPetEditorFormStyleFactory {
         let highContrast = contrast == .increased
         let style = PPFormStyle.default()
         style.groupedMode = false
-        style.hideAccentStrip = false
+        style.hideAccentStrip = true
         style.cardBackgroundColor = .clear
         style.cardBorderColor = .clear
         style.cardBorderWidth = 0
@@ -732,16 +732,16 @@ private enum PPPetEditorFormStyleFactory {
         style.titleTrailing = 0
         style.titleToFieldSpacing = 7
 
-        style.fieldBackgroundColor = dynamicFieldBackgroundColor()
+        style.fieldBackgroundColor = .ppSurface
         style.fieldBorderColor = dynamicFieldBorderColor(highContrast: highContrast)
         style.fieldBorderWidth = highContrast ? 1.25 : 0.9
-        style.fieldCornerRadius = 15
+        style.fieldCornerRadius = 12
         style.fieldLeading = 0
         style.fieldTrailing = 0
         style.fieldTopInset = 10
         style.fieldBottomInset = 10
         style.fieldHorizontalInset = 14
-        style.minimumSingleLineFieldHeight = 46
+        style.minimumSingleLineFieldHeight = 48
 
         style.primaryTextColor = .ppTextPrimary
         style.secondaryTextColor = .ppTextSecondary
@@ -1355,9 +1355,8 @@ private struct PPPetEditorPortrait: View {
                 }
             }
         }
-        .padding(16)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .ppPetSurface(radius: 22, tint: .ppSurface, elevation: false)
     }
 
     private var photoButton: some View {
@@ -1377,13 +1376,13 @@ private struct PPPetEditorPortrait: View {
                         }
                     }
                     .frame(width: 84, height: 84)
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     Image(systemName: "camera.fill")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Color.white)
                         .frame(width: 32, height: 32)
-                        .background(Color.ppPrimary, in: Circle())
-                        .overlay(Circle().strokeBorder(Color.ppSurface, lineWidth: 2))
+                        .background(Color.ppPrimary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.ppSurface, lineWidth: 2))
                 }
                 Text(PPPetLang(hasImage ? "pet_photo_change" : "pet_editor_add_photo"))
                     .font(PPPetProfileFont.footnote())
@@ -1663,7 +1662,7 @@ struct PPPetProfileEditorScreen: View {
                     .disabled(store.isSaving || store.saveSucceeded)
                     .padding(.horizontal, PPPetProfileMetrics.screenMargin)
                     .padding(.top, 8)
-                    .padding(.bottom, 0)
+                    .padding(.bottom, 28)
                     .frame(maxWidth: 600)
                     .frame(maxWidth: .infinity)
                 }

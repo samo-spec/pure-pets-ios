@@ -839,17 +839,12 @@ private struct PPOrderHistoryNavButton: View {
     let action: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 17, weight: fontWeight))
                 .foregroundStyle(Color.ppTextPrimary)
                 .frame(width: 44, height: 44)
-                .background(Color.ppSurfaceElevated, in: shape)
-                .overlay {
-                    shape.stroke(Color.ppSurfaceBorder, lineWidth: 1)
-                }
-                .contentShape(shape)
+                .ppNavigationControlSurface()
         }
         .buttonStyle(PPOrderHistoryPressStyle())
         .accessibilityLabel(accessibilityLabel)

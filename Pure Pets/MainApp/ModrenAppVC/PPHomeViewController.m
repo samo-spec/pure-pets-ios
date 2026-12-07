@@ -216,6 +216,16 @@ static NSArray<MainKindsModel *> *PPHomeShellMainKinds(void)
     [PPHomeHelper pushViewControllerSafely:cart from:self animated:YES];
 }
 
+- (void)pp_homeOpenNotifications
+{
+    if (![PPFunc PPUserCheck]) {
+        return;
+    }
+    PPRootTabBarController *root = [self.tabBarController isKindOfClass:PPRootTabBarController.class]
+        ? (PPRootTabBarController *)self.tabBarController : nil;
+    [root pp_openNotificationsInboxAnimated:YES];
+}
+
 - (void)pp_homeOpenObject:(id)object
 {
     if (!object) {
@@ -537,6 +547,14 @@ static NSArray<MainKindsModel *> *PPHomeShellMainKinds(void)
 {
     LocationPickerViewController *picker =
         [LocationPickerViewController new];
+    picker.nearbyDiscoveryPresentation = YES;
+    if (self.homeHostingController) {
+        CLLocationCoordinate2D coordinate = self.homeHostingController.homeLocationCoordinate;
+        if (CLLocationCoordinate2DIsValid(coordinate) &&
+            (fabs(coordinate.latitude) >= DBL_EPSILON || fabs(coordinate.longitude) >= DBL_EPSILON)) {
+            picker.initialCoordinate = coordinate;
+        }
+    }
     picker.hidesBottomBarWhenPushed = YES;
 
     __weak typeof(self) weakSelf = self;
@@ -638,9 +656,7 @@ static NSArray<MainKindsModel *> *PPHomeShellMainKinds(void)
         [weakSelf pp_homeOpenLocationSettings];
     };
 
-    [PPFunc presentFloatingSheetFrom:self
-                             sheetVC:sheet
-                         detentStyle:PPSheetDetentStyle80];
+    [sheet pp_presentFrom:self completion:nil];
 }
 
 - (void)pp_homeOpenLocationSettings

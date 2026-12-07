@@ -215,7 +215,7 @@
 "SearchNoResultsTitle" = "لا توجد نتائج";
 "SearchHere" = "ابحث هنا";
 "SearchPlaceholder" = "ابحث عن حيوانات، اكسسوارات، خدمات، أطباء";
-"SearchPlaceholderModern" = "ابحث في بيوربتس";
+"SearchPlaceholderModern" = "ابحث في كل بيور بتس";
 "SelectCountryTitle" = "اختر دولتك";
 "Select_address" = "اختر عنوان";
 "Send" = "إرسال";
@@ -2491,12 +2491,12 @@
 "home_quick_action_adopt" = "تبني";
 "home_quick_action_add_ad" = "إضافة إعلان";
 "home_quick_action_request_service" = "طلب خدمة";
-"home_location_sheet_title" = "اختر موقعك الذكي";
-"home_location_sheet_subtitle" = "بدّل بين موقعك الحالي والمناطق الأخيرة بسرعة، مع الحفاظ على تجربة قريبة منك وبدون تعقيد.";
-"home_location_sheet_use_current" = "استخدام موقعي الحالي";
+"home_location_sheet_title" = "الموقع القريب منك";
+"home_location_sheet_subtitle" = "اختر المنطقة التي تريد استكشاف الحيوانات والمتاجر والخدمات بالقرب منها.";
+"home_location_sheet_use_current" = "استخدم موقعي الحالي";
 "home_location_sheet_use_current_subtitle" = "تحديث النتائج القريبة بناءً على GPS";
-"home_location_sheet_change_area" = "تغيير المنطقة";
-"home_location_sheet_change_area_subtitle" = "اختر مدينة أو حيًا آخر";
+"home_location_sheet_change_area" = "اختر من الخريطة";
+"home_location_sheet_change_area_subtitle" = "ابحث عن منطقة أخرى أو حرّك الخريطة";
 "home_location_sheet_open_settings_subtitle" = "اسمح بالوصول للموقع للحفاظ على دقة النتائج القريبة";
 "home_location_sheet_recent_title" = "المواقع الأخيرة";
 "home_location_sheet_recent_subtitle" = "اضغط لإعادة استخدام هذا الموقع";
@@ -4163,6 +4163,14 @@
 "saved_for_later_delete_confirm_action" = "حذف";
 "saved_for_later_delete_success" = "تمت إزالته من المحفوظات لاحقاً.";
 "saved_for_later_delete_failed" = "تعذر حذف هذا المنتج من المحفوظات. حاول مرة أخرى.";
+"saved_for_later_unsave_action" = "إلغاء الحفظ";
+"saved_for_later_unsaving" = "جارٍ إلغاء الحفظ...";
+"saved_for_later_unsave_hint" = "يزيل هذا المنتج من المحفوظات فقط.";
+"saved_for_later_unsave_confirm_title" = "إلغاء حفظ هذا المنتج؟";
+"saved_for_later_unsave_confirm_message" = "سيتم إزالة المنتج من المحفوظات فقط، ولن يتم حذف المنتج أو تغيير السلة أو الطلبات.";
+"saved_for_later_unsave_confirm_action" = "إلغاء الحفظ";
+"saved_for_later_unsave_success" = "تمت إزالة المنتج من المحفوظات.";
+"saved_for_later_unsave_failed" = "تعذر إزالة هذا المنتج من المحفوظات. حاول مرة أخرى.";
 "saved_for_later_moved_action" = "تم النقل";
 "saved_for_later_move_partial_error" = "تمت الإضافة للسلة، لكن تعذرت إزالته من المحفوظات. حاول مرة أخرى.";
 "saved_for_later_remove_hint" = "يزيل هذا المنتج من المحفوظات لاحقاً";
@@ -4564,7 +4572,7 @@
 "home_pulse_section_relevant_accessories" = "مستلزمات لحيوانك الأليف";
 "home_pulse_section_relevant_accessories_subtitle" = "منتجات متوافقة مع فصيلة الحيوان المختار";
 "home_pulse_section_selected_category_subtitle" = "مختار وفق الفصيلة التي حددتها";
-"home_pulse_section_services" = "أحدث خدمات الرعاية";
+"home_pulse_section_services" = "الخدمات";
 "home_pulse_section_services_subtitle" = "أحدث عروض العناية والتدريب من مزوّدي الخدمات";
 "home_pulse_shop_for_pet" = "تسوّق لهذا الحيوان";
 "home_pulse_show_page_a11y" = "اعرض العنصر %d";
@@ -5034,7 +5042,7 @@
 "home_launcher_provisions_hero_eyebrow" = "التسوق والتغذية";
 "home_launcher_fast_delivery_cue" = "تسوق فوري";
 "home_launcher_balanced_nutrition_cue" = "تغذية متكاملة";
-"home_launcher_clinical_title" = "الرعاية والخدمات";
+"home_launcher_clinical_title" = "الخدمات";
 "home_launcher_clinical_subtitle" = "عيادات، أدوية، وعناية شاملة";
 "home_launcher_companions_hero_eyebrow" = "رفيق دربك";
 "home_launcher_active_health_cue" = "الملف الصحي نشط";
@@ -5658,8 +5666,8 @@
 "home_index_browse_services" = "تصفّح الخدمات";
 "home_index_browse_supplies" = "تصفّح المستلزمات";
 "home_context_category_matched" = "اختيارات من فئة رفيقك";
-"home_context_browsing_format" = "تتصفّح %@";
-"home_context_browsing_all" = "تتصفّح جميع الفئات";
+"home_context_browsing_format" = "تتصفّح الآن: %@";
+"home_context_browsing_all" = "تتصفّح الآن: كل الحيوانات";
 "home_lens_camera_purpose" = "تعرّف على الحيوان، ثم استكشف عالمه.";
 
 /* Provider storefront — identity and catalog */
@@ -6203,7 +6211,7 @@
 "passport_record_vaccination" = "تطعيم";
 
 "logout_feedback_heading" = "تسجيل الخروج";
-"logout_feedback_optional" = "يمكنك إخبارنا بالسبب، أو تسجيل الخروج مباشرة.";
+"logout_feedback_optional" = "يمكنك تسجيل الدخول مجددًا في أي وقت.";
 "logout_feedback_field" = "ملاحظات إضافية (اختياري)";
 
 // Home Community gateway
@@ -6243,7 +6251,7 @@
 "HomeControl_Section_LastFood_Label" = "الغذاء والتغذية";
 "HomeControl_Section_Medicines_Label" = "الأدوية والعلاجات";
 "HomeControl_Section_AdsNearBy_Label" = "بالقرب من منطقتك";
-"HomeControl_Section_NearbyServices_Label" = "الرعاية والخدمات";
+"HomeControl_Section_NearbyServices_Label" = "الخدمات";
 "HomeControl_Section_Adopt_Label" = "تعرّف إلى رفيقك القادم";
 "HomeControl_Section_BuyAgain_Label" = "اشترِ مجددًا";
 "HomeControl_Section_PetProfile_Label" = "سياق حيوانك";
@@ -6479,7 +6487,7 @@
 
 /* ORION — Search workspace */
 "SearchDockIdleTitle" = "اعثر على ما يحتاجه حيوانك";
-"SearchDockIdleSubtitle" = "ابحث في الإعلانات أو الخدمات أو المستلزمات. اختر فئة لتضييق النتائج.";
+"SearchDockIdleSubtitle" = "ابحث في الإعلانات والمستلزمات والطعام والأدوية والعيادات والخدمات، ثم اختر الفئة لتضييق النتائج.";
 "SearchDockExamples" = "جرّب البحث عن";
 "SearchDockExampleFood" = "طعام القطط";
 "SearchDockExampleLitter" = "رمل القطط";
@@ -6510,3 +6518,118 @@
 "provider_atlas_reset" = "مسح البحث والتصفية";
 "provider_atlas_review_comment" = "تجربتك (اختياري)";
 "provider_atlas_review_title" = "كيف كانت تجربتك؟";
+
+"SearchUniversalRetrySources" = "إعادة محاولة تحميل المصادر";
+"SearchUniversalPartialResults" = "بعض مصادر البحث غير متاحة";
+"SearchUniversalVeterinary" = "العيادات البيطرية";
+"SearchUniversalExampleCollar" = "أطواق الحيوانات";
+"SearchUniversalExampleDogFood" = "طعام الكلاب";
+"SearchUniversalExampleTreats" = "مكافآت الحيوانات";
+"SearchUniversalExampleMedicine" = "أدوية بيطرية";
+"SearchUniversalExampleVitamins" = "فيتامينات";
+"SearchUniversalExampleFlea" = "العناية ضد البراغيث";
+"SearchUniversalExampleVet" = "طبيب بيطري";
+"SearchUniversalExampleClinic" = "عيادة بيطرية";
+"SearchUniversalExampleHomeVisit" = "زيارة منزلية";
+
+"user_menu_switch_to_format" = "التبديل إلى %@";
+
+/* Profile overview — approved iPhone reference */
+"profile_overview_title" = "ملف المستخدم";
+"profile_overview_subtitle" = "إدارة بياناتك وتفضيلاتك في Pure Pets";
+"profile_overview_account_verified" = "حساب موثّق";
+"profile_overview_guest_name" = "مرحباً بك في Pure Pets";
+"profile_overview_guest_handle" = "سجّل الدخول لإدارة ملفك";
+"profile_overview_sign_in" = "تسجيل الدخول";
+"profile_overview_edit_profile" = "تعديل الملف";
+"profile_overview_saved_addresses" = "العناوين المحفوظة";
+"profile_overview_my_pets" = "حيواناتي";
+"profile_overview_personal_info" = "البيانات الشخصية";
+"profile_overview_personal_info_subtitle" = "ملخص معلومات حسابك الأساسية";
+"profile_overview_name" = "الاسم";
+"profile_overview_country" = "الدولة";
+"profile_overview_phone" = "رقم الجوال";
+"profile_overview_communication" = "التواصل والتفضيلات";
+"profile_overview_communication_subtitle" = "تحكم في طريقة تواصلك مع Pure Pets";
+"profile_overview_notification_settings" = "إعدادات الإشعارات";
+"profile_overview_notification_settings_hint" = "العروض، الطلبات، وتحديثات الحساب";
+"profile_overview_profile_completion" = "اكتمال الحساب";
+"profile_overview_profile_complete" = "نسبة اكتمال الملف";
+"profile_overview_add_details" = "أضف التفاصيل المتبقية للحصول على تجربة أفضل";
+"profile_overview_avatar_action" = "تعديل الصورة الشخصية";
+"profile_overview_notifications" = "الإشعارات";
+"profile_overview_home" = "الرئيسية";
+"profile_overview_missing_value" = "غير متوفر";
+"profile_overview_open_hint" = "فتح هذا القسم";
+
+"home_shelf_pet_picks_format" = "اختيارات %@";
+
+"home_discovery_no_preview" = "لا توجد نتائج للعرض الآن";
+
+// Account completion guidance
+"user_menu_completion_username" = "اسم المستخدم (٣ أحرف على الأقل)";
+"user_menu_completion_firstName" = "الاسم الأول";
+"user_menu_completion_lastName" = "اسم العائلة";
+"user_menu_completion_email" = "بريد إلكتروني صحيح";
+"user_menu_completion_phone" = "رقم الجوال";
+"user_menu_completion_country" = "الدولة المسجلة";
+"user_menu_completion_done" = "حسابك مكتمل";
+"user_menu_completion_remaining" = "أكمل بيانات حسابك المتبقية";
+"user_menu_completion_missing_title" = "ما البيانات الناقصة؟";
+"user_menu_completion_action" = "أكمل حسابي";
+
+"home_shelf_new_arrivals" = "وصل حديثًا";
+
+"home_companion_menu_all_categories" = "كل الفئات";
+
+"home_companion_menu_manage_pets" = "إدارة رفاقك";
+
+"home_living_pet_discovery_title" = "اكتشف ما يخص %@";
+"home_living_pet_discovery_detail" = "تعرّف على متاجر قسم %@";
+
+"home_living_pet_care_passed" = "مضى موعد تذكير %@";
+"home_living_pet_care_upcoming" = "تذكير رعاية %@ القادم";
+
+"settings_index_location" = "منطقة التصفّح";
+
+"settings_index_device" = "الجهاز";
+
+"home_notifications_unread" = "إشعارات غير مقروءة";
+
+"profile_email_sending" = "جارٍ إرسال التحقق…";
+
+"profile_email_verify_title" = "تحقّق من بريدك الإلكتروني الجديد";
+
+"profile_email_verify_message" = "تم إرسال رابط تحقق إلى %@. افتح الرابط ثم ارجع إلى هنا للتحقق. يمكنك حفظ باقي تعديلات الملف الشخصي بعد ذلك.";
+
+"profile_email_check" = "تحقّق الآن";
+
+"profile_email_resend" = "إعادة إرسال البريد";
+
+"profile_email_later" = "لاحقًا";
+
+"profile_email_verified" = "تم التحقق من البريد وتحديثه";
+
+"home_location_sheet_active_area" = "منطقة التصفح الحالية";
+
+"home_location_sheet_methods" = "تغيير منطقة التصفح";
+
+"logout_feedback_expand" = "ملاحظات اختيارية";
+
+"logout_feedback_local_only" = "لا تُرسل ملاحظاتك إلى بيور بتس.";
+
+"logout_feedback_expanded" = "موسّع";
+
+"logout_feedback_collapsed" = "مطوي";
+
+"auth_profile_bio_optional_hint" = "اختياري — عرّف محبّي الحيوانات بنفسك قليلاً.";
+
+"auth_profile_email_verify_prompt" = "تحقّق من %@ عبر رابط آمن، أو أكمل ملفك دون تغيير البريد الإلكتروني.";
+
+"auth_profile_email_sent" = "أُرسل رابط تحقق إلى %@. افتح الرابط ثم تحقّق هنا. يمكنك أيضًا إكمال ملفك دون انتظار.";
+
+"auth_profile_email_send" = "إرسال رابط التحقق";
+
+"auth_profile_save_without_email" = "حفظ دون تغيير البريد الإلكتروني";
+
+"auth_profile_email_unavailable" = "تعذّر التحقق من البريد الإلكتروني";

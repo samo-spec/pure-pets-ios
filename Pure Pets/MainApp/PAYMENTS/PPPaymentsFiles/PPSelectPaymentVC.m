@@ -6,6 +6,7 @@
 //
 
 #import "PPSelectPaymentVC.h"
+#import "PPAuthScaffoldView.h"
 #import "PPSelectPaymentVC+Helper.h"
 #import "PPBottomSurfaceCoordinator.h"
 #import "PPAddressPickerView.h"
@@ -704,16 +705,13 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
     if (!bar) return;
     bar.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     if (!self.heroBackButton) {
-        self.heroBackButton = [self pp_ButtonWithSystemName:PPChevronName action:@selector(onBack)];
+        self.heroBackButton = [UIButton buttonWithType:UIButtonTypeSystem];
+        [self.heroBackButton setImage:[UIImage systemImageNamed:([Language isRTL] ? @"chevron.right" : @"chevron.left")] forState:UIControlStateNormal];
+        [self.heroBackButton addTarget:self action:@selector(onBack) forControlEvents:UIControlEventTouchUpInside];
+        self.heroBackButton.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+        [PPAuthScaffoldView applyNavigationButtonStyleToButton:self.heroBackButton];
         self.heroBackButton.accessibilityIdentifier = @"paymentSelection.back";
         self.heroBackButton.accessibilityLabel = kLang(@"Back");
-        // The shared helper uses a 38pt button before iOS 26; keep a 44pt target here.
-        for (NSLayoutConstraint *constraint in self.heroBackButton.constraints) {
-            if (constraint.firstItem == self.heroBackButton && constraint.secondItem == nil &&
-                (constraint.firstAttribute == NSLayoutAttributeWidth || constraint.firstAttribute == NSLayoutAttributeHeight)) {
-                constraint.constant = MAX(PPTouchTargetMin, constraint.constant);
-            }
-        }
     }
     if (self.heroBackButton.superview != bar || self.navTitleSubtitleStack.superview != bar) {
         [self.heroBackButton removeFromSuperview];

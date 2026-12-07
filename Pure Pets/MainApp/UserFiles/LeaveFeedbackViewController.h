@@ -10,5 +10,6 @@
 #import <UIKit/UIKit.h>
 
 @interface LeaveFeedbackViewController : UIViewController
+- (void)pp_presentFrom:(UIViewController *)presenter;
 @property (nonatomic, copy) void (^onLogout)(void);
 @end

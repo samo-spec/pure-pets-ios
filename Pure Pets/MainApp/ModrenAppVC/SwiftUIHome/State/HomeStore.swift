@@ -170,6 +170,7 @@ final class HomeStore: ObservableObject {
     var promotionIndex: Int { promotionSelection.index }
 
     let router: HomeRouter
+    let notificationBadge = HomeNotificationBadgeStore()
 
     private let repository: HomeRepository
     private var mainKinds: [NSObject] = []
@@ -214,14 +215,13 @@ final class HomeStore: ObservableObject {
     private var lastAcceptedRefresh: TimeInterval?
     private var pendingPublicEvents: [HomeRepositoryEvent] = []
     private var pendingPublicFlush: DispatchWorkItem?
-    // Public snapshots and scoped shelf completions share a bounded drain.
-    // Prefer the first idle boundary; a long uninterrupted gesture may still
-    // receive a freshness commit after two seconds. Private events bypass it.
+    // Public snapshots and scoped shelf completions wait for the first idle
+    // boundary. Never rebuild the Home presentation in the middle of a fling;
+    // urgent/private events retain their immediate delivery path.
     private var pendingScopedSources = Set<HomeScopeKey>()
     private var hasPendingPublicWork: Bool {
         !pendingPublicEvents.isEmpty || !pendingScopedSources.isEmpty
     }
-    private static let publicScrollBatchDelay: TimeInterval = 2.0
     private var shouldDeferPublicScrollBatch: Bool {
         guard verticalScrollActive, !refreshCompletionPending else { return false }
         switch state.phase {
@@ -333,6 +333,7 @@ final class HomeStore: ObservableObject {
             pendingCategoryNavigationWorkItem = nil
         }
         visible = value
+        notificationBadge.setActive(visible && sceneActive)
         if !value {
             verticalScrollActive = false
             flushPublicEvents()
@@ -349,6 +350,7 @@ final class HomeStore: ObservableObject {
     func setSceneActive(_ active: Bool) {
         guard sceneActive != active else { return }
         sceneActive = active
+        notificationBadge.setActive(visible && sceneActive)
         if !active {
             verticalScrollActive = false
             flushPublicEvents()
@@ -1021,9 +1023,9 @@ final class HomeStore: ObservableObject {
 
     var heroPetContextDetail: String {
         if let category = selectedCategory {
-            return String(format: HomeModelAdapter.localized("home_context_browsing_format", fallback: "Browsing %@"), HomeModelAdapter.isolated(category.title))
+            return String(format: HomeModelAdapter.localized("home_context_browsing_format", fallback: "Browsing now: %@"), HomeModelAdapter.isolated(category.title))
         }
-        return HomeModelAdapter.localized("home_context_browsing_all", fallback: "Browsing all categories")
+        return HomeModelAdapter.localized("home_context_browsing_all", fallback: "Browsing now: all animals")
     }
 
     var petContextSubtitle: String {
@@ -1187,8 +1189,8 @@ final class HomeStore: ObservableObject {
     }
 
     private func handle(_ event: HomeRepositoryEvent) {
-        // Only public catalog events may wait for a frame. Account, location,
-        // connectivity and error events keep their original delivery order.
+        // Only public catalog events are staged across an active fling. Account,
+        // location, connectivity and error events keep their original delivery order.
         switch event {
         case .mainKinds, .promotions, .accessories, .food, .medicines,
              .advertisements, .services:
@@ -1218,11 +1220,14 @@ final class HomeStore: ObservableObject {
     }
 
     private func schedulePublicEventFlush() {
-        guard pendingPublicFlush == nil, hasPendingPublicWork else { return }
-        let delay = shouldDeferPublicScrollBatch ? Self.publicScrollBatchDelay : 0.016
+        // Scroll-active public snapshots stay staged until setVerticalScrollActive(false)
+        // drains them. This avoids a forced full presentation rebuild during a long fling.
+        guard pendingPublicFlush == nil,
+              hasPendingPublicWork,
+              !shouldDeferPublicScrollBatch else { return }
         let work = DispatchWorkItem { [weak self] in self?.flushPublicEvents() }
         pendingPublicFlush = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.016, execute: work)
     }
 
     private func flushPublicEvents(including immediate: [HomeRepositoryEvent] = []) {
@@ -2427,7 +2432,7 @@ final class HomeStore: ObservableObject {
                     fallback: "Pets looking for a home"
                 ),
                 systemImage: "pawprint.fill",
-                accent: .ppQuickActionAdoption,
+                accent: .ppAdoptionInk,
                 destination: .adopt
             ),
         ]
@@ -2761,7 +2766,7 @@ final class HomeStore: ObservableObject {
             id: rawID,
             kind: kind,
             title: copy.title,
-            subtitle: copy.subtitle,
+            subtitle: shelfSubtitle(kind: kind, copy: copy, state: renderState),
             seeAllTitle: HomeModelAdapter.localized(
                 "ShowAll",
                 fallback: "See all"
@@ -2770,6 +2775,21 @@ final class HomeStore: ObservableObject {
             state: renderState,
             showsRetryWithContent: failure != nil && !cards.isEmpty
         )
+    }
+
+    // Copy reflects confirmed rendered results, not a promise of future content.
+    private func shelfSubtitle(kind: HomeSectionID, copy: HomeSectionCopy,
+                               state: HomeSectionRenderState) -> String? {
+        guard case let .content(cards) = state, !cards.isEmpty else { return nil }
+        if kind != .buyAgain, let name = personalizedPetName {
+            return String(format: HomeModelAdapter.localized("home_shelf_pet_picks_format",
+                fallback: "%@’s picks"), name)
+        }
+        // Keep the useful recency signal without repeating the food heading.
+        if kind == .food && selectedCategory == nil {
+            return HomeModelAdapter.localized("home_shelf_new_arrivals", fallback: "New arrivals")
+        }
+        return copy.subtitle == copy.title ? nil : copy.subtitle
     }
 
     private func nearbySection(
@@ -2830,10 +2850,15 @@ final class HomeStore: ObservableObject {
             id: baseSection.id,
             kind: baseSection.kind,
             title: baseSection.title,
-            subtitle: resolvedSubtitle,
+            subtitle: {
+                guard case let .content(items) = baseSection.state, !items.isEmpty else { return nil }
+                return [baseSection.subtitle.flatMap { personalizedPetName != nil ? $0 : nil }, resolvedSubtitle]
+                    .compactMap { $0 }.joined(separator: " · ")
+            }(),
             seeAllTitle: baseSection.seeAllTitle,
             rawConfigSectionID: baseSection.rawConfigSectionID,
-            state: baseSection.state
+            state: baseSection.state,
+            showsRetryWithContent: baseSection.showsRetryWithContent
         )
     }
 
@@ -3164,7 +3189,7 @@ final class HomeStore: ObservableObject {
         case .services:
             return localizedSectionCopy(
                 titleKey: "home_pulse_section_services",
-                titleFallback: "Latest care services",
+                titleFallback: "Services",
                 subtitleKey: "home_pulse_section_services_subtitle",
                 subtitleFallback: "Recently added grooming, training, and provider offers"
             )

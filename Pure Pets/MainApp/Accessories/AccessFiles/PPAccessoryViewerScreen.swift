@@ -26,15 +26,18 @@ private struct PPAccessoryWarningBannerHeightPreferenceKey: PreferenceKey {
 
 
 
+private enum PPAccessoryViewerMotion {
+    static let phaseTransition = Animation.easeInOut(duration: 0.18)
+
+    static func entrance(delay: Double = 0) -> Animation {
+        .easeOut(duration: 0.28).delay(delay)
+    }
+}
+
 @available(iOS 16.0, *)
 struct PPAccessoryViewerScreen: View {
     @StateObject var store: PPAccessoryViewerStore
 
-    @State private var heroResolved = false
-    @State private var identityResolved = false
-    @State private var cardsResolved = false
-    @State private var actionResolved = false
-    @State private var didRunEntrance = false
     @State private var showsNavigationTitlePill = false
     @State private var decisionBarHeight: CGFloat = 0
     @State private var warningBannerHeight: CGFloat = 0
@@ -59,10 +62,13 @@ struct PPAccessoryViewerScreen: View {
         .task {
             await store.load()
         }
-        .onChange(of: store.phase) { phase in
-            if phase == .loaded {
-                runEntranceIfNeeded()
-            }
+    }
+
+    private var visiblePhaseIdentity: String {
+        switch store.phase {
+        case .loading: return "loading"
+        case .loaded: return "loaded"
+        case .failed: return "failed"
         }
     }
 
@@ -79,33 +85,43 @@ struct PPAccessoryViewerScreen: View {
 
     @ViewBuilder
     private func phaseContent(proxy: GeometryProxy) -> some View {
-        switch store.phase {
-        case .loading:
-            PPAccessoryViewerLoadingState(
-                topInset: topChromeInset(proxy),
-                compact: proxy.size.width < 700 ||
-                    dynamicTypeSize.isAccessibilitySize,
-                bottomInset: bottomChromeInset(proxy)
-            )
-        case let .failed(message):
-            PPAccessoryViewerErrorState(
-                message: message,
-                retry: store.retry,
-                close: store.close
-            )
-        case .loaded:
-            if let snapshot = store.snapshot {
-                loaded(snapshot: snapshot, proxy: proxy)
-            } else {
-                PPAccessoryViewerErrorState(
-                    message: PPAccessoryViewerL10n.text(
-                        "accessory_view_unavailable_message"
-                    ),
-                    retry: store.retry,
-                    close: store.close
-                )
+        Group {
+            switch store.phase {
+            case .loading:
+                loadingState(proxy: proxy)
+                    .transition(.opacity)
+            case let .failed(message):
+                PPAccessoryViewerErrorState(message: message, retry: store.retry, close: store.close)
+                    .transition(.opacity)
+            case .loaded:
+                if let snapshot = store.snapshot {
+                    loaded(snapshot: snapshot, proxy: proxy)
+                        .transition(.opacity)
+                } else {
+                    PPAccessoryViewerErrorState(
+                        message: PPAccessoryViewerL10n.text("accessory_view_unavailable_message"),
+                        retry: store.retry, close: store.close
+                    )
+                    .transition(.opacity)
+                }
             }
         }
+        .animation(
+            reduceMotion ? nil : PPAccessoryViewerMotion.phaseTransition,
+            value: visiblePhaseIdentity
+        )
+    }
+
+    private func loadingState(proxy: GeometryProxy) -> some View {
+        PPAccessoryViewerLoadingState(
+            topInset: topChromeInset(proxy),
+            compact: proxy.size.width < 700 ||
+                dynamicTypeSize.isAccessibilitySize,
+            bottomInset: bottomChromeInset(proxy),
+            viewportHeight: proxy.size.height,
+            viewportWidth: proxy.size.width,
+            close: store.close
+        )
     }
 
     private func loaded(
@@ -163,9 +179,6 @@ struct PPAccessoryViewerScreen: View {
                         )
                         .padding(.horizontal, horizontalPadding)
                         .padding(.top, topBarHeight + clearance)
-                        .scaleEffect(heroResolved ? 1.0 : 0.97)
-                        .opacity(heroResolved ? 1 : 0)
-                        .offset(y: heroResolved ? 0 : 8)
 
                         PPAccessoryProductIdentity(
                             store: store,
@@ -173,8 +186,6 @@ struct PPAccessoryViewerScreen: View {
                             compact: compact
                         )
                         .padding(.horizontal, horizontalPadding)
-                        .opacity(identityResolved ? 1 : 0)
-                        .offset(y: identityResolved ? 0 : 14)
 
                         // Directly under identity, above every other card: choosing an
                         // option changes which variant the whole screen describes, so it
@@ -186,21 +197,15 @@ struct PPAccessoryViewerScreen: View {
                             compact: compact
                         )
                         .padding(.horizontal, horizontalPadding)
-                        .opacity(identityResolved ? 1 : 0)
-                        .offset(y: identityResolved ? 0 : 14)
 
                         PPAccessoryPetFitCard(snapshot: snapshot)
                             .padding(.horizontal, horizontalPadding)
-                            .opacity(cardsResolved ? 1 : 0)
-                            .offset(y: cardsResolved ? 0 : 16)
 
                         PPAccessoryDecisionRibbon(
                             store: store,
                             snapshot: snapshot
                         )
                             .padding(.horizontal, horizontalPadding)
-                            .opacity(cardsResolved ? 1 : 0)
-                            .offset(y: cardsResolved ? 0 : 16)
 
                         VStack(spacing: compact ? 22 : 30) {
                             PPAccessorySourceIsland(
@@ -226,12 +231,12 @@ struct PPAccessoryViewerScreen: View {
                             .id("accessory-recommendations")
                         }
                         .padding(.horizontal, horizontalPadding)
+                        // Keep measured purchase-dock clearance outside the
+                        // entrance transaction so late geometry never animates layout.
                         .padding(
                             .bottom,
                             resolvedDecisionBarClearance
                         )
-                        .opacity(cardsResolved ? 1 : 0)
-                        .offset(y: cardsResolved ? 0 : 20)
                     }
                     .frame(maxWidth: contentWidth)
                     .frame(maxWidth: .infinity)
@@ -245,6 +250,7 @@ struct PPAccessoryViewerScreen: View {
                 .coordinateSpace(
                     name: PPAccessoryViewerScrollMetrics.coordinateSpace
                 )
+
                 .onPreferenceChange(
                     PPAccessoryViewerScrollOffsetPreferenceKey.self
                 ) { scrollDistance in
@@ -307,8 +313,6 @@ struct PPAccessoryViewerScreen: View {
             .frame(maxWidth: contentWidth)
             .frame(maxWidth: .infinity)
             .background(PPAccessorySubviewBackground.clear)
-            .opacity(heroResolved ? 1 : 0)
-            .offset(y: heroResolved ? 0 : -8)
             .animation(
                 reduceMotion
                     ? nil
@@ -316,6 +320,7 @@ struct PPAccessoryViewerScreen: View {
                 value: store.bannerMessage
             )
             .ignoresSafeArea(.container, edges: .top)
+
             .zIndex(100)
 
             PPAccessoryPersistentDecisionBar(
@@ -324,7 +329,7 @@ struct PPAccessoryViewerScreen: View {
                 compact: compact,
                 bottomInset: bottomInset
             )
-            .opacity(actionResolved ? 1 : 0)
+
             .background {
                 GeometryReader { decisionProxy in
                     Color.clear.preference(
@@ -333,7 +338,6 @@ struct PPAccessoryViewerScreen: View {
                     )
                 }
             }
-            .offset(y: actionResolved ? 0 : 22)
             .frame(maxHeight: .infinity, alignment: .bottom)
             .ignoresSafeArea(.container, edges: .bottom)
             .onPreferenceChange(
@@ -359,12 +363,12 @@ struct PPAccessoryViewerScreen: View {
                     warningBannerHeight = 0
                 }
             }
+
             .zIndex(999)
         }
         .coordinateSpace(name: "accessory-viewer-root")
         .ignoresSafeArea(.all, edges: [.top, .bottom])
         .onAppear {
-            runEntranceIfNeeded()
             store.resume()
         }
         .onDisappear {
@@ -433,7 +437,6 @@ struct PPAccessoryViewerScreen: View {
         .ignoresSafeArea(edges: .top)
         .frame(maxHeight: .infinity, alignment: .top)
         .allowsHitTesting(false)
-        .opacity(heroResolved ? 1 : 0)
         .animation(
             reduceMotion
                 ? nil
@@ -470,47 +473,7 @@ struct PPAccessoryViewerScreen: View {
         .ignoresSafeArea(edges: .bottom)
         .frame(maxHeight: .infinity, alignment: .bottom)
         .allowsHitTesting(false)
-        .opacity(actionResolved ? 1 : 0)
-        .animation(
-            reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.88),
-            value: actionResolved
-        )
         .zIndex(10)
-    }
-
-    private func runEntranceIfNeeded() {
-        guard !didRunEntrance else { return }
-        didRunEntrance = true
-
-        if reduceMotion {
-            heroResolved = true
-            identityResolved = true
-            cardsResolved = true
-            actionResolved = true
-            return
-        }
-
-        withAnimation(.spring(response: 0.44, dampingFraction: 0.86)) {
-            heroResolved = true
-        }
-        withAnimation(
-            .spring(response: 0.46, dampingFraction: 0.86)
-                .delay(0.06)
-        ) {
-            identityResolved = true
-        }
-        withAnimation(
-            .spring(response: 0.50, dampingFraction: 0.88)
-                .delay(0.12)
-        ) {
-            cardsResolved = true
-        }
-        withAnimation(
-            .spring(response: 0.38, dampingFraction: 0.84)
-                .delay(0.18)
-        ) {
-            actionResolved = true
-        }
     }
 
     private func setNavigationTitlePillVisible(_ isVisible: Bool) {

@@ -143,8 +143,36 @@ final class PPRootParityTests: XCTestCase {
     func testCommandDeckFloatingGeometryContract() {
         XCTAssertEqual(PPCommandDeckTabBar.hostHorizontalInset, 16.0)
         XCTAssertEqual(PPCommandDeckTabBar.hostTopInset, 8.0)
-        XCTAssertEqual(PPCommandDeckTabBar.hostBottomInset, 8.0)
-        XCTAssertEqual(PPCommandDeckTabBar.minimumBottomContentClearance, 80.0)
+        XCTAssertEqual(PPCommandDeckTabBar.hostBottomInset, 16.0)
+        XCTAssertEqual(
+            PPCommandDeckTabBar.hostBottomInset - PPCommandDeckTabBar.hostTopInset,
+            8.0
+        )
+        XCTAssertEqual(PPCommandDeckTabBar.minimumBottomContentClearance, 88.0)
+    }
+
+    @available(iOS 17.0, *)
+    func testCommandDeckExpandsAndRetainsFiveActionLabelsAtAccessibilitySizes() {
+        XCTAssertFalse(PPCommandDeckTabBar.usesExpandedLayout(for: .xxLarge))
+        XCTAssertTrue(PPCommandDeckTabBar.usesExpandedLayout(for: .xxxLarge))
+        XCTAssertTrue(PPCommandDeckTabBar.usesExpandedLayout(for: .accessibility1))
+        XCTAssertTrue(PPCommandDeckTabBar.usesExpandedLayout(for: .accessibility5))
+        XCTAssertEqual(PPCommandDeckTabBar.accessibilityExpandedDeckHeight, 120.0)
+    }
+
+    @available(iOS 17.0, *)
+    func testExpandedDockClearanceUsesMeasuredAccessibilityHeightAndSafeArea() {
+        store.setUsesLegacyBar(false)
+        let measuredExpandedHeight =
+            PPCommandDeckTabBar.accessibilityExpandedDeckHeight
+            + PPCommandDeckTabBar.hostTopInset
+            + PPCommandDeckTabBar.hostBottomInset
+            + 34.0
+        store.updateMeasuredBottomOverlayHeight(
+            measuredExpandedHeight,
+            safeAreaBottom: 34.0
+        )
+        XCTAssertEqual(store.computedBottomContentClearance, measuredExpandedHeight)
     }
 
     @available(iOS 17.0, *)

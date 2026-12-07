@@ -6,6 +6,7 @@
 //
 
 #import "AddressFormVC.h"
+#import "PPAuthScaffoldView.h"
 #import "CountryModel.h"
 #import "CityModel.h"
 #import "GM.h"
@@ -1146,12 +1147,9 @@ shouldChangeCharactersInRange:(NSRange)range
     stackView.axis = UILayoutConstraintAxisVertical;
     stackView.alignment = UIStackViewAlignmentFill;
     stackView.distribution = UIStackViewDistributionFill;
-    stackView.spacing = PPSpaceLG;
+    stackView.spacing = 14;
     stackView.layoutMarginsRelativeArrangement = YES;
-    stackView.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(PPSpaceSM,
-                                                                      PPSpaceBase,
-                                                                      PPSpaceXXL,
-                                                                      PPSpaceBase);
+    stackView.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(10, 20, PPSpaceXXL, 20);
     stackView.semanticContentAttribute = PPAddressCurrentSemanticAttribute();
     [scrollView addSubview:stackView];
 
@@ -1221,8 +1219,10 @@ shouldChangeCharactersInRange:(NSRange)range
     [button setImage:[UIImage systemImageNamed:symbol] forState:UIControlStateNormal];
     [button setTitleColor:AppPrimaryClr forState:UIControlStateNormal];
     button.tintColor = AppPrimaryClr;
-    button.backgroundColor = [self pp_surfaceColor];
-    PPApplyContinuousCorners(button, PPCornerMedium);
+    button.backgroundColor = [UIColor ppSurface];
+    PPApplyContinuousCorners(button, 12);
+    button.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
+    [button pp_setBorderColor:[UIColor ppSurfaceBorder]];
     [button.heightAnchor constraintGreaterThanOrEqualToConstant:PPTouchTargetMin].active = YES;
     [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     return button;
@@ -1301,19 +1301,16 @@ shouldChangeCharactersInRange:(NSRange)range
     PPFormStyle *style = [PPFormStyle defaultStyle];
     UIColor *brandColor = AppPrimaryClr ?: UIColor.systemOrangeColor;
 
-    style.cardBackgroundColor = [self pp_surfaceColor];
-    style.fieldBackgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traitCollection) {
-        if (traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark) {
-            return [UIColor colorWithWhite:0.08 alpha:1.0];
-        }
-        return [UIColor colorWithWhite:1.0 alpha:0.54];
-    }];
+    style.groupedMode = NO;
+    style.hideAccentStrip = YES;
+    style.cardBackgroundColor = UIColor.clearColor;
+    style.fieldBackgroundColor = [UIColor ppSurface];
     style.accentColor = brandColor;
     style.primaryTextColor = AppPrimaryTextClr ?: UIColor.labelColor;
     style.secondaryTextColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
     style.errorColor = UIColor.systemRedColor;
-    style.cardBorderColor = [self pp_surfaceBorderColor];
-    style.fieldBorderColor = [brandColor colorWithAlphaComponent:0.13];
+    style.cardBorderColor = UIColor.clearColor;
+    style.fieldBorderColor = [UIColor ppSurfaceBorder];
     style.shadowColor = UIColor.blackColor;
 
     style.titleFont = PPAddressScaledFont([GM boldFontWithSize:PPFontSubheadline] ?: [UIFont systemFontOfSize:PPFontSubheadline weight:UIFontWeightSemibold], UIFontTextStyleSubheadline);
@@ -1321,28 +1318,28 @@ shouldChangeCharactersInRange:(NSRange)range
     style.placeholderFont = PPAddressScaledFont([GM MidFontWithSize:PPFontCallout] ?: [UIFont systemFontOfSize:PPFontCallout weight:UIFontWeightMedium], UIFontTextStyleCallout);
     style.errorFont = PPAddressScaledFont([GM MidFontWithSize:PPFontFootnote] ?: [UIFont systemFontOfSize:PPFontFootnote weight:UIFontWeightMedium], UIFontTextStyleFootnote);
 
-    style.stackSpacing = PPSpaceSM;
+    style.stackSpacing = 10;
     style.cardCornerRadius = PPCornerCard;
-    style.fieldCornerRadius = PPCornerMedium;
-    style.cardBorderWidth = 1.0 / UIScreen.mainScreen.scale;
+    style.fieldCornerRadius = 12;
+    style.cardBorderWidth = 0;
     style.fieldBorderWidth = 1.0 / UIScreen.mainScreen.scale;
-    style.shadowOpacity = 0.02;
+    style.shadowOpacity = 0;
     style.shadowRadius = PPSpaceXL;
     style.shadowOffset = CGSizeMake(0.0, PPSpaceSM);
     style.accentLeading = PPSpaceMD;
-    style.accentTop = PPSpaceLG;
+    style.accentTop = 2;
     style.accentWidth = PPSpaceXS;
     style.accentHeight = PPSpaceXL;
     style.titleLeadingFromAccent = PPSpaceSM;
     style.titleTrailing = PPSpaceMD;
-    style.titleToFieldSpacing = PPSpaceSM;
-    style.fieldLeading = PPSpaceMD;
-    style.fieldTrailing = PPSpaceMD;
-    style.fieldTopInset = PPSpaceMD;
-    style.fieldHorizontalInset = PPSpaceMD;
-    style.fieldBottomInset = PPSpaceMD;
-    style.rowBottomInset = PPSpaceMD;
-    style.minimumSingleLineFieldHeight = PPTouchTargetMin;
+    style.titleToFieldSpacing = 6;
+    style.fieldLeading = 0;
+    style.fieldTrailing = 0;
+    style.fieldTopInset = 10;
+    style.fieldHorizontalInset = 14;
+    style.fieldBottomInset = 10;
+    style.rowBottomInset = 3;
+    style.minimumSingleLineFieldHeight = 48;
     style.minimumTextViewFieldHeight = 120.0;
     return style;
 }
@@ -1539,7 +1536,7 @@ shouldChangeCharactersInRange:(NSRange)range
     UIView *card = [[UIView alloc] init];
     card.translatesAutoresizingMaskIntoConstraints = NO;
     card.backgroundColor = [self pp_surfaceColor];
-    PPApplyContinuousCorners(card, PPCornerCard);
+    PPApplyContinuousCorners(card, 12);
     card.layer.borderWidth = 1.0;
     [card pp_setBorderColor:[self pp_surfaceBorderColor]];
 
@@ -1550,6 +1547,7 @@ shouldChangeCharactersInRange:(NSRange)range
     titleLabel.text = kLang(@"DefaultShippingAddress") ?: @"Default shipping address";
     titleLabel.textAlignment = Language.alignmentForCurrentLanguage;
     titleLabel.adjustsFontForContentSizeCategory = YES;
+    titleLabel.numberOfLines = 0;
     [card addSubview:titleLabel];
 
     UILabel *subtitleLabel = [[UILabel alloc] init];
@@ -1667,87 +1665,12 @@ shouldChangeCharactersInRange:(NSRange)range
     }
 }
  
-static UIBarButtonItem *PPAddressStandaloneBarButtonItem(UIView *customView)
-{
-    UIBarButtonItem *item = [[UIBarButtonItem alloc] initWithCustomView:customView];
-    if (@available(iOS 26.0, *)) {
-        if ([item respondsToSelector:@selector(setHidesSharedBackground:)]) {
-            item.hidesSharedBackground = YES;
-        }
-        if ([item respondsToSelector:@selector(setSharesBackground:)]) {
-            item.sharesBackground = NO;
-        }
-    }
-    return item;
-}
-
 - (UIButton *)pp_semiSquareSaveNavButtonWithTitle:(NSString *)title
 {
-    CGFloat btnHeight = 40.0;
-    if (@available(iOS 26.0, *)) {
-        btnHeight = 44.0;
-    }
-    CGFloat cornerRadius = (btnHeight >= 44.0) ? 13.0 : 12.0;
-    UIColor *foregroundColor = AppPrimaryClr ?: UIColor.labelColor;
-    UIFont *font = [GM boldFontWithSize:16.0] ?: [UIFont systemFontOfSize:16.0 weight:UIFontWeightSemibold];
-
-    UIButton *button = nil;
-    if (@available(iOS 26.0, *)) {
-        UIButtonConfiguration *cfg = [UIButtonConfiguration glassButtonConfiguration];
-        cfg.cornerStyle = UIButtonConfigurationCornerStyleFixed;
-        cfg.background.cornerRadius = cornerRadius;
-        cfg.contentInsets = NSDirectionalEdgeInsetsMake(6.0, 14.0, 6.0, 14.0);
-        cfg.baseForegroundColor = foregroundColor;
-        cfg.attributedTitle = [[NSAttributedString alloc] initWithString:title ?: @""
-                                                              attributes:@{
-            NSFontAttributeName: font,
-            NSForegroundColorAttributeName: foregroundColor
-        }];
-        button = [UIButton buttonWithConfiguration:cfg primaryAction:nil];
-    } else if (@available(iOS 15.0, *)) {
-        UIButtonConfiguration *cfg = [UIButtonConfiguration plainButtonConfiguration];
-        cfg.cornerStyle = UIButtonConfigurationCornerStyleFixed;
-        cfg.background.cornerRadius = cornerRadius;
-        cfg.background.backgroundColor = AppBackgroundClrShiner ?: [UIColor colorWithWhite:0.95 alpha:1.0];
-        cfg.background.strokeColor = [self pp_surfaceBorderColor];
-        cfg.background.strokeWidth = 0.8;
-        cfg.contentInsets = NSDirectionalEdgeInsetsMake(6.0, 14.0, 6.0, 14.0);
-        cfg.baseForegroundColor = foregroundColor;
-        cfg.attributedTitle = [[NSAttributedString alloc] initWithString:title ?: @""
-                                                              attributes:@{
-            NSFontAttributeName: font,
-            NSForegroundColorAttributeName: foregroundColor
-        }];
-        button = [UIButton buttonWithConfiguration:cfg primaryAction:nil];
-    } else {
-        button = [UIButton buttonWithType:UIButtonTypeSystem];
-        button.contentEdgeInsets = UIEdgeInsetsMake(6.0, 14.0, 6.0, 14.0);
-        button.backgroundColor = AppBackgroundClrShiner ?: [UIColor colorWithWhite:0.95 alpha:1.0];
-        [button setTitle:title ?: @"" forState:UIControlStateNormal];
-        [button setTitleColor:foregroundColor forState:UIControlStateNormal];
-        button.titleLabel.font = font;
-        button.layer.borderWidth = 0.8;
-        [button pp_setBorderColor:[self pp_surfaceBorderColor]];
-    }
-
-    button.translatesAutoresizingMaskIntoConstraints = NO;
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    [button setTitle:title ?: @"" forState:UIControlStateNormal];
     button.semanticContentAttribute = PPAddressCurrentSemanticAttribute();
-    button.tintColor = foregroundColor;
-    button.adjustsImageWhenHighlighted = NO;
-    button.layer.cornerRadius = cornerRadius;
-    if (@available(iOS 13.0, *)) {
-        button.layer.cornerCurve = kCACornerCurveContinuous;
-    }
-    button.layer.shadowColor = (AppShadowClr ?: UIColor.blackColor).CGColor;
-    button.layer.shadowOpacity = 0.10;
-    button.layer.shadowOffset = CGSizeMake(0.0, 2.0);
-    button.layer.shadowRadius = 6.0;
-    button.layer.masksToBounds = NO;
-
-    [NSLayoutConstraint activateConstraints:@[
-        [button.heightAnchor constraintEqualToConstant:btnHeight],
-        [button.widthAnchor constraintGreaterThanOrEqualToConstant:58.0]
-    ]];
+    [PPAuthScaffoldView applyNavigationButtonStyleToButton:button];
     [button addTarget:self action:@selector(saveButtonPressed:) forControlEvents:UIControlEventTouchUpInside];
     return button;
 }
@@ -1762,9 +1685,13 @@ static UIBarButtonItem *PPAddressStandaloneBarButtonItem(UIView *customView)
 
     NSString *leadingImageName = self.addressFormPresent == AddressFormPresentSheet
         ? @"xmark"
-        : (PPChevronName ?: @"chevron.backward");
-    UIButton *leadingBtn = [self pp_ButtonWithSystemName:leadingImageName action:@selector(pp_handleLeadingAction)];
-    self.leadingBarButtonItem = PPAddressStandaloneBarButtonItem(leadingBtn);
+        : ([Language isRTL] ? @"chevron.right" : @"chevron.left");
+    UIButton *leadingBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    [leadingBtn setImage:[UIImage systemImageNamed:leadingImageName] forState:UIControlStateNormal];
+    [leadingBtn addTarget:self action:@selector(pp_handleLeadingAction) forControlEvents:UIControlEventTouchUpInside];
+    leadingBtn.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    [PPAuthScaffoldView applyNavigationButtonStyleToButton:leadingBtn];
+    self.leadingBarButtonItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:leadingBtn];
     self.leadingBarButtonItem.accessibilityLabel = self.addressFormPresent == AddressFormPresentSheet
         ? (kLang(@"Cancel") ?: @"Cancel")
         : (kLang(@"Back") ?: @"Back");
@@ -1773,7 +1700,7 @@ static UIBarButtonItem *PPAddressStandaloneBarButtonItem(UIView *customView)
     UIButton *sav = [self pp_semiSquareSaveNavButtonWithTitle:saveTitle];
     sav.accessibilityLabel = saveTitle;
     sav.accessibilityHint = kLang(@"SaveAddressHint") ?: @"Saves this address for delivery and checkout.";
-    self.saveBarButtonItem = PPAddressStandaloneBarButtonItem(sav);
+    self.saveBarButtonItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:sav];
 
     self.navigationItem.leftBarButtonItem = self.leadingBarButtonItem;
     self.navigationItem.rightBarButtonItem = self.saveBarButtonItem;
@@ -2854,50 +2781,41 @@ static UIBarButtonItem *PPAddressStandaloneBarButtonItem(UIView *customView)
 
 - (UIView *)pp_sectionHeaderViewWithTitle:(NSString *)title subtitle:(NSString *)subtitle tintColor:(UIColor *)tintColor
 {
-    UIView *container = [[UIView alloc] init];
-    container.backgroundColor = UIColor.clearColor;
-
-    UIView *accentBar = [[UIView alloc] init];
-    accentBar.translatesAutoresizingMaskIntoConstraints = NO;
-    accentBar.backgroundColor = tintColor ?: (AppPrimaryClr ?: UIColor.systemOrangeColor);
-    PPApplyContinuousCorners(accentBar, PPCornerPill);
-    [container addSubview:accentBar];
-
-    UILabel *titleLabel = [[UILabel alloc] init];
-    titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    titleLabel.font = PPAddressScaledFont([GM boldFontWithSize:PPFontHeadline] ?: [UIFont systemFontOfSize:PPFontHeadline weight:UIFontWeightSemibold], UIFontTextStyleHeadline);
-    titleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
-    titleLabel.text = title ?: @"";
-    titleLabel.textAlignment = Language.alignmentForCurrentLanguage;
-    titleLabel.adjustsFontForContentSizeCategory = YES;
-    [container addSubview:titleLabel];
-
-    UILabel *subtitleLabel = [[UILabel alloc] init];
-    subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    subtitleLabel.font = PPAddressScaledFont([GM MidFontWithSize:PPFontFootnote] ?: [UIFont systemFontOfSize:PPFontFootnote weight:UIFontWeightMedium], UIFontTextStyleFootnote);
-    subtitleLabel.textColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
-    subtitleLabel.text = subtitle ?: @"";
-    subtitleLabel.textAlignment = Language.alignmentForCurrentLanguage;
-    subtitleLabel.numberOfLines = 0;
-    subtitleLabel.adjustsFontForContentSizeCategory = YES;
-    [container addSubview:subtitleLabel];
-
+    UIView *container = [UIView new];
+    UIView *rule = [UIView new];
+    rule.translatesAutoresizingMaskIntoConstraints = NO;
+    rule.backgroundColor = [UIColor ppSurfaceBorder];
+    rule.accessibilityElementsHidden = YES;
+    UILabel *heading = [UILabel new];
+    heading.font = PPAddressScaledFont([GM boldFontWithSize:21] ?: [UIFont boldSystemFontOfSize:21], UIFontTextStyleTitle3);
+    heading.adjustsFontForContentSizeCategory = YES;
+    heading.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
+    heading.textAlignment = Language.alignmentForCurrentLanguage;
+    heading.text = title;
+    heading.numberOfLines = 0;
+    heading.accessibilityTraits |= UIAccessibilityTraitHeader;
+    UILabel *hint = [UILabel new];
+    hint.font = PPAddressScaledFont([GM MidFontWithSize:15] ?: [UIFont systemFontOfSize:15], UIFontTextStyleSubheadline);
+    hint.adjustsFontForContentSizeCategory = YES;
+    hint.text = subtitle;
+    hint.textColor = UIColor.secondaryLabelColor;
+    hint.textAlignment = Language.alignmentForCurrentLanguage;
+    hint.numberOfLines = 0;
+    hint.hidden = subtitle.length == 0;
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[rule,heading,hint]];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 4;
+    [stack setCustomSpacing:14 afterView:rule];
+    [container addSubview:stack];
     [NSLayoutConstraint activateConstraints:@[
-        [accentBar.leadingAnchor constraintEqualToAnchor:container.leadingAnchor],
-        [accentBar.topAnchor constraintEqualToAnchor:container.topAnchor constant:PPSpaceLG],
-        [accentBar.widthAnchor constraintEqualToConstant:PPSpaceXL],
-        [accentBar.heightAnchor constraintEqualToConstant:PPSpaceXS],
-
-        [titleLabel.topAnchor constraintEqualToAnchor:accentBar.bottomAnchor constant:PPSpaceSM],
-        [titleLabel.leadingAnchor constraintEqualToAnchor:accentBar.leadingAnchor],
-        [titleLabel.trailingAnchor constraintEqualToAnchor:container.trailingAnchor],
-
-        [subtitleLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:PPSpaceXS],
-        [subtitleLabel.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
-        [subtitleLabel.trailingAnchor constraintEqualToAnchor:titleLabel.trailingAnchor],
-        [subtitleLabel.bottomAnchor constraintEqualToAnchor:container.bottomAnchor constant:-PPSpaceMD]
+        [rule.heightAnchor constraintEqualToConstant:1.0 / UIScreen.mainScreen.scale],
+        [stack.leadingAnchor constraintEqualToAnchor:container.leadingAnchor],
+        [stack.trailingAnchor constraintEqualToAnchor:container.trailingAnchor],
+        [stack.topAnchor constraintEqualToAnchor:container.topAnchor constant:8],
+        [stack.bottomAnchor constraintEqualToAnchor:container.bottomAnchor]
     ]];
-
+    (void)tintColor;
     return container;
 }
 

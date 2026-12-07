@@ -76,11 +76,7 @@
 }
 
 + (UIColor *)identityCanvasColor {
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        return tc.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithWhite:0.08 alpha:1.0]
-            : [UIColor colorWithRed:0.980 green:0.973 blue:0.969 alpha:1.0];
-    }];
+    return UIColor.ppBackground;
 }
 
 + (NSArray<NSString *> *)defaultStepTitles {
@@ -111,7 +107,10 @@
 
     UILabel *titleLabel = [[UILabel alloc] init];
     titleLabel.text = title ?: @"";
-    titleLabel.font = [GM boldFontWithSize:28.0] ?: [UIFont systemFontOfSize:28.0 weight:UIFontWeightSemibold];
+    UIFont *titleFont = [GM boldFontWithSize:30.0] ?: [UIFont systemFontOfSize:30.0 weight:UIFontWeightBold];
+    titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleLargeTitle] scaledFontForFont:titleFont];
+    titleLabel.adjustsFontForContentSizeCategory = YES;
+    titleLabel.accessibilityTraits |= UIAccessibilityTraitHeader;
     titleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
     titleLabel.textAlignment = [Language alignmentForCurrentLanguage];
     titleLabel.numberOfLines = 0;
@@ -119,7 +118,9 @@
 
     UILabel *subtitleLabel = [[UILabel alloc] init];
     subtitleLabel.text = subtitle ?: @"";
-    subtitleLabel.font = [GM MidFontWithSize:15.0] ?: [UIFont systemFontOfSize:15.0 weight:UIFontWeightMedium];
+    UIFont *subtitleFont = [GM MidFontWithSize:16.0] ?: [UIFont systemFontOfSize:16.0 weight:UIFontWeightMedium];
+    subtitleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody] scaledFontForFont:subtitleFont];
+    subtitleLabel.adjustsFontForContentSizeCategory = YES;
     subtitleLabel.textColor = UIColor.secondaryLabelColor;
     subtitleLabel.textAlignment = [Language alignmentForCurrentLanguage];
     subtitleLabel.numberOfLines = 0;
@@ -181,6 +182,8 @@
         config.cornerStyle = UIButtonConfigurationCornerStyleFixed;
         config.background.backgroundColor = backgroundColor;
         config.background.cornerRadius = buttonCorner;
+        config.background.strokeWidth = 0.0;
+        config.background.strokeColor = UIColor.clearColor;
         config.baseForegroundColor = titleColor;
         config.showsActivityIndicator = loading;
         config.titleAlignment = UIButtonConfigurationTitleAlignmentCenter;
@@ -364,26 +367,15 @@
         return;
     }
 
-    [visibleViews enumerateObjectsUsingBlock:^(UIView *view, NSUInteger idx, BOOL *stop) {
-        CGFloat distance = 14.0 + MIN((CGFloat)idx, 2.0);
+    for (UIView *view in visibleViews) {
+        view.transform = CGAffineTransformIdentity;
         view.alpha = 0.0;
-        view.transform = CGAffineTransformConcat(
-            CGAffineTransformMakeTranslation(0.0, distance),
-            CGAffineTransformMakeScale(0.992, 0.992)
-        );
-
-        UICubicTimingParameters *timing =
-            [[UICubicTimingParameters alloc] initWithControlPoint1:CGPointMake(0.22, 1.0)
-                                                      controlPoint2:CGPointMake(0.36, 1.0)];
-        UIViewPropertyAnimator *animator =
-            [[UIViewPropertyAnimator alloc] initWithDuration:0.46 timingParameters:timing];
-        [animator addAnimations:^{
-            view.alpha = 1.0;
-            view.transform = CGAffineTransformIdentity;
-        }];
-        [animator startAnimationAfterDelay:MIN(0.16, 0.045 * idx)];
-        (void)stop;
-    }];
+    }
+    [UIView animateWithDuration:0.18 delay:0.0
+                        options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionCurveEaseOut
+                     animations:^{
+        for (UIView *view in visibleViews) view.alpha = 1.0;
+    } completion:nil];
 }
 
 + (void)addPressMotionToControl:(UIControl *)control {

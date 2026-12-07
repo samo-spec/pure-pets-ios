@@ -85,8 +85,8 @@
     [NSLayoutConstraint activateConstraints:@[
         [plate.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:PPSpaceMD],
         [plate.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
-        [plate.widthAnchor constraintEqualToConstant:32.0],
-        [plate.heightAnchor constraintEqualToConstant:32.0],
+        [plate.widthAnchor constraintEqualToConstant:28.0],
+        [plate.heightAnchor constraintEqualToConstant:28.0],
         [iconView.centerXAnchor constraintEqualToAnchor:plate.centerXAnchor],
         [iconView.centerYAnchor constraintEqualToAnchor:plate.centerYAnchor],
         [iconView.widthAnchor constraintEqualToConstant:18.0],
@@ -126,7 +126,7 @@
     UIColor *ink = destructive ? AppErrorClr : [UIColor ppAccentText];
     self.titleLabel.textColor = destructive ? ink : (AppPrimaryTextClr ?: UIColor.labelColor);
     self.iconView.tintColor = ink;
-    self.actionIconPlate.backgroundColor = destructive ? UIColor.clearColor : [UIColor ppSecondarySurface];
+    self.actionIconPlate.backgroundColor = UIColor.clearColor;
     self.actionChevron.hidden = destructive;
     self.actionChevron.image = [UIImage systemImageNamed:PPProfileForwardChevronSymbolName()];
     self.accessibilityLabel = title;

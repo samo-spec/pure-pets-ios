@@ -1,4 +1,5 @@
 #import "PurchasedItemsViewController.h"
+#import "PPAuthScaffoldView.h"
 #import "AccessViewerVC.h"
 #import "AppClasses.h"
 #import "CartItem.h"
@@ -413,7 +414,7 @@ static NSInteger PPPurchasedDaysBetweenDates(NSDate *fromDateTime, NSDate *toDat
                     showBack:showBack];
     UIButton *refreshButton = [self pp_ButtonWithSystemName:@"arrow.clockwise"
                                                      action:@selector(pp_refreshPulled)];
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:refreshButton];
+    self.navigationItem.rightBarButtonItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:refreshButton];
 }
 
 - (void)pp_setupTableView

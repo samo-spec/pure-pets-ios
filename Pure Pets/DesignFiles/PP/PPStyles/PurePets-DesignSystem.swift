@@ -319,6 +319,32 @@ private enum PPPaletteHex {
         )
     }
 
+    // Domain-specific identity. Solid actions use white text; accent ink
+    // adapts independently for readable text/icons on dark surfaces.
+    @objc static var ppAdoptionPrimary: UIColor {
+        dynamicHex(light: "6854A4", dark: "6854A4")
+    }
+
+    @objc static var ppAdoptionInk: UIColor {
+        dynamicHex(light: "6854A4", dark: "B9A8F2")
+    }
+
+    @objc static var ppAdoptionSoftSurface: UIColor {
+        dynamicHex(light: "F0ECFA", dark: "30283F")
+    }
+
+    @objc static var ppMenuProfileAccent: UIColor {
+        dynamicHex(light: "6854A4", dark: "B9A8F2")
+    }
+
+    @objc static var ppMenuAddressAccent: UIColor {
+        dynamicHex(light: "286D83", dark: "82C9DF")
+    }
+
+    @objc static var ppMenuPetsAccent: UIColor {
+        dynamicHex(light: "9C5729", dark: "E8B080")
+    }
+
     @objc static var ppAdoptionAccent: UIColor {
         ppQuickActionAdoption
     }
@@ -479,6 +505,12 @@ public extension Color {
     static var ppCarePrimaryAction: Color    { Color(uiColor: .ppCarePrimaryAction) }
     static var ppCarePressedAction: Color    { Color(uiColor: .ppCarePressedAction) }
     static var ppCareSoftSurface: Color      { Color(uiColor: .ppCareSoftSurface) }
+    static var ppAdoptionPrimary: Color { Color(uiColor: .ppAdoptionPrimary) }
+    static var ppAdoptionInk: Color { Color(uiColor: .ppAdoptionInk) }
+    static var ppAdoptionSoftSurface: Color { Color(uiColor: .ppAdoptionSoftSurface) }
+    static var ppMenuProfileAccent: Color { Color(uiColor: .ppMenuProfileAccent) }
+    static var ppMenuAddressAccent: Color { Color(uiColor: .ppMenuAddressAccent) }
+    static var ppMenuPetsAccent: Color { Color(uiColor: .ppMenuPetsAccent) }
     static var ppAdoptionAccent: Color       { Color(uiColor: .ppAdoptionAccent) }
     static var ppQuickActionCommunity: Color { Color(uiColor: .ppQuickActionCommunity) }
     static var ppQuickActionAdoption: Color  { Color(uiColor: .ppQuickActionAdoption) }
@@ -1718,4 +1750,18 @@ extension Color {
         .padding()
     }
     .environment(\.layoutDirection, .rightToLeft)
+}
+
+// MARK: - Shared Order Details navigation control surface
+@available(iOS 15.0, *)
+extension View {
+    func ppNavigationControlSurface(
+        fill: Color = .ppSurfaceElevated,
+        stroke: Color = .ppSurfaceBorder
+    ) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
+        return background(fill, in: shape)
+            .overlay { shape.stroke(stroke, lineWidth: 1).allowsHitTesting(false) }
+            .contentShape(shape)
+    }
 }

@@ -238,6 +238,8 @@ struct HomeView: View {
                     searchAction: store.router.openSearch,
                     cartAction: store.router.openCart,
                     locationAction: store.locationTapped,
+                    notificationsAction: store.router.openNotifications,
+                    notificationBadge: store.notificationBadge,
                     novaAction: store.router.openNova,
                     searchDestinationAction: store.performPriorityAction
                 )
@@ -260,14 +262,25 @@ struct HomeView: View {
                             .accessibilityHidden(true)
                     }
                     .background {
-                        HomeScrollActivityProbe { active in
-                            store.setVerticalScrollActive(active)
-                            if verticalScrollActive != active { verticalScrollActive = active }
-                            if active { settleLoadedEntrance() }
+                        // Older OS versions keep the edge-triggered UIKit fallback.
+                        if #available(iOS 18.0, *) {
+                            Color.clear
+                        } else {
+                            HomeScrollActivityProbe(onChange: handleScrollActivity)
+                                .allowsHitTesting(false)
                         }
-                        .allowsHitTesting(false)
+                    }
+                    // A fling is not an animation stage. Prevent nested cards,
+                    // section entrances and delayed state changes from competing
+                    // with the native scroll compositor while the feed is moving.
+                    .transaction { transaction in
+                        if verticalScrollActive {
+                            transaction.animation = nil
+                            transaction.disablesAnimations = true
+                        }
                     }
                 }
+                .homeNativeScrollActivity(onChange: handleScrollActivity)
                 .accessibilityIdentifier("home.verticalScroll")
                 .scrollDismissesKeyboardCompat()
                 .refreshable {
@@ -281,7 +294,8 @@ struct HomeView: View {
                 bottomNavigationFade
             }
             .onChange(of: store.scrollToTopGeneration) { _ in
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.28)) {
+                settleLoadedEntrance()
+                withAnimation(reduceMotion || verticalScrollActive ? nil : .easeOut(duration: 0.28)) {
                     proxy.scrollTo(topAnchor, anchor: .top)
                 }
             }
@@ -458,6 +472,8 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: PPSpace.sm) {
                     if case .commerceRail = module.kind {
                         EmptyView() // Existing feed heading owns the shared title.
+                    } else if module.kind == .adoptionGateway {
+                        EmptyView() // The adoption card owns its headline.
                     } else {
                         Text(catalogTitle(module))
                             .font(HomeFont.medium(15))
@@ -599,7 +615,7 @@ struct HomeView: View {
                         section: HomeSectionModel(
                             id: feed.id, kind: feed.kind,
                             title: catalogTitle(module),
-                            subtitle: feed.title == catalogTitle(module) ? feed.subtitle : [feed.title, feed.subtitle].compactMap { $0 }.joined(separator: " · "),
+                            subtitle: feed.subtitle,
                             seeAllTitle: feed.seeAllTitle,
                             rawConfigSectionID: feed.rawConfigSectionID,
                             state: feed.state,
@@ -662,7 +678,7 @@ struct HomeView: View {
                 onEdit: store.editSelectedPet,
                 onOpenProfiles: store.openPetProfiles,
                 contextSubtitle: store.petContextSubtitle,
-                restoreContextTitle: store.restorePetContextTitle,
+                restoreContextTitle: resolvedPlan.containsModule(rawID: PPHomeSectionRegistry.hero) ? nil : store.restorePetContextTitle,
                 onRestoreContext: store.restorePetContext
             )
 
@@ -702,6 +718,13 @@ struct HomeView: View {
             plan: store.livingCompanionPlan(reminderTiming: reminder?.timing),
             signedIn: state.isUserLoggedIn,
             hasPet: petID != nil,
+            discoveryPetName: state.isUserLoggedIn ? store.personalizedPetName : nil,
+            reminderPetName: state.isUserLoggedIn ? store.selectedPriorityPet.flatMap {
+                let name = $0.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                return name.isEmpty ? nil : HomeModelAdapter.isolated(name)
+            } : nil,
+            discoveryCategoryTitle: store.selectedCategory?.title,
+            discoveryCategorySymbol: HomeCategoryModel.indicatorSymbol(for: store.selectedCategory),
             reminderTiming: reminder?.timing,
             reminderDetail: reminder?.detail,
             order: state.isUserLoggedIn ? state.featuredOrder : nil,
@@ -720,7 +743,7 @@ struct HomeView: View {
                     onSelect: store.selectPet,
                     onEdit: store.editSelectedPet,
                     onOpenProfiles: store.openPetProfiles,
-                    showsBrowseAllCategoriesAction: state.selectedMainKindID != nil,
+                    isBrowsingAllCategories: state.selectedMainKindID == nil,
                     onBrowseAllCategories: store.browseAllMarketplaceCategories
                 )
             },
@@ -1219,7 +1242,7 @@ struct HomeView: View {
         case .communityGateway:
             return .ppQuickActionCommunity
         case .adoptionGateway:
-            return Color.ppAdoptionAccent
+            return Color.ppAdoptionInk
         case .pureLensFeature, .discoveryPrompt, .smartShortcuts:
             return .homeBrand
         }
@@ -1329,6 +1352,13 @@ struct HomeView: View {
         max(0, store.state.bottomContentClearance) + PPSpace.base
     }
 
+    private func handleScrollActivity(_ active: Bool) {
+        guard verticalScrollActive != active else { return }
+        verticalScrollActive = active
+        if active { settleLoadedEntrance() }
+        store.setVerticalScrollActive(active)
+    }
+
     private func startLoadedEntranceIfNeeded() {
         guard isInitialPresentationReady, !loadedEntranceVisible else { return }
         switch store.state.phase {
@@ -1343,11 +1373,9 @@ struct HomeView: View {
             completeLoadedEntranceWithoutMotion()
             return
         }
-        // One owner introduces ready Home content. No queued reveal survives
-        // navigation, and later lazy rows are born in their final pose.
-        withAnimation(.easeOut(duration: 0.26)) {
-            loadedEntranceVisible = true
-        }
+        // Publish the phase without a feed-wide animated transaction.
+        // Only the initial row poses interpolate their own presentation.
+        loadedEntranceVisible = true
     }
 
     private func settleLoadedEntrance() {
@@ -1573,11 +1601,11 @@ private struct HomeAdoptionSection: View {
                 HStack {
                     Label(HomeModelAdapter.localized("home_adopt_new_eyebrow", fallback: "A new beginning"), systemImage: "heart")
                         .font(HomeFont.semiBold(13))
-                        .foregroundStyle(Color.ppAccentText)
+                        .foregroundStyle(Color.ppAdoptionInk)
                     Spacer(minLength: 4)
                     Image(systemName: "arrow.up.forward")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Color.ppAccentText)
+                        .foregroundStyle(Color.ppAdoptionInk)
                         .accessibilityHidden(true)
                 }
                 if typeSize.isAccessibilitySize {
@@ -1593,14 +1621,14 @@ private struct HomeAdoptionSection: View {
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.forward").font(.system(size: 12, weight: .semibold))
                 }
-                .foregroundStyle(Color.ppAccentText)
+                .foregroundStyle(Color.ppAdoptionInk)
                 .padding(.horizontal, 14)
                 .frame(minHeight: 44)
-                .background(Color.homeSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(Color.ppAdoptionSoftSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.ppSoftRose, in: RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner, style: .continuous))
+            .background(Color.homeSurface, in: RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner, style: .continuous))
             .overlay {
                 HomeLiquidSectionBorder(shape: RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner, style: .continuous))
             }
@@ -1638,7 +1666,7 @@ private struct HomeAdoptionSection: View {
 
     private var artwork: some View {
         ZStack(alignment: .bottomTrailing) {
-            Circle().fill(Color.ppAdoptionAccent.opacity(0.10)).frame(width: 94, height: 94)
+            Circle().fill(Color.ppAdoptionInk.opacity(0.10)).frame(width: 94, height: 94)
             if hasPlayed && !reduceMotion {
                 HomeHeroLottieRepresentable(
                     animationName: "LottieAnimations/WomanPlayingWithCat.json",
@@ -1646,14 +1674,14 @@ private struct HomeAdoptionSection: View {
                 )
                 .frame(width: 108, height: 108)
             } else {
-                Image(systemName: "pawprint.fill")
+                Image(systemName: "house.fill")
                     .font(.system(size: 38, weight: .semibold))
-                    .foregroundStyle(Color.ppAccentText)
+                    .foregroundStyle(Color.ppAdoptionInk)
                     .frame(width: 94, height: 94)
             }
             Image(systemName: "heart.fill")
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Color.ppAccentText)
+                .foregroundStyle(Color.ppAdoptionInk)
                 .frame(width: 32, height: 32)
                 .background(Color.homeSurface, in: Circle())
                 // Fixed geometry while scrolling.
@@ -1791,8 +1819,8 @@ private struct HomeInitialEntrancePose: AnimatableModifier {
         // progress already targets 1. Layout and hit testing remain native.
         let amount = isStatic ? 1 : min(max(progress, 0), 1)
         content
-            .opacity(0.94 + 0.06 * amount)
-            .offset(y: CGFloat(8 * (1 - amount)))
+            .opacity(0.92 + 0.08 * amount)
+            .offset(y: CGFloat(6 * (1 - amount)))
     }
 }
 
@@ -1873,11 +1901,13 @@ private struct HomeEcosystemEntranceModifier: ViewModifier {
                 progress: isVisible ? 1 : 0,
                 isStatic: motionSuppressed
             ))
+            .animation(motionSuppressed ? nil : .easeOut(duration: 0.24), value: isVisible)
             .onDisappear(perform: settleAfterDisappearance)
     }
 
     private var motionSuppressed: Bool {
-        homeMotionStopped ||
+        sectionIndex >= 3 ||
+            homeMotionStopped ||
             reduceMotion ||
             voiceOverEnabled ||
             switchControlEnabled ||
@@ -1950,9 +1980,10 @@ private struct HomePureLensMotionGate: ViewModifier {
     @Binding var isReady: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.homeVerticalScrollActive) private var scrollActive
 
     func body(content: Content) -> some View {
-        content.task(id: reduceMotion) {
+        content.task(id: reduceMotion || scrollActive) {
             await releaseAfterHomeMotionSettles()
         }
     }
@@ -1961,7 +1992,7 @@ private struct HomePureLensMotionGate: ViewModifier {
     private func releaseAfterHomeMotionSettles() async {
         guard !isReady else { return }
 
-        if reduceMotion {
+        if reduceMotion || scrollActive {
             isReady = true
             return
         }
@@ -1984,11 +2015,10 @@ private struct HomePureLensMotionGate: ViewModifier {
 }
 
 private enum HomeSectionEntranceMotion {
-    static let maximumStaggerIndex = 6
-    static let staggerStep: Double = 0.045
-    static let response: Double = 0.52
-    /// Allows the damped spring to visually settle beyond its response time.
-    static let settlementBuffer: Double = 0.12
+    static let maximumStaggerIndex = 0
+    static let staggerStep: Double = 0
+    static let response: Double = 0.24
+    static let settlementBuffer: Double = 0.04
 
     static func staggerDelay(sectionIndex: Int) -> Double {
         Double(min(sectionIndex, maximumStaggerIndex)) * staggerStep
@@ -2235,6 +2265,19 @@ private enum HomeSectionReloadMotion {
 }
 
 extension View {
+    /// The system phase includes touch tracking, deceleration, and programmatic
+    /// animations. Attach to the vertical ScrollView, not a nested shelf.
+    @ViewBuilder
+    fileprivate func homeNativeScrollActivity(onChange: @escaping (Bool) -> Void) -> some View {
+        if #available(iOS 18.0, *) {
+            self.onScrollPhaseChange { _, phase in
+                onChange(phase != .idle)
+            }
+        } else {
+            self
+        }
+    }
+
     func homeEntrance(
         isVisible: Bool,
         delay: Double,
@@ -2447,6 +2490,7 @@ private struct HomeScrollActivityProbe: UIViewRepresentable {
             settleWork?.cancel()
             let work = DispatchWorkItem { [weak self] in
                 guard let self else { return }
+                self.settleWork = nil
                 if let scroll = self.scroll, scroll.isTracking || scroll.isDragging || scroll.isDecelerating {
                     self.scheduleSettle()
                 } else {
@@ -2494,6 +2538,10 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
     let plan: HomeLivingCompanionPlan
     let signedIn: Bool
     let hasPet: Bool
+    let discoveryPetName: String?
+    let reminderPetName: String?
+    let discoveryCategoryTitle: String?
+    let discoveryCategorySymbol: String
     let reminderTiming: HomeLivingReminderTiming?
     let reminderDetail: String?
     let order: HomeOrderModel?
@@ -2506,10 +2554,21 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
     @Environment(\.scenePhase) private var scenePhase
+
+    // UIKit owns this hosted screen's activation lifecycle. A default SwiftUI
+    // scene phase must not silently prevent the independent orbit animation.
+    @State private var orbitApplicationActive = false
+    @State private var orbitVisible = false
+
+    private var orbitMotionAllowed: Bool {
+        allowsOrderMotion && orbitApplicationActive && orbitVisible &&
+            !reduceMotion && !voiceOverEnabled && !switchControlEnabled
+    }
 
     private var statusMotionAllowed: Bool {
         allowsOrderMotion && !reduceMotion && !voiceOverEnabled && !switchControlEnabled && scenePhase == .active
@@ -2551,6 +2610,17 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
             .padding(.vertical, PPSpace.sm)
 
             primaryAction
+                .onAppear {
+                    orbitApplicationActive = UIApplication.shared.applicationState == .active
+                    orbitVisible = true
+                }
+                .onDisappear { orbitVisible = false }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                    orbitApplicationActive = true
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+                    orbitApplicationActive = false
+                }
 
             if !plan.activity.isEmpty {
                 VStack(alignment: .leading, spacing: PPSpace.xs) {
@@ -2586,19 +2656,106 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         .accessibilityIdentifier("home.livingCompanion")
     }
 
-    /// The middle action panel is a fixed brand surface. Category accents are
-    /// reserved for the category selector and other explicitly contextual UI.
-    private var primaryFill: Color { .ppPrimaryDarker }
+    /// Resolve the existing brand palette against the actual SwiftUI appearance
+    /// on every render, including the first frame before any pet data arrives.
+    /// No category-switch animation or delayed palette state owns this color.
+    private var primaryFill: Color {
+        Color(uiColor: resolvedPrimaryBrandColor)
+    }
 
-    /// The colored hero uses a consistent light foreground in every category
-    /// and in the brand fallback, independently of system appearance.
+    private var resolvedPrimaryBrandColor: UIColor {
+        let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
+        return UIColor.ppPrimaryDarker.resolvedColor(with: traits)
+    }
+
     private var primaryInk: Color { .white }
+
+    private var primaryPanelShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: 2, style: .continuous)
+    }
+
+    private let primaryPanelInset: CGFloat = 2
+
+    /// An opaque, deterministic gradient. It never shares a timeline or an
+    /// entrance/pet-selection animation transaction with the emblem.
+    private var primaryPanelBackground: some View {
+        let rtl = layoutDirection == .rightToLeft
+        let readingEdge = UnitPoint(x: rtl ? 1 : 0, y: 0)
+        let emblemEdge = UnitPoint(x: rtl ? 0 : 1, y: 0.5)
+        return ZStack {
+            primaryFill
+            if contrast != .increased {
+                LinearGradient(
+                    colors: [primaryShade(0.84), primaryShade(0.96), primaryFill],
+                    startPoint: readingEdge,
+                    endPoint: emblemEdge
+                )
+            }
+        }
+        .clipShape(primaryPanelShape)
+        .transaction { $0.animation = nil }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func primaryShade(_ multiplier: CGFloat) -> Color {
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        var alpha: CGFloat = 0
+        guard resolvedPrimaryBrandColor.getRed(&red, green: &green, blue: &blue, alpha: &alpha) else {
+            return primaryFill
+        }
+        return Color(red: Double(red * multiplier), green: Double(green * multiplier),
+                     blue: Double(blue * multiplier))
+    }
+
+    /// This halo is measured from the actual circular icon, not from guessed
+    /// panel coordinates. Only this small decorative region is time-driven.
+    @ViewBuilder
+    private var primaryEmblemHalo: some View {
+        if contrast != .increased {
+            if orbitMotionAllowed {
+                TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { frame in
+                    let time = frame.date.timeIntervalSinceReferenceDate
+                    primaryHaloRings(phase: time.truncatingRemainder(dividingBy: 4.8) / 4.8)
+                }
+            } else {
+                primaryHaloRings(phase: nil)
+            }
+        }
+    }
+
+    private func primaryHaloRings(phase: Double?) -> some View {
+        Canvas { context, size in
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            let wave = phase.map {
+                (1 - cos($0 * 2 * Double.pi)) * 0.5
+            } ?? 0.35
+            let radius = CGFloat(44 + wave * 3)
+            let bounds = CGRect(x: center.x - radius, y: center.y - radius,
+                                width: radius * 2, height: radius * 2)
+            // Match the emblem plate without stacking two translucent fills
+            // over the center icon.
+            var plate = Path(ellipseIn: bounds)
+            plate.addEllipse(in: CGRect(x: center.x - 30, y: center.y - 30,
+                                        width: 60, height: 60))
+            context.fill(plate, with: .color(primaryEmblemPlateFill),
+                         style: FillStyle(eoFill: true))
+            let opacity = 0.30 + wave * 0.13
+            context.stroke(Path(ellipseIn: bounds),
+                           with: .color(.white.opacity(opacity)), lineWidth: 1.15)
+        }
+        .frame(width: 98, height: 98)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
 
     /// The same tap opens the route from the headline, arrow, or progress marks.
     private var primaryAction: some View {
         let action = plan.primary
         let featured = action == .trackOrder ? order : nil
-        let headline = featured.flatMap { $0.statusTitle.isEmpty ? nil : $0.statusTitle } ?? title(action)
+        let headline = featured.flatMap { $0.statusTitle.isEmpty ? nil : $0.statusTitle } ?? primaryHeadline(action)
         let explanation = featured?.statusHint ?? primaryDetail(action)
         let actionTitle = cta(action)
         let reference = featured.flatMap { $0.reference.isEmpty ? nil : HomeModelAdapter.isolated($0.reference) }
@@ -2622,16 +2779,23 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                     }
                 }
 
-                VStack(alignment: .leading, spacing: PPSpace.xxs) {
-                    Text(verbatim: headline)
-                        .font(HomeFont.bold(featured == nil ? 23 : 25))
-                        .modifier(HomePassportStatusTransition(value: headline, enabled: statusMotionAllowed && featured != nil))
-                    if let explanation, !explanation.isEmpty {
-                        Text(verbatim: explanation)
-                            .font(HomeFont.callout())
+                if featured != nil {
+                    primaryHeadlineBlock(headline, explanation: explanation, isOrder: true)
+                } else {
+                    // Keep the headline, evidence and CTA in one readable lane.
+                    // The semantic emblem is centered against the entire message,
+                    // not merely the headline. RTL mirrors this arrangement.
+                    HStack(alignment: .center, spacing: PPSpace.md) {
+                        VStack(alignment: .leading, spacing: PPSpace.sm) {
+                            primaryHeadlineBlock(headline, explanation: explanation, isOrder: false)
+                            primaryRouteLabel(actionTitle, action: action)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        if typeSize < .xxLarge {
+                            primaryEmblem(action)
+                        }
                     }
                 }
-                .fixedSize(horizontal: false, vertical: true)
 
                 if let order = featured, stage != nil {
                     PPOrderLivingHandoffRail(
@@ -2651,35 +2815,39 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
 
                 // One affordance belongs to the existing whole-panel button.
                 // The visible stage is sourced from the same canonical rail.
-                if typeSize >= .xxLarge {
-                    VStack(alignment: .leading, spacing: PPSpace.xs) {
-                        if let stage {
-                            Text(verbatim: stage)
-                                .font(HomeFont.footnote())
+                if featured != nil {
+                    if typeSize >= .xxLarge {
+                        VStack(alignment: .leading, spacing: PPSpace.xs) {
+                            if let stage {
+                                Text(verbatim: stage)
+                                    .font(HomeFont.footnote())
+                            }
+                            primaryRouteLabel(actionTitle, action: action)
                         }
-                        primaryRouteLabel(actionTitle, action: action)
-                    }
-                } else {
-                    HStack(alignment: .center, spacing: PPSpace.sm) {
-                        primaryRouteLabel(actionTitle, action: action)
-                        Spacer(minLength: 0)
-                        if let stage {
-                            Text(verbatim: stage)
-                                .font(HomeFont.footnote())
-                                .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        HStack(alignment: .center, spacing: PPSpace.sm) {
+                            primaryRouteLabel(actionTitle, action: action)
+                            Spacer(minLength: 0)
+                            if let stage {
+                                Text(verbatim: stage)
+                                    .font(HomeFont.footnote())
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
                 }
             }
             .multilineTextAlignment(.leading)
             .foregroundStyle(primaryInk)
-            .padding(.horizontal, PPSpace.base)
+            .padding(.horizontal, PPSpace.md)
             .padding(.vertical, PPSpace.md)
             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-            .background(primaryFill)
-            .contentShape(Rectangle())
+            .background { primaryPanelBackground }
+            .clipShape(primaryPanelShape)
+            .contentShape(primaryPanelShape)
         }
         .buttonStyle(HomeCardPressStyle())
+        .padding(.horizontal, primaryPanelInset)
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isHeader)
         .accessibilityLabel(Text(verbatim: actionTitle))
@@ -2698,9 +2866,66 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         }
     }
 
+    // The store exposes a name only for a valid, explicitly matching pet
+    // category. Never infer suitability, health needs or a personalized offer.
+    private func primaryHeadline(_ action: HomeLivingCompanionAction) -> String {
+        if action == .stores, let name = discoveryPetName {
+            return String(format: copy("home_living_pet_discovery_title", "Explore for %@"), name)
+        }
+        if action == .care, let name = reminderPetName {
+            let format = reminderTiming == .datePassed
+                ? copy("home_living_pet_care_passed", "Reminder date passed for %@")
+                : copy("home_living_pet_care_upcoming", "Upcoming care for %@")
+            return String(format: format, name)
+        }
+        return title(action)
+    }
+
+    private func primaryHeadlineBlock(_ headline: String, explanation: String?, isOrder: Bool) -> some View {
+        VStack(alignment: .leading, spacing: PPSpace.xxs) {
+            Text(verbatim: headline)
+                .font(HomeFont.bold(isOrder ? 25 : 23))
+                .modifier(HomePassportStatusTransition(value: headline, enabled: statusMotionAllowed && isOrder))
+            if let explanation, !explanation.isEmpty {
+                Text(verbatim: explanation)
+                    .font(HomeFont.callout())
+                    .foregroundStyle(primaryInk.opacity(0.94))
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var primaryEmblemPlateFill: Color {
+        primaryInk.opacity(contrast == .increased ? 0.22 : 0.12)
+    }
+
+    private func primaryEmblem(_ action: HomeLivingCompanionAction) -> some View {
+        let icon = action == .stores && discoveryPetName != nil ? discoveryCategorySymbol : symbol(action)
+        return ZStack {
+            Circle()
+                .fill(primaryEmblemPlateFill)
+            Circle()
+                .strokeBorder(primaryInk.opacity(contrast == .increased ? 0.85 : 0.27), lineWidth: 1)
+            Image(systemName: icon)
+                .font(.system(size: 29, weight: .medium))
+                .foregroundStyle(primaryInk)
+        }
+        .frame(width: 60, height: 60)
+        .background { primaryEmblemHalo }
+        // Reserve the extra orbit extent inside the clipped action panel.
+        .padding(7)
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+
     private func primaryDetail(_ action: HomeLivingCompanionAction) -> String? {
         switch action {
-        case .retry, .care, .cart, .pets: return detail(action)
+        case .stores:
+            if discoveryPetName != nil, let category = discoveryCategoryTitle, !category.isEmpty {
+                return String(format: copy("home_living_pet_discovery_detail", "Discover stores for %@"), HomeModelAdapter.isolated(category))
+            }
+            return detail(action)
+        case .retry, .care, .cart, .pets, .search: return detail(action)
         default: return nil
         }
     }

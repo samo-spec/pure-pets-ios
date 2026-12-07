@@ -425,38 +425,21 @@ struct PPAccessoryViewerTopBar: View {
         return parts.joined(separator: " · ")
     }
 
-    @ViewBuilder
     private func chromeButton(
         symbol: String,
         label: String,
         tint: Color = PPAccessoryPalette.ink,
         action: @escaping () -> Void
     ) -> some View {
-        if #available(iOS 26.0, *) {
-            PPAccessoryGlassButtonRepresentable(
-                symbol: symbol,
-                tint: tint,
-                action: action
-            )
-            .frame(width: 44, height: 44)
-            .accessibilityLabel(label)
-        } else {
-            Button(action: action) {
-                Image(systemName: symbol)
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(tint)
-                    .frame(width: 44, height: 44)
-                    .ppAccessorySubviewBackground(
-                        PPAccessorySubviewBackground.chromeFill,
-                        in: RoundedRectangle(cornerRadius: 13, style: .continuous),
-                        stroke: PPAccessorySubviewBackground.chromeStroke,
-                        lineWidth: 0.8
-                    )
-                    .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-            }
-            .buttonStyle(PPAccessoryPressStyle(pressedScale: 0.90))
-            .accessibilityLabel(label)
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: symbol.hasPrefix("chevron") || symbol == "xmark" ? .bold : .semibold))
+                .foregroundStyle(Color.ppTextPrimary)
+                .frame(width: 44, height: 44)
+                .ppNavigationControlSurface()
         }
+        .buttonStyle(PPAccessoryPressStyle(pressedScale: 0.90))
+        .accessibilityLabel(label)
     }
 }
 
@@ -4696,80 +4679,109 @@ struct PPAccessoryPersistentDecisionBarLoading: View {
     }
 }
 
+// One shared, bounded shimmer clock for the entire placeholder. No fake controls.
+private struct PPAccessoryLoadingShimmer: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if !reduceMotion && scenePhase == .active {
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+                    GeometryReader { geometry in
+                        let progress = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.8) / 1.8
+                        LinearGradient(colors: [.clear, Color.ppBackground.opacity(0.65), .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: geometry.size.width * 0.42)
+                            .offset(x: geometry.size.width * (progress * 1.42 - 0.42))
+                    }
+                }
+                .mask(content)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
 struct PPAccessoryViewerLoadingState: View {
     let topInset: CGFloat
     let compact: Bool
     let bottomInset: CGFloat
+    let viewportHeight: CGFloat
+    let viewportWidth: CGFloat
+    let close: () -> Void
 
-    var body: some View {
-        ScrollView {
-            VStack(spacing: compact ? 22 : 30) {
-                heroSkeleton
-                    .padding(.horizontal, compact ? 16 : 34)
-                    .padding(.top, topInset + 70)
-
-                VStack(alignment: .leading, spacing: 18) {
-                    HStack(spacing: 10) {
-                        Capsule()
-                            .fill(PPAccessoryPalette.ink.opacity(0.08))
-                            .frame(width: 92, height: 32)
-                        Capsule()
-                            .fill(PPAccessoryPalette.ink.opacity(0.07))
-                            .frame(width: 118, height: 24)
-                        Spacer(minLength: 0)
-                    }
-
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(PPAccessoryPalette.ink.opacity(0.09))
-                        .frame(height: 42)
-
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(PPAccessoryPalette.ink.opacity(0.07))
-                        .frame(width: 190, height: 30)
-
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(PPAccessoryPalette.ink.opacity(0.06))
-                        .frame(height: compact ? 88 : 70)
-                }
-                .padding(24)
-                .ppAccessorySubviewBackground(
-                    PPAccessorySubviewBackground.quietFill,
-                    in: RoundedRectangle(cornerRadius: 32, style: .continuous)
-                )
-                .padding(.horizontal, compact ? 16 : 34)
-            }
-            .frame(maxWidth: 900)
-            .frame(maxWidth: .infinity)
-            .padding(
-                .bottom,
-                (compact ? 164 : 148) + PPSpace.base
-            )
-        }
-        .redacted(reason: .placeholder)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            PPAccessoryViewerL10n.text("accessory_view_loading_product")
-        )
-        .overlay(alignment: .bottom) {
-            PPAccessoryPersistentDecisionBarLoading(
-                compact: compact,
-                bottomInset: bottomInset
-            )
-        }
+    private var ink: Color { PPAccessoryPalette.ink.opacity(0.12) }
+    private var heroHeight: CGFloat {
+        compact ? min(max(viewportHeight * 0.42, 370), 460) : min(max(min(viewportWidth, 900) * 0.52, 420), 560)
     }
-
-    private var heroSkeleton: some View {
-        RoundedRectangle(
-            cornerRadius: compact ? 34 : 42,
-            style: .continuous
-        )
-        .fill(PPAccessorySubviewBackground.mediaFill)
-        .frame(height: compact ? 340 : 440)
+    private func bar(_ width: CGFloat? = nil, height: CGFloat = 14) -> some View {
+        RoundedRectangle(cornerRadius: 5).fill(ink)
+            .frame(width: width, height: height)
+            .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
+    }
+    var body: some View {
+        ZStack(alignment: .top) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: compact ? 14 : 22) {
+                    RoundedRectangle(cornerRadius: compact ? 24 : 30, style: .continuous)
+                        .fill(Color.ppSurface)
+                        .frame(height: heroHeight)
+                        .overlay {
+                            Image(systemName: "photo")
+                                .font(.system(size: 38, weight: .light))
+                                .foregroundStyle(ink)
+                        }
+                        .overlay(alignment: .bottom) {
+                            HStack(spacing: 6) {
+                                ForEach(0..<3) { _ in Circle().fill(ink).frame(width: 6, height: 6) }
+                            }.padding(.bottom, 16)
+                        }
+                    VStack(alignment: .leading, spacing: 12) {
+                        bar(86, height: 12)
+                        bar(height: 22)
+                        bar(156, height: 20)
+                        HStack { bar(84); Spacer(); bar(64) }
+                        Divider()
+                        bar(height: 12)
+                        bar(180, height: 12)
+                    }
+                    .padding(18)
+                    .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22))
+                }
+                .padding(.horizontal, compact ? 16 : 34)
+                .padding(.top, topInset + (compact ? 56 : 64))
+                .padding(.bottom, 180 + bottomInset)
+                .frame(maxWidth: 900)
+                .frame(maxWidth: .infinity)
+                .modifier(PPAccessoryLoadingShimmer())
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            HStack(spacing: 12) {
+                Button(action: close) {
+                    Image(systemName: PPAccessoryViewerLegacyBridge.isRTL() ? "chevron.right" : "chevron.left")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(PPAccessoryPalette.ink)
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(PPAccessoryViewerL10n.text("Back"))
+                Spacer()
+                ProgressView().tint(PPAccessoryPalette.brand)
+                Text(PPAccessoryViewerL10n.text("accessory_view_loading_product"))
+                    .font(PPAccessoryTypography.body)
+                    .foregroundStyle(PPAccessoryPalette.inkSecondary)
+                Spacer()
+                Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, topInset + 4)
+        }
         .overlay(alignment: .bottom) {
-            Capsule()
-                .fill(PPAccessorySubviewBackground.chromeFill)
-                .frame(width: compact ? 132 : 180, height: 48)
-                .padding(.bottom, compact ? 18 : 24)
+            PPAccessoryPersistentDecisionBarLoading(compact: compact, bottomInset: bottomInset)
+                .modifier(PPAccessoryLoadingShimmer())
+                .padding(.bottom, bottomInset)
+                .accessibilityHidden(true)
         }
     }
 }

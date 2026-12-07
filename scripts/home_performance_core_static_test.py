@@ -14,7 +14,7 @@ checks={
 "Home hero shares Kingfisher pipeline":"AppRemoteImagePipeline.load(" in hero and "PPImageLoaderManager.shared().setImage(" not in hero,
 "stale UIKit request rejected before assignment":"PPImageRequestIdentityKey" in loader and "!= requestIdentity" in loader,
 "image URL not exposed in signposts":'url=%{public}@' not in loader,
-"hero observes scroll offset only and coalesces motion":"scheduleMotionUpdate()" in hero and 'scroll.observe(\\.bounds' not in hero,
+"hero motion is phase-gated and contour work stops during scroll":"motionEnabled: mounted && !reduceMotion && !verticalScrollActive" in hero and 'membrane.removeAnimation(forKey: "home.plate.contour")' in hero and "scroll.observe(" not in hero,
 "Home stops rotation before outgoing transition":"homeWillDisappear" in owner and "func homeWillDisappear()" in host,
 }
 failed=[name for name,ok in checks.items() if not ok]

@@ -15,8 +15,27 @@ class ApexAdoptionUnifiedDeckTests(unittest.TestCase):
         self.assertIn("editorialHeroDeck", DECK)
         self.assertIn("discoveryCockpit", DECK)
         self.assertIn("activeStateContent", PHONE)
-        self.assertIn("RoundedRectangle(cornerRadius: PPCorner.hero", DECK)
+        self.assertIn("PPMarketplaceTopDeckBackground(", DECK)
+        self.assertIn(".safeAreaInset(edge: .top, spacing: 0)", PHONE)
+        self.assertIn(".ignoresSafeArea(.container, edges: .top)", DECK)
+        self.assertIn("adoption.pinnedDiscoveryDeck", DECK)
+        self.assertNotIn("RoundedRectangle(cornerRadius: PPCorner.hero", DECK)
         self.assertNotIn("navigationHeader\n                .zIndex", PHONE)
+
+    def test_pinned_deck_has_single_safe_area_owner_and_constrained_layout_fallback(self):
+        body = PHONE.split("var body: some View", 1)[1].split("// MARK: - Source-Bound Unified Adoption Discovery Deck", 1)[0]
+        self.assertEqual(body.count(".safeAreaInset(edge: .top, spacing: 0)"), 1)
+        scroll, pinned = body.split(".safeAreaInset(edge: .top, spacing: 0)", 1)
+        self.assertNotIn("discoveryDeck", scroll)
+        self.assertIn("discoveryDeck", pinned)
+        self.assertIn("if !pinsFullDiscoveryDeck", scroll)
+        self.assertIn("verticalSizeClass != .compact && dynamicTypeSize < .xxxLarge", PHONE)
+        self.assertIn("if pinsFullDiscoveryDeck", DECK)
+        self.assertIn("if store.hasActiveFilters", scroll)
+        self.assertIn("LazyVStack", scroll)
+        self.assertIn(".overlay(alignment: .bottom)", DECK)
+        self.assertIn(".fill(Color.ppAdoptionInk)", DECK)
+        self.assertIn('accessibilityHint(PPAdoptLang("adopt_list_subtitle"))', DECK)
 
     def test_all_original_data_bindings_and_routes_survive(self):
         for token in (
@@ -43,7 +62,7 @@ class ApexAdoptionUnifiedDeckTests(unittest.TestCase):
     def test_accessibility_dynamic_type_and_rtl(self):
         self.assertIn("dynamicTypeSize.isAccessibilitySize", DECK)
         self.assertIn("layoutDirection == .rightToLeft", DECK)
-        self.assertIn('AdoptFont.bold(31, relativeTo: .largeTitle)', DECK)
+        self.assertIn('AdoptFont.bold(23, relativeTo: .title2)', DECK)
         self.assertIn("adoptionAccentInk", DECK)
         self.assertIn("frame(minHeight: 44)", DECK)
         self.assertIn(".accessibilityAddTraits(isSelected", DECK)

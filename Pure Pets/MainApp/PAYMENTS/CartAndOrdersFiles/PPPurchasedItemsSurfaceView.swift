@@ -69,16 +69,10 @@ struct PPPurchasedItemsScreen: View {
                     store.requestBack()
                 }) {
                     Image(systemName: resolvedLayoutDirection == .rightToLeft ? "chevron.right" : "chevron.left")
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(Color.ppTextPrimary)
-                        .frame(width: 42, height: 42)
-                        .background(Color.ppSurfaceBase)
-                        .clipShape(Circle())
-                        .overlay(
-                            Circle()
-                                .stroke(Color.ppBorder, lineWidth: 1)
-                        )
-                        .shadow(color: Color.black.opacity(0.04), radius: 6, x: 0, y: 2)
+                        .frame(width: 44, height: 44)
+                        .ppNavigationControlSurface()
                 }
                 .buttonStyle(.plain)
             }
@@ -100,16 +94,10 @@ struct PPPurchasedItemsScreen: View {
                     store.requestRefresh()
                 }) {
                     Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(Color.ppTextPrimary)
-                        .frame(width: 42, height: 42)
-                        .background(Color.ppSurfaceBase)
-                        .clipShape(Circle())
-                        .overlay(
-                            Circle()
-                                .stroke(Color.ppBorder, lineWidth: 1)
-                        )
-                        .shadow(color: Color.black.opacity(0.04), radius: 6, x: 0, y: 2)
+                        .frame(width: 44, height: 44)
+                        .ppNavigationControlSurface()
                 }
                 .buttonStyle(.plain)
                 .disabled(store.snapshot.isInitialLoading)
@@ -119,16 +107,10 @@ struct PPPurchasedItemsScreen: View {
                 }) {
                     ZStack(alignment: .topTrailing) {
                         Image(systemName: "bag.fill")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(Color.ppPrimary)
-                            .frame(width: 42, height: 42)
-                            .background(Color.ppSurfaceBase)
-                            .clipShape(Circle())
-                            .overlay(
-                                Circle()
-                                    .stroke(Color.ppBorder, lineWidth: 1)
-                            )
-                            .shadow(color: Color.black.opacity(0.04), radius: 6, x: 0, y: 2)
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(Color.ppTextPrimary)
+                            .frame(width: 44, height: 44)
+                        .ppNavigationControlSurface()
 
                         if store.snapshot.cartBadgeCount > 0 {
                             Text("\(store.snapshot.cartBadgeCount)")

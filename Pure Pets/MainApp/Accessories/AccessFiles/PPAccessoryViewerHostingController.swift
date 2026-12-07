@@ -4,19 +4,26 @@ import UIKit
 @available(iOS 16.0, *)
 @objc(PPAccessoryViewerHostingController)
 final class PPAccessoryViewerHostingController: UIViewController {
+    private let store: PPAccessoryViewerStore
     private let contentController:
         UIHostingController<PPAccessoryViewerScreen>
 
     @objc(initWithAccessory:presenter:)
     init(accessory: PetAccessory?, presenter: UIViewController) {
-        let store = PPAccessoryViewerStore(
+        let viewerStore = PPAccessoryViewerStore(
             accessory: accessory,
             presenter: presenter
         )
+        store = viewerStore
         contentController = UIHostingController(
-            rootView: PPAccessoryViewerScreen(store: store)
+            rootView: PPAccessoryViewerScreen(store: viewerStore)
         )
         super.init(nibName: nil, bundle: nil)
+    }
+
+    /// Called after AccessViewerVC finishes its UIKit navigation transition.
+    @objc func hostTransitionDidComplete() {
+        store.markHostTransitionDidComplete()
     }
 
     @objc

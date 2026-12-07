@@ -20,4 +20,6 @@
 @interface ProfileVC : UIViewController
 @property (nonatomic, weak) id<ProfileDelegate> delegate;
 @property (nonatomic, weak) TTGSnackbar *snakBar;
+@property (nonatomic, assign) BOOL shouldFocusSavedAddressesSection;
+@property (nonatomic, assign) BOOL shouldFocusCountryField;
 @end

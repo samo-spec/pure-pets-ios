@@ -220,9 +220,10 @@ struct PPVetViewerScreen: View {
                                   action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 18, weight: .medium))
+                .font(.system(size: 17, weight: symbol.hasPrefix("chevron") ? .bold : .semibold))
+                .foregroundStyle(Color.ppTextPrimary)
                 .frame(width: 44, height: 44)
-                .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .ppNavigationControlSurface()
                 .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
         }
         .buttonStyle(PPVetDetailPressStyle())

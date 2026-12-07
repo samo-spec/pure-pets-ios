@@ -1,6 +1,8 @@
 // CountryModel.m
 #import "CountryModel.h"
 #import "CitiesManager.h"
+#import "CountryCodeModel.h"
+#import "GM.h"
  
 @implementation CountryModel
 
@@ -26,6 +28,17 @@
     return @"";
 }
 #pragma mark - User Country (Safe, Model-Based)
+
++ (NSString *)profileCountryNameForID:(NSInteger)countryID
+{
+    if (countryID <= 0) return @"";
+    for (CountryCodeModel *country in [GM getMiddleEastCountriesForLanguage:Language.currentLanguageCode]) {
+        if (country.ID == countryID) return country.country ?: @"";
+    }
+    CountryModel *country = [[CitiesManager shared] countryByID:countryID];
+    return country.name ?: @"";
+}
+
 
 + (CountryModel *)safeUserCountryModel
 {

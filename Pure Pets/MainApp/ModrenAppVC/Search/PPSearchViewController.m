@@ -26,6 +26,7 @@
 #import "PetAd.h"
 #import "SearchCacheManager.h"
 #import "ServiceModel.h"
+#import "VetModel.h"
 #import "PPPermissionHelper.h"
 #import "PPImageSearchService.h"
 #import "PPNovaChatViewController.h"
@@ -56,7 +57,11 @@ typedef NS_ENUM(NSUInteger, PPSearchSection) {
 typedef NS_ENUM(NSInteger, PPSearchSegment) {
     PPSearchSegmentAds = 0,
     PPSearchSegmentServices = 1,
-    PPSearchSegmentAccessories = 2
+    PPSearchSegmentAccessories = 2,
+    PPSearchSegmentAll = 3,
+    PPSearchSegmentFood = 4,
+    PPSearchSegmentMedicines = 5,
+    PPSearchSegmentVeterinary = 6
 };
 
 static CGFloat const kPPSearchHorizontalInset = 16.0;
@@ -250,9 +255,10 @@ PHPickerViewControllerDelegate>
 
 @property (nonatomic, assign) PPSearchSegment selectedSearchSegment;
 @property (nonatomic, strong) UIView *segmentGlassView;
-@property (nonatomic, strong) UILabel *adsBadge;
-@property (nonatomic, strong) UILabel *servicesBadge;
-@property (nonatomic, strong) UILabel *accessoriesBadge;
+@property (nonatomic, strong) UIButton *searchSourceRetryButton;
+@property (nonatomic, assign) NSInteger lastRevealedSegment;
+@property (nonatomic, assign) BOOL searchCachePartial;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, PPUniversalCellViewModel *> *resultModelsByIdentity;
 
 @property (nonatomic, strong) UIView *emptyStateView;
 @property (nonatomic, strong) UIImageView *emptyStateIconView;
@@ -320,6 +326,9 @@ PHPickerViewControllerDelegate>
     self.view.backgroundColor = UIColor.ppBackground;
     self.results = @[];
     self.allSearchResults = @[];
+    self.selectedSearchSegment = PPSearchSegmentAll;
+    self.lastRevealedSegment = NSNotFound;
+    self.resultModelsByIdentity = [NSMutableDictionary dictionary];
     self.searchQueue = dispatch_queue_create("com.purepets.search.controller", DISPATCH_QUEUE_SERIAL);
 
     [self setupBackdrop];
@@ -417,6 +426,7 @@ PHPickerViewControllerDelegate>
     [super viewDidLayoutSubviews];
     [self pp_updateSearchProgress];
     [self pp_updateSearchLayering];
+    if (self.lastRevealedSegment == NSNotFound) [self pp_updateSegmentButtonsSelectionAnimated:NO];
 }
 
 - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection
@@ -1039,8 +1049,8 @@ PHPickerViewControllerDelegate>
     rail.translatesAutoresizingMaskIntoConstraints = NO;
     rail.axis = UILayoutConstraintAxisHorizontal;
     rail.alignment = UIStackViewAlignmentFill;
-    rail.distribution = UIStackViewDistributionFillEqually;
-    rail.spacing = 0;
+    rail.distribution = UIStackViewDistributionFill;
+    rail.spacing = 4;
     rail.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     [scroller addSubview:rail];
 
@@ -1049,10 +1059,6 @@ PHPickerViewControllerDelegate>
         PPSearchSegment segment = (PPSearchSegment)[descriptor[@"segment"] integerValue];
         UIButton *button = [self pp_makeSegmentBadgeButtonWithTitle:descriptor[@"title"]
                                                            iconName:descriptor[@"icon"] segment:segment];
-        UILabel *count = [self pp_segmentCountLabelForButton:button];
-        if (segment == PPSearchSegmentAds) self.adsBadge = count;
-        else if (segment == PPSearchSegmentServices) self.servicesBadge = count;
-        else self.accessoriesBadge = count;
         [rail addArrangedSubview:button];
         [buttons addObject:button];
     }
@@ -1086,7 +1092,22 @@ PHPickerViewControllerDelegate>
     [track.layer addSublayer:segment];
     self.searchProgressTrack = track;
     self.searchProgressSegment = segment;
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[scroller,seam,track,status]];
+    UIButton *retry = [UIButton buttonWithType:UIButtonTypeSystem];
+    [retry setTitle:kLang(@"SearchUniversalRetrySources") forState:UIControlStateNormal];
+    retry.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline]
+                            scaledFontForFont:([GM boldFontWithSize:15] ?: [UIFont boldSystemFontOfSize:15])];
+    retry.titleLabel.adjustsFontForContentSizeCategory = YES;
+    retry.titleLabel.numberOfLines = 0;
+    [retry setTitleColor:UIColor.ppAccentText forState:UIControlStateNormal];
+    retry.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+    retry.accessibilityIdentifier = @"pp.search.retrySources";
+    [retry addTarget:self action:@selector(pp_retryIncompleteSearchSources) forControlEvents:UIControlEventTouchUpInside];
+    NSLayoutConstraint *retryHeight = [retry.heightAnchor constraintGreaterThanOrEqualToConstant:44];
+    retryHeight.priority = 999;
+    retryHeight.active = YES;
+    retry.hidden = YES;
+    self.searchSourceRetryButton = retry;
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[scroller,seam,track,status,retry]];
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 4;
@@ -1113,7 +1134,7 @@ PHPickerViewControllerDelegate>
         [rail.trailingAnchor constraintEqualToAnchor:scroller.contentLayoutGuide.trailingAnchor],
         [rail.heightAnchor constraintEqualToAnchor:scroller.frameLayoutGuide.heightAnchor],
         [rail.widthAnchor constraintGreaterThanOrEqualToAnchor:scroller.frameLayoutGuide.widthAnchor],
-        [scroller.heightAnchor constraintGreaterThanOrEqualToConstant:52],
+        [scroller.heightAnchor constraintGreaterThanOrEqualToConstant:56],
         equalWidth
     ]];
     self.heroCardView = header; // Compatibility anchor for existing collection layout.
@@ -1232,7 +1253,7 @@ PHPickerViewControllerDelegate>
 
 - (void)setupSearchSegment
 {
-    self.selectedSearchSegment = PPSearchSegmentAds;
+    self.selectedSearchSegment = PPSearchSegmentAll;
     [self pp_hideAllBadges];
     [self pp_updateSegmentButtonsSelectionAnimated:NO];
 }
@@ -1346,8 +1367,12 @@ PHPickerViewControllerDelegate>
 {
     NSArray<NSString *> *keys;
     switch (self.selectedSearchSegment) {
-        case PPSearchSegmentAccessories: keys = @[@"SearchDockExampleFood",@"SearchDockExampleLitter",@"SearchDockExampleToys"]; break;
+        case PPSearchSegmentAccessories: keys = @[@"SearchUniversalExampleCollar",@"SearchDockExampleLitter",@"SearchDockExampleToys"]; break;
+        case PPSearchSegmentFood: keys = @[@"SearchDockExampleFood",@"SearchUniversalExampleDogFood",@"SearchUniversalExampleTreats"]; break;
+        case PPSearchSegmentMedicines: keys = @[@"SearchUniversalExampleMedicine",@"SearchUniversalExampleVitamins",@"SearchUniversalExampleFlea"]; break;
+        case PPSearchSegmentVeterinary: keys = @[@"SearchUniversalExampleVet",@"SearchUniversalExampleClinic",@"SearchUniversalExampleHomeVisit"]; break;
         case PPSearchSegmentServices: keys = @[@"SearchDockExampleGrooming",@"SearchDockExampleBoarding",@"SearchDockExampleTraining"]; break;
+        case PPSearchSegmentAll: keys = @[@"SearchDockExampleFood",@"SearchDockExampleCats",@"SearchUniversalExampleVet"]; break;
         default: keys = @[@"SearchDockExampleCats",@"SearchDockExampleDogs",@"SearchDockExampleBirds"]; break;
     }
     NSMutableArray<NSString *> *queries = [NSMutableArray arrayWithCapacity:keys.count];
@@ -1475,20 +1500,26 @@ PHPickerViewControllerDelegate>
 
 - (void)warmUpSearchCacheIfNeeded
 {
-    __weak typeof(self) weakSelf = self;
-    [[SearchCacheManager shared] warmUpCacheIfNeeded:^{
-        __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf) {
-            return;
-        }
+    // A query joins this same warm-up, rather than searching an empty cache
+    // and mistaking an in-flight network request for zero matches.
+    [[SearchCacheManager shared] warmUpCacheIfNeeded:nil];
+}
 
-        NSString *query = [strongSelf normalizedQueryFromRawString:strongSelf.searchTextField.text];
-        if (query.length >= kPPSearchMinimumQueryLength &&
-            ![query isEqualToString:strongSelf.lastQuery]) {
-            strongSelf.lastQuery = query;
-            [strongSelf updateHeaderStateAnimated:NO];
-            [strongSelf executeSearchForQuery:query];
-        }
+- (void)pp_retryIncompleteSearchSources
+{
+    NSString *query = self.lastQuery;
+    if (query.length < kPPSearchMinimumQueryLength || [self pp_isImageSearchMode] || self.isSearching) return;
+    self.isSearching = YES;
+    NSInteger retryRequestID = ++self.currentSearchRequestID;
+    self.searchSourceRetryButton.hidden = YES;
+    [self updateHeaderStateAnimated:NO];
+    [self updateEmptyState];
+    __weak typeof(self) weakSelf = self;
+    [[SearchCacheManager shared] retryIncompleteCacheWithCompletion:^{
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf || retryRequestID != strongSelf.currentSearchRequestID ||
+            ![strongSelf.lastQuery isEqualToString:query] || [strongSelf pp_isImageSearchMode]) return;
+        [strongSelf executeSearchForQuery:query];
     }];
 }
 
@@ -1527,6 +1558,7 @@ PHPickerViewControllerDelegate>
     if ([self pp_isImageSearchMode]) {
         self.imageSearchRequestGeneration += 1;
         [self pp_clearImageSearchState];
+        self.selectedSearchSegment = PPSearchSegmentAll;
         [self pp_hideAllBadges];
     }
 
@@ -1538,6 +1570,8 @@ PHPickerViewControllerDelegate>
     self.currentSearchRequestID += 1;
     self.lastQuery = query;
     self.allSearchResults = @[];
+    [self.resultModelsByIdentity removeAllObjects];
+    self.searchCachePartial = NO;
     [self pp_hideAllBadges];
     // Never show the previous query's results or counts under a new query.
     self.isSearching = YES;
@@ -1553,36 +1587,32 @@ PHPickerViewControllerDelegate>
         [self resetSearchState];
         return;
     }
-
+    if (![self.lastQuery isEqualToString:query] || [self pp_isImageSearchMode]) return;
     [self pp_showSkeletonIfNeeded];
-
-    NSInteger requestID = self.currentSearchRequestID + 1;
-    self.currentSearchRequestID = requestID;
+    NSInteger requestID = ++self.currentSearchRequestID;
     NSString *searchToken = [query copy];
-
     __weak typeof(self) weakSelf = self;
-    dispatch_async(self.searchQueue, ^{
-        NSArray *items = [[SearchCacheManager shared] searchWithQuery:searchToken];
-        NSArray *rankedItems = [self rankedResultsFromItems:items query:searchToken];
-
-        dispatch_async(dispatch_get_main_queue(), ^{
-            __strong typeof(weakSelf) strongSelf = weakSelf;
-            if (!strongSelf) {
-                return;
-            }
-
-            BOOL isStaleRequest = (requestID != strongSelf.currentSearchRequestID);
-            BOOL isDifferentQuery = ![strongSelf.lastQuery isEqualToString:searchToken];
-            if (isStaleRequest || isDifferentQuery) {
-                return;
-            }
-
-            strongSelf.allSearchResults = rankedItems ?: @[];
-            [strongSelf updateSegmentBadgesWithItems:strongSelf.allSearchResults];
-            [strongSelf applySegmentFilter];
-            [strongSelf pp_hideSkeleton];
+    [[SearchCacheManager shared] warmUpCacheIfNeeded:^{
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf || requestID != strongSelf.currentSearchRequestID ||
+            ![strongSelf.lastQuery isEqualToString:searchToken]) return;
+        NSArray *items = [[SearchCacheManager shared] cachedSearchableItems];
+        BOOL partial = [SearchCacheManager shared].hasPartialResults;
+        dispatch_async(strongSelf.searchQueue, ^{
+            NSArray *rankedItems = [strongSelf rankedResultsFromItems:items query:searchToken];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (requestID != strongSelf.currentSearchRequestID ||
+                    ![strongSelf.lastQuery isEqualToString:searchToken] ||
+                    [strongSelf pp_isImageSearchMode]) return;
+                strongSelf.allSearchResults = rankedItems ?: @[];
+                strongSelf.searchCachePartial = partial;
+                [strongSelf.resultModelsByIdentity removeAllObjects];
+                [strongSelf updateSegmentBadgesWithItems:strongSelf.allSearchResults];
+                [strongSelf applySegmentFilter];
+                [strongSelf pp_hideSkeleton];
+            });
         });
-    });
+    }];
 }
 
 - (NSArray<id> *)rankedResultsFromItems:(NSArray<id> *)items query:(NSString *)query
@@ -1599,9 +1629,14 @@ PHPickerViewControllerDelegate>
     NSMutableArray<PPSearchRankedResult *> *scoredItems =
         [NSMutableArray arrayWithCapacity:items.count];
     for (id obj in items) {
-        NSString *searchableText = [self searchableTextForObject:obj];
-        PPSearchScore score = [PPSearchHelper pp_scoreForText:searchableText
-                                              normalizedQuery:normalizedQuery];
+        // Exact and prefix title matches outrank matches in provider metadata.
+        NSString *title = [self displayTitleForObject:obj];
+        PPSearchScore score = [PPSearchHelper pp_scoreForText:title normalizedQuery:normalizedQuery];
+        if (!score.matched || score.rank >= PPSearchRankFuzzy) {
+            PPSearchScore metadataScore = [PPSearchHelper pp_scoreForText:[self searchableTextForObject:obj]
+                                                        normalizedQuery:normalizedQuery];
+            if (!score.matched || (metadataScore.matched && metadataScore.rank < score.rank)) score = metadataScore;
+        }
         if (!score.matched) {
             continue;
         }
@@ -1648,8 +1683,10 @@ PHPickerViewControllerDelegate>
     }];
 
     NSMutableArray<id> *sortedObjects = [NSMutableArray arrayWithCapacity:scoredItems.count];
+    NSMutableSet<NSString *> *seen = [NSMutableSet set];
     for (PPSearchRankedResult *rankedResult in scoredItems) {
-        if (rankedResult.object) {
+        if (rankedResult.object && ![seen containsObject:rankedResult.stableIdentifier]) {
+            [seen addObject:rankedResult.stableIdentifier];
             [sortedObjects addObject:rankedResult.object];
         }
     }
@@ -1681,6 +1718,9 @@ PHPickerViewControllerDelegate>
     [self pp_clearImageSearchState];
     self.allSearchResults = @[];
     self.results = @[];
+    self.searchCachePartial = NO;
+    // Preserve an explicitly chosen scope during typing, including one-letter queries.
+    [self.resultModelsByIdentity removeAllObjects];
     [self pp_hideSkeleton];
     [self pp_hideAllBadges];
     [self applyResultsAnimated:NO];
@@ -1714,8 +1754,8 @@ PHPickerViewControllerDelegate>
 - (void)segmentBadgeTapped:(UIButton *)sender
 {
     PPSearchSegment segment = (PPSearchSegment)sender.tag;
-    if (segment < PPSearchSegmentAds || segment > PPSearchSegmentAccessories) {
-        segment = PPSearchSegmentAds;
+    if (segment < PPSearchSegmentAds || segment > PPSearchSegmentVeterinary) {
+        segment = PPSearchSegmentAll;
     }
 
     if (self.selectedSearchSegment != segment) {
@@ -1738,8 +1778,8 @@ PHPickerViewControllerDelegate>
     }
 
     NSInteger selectedIndex = self.selectedSearchSegment;
-    if (selectedIndex < PPSearchSegmentAds || selectedIndex > PPSearchSegmentAccessories) {
-        selectedIndex = PPSearchSegmentAds;
+    if (selectedIndex < PPSearchSegmentAds || selectedIndex > PPSearchSegmentVeterinary) {
+        selectedIndex = PPSearchSegmentAll;
     }
 
     NSMutableArray<id> *filteredItems = [NSMutableArray array];
@@ -1755,35 +1795,34 @@ PHPickerViewControllerDelegate>
 - (BOOL)object:(id)obj belongsToSegment:(PPSearchSegment)segment
 {
     switch (segment) {
+        case PPSearchSegmentAll:
+            return [obj isKindOfClass:PetAd.class] || [obj isKindOfClass:PetAccessory.class] ||
+                   [obj isKindOfClass:ServiceModel.class] || [obj isKindOfClass:VetModel.class];
         case PPSearchSegmentAds:
             return [obj isKindOfClass:PetAd.class];
         case PPSearchSegmentServices:
             return [obj isKindOfClass:ServiceModel.class];
+        case PPSearchSegmentVeterinary:
+            return [obj isKindOfClass:VetModel.class];
         case PPSearchSegmentAccessories:
-            return [obj isKindOfClass:PetAccessory.class];
+            return [obj isKindOfClass:PetAccessory.class] && ((PetAccessory *)obj).accessKindType == AccessTypeAccessory;
+        case PPSearchSegmentFood:
+            return [obj isKindOfClass:PetAccessory.class] && ((PetAccessory *)obj).accessKindType == AccessTypeFood;
+        case PPSearchSegmentMedicines:
+            return [obj isKindOfClass:PetAccessory.class] && ((PetAccessory *)obj).accessKindType == AccessTypePetMedicine;
     }
     return NO;
 }
 
 - (void)updateSegmentBadgesWithItems:(NSArray<id> *)items
 {
-    NSInteger adsCount = 0;
-    NSInteger servicesCount = 0;
-    NSInteger accessoriesCount = 0;
-
-    for (id obj in items) {
-        if ([obj isKindOfClass:PetAd.class]) {
-            adsCount += 1;
-        } else if ([obj isKindOfClass:ServiceModel.class]) {
-            servicesCount += 1;
-        } else if ([obj isKindOfClass:PetAccessory.class]) {
-            accessoriesCount += 1;
+    for (UIButton *button in self.segmentButtons) {
+        NSInteger count = 0;
+        for (id obj in items) {
+            if ([self object:obj belongsToSegment:(PPSearchSegment)button.tag]) count++;
         }
+        [self pp_updateBadge:[self pp_segmentCountLabelForButton:button] count:count];
     }
-
-    [self pp_updateBadge:self.adsBadge count:adsCount];
-    [self pp_updateBadge:self.servicesBadge count:servicesCount];
-    [self pp_updateBadge:self.accessoriesBadge count:accessoriesCount];
 }
 
 #pragma mark - View Models
@@ -1802,10 +1841,12 @@ PHPickerViewControllerDelegate>
             [seenIdentifiers addObject:identifier];
         }
 
-        PPUniversalCellViewModel *viewModel = [self viewModelForObject:obj];
-        if (viewModel) {
-            [viewModels addObject:viewModel];
+        PPUniversalCellViewModel *viewModel = self.resultModelsByIdentity[identifier];
+        if (!viewModel) {
+            viewModel = [self viewModelForObject:obj];
+            if (viewModel && identifier.length > 0) self.resultModelsByIdentity[identifier] = viewModel;
         }
+        if (viewModel) [viewModels addObject:viewModel];
     }
 
     self.results = viewModels.copy;
@@ -1824,8 +1865,14 @@ PHPickerViewControllerDelegate>
         return [[PPUniversalCellViewModel alloc] initWithModel:obj context:PPCellForServices];
     }
 
+    if ([obj isKindOfClass:VetModel.class]) {
+        return [[PPUniversalCellViewModel alloc] initWithModel:obj context:PPCellForVets];
+    }
+
     if ([obj isKindOfClass:PetAccessory.class]) {
-        return [[PPUniversalCellViewModel alloc] initWithModel:obj context:PPCellForMarket];
+        PetAccessory *product = obj;
+        return [[PPUniversalCellViewModel alloc] initWithModel:obj
+            context:(product.accessKindType == AccessTypeFood ? PPCellForFood : PPCellForMarket)];
     }
 
     return nil;
@@ -1838,7 +1885,7 @@ PHPickerViewControllerDelegate>
     if (self.results.count > 0) {
         [snapshot appendItemsWithIdentifiers:self.results];
     }
-    [self.dataSource applySnapshot:snapshot animatingDifferences:animated];
+    [self.dataSource applySnapshot:snapshot animatingDifferences:animated && !UIAccessibilityIsReduceMotionEnabled() && self.searchPresentationVisible];
 }
 
 #pragma mark - Helpers
@@ -1856,6 +1903,9 @@ PHPickerViewControllerDelegate>
         NSString *count = [NSString stringWithFormat:kLang(@"SearchHeroResultsCountFormat"),(long)self.results.count];
         status = [NSString stringWithFormat:@"%@ · %@", photo ? kLang(@"ImageSearchHeroBadge") : [self selectedSegmentTitle],count];
     }
+    BOOL partial = !photo && hasQuery && !self.isSearching && self.searchCachePartial;
+    if (partial) status = [NSString stringWithFormat:@"%@ · %@", status, kLang(@"SearchUniversalPartialResults")];
+    self.searchSourceRetryButton.hidden = !partial;
     self.heroTitleLabel.text = status;
     self.heroTitleLabel.hidden = status.length == 0;
     [self pp_updateSearchProgress];
@@ -1926,7 +1976,8 @@ PHPickerViewControllerDelegate>
         [self.searchRecoveryButton setTitle:kLang(@"ImageSearchChoosePhoto") forState:UIControlStateNormal];
     } else if (noResults) {
         self.emptyTitleLabel.text = kLang(photo ? @"ImageSearchNoResultsTitle" : @"SearchNoResultsTitle");
-        self.emptySubtitleLabel.text = kLang(photo ? @"ImageSearchNoResultsSubtitle" : @"SearchDockNoMatchesHint");
+        self.emptySubtitleLabel.text = kLang(photo ? @"ImageSearchNoResultsSubtitle" :
+            (self.searchCachePartial ? @"SearchUniversalPartialResults" : @"SearchDockNoMatchesHint"));
         [self.searchRecoveryButton setTitle:kLang(photo ? @"ImageSearchSourceTitle" : @"SearchDockChangeQuery") forState:UIControlStateNormal];
     }
     self.collectionView.hidden = visible || (photo && loading);
@@ -1936,22 +1987,7 @@ PHPickerViewControllerDelegate>
 
 - (NSString *)searchableTextForObject:(id)obj
 {
-    if ([obj isKindOfClass:PetAd.class]) {
-        PetAd *ad = (PetAd *)obj;
-        return ad.searchTitle ?: ad.adTitle ?: @"";
-    }
-
-    if ([obj isKindOfClass:PetAccessory.class]) {
-        PetAccessory *accessory = (PetAccessory *)obj;
-        return accessory.searchTitle ?: accessory.name ?: @"";
-    }
-
-    if ([obj isKindOfClass:ServiceModel.class]) {
-        ServiceModel *service = (ServiceModel *)obj;
-        return service.searchTitle ?: service.title ?: @"";
-    }
-
-    return @"";
+    return [SearchCacheManager searchableTextForObject:obj];
 }
 
 - (NSString *)displayTitleForObject:(id)obj
@@ -1967,25 +2003,19 @@ PHPickerViewControllerDelegate>
     if ([obj isKindOfClass:ServiceModel.class]) {
         return ((ServiceModel *)obj).title ?: @"";
     }
-
+    if ([obj isKindOfClass:VetModel.class]) return ((VetModel *)obj).title ?: @"";
     return @"";
 }
 
 - (NSString *)stableIdentifierForObject:(id)obj
 {
-    if ([obj isKindOfClass:PetAd.class]) {
-        return ((PetAd *)obj).adID ?: [NSString stringWithFormat:@"%p", obj];
-    }
-
-    if ([obj isKindOfClass:PetAccessory.class]) {
-        return ((PetAccessory *)obj).accessoryID ?: [NSString stringWithFormat:@"%p", obj];
-    }
-
-    if ([obj isKindOfClass:ServiceModel.class]) {
-        return ((ServiceModel *)obj).serviceID ?: [NSString stringWithFormat:@"%p", obj];
-    }
-
-    return [NSString stringWithFormat:@"%p", obj];
+    NSString *identifier = nil;
+    if ([obj isKindOfClass:PetAd.class]) identifier = ((PetAd *)obj).adID;
+    else if ([obj isKindOfClass:PetAccessory.class]) identifier = ((PetAccessory *)obj).accessoryID;
+    else if ([obj isKindOfClass:ServiceModel.class]) identifier = ((ServiceModel *)obj).serviceID;
+    else if ([obj isKindOfClass:VetModel.class]) identifier = ((VetModel *)obj).vetID;
+    return [NSString stringWithFormat:@"%@:%@", NSStringFromClass([obj class]),
+            identifier.length > 0 ? identifier : [NSString stringWithFormat:@"%p", obj]];
 }
 
 - (UILabel *)makeHeroPillLabel
@@ -2020,15 +2050,19 @@ PHPickerViewControllerDelegate>
     label.textColor = UIColor.ppTextSecondary;
     label.textAlignment = NSTextAlignmentCenter;
     label.isAccessibilityElement = NO;
-    label.hidden = YES;
+    label.text = @" ";
+    label.alpha = 0;
     return label;
 }
 
 - (void)pp_hideAllBadges
 {
-    [self pp_updateBadge:self.adsBadge count:0];
-    [self pp_updateBadge:self.servicesBadge count:0];
-    [self pp_updateBadge:self.accessoriesBadge count:0];
+    for (UIButton *button in self.segmentButtons) {
+        UILabel *badge = [self pp_segmentCountLabelForButton:button];
+        badge.text = @" ";
+        badge.alpha = 0;
+        button.accessibilityValue = nil;
+    }
 }
 
 - (void)pp_updateBadge:(UILabel *)badge count:(NSInteger)count
@@ -2037,9 +2071,9 @@ PHPickerViewControllerDelegate>
     UIView *parent = badge.superview;
     while (parent && ![parent isKindOfClass:UIButton.class]) parent = parent.superview;
     UIButton *button = (UIButton *)parent;
-    NSString *value = count > 0 ? [NSNumberFormatter localizedStringFromNumber:@(count) numberStyle:NSNumberFormatterDecimalStyle] : nil;
+    NSString *value = [NSNumberFormatter localizedStringFromNumber:@(count) numberStyle:NSNumberFormatterDecimalStyle];
     badge.text = value;
-    badge.hidden = value.length == 0;
+    badge.alpha = 1;
     button.accessibilityValue = value;
 }
 
@@ -2132,16 +2166,10 @@ PHPickerViewControllerDelegate>
 
 - (NSString *)selectedSegmentTitle
 {
-    NSInteger selectedIndex = self.selectedSearchSegment;
-    switch (selectedIndex) {
-        case PPSearchSegmentServices:
-            return kLang(@"services");
-        case PPSearchSegmentAccessories:
-            return kLang(@"Accessories");
-        case PPSearchSegmentAds:
-        default:
-            return kLang(@"Ads");
+    for (NSDictionary *descriptor in [self pp_searchSegmentDescriptors]) {
+        if ([descriptor[@"segment"] integerValue] == self.selectedSearchSegment) return descriptor[@"title"];
     }
+    return kLang(@"All") ?: @"All";
 }
 
 - (UITextField *)pp_searchTextField
@@ -2227,21 +2255,13 @@ PHPickerViewControllerDelegate>
 - (NSArray<NSDictionary<NSString *, id> *> *)pp_searchSegmentDescriptors
 {
     return @[
-        @{
-            @"title" : (kLang(@"Ads") ?: @"Ads"),
-            @"icon" : @"tag.fill",
-            @"segment" : @(PPSearchSegmentAds)
-        },
-        @{
-            @"title" : (kLang(@"services") ?: @"Services"),
-            @"icon" : @"stethoscope",
-            @"segment" : @(PPSearchSegmentServices)
-        },
-        @{
-            @"title" : (kLang(@"Accessories") ?: @"Accessories"),
-            @"icon" : @"shippingbox.fill",
-            @"segment" : @(PPSearchSegmentAccessories)
-        }
+        @{@"title": kLang(@"All") ?: @"All", @"icon": @"square.grid.2x2", @"segment": @(PPSearchSegmentAll)},
+        @{@"title": kLang(@"Accessories") ?: @"Accessories", @"icon": @"shippingbox", @"segment": @(PPSearchSegmentAccessories)},
+        @{@"title": kLang(@"Ads") ?: @"Ads", @"icon": @"pawprint", @"segment": @(PPSearchSegmentAds)},
+        @{@"title": kLang(@"Food") ?: @"Food", @"icon": @"fork.knife", @"segment": @(PPSearchSegmentFood)},
+        @{@"title": kLang(@"pet_care_medicines") ?: @"Medicines", @"icon": @"pills", @"segment": @(PPSearchSegmentMedicines)},
+        @{@"title": kLang(@"SearchUniversalVeterinary") ?: @"Veterinary", @"icon": @"stethoscope", @"segment": @(PPSearchSegmentVeterinary)},
+        @{@"title": kLang(@"services") ?: @"Services", @"icon": @"heart.text.square", @"segment": @(PPSearchSegmentServices)}
     ];
 }
 
@@ -2249,7 +2269,6 @@ PHPickerViewControllerDelegate>
                                         iconName:(NSString *)iconName
                                          segment:(PPSearchSegment)segment
 {
-    (void)iconName;
     UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
     button.translatesAutoresizingMaskIntoConstraints = NO;
     button.tag = segment;
@@ -2267,11 +2286,23 @@ PHPickerViewControllerDelegate>
     [name setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
     UILabel *count = [self makeBadgeLabel];
     count.tag = kPPSearchSegmentCountTag;
-    UIStackView *labels = [[UIStackView alloc] initWithArrangedSubviews:@[name,count]];
+    UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:iconName
+        withConfiguration:[UIImageSymbolConfiguration configurationWithTextStyle:UIFontTextStyleSubheadline scale:UIImageSymbolScaleSmall]]];
+    icon.tag = kPPSearchSegmentIconTag;
+    icon.contentMode = UIViewContentModeScaleAspectFit;
+    icon.tintColor = UIColor.ppTextSecondary;
+    icon.isAccessibilityElement = NO;
+    [icon setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    UIStackView *headline = [[UIStackView alloc] initWithArrangedSubviews:@[icon,name]];
+    headline.axis = UILayoutConstraintAxisHorizontal;
+    headline.alignment = UIStackViewAlignmentCenter;
+    headline.spacing = 5;
+    headline.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    UIStackView *labels = [[UIStackView alloc] initWithArrangedSubviews:@[headline,count]];
     labels.translatesAutoresizingMaskIntoConstraints = NO;
     labels.axis = UILayoutConstraintAxisVertical;
     labels.alignment = UIStackViewAlignmentCenter;
-    labels.spacing = 0;
+    labels.spacing = 2;
     labels.userInteractionEnabled = NO;
     UIView *indicator = [UIView new];
     indicator.translatesAutoresizingMaskIntoConstraints = NO;
@@ -2283,17 +2314,17 @@ PHPickerViewControllerDelegate>
     [button addSubview:labels];
     [button addSubview:indicator];
     [NSLayoutConstraint activateConstraints:@[
-        [button.widthAnchor constraintGreaterThanOrEqualToConstant:88],
-        [button.heightAnchor constraintGreaterThanOrEqualToConstant:52],
+        [button.widthAnchor constraintGreaterThanOrEqualToConstant:64],
+        [button.heightAnchor constraintGreaterThanOrEqualToConstant:56],
         [labels.topAnchor constraintGreaterThanOrEqualToAnchor:button.topAnchor constant:5],
         [labels.bottomAnchor constraintLessThanOrEqualToAnchor:button.bottomAnchor constant:-8],
         [labels.centerYAnchor constraintEqualToAnchor:button.centerYAnchor constant:-2],
         [labels.centerXAnchor constraintEqualToAnchor:button.centerXAnchor],
-        [labels.leadingAnchor constraintGreaterThanOrEqualToAnchor:button.leadingAnchor constant:6],
-        [labels.trailingAnchor constraintLessThanOrEqualToAnchor:button.trailingAnchor constant:-6],
+        [labels.leadingAnchor constraintGreaterThanOrEqualToAnchor:button.leadingAnchor constant:12],
+        [labels.trailingAnchor constraintLessThanOrEqualToAnchor:button.trailingAnchor constant:-12],
         [indicator.centerXAnchor constraintEqualToAnchor:button.centerXAnchor],
         [indicator.bottomAnchor constraintEqualToAnchor:button.bottomAnchor],
-        [indicator.widthAnchor constraintEqualToConstant:28],
+        [indicator.widthAnchor constraintEqualToAnchor:headline.widthAnchor],
         [indicator.heightAnchor constraintEqualToConstant:3]
     ]];
     button.isAccessibilityElement = YES;
@@ -2362,7 +2393,11 @@ PHPickerViewControllerDelegate>
         [self pp_applySegmentButton:button selected:isSelected animated:animated];
     }];
 
-    if (selectedButton != nil) {
+    // Only selection changes reveal a scope. Repeated status updates must not
+    // pull the rail away while the user is browsing the other categories.
+    if (selectedButton != nil && self.lastRevealedSegment != selectedButton.tag &&
+        selectedButton.bounds.size.width > 0 && self.segmentScrollView.bounds.size.width > 0) {
+        self.lastRevealedSegment = selectedButton.tag;
         [self pp_scrollSegmentButtonIntoView:selectedButton animated:animated];
     }
 }
@@ -2372,7 +2407,9 @@ PHPickerViewControllerDelegate>
     UILabel *name = [self pp_segmentTitleLabelForButton:button];
     UIView *rail = [button viewWithTag:kPPSearchScopeRailTag];
     button.accessibilityTraits = UIAccessibilityTraitButton | (selected ? UIAccessibilityTraitSelected : 0);
-    name.textColor = selected ? UIColor.ppTextPrimary : UIColor.ppTextSecondary;
+    UIImageView *icon = [self pp_segmentIconViewForButton:button];
+    name.textColor = selected ? UIColor.ppAccentText : UIColor.ppTextSecondary;
+    icon.tintColor = name.textColor;
     void (^changes)(void) = ^{ rail.alpha = selected ? 1.0 : 0.0; };
     if (!animated || UIAccessibilityIsReduceMotionEnabled()) changes();
     else [UIView animateWithDuration:0.16 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction animations:changes completion:nil];
@@ -2387,7 +2424,9 @@ PHPickerViewControllerDelegate>
     CGRect buttonRect = [button convertRect:button.bounds toView:self.segmentScrollView];
     CGFloat horizontalInset = 18.0;
     CGRect targetRect = CGRectInset(buttonRect, -horizontalInset, 0.0);
-    [self.segmentScrollView scrollRectToVisible:targetRect animated:animated && !UIAccessibilityIsReduceMotionEnabled()];
+    if (!CGRectContainsRect(self.segmentScrollView.bounds, buttonRect)) {
+        [self.segmentScrollView scrollRectToVisible:targetRect animated:animated && !UIAccessibilityIsReduceMotionEnabled()];
+    }
 }
 
 - (UIColor *)pp_scopeTintColorForSelectedSegment
@@ -2908,6 +2947,8 @@ PHPickerViewControllerDelegate>
         }
     }
 
+    if ([kind isEqualToString:@"food"]) return @"product";
+
     if ([kind isEqualToString:@"product"] ||
         [kind isEqualToString:@"products"] ||
         [kind isEqualToString:@"accessory"] ||
@@ -2967,6 +3008,8 @@ PHPickerViewControllerDelegate>
 
         NSMutableDictionary *ref = rawRef.mutableCopy ?: [NSMutableDictionary dictionary];
         ref[@"kind"] = kind;
+        NSString *originalKind = [[self pp_firstStringInDictionary:rawRef keys:@[@"kind", @"type", @"resultKind", @"collection"]] lowercaseString];
+        if ([originalKind isEqualToString:@"food"] && !ref[@"accessKindType"]) ref[@"accessKindType"] = @(AccessTypeFood);
         ref[@"id"] = docID;
         ref[@"docID"] = docID;
         [normalizedRefs addObject:ref.copy];
@@ -3112,6 +3155,9 @@ PHPickerViewControllerDelegate>
     self.imageSearchRequestGeneration = generation;
     self.currentSearchRequestID += 1;
     self.lastImageSearchImage = image;
+    self.selectedSearchSegment = PPSearchSegmentAll;
+    self.searchCachePartial = NO;
+    [self.resultModelsByIdentity removeAllObjects];
     self.imageSearchFailed = NO;
     if (self.pendingDebounceBlock) {
         dispatch_block_cancel(self.pendingDebounceBlock);
@@ -3252,7 +3298,6 @@ PHPickerViewControllerDelegate>
 
     self.imageSearchAllResults = viewModels.copy;
     self.allSearchResults = @[];
-    [self pp_selectBestSegmentForImageSearchRefs:safeResultRefs];
     [self pp_updateImageSearchSegmentBadgesWithRefs:safeResultRefs];
     [self pp_updateSegmentButtonsSelectionAnimated:YES];
     [self pp_applyImageSearchSegmentFilterAnimated:YES];
@@ -3280,8 +3325,8 @@ PHPickerViewControllerDelegate>
 - (void)pp_applyImageSearchSegmentFilterAnimated:(BOOL)animated
 {
     NSInteger selectedIndex = self.selectedSearchSegment;
-    if (selectedIndex < PPSearchSegmentAds || selectedIndex > PPSearchSegmentAccessories) {
-        selectedIndex = PPSearchSegmentAds;
+    if (selectedIndex < PPSearchSegmentAds || selectedIndex > PPSearchSegmentVeterinary) {
+        selectedIndex = PPSearchSegmentAll;
     }
 
     NSMutableArray<PPUniversalCellViewModel *> *filtered = [NSMutableArray array];
@@ -3304,78 +3349,36 @@ PHPickerViewControllerDelegate>
 - (BOOL)pp_imageSearchViewModel:(PPUniversalCellViewModel *)viewModel
                belongsToSegment:(PPSearchSegment)segment
 {
-    NSDictionary *ref = [viewModel.ModelObject isKindOfClass:NSDictionary.class]
-        ? (NSDictionary *)viewModel.ModelObject
-        : nil;
+    NSDictionary *ref = [viewModel.ModelObject isKindOfClass:NSDictionary.class] ? viewModel.ModelObject : nil;
     NSString *kind = [ref[@"kind"] isKindOfClass:NSString.class] ? ref[@"kind"] : nil;
-
+    NSInteger productKind = [self pp_numberFromObject:ref[@"accessKindType"]].integerValue;
+    BOOL product = [kind isEqualToString:@"product"] || [kind isEqualToString:@"medicine"];
+    BOOL medicine = [kind isEqualToString:@"medicine"] || (product && productKind == AccessTypePetMedicine);
     switch (segment) {
-        case PPSearchSegmentAds:
-            return [kind isEqualToString:@"pet_ad"] || [kind isEqualToString:@"adoption"];
-        case PPSearchSegmentAccessories:
-            return [kind isEqualToString:@"product"] || [kind isEqualToString:@"medicine"];
+        case PPSearchSegmentAll: return YES;
+        case PPSearchSegmentAds: return [kind isEqualToString:@"pet_ad"] || [kind isEqualToString:@"adoption"];
+        case PPSearchSegmentAccessories: return product && !medicine && (productKind == 0 || productKind == AccessTypeAccessory);
+        case PPSearchSegmentFood: return product && !medicine && productKind == AccessTypeFood;
+        case PPSearchSegmentMedicines: return medicine;
         case PPSearchSegmentServices:
-            return NO;
+        case PPSearchSegmentVeterinary: return NO;
     }
     return NO;
 }
 
 - (void)pp_updateImageSearchSegmentBadgesWithRefs:(NSArray<NSDictionary *> *)refs
 {
-    NSInteger adsCount = 0;
-    NSInteger accessoriesCount = 0;
-
-    for (NSDictionary *ref in refs) {
-        if (![ref isKindOfClass:NSDictionary.class]) {
-            continue;
+    (void)refs;
+    // Count the deduplicated renderable models rather than raw provider refs.
+    for (UIButton *button in self.segmentButtons) {
+        NSInteger count = 0;
+        for (PPUniversalCellViewModel *model in self.imageSearchAllResults) {
+            if ([self pp_imageSearchViewModel:model belongsToSegment:(PPSearchSegment)button.tag]) count++;
         }
-        NSString *kind = [ref[@"kind"] isKindOfClass:NSString.class] ? ref[@"kind"] : nil;
-        if ([kind isEqualToString:@"pet_ad"] || [kind isEqualToString:@"adoption"]) {
-            adsCount += 1;
-        } else if ([kind isEqualToString:@"product"] || [kind isEqualToString:@"medicine"]) {
-            accessoriesCount += 1;
-        }
+        [self pp_updateBadge:[self pp_segmentCountLabelForButton:button] count:count];
     }
-
-    [self pp_updateBadge:self.adsBadge count:adsCount];
-    [self pp_updateBadge:self.servicesBadge count:0];
-    [self pp_updateBadge:self.accessoriesBadge count:accessoriesCount];
 }
 
-- (void)pp_selectBestSegmentForImageSearchRefs:(NSArray<NSDictionary *> *)refs
-{
-    NSInteger currentCount = [self pp_countImageSearchRefs:refs forSegment:self.selectedSearchSegment];
-    if (currentCount > 0) {
-        return;
-    }
-
-    NSInteger adsCount = [self pp_countImageSearchRefs:refs forSegment:PPSearchSegmentAds];
-    NSInteger accessoriesCount = [self pp_countImageSearchRefs:refs forSegment:PPSearchSegmentAccessories];
-
-    self.selectedSearchSegment = (adsCount > 0 || accessoriesCount == 0)
-        ? PPSearchSegmentAds
-        : PPSearchSegmentAccessories;
-}
-
-- (NSInteger)pp_countImageSearchRefs:(NSArray<NSDictionary *> *)refs
-                          forSegment:(PPSearchSegment)segment
-{
-    NSInteger count = 0;
-    for (NSDictionary *ref in refs) {
-        if (![ref isKindOfClass:NSDictionary.class]) {
-            continue;
-        }
-        NSString *kind = [ref[@"kind"] isKindOfClass:NSString.class] ? ref[@"kind"] : nil;
-        if (segment == PPSearchSegmentAds &&
-            ([kind isEqualToString:@"pet_ad"] || [kind isEqualToString:@"adoption"])) {
-            count += 1;
-        } else if (segment == PPSearchSegmentAccessories &&
-                   ([kind isEqualToString:@"product"] || [kind isEqualToString:@"medicine"])) {
-            count += 1;
-        }
-    }
-    return count;
-}
 
 - (void)pp_setImageSearchLoading:(BOOL)loading
 {
@@ -3655,6 +3658,9 @@ PHPickerViewControllerDelegate>
     refWithDoc[@"kind"] = kind;
     refWithDoc[@"id"] = docID;
     refWithDoc[@"docID"] = docID;
+    NSNumber *productKind = [self pp_numberFromObject:safeRef[@"accessKindType"]] ?:
+                            [self pp_numberFromObject:safeLightResult[@"accessKindType"]];
+    if (productKind) refWithDoc[@"accessKindType"] = productKind;
 
     NSString *title = [self pp_firstStringInDictionary:safeLightResult
                                                   keys:@[@"title", @"name", @"nameEn", @"adTitle", @"details", @"desc", @"description"]];
@@ -3729,7 +3735,9 @@ PHPickerViewControllerDelegate>
         vm.isVideoMedia = isVideo;
         vm.videoURL = isVideo ? videoURL : @"";
         vm.videoThumbnailURL = isVideo ? videoThumbnailURL : @"";
-        vm.badgeText = kLang(@"Accessories");
+        vm.badgeText = [kind isEqualToString:@"medicine"] || productKind.integerValue == AccessTypePetMedicine
+            ? kLang(@"pet_care_medicines")
+            : (productKind.integerValue == AccessTypeFood ? kLang(@"Food") : kLang(@"Accessories"));
         vm.availabilityText = @"";
         vm.preferredAspectRatio = [self pp_imageSearchAspectRatioFromMetadata:mediaMetadata fallback:0.78];
         vm.ModelObject = refWithDoc;

@@ -1,4 +1,5 @@
 #import "AddNewAccessory.h"
+#import "PPAuthScaffoldView.h"
 #import "PPImageCollection.h"
 #import "PPFormEngine.h"
 #import "UserManager.h"
@@ -537,10 +538,13 @@ typedef NS_ENUM(NSInteger, PPAccessoryFieldKind) {
     NSString *bt = (self.formMode == AccessFormModeEdit)
         ? [self pp_localizedStringForKey:@"saveChanges" fallback:@"Save"]
         : [self pp_localizedStringForKey:@"postAd" fallback:@"Post"];
-    self.saveButton = [PPButtonHelper pp_buttonWithTitle:bt font:[GM fontWithSize:17] imageName:@"" target:self config:[UIButtonConfiguration tintedButtonConfiguration] action:@selector(uploadAd)];
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:self.saveButton];
+    self.saveButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [self.saveButton setTitle:bt forState:UIControlStateNormal];
+    [PPAuthScaffoldView applyNavigationButtonStyleToButton:self.saveButton];
+    [self.saveButton addTarget:self action:@selector(uploadAd) forControlEvents:UIControlEventTouchUpInside];
+    self.navigationItem.rightBarButtonItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:self.saveButton];
     UIButton *backBtn = [self pp_ButtonWithSystemName:PPChevronName action:@selector(onBack)];
-    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:backBtn];
+    self.navigationItem.leftBarButtonItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:backBtn];
     [self pp_setSubmitEnabled:!self.isSubmittingAccessory];
 }
 

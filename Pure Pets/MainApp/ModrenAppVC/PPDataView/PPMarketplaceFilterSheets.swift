@@ -96,14 +96,8 @@ struct PPMarketplaceCategorySheet: View {
                     .foregroundStyle(Color.ppMarketplaceTextPrimary)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .background(
-                        Color.ppMarketplaceSurface,
-                        in: Capsule()
-                    )
-                    .overlay {
-                        Capsule()
-                            .strokeBorder(Color.ppMarketplaceSeparator.opacity(0.35), lineWidth: 0.8)
-                    }
+                    .frame(minWidth: 44, minHeight: 44)
+                    .ppNavigationControlSurface()
             }
             .buttonStyle(.plain)
 
@@ -117,7 +111,7 @@ struct PPMarketplaceCategorySheet: View {
             Spacer(minLength: PPSpace.xs)
 
             Color.clear
-                .frame(width: 58, height: 36)
+                .frame(width: 58, height: 44)
         }
         .padding(.horizontal, PPSpace.screenMargin)
         .padding(.top, 8)
@@ -1601,14 +1595,8 @@ struct PPMarketplaceProviderSheet: View {
                     .foregroundStyle(Color.ppMarketplaceTextPrimary)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .background(
-                        Color.ppMarketplaceSurface,
-                        in: Capsule()
-                    )
-                    .overlay {
-                        Capsule()
-                            .strokeBorder(Color.ppMarketplaceSeparator.opacity(0.35), lineWidth: 0.8)
-                    }
+                    .frame(minWidth: 44, minHeight: 44)
+                    .ppNavigationControlSurface()
             }
             .buttonStyle(.plain)
 
@@ -1622,7 +1610,7 @@ struct PPMarketplaceProviderSheet: View {
             Spacer(minLength: PPSpace.xs)
 
             Color.clear
-                .frame(width: 58, height: 36)
+                .frame(width: 58, height: 44)
         }
         .padding(.horizontal, PPSpace.screenMargin)
         .padding(.top, 8)

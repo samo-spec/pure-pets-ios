@@ -81,8 +81,11 @@ class HomePureLensContract(unittest.TestCase):
         self.assertIn("isPressed && motionReady && !reduceMotion", self.card)
         self.assertIn("reduceMotion ? nil :", self.card)
         self.assertIn(".allowsHitTesting(false)", self.card)
-        for token in ("private struct HomeLensOpticalBackground", "private struct HomeLensOpticalContour: Shape", "var animatableData: CGFloat", ".task(id: canAnimate)", "scenePhase == .active", "!reduceMotion", "!reduceTransparency", ".onDisappear", "Task.isCancelled"):
+        for token in ("private struct HomeLensOpticalBackground", "private struct HomeLensOpticalContour: Shape", "HomeLensOpticalContour(phase: 0, index: index)", "homeVerticalScrollActive", ".onChange(of: scrollActive)", ".onDisappear(perform: settleFocus)", "transaction.disablesAnimations = true", "withAnimation(.easeOut(duration: 0.28))"):
             self.assertIn(token, self.card)
+        optical = self.card.split("private struct HomeLensOpticalBackground: View", 1)[1].split("private struct HomeLensOpticalContour:", 1)[0]
+        self.assertNotIn(".task(", optical)
+        self.assertNotIn("withAnimation", optical)
         for clock in ("TimelineView(", "repeatForever(", "Timer.", "CADisplayLink"):
             self.assertNotIn(clock, self.card)
 

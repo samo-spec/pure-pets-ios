@@ -86,7 +86,9 @@ public struct PPRootBottomOverlayView: View {
                                     .accessibilityHidden(true)
                             }
                             .transition(
-                                reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity)
+                                PPCommandDeckMotion.dockTransition(
+                                    reduceMotion: reduceMotion
+                                )
                             )
                         }
                     }

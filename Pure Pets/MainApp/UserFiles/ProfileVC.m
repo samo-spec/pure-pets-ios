@@ -6,6 +6,7 @@
 //
 
 #import "ProfileVC.h"
+#import "PPAuthScaffoldView.h"
 #import "PPPermissionHelper.h"
 #import "PPVerificationCodeViewController.h"
 #import "PPSelectOptionViewController.h"
@@ -77,24 +78,25 @@ static CGFloat PPProfileBottomBarClearance(void) {
     _currentFormEngineView = formEngineView;
 
     formEngineView.translatesAutoresizingMaskIntoConstraints = NO;
-    formEngineView.backgroundColor = AppForgroundColr;
-    formEngineView.layer.cornerRadius = PPCornerCard;
-    formEngineView.layer.borderWidth = 0.5;
-    [formEngineView pp_setBorderColor:[UIColor.separatorColor colorWithAlphaComponent:0.13]];
+    formEngineView.backgroundColor = UIColor.clearColor;
+    formEngineView.layer.cornerRadius = 0;
+    formEngineView.layer.borderWidth = 0;
+    [formEngineView pp_setBorderColor:UIColor.clearColor];
     formEngineView.layer.cornerCurve = kCACornerCurveContinuous;
     [self.contentView addSubview:formEngineView];
 
     [NSLayoutConstraint activateConstraints:@[
-        [formEngineView.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:4.0],
-        [formEngineView.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-8.0],
-        [formEngineView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16.0],
-        [formEngineView.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16.0]
+        [formEngineView.topAnchor constraintEqualToAnchor:self.contentView.topAnchor],
+        [formEngineView.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-10.0],
+        [formEngineView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:20.0],
+        [formEngineView.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-20.0]
     ]];
 }
 
 @end
 
 @interface ProfileVC ()<UITableViewDelegate, UITableViewDataSource, UITextFieldDelegate, UITextViewDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate, AddressFormVCDelegate, TOCropViewControllerDelegate, PHPickerViewControllerDelegate>
+- (void)pp_scrollToProfileSection:(NSInteger)section;
 @property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, strong) PPFormEngineView *detailsFormView;
 @property (nonatomic, strong) PPFormEngineView *contactFormView;
@@ -104,11 +106,14 @@ static CGFloat PPProfileBottomBarClearance(void) {
 @property (nonatomic, strong) NSMutableArray<CountryCodeModel *> *contriesArray;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, id> *formDataArray;
 @property (nonatomic, strong) CountryCodeModel *selectedCountry;
+@property (nonatomic, assign) BOOL profileCountryConfirmed;
 
 @property (nonatomic, copy) NSString *draftUserName;
 @property (nonatomic, copy) NSString *draftFirstName;
 @property (nonatomic, copy) NSString *draftLastName;
 @property (nonatomic, copy) NSString *draftUserEmail;
+@property (nonatomic, copy) NSString *pendingVerificationEmail;
+@property (nonatomic, copy) NSString *pendingVerificationUID;
 @property (nonatomic, copy) NSString *draftUserAbout;
 @property (nonatomic, copy) NSString *draftMobileLocal;
 
@@ -128,6 +133,10 @@ static CGFloat PPProfileBottomBarClearance(void) {
 @property (nonatomic, strong) UILabel *headerMetaLabel;
 @property (nonatomic, strong) UILabel *headerDraftStatusLabel;
 @property (nonatomic, strong) UIStackView *profileWorkspaceShortcuts;
+@property (nonatomic, strong) UIButton *profileAddressesShortcut;
+@property (nonatomic, strong) UIButton *profilePetsShortcut;
+@property (nonatomic, assign) BOOL didLoadPetCount;
+@property (nonatomic, strong) UIButton *profileSaveAction;
 @property (nonatomic, strong) RoundedImageViewWithShadow *avatarIMV;
 @property (nonatomic, strong) UIButton *addPhotoBtn;
 @property (nonatomic, strong, nullable) UIImage *pendingAvatarImage;
@@ -175,15 +184,10 @@ static CGFloat PPProfileBottomBarClearance(void) {
 
 - (void)pp_applyProfileHeroBackgroundPalette
 {
-    self.headerCardView.backgroundColor = AppForgroundColr;
-    self.headerCardView.layer.borderWidth = 0.5;
-    [self.headerCardView pp_setBorderColor:[self pp_profileSurfaceBorderColor]];
+    // Identity belongs to the canvas, not a decorative hero card.
+    self.headerCardView.backgroundColor = UIColor.clearColor;
+    self.headerCardView.layer.borderWidth = 0;
     self.headerCardView.layer.shadowOpacity = 0;
-    UIColor *accent = [[self pp_profileHeroAccentColor] resolvedColorWithTraitCollection:self.traitCollection];
-    CGFloat strength = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark ? 0.10 : 0.035;
-    self.profileIdentityAtmosphere.colors = @[(id)[accent colorWithAlphaComponent:strength].CGColor,
-                                              (id)[accent colorWithAlphaComponent:0.025].CGColor,
-                                              (id)UIColor.clearColor.CGColor];
 }
 
 - (void)pp_applyProfileCanvasBackground
@@ -288,8 +292,12 @@ static CGFloat PPProfileBottomBarClearance(void) {
     __weak typeof(self) weakSelf = self;
     [[UserManager sharedManager] fetchPetProfilesForCurrentUserWithCompletion:^(NSArray<PPPetProfile *> * _Nullable pets, NSError * _Nullable error) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            weakSelf.petProfilesCount = pets.count;
+            if (!error) {
+                weakSelf.petProfilesCount = pets.count;
+                weakSelf.didLoadPetCount = YES;
+            }
             if (weakSelf.isViewLoaded) {
+                [weakSelf pp_refreshProfileWorkspaceShortcuts];
                 // Use reloadData to avoid NSInternalInconsistencyException when the
                 // address listener has already mutated self.addresses (section 2 row
                 // count) between the prior reloadData and this callback.
@@ -312,6 +320,19 @@ static CGFloat PPProfileBottomBarClearance(void) {
     for (UITableViewCell *cell in self.tableView.visibleCells) {
         [self pp_finishDisplayAnimationStateForCell:cell];
     }
+
+    if (self.shouldFocusCountryField) {
+        self.shouldFocusCountryField = NO;
+        [self.tableView layoutIfNeeded];
+        [self pp_scrollToProfileSection:PPProfileSectionDetails];
+        [self pp_presentCountryPicker];
+    }
+
+    if (self.shouldFocusSavedAddressesSection) {
+        self.shouldFocusSavedAddressesSection = NO;
+        [self.tableView layoutIfNeeded];
+        [self pp_scrollToProfileSection:PPProfileSectionAddresses];
+    }
 }
 
 - (void)viewWillDisappear:(BOOL)animated
@@ -329,7 +350,6 @@ static CGFloat PPProfileBottomBarClearance(void) {
 - (void)viewWillLayoutSubviews
 {
     [super viewWillLayoutSubviews];
-    [self pp_refreshProfileHeaderContent];
     CGFloat headerWidth = CGRectGetWidth(self.tableView.bounds);
     if (headerWidth <= 0.0) {
         headerWidth = CGRectGetWidth(self.view.bounds);
@@ -348,7 +368,6 @@ static CGFloat PPProfileBottomBarClearance(void) {
         headerBounds.size.width = headerWidth;
         self.headerRoot.bounds = headerBounds;
     }
-    self.profileWorkspaceShortcuts.axis = stackVertically ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
     [self.headerRoot setNeedsLayout];
     [self.headerRoot layoutIfNeeded];
     CGFloat headerHeight = [self.headerRoot systemLayoutSizeFittingSize:CGSizeMake(headerWidth, UILayoutFittingCompressedSize.height)
@@ -581,21 +600,21 @@ static CGFloat PPProfileBottomBarClearance(void) {
 // SOV11 Identity Passport: calm, legible editing surfaces scoped to this screen.
 - (UIColor *)pp_profileFieldSurfaceColor
 {
-    return [UIColor ppSecondarySurface];
+    return [UIColor ppSurface];
 }
 
 - (PPFormStyle *)pp_profileFormStyle
 {
     PPFormStyle *style = [PPFormStyle defaultStyle];
-    // Keep standard error sizing; the host supplies a single section surface.
+    // One surface per editable field. Keep the non-grouped error layout.
     style.groupedMode = NO;
     style.hideAccentStrip = YES;
     style.cardBackgroundColor = UIColor.clearColor;
     style.cardBorderColor = UIColor.clearColor;
     style.cardBorderWidth = 0.0;
     style.fieldBackgroundColor = [self pp_profileFieldSurfaceColor];
-    style.fieldBorderColor = [self pp_profileSurfaceBorderColor];
-    style.fieldBorderWidth = 0.5;
+    style.fieldBorderColor = [UIColor ppSurfaceBorder];
+    style.fieldBorderWidth = 1.0 / UIScreen.mainScreen.scale;
     style.accentColor = AppPrimaryClr;
     style.primaryTextColor = AppPrimaryTextClr ?: UIColor.labelColor;
     style.secondaryTextColor = UIColor.secondaryLabelColor;
@@ -603,18 +622,18 @@ static CGFloat PPProfileBottomBarClearance(void) {
     style.inputFont = [GM MidFontWithSize:PPFontBody];
     style.placeholderFont = [GM MidFontWithSize:PPFontBody];
     style.errorFont = [GM MidFontWithSize:PPFontFootnote];
-    style.fieldCornerRadius = PPCornerSmall;
-    style.fieldLeading = PPSpaceMD;
-    style.fieldTrailing = PPSpaceMD;
-    style.accentTop = PPSpaceSM;
-    style.titleToFieldSpacing = PPSpaceXS;
-    style.fieldHorizontalInset = PPSpaceMD;
-    style.fieldTopInset = PPSpaceSM;
-    style.fieldBottomInset = PPSpaceSM;
-    style.rowBottomInset = 3.0;
-    style.errorTopSpacing = 4.0;
-    style.stackSpacing = 4.0;
-    style.minimumSingleLineFieldHeight = PPTouchTargetMin;
+    style.fieldCornerRadius = 12;
+    style.fieldLeading = 0;
+    style.fieldTrailing = 0;
+    style.accentTop = 2;
+    style.titleToFieldSpacing = 6;
+    style.fieldHorizontalInset = 14;
+    style.fieldTopInset = 10;
+    style.fieldBottomInset = 10;
+    style.rowBottomInset = 3;
+    style.errorTopSpacing = 4;
+    style.stackSpacing = 10;
+    style.minimumSingleLineFieldHeight = 48;
     style.minimumTextViewFieldHeight = 84.0;
     style.shadowOpacity = 0.0;
     style.shadowRadius = 0.0;
@@ -685,16 +704,9 @@ static CGFloat PPProfileBottomBarClearance(void) {
         [self markFormAsEdited];
     };
 
-    [self.detailsFormView setFields:@[username, firstname, lastname]];
-
-    // --- Contact Details Form ---
-    NSString *countryName = [self pp_trimmedString:self.selectedCountry.country];
-    if (countryName.length == 0) {
-        countryName = kLang(@"TapToSelect") ?: @"Tap to Select";
-    }
-
+    NSString *countryName = self.profileCountryConfirmed ? [self pp_trimmedString:self.selectedCountry.country] : @"";
     PPFormFieldConfig *country = [PPFormFieldConfig fieldWithIdentifier:@"country"
-                                                                  title:(kLang(@"code_Palce") ?: @"Country Code")
+                                                                  title:(kLang(@"profile_overview_country") ?: @"Country")
                                                             placeholder:(kLang(@"TapToSelect") ?: @"Tap to Select")
                                                               inputType:PPFormInputTypePicker];
     country.value = countryName;
@@ -704,6 +716,9 @@ static CGFloat PPProfileBottomBarClearance(void) {
         [self pp_presentCountryPicker];
     };
 
+    [self.detailsFormView setFields:@[username, firstname, lastname, country]];
+
+    // --- Contact Details Form ---
     PPFormFieldConfig *mobile = [PPFormFieldConfig fieldWithIdentifier:@"mobile"
                                                                  title:(kLang(@"MobileNo_Palce") ?: @"Mobile Number")
                                                            placeholder:(kLang(@"MobileNo_Palce") ?: @"Mobile Number")
@@ -753,7 +768,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
         [self markFormAsEdited];
     };
 
-    [self.contactFormView setFields:@[country, mobile, email, about]];
+    [self.contactFormView setFields:@[mobile, email, about]];
     [self pp_applyProfileFieldAccessibility];
 }
 
@@ -784,6 +799,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
 {
     self.contriesArray = [GM getMiddleEastCountriesForLanguage:[Language currentLanguageCode]];
     self.selectedCountry = [self pp_resolvedSelectedCountry];
+    self.profileCountryConfirmed = PPCurrentUser.CountryID > 0 && self.selectedCountry.ID == PPCurrentUser.CountryID;
     [self pp_loadDraftValuesFromUser:PPCurrentUser];
     [self setformDataArray:@(self.selectedCountry.ID) forKey:@"CountryID"];
 }
@@ -803,12 +819,6 @@ static CGFloat PPProfileBottomBarClearance(void) {
     CountryCodeModel *countryByLocale = localeISO.length > 0 ? [self pp_countryWithISOCode:localeISO] : nil;
 
     CountryCodeModel *resolved = countryByID ?: countryByMobile ?: countryByCarrier ?: countryByCurrent ?: countryByLocale ?: [self pp_qatarCountry];
-    if (countryByID && countryByMobile && ![[self pp_trimmedString:countryByID.phoneCode] isEqualToString:[self pp_trimmedString:countryByMobile.phoneCode]]) {
-        NSString *storedMobile = [self pp_trimmedString:PPCurrentUser.MobileNo];
-        if ([storedMobile hasPrefix:[self pp_trimmedString:countryByMobile.phoneCode]]) {
-            resolved = countryByMobile;
-        }
-    }
     return resolved ?: [self pp_qatarCountry];
 }
 
@@ -817,7 +827,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
     self.draftUserName = [self pp_trimmedString:user.UserName];
     self.draftFirstName = [self pp_trimmedString:user.FirstName];
     self.draftLastName = [self pp_trimmedString:user.LastName];
-    self.draftUserEmail = [self pp_trimmedString:user.UserEmail];
+    self.draftUserEmail = [self pp_trimmedString:[FIRAuth auth].currentUser.email];
     self.draftUserAbout = [self pp_trimmedString:user.UserAbout];
 
     NSString *storedMobile = [self pp_trimmedString:user.MobileNo];
@@ -832,6 +842,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
 {
     self.suppressEditTracking = YES;
     self.selectedCountry = [self pp_resolvedSelectedCountry];
+    self.profileCountryConfirmed = PPCurrentUser.CountryID > 0 && self.selectedCountry.ID == PPCurrentUser.CountryID;
     [self pp_loadDraftValuesFromUser:PPCurrentUser];
     [self pp_rebuildFormEngineFields];
     [self.formDataArray removeAllObjects];
@@ -874,7 +885,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
         @"userEmail": [[self pp_trimmedString:self.draftUserEmail] lowercaseString] ?: @"",
         @"userAbout": [self pp_trimmedString:self.draftUserAbout] ?: @"",
         @"mobileLocal": [self pp_trimmedString:self.draftMobileLocal] ?: @"",
-        @"countryID": @((long)(country ? country.ID : 0))
+        @"countryID": @((long)(self.profileCountryConfirmed && country ? country.ID : 0))
     };
 }
 
@@ -900,13 +911,13 @@ static CGFloat PPProfileBottomBarClearance(void) {
 {
     BOOL hasChanges = [self pp_hasPendingProfileChanges];
     self.showingSave = hasChanges;
-    self.headerDraftStatusLabel.text = kLang((hasChanges ? @"profile_workspace_unsaved" : @"profile_workspace_no_changes"));
-    self.headerDraftStatusLabel.textColor = hasChanges ? [UIColor ppAccentText] : AppSecondaryTextClr;
-    self.navigationItem.rightBarButtonItem = nil;
-    if (hasChanges) {
-        [self pp_showSaveButton];
+    self.headerDraftStatusLabel.text = kLang(self.isSavingProfile ? @"Saving" :
+        (hasChanges ? @"profile_workspace_unsaved" : @"profile_workspace_no_changes"));
+    self.headerDraftStatusLabel.textColor = hasChanges ? [UIColor ppAccentText] : UIColor.secondaryLabelColor;
+    if (hasChanges && !self.isSavingProfile) {
+        if (!self.profileSaveAction) [self pp_showSaveButton];
+        else [self pp_navBarHideButtonForKey:@"saveOrLogout" hidden:NO animated:NO];
     } else {
-        [self pp_navBarRemoveButtonForKey:@"saveOrLogout"];
         [self pp_navBarHideButtonForKey:@"saveOrLogout" hidden:YES animated:NO];
     }
 }
@@ -949,17 +960,28 @@ static CGFloat PPProfileBottomBarClearance(void) {
 {
     self.navigationItem.rightBarButtonItem = nil;
 
-    UIButton *saveButton = [self pp_ButtonWithSystemName:@"checkmark" action:@selector(updateUserData)];
+    UIButton *saveButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [saveButton setImage:[UIImage systemImageNamed:@"checkmark"] forState:UIControlStateNormal];
+    [saveButton addTarget:self action:@selector(updateUserData) forControlEvents:UIControlEventTouchUpInside];
+    saveButton.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    [PPAuthScaffoldView applyNavigationButtonStyleToButton:saveButton];
+    [saveButton setPreferredSymbolConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17.0 weight:UIImageSymbolWeightSemibold] forImageInState:UIControlStateNormal];
     saveButton.accessibilityLabel = kLang(@"Save");
     [self pp_navBarRemoveButtonForKey:@"saveOrLogout"];
     [self pp_navBarAddActionButton:saveButton key:@"saveOrLogout"];
+    self.profileSaveAction = saveButton;
 }
 
 - (void)pp_showLogoutButton
 {
     self.navigationItem.rightBarButtonItem = nil;
 
-    UIButton *logoutButton = [self pp_ButtonWithSystemName:@"power" action:@selector(logoutTapped)];
+    UIButton *logoutButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [logoutButton setImage:[UIImage systemImageNamed:@"power"] forState:UIControlStateNormal];
+    [logoutButton addTarget:self action:@selector(logoutTapped) forControlEvents:UIControlEventTouchUpInside];
+    logoutButton.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    [PPAuthScaffoldView applyNavigationButtonStyleToButton:logoutButton];
+    [logoutButton setPreferredSymbolConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17.0 weight:UIImageSymbolWeightSemibold] forImageInState:UIControlStateNormal];
     logoutButton.accessibilityLabel = kLang(@"logout");
     [self pp_navBarRemoveButtonForKey:@"saveOrLogout"];
     [self pp_navBarAddActionButton:logoutButton key:@"saveOrLogout"];
@@ -975,7 +997,15 @@ static CGFloat PPProfileBottomBarClearance(void) {
         self.navigationItem.backButtonTitle = @"";
     }
 
-    [self pp_navBarApplyBase:PPNavBarBaseLayoutAuto button:nil title:kLang(@"UserProfile") showBack:YES];
+    [self pp_navBarApplyBase:PPNavBarBaseLayoutAuto button:nil title:kLang(@"UserProfile") showBack:NO];
+    self.profileSaveAction = nil;
+    UIButton *backButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [backButton setImage:[UIImage systemImageNamed:([Language isRTL] ? @"chevron.right" : @"chevron.left")] forState:UIControlStateNormal];
+    [backButton addTarget:self action:@selector(onBack) forControlEvents:UIControlEventTouchUpInside];
+    backButton.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    [PPAuthScaffoldView applyNavigationButtonStyleToButton:backButton];
+    backButton.accessibilityLabel = kLang(@"Back");
+    [self pp_navBarAddLeftButton:backButton key:kPPKeyBaseBack];
     [self pp_refreshRightNavSaveState];
 }
 
@@ -986,6 +1016,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
     self.navigationItem.leftBarButtonItem = nil;
     [self pp_navBarHideButtonForKey:@"saveOrLogout" hidden:isSaving animated:NO];
     self.tableView.userInteractionEnabled = !isSaving;
+    [self pp_refreshRightNavSaveState];
 }
 
 #pragma mark - Header
@@ -1005,267 +1036,208 @@ static CGFloat PPProfileBottomBarClearance(void) {
     configuration.title = title;
     configuration.image = [UIImage systemImageNamed:symbol];
     configuration.imagePlacement = NSDirectionalRectEdgeLeading;
-    configuration.imagePadding = PPSpaceSM;
+    configuration.imagePadding = 12;
     configuration.titleLineBreakMode = NSLineBreakByWordWrapping;
-    configuration.baseForegroundColor = [UIColor ppAccentText];
-    configuration.background.backgroundColor = [UIColor ppSecondarySurface];
-    configuration.background.cornerRadius = PPCornerSmall;
+    configuration.baseForegroundColor = [UIColor ppTextPrimary];
+    configuration.background.backgroundColor = [UIColor ppSurface];
+    configuration.background.strokeColor = [UIColor ppSurfaceBorder];
+    configuration.background.strokeWidth = 1.0 / UIScreen.mainScreen.scale;
+    configuration.background.cornerRadius = 12;
     configuration.cornerStyle = UIButtonConfigurationCornerStyleFixed;
-    configuration.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceSM, PPSpaceMD, PPSpaceSM, PPSpaceMD);
+    configuration.contentInsets = NSDirectionalEdgeInsetsMake(10, 14, 10, 14);
     UIButton *button = [UIButton buttonWithConfiguration:configuration primaryAction:nil];
     button.tag = section;
+    button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+    button.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     button.configurationUpdateHandler = ^(UIButton *control) {
         UIButtonConfiguration *updated = [control.configuration copy];
-        UIFont *base = [GM boldFontWithSize:PPFontSubheadline];
-        UIFont *scaled = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline] scaledFontForFont:base compatibleWithTraitCollection:control.traitCollection];
+        UIFont *base = [GM boldFontWithSize:16] ?: [UIFont boldSystemFontOfSize:16];
+        UIFont *scaled = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody] scaledFontForFont:base compatibleWithTraitCollection:control.traitCollection];
         updated.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *attributes) {
             NSMutableDictionary *result = [attributes mutableCopy];
             result[NSFontAttributeName] = scaled;
             return result;
         };
+        updated.baseForegroundColor = control.highlighted ? [UIColor ppAccentText] : [UIColor ppTextPrimary];
         control.configuration = updated;
     };
-    [button.heightAnchor constraintGreaterThanOrEqualToConstant:PPTouchTargetMin].active = YES;
+    [button.heightAnchor constraintGreaterThanOrEqualToConstant:48].active = YES;
     [button addTarget:self action:@selector(pp_jumpToProfileSection:) forControlEvents:UIControlEventTouchUpInside];
     return button;
 }
 
+- (void)pp_refreshProfileWorkspaceShortcuts
+{
+    UIButtonConfiguration *addresses = [self.profileAddressesShortcut.configuration copy];
+    addresses.title = [NSString stringWithFormat:@"%@ · %@", kLang(@"profile_workspace_addresses"),
+        [NSNumberFormatter localizedStringFromNumber:@(self.addresses.count) numberStyle:NSNumberFormatterDecimalStyle]];
+    if (![self.profileAddressesShortcut.configuration.title isEqualToString:addresses.title])
+        self.profileAddressesShortcut.configuration = addresses;
+    UIButtonConfiguration *pets = [self.profilePetsShortcut.configuration copy];
+    pets.title = self.didLoadPetCount ? [NSString stringWithFormat:@"%@ · %@", kLang(@"profile_workspace_pets"),
+        [NSNumberFormatter localizedStringFromNumber:@(self.petProfilesCount) numberStyle:NSNumberFormatterDecimalStyle]] : kLang(@"profile_workspace_pets");
+    if (![self.profilePetsShortcut.configuration.title isEqualToString:pets.title])
+        self.profilePetsShortcut.configuration = pets;
+}
+
 - (void)pp_jumpToProfileSection:(UIButton *)sender
 {
-    NSInteger section = sender.tag;
+    [self pp_scrollToProfileSection:sender.tag];
+}
+
+- (void)pp_scrollToProfileSection:(NSInteger)section
+{
     if (self.isSavingProfile || section < 0 || section >= self.tableView.numberOfSections ||
         [self.tableView numberOfRowsInSection:section] == 0) return;
     [self.view endEditing:YES];
-    NSIndexPath *target = [NSIndexPath indexPathForRow:0 inSection:section];
-    [self.tableView scrollToRowAtIndexPath:target atScrollPosition:UITableViewScrollPositionTop animated:![self pp_profileReduceMotionEnabled]];
+    [PPFunc triggerLightHaptic];
+    if (section == PPProfileSectionPets) {
+        // Use the same route as the existing pet action row.
+        [self tableView:self.tableView didSelectRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:section]];
+        return;
+    }
+    CGRect header = [self.tableView rectForHeaderInSection:section];
+    CGFloat minY = -self.tableView.adjustedContentInset.top;
+    CGFloat maxY = MAX(minY, self.tableView.contentSize.height - self.tableView.bounds.size.height +
+                       self.tableView.adjustedContentInset.bottom);
+    CGFloat targetY = MIN(maxY, MAX(minY, CGRectGetMinY(header) - self.tableView.adjustedContentInset.top));
+    BOOL animated = ![self pp_profileReduceMotionEnabled] && !UIAccessibilityIsVoiceOverRunning();
+    [self.tableView setContentOffset:CGPointMake(self.tableView.contentOffset.x, targetY) animated:animated];
     if (UIAccessibilityIsVoiceOverRunning()) {
-        UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, [self.tableView cellForRowAtIndexPath:target]);
+        [self.tableView layoutIfNeeded];
+        UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification,
+            [self.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:section]]);
     }
 }
 
 - (void)setupHeaderUI
 {
-    self.headerRoot = [[UIView alloc] init];
+    self.headerRoot = [UIView new];
     self.headerRoot.backgroundColor = UIColor.clearColor;
-    UIColor *brandColor = AppPrimaryClr;
+    self.headerRoot.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    UIView *canvas = [UIView new];
+    canvas.translatesAutoresizingMaskIntoConstraints = NO;
+    canvas.accessibilityIdentifier = @"profile_edit_hero_card";
+    [self.headerRoot addSubview:canvas];
+    self.headerCardView = canvas;
 
-    UIView *cardView = [[UIView alloc] init];
-    cardView.translatesAutoresizingMaskIntoConstraints = NO;
-    cardView.layer.cornerRadius = PPCornerHero;
-    cardView.layer.cornerCurve = kCACornerCurveContinuous;
-    cardView.accessibilityIdentifier = @"profile_edit_hero_card";
-    [self.headerRoot addSubview:cardView];
-    // SOV11: an architectural identity surface with a static, clipped brand wash.
-    cardView.layer.masksToBounds = YES;
-    CAGradientLayer *atmosphere = [CAGradientLayer layer];
-    atmosphere.startPoint = CGPointMake(0.15, 0.95);
-    atmosphere.endPoint = CGPointMake(0.85, 0.05);
-    atmosphere.locations = @[@0, @0.48, @1];
-    [cardView.layer insertSublayer:atmosphere atIndex:0];
-    self.profileIdentityAtmosphere = atmosphere;
-
-    UILabel *(^makeLabel)(UIFont *, UIColor *, NSTextAlignment) = ^UILabel *(UIFont *font, UIColor *color, NSTextAlignment alignment) {
-        UILabel *label = [[UILabel alloc] init];
-        label.font = font;
-        label.textColor = color;
-        label.textAlignment = alignment;
-        label.numberOfLines = 0;
-        label.adjustsFontForContentSizeCategory = YES;
-        return label;
+    UILabel *(^label)(UIFont *, UIColor *) = ^UILabel *(UIFont *font, UIColor *color) {
+        UILabel *value = [UILabel new];
+        value.font = font;
+        value.textColor = color;
+        value.textAlignment = Language.alignmentForCurrentLanguage;
+        value.numberOfLines = 0;
+        value.adjustsFontForContentSizeCategory = YES;
+        return value;
     };
-    UILabel *eyebrowLabel = makeLabel([[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote] scaledFontForFont:[GM MidFontWithSize:PPFontFootnote]], brandColor, Language.alignmentForCurrentLanguage);
-    UILabel *nameLabel = makeLabel([[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle2] scaledFontForFont:[GM boldFontWithSize:PPFontTitle2]], AppPrimaryTextClr ?: UIColor.labelColor, Language.alignmentForCurrentLanguage);
-    nameLabel.accessibilityTraits |= UIAccessibilityTraitHeader;
-    UILabel *handleLabel = makeLabel([[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline] scaledFontForFont:[GM MidFontWithSize:PPFontSubheadline]], UIColor.secondaryLabelColor, Language.alignmentForCurrentLanguage);
-    UILabel *metaLabel = makeLabel([[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote] scaledFontForFont:[GM MidFontWithSize:PPFontFootnote]], UIColor.secondaryLabelColor, Language.alignmentForCurrentLanguage);
-    metaLabel.lineBreakMode = NSLineBreakByCharWrapping;
+    self.headerNameLabel = label([[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle1]
+        scaledFontForFont:[GM boldFontWithSize:28] ?: [UIFont boldSystemFontOfSize:28]], [UIColor ppTextPrimary]);
+    self.headerNameLabel.accessibilityTraits |= UIAccessibilityTraitHeader;
+    self.headerHandleLabel = label([[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline]
+        scaledFontForFont:[GM MidFontWithSize:16] ?: [UIFont systemFontOfSize:16]], UIColor.secondaryLabelColor);
+    self.headerDraftStatusLabel = label([[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote]
+        scaledFontForFont:[GM MidFontWithSize:14] ?: [UIFont systemFontOfSize:14]], UIColor.secondaryLabelColor);
+    self.headerDraftStatusLabel.accessibilityIdentifier = @"profile_workspace_draft_status";
 
-    UIView *avatarContainer = [[UIView alloc] init];
-    avatarContainer.translatesAutoresizingMaskIntoConstraints = NO;
-    RoundedImageViewWithShadow *avatarView = [[RoundedImageViewWithShadow alloc] initWithImage:[PPModernAvatarRenderer avatarImageForName:PPCurrentUser.UserName size:72]];
-    avatarView.translatesAutoresizingMaskIntoConstraints = NO;
-    avatarView.layer.cornerRadius = PPCornerMedium;
-    avatarView.layer.cornerCurve = kCACornerCurveContinuous;
-    avatarView.layer.masksToBounds = YES;
-    avatarView.userInteractionEnabled = YES;
-    avatarView.isAccessibilityElement = NO; // The adjacent button owns the equivalent accessible action.
-    [avatarView addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(didTapAddPhoto)]];
-    [avatarContainer addSubview:avatarView];
-    if (PPCurrentUser.UserImageUrl) {
-        [GM setImageFromUrlString:PPSafeString(PPCurrentUser.UserImageUrl.absoluteString)
-                        imageView:avatarView.imageView phImage:@"person.crop.circle.fill"];
-    }
-    self.avatarIMV = avatarView;
+    UIView *portrait = [UIView new];
+    portrait.translatesAutoresizingMaskIntoConstraints = NO;
+    RoundedImageViewWithShadow *avatar = [[RoundedImageViewWithShadow alloc] initWithImage:
+        [PPModernAvatarRenderer avatarImageForName:PPCurrentUser.UserName size:88]];
+    avatar.translatesAutoresizingMaskIntoConstraints = NO;
+    avatar.layer.cornerRadius = 20;
+    avatar.layer.cornerCurve = kCACornerCurveContinuous;
+    avatar.layer.masksToBounds = YES;
+    avatar.userInteractionEnabled = YES;
+    avatar.isAccessibilityElement = NO;
+    [avatar addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(didTapAddPhoto)]];
+    [portrait addSubview:avatar];
+    self.avatarIMV = avatar;
+    UIButton *photo = [UIButton buttonWithType:UIButtonTypeSystem];
+    photo.translatesAutoresizingMaskIntoConstraints = NO;
+    photo.accessibilityLabel = kLang(@"Add profile photo");
+    photo.accessibilityIdentifier = @"profile.photo";
+    [photo setImage:[UIImage systemImageNamed:@"camera" withConfiguration:
+        [UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightSemibold]] forState:UIControlStateNormal];
+    photo.tintColor = [UIColor ppAccentText];
+    photo.backgroundColor = [UIColor ppSurface];
+    photo.layer.cornerRadius = 12;
+    photo.layer.cornerCurve = kCACornerCurveContinuous;
+    photo.layer.borderWidth = 1;
+    [photo addTarget:self action:@selector(didTapAddPhoto) forControlEvents:UIControlEventTouchUpInside];
+    [portrait addSubview:photo];
+    self.addPhotoBtn = photo;
 
-    UIButton *editBadge = [UIButton buttonWithType:UIButtonTypeSystem];
-    editBadge.translatesAutoresizingMaskIntoConstraints = NO;
-    editBadge.accessibilityLabel = kLang(@"Add profile photo");
-    [editBadge setImage:[UIImage systemImageNamed:@"camera.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIImageSymbolWeightSemibold]] forState:UIControlStateNormal];
-    editBadge.tintColor = brandColor;
-    editBadge.backgroundColor = AppForgroundColr;
-    editBadge.layer.cornerRadius = PPCornerSmall;
-    editBadge.layer.cornerCurve = kCACornerCurveContinuous;
-    editBadge.layer.borderWidth = 0.5;
-    [editBadge addTarget:self action:@selector(didTapAddPhoto) forControlEvents:UIControlEventTouchUpInside];
-    [avatarContainer addSubview:editBadge];
-    self.addPhotoBtn = editBadge;
-
-    UIStackView *identity = [[UIStackView alloc] initWithArrangedSubviews:@[eyebrowLabel, nameLabel, handleLabel]];
+    UIStackView *identity = [[UIStackView alloc] initWithArrangedSubviews:@[
+        self.headerNameLabel, self.headerHandleLabel, self.headerDraftStatusLabel]];
     identity.axis = UILayoutConstraintAxisVertical;
-    identity.spacing = PPSpaceXS;
+    identity.spacing = 4;
     identity.alignment = UIStackViewAlignmentFill;
-    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[avatarContainer, identity]];
+    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[portrait, identity]];
     row.axis = UILayoutConstraintAxisHorizontal;
     row.alignment = UIStackViewAlignmentCenter;
-    row.spacing = PPSpaceBase;
-    row.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    row.spacing = 16;
+    row.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     self.headerIdentityRow = row;
     self.headerIdentityFullWidth = [identity.widthAnchor constraintEqualToAnchor:row.widthAnchor];
 
-    // Contact information is a single inset ribbon, not a second competing header.
-    UIView *contactRibbon = [UIView new];
-    contactRibbon.accessibilityIdentifier = @"profile_contact_ribbon";
-    contactRibbon.backgroundColor = [UIColor ppSecondarySurface];
-    contactRibbon.layer.cornerRadius = PPCornerSmall;
-    contactRibbon.layer.cornerCurve = kCACornerCurveContinuous;
-    UIImageView *contactIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"person.text.rectangle"]];
-    contactIcon.tintColor = brandColor;
-    contactIcon.contentMode = UIViewContentModeScaleAspectFit;
-    contactIcon.isAccessibilityElement = NO;
-    UIStackView *contactStack = [[UIStackView alloc] initWithArrangedSubviews:@[contactIcon, metaLabel]];
-    contactStack.translatesAutoresizingMaskIntoConstraints = NO;
-    contactStack.alignment = UIStackViewAlignmentCenter;
-    contactStack.spacing = PPSpaceSM;
-    [contactRibbon addSubview:contactStack];
-    [NSLayoutConstraint activateConstraints:@[
-        [contactIcon.widthAnchor constraintEqualToConstant:18],
-        [contactIcon.heightAnchor constraintEqualToConstant:18],
-        [contactStack.leadingAnchor constraintEqualToAnchor:contactRibbon.leadingAnchor constant:PPSpaceMD],
-        [contactStack.trailingAnchor constraintEqualToAnchor:contactRibbon.trailingAnchor constant:-PPSpaceMD],
-        [contactStack.topAnchor constraintEqualToAnchor:contactRibbon.topAnchor constant:PPSpaceSM],
-        [contactStack.bottomAnchor constraintEqualToAnchor:contactRibbon.bottomAnchor constant:-PPSpaceSM]
-    ]];
-    // A restrained brand signature, aligned with the identity in either writing direction.
-    UIView *profileIdentitySignature = [UIView new];
-    profileIdentitySignature.backgroundColor = brandColor;
-    profileIdentitySignature.layer.cornerRadius = 1.5;
-    profileIdentitySignature.accessibilityElementsHidden = YES;
-    UIView *signatureTrack = [UIView new];
-    profileIdentitySignature.translatesAutoresizingMaskIntoConstraints = NO;
-    [signatureTrack addSubview:profileIdentitySignature];
-    [NSLayoutConstraint activateConstraints:@[
-        [signatureTrack.heightAnchor constraintEqualToConstant:3.0],
-        [profileIdentitySignature.leadingAnchor constraintEqualToAnchor:signatureTrack.leadingAnchor],
-        [profileIdentitySignature.centerYAnchor constraintEqualToAnchor:signatureTrack.centerYAnchor],
-        [profileIdentitySignature.widthAnchor constraintEqualToConstant:28.0],
-        [profileIdentitySignature.heightAnchor constraintEqualToConstant:3.0]
-    ]];
-    UILabel *draftStatus = makeLabel([[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote] scaledFontForFont:[GM MidFontWithSize:PPFontFootnote]], AppSecondaryTextClr, Language.alignmentForCurrentLanguage);
-    draftStatus.accessibilityIdentifier = @"profile_workspace_draft_status";
-    self.headerDraftStatusLabel = draftStatus;
-    UIButton *addresses = [self pp_profileWorkspaceShortcut:kLang(@"profile_workspace_addresses") symbol:@"mappin.and.ellipse" section:PPProfileSectionAddresses];
-    UIButton *pets = [self pp_profileWorkspaceShortcut:kLang(@"profile_workspace_pets") symbol:@"pawprint" section:PPProfileSectionPets];
-    UIStackView *shortcuts = [[UIStackView alloc] initWithArrangedSubviews:@[addresses, pets]];
-    shortcuts.axis = UILayoutConstraintAxisHorizontal;
-    shortcuts.distribution = UIStackViewDistributionFillEqually;
-    shortcuts.spacing = PPSpaceSM;
+    self.profileAddressesShortcut = [self pp_profileWorkspaceShortcut:kLang(@"profile_workspace_addresses")
+        symbol:@"mappin.and.ellipse" section:PPProfileSectionAddresses];
+    self.profileAddressesShortcut.accessibilityIdentifier = @"profile.savedAddresses";
+    self.profilePetsShortcut = [self pp_profileWorkspaceShortcut:kLang(@"profile_workspace_pets")
+        symbol:@"pawprint" section:PPProfileSectionPets];
+    self.profilePetsShortcut.accessibilityIdentifier = @"profile.myPets";
+    UIStackView *shortcuts = [[UIStackView alloc] initWithArrangedSubviews:@[self.profileAddressesShortcut, self.profilePetsShortcut]];
+    shortcuts.axis = UILayoutConstraintAxisVertical;
+    shortcuts.distribution = UIStackViewDistributionFill;
+    shortcuts.spacing = 8;
     self.profileWorkspaceShortcuts = shortcuts;
-    UIStackView *content = [[UIStackView alloc] initWithArrangedSubviews:@[signatureTrack, row, contactRibbon, draftStatus, shortcuts]];
+
+    UIStackView *content = [[UIStackView alloc] initWithArrangedSubviews:@[row, shortcuts]];
     content.translatesAutoresizingMaskIntoConstraints = NO;
     content.axis = UILayoutConstraintAxisVertical;
-    content.spacing = PPSpaceMD;
-    [cardView addSubview:content];
-
+    content.spacing = 18;
+    [canvas addSubview:content];
     [NSLayoutConstraint activateConstraints:@[
-        [cardView.topAnchor constraintEqualToAnchor:self.headerRoot.topAnchor constant:PPSpaceXS],
-        [cardView.leadingAnchor constraintEqualToAnchor:self.headerRoot.leadingAnchor constant:PPSpaceBase],
-        [cardView.trailingAnchor constraintEqualToAnchor:self.headerRoot.trailingAnchor constant:-PPSpaceBase],
-        [cardView.bottomAnchor constraintEqualToAnchor:self.headerRoot.bottomAnchor constant:-PPSpaceSM],
-        [content.topAnchor constraintEqualToAnchor:cardView.topAnchor constant:PPSpaceBase],
-        [content.leadingAnchor constraintEqualToAnchor:cardView.leadingAnchor constant:PPSpaceBase],
-        [content.trailingAnchor constraintEqualToAnchor:cardView.trailingAnchor constant:-PPSpaceBase],
-        [content.bottomAnchor constraintEqualToAnchor:cardView.bottomAnchor constant:-PPSpaceBase],
-        [avatarContainer.widthAnchor constraintEqualToConstant:78.0],
-        [avatarContainer.heightAnchor constraintEqualToConstant:80.0],
-        [avatarView.topAnchor constraintEqualToAnchor:avatarContainer.topAnchor],
-        [avatarView.leadingAnchor constraintEqualToAnchor:avatarContainer.leadingAnchor],
-        [avatarView.widthAnchor constraintEqualToConstant:70.0],
-        [avatarView.heightAnchor constraintEqualToConstant:70.0],
-        [editBadge.widthAnchor constraintEqualToConstant:PPTouchTargetMin],
-        [editBadge.heightAnchor constraintEqualToConstant:PPTouchTargetMin],
-        [editBadge.trailingAnchor constraintEqualToAnchor:avatarContainer.trailingAnchor],
-        [editBadge.bottomAnchor constraintEqualToAnchor:avatarContainer.bottomAnchor]
+        [canvas.topAnchor constraintEqualToAnchor:self.headerRoot.topAnchor],
+        [canvas.leadingAnchor constraintEqualToAnchor:self.headerRoot.leadingAnchor constant:20],
+        [canvas.trailingAnchor constraintEqualToAnchor:self.headerRoot.trailingAnchor constant:-20],
+        [canvas.bottomAnchor constraintEqualToAnchor:self.headerRoot.bottomAnchor constant:-10],
+        [content.topAnchor constraintEqualToAnchor:canvas.topAnchor constant:10],
+        [content.leadingAnchor constraintEqualToAnchor:canvas.leadingAnchor],
+        [content.trailingAnchor constraintEqualToAnchor:canvas.trailingAnchor],
+        [content.bottomAnchor constraintEqualToAnchor:canvas.bottomAnchor],
+        [portrait.widthAnchor constraintEqualToConstant:96],
+        [portrait.heightAnchor constraintEqualToConstant:96],
+        [avatar.topAnchor constraintEqualToAnchor:portrait.topAnchor],
+        [avatar.leadingAnchor constraintEqualToAnchor:portrait.leadingAnchor],
+        [avatar.widthAnchor constraintEqualToConstant:84],
+        [avatar.heightAnchor constraintEqualToConstant:84],
+        [photo.widthAnchor constraintEqualToConstant:44],
+        [photo.heightAnchor constraintEqualToConstant:44],
+        [photo.trailingAnchor constraintEqualToAnchor:portrait.trailingAnchor],
+        [photo.bottomAnchor constraintEqualToAnchor:portrait.bottomAnchor]
     ]];
     [identity setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-    self.headerCardView = cardView;
-    self.headerEyebrowLabel = eyebrowLabel;
-    self.headerNameLabel = nameLabel;
-    self.headerHandleLabel = handleLabel;
-    self.headerMetaLabel = metaLabel;
-    [self pp_applyProfileHeroBackgroundPalette];
-    self.headerRoot.frame = CGRectMake(0, 0, CGRectGetWidth(self.view.bounds), 240);
+    [self pp_refreshAvatarImageView];
+    [self pp_refreshProfileWorkspaceShortcuts];
+    self.headerRoot.frame = CGRectMake(0, 0, CGRectGetWidth(self.view.bounds), 226);
     self.tableView.tableHeaderView = self.headerRoot;
 }
 
 - (void)pp_refreshProfileHeaderContent
 {
     NSString *firstName = [self pp_trimmedString:self.draftFirstName];
-    if (firstName.length == 0) {
-        firstName = [self pp_trimmedString:PPCurrentUser.FirstName];
-    }
     NSString *lastName = [self pp_trimmedString:self.draftLastName];
-    if (lastName.length == 0) {
-        lastName = [self pp_trimmedString:PPCurrentUser.LastName];
-    }
-    NSArray<NSString *> *nameParts = [@[firstName ?: @"", lastName ?: @""]
-        filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"length > 0"]];
-    NSString *fullName = [nameParts componentsJoinedByString:@" "];
-    NSString *draftHandle = [self pp_trimmedString:self.draftUserName];
-    if (fullName.length == 0) {
-        fullName = draftHandle.length > 0 ? draftHandle : [self pp_trimmedString:PPCurrentUser.UserName];
-    }
-    if (fullName.length == 0) {
-        fullName = [self pp_localizedProfileStringForKey:@"UserProfile" fallback:@"Profile"];
-    }
-
-    NSString *handle = draftHandle.length > 0 ? draftHandle : [self pp_trimmedString:PPCurrentUser.UserName];
-    if (handle.length > 0 && ![handle hasPrefix:@"@"]) {
-        handle = [@"@" stringByAppendingString:handle];
-    }
-    if (handle.length == 0) {
-        handle = [self pp_localizedProfileStringForKey:@"profile_identity_hint"
-                                              fallback:@"Account details and saved places"];
-    }
-
-    NSString *email = [self pp_trimmedString:self.draftUserEmail];
-    if (email.length == 0) {
-        email = [self pp_trimmedString:PPCurrentUser.UserEmail];
-    }
-
-    NSString *phone = @"";
-    NSString *draftLocalMobile = [self pp_trimmedString:self.draftMobileLocal];
-    NSString *dialCode = [self pp_trimmedString:self.selectedCountry.phoneCode];
-    if (draftLocalMobile.length > 0 && dialCode.length > 0) {
-        phone = [NSString stringWithFormat:@"%@%@", dialCode, draftLocalMobile];
-    } else {
-        phone = [self pp_trimmedString:PPCurrentUser.MobileNo];
-    }
-
-    NSString *meta = nil;
-    if (email.length > 0 && phone.length > 0) {
-        meta = [NSString stringWithFormat:@"%@  •  %@", email, phone];
-    } else {
-        meta = email.length > 0 ? email : phone;
-    }
-    if (meta.length == 0) {
-        meta = [self pp_localizedProfileStringForKey:@"member_since"
-                                            fallback:@"Keep your identity and delivery details up to date."];
-    }
-
-    self.headerEyebrowLabel.text = [self pp_localizedProfileStringForKey:@"account" fallback:@"Account"];
-    self.headerNameLabel.text = fullName;
-    self.headerHandleLabel.text = handle;
-    self.headerMetaLabel.text = meta;
+    NSArray *parts = [@[firstName ?: @"", lastName ?: @""] filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"length > 0"]];
+    NSString *fullName = [parts componentsJoinedByString:@" "];
+    NSString *handle = [self pp_trimmedString:self.draftUserName];
+    if (fullName.length == 0) fullName = handle;
+    if (fullName.length == 0) fullName = kLang(@"UserProfile");
+    if (![self.headerNameLabel.text isEqualToString:fullName]) self.headerNameLabel.text = fullName;
+    NSString *displayHandle = handle.length > 0 && ![handle hasPrefix:@"@"] ? [@"@" stringByAppendingString:handle] : handle;
+    if (![self.headerHandleLabel.text isEqualToString:displayHandle]) self.headerHandleLabel.text = displayHandle;
+    self.headerHandleLabel.hidden = handle.length == 0 || [handle caseInsensitiveCompare:fullName] == NSOrderedSame;
+    [self pp_refreshProfileWorkspaceShortcuts];
 }
 
 #pragma mark - Table Data
@@ -1443,7 +1415,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
     cell.contentView.backgroundColor = surfaceColor;
     cell.contentView.transform = CGAffineTransformIdentity;
     cell.contentView.alpha = 1.0;
-    cell.contentView.layer.cornerRadius = PPCornerMedium;
+    cell.contentView.layer.cornerRadius = 12;
     if (@available(iOS 13.0, *)) {
         cell.contentView.layer.cornerCurve = kCACornerCurveContinuous;
     }
@@ -1458,7 +1430,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
         cell.contentView.layer.maskedCorners = corners;
     }
     cell.contentView.layer.masksToBounds = YES;
-    cell.contentView.layer.borderWidth = 0.5;
+    cell.contentView.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
     [cell.contentView pp_setBorderColor:borderColor];
 
     [cell pp_setShadowColor:UIColor.blackColor];
@@ -1518,9 +1490,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
 
 - (BOOL)tableView:(UITableView *)tableView shouldHighlightRowAtIndexPath:(NSIndexPath *)indexPath
 {
-    if (indexPath.section == PPProfileSectionContact && indexPath.row == PPProfileContactRowCountry) {
-        return YES;
-    }
+    if (indexPath.section == PPProfileSectionDetails || indexPath.section == PPProfileSectionContact) return NO;
     if (indexPath.section == PPProfileSectionPets) {
         return YES;
     }
@@ -1683,53 +1653,40 @@ static CGFloat PPProfileBottomBarClearance(void) {
 
 - (UIView *)pp_profileSectionHeaderViewWithTitle:(NSString *)title subtitle:(NSString *)subtitle symbol:(NSString *)symbol
 {
-    UIView *container = [[UIView alloc] init];
-    UILabel *titleLabel = [[UILabel alloc] init];
-    titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleHeadline] scaledFontForFont:[GM boldFontWithSize:PPFontHeadline]];
-    titleLabel.adjustsFontForContentSizeCategory = YES;
-    titleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
-    titleLabel.text = title ?: @"";
-    titleLabel.numberOfLines = 0;
-    titleLabel.accessibilityTraits |= UIAccessibilityTraitHeader;
-    titleLabel.textAlignment = Language.alignmentForCurrentLanguage;
-
-    UILabel *subtitleLabel = [[UILabel alloc] init];
-    subtitleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote] scaledFontForFont:[GM MidFontWithSize:PPFontFootnote]];
-    subtitleLabel.adjustsFontForContentSizeCategory = YES;
-    subtitleLabel.textColor = UIColor.secondaryLabelColor;
-    subtitleLabel.text = subtitle ?: @"";
-    subtitleLabel.numberOfLines = 0;
-    subtitleLabel.textAlignment = Language.alignmentForCurrentLanguage;
-
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[titleLabel, subtitleLabel]];
+    (void)symbol;
+    UIView *container = [UIView new];
+    UIView *rule = [UIView new];
+    rule.translatesAutoresizingMaskIntoConstraints = NO;
+    rule.backgroundColor = [UIColor ppSurfaceBorder];
+    rule.accessibilityElementsHidden = YES;
+    UILabel *heading = [UILabel new];
+    heading.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle3] scaledFontForFont:[GM boldFontWithSize:21] ?: [UIFont boldSystemFontOfSize:21]];
+    heading.adjustsFontForContentSizeCategory = YES;
+    heading.textColor = [UIColor ppTextPrimary];
+    heading.numberOfLines = 0;
+    heading.text = title;
+    heading.accessibilityTraits |= UIAccessibilityTraitHeader;
+    heading.textAlignment = Language.alignmentForCurrentLanguage;
+    UILabel *hint = [UILabel new];
+    hint.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline] scaledFontForFont:[GM MidFontWithSize:15] ?: [UIFont systemFontOfSize:15]];
+    hint.adjustsFontForContentSizeCategory = YES;
+    hint.textColor = UIColor.secondaryLabelColor;
+    hint.numberOfLines = 0;
+    hint.text = subtitle;
+    hint.textAlignment = Language.alignmentForCurrentLanguage;
+    hint.hidden = subtitle.length == 0;
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[rule, heading, hint]];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
     stack.axis = UILayoutConstraintAxisVertical;
-    stack.spacing = PPSpaceXS;
-    UIView *plate = [UIView new];
-    plate.backgroundColor = UIColor.clearColor;
-    plate.layer.cornerRadius = PPCornerSmall;
-    plate.layer.cornerCurve = kCACornerCurveContinuous;
-    plate.accessibilityElementsHidden = YES;
-    UIImageView *glyph = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol]];
-    glyph.translatesAutoresizingMaskIntoConstraints = NO;
-    glyph.contentMode = UIViewContentModeScaleAspectFit;
-    glyph.tintColor = [self pp_profileHeroAccentColor];
-    [plate addSubview:glyph];
-    UIStackView *heading = [[UIStackView alloc] initWithArrangedSubviews:@[plate, stack]];
-    heading.translatesAutoresizingMaskIntoConstraints = NO;
-    heading.alignment = UIStackViewAlignmentCenter;
-    heading.spacing = PPSpaceMD;
-    [container addSubview:heading];
+    stack.spacing = 4;
+    [stack setCustomSpacing:14 afterView:rule];
+    [container addSubview:stack];
     [NSLayoutConstraint activateConstraints:@[
-        [plate.widthAnchor constraintEqualToConstant:28.0],
-        [plate.heightAnchor constraintEqualToConstant:28.0],
-        [glyph.centerXAnchor constraintEqualToAnchor:plate.centerXAnchor],
-        [glyph.centerYAnchor constraintEqualToAnchor:plate.centerYAnchor],
-        [glyph.widthAnchor constraintEqualToConstant:19.0],
-        [glyph.heightAnchor constraintEqualToConstant:19.0],
-        [heading.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:PPSpaceLG],
-        [heading.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-PPSpaceLG],
-        [heading.topAnchor constraintEqualToAnchor:container.topAnchor constant:PPSpaceMD],
-        [heading.bottomAnchor constraintEqualToAnchor:container.bottomAnchor constant:-PPSpaceSM]
+        [rule.heightAnchor constraintEqualToConstant:1.0 / UIScreen.mainScreen.scale],
+        [stack.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:20],
+        [stack.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-20],
+        [stack.topAnchor constraintEqualToAnchor:container.topAnchor constant:12],
+        [stack.bottomAnchor constraintEqualToAnchor:container.bottomAnchor constant:-12]
     ]];
     return container;
 }
@@ -1881,7 +1838,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
     __weak typeof(self) weakSelf = self;
     PPSelectOptionViewController *vc = [[PPSelectOptionViewController alloc]
         initWithOptions:countries
-                  title:kLang(@"code_Palce")
+                  title:kLang(@"profile_overview_country")
                     row:nil
        presentationStyle:PPSelectOptionPresentationSheet
              completion:^(id _Nullable selectedObject) {
@@ -1901,10 +1858,23 @@ static CGFloat PPProfileBottomBarClearance(void) {
         return;
     }
 
+    if (userInitiated) {
+        NSString *oldDial = self.selectedCountry.phoneCode ?: @"";
+        NSString *newDial = country.phoneCode ?: @"";
+        if (![oldDial isEqualToString:newDial] && self.draftMobileLocal.length > 0) {
+            NSString *fullNumber = [self pp_normalizedE164FromInput:self.draftMobileLocal dialCode:oldDial];
+            if (fullNumber.length > 0) {
+                self.draftMobileLocal = [fullNumber hasPrefix:newDial]
+                    ? [self pp_localPhonePartFromE164:fullNumber dialCode:newDial] : fullNumber;
+            }
+        }
+        self.profileCountryConfirmed = YES;
+    }
     self.selectedCountry = country;
     [self setformDataArray:@(country.ID) forKey:@"CountryID"];
     [self pp_refreshProfileHeaderContent];
     [self pp_rebuildFormEngineFields];
+    [self.tableView reloadData];
 
     if (userInitiated) {
         [self markFormAsEdited];
@@ -1950,6 +1920,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
 - (void)pp_applyLatestAddresses:(NSArray<PPAddressModel *> *)addresses
 {
     self.addresses = addresses ?: @[];
+    [self pp_refreshProfileWorkspaceShortcuts];
     UserModel *currentUser = UserManager.sharedManager.currentUser;
     if (currentUser) {
         currentUser.Addresses = self.addresses.mutableCopy;
@@ -2279,6 +2250,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
         return;
     }
 
+    BOOL editedDataIncludesMobileNumber = (self.formDataArray[@"MobileNo"] != nil) || (self.formDataArray[kMobileNoRow] != nil);
     NSString *rawMobileInput = [self pp_trimmedString:self.draftMobileLocal];
     NSString *normalizedMobile = [self pp_normalizedE164FromInput:rawMobileInput dialCode:countryDialCode];
     NSString *existingMobile = [self pp_trimmedString:PPCurrentUser.MobileNo];
@@ -2286,37 +2258,21 @@ static CGFloat PPProfileBottomBarClearance(void) {
         NSString *fallbackDialCode = [existingMobile hasPrefix:@"+"] ? @"" : countryDialCode;
         normalizedMobile = [self pp_normalizedE164FromInput:existingMobile dialCode:fallbackDialCode];
     }
-    if (rawMobileInput.length > 0 && normalizedMobile.length == 0) {
+    if (editedDataIncludesMobileNumber && rawMobileInput.length > 0 && normalizedMobile.length == 0) {
         [self pp_showValidationErrorForField:PPProfileFieldKindMobile subtitle:kLang(@"MobileNo_Palce")];
         return;
     }
     NSInteger mobileDigitsCount = [[normalizedMobile stringByReplacingOccurrencesOfString:@"+" withString:@""] length];
-    if (normalizedMobile.length > 0 && (mobileDigitsCount < 8 || mobileDigitsCount > 15)) {
+    if (editedDataIncludesMobileNumber && normalizedMobile.length > 0 && (mobileDigitsCount < 8 || mobileDigitsCount > 15)) {
         [self pp_showValidationErrorForField:PPProfileFieldKindMobile subtitle:kLang(@"MobileNo_Palce")];
         return;
     }
-    if (normalizedMobile.length > 0 && countryDialCode.length > 0 && ![normalizedMobile hasPrefix:countryDialCode]) {
-        CountryCodeModel *mobileCountry = [self pp_countryFromStoredMobileNumber:normalizedMobile];
-        if (!mobileCountry) {
-            [self pp_showCountryValidationError];
-            return;
-        }
-        self.selectedCountry = mobileCountry;
-        country = mobileCountry;
-        countryDialCode = [self pp_trimmedString:mobileCountry.phoneCode];
-        if (countryDialCode.length > 0 && ![countryDialCode hasPrefix:@"+"]) {
-            countryDialCode = [@"+" stringByAppendingString:countryDialCode];
-        }
-        countryISOCode = [[self pp_trimmedString:mobileCountry.isoCountryCode] uppercaseString];
-        if (countryDialCode.length == 0 || countryISOCode.length != 2) {
-            [self pp_showCountryValidationError];
-            return;
-        }
-        [self setformDataArray:@(mobileCountry.ID) forKey:@"CountryID"];
-        [self pp_reloadRowsAtIndexPaths:@[
-            [NSIndexPath indexPathForRow:PPProfileContactRowCountry inSection:PPProfileSectionContact],
-            [NSIndexPath indexPathForRow:PPProfileContactRowMobile inSection:PPProfileSectionContact]
-        ]];
+    // A residence can differ from the international phone prefix.
+    // Do not replace an explicitly saved/selected country with the phone country.
+    if (editedDataIncludesMobileNumber && normalizedMobile.length > 0 && ![normalizedMobile hasPrefix:countryDialCode] &&
+        ![self pp_countryFromStoredMobileNumber:normalizedMobile]) {
+        [self pp_showValidationErrorForField:PPProfileFieldKindMobile subtitle:kLang(@"MobileNo_Palce")];
+        return;
     }
 
     NSString *currentEmail = [[self pp_trimmedString:authUser.email] lowercaseString];
@@ -2329,27 +2285,15 @@ static CGFloat PPProfileBottomBarClearance(void) {
     if (userEmail.length == 0) {
         userEmail = currentEmail;
     }
+    if ([self.pendingVerificationUID isEqualToString:authUser.uid] &&
+        [self.pendingVerificationEmail isEqualToString:userEmail]) {
+        [self pp_checkVerifiedProfileEmail:userEmail uid:authUser.uid];
+        return;
+    }
     BOOL emailChanged = emailFieldEdited && ![userEmail isEqualToString:currentEmail];
     if (emailChanged) {
-        NSString *authProviderID = @"";
-        for (id<FIRUserInfo> provider in authUser.providerData) {
-            NSString *providerID = [[self pp_trimmedString:provider.providerID] lowercaseString];
-            if (providerID.length == 0 || [providerID isEqualToString:@"firebase"]) {
-                continue;
-            }
-            authProviderID = providerID;
-            break;
-        }
-
-        if ([authProviderID isEqualToString:@"google.com"] || [authProviderID isEqualToString:@"apple.com"]) {
-            [PPAlertHelper showWarningIn:self title:kLang(@"UserEmail_Palce") subtitle:kLang(@"profile_email_managed_by_provider")];
-            return;
-        }
-
-        if ([authProviderID isEqualToString:@"password"]) {
-            [PPAlertHelper showWarningIn:self title:kLang(@"UserEmail_Palce") subtitle:kLang(@"profile_email_reauth_required")];
-            return;
-        }
+        [self pp_requestVerifiedProfileEmail:userEmail authUser:authUser];
+        return; // Email verification is independent of saving other profile changes.
     }
 
     NSString *existingAuthMobile = [self pp_trimmedString:authUser.phoneNumber];
@@ -2357,17 +2301,8 @@ static CGFloat PPProfileBottomBarClearance(void) {
     NSString *baselineDialHint = [baselineMobileForCompare hasPrefix:@"+"] ? @"" : countryDialCode;
     NSString *baselineNormalizedMobile = [self pp_normalizedE164FromInput:baselineMobileForCompare dialCode:baselineDialHint];
 
-    NSString *draftBaselineLocalMobile = @"";
-    id draftBaselineMobileValue = self.profileDraftBaseline[@"mobileLocal"];
-    if ([draftBaselineMobileValue isKindOfClass:NSString.class]) {
-        draftBaselineLocalMobile = [self pp_trimmedString:draftBaselineMobileValue];
-    }
-    NSString *draftBaselineRawMobile = draftBaselineLocalMobile.length > 0 ? draftBaselineLocalMobile : existingMobile;
-    NSString *draftBaselineDialHint = draftBaselineRawMobile.length > 0 && ![draftBaselineRawMobile hasPrefix:@"+"] ? countryDialCode : @"";
-    NSString *draftBaselineNormalizedMobile = [self pp_normalizedE164FromInput:draftBaselineRawMobile dialCode:draftBaselineDialHint];
-    BOOL mobileFieldEdited = ![normalizedMobile isEqualToString:draftBaselineNormalizedMobile];
-    BOOL editedDataIncludesMobileNumber = (self.formDataArray[@"MobileNo"] != nil) || (self.formDataArray[kMobileNoRow] != nil);
-    BOOL mobileChanged = mobileFieldEdited && normalizedMobile.length > 0 && ![normalizedMobile isEqualToString:baselineNormalizedMobile];
+    BOOL mobileChanged = editedDataIncludesMobileNumber && normalizedMobile.length > 0 &&
+        ![normalizedMobile isEqualToString:baselineNormalizedMobile];
     BOOL authUsesPhoneProvider = [self pp_authUser:authUser hasProviderID:@"phone"];
 
     NSMutableDictionary<NSString *, id> *updates = [NSMutableDictionary dictionary];
@@ -2375,16 +2310,14 @@ static CGFloat PPProfileBottomBarClearance(void) {
     updates[@"LastName"] = lastName ?: @"";
     updates[@"UserName"] = userName;
     updates[@"UserAbout"] = about ?: @"";
-    updates[@"CountryID"] = @(country.ID);
-    updates[@"CountryName"] = country.country ?: @"";
-    updates[@"CountryDialCode"] = countryDialCode;
-    updates[@"CountryIsoCode"] = countryISOCode;
-    if (normalizedMobile.length > 0) {
-        updates[@"MobileNo"] = normalizedMobile;
+    if (self.profileCountryConfirmed) {
+        updates[@"CountryID"] = @(country.ID);
+        updates[@"CountryName"] = country.country ?: @"";
+        updates[@"CountryDialCode"] = countryDialCode;
+        updates[@"CountryIsoCode"] = countryISOCode;
     }
-    if (emailChanged) {
-        updates[@"UserEmail"] = userEmail ?: @"";
-        updates[@"email"] = userEmail ?: @"";
+    if (editedDataIncludesMobileNumber && normalizedMobile.length > 0) {
+        updates[@"MobileNo"] = normalizedMobile;
     }
     updates[FUUpdateKeyDisplayName] = userName;
 
@@ -2473,6 +2406,126 @@ static CGFloat PPProfileBottomBarClearance(void) {
     performSavePipeline();
 }
 
+- (void)pp_requestVerifiedProfileEmail:(NSString *)email authUser:(FIRUser *)authUser
+{
+    NSString *uid = [authUser.uid copy];
+    if (self.isSavingProfile || email.length == 0 || !uid.length || ![uid isEqualToString:[FIRAuth auth].currentUser.uid]) return;
+    if ([self.pendingVerificationUID isEqualToString:uid] &&
+        [self.pendingVerificationEmail isEqualToString:email]) {
+        [self pp_checkVerifiedProfileEmail:email uid:uid];
+        return;
+    }
+    [self pp_setProfileSaving:YES];
+    [PPHUD showLoading:kLang(@"profile_email_sending")];
+    __weak typeof(self) weakSelf = self;
+    [authUser sendEmailVerificationBeforeUpdatingEmail:email completion:^(NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            [self pp_setProfileSaving:NO];
+            [PPHUD dismiss];
+            if (![uid isEqualToString:[FIRAuth auth].currentUser.uid]) return;
+            if (error) {
+                NSString *message = error.code == FIRAuthErrorCodeRequiresRecentLogin
+                    ? kLang(@"profile_email_reauth_required") : error.localizedDescription;
+                [PPAlertHelper showErrorIn:self title:kLang(@"StatusSaveFailed") subtitle:message ?: @""];
+                return;
+            }
+            self.pendingVerificationEmail = email;
+            self.pendingVerificationUID = uid;
+            [self pp_presentEmailVerificationPending:email uid:uid];
+        });
+    }];
+}
+
+- (void)pp_presentEmailVerificationPending:(NSString *)email uid:(NSString *)uid
+{
+    if (!self.view.window || self.presentedViewController ||
+        ![uid isEqualToString:[FIRAuth auth].currentUser.uid]) return;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:kLang(@"profile_email_verify_title")
+        message:[NSString stringWithFormat:kLang(@"profile_email_verify_message"), email]
+        preferredStyle:UIAlertControllerStyleAlert];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:kLang(@"profile_email_check") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+        [weakSelf pp_checkVerifiedProfileEmail:email uid:uid];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:kLang(@"profile_email_resend") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+        __strong typeof(weakSelf) self = weakSelf;
+        FIRUser *user = [FIRAuth auth].currentUser;
+        if (!self || ![uid isEqualToString:user.uid]) return;
+        self.pendingVerificationEmail = nil;
+        self.pendingVerificationUID = nil;
+        [self pp_requestVerifiedProfileEmail:email authUser:user];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:kLang(@"profile_email_later") style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)pp_checkVerifiedProfileEmail:(NSString *)email uid:(NSString *)uid
+{
+    FIRUser *authUser = [FIRAuth auth].currentUser;
+    if (!uid.length || ![uid isEqualToString:authUser.uid] || self.isSavingProfile) return;
+    [self pp_setProfileSaving:YES];
+    [PPHUD showLoading:kLang(@"profile_email_check")];
+    __weak typeof(self) weakSelf = self;
+    [authUser reloadWithCompletion:^(NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            if (![uid isEqualToString:[FIRAuth auth].currentUser.uid] || error) {
+                [self pp_setProfileSaving:NO];
+                [PPHUD dismiss];
+                if (error) [PPAlertHelper showErrorIn:self title:kLang(@"StatusSaveFailed") subtitle:error.localizedDescription ?: @""];
+                return;
+            }
+            if (!authUser.emailVerified || ![authUser.email.lowercaseString isEqualToString:email.lowercaseString]) {
+                [self pp_setProfileSaving:NO];
+                [PPHUD dismiss];
+                [self pp_presentEmailVerificationPending:email uid:uid];
+                return;
+            }
+            // Synchronize only after Firebase confirms ownership and the new address.
+            [authUser getIDTokenForcingRefresh:YES completion:^(__unused NSString *token, NSError *tokenError) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    __strong typeof(weakSelf) self = weakSelf;
+                    if (!self) return;
+                    if (tokenError || ![uid isEqualToString:[FIRAuth auth].currentUser.uid]) {
+                        [self pp_setProfileSaving:NO];
+                        [PPHUD dismiss];
+                        if (tokenError) [PPAlertHelper showErrorIn:self title:kLang(@"StatusSaveFailed") subtitle:tokenError.localizedDescription ?: @""];
+                        return;
+                    }
+                    [UsrMgr reloadCurrentUserWithCompletion:^(UserModel *user, NSError *loadError) {
+                        dispatch_async(dispatch_get_main_queue(), ^{
+                            __strong typeof(weakSelf) self = weakSelf;
+                            if (!self) return;
+                            [self pp_setProfileSaving:NO];
+                            [PPHUD dismiss];
+                            if (![uid isEqualToString:[FIRAuth auth].currentUser.uid]) return;
+                            if (loadError || !user) {
+                                [PPAlertHelper showErrorIn:self title:kLang(@"StatusSaveFailed") subtitle:loadError.localizedDescription ?: @""];
+                                return;
+                            }
+                            self.pendingVerificationEmail = nil;
+                            self.pendingVerificationUID = nil;
+                            self.draftUserEmail = authUser.email ?: @"";
+                            NSMutableDictionary *baseline = [self.profileDraftBaseline mutableCopy];
+                            baseline[@"userEmail"] = self.draftUserEmail.lowercaseString;
+                            self.profileDraftBaseline = baseline;
+                            [self.formDataArray removeObjectForKey:@"UserEmail"];
+                            [self pp_rebuildFormEngineFields];
+                            [self.tableView reloadData];
+                            [self pp_refreshProfileHeaderContent];
+                            [self pp_refreshRightNavSaveState];
+                            [PPHUD showSuccess:kLang(@"profile_email_verified")];
+                        });
+                    }];
+                });
+            }];
+        });
+    }];
+}
+
 - (void)pp_showValidationErrorForField:(PPProfileFieldKind)fieldKind subtitle:(NSString *)subtitle
 {
     NSString *identifier = nil;
@@ -2524,8 +2577,8 @@ static CGFloat PPProfileBottomBarClearance(void) {
 
 - (void)pp_showCountryValidationError
 {
-    [self.contactFormView setErrorText:kLang(@"SelectCountry") forIdentifier:@"country"];
-    NSIndexPath *indexPath = [NSIndexPath indexPathForRow:0 inSection:PPProfileSectionContact];
+    [self.detailsFormView setErrorText:kLang(@"SelectCountry") forIdentifier:@"country"];
+    NSIndexPath *indexPath = [NSIndexPath indexPathForRow:0 inSection:PPProfileSectionDetails];
     [self.tableView scrollToRowAtIndexPath:indexPath atScrollPosition:UITableViewScrollPositionMiddle animated:YES];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         UITableViewCell *badCell = [self.tableView cellForRowAtIndexPath:indexPath];
@@ -2758,7 +2811,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
         [self applyLanguageChangeAndReloadUIFrom:self];
         [AppData stopAllListeners];
     };
-    [PPFunc presentSheetFrom:self sheetVC:feedbackVC detentStyle:PPSheetDetentStyle70];
+    [feedbackVC pp_presentFrom:self];
 }
 
 - (void)applyLanguageChangeAndReloadUIFrom:(UIViewController *)sourceVC

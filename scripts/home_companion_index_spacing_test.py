@@ -20,7 +20,11 @@ class CompactIndex(unittest.TestCase):
         spread = INDEX.split("private func spread(",1)[1].split("private func artworkAccent",1)[0]
         self.assertIn("HStack(alignment: .top, spacing: PPSpace.md)",spread)
         self.assertNotIn(".padding(.top, showsArtwork",spread)
-        self.assertIn(".padding(.bottom, PPSpace.sm)",INDEX)
+        self.assertIn(".padding(.bottom, PPSpace.xxs)",INDEX)
+        compact = COMPONENTS.split("private var compactScope",1)[1].split("private var scopeInk",1)[0]
+        self.assertNotIn(".frame(minHeight: HomeVisualTokens.minimumTouchTarget)", compact)
+        restore = COMPONENTS.split("private func restore(",1)[1].split("private var compactScope",1)[0]
+        self.assertIn("minHeight: reflowsInHero ? heroChipHeight : HomeVisualTokens.minimumTouchTarget", restore)
         self.assertNotIn(".padding(.vertical, PPSpace.md)",INDEX)
     def test_index_and_title_share_column_next_to_artwork(self):
         spread = INDEX.split("private func spread(",1)[1].split("private func artworkAccent",1)[0]

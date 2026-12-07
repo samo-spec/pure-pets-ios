@@ -29,7 +29,9 @@ private enum CommunityFont {
 }
 
 private enum CommunityPalette {
-    static let adoption = Color.ppAdoptionAccent
+    static let adoption = Color.ppAdoptionInk
+    static let adoptionAction = Color.ppAdoptionPrimary
+    static let communityAction = Color.ppCarePrimaryAction
     static let missing = Color.orange
     static let found = Color.teal
     static let safe = Color.green
@@ -439,10 +441,10 @@ struct PPCommunityGatewayScreen: View {
                     Image(systemName: "arrow.forward").font(.system(size: 16, weight: .semibold))
                         .accessibilityHidden(true)
                 }
-                .foregroundStyle(Color.ppSurface)
+                .foregroundStyle(Color.white)
                 .padding(14)
                 .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                .background(Color.ppTextPrimary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(Color.ppAdoptionPrimary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
             .buttonStyle(CommunityPressStyle())
         }
@@ -608,7 +610,7 @@ private struct CommunityAmbientCanvas: View {
             Color.ppBackground.ignoresSafeArea()
             GeometryReader { proxy in
                 Circle()
-                    .fill(Color(hex: "CB2654").opacity(0.04))
+                    .fill(Color.ppAdoptionInk.opacity(0.04))
                     .frame(width: 320, height: 320)
                     .blur(radius: 65)
                     .offset(x: proxy.size.width * 0.5 - 160, y: -80)
@@ -742,7 +744,7 @@ private struct CommunitySanctuaryHero: View {
                         lineWidth: 0.9
                     )
             }
-            .shadow(color: Color(hex: "6B1937").opacity(0.22), radius: 20, x: 0, y: 12)
+            .shadow(color: Color.ppAdoptionPrimary.opacity(0.22), radius: 20, x: 0, y: 12)
             .accessibilityElement(children: .contain)
 
             HStack(spacing: 8) {
@@ -772,9 +774,9 @@ private struct CommunitySanctuaryHero: View {
         ZStack {
             LinearGradient(
                 colors: [
-                    Color(hex: "2B1220"),
-                    Color(hex: "7B1E41"),
-                    Color(hex: "C22854")
+                    Color(hex: "201A39"),
+                    Color(hex: "413469"),
+                    Color.ppAdoptionPrimary
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -785,7 +787,7 @@ private struct CommunitySanctuaryHero: View {
                     .fill(
                         RadialGradient(
                             colors: [
-                                Color(hex: "FF8A65").opacity(0.28),
+                                Color.ppAdoptionInk.opacity(0.28),
                                 Color.clear
                             ],
                             center: .center,
@@ -800,7 +802,7 @@ private struct CommunitySanctuaryHero: View {
                     .fill(
                         RadialGradient(
                             colors: [
-                                Color(hex: "CB2654").opacity(0.32),
+                                Color.ppAdoptionInk.opacity(0.32),
                                 Color.clear
                             ],
                             center: .center,
@@ -845,7 +847,7 @@ private struct CommunitySanctuaryHero: View {
                     .font(CommunityFont.bold(14, relativeTo: .subheadline))
                     .lineLimit(1)
             }
-            .foregroundStyle(Color(hex: "8F1B40"))
+            .foregroundStyle(Color.ppAdoptionPrimary)
             .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, minHeight: 44)
             .padding(.horizontal, 18)
             .background(
@@ -907,7 +909,7 @@ private struct CommunityAdoptionShowcaseCard: View {
                     Circle()
                         .fill(
                             LinearGradient(
-                                colors: [CommunityPalette.adoption, Color(hex: "E87A3B")],
+                                colors: [CommunityPalette.adoptionAction, Color(hex: "514083")],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
                             )
@@ -1227,7 +1229,7 @@ private struct CommunityStateView: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 24)
                         .frame(minHeight: 48)
-                        .background(CommunityPalette.adoption, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .background(CommunityPalette.adoptionAction, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .buttonStyle(CommunityPressStyle())
             }
@@ -1475,8 +1477,8 @@ private struct CommunityLostFoundScreen: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 18)
                 .frame(minHeight: 52)
-                .background(CommunityPalette.adoption, in: Capsule())
-                .shadow(color: CommunityPalette.adoption.opacity(0.28), radius: 12, y: 5)
+                .background(CommunityPalette.communityAction, in: Capsule())
+                .shadow(color: CommunityPalette.communityAction.opacity(0.28), radius: 12, y: 5)
         }
         .accessibilityHint(PPAdoptLang("community_report_action_hint"))
     }
@@ -2271,10 +2273,10 @@ private struct CommunityCaseFormScreen: View {
                     VStack(spacing: 16) {
                         ZStack {
                             Circle()
-                                .fill(Color(hex: 0xC41E3A).opacity(0.08))
+                                .fill((kind == .missing ? CommunityPalette.missing : CommunityPalette.found).opacity(0.08))
                                 .frame(width: 56, height: 56)
                             ProgressView()
-                                .progressViewStyle(CircularProgressViewStyle(tint: Color(hex: 0xC41E3A)))
+                                .progressViewStyle(CircularProgressViewStyle(tint: (kind == .missing ? CommunityPalette.missing : CommunityPalette.found)))
                                 .scaleEffect(1.2)
                         }
                         Text(PPAdoptLang("community_submitting"))
@@ -2625,9 +2627,9 @@ private struct CommunityCaseFormScreen: View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "pawprint.fill")
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(CommunityPalette.adoption)
+                .foregroundStyle((kind == .missing ? CommunityPalette.missing : CommunityPalette.found))
                 .frame(width: 34, height: 34)
-                .background(CommunityPalette.adoption.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                .background((kind == .missing ? CommunityPalette.missing : CommunityPalette.found).opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(PPAdoptLang("community_select_pet"))
@@ -2642,8 +2644,8 @@ private struct CommunityCaseFormScreen: View {
 
     @ViewBuilder
     private func petProfileChip(for pet: PPPetProfile, isSelected: Bool) -> some View {
-        let bgFill: Color = isSelected ? CommunityPalette.adoption.opacity(0.1) : Color.ppSecondarySurface
-        let borderColor: Color = isSelected ? CommunityPalette.adoption : Color.clear
+        let bgFill: Color = isSelected ? (kind == .missing ? CommunityPalette.missing : CommunityPalette.found).opacity(0.1) : Color.ppSecondarySurface
+        let borderColor: Color = isSelected ? (kind == .missing ? CommunityPalette.missing : CommunityPalette.found) : Color.clear
 
         Button {
             CommunityHaptics.selection()
@@ -2652,11 +2654,11 @@ private struct CommunityCaseFormScreen: View {
             HStack(spacing: 10) {
                 ZStack {
                     Circle()
-                        .fill(CommunityPalette.adoption.opacity(0.12))
+                        .fill((kind == .missing ? CommunityPalette.missing : CommunityPalette.found).opacity(0.12))
                         .frame(width: 36, height: 36)
                     Image(systemName: "pawprint.fill")
                         .font(.system(size: 16))
-                        .foregroundStyle(CommunityPalette.adoption)
+                        .foregroundStyle((kind == .missing ? CommunityPalette.missing : CommunityPalette.found))
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -2672,7 +2674,7 @@ private struct CommunityCaseFormScreen: View {
 
                 if isSelected {
                     Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(CommunityPalette.adoption)
+                        .foregroundStyle((kind == .missing ? CommunityPalette.missing : CommunityPalette.found))
                 }
             }
             .padding(.horizontal, 14)
@@ -4968,6 +4970,7 @@ private struct CommunityAdoptionApplicationDetailScreen: View {
                 content
             }
         }
+        .tint(CommunityPalette.adoption)
         .navigationBarHidden(true)
         .task { await store.load() }
         .confirmationDialog(
@@ -5146,7 +5149,7 @@ private struct CommunityAdoptionApplicationDetailScreen: View {
                         .font(CommunityFont.bold(16, relativeTo: .headline))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(CommunityPalette.adoption, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .background(CommunityPalette.adoptionAction, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
                 .disabled(store.actionInProgress)
             }
@@ -5333,6 +5336,7 @@ private struct CommunityAdoptionApplicationReasonSheet: View {
             }
         }
         .navigationViewStyle(StackNavigationViewStyle())
+        .tint(CommunityPalette.adoption)
         .onAppear { isFocused = true }
     }
 }
@@ -5775,6 +5779,7 @@ struct PPAdoptionApplicationScreen: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(PPAdoptLang("Cancel")) { presentationMode.wrappedValue.dismiss() }.disabled(store.submitting) } }
         }
         .navigationViewStyle(StackNavigationViewStyle())
+        .tint(CommunityPalette.adoption)
         .task { await store.loadQuestions() }
         .onChange(of: store.success) { if $0 { onFinished() } }
     }
@@ -5903,12 +5908,12 @@ struct PPAdoptionApplicationScreen: View {
         }
         Button { Task { await store.submit() } } label: {
             HStack(spacing: 6) {
-                if store.submitting { ProgressView().tint(Color.ppSurface) }
+                if store.submitting { ProgressView().tint(Color.white) }
                 Text(PPAdoptLang("community_submit_application")).font(CommunityFont.bold(16))
             }
-            .foregroundStyle(store.complete ? Color.ppSurface : Color.ppTextSecondary)
+            .foregroundStyle(store.complete ? Color.white : Color.ppTextSecondary)
             .padding(10).frame(maxWidth: .infinity, minHeight: 50)
-            .background(store.complete ? Color.ppTextPrimary : Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 15))
+            .background(store.complete ? CommunityPalette.adoptionAction : Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 15))
         }
         .disabled(!store.complete)
     }

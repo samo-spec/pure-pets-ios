@@ -23,16 +23,15 @@ struct PPProductCardActionLabel: View {
     let height: CGFloat
     var tint: Color = .ppPrimary
     var isProcessing = false
+    var prominent = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.isHomeFeedShelf) private var isHomeFeedShelf
-
     var body: some View {
         HStack(spacing: 8) {
             ZStack {
                 if isProcessing {
-                    ProgressView().tint(tint)
+                    ProgressView().tint(prominent ? .white : tint)
                 } else {
                     Image(systemName: symbol)
                         .font(.system(size: 16, weight: .semibold))
@@ -49,12 +48,19 @@ struct PPProductCardActionLabel: View {
                 .minimumScaleFactor(0.75)
                 .multilineTextAlignment(.center)
         }
-        .foregroundStyle(tint)
-        .padding(.horizontal, 12)
-        .frame(maxWidth: isHomeFeedShelf ? nil : .infinity)
+        .foregroundStyle(prominent ? Color.white : tint)
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity)
         .frame(height: height)
-        .background(PPProductCardActionSurface(tint: tint))
-        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background {
+            if prominent {
+                RoundedRectangle(cornerRadius: PPUniversalCardMetrics.actionCornerRadius, style: .continuous)
+                    .fill(Color.ppPrimary)
+            } else {
+                PPProductCardActionSurface(tint: tint)
+            }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: PPUniversalCardMetrics.actionCornerRadius, style: .continuous))
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: symbol)
     }
 }
@@ -87,11 +93,11 @@ private struct PPProductCardActionSurface: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .fill(tint.opacity(colorScheme == .dark ? 0.14 : 0.055))
+        RoundedRectangle(cornerRadius: PPUniversalCardMetrics.actionCornerRadius, style: .continuous)
+            .fill(tint.opacity(colorScheme == .dark ? 0.16 : 0.075))
             .overlay {
                 if contrast == .increased {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    RoundedRectangle(cornerRadius: PPUniversalCardMetrics.actionCornerRadius, style: .continuous)
                         .strokeBorder(tint.opacity(0.65), lineWidth: 1)
                 }
             }
@@ -451,7 +457,8 @@ public struct AnimatedAddToCartButton: View {
                 symbol: phase == .success ? "checkmark" : (phase == .failure ? "arrow.clockwise" : "cart.badge.plus"),
                 height: signatureControlHeight,
                 tint: phase == .failure ? .ppError : tint,
-                isProcessing: phase == .processing || phase == .flying
+                isProcessing: phase == .processing || phase == .flying,
+                prominent: false
             )
         }
         .buttonStyle(PPProductCardButtonStyle())
@@ -741,7 +748,7 @@ public struct AnimatedAddToCartButton: View {
             .background {
                 Group {
                     if presentationStyle == .productCard {
-                        PPProductCardActionSurface(tint: tint)
+                        shape.fill(Color.ppPrimary)
                     } else if presentationStyle == .commerceHolder {
                         shape.fill(Color.ppSecondarySurface)
                     } else {
@@ -824,7 +831,9 @@ public struct AnimatedAddToCartButton: View {
     private var quantityRailDivider: some View {
         Capsule(style: .continuous)
             .fill(
-                tint.opacity(colorScheme == .dark ? 0.20 : 0.12)
+                presentationStyle == .productCard
+                    ? Color.white.opacity(0.24)
+                    : tint.opacity(colorScheme == .dark ? 0.20 : 0.12)
             )
             .frame(width: 1, height: max(18, signatureControlHeight - 20))
             .accessibilityHidden(true)
@@ -858,7 +867,9 @@ public struct AnimatedAddToCartButton: View {
                     ? mode.removeAccessibilityIdentifier
                     : mode.decreaseAccessibilityIdentifier
             )
-        let actionTint = isRemove ? Color.ppError : tint
+        let actionTint = presentationStyle == .productCard
+            ? Color.white
+            : (isRemove ? Color.ppError : tint)
         let visualSize = max(
             30,
             min(38, quantityActionSize - 8)
@@ -1010,7 +1021,7 @@ public struct AnimatedAddToCartButton: View {
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
-                    .foregroundStyle(tint)
+                    .foregroundStyle(Color.white)
             } else {
                 fullQuantityStatusLabel(mode: mode)
             }

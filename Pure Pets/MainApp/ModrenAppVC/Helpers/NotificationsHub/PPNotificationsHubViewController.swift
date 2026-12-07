@@ -227,11 +227,16 @@ struct PPNotificationsHubView: View {
             model.performPrimaryAction()
         } label: {
             Image(systemName: model.selectedTab.actionSymbol)
-                .font(.system(size: 19, weight: .semibold))
-                .foregroundStyle(Color.ppAccentText)
-                .frame(width: PPHubMetrics.touchTargetMin, height: PPHubMetrics.touchTargetMin)
-                .background(Color.ppPrimary.opacity(0.10), in: Circle())
-                .contentShape(Rectangle())
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Color.ppTextPrimary)
+                .frame(width: 44, height: 44)
+                .background(Color.ppSurfaceElevated, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .stroke(Color.ppSurfaceBorder, lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(PPHubText(model.selectedTab.actionAccessibilityKey))

@@ -7,6 +7,7 @@
 //
 
 #import "PPPaymentFormViewController.h"
+#import "PPAuthScaffoldView.h"
 #import "PPBottomSurfaceCoordinator.h"
 
 static CGFloat const kPPFieldHeight      = 70.0;
@@ -175,15 +176,15 @@ static NSDictionary<NSString *, NSString *> *PPPaymentFormExpiryComponents(NSStr
     NSString *saveTitle = (self.mode == PPPaymentFormModeEdit)
         ? kLang(@"Update") : kLang(@"Save");
 
-    UIButton *saveBTN = [PPButtonHelper pp_buttonWithTitleForBar:saveTitle
-                                                      imageName:@"checkmark.circle"
-                                                         target:self
-                                                         action:@selector(saveButtonPressed)];
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:saveBTN];
+    UIButton *saveBTN = [UIButton buttonWithType:UIButtonTypeSystem];
+    [saveBTN setTitle:saveTitle forState:UIControlStateNormal];
+    [PPAuthScaffoldView applyNavigationButtonStyleToButton:saveBTN];
+    [saveBTN addTarget:self action:@selector(saveButtonPressed) forControlEvents:UIControlEventTouchUpInside];
+    self.navigationItem.rightBarButtonItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:saveBTN];
 
     UIButton *backBtn = [self pp_ButtonWithSystemName:PPChevronName action:@selector(onBack)];
     self.navigationItem.leftBarButtonItem =
-        [[UIBarButtonItem alloc] initWithCustomView:backBtn];
+        [PPAuthScaffoldView standaloneNavigationItemWithButton:backBtn];
 }
 
 - (void)dealloc {

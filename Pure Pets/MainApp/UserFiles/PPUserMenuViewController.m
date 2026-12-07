@@ -7,6 +7,8 @@
 
 #import "PPUserMenuViewController.h"
 #import "ProfileVC.h"
+#import "PPPetProfilesViewController.h"
+#import "PPRootTabBarController.h"
 #import "SettingVC.h"
 #import "CartViewController.h"
 #import "OrderHistoryViewController.h"
@@ -40,7 +42,7 @@
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    self.view.backgroundColor = AppBackgroundClr ?: UIColor.systemBackgroundColor;
+    self.view.backgroundColor = UIColor.ppSurfaceBase;
     self.view.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     
     self.navigationItem.title = nil;
@@ -82,7 +84,7 @@
 - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection
 {
     [super traitCollectionDidChange:previousTraitCollection];
-    self.view.backgroundColor = AppBackgroundClr ?: UIColor.systemBackgroundColor;
+    self.view.backgroundColor = UIColor.ppSurfaceBase;
     [self.hostingController refreshState];
 }
 
@@ -128,13 +130,52 @@
 - (void)userMenuDidSelectAction:(PPUserMenuActionType)action
 {
     switch (action) {
+        case PPUserMenuActionTypeProfileCountry:
         case PPUserMenuActionTypeProfile: {
             if (![PPFunc PPUserCheck]) return;
             ProfileVC *vc = [ProfileVC new];
+            vc.shouldFocusCountryField = action == PPUserMenuActionTypeProfileCountry;
             vc.view.layer.cornerRadius = 42.0;
             vc.view.backgroundColor = AppBackgroundClr;
             vc.view.clipsToBounds = YES;
             [self.navigationController pushViewController:vc animated:YES];
+            break;
+        }
+        case PPUserMenuActionTypeSavedAddresses: {
+            if (![PPFunc PPUserCheck]) return;
+            ProfileVC *vc = [ProfileVC new];
+            vc.shouldFocusSavedAddressesSection = YES;
+            vc.view.layer.cornerRadius = 42.0;
+            vc.view.backgroundColor = AppBackgroundClr;
+            vc.view.clipsToBounds = YES;
+            [self.navigationController pushViewController:vc animated:YES];
+            break;
+        }
+        case PPUserMenuActionTypePets: {
+            if (![PPFunc PPUserCheck]) return;
+            PPPetProfilesViewController *vc = [PPPetProfilesViewController new];
+            [self.navigationController pushViewController:vc animated:YES];
+            break;
+        }
+        case PPUserMenuActionTypeNotificationsInbox: {
+            if (![PPFunc PPUserCheck]) return;
+            PPRootTabBarController *root = [self.tabBarController isKindOfClass:[PPRootTabBarController class]]
+                ? (PPRootTabBarController *)self.tabBarController
+                : nil;
+            if (root) {
+                [root pp_openNotificationsInboxAnimated:YES];
+            }
+            break;
+        }
+        case PPUserMenuActionTypeHome: {
+            PPRootTabBarController *root = [self.tabBarController isKindOfClass:[PPRootTabBarController class]]
+                ? (PPRootTabBarController *)self.tabBarController
+                : nil;
+            if (root && root.viewControllers.count > 0) {
+                root.selectedIndex = 0;
+            } else {
+                [self.navigationController popToRootViewControllerAnimated:YES];
+            }
             break;
         }
         case PPUserMenuActionTypeLogin:
@@ -312,7 +353,7 @@
         [PPFunc reloadAppUI];
         [weakSelf.hostingController refreshState];
     };
-    [PPFunc presentSheetFrom:self sheetVC:feedbackVC detentStyle:PPSheetDetentStyle70];
+    [feedbackVC pp_presentFrom:self];
 }
 
 @end

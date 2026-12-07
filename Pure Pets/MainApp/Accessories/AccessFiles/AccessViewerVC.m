@@ -75,6 +75,7 @@
 - (void)viewDidAppear:(BOOL)animated
 {
     [super viewDidAppear:animated];
+    [self.swiftUIViewerController hostTransitionDidComplete];
     if (!self.didTrackViewInteraction) {
         self.didTrackViewInteraction = YES;
         [PPAccessoryViewerLegacyBridge trackInteractionCode:PPItemInteractionTypeView

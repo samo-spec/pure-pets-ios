@@ -71,8 +71,8 @@
     badgeLabel.translatesAutoresizingMaskIntoConstraints = NO;
     badgeLabel.font = [GM boldFontWithSize:11.0] ?: [UIFont systemFontOfSize:11.0 weight:UIFontWeightSemibold];
     badgeLabel.textColor = [UIColor ppAccentText];
-    badgeLabel.backgroundColor = [(AppPrimaryClr ?: UIColor.labelColor) colorWithAlphaComponent:0.12];
-    badgeLabel.textAlignment = NSTextAlignmentCenter;
+    badgeLabel.backgroundColor = UIColor.clearColor;
+    badgeLabel.textAlignment = Language.alignmentForCurrentLanguage;
     badgeLabel.adjustsFontForContentSizeCategory = YES;
     badgeLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleCaption2] scaledFontForFont:badgeLabel.font];
     [badgeLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -102,7 +102,7 @@
 
     UIView *locationPlate = [UIView new];
     locationPlate.translatesAutoresizingMaskIntoConstraints = NO;
-    locationPlate.backgroundColor = [(AppPrimaryClr ?: UIColor.labelColor) colorWithAlphaComponent:0.09];
+    locationPlate.backgroundColor = UIColor.clearColor;
     locationPlate.layer.cornerRadius = PPCornerSmall;
     locationPlate.layer.cornerCurve = kCACornerCurveContinuous;
     locationPlate.accessibilityElementsHidden = YES;
@@ -160,7 +160,7 @@
     self.titleLabel.textAlignment = Language.alignmentForCurrentLanguage;
     self.detailLabel.text = address.displayName ?: @"";
     self.detailLabel.textAlignment = Language.alignmentForCurrentLanguage;
-    self.locationPlate.backgroundColor = address.isDefault ? [UIColor ppSoftRose] : [UIColor ppSecondarySurface];
+    self.locationPlate.backgroundColor = UIColor.clearColor;
     self.locationIcon.tintColor = address.isDefault ? [UIColor ppAccentText] : AppSecondaryTextClr;
     self.locationIcon.image = [UIImage systemImageNamed:address.isDefault ? @"house.fill" : @"mappin.and.ellipse"];
     self.badgeLabel.hidden = !address.isDefault;

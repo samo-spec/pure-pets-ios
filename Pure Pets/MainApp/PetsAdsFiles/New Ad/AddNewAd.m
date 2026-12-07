@@ -1,4 +1,5 @@
 #import "AddNewAd.h"
+#import "PPAuthScaffoldView.h"
 #import "PPImageCollection.h"
 #import "PPMenuHelper.h"
 #import "PPFormEngine.h"
@@ -5758,29 +5759,14 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
         ? [self pp_localizedStringForKey:@"saveChanges" fallback:@"حفظ التعديلات"]
         : [self pp_localizedStringForKey:@"postAd" fallback:@"نشر الإعلان"];
 
-    // Executive Pill Publish Button
-    UIButtonConfiguration *config = [UIButtonConfiguration filledButtonConfiguration];
-    config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-    config.baseBackgroundColor = PPAdFormAccentColor();
-    config.baseForegroundColor = UIColor.whiteColor;
-    config.contentInsets = NSDirectionalEdgeInsetsMake(7.0, 16.0, 7.0, 16.0);
-
-    NSDictionary *attributes = @{
-        NSFontAttributeName: [GM boldFontWithSize:14.0] ?: [UIFont systemFontOfSize:14.0 weight:UIFontWeightBold]
-    };
-    config.attributedTitle = [[NSAttributedString alloc] initWithString:buttonTitle attributes:attributes];
-
-    UIButton *savBtn = [UIButton buttonWithConfiguration:config primaryAction:nil];
-    savBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    savBtn.layer.shadowColor = PPAdFormAccentColor().CGColor;
-    savBtn.layer.shadowOpacity = 0.28;
-    savBtn.layer.shadowRadius = 8.0;
-    savBtn.layer.shadowOffset = CGSizeMake(0.0, 3.0);
+    UIButton *savBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    [savBtn setTitle:buttonTitle forState:UIControlStateNormal];
+    [PPAuthScaffoldView applyNavigationButtonStyleToButton:savBtn];
     [savBtn addTarget:self action:@selector(saveFormData:) forControlEvents:UIControlEventTouchUpInside];
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:savBtn];
+    self.navigationItem.rightBarButtonItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:savBtn];
 
     UIButton *backButton = [self pp_ButtonWithSystemName:PPChevronName action:@selector(onBack:)];
-    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:backButton];
+    self.navigationItem.leftBarButtonItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:backButton];
     [self pp_setSubmitEnabled:!self.isSubmittingAd && !self.isPrefillInProgress];
 }
 

@@ -30,8 +30,8 @@ func PPPetCountText(_ key: String, count: Int) -> String {
 enum PPPetProfileMetrics {
     static let contentMaxWidth: CGFloat = 760
     static let screenMargin: CGFloat = 20
-    static let cardRadius: CGFloat = 24
-    static let smallRadius: CGFloat = 16
+    static let cardRadius: CGFloat = 16
+    static let smallRadius: CGFloat = 12
     static let controlHeight: CGFloat = 48
     static let minimumHitSize: CGFloat = 44
     static let navigationControlRadius: CGFloat = 13
@@ -189,15 +189,8 @@ struct PPPetProfilePressStyle: ButtonStyle {
 
 private struct PPPetProfileNavigationSurface: ViewModifier {
     let fill: Color
-
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(
-            cornerRadius: PPPetProfileMetrics.navigationControlRadius,
-            style: .continuous
-        )
-        content
-            .background(shape.fill(fill))
-            .overlay(shape.strokeBorder(Color.ppSurfaceBorder, lineWidth: 1))
+        content.ppNavigationControlSurface(fill: fill)
     }
 }
 
@@ -296,16 +289,6 @@ struct PPPetProfileCanvas<Content: View>: View {
     var body: some View {
         ZStack {
             Color.ppBackground.ignoresSafeArea()
-
-            GeometryReader { proxy in
-                Circle()
-                    .fill(Color.ppSoftRose.opacity(0.24))
-                    .frame(width: min(proxy.size.width * 0.82, 360))
-                    .blur(radius: 34)
-                    .offset(x: proxy.size.width * 0.34, y: -proxy.size.height * 0.12)
-                    .accessibilityHidden(true)
-            }
-            .allowsHitTesting(false)
 
             content()
         }
@@ -457,7 +440,7 @@ private struct PPPetFolioRecord: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     private var stacksIdentity: Bool {
-        dynamicTypeSize.isAccessibilitySize || availableWidth < 390
+        dynamicTypeSize.isAccessibilitySize || availableWidth < 300
     }
 
     private var usesSpread: Bool {
@@ -465,7 +448,7 @@ private struct PPPetFolioRecord: View {
     }
 
     private var portraitSize: CGFloat {
-        usesSpread ? 176 : (stacksIdentity ? 112 : 124)
+        usesSpread ? 160 : (stacksIdentity ? 112 : 96)
     }
 
     private var nextDueDate: Date? {
@@ -491,7 +474,7 @@ private struct PPPetFolioRecord: View {
     }
 
     private var identitySurface: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
                 if pet.isDefaultPet {
                     PPPetFolioDefaultMark()
@@ -519,9 +502,9 @@ private struct PPPetFolioRecord: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(contrast == .increased ? Color.ppTextSecondary : Color.ppSurfaceBorder,
                               lineWidth: contrast == .increased ? 1.5 : 0.75)
                 .allowsHitTesting(false)
@@ -531,9 +514,9 @@ private struct PPPetFolioRecord: View {
     private var careSurface: some View {
         vaccinationRecord
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(contrast == .increased ? Color.ppTextSecondary : Color.ppSurfaceBorder,
                                   lineWidth: contrast == .increased ? 1.5 : 0.75)
                     .allowsHitTesting(false)

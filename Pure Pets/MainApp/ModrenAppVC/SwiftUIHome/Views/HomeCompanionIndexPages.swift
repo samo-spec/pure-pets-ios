@@ -35,7 +35,7 @@ struct HomeCompanionIndexPages: View {
             VStack(alignment: .leading, spacing: 0) {
                 spread(page)
                     .padding(.top, PPSpace.xxs)
-                    .padding(.bottom, PPSpace.sm)
+                    .padding(.bottom, PPSpace.xxs)
                     .modifier(HomeHeroV2PagingGestureModifier(
                         isEnabled: pages.count > 1, selectedIndex: selectedIndex,
                         pageCount: pages.count, layoutDirection: layoutDirection,

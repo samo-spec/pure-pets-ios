@@ -323,162 +323,30 @@ final class PPMarketplaceDataViewTests: XCTestCase {
         XCTAssertEqual(ltr, rtl)
     }
 
-    func testCommandDockV3CollapseUsesOneClampedScrollProgress() {
-        XCTAssertEqual(
-            PPMarketplaceCommandDockV3Metrics.progress(forDockMinY: 200),
-            0,
-            accuracy: 0.001
-        )
-        XCTAssertEqual(
-            PPMarketplaceCommandDockV3Metrics.progress(
-                forDockMinY: PPMarketplaceCommandDockV3Metrics.collapseDistance / 2
-            ),
-            0.5,
-            accuracy: 0.001
-        )
-        XCTAssertEqual(
-            PPMarketplaceCommandDockV3Metrics.progress(forDockMinY: 0),
-            1
-        )
+    func testCommandDockV3MaintainsTouchTargetsAtEveryPinState() {
+        XCTAssertEqual(PPMarketplaceCommandDockV3Metrics.commandHeight(accessibilitySize: false), 60)
+        XCTAssertEqual(PPMarketplaceCommandDockV3Metrics.commandWidth(accessibilitySize: false), 44)
+        XCTAssertEqual(PPMarketplaceCommandDockV3Metrics.sectionHeight, 52)
+        XCTAssertGreaterThanOrEqual(PPMarketplaceCommandDockV3Metrics.commandHeight(accessibilitySize: true), 44)
     }
 
-    func testCommandDockV3InterpolationRetainsOneGeometryOwner() {
-        XCTAssertEqual(
-            PPMarketplaceCommandDockV3Metrics.interpolate(
-                expanded: 56,
-                compact: 48,
-                progress: -1
-            ),
-            56
-        )
-        XCTAssertEqual(
-            PPMarketplaceCommandDockV3Metrics.interpolate(
-                expanded: 56,
-                compact: 48,
-                progress: 0.5
-            ),
-            52
-        )
-        XCTAssertEqual(
-            PPMarketplaceCommandDockV3Metrics.interpolate(
-                expanded: 56,
-                compact: 48,
-                progress: 2
-            ),
-            48
-        )
-    }
-
-    func testCommandDockV3ControlsMeetMinimumTargetAndKeepEverySection() {
-        XCTAssertGreaterThanOrEqual(
-            PPMarketplaceCommandDockV3Metrics.minimumTouchTarget,
-            44
-        )
-        XCTAssertFalse(
-            PPMarketplaceCommandDockV3Metrics.showsCompactNavigation(
-                progress: 0.49
-            )
-        )
-        XCTAssertTrue(
-            PPMarketplaceCommandDockV3Metrics.showsCompactNavigation(
-                progress: 0.50
-            )
-        )
-        XCTAssertEqual(
-            PPMarketplaceCommandDockV3Metrics.compactNavigationProgress(
-                progress: 0
-            ),
-            0,
-            accuracy: 0.001
-        )
-        XCTAssertEqual(
-            PPMarketplaceCommandDockV3Metrics.compactNavigationProgress(
-                progress: -1
-            ),
-            0,
-            accuracy: 0.001
-        )
-        XCTAssertEqual(
-            PPMarketplaceCommandDockV3Metrics.compactNavigationProgress(
-                progress: 0.20
-            ),
-            0,
-            accuracy: 0.001
-        )
-        XCTAssertEqual(
-            PPMarketplaceCommandDockV3Metrics.compactNavigationProgress(
-                progress: 0.35
-            ),
-            0.5,
-            accuracy: 0.001
-        )
-        XCTAssertEqual(
-            PPMarketplaceCommandDockV3Metrics.compactNavigationProgress(
-                progress: 0.50
-            ),
-            1,
-            accuracy: 0.001
-        )
-        XCTAssertEqual(
-            PPMarketplaceCommandDockV3Metrics.compactNavigationProgress(
-                progress: 2
-            ),
-            1,
-            accuracy: 0.001
-        )
-
-        let sampledProgress: [CGFloat] = [0, 0.20, 0.35, 0.49, 0.50, 0.69, 1]
-        for progress in sampledProgress {
-            let compactHeight = PPMarketplaceCommandDockV3Metrics.interpolate(
-                expanded: 56,
-                compact: 48,
-                progress: progress
-            )
-            let activeTargetHeight =
-                PPMarketplaceCommandDockV3Metrics.activeCategoryTargetHeight(
-                    expandedHeight: 64,
-                    compactHeight: compactHeight,
-                    progress: progress
-                )
-            XCTAssertGreaterThanOrEqual(
-                activeTargetHeight,
-                PPMarketplaceCommandDockV3Metrics.minimumTouchTarget,
-                "Active category target fell below 44pt at progress \(progress)"
-            )
+    func testCommandDockV3UsesWidthAndDynamicTypeNotScrollProgressForReflow() {
+        for width in [360, 375, 390, 430, 840] as [CGFloat] {
+            XCTAssertFalse(PPMarketplaceCommandDockV3Metrics.usesStackedCommands(availableWidth: width, accessibilitySize: false))
+            XCTAssertTrue(PPMarketplaceCommandDockV3Metrics.usesStackedCommands(availableWidth: width, accessibilitySize: true))
         }
+        XCTAssertTrue(PPMarketplaceCommandDockV3Metrics.usesStackedCommands(availableWidth: 320, accessibilitySize: false))
+    }
 
-        XCTAssertEqual(
-            PPMarketplaceCommandDockV3Metrics.taxonomyRowHeight(
-                expandedHeight: 64,
-                progress: 0.50
-            ),
-            44,
-            accuracy: 0.001
-        )
-        XCTAssertEqual(
-            PPMarketplaceCommandDockV3Metrics.taxonomyRowHeight(
-                expandedHeight: 64,
-                progress: 1
-            ),
-            0,
-            accuracy: 0.001
-        )
-        XCTAssertEqual(
+    func testCommandDockV3PreservesTaxonomyAndSectionIdentity() {
+        XCTAssertEqual(PPMarketplaceCommandDockV3Accessibility.taxonomyIdentifier, "pp.marketplace.category")
+        XCTAssertEqual(PPMarketplaceCommandDockV3Accessibility.compactTaxonomyIdentifier, PPMarketplaceCommandDockV3Accessibility.taxonomyIdentifier)
+        XCTAssertEqual(Set([
             PPMarketplaceCommandDockV3Accessibility.taxonomyIdentifier,
-            "pp.marketplace.header.v2.taxonomy"
-        )
-        XCTAssertEqual(
-            Set([
-                PPMarketplaceCommandDockV3Accessibility.compactTaxonomyIdentifier,
-                PPMarketplaceCommandDockV3Accessibility.speciesIdentifier,
-                PPMarketplaceCommandDockV3Accessibility.breedIdentifier
-            ]).count,
-            3
-        )
-        XCTAssertEqual(
-            PPMarketplaceSectionDescriptor.all.map(\.rawValue),
-            [0, 1, 2, 3]
-        )
+            PPMarketplaceCommandDockV3Accessibility.speciesIdentifier,
+            PPMarketplaceCommandDockV3Accessibility.breedIdentifier
+        ]).count, 3)
+        XCTAssertEqual(PPMarketplaceSectionDescriptor.all.map(\.rawValue), [0, 1, 2, 3])
     }
 
     func testTopDeckMetricsAndWaveShapes() {

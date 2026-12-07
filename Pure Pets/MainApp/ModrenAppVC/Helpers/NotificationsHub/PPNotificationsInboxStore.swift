@@ -177,7 +177,7 @@ final class PPNotificationsInboxStore: ObservableObject {
         inboxListener = query.addSnapshotListener { [weak self] snapshot, error in
             guard let self else { return }
             MainActor.assumeIsolated {
-                guard generation == self.loadGeneration else { return }
+                guard generation == self.loadGeneration, Auth.auth().currentUser?.uid == uid else { return }
 
                 if let error {
                     self.handleLoadFailure(error)
@@ -279,6 +279,8 @@ final class PPNotificationsInboxStore: ObservableObject {
         guard !item.isRead, !item.documentID.isEmpty else { return }
 
         let documentID = item.documentID
+        let uid = observedUID
+        guard !uid.isEmpty, Auth.auth().currentUser?.uid == uid else { return }
         Functions.functions(region: "us-central1")
             .httpsCallable("userNotificationInboxReadAck")
             .call(["notificationId": documentID]) { [weak self] _, error in
@@ -289,6 +291,7 @@ final class PPNotificationsInboxStore: ObservableObject {
                         print("[NotificationsInbox] Read acknowledgement failed | domain=\(nsError.domain) code=\(nsError.code)")
                         return
                     }
+                    guard self.observedUID == uid, Auth.auth().currentUser?.uid == uid else { return }
                     self.applyLocalReadState(documentID: documentID)
                 }
             }
@@ -370,5 +373,74 @@ final class PPNotificationsInboxStore: ObservableObject {
                 self.hostViewController?.navigationController?.pushViewController(detailsVC, animated: true)
             }
         }
+    }
+}
+
+
+// MARK: - Home notification signal
+
+/// A bounded, read-only signal matching the consumer inbox's latest 50 items.
+/// No separate counter collection, push registration, or client-side writes.
+@MainActor
+final class HomeNotificationBadgeStore: ObservableObject {
+    @Published private(set) var hasUnread = false
+    private var authHandle: AuthStateDidChangeListenerHandle?
+    private var listener: ListenerRegistration?
+    private var active = false
+    private var generation = 0
+
+    func setActive(_ value: Bool) {
+        guard active != value else { return }
+        active = value
+        if value {
+            authHandle = Auth.auth().addStateDidChangeListener { [weak self] _, user in
+                let uid = user?.uid
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.active, Auth.auth().currentUser?.uid == uid else { return }
+                    self.observe(uid: uid)
+                }
+            }
+        } else {
+            if let handle = authHandle { Auth.auth().removeStateDidChangeListener(handle) }
+            authHandle = nil
+            observe(uid: nil)
+        }
+    }
+
+    private func observe(uid: String?) {
+        generation += 1
+        let requestGeneration = generation
+        listener?.remove()
+        listener = nil
+        if hasUnread { hasUnread = false }
+        guard active, let uid, !uid.isEmpty else { return }
+        listener = Firestore.firestore()
+            .collection("UsersCol").document(uid).collection("inbox")
+            .order(by: "createdAt", descending: true)
+            .limit(to: 50)
+            .addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.active, self.generation == requestGeneration,
+                          Auth.auth().currentUser?.uid == uid else { return }
+                    if error != nil {
+                        if self.hasUnread { self.hasUnread = false }
+                        return
+                    }
+                    // Require a server-confirmed snapshot before showing a signal.
+                    guard let snapshot, !snapshot.metadata.isFromCache else { return }
+                    let unread = snapshot.documents.contains { document in
+                        let payload = document.data()
+                        return !PPHubPayload.isProviderOnlyNotification(payload)
+                            && !PPHubPayload.boolean(payload["isRead"])
+                            && !PPHubPayload.boolean(payload["read"])
+                    }
+                    if self.hasUnread != unread { self.hasUnread = unread }
+                }
+            }
+    }
+
+    deinit {
+        listener?.remove()
+        if let handle = authHandle { Auth.auth().removeStateDidChangeListener(handle) }
     }
 }

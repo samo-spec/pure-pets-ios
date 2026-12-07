@@ -2269,7 +2269,6 @@ private struct PPHomeMarketplaceLivingLedger: View {
     // as view state on every scrolling frame.
     @State private var viewportSample = ViewportSample()
     private final class ViewportSample { var frame: CGRect = .null }
-    @State private var isBubblePulsing = false
 
     private var portalShellOpacity: Double {
         contrast == .increased || reduceTransparency
@@ -2569,8 +2568,7 @@ private struct PPHomeMarketplaceLivingLedger: View {
                 .scaleEffect(
                     (identityPresented ? 1 : 0.98) *
                         plateBreathScale *
-                        portalEntrancePadScale *
-                        (isBubblePulsing ? 1.035 : 0.985)
+                        portalEntrancePadScale
                 )
                 .offset(x: portalEntranceHorizontalOffset + trailingShift)
                 .offset(
@@ -2583,8 +2581,7 @@ private struct PPHomeMarketplaceLivingLedger: View {
 
             identityArtwork(side: artworkSide)
                 .scaleEffect(
-                    plateBreathScale * portalEntranceArtworkScale *
-                        (isBubblePulsing ? 1.02 : 0.99)
+                    plateBreathScale * portalEntranceArtworkScale
                 )
                 .rotationEffect(.degrees(portalEntranceArtworkRotation))
                 .offset(x: portalEntranceHorizontalOffset)
@@ -2608,11 +2605,6 @@ private struct PPHomeMarketplaceLivingLedger: View {
         .offset(
             y: (identityPresented ? 0 : PPSpace.xs) + plateFloatOffset
         )
-        .onAppear {
-            withAnimation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true)) {
-                isBubblePulsing = true
-            }
-        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(categoryAccessibilitySummary)
         .accessibilityAddTraits(.isHeader)
@@ -4609,7 +4601,6 @@ struct PPCompanionStewardCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var haloPulse = false
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: HomeVisualTokens.quickActionCorner, style: .continuous)
@@ -4635,7 +4626,7 @@ struct PPCompanionStewardCard: View {
                             .fill(
                                 RadialGradient(
                                     colors: [
-                                        HomeSemanticTone.care.opacity(haloPulse ? 0.28 : 0.12),
+                                        HomeSemanticTone.care.opacity(0.20),
                                         HomeSemanticTone.care.opacity(0)
                                     ],
                                     center: .center,
@@ -4644,7 +4635,6 @@ struct PPCompanionStewardCard: View {
                                 )
                             )
                             .frame(width: 84, height: 84)
-                            .scaleEffect(haloPulse ? 1.08 : 0.98)
                     }
 
                     if let imageURL = featuredPet?.imageURL, !imageURL.isEmpty {
@@ -4749,13 +4739,6 @@ struct PPCompanionStewardCard: View {
         }
         .buttonStyle(PPHomeSurfacePressStyle(reduceMotion: reduceMotion))
         .hoverEffect(.highlight)
-        .onAppear {
-            guard !reduceMotion, contrast != .increased else { return }
-            withAnimation(.easeInOut(duration: 3.8).repeatForever(autoreverses: true)) {
-                haloPulse = true
-            }
-        }
-        .onDisappear { haloPulse = false }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(featuredPet?.name ?? petAction.title), \(PPHomeZoneCopy.launcherManagePetCTA)")
         .accessibilityHint(petAction.subtitle)
@@ -4770,15 +4753,15 @@ struct PPCompanionStewardCard: View {
                 // Heart & Paw Emblem
                 ZStack {
                     Circle()
-                        .fill(HomeSemanticTone.care.opacity(colorScheme == .dark ? 0.24 : 0.12))
+                        .fill(Color.ppAdoptionInk.opacity(colorScheme == .dark ? 0.24 : 0.12))
                         .frame(width: 64, height: 64)
                         .overlay {
-                            Circle().stroke(HomeSemanticTone.care.opacity(0.3), lineWidth: 1)
+                            Circle().stroke(Color.ppAdoptionInk.opacity(0.3), lineWidth: 1)
                         }
 
                     Image(systemName: "heart.circle.fill")
                         .font(.system(size: 32, weight: .bold))
-                        .foregroundStyle(HomeSemanticTone.care)
+                        .foregroundStyle(Color.ppAdoptionInk)
                 }
 
                 VStack(alignment: .leading, spacing: PPSpace.xxs) {
@@ -4797,17 +4780,17 @@ struct PPCompanionStewardCard: View {
                     HStack(spacing: PPSpace.xs) {
                         Text(PPHomeZoneCopy.launcherAdoptCTA)
                             .font(HomeFont.bold(12))
-                            .foregroundStyle(HomeSemanticTone.care)
+                            .foregroundStyle(Color.ppAdoptionInk)
 
                         Image(systemName: "pawprint.fill")
                             .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(HomeSemanticTone.care)
+                            .foregroundStyle(Color.ppAdoptionInk)
                     }
                     .padding(.horizontal, PPSpace.sm)
                     .padding(.vertical, 4)
                     .background(
                         Capsule()
-                            .fill(HomeSemanticTone.care.opacity(colorScheme == .dark ? 0.22 : 0.12))
+                            .fill(Color.ppAdoptionInk.opacity(colorScheme == .dark ? 0.22 : 0.12))
                     )
                 }
 
@@ -4820,7 +4803,7 @@ struct PPCompanionStewardCard: View {
             .clipShape(shape)
             .overlay {
                 shape.stroke(
-                    HomeSemanticTone.care.opacity(contrast == .increased ? 0.6 : 0.22),
+                    Color.ppAdoptionInk.opacity(contrast == .increased ? 0.6 : 0.22),
                     lineWidth: contrast == .increased ? 1.5 : 1
                 )
             }
@@ -6452,7 +6435,7 @@ enum PPHomeZoneCopy {
     static var launcherClinicalTitle: String {
         HomeModelAdapter.localized(
             "home_launcher_clinical_title",
-            fallback: "Care & Services"
+            fallback: "Services"
         )
     }
 

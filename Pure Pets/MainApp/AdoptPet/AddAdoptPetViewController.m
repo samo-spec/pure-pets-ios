@@ -6,6 +6,7 @@
 //
 
 #import "AddAdoptPetViewController.h"
+#import "PPAuthScaffoldView.h"
 #import "AdoptPetManager.h"
 #import "PPImageCollection.h"
 #import "PPAlertHelper.h"
@@ -280,7 +281,7 @@ static inline UISemanticContentAttribute PPAdoptCurrentSemanticAttribute(void) {
         return;
     }
 
-    UIColor *glowColor = [UIColor colorNamed:@"AppPrimaryColor 2"] ?: GM.appPrimaryColor ?: AppPrimaryClr;
+    UIColor *glowColor = UIColor.ppAdoptionPrimary;
 
     UIView *topGlow = [[UIView alloc] init];
     topGlow.translatesAutoresizingMaskIntoConstraints = NO;
@@ -331,7 +332,7 @@ static inline UISemanticContentAttribute PPAdoptCurrentSemanticAttribute(void) {
     UIView *glowCircle = [[UIView alloc] init];
     glowCircle.translatesAutoresizingMaskIntoConstraints = NO;
     glowCircle.userInteractionEnabled = NO;
-    UIColor *glowColor = [UIColor colorNamed:@"AppPrimaryColor 2"] ?: GM.appPrimaryColor;
+    UIColor *glowColor = UIColor.ppAdoptionPrimary;
     glowCircle.backgroundColor = [glowColor colorWithAlphaComponent:0.085];
     glowCircle.layer.cornerRadius = 64.0;
     glowCircle.layer.masksToBounds = YES;
@@ -350,7 +351,7 @@ static inline UISemanticContentAttribute PPAdoptCurrentSemanticAttribute(void) {
 
     UIView *iconPlate = [[UIView alloc] init];
     iconPlate.translatesAutoresizingMaskIntoConstraints = NO;
-    iconPlate.backgroundColor = [GM.appPrimaryColor colorWithAlphaComponent:0.10];
+    iconPlate.backgroundColor = [UIColor.ppAdoptionInk colorWithAlphaComponent:0.10];
     iconPlate.layer.cornerRadius = 22.0;
     iconPlate.layer.masksToBounds = YES;
     PPApplyContinuousCorners(iconPlate, 22.0);
@@ -358,14 +359,14 @@ static inline UISemanticContentAttribute PPAdoptCurrentSemanticAttribute(void) {
 
     self.formHeroIconView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"camera.macro.circle.fill"]];
     self.formHeroIconView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.formHeroIconView.tintColor = GM.appPrimaryColor;
+    self.formHeroIconView.tintColor = UIColor.ppAdoptionInk;
     self.formHeroIconView.contentMode = UIViewContentModeScaleAspectFit;
     [iconPlate addSubview:self.formHeroIconView];
 
     self.formHeroEyebrowLabel = [[UILabel alloc] init];
     self.formHeroEyebrowLabel.translatesAutoresizingMaskIntoConstraints = NO;
     self.formHeroEyebrowLabel.font = [GM boldFontWithSize:11.5] ?: [UIFont systemFontOfSize:11.5 weight:UIFontWeightBold];
-    self.formHeroEyebrowLabel.textColor = [GM.appPrimaryColor colorWithAlphaComponent:0.92];
+    self.formHeroEyebrowLabel.textColor = [UIColor.ppAdoptionInk colorWithAlphaComponent:0.92];
     self.formHeroEyebrowLabel.textAlignment = Language.alignmentForCurrentLanguage;
     self.formHeroEyebrowLabel.text = kLang(@"adopt_form_eyebrow");
     [self.formHeroView addSubview:self.formHeroEyebrowLabel];
@@ -390,9 +391,9 @@ static inline UISemanticContentAttribute PPAdoptCurrentSemanticAttribute(void) {
     self.formHeroProgressLabel = [[UILabel alloc] init];
     self.formHeroProgressLabel.translatesAutoresizingMaskIntoConstraints = NO;
     self.formHeroProgressLabel.font = [GM boldFontWithSize:12.0] ?: [UIFont systemFontOfSize:12.0 weight:UIFontWeightBold];
-    self.formHeroProgressLabel.textColor = GM.appPrimaryColor;
+    self.formHeroProgressLabel.textColor = UIColor.ppAdoptionInk;
     self.formHeroProgressLabel.textAlignment = NSTextAlignmentCenter;
-    self.formHeroProgressLabel.backgroundColor = [GM.appPrimaryColor colorWithAlphaComponent:0.09];
+    self.formHeroProgressLabel.backgroundColor = [UIColor.ppAdoptionInk colorWithAlphaComponent:0.09];
     self.formHeroProgressLabel.layer.cornerRadius = 15.0;
     self.formHeroProgressLabel.layer.masksToBounds = YES;
     [self.formHeroView addSubview:self.formHeroProgressLabel];
@@ -455,7 +456,7 @@ static inline UISemanticContentAttribute PPAdoptCurrentSemanticAttribute(void) {
             ? [UIColor colorWithWhite:1.0 alpha:0.06]
             : [UIColor colorWithRed:0.42 green:0.43 blue:0.46 alpha:0.055];
     }];
-    style.accentColor = AppPrimaryClr ?: UIColor.systemTealColor;
+    style.accentColor = UIColor.ppAdoptionPrimary;
     style.primaryTextColor = AppPrimaryTextClr ?: UIColor.labelColor;
     style.secondaryTextColor = UIColor.secondaryLabelColor;
     style.titleFont = [GM boldFontWithSize:13.0] ?: [UIFont systemFontOfSize:13.0 weight:UIFontWeightSemibold];
@@ -848,34 +849,23 @@ static inline UISemanticContentAttribute PPAdoptCurrentSemanticAttribute(void) {
 }
 
 - (void)setNavButtons {
-    UIButtonConfiguration *saveConfig = [UIButtonConfiguration filledButtonConfiguration];
-    saveConfig.title = kLang(@"save");
-    saveConfig.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-    saveConfig.baseBackgroundColor = GM.appPrimaryColor;
-    saveConfig.baseForegroundColor = UIColor.whiteColor;
-    saveConfig.contentInsets = NSDirectionalEdgeInsetsMake(9.0, 16.0, 9.0, 16.0);
-    saveConfig.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey,id> * _Nonnull(NSDictionary<NSAttributedStringKey,id> * _Nonnull incoming) {
-        NSMutableDictionary *outgoing = [incoming mutableCopy];
-        outgoing[NSFontAttributeName] = [GM boldFontWithSize:14.0] ?: [UIFont systemFontOfSize:14.0 weight:UIFontWeightBold];
-        return outgoing.copy;
-    };
-
-    UIButton *saveBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-    saveBtn.configuration = saveConfig;
+    UIButton *saveBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    [saveBtn setTitle:kLang(@"save") forState:UIControlStateNormal];
+    [PPAuthScaffoldView applyNavigationButtonStyleToButton:saveBtn];
+    [saveBtn setTitleColor:UIColor.ppAdoptionInk forState:UIControlStateNormal];
+    saveBtn.tintColor = UIColor.ppAdoptionInk;
     [saveBtn addTarget:self action:@selector(saveTapped) forControlEvents:UIControlEventTouchUpInside];
-    saveBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    [saveBtn.widthAnchor constraintGreaterThanOrEqualToConstant:76.0].active = YES;
     self.saveButtonView = saveBtn;
 
     self.saveActivityIndicator = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
-    self.saveActivityIndicator.color = GM.appPrimaryColor;
+    self.saveActivityIndicator.color = UIColor.ppAdoptionInk;
     self.saveActivityIndicator.hidesWhenStopped = YES;
 
-    self.saveBarButton = [[UIBarButtonItem alloc] initWithCustomView:saveBtn];
+    self.saveBarButton = [PPAuthScaffoldView standaloneNavigationItemWithButton:saveBtn];
     self.navigationItem.rightBarButtonItem = self.saveBarButton;
 
     UIButton *backBtn = [self pp_ButtonWithSystemName:PPChevronName action:@selector(backTapped)];
-    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:backBtn];
+    self.navigationItem.leftBarButtonItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:backBtn];
 }
 
 - (void)backTapped {
@@ -998,7 +988,7 @@ static inline UISemanticContentAttribute PPAdoptCurrentSemanticAttribute(void) {
 
     self.prefillLoadingSpinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
     self.prefillLoadingSpinner.translatesAutoresizingMaskIntoConstraints = NO;
-    self.prefillLoadingSpinner.color = GM.appPrimaryColor;
+    self.prefillLoadingSpinner.color = UIColor.ppAdoptionInk;
     [self.prefillLoadingView addSubview:self.prefillLoadingSpinner];
 
     self.prefillLoadingLabel = [[UILabel alloc] init];
