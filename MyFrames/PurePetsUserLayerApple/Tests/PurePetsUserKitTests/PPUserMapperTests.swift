@@ -30,6 +30,14 @@ final class PPUserMapperTests: XCTestCase {
     XCTAssertFalse(snapshot.access.isAdmin)
   }
 
+  func testResidenceCountryIDIsMappedFromCanonicalFirestoreField() throws {
+    let remote = activeRemoteState(extra: ["CountryID": .integer(8)])
+    let snapshot = mapper.map(
+      authUser: testUser("u-country"), remote: remote, token: testToken(now: now), fetchedAt: now)
+
+    XCTAssertEqual(snapshot.user.countryID, 8)
+  }
+
   func testCanonicalChatBlockWinsOverLegacyAllow() throws {
     let remote = activeRemoteState(
       features: ["canUseChat": .bool(false)],

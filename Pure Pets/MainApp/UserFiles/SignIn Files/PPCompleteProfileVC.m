@@ -56,11 +56,32 @@ typedef NS_ENUM(NSInteger, PPCompleteProfileBioRow) {
     PPCompleteProfileBioRowCount
 };
 
+typedef NS_ENUM(NSInteger, PPEmailVerificationSheetAction) {
+    PPEmailVerificationSheetActionCheck = 1,
+    PPEmailVerificationSheetActionSend,
+    PPEmailVerificationSheetActionSave,
+    PPEmailVerificationSheetActionLater
+};
+
+typedef NS_ENUM(NSInteger, PPEmailVerificationButtonStyle) {
+    PPEmailVerificationButtonStylePrimary = 0,
+    PPEmailVerificationButtonStyleSecondary,
+    PPEmailVerificationButtonStyleAlternative,
+    PPEmailVerificationButtonStyleQuiet
+};
+
 typedef void (^PPCompleteProfileCountrySelection)(CountryCodeModel *country);
 
 static CGFloat const PPCompleteProfilePreferredSheetRatio = 0.89;
 static CGFloat const PPCompleteProfileDefaultBottomInset = 24.0;
 static CGFloat const PPCompleteProfileAvatarUploadMaxPixel = 1200.0;
+static CGFloat const PPEmailVerificationCardMaximumWidth = 440.0;
+static CGFloat const PPEmailVerificationCardMinimumWidth = 260.0;
+static CGFloat const PPEmailVerificationCardMinimumHeight = 320.0;
+static CGFloat const PPEmailVerificationCardFallbackHeight = 460.0;
+static CGFloat const PPEmailVerificationCardMinimumContentWidth = 220.0;
+static CGFloat const PPEmailVerificationIconBadgeSize = 56.0;
+static CGFloat const PPEmailVerificationIconGlyphSize = 24.0;
 
 static UISemanticContentAttribute PPCompleteProfileCurrentSemanticAttribute(void)
 {
@@ -118,6 +139,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
     self.tableView.rowHeight = 64.0;
     self.tableView.semanticContentAttribute = PPCompleteProfileCurrentSemanticAttribute();
+    [PPAuthScaffoldView applyNavigationTitleTypographyToBar:self.navigationController.navigationBar];
 
     UIButton *cancelButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [cancelButton setTitle:kLang(@"Cancel") forState:UIControlStateNormal];
@@ -243,6 +265,12 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
 @property (nonatomic, copy) NSString *draftUserEmail;
 @property (nonatomic, copy) NSString *pendingVerificationEmail;
 @property (nonatomic, copy) NSString *pendingVerificationUID;
+@property (nonatomic, copy) NSString *emailToVerifyAfterProfileSave;
+@property (nonatomic, assign) BOOL keepProfileOpenAfterEmailSave;
+@property (nonatomic, strong) UIView *emailVerificationOverlay;
+@property (nonatomic, copy) NSString *emailChoiceEmail;
+@property (nonatomic, copy) NSString *emailChoiceUID;
+@property (nonatomic, assign) BOOL emailSheetPreviousModalLock;
 @property (nonatomic, copy) NSString *draftUserAbout;
 @property (nonatomic, copy) NSString *draftMobileLocal;
 
@@ -562,6 +590,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     [self.navigationController.navigationBar setBackgroundImage:[UIImage new] forBarMetrics:UIBarMetricsDefault];
     self.navigationController.navigationBar.shadowImage = [UIImage new];
     self.navigationController.navigationBar.tintColor = [self pp_brandColor];
+    [PPAuthScaffoldView applyNavigationTitleTypographyToBar:self.navigationController.navigationBar];
     self.navigationItem.title = kLang(@"Complete_Profile");
 
     self.topBarView.hidden = YES;
@@ -837,7 +866,9 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
 
     UILabel *titleLabel = [[UILabel alloc] init];
     titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    titleLabel.font = [GM boldFontWithSize:20.0] ?: [UIFont systemFontOfSize:30.0 weight:UIFontWeightBold];
+    titleLabel.font = [PPAuthScaffoldView titleFontWithSize:20.0 textStyle:UIFontTextStyleTitle2];
+    titleLabel.adjustsFontForContentSizeCategory = YES;
+    titleLabel.accessibilityTraits |= UIAccessibilityTraitHeader;
     titleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
     titleLabel.textAlignment = NSTextAlignmentCenter;
     titleLabel.numberOfLines = 0;
@@ -1290,6 +1321,11 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
 
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section
 {
+    return UITableViewAutomaticDimension;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView estimatedHeightForHeaderInSection:(NSInteger)section
+{
     return 66.0;
 }
 
@@ -1337,7 +1373,9 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
 
     UILabel *titleLabel = [[UILabel alloc] init];
     titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    titleLabel.font = [GM boldFontWithSize:17.0] ?: [UIFont systemFontOfSize:17.0 weight:UIFontWeightSemibold];
+    titleLabel.font = [PPAuthScaffoldView titleFontWithSize:17.0 textStyle:UIFontTextStyleHeadline];
+    titleLabel.adjustsFontForContentSizeCategory = YES;
+    titleLabel.numberOfLines = 0;
     titleLabel.accessibilityTraits |= UIAccessibilityTraitHeader;
     titleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
     titleLabel.text = title ?: @"";
@@ -1358,6 +1396,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
         [accentBar.topAnchor constraintEqualToAnchor:container.topAnchor constant:6.0],
         [accentBar.widthAnchor constraintEqualToConstant:28.0],
         [accentBar.heightAnchor constraintEqualToConstant:4.0],
+        [container.heightAnchor constraintGreaterThanOrEqualToConstant:66.0],
 
         [titleLabel.topAnchor constraintEqualToAnchor:container.topAnchor constant:12.0],
         [titleLabel.leadingAnchor constraintEqualToAnchor:accentBar.leadingAnchor],
@@ -1592,6 +1631,16 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
             if (!self || ![country isKindOfClass:CountryCodeModel.class]) {
                 return;
             }
+            NSString *oldDialCode = [self pp_normalizedDialCode:self.selectedCountry.phoneCode];
+            NSString *newDialCode = [self pp_normalizedDialCode:country.phoneCode];
+            if (![oldDialCode isEqualToString:newDialCode] && self.draftMobileLocal.length > 0) {
+                NSString *existingE164 = [self pp_normalizedE164FromInput:self.draftMobileLocal dialCode:oldDialCode];
+                if (existingE164.length > 0) {
+                    self.draftMobileLocal = [existingE164 hasPrefix:newDialCode]
+                        ? [self pp_localPhonePartFromE164:existingE164 dialCode:newDialCode]
+                        : existingE164;
+                }
+            }
             self.selectedCountry = country;
             self.didManuallySelectCountry = YES;
             [self.tableView reloadRowsAtIndexPaths:@[
@@ -1671,7 +1720,10 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
             return;
         }
 
-        if (![normalizedMobile hasPrefix:countryDialCode]) {
+        BOOL hasExplicitResidenceCountry = self.didManuallySelectCountry || self.editingUser.CountryID > 0;
+        if (![normalizedMobile hasPrefix:countryDialCode] && !hasExplicitResidenceCountry) {
+            // Infer from the phone only for a new, unconfirmed profile.
+            // A saved or manually selected residence country is independent of E.164.
             CountryCodeModel *mobileCountry = [self pp_countryFromStoredMobileNumber:normalizedMobile];
             if (!mobileCountry) {
                 [self pp_showCountryValidationError];
@@ -1693,9 +1745,15 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     }
 
     NSString *currentAuthEmail = [[self pp_trimmedString:authUser.email] lowercaseString];
-    BOOL emailDiffersFromAuth = userEmail.length > 0 && ![userEmail isEqualToString:currentAuthEmail];
-    if (!ignoreEmail && emailDiffersFromAuth) {
-        [self pp_presentEmailChoice:userEmail uid:authUser.uid];
+    BOOL emailDiffersFromAuth = userEmail.length > 0 && [userEmail caseInsensitiveCompare:currentAuthEmail] != NSOrderedSame;
+    BOOL currentEmailNeedsVerification =
+        userEmail.length > 0 && [userEmail caseInsensitiveCompare:currentAuthEmail] == NSOrderedSame && !authUser.emailVerified;
+    if (!ignoreEmail && (emailDiffersFromAuth || currentEmailNeedsVerification)) {
+        // Commit identity and residence data first. Email verification is a separate
+        // Firebase Auth operation and must not prevent CountryID from reaching UsersCol.
+        self.emailToVerifyAfterProfileSave = [userEmail copy];
+        self.keepProfileOpenAfterEmailSave = YES;
+        [self pp_saveProfileIgnoringEmail:YES];
         return;
     }
 
@@ -1757,59 +1815,487 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
 - (void)pp_presentEmailChoice:(NSString *)email uid:(NSString *)uid
 {
     FIRUser *user = [FIRAuth auth].currentUser;
-    if (self.isSavingProfile || ![uid isEqualToString:user.uid] || self.presentedViewController) return;
+    if (self.isSavingProfile || !uid.length || ![uid isEqualToString:user.uid] ||
+        !self.view.window || self.presentedViewController || self.emailVerificationOverlay) return;
+
     BOOL managed = user.email.length > 0 &&
         ([self pp_authUser:user hasProviderID:@"google.com"] || [self pp_authUser:user hasProviderID:@"apple.com"]);
     BOOL pending = [self.pendingVerificationUID isEqualToString:uid] &&
                    [self.pendingVerificationEmail isEqualToString:email];
+
     NSString *message = managed ? kLang(@"profile_email_managed_by_provider") :
-        (pending ? [NSString stringWithFormat:kLang(@"auth_profile_email_sent"), email] :
-                   [NSString stringWithFormat:kLang(@"auth_profile_email_verify_prompt"), email]);
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:kLang(@"profile_email_verify_title")
-        message:message preferredStyle:UIAlertControllerStyleAlert];
-    __weak typeof(self) weakSelf = self;
-    if (!managed) {
-        if (pending) {
-            [alert addAction:[UIAlertAction actionWithTitle:kLang(@"profile_email_check") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
-                [weakSelf pp_checkOnboardingEmail:email uid:uid];
-            }]];
-        }
-        [alert addAction:[UIAlertAction actionWithTitle:kLang(pending ? @"profile_email_resend" : @"auth_profile_email_send") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
-            [weakSelf pp_sendOnboardingEmail:email uid:uid];
-        }]];
+        kLang(pending ? @"auth_profile_email_sheet_pending_message" : @"auth_profile_email_sheet_new_message");
+
+    self.emailChoiceEmail = [email copy];
+    self.emailChoiceUID = [uid copy];
+    [self pp_presentEmailVerificationSheetWithMessage:message pending:pending managed:managed];
+}
+
+- (UIButton *)pp_emailVerificationButtonWithTitle:(NSString *)title
+                                          hintKey:(NSString *)hintKey
+                                      identifier:(NSString *)identifier
+                                           action:(PPEmailVerificationSheetAction)action
+                                            style:(PPEmailVerificationButtonStyle)style
+{
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    button.tag = action;
+    button.semanticContentAttribute = PPCompleteProfileCurrentSemanticAttribute();
+    button.contentEdgeInsets = UIEdgeInsetsMake(PPSpaceMD, PPSpaceLG, PPSpaceMD, PPSpaceLG);
+    button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
+    button.titleLabel.numberOfLines = 0;
+    button.titleLabel.lineBreakMode = NSLineBreakByWordWrapping;
+    button.titleLabel.textAlignment = NSTextAlignmentCenter;
+    UIFont *baseFont = [GM boldFontWithSize:PPFontHeadline - 1.0f] ?: [UIFont systemFontOfSize:PPFontHeadline weight:UIFontWeightSemibold];
+    button.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleHeadline] scaledFontForFont:baseFont];
+    button.titleLabel.adjustsFontForContentSizeCategory = YES;
+    button.accessibilityHint = kLang(hintKey);
+    button.accessibilityIdentifier = identifier;
+    button.layer.cornerRadius = PPCorner16;
+    button.layer.borderWidth = 0.0;
+    button.layer.masksToBounds = YES;
+    PPApplyContinuousCorners(button, PPCorner16);
+
+    UIColor *brand = [self pp_brandColor];
+    switch (style) {
+        case PPEmailVerificationButtonStylePrimary:
+            button.backgroundColor = brand;
+            [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+            break;
+        case PPEmailVerificationButtonStyleSecondary:
+            button.backgroundColor = [brand colorWithAlphaComponent:0.11];
+            button.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
+            button.layer.borderColor = [brand colorWithAlphaComponent:0.16].CGColor;
+            [button setTitleColor:brand forState:UIControlStateNormal];
+            break;
+        case PPEmailVerificationButtonStyleAlternative:
+            button.backgroundColor = UIColor.ppSurfaceElevated;
+            button.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
+            button.layer.borderColor = UIColor.ppSurfaceBorder.CGColor;
+            [button setTitleColor:UIColor.ppTextPrimary forState:UIControlStateNormal];
+            break;
+        case PPEmailVerificationButtonStyleQuiet:
+            button.backgroundColor = UIColor.clearColor;
+            [button setTitleColor:UIColor.ppTextSecondary forState:UIControlStateNormal];
+            break;
     }
-    [alert addAction:[UIAlertAction actionWithTitle:kLang(@"auth_profile_save_without_email") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
-        if ([uid isEqualToString:[FIRAuth auth].currentUser.uid]) [weakSelf pp_saveProfileIgnoringEmail:YES];
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:kLang(@"profile_email_later") style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
+
+    CGFloat minimumHeight = style == PPEmailVerificationButtonStyleQuiet ? PPTouchTargetMin : PPButtonHeightLG;
+    [button.heightAnchor constraintGreaterThanOrEqualToConstant:minimumHeight].active = YES;
+    [button setTitle:title forState:UIControlStateNormal];
+    [button addTarget:self action:@selector(pp_handleEmailVerificationAction:) forControlEvents:UIControlEventTouchUpInside];
+    return button;
+}
+
+- (void)pp_presentEmailVerificationSheetWithMessage:(NSString *)message
+                                             pending:(BOOL)pending
+                                              managed:(BOOL)managed
+{
+    [self.view endEditing:YES];
+
+    UIView *overlay = [[UIView alloc] init];
+    overlay.translatesAutoresizingMaskIntoConstraints = NO;
+    overlay.backgroundColor = UIColor.clearColor;
+    overlay.accessibilityViewIsModal = YES;
+    overlay.accessibilityIdentifier = @"pp.emailVerification.overlay";
+    [self.view addSubview:overlay];
+    self.emailVerificationOverlay = overlay;
+
+    UIVisualEffectView *blurView = [[UIVisualEffectView alloc] initWithEffect:
+        [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];
+    blurView.translatesAutoresizingMaskIntoConstraints = NO;
+    blurView.userInteractionEnabled = YES;
+    [overlay addSubview:blurView];
+
+    UIView *dimmingView = [[UIView alloc] init];
+    dimmingView.translatesAutoresizingMaskIntoConstraints = NO;
+    dimmingView.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        CGFloat alpha = traits.userInterfaceStyle == UIUserInterfaceStyleDark ? 0.34 : 0.22;
+        return [UIColor colorWithWhite:0.0 alpha:alpha];
+    }];
+    dimmingView.userInteractionEnabled = YES;
+    [overlay addSubview:dimmingView];
+
+    UIView *cardView = [[UIView alloc] init];
+    cardView.translatesAutoresizingMaskIntoConstraints = NO;
+    cardView.tag = 73119;
+    cardView.backgroundColor = UIColor.ppSurfaceElevated;
+    cardView.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
+    cardView.layer.borderColor = UIColor.ppSurfaceBorder.CGColor;
+    cardView.layer.masksToBounds = NO;
+    PPApplyContinuousCorners(cardView, PPCornerHero);
+    PPApplyElevatedShadow(cardView);
+    [overlay addSubview:cardView];
+
+    UIScrollView *scrollView = [[UIScrollView alloc] init];
+    scrollView.translatesAutoresizingMaskIntoConstraints = NO;
+    scrollView.alwaysBounceVertical = NO;
+    scrollView.showsVerticalScrollIndicator = YES;
+    scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    [cardView addSubview:scrollView];
+
+    UIStackView *contentStack = [[UIStackView alloc] init];
+    contentStack.translatesAutoresizingMaskIntoConstraints = NO;
+    contentStack.axis = UILayoutConstraintAxisVertical;
+    contentStack.alignment = UIStackViewAlignmentFill;
+    contentStack.distribution = UIStackViewDistributionFill;
+    contentStack.spacing = PPSpaceSM;
+    contentStack.semanticContentAttribute = PPCompleteProfileCurrentSemanticAttribute();
+    [scrollView addSubview:contentStack];
+
+    NSLayoutConstraint *cardPreferredWidth = [cardView.widthAnchor constraintEqualToAnchor:overlay.widthAnchor constant:-(2.0 * PPScreenMargin)];
+    cardPreferredWidth.priority = UILayoutPriorityDefaultHigh;
+
+    [NSLayoutConstraint activateConstraints:@[
+        [overlay.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [overlay.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [overlay.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [overlay.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+
+        [blurView.topAnchor constraintEqualToAnchor:overlay.topAnchor],
+        [blurView.leadingAnchor constraintEqualToAnchor:overlay.leadingAnchor],
+        [blurView.trailingAnchor constraintEqualToAnchor:overlay.trailingAnchor],
+        [blurView.bottomAnchor constraintEqualToAnchor:overlay.bottomAnchor],
+
+        [dimmingView.topAnchor constraintEqualToAnchor:overlay.topAnchor],
+        [dimmingView.leadingAnchor constraintEqualToAnchor:overlay.leadingAnchor],
+        [dimmingView.trailingAnchor constraintEqualToAnchor:overlay.trailingAnchor],
+        [dimmingView.bottomAnchor constraintEqualToAnchor:overlay.bottomAnchor],
+
+        [cardView.widthAnchor constraintLessThanOrEqualToConstant:PPEmailVerificationCardMaximumWidth],
+        [cardView.widthAnchor constraintGreaterThanOrEqualToConstant:PPEmailVerificationCardMinimumWidth],
+        cardPreferredWidth,
+        [cardView.centerXAnchor constraintEqualToAnchor:overlay.centerXAnchor],
+        [cardView.centerYAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.centerYAnchor],
+        [cardView.topAnchor constraintGreaterThanOrEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:PPSpaceBase],
+        [cardView.bottomAnchor constraintLessThanOrEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-PPSpaceBase],
+
+        [scrollView.topAnchor constraintEqualToAnchor:cardView.topAnchor constant:PPSpaceXL],
+        [scrollView.leadingAnchor constraintEqualToAnchor:cardView.leadingAnchor constant:PPSpaceXL],
+        [scrollView.trailingAnchor constraintEqualToAnchor:cardView.trailingAnchor constant:-PPSpaceXL],
+        [scrollView.bottomAnchor constraintEqualToAnchor:cardView.bottomAnchor constant:-PPSpaceXL],
+
+        [contentStack.topAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.topAnchor],
+        [contentStack.leadingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.leadingAnchor],
+        [contentStack.trailingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.trailingAnchor],
+        [contentStack.bottomAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.bottomAnchor],
+        [contentStack.widthAnchor constraintEqualToAnchor:scrollView.frameLayoutGuide.widthAnchor]
+    ]];
+
+    UIView *iconRow = [[UIView alloc] init];
+    iconRow.translatesAutoresizingMaskIntoConstraints = NO;
+    UIView *iconBadge = [[UIView alloc] init];
+    iconBadge.translatesAutoresizingMaskIntoConstraints = NO;
+    iconBadge.backgroundColor = [[self pp_brandColor] colorWithAlphaComponent:0.11];
+    PPApplyContinuousCorners(iconBadge, PPCornerMedium);
+    [iconRow addSubview:iconBadge];
+
+    UIImageView *iconView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"envelope.fill"]];
+    iconView.translatesAutoresizingMaskIntoConstraints = NO;
+    iconView.contentMode = UIViewContentModeScaleAspectFit;
+    iconView.tintColor = [self pp_brandColor];
+    iconView.accessibilityElementsHidden = YES;
+    [iconBadge addSubview:iconView];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [iconRow.heightAnchor constraintEqualToConstant:PPEmailVerificationIconBadgeSize],
+        [iconBadge.widthAnchor constraintEqualToConstant:PPEmailVerificationIconBadgeSize],
+        [iconBadge.heightAnchor constraintEqualToConstant:PPEmailVerificationIconBadgeSize],
+        [iconBadge.centerXAnchor constraintEqualToAnchor:iconRow.centerXAnchor],
+        [iconBadge.centerYAnchor constraintEqualToAnchor:iconRow.centerYAnchor],
+        [iconView.widthAnchor constraintEqualToConstant:PPEmailVerificationIconGlyphSize],
+        [iconView.heightAnchor constraintEqualToConstant:PPEmailVerificationIconGlyphSize],
+        [iconView.centerXAnchor constraintEqualToAnchor:iconBadge.centerXAnchor],
+        [iconView.centerYAnchor constraintEqualToAnchor:iconBadge.centerYAnchor]
+    ]];
+
+    UILabel *titleLabel = [[UILabel alloc] init];
+    titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    titleLabel.text = kLang(@"profile_email_verify_title");
+    titleLabel.font = [PPAuthScaffoldView titleFontWithSize:PPFontTitle2 - 1.0f
+                                                   textStyle:UIFontTextStyleTitle3];
+    titleLabel.adjustsFontForContentSizeCategory = YES;
+    titleLabel.textColor = UIColor.ppTextPrimary;
+    titleLabel.textAlignment = NSTextAlignmentCenter;
+    titleLabel.numberOfLines = 0;
+    titleLabel.accessibilityTraits = UIAccessibilityTraitHeader;
+    titleLabel.accessibilityIdentifier = @"pp.emailVerification.title";
+
+    UILabel *messageLabel = [[UILabel alloc] init];
+    messageLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    messageLabel.text = message ?: @"";
+    messageLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody]
+        scaledFontForFont:([GM MidFontWithSize:PPFontCallout - 1.0f] ?: [UIFont systemFontOfSize:PPFontCallout])];
+    messageLabel.adjustsFontForContentSizeCategory = YES;
+    messageLabel.textColor = UIColor.ppTextSecondary;
+    messageLabel.textAlignment = PPCompleteProfileCurrentTextAlignment();
+    messageLabel.semanticContentAttribute = PPCompleteProfileCurrentSemanticAttribute();
+    messageLabel.numberOfLines = 0;
+    messageLabel.accessibilityIdentifier = @"pp.emailVerification.message";
+
+    UIView *emailPill = [[UIView alloc] init];
+    emailPill.translatesAutoresizingMaskIntoConstraints = NO;
+    emailPill.backgroundColor = UIColor.ppSecondarySurface;
+    emailPill.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
+    emailPill.layer.borderColor = UIColor.ppSurfaceBorder.CGColor;
+    PPApplyContinuousCorners(emailPill, PPCorner16);
+
+    UILabel *emailLabel = [[UILabel alloc] init];
+    emailLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    emailLabel.text = self.emailChoiceEmail ?: @"";
+    emailLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline]
+        scaledFontForFont:([GM boldFontWithSize:PPFontSubheadline - 1.0f] ?: [UIFont systemFontOfSize:PPFontSubheadline weight:UIFontWeightSemibold])];
+    emailLabel.adjustsFontForContentSizeCategory = YES;
+    emailLabel.textColor = UIColor.ppTextPrimary;
+    emailLabel.textAlignment = NSTextAlignmentCenter;
+    emailLabel.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
+    emailLabel.numberOfLines = 0;
+    emailLabel.lineBreakMode = NSLineBreakByCharWrapping;
+    emailLabel.accessibilityLabel = [NSString stringWithFormat:@"%@: %@", kLang(@"auth_profile_email_address"), self.emailChoiceEmail ?: @""];
+    emailLabel.accessibilityIdentifier = @"pp.emailVerification.email";
+
+    UIImageView *emailIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"envelope.fill"]];
+    emailIcon.translatesAutoresizingMaskIntoConstraints = NO;
+    emailIcon.contentMode = UIViewContentModeScaleAspectFit;
+    emailIcon.tintColor = [self pp_brandColor];
+    emailIcon.accessibilityElementsHidden = YES;
+    [emailPill addSubview:emailLabel];
+    [emailPill addSubview:emailIcon];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [emailPill.heightAnchor constraintGreaterThanOrEqualToConstant:PPButtonHeightMD],
+        [emailLabel.leadingAnchor constraintEqualToAnchor:emailPill.leadingAnchor constant:PPSpaceBase],
+        [emailLabel.trailingAnchor constraintEqualToAnchor:emailIcon.leadingAnchor constant:-PPSpaceSM],
+        [emailLabel.topAnchor constraintEqualToAnchor:emailPill.topAnchor constant:PPSpaceMD],
+        [emailLabel.bottomAnchor constraintEqualToAnchor:emailPill.bottomAnchor constant:-PPSpaceMD],
+        [emailIcon.trailingAnchor constraintEqualToAnchor:emailPill.trailingAnchor constant:-PPSpaceBase],
+        [emailIcon.centerYAnchor constraintEqualToAnchor:emailPill.centerYAnchor],
+        [emailIcon.widthAnchor constraintEqualToConstant:PPCornerMedium],
+        [emailIcon.heightAnchor constraintEqualToConstant:PPCornerMedium]
+    ]];
+
+    UIButton *primaryButton = nil;
+    if (!managed) {
+        NSString *primaryTitle = pending ? kLang(@"profile_email_check") : kLang(@"auth_profile_email_send");
+        NSString *primaryHint = pending ? @"auth_profile_email_sheet_check_hint" : @"auth_profile_email_sheet_send_hint";
+        NSString *primaryIdentifier = pending ? @"pp.emailVerification.primary.check" : @"pp.emailVerification.primary.send";
+        PPEmailVerificationSheetAction primaryAction = pending
+            ? PPEmailVerificationSheetActionCheck : PPEmailVerificationSheetActionSend;
+        primaryButton = [self pp_emailVerificationButtonWithTitle:primaryTitle
+            hintKey:primaryHint identifier:primaryIdentifier action:primaryAction
+            style:PPEmailVerificationButtonStylePrimary];
+    }
+
+    [contentStack addArrangedSubview:iconRow];
+    [contentStack addArrangedSubview:titleLabel];
+    [contentStack addArrangedSubview:messageLabel];
+    [contentStack addArrangedSubview:emailPill];
+    [contentStack setCustomSpacing:PPSpaceLG afterView:iconRow];
+    [contentStack setCustomSpacing:PPSpaceSM afterView:titleLabel];
+    [contentStack setCustomSpacing:PPSpaceBase afterView:messageLabel];
+    [contentStack setCustomSpacing:PPSpaceLG afterView:emailPill];
+
+    if (primaryButton) {
+        [contentStack addArrangedSubview:primaryButton];
+        [contentStack setCustomSpacing:PPSpaceSM afterView:primaryButton];
+    }
+
+    if (pending && !managed) {
+        UIButton *resendButton = [self pp_emailVerificationButtonWithTitle:kLang(@"profile_email_resend")
+            hintKey:@"auth_profile_email_sheet_resend_hint"
+            identifier:@"pp.emailVerification.secondary.resend"
+            action:PPEmailVerificationSheetActionSend
+            style:PPEmailVerificationButtonStyleSecondary];
+        [contentStack addArrangedSubview:resendButton];
+        [contentStack setCustomSpacing:PPSpaceSM afterView:resendButton];
+    }
+
+    UIButton *saveButton = [self pp_emailVerificationButtonWithTitle:kLang(@"auth_profile_save_without_email")
+        hintKey:@"auth_profile_email_sheet_save_hint"
+        identifier:@"pp.emailVerification.alternative.save"
+        action:PPEmailVerificationSheetActionSave
+        style:managed ? PPEmailVerificationButtonStylePrimary : PPEmailVerificationButtonStyleAlternative];
+    [contentStack addArrangedSubview:saveButton];
+    [contentStack setCustomSpacing:PPSpaceXS afterView:saveButton];
+
+    UIButton *laterButton = [self pp_emailVerificationButtonWithTitle:kLang(@"profile_email_later")
+        hintKey:@"auth_profile_email_sheet_later_hint"
+        identifier:@"pp.emailVerification.quiet.later"
+        action:PPEmailVerificationSheetActionLater
+        style:PPEmailVerificationButtonStyleQuiet];
+    [contentStack addArrangedSubview:laterButton];
+
+    NSLayoutConstraint *cardHeight = [cardView.heightAnchor constraintEqualToConstant:PPEmailVerificationCardFallbackHeight];
+    cardHeight.active = YES;
+    [self.view layoutIfNeeded];
+
+    CGFloat contentWidth = MAX(PPEmailVerificationCardMinimumContentWidth, CGRectGetWidth(scrollView.bounds));
+    CGSize fittingSize = [contentStack systemLayoutSizeFittingSize:
+        CGSizeMake(contentWidth, UILayoutFittingCompressedSize.height)
+        withHorizontalFittingPriority:UILayoutPriorityRequired
+        verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+    CGFloat safeHeight = CGRectGetHeight(self.view.bounds) - self.view.safeAreaInsets.top - self.view.safeAreaInsets.bottom;
+    CGFloat maximumCardHeight = MAX(0.0, safeHeight - PPSpaceXXL);
+    CGFloat desiredCardHeight = fittingSize.height > 0.0 ? ceil(fittingSize.height + PPTouchTargetMin) : PPEmailVerificationCardFallbackHeight;
+    cardHeight.constant = MIN(MAX(PPEmailVerificationCardMinimumHeight, desiredCardHeight), maximumCardHeight);
+    [self.view layoutIfNeeded];
+
+    self.emailSheetPreviousModalLock = self.isModalInPresentation;
+    self.modalInPresentation = YES;
+
+    BOOL reduceMotion = UIAccessibilityIsReduceMotionEnabled();
+    overlay.alpha = 0.0;
+    cardView.transform = reduceMotion ? CGAffineTransformIdentity : CGAffineTransformMakeScale(PPTapCardScaleDown, PPTapCardScaleDown);
+    if (reduceMotion) {
+        [UIView animateWithDuration:PPAnimDurationFast delay:0.0 options:UIViewAnimationOptionCurveEaseOut animations:^{
+            overlay.alpha = 1.0;
+        } completion:^(__unused BOOL finished) {
+            UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, titleLabel);
+        }];
+    } else {
+        [UIView animateWithDuration:PPAnimDurationNormal delay:0.0 options:UIViewAnimationOptionCurveEaseOut animations:^{
+            overlay.alpha = 1.0;
+            cardView.transform = CGAffineTransformIdentity;
+        } completion:^(__unused BOOL finished) {
+            UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, titleLabel);
+        }];
+    }
+}
+
+- (void)pp_handleEmailVerificationAction:(UIButton *)sender
+{
+    PPEmailVerificationSheetAction action = (PPEmailVerificationSheetAction)sender.tag;
+    NSString *email = [self.emailChoiceEmail copy];
+    NSString *uid = [self.emailChoiceUID copy];
+
+    [self pp_dismissEmailVerificationSheetWithCompletion:^{
+        if (action == PPEmailVerificationSheetActionLater) return;
+
+        FIRUser *currentUser = [FIRAuth auth].currentUser;
+        if (!uid.length || ![uid isEqualToString:currentUser.uid]) return;
+
+        switch (action) {
+            case PPEmailVerificationSheetActionCheck:
+                [self pp_checkOnboardingEmail:email uid:uid];
+                break;
+            case PPEmailVerificationSheetActionSend:
+                [self pp_sendOnboardingEmail:email uid:uid];
+                break;
+            case PPEmailVerificationSheetActionSave:
+                [self pp_saveProfileIgnoringEmail:YES];
+                break;
+            case PPEmailVerificationSheetActionLater:
+                break;
+        }
+    }];
+}
+
+- (void)pp_dismissEmailVerificationSheetWithCompletion:(dispatch_block_t)completion
+{
+    UIView *overlay = self.emailVerificationOverlay;
+    if (!overlay) {
+        if (completion) completion();
+        return;
+    }
+
+    UIView *cardView = [overlay viewWithTag:73119];
+    overlay.userInteractionEnabled = NO;
+    self.emailVerificationOverlay = nil;
+    self.emailChoiceEmail = nil;
+    self.emailChoiceUID = nil;
+
+    void (^finish)(BOOL) = ^(__unused BOOL finished) {
+        [overlay removeFromSuperview];
+        self.modalInPresentation = self.emailSheetPreviousModalLock;
+        UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, self.profileSaveFooter ?: self.view);
+        if (completion) completion();
+    };
+
+    if (UIAccessibilityIsReduceMotionEnabled()) {
+        [UIView animateWithDuration:PPAnimDurationFast delay:0.0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
+            overlay.alpha = 0.0;
+        } completion:finish];
+    } else {
+        [UIView animateWithDuration:PPAnimDurationFast delay:0.0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
+            overlay.alpha = 0.0;
+            cardView.transform = CGAffineTransformMakeScale(PPTapCardScaleDown, PPTapCardScaleDown);
+        } completion:finish];
+    }
 }
 
 - (void)pp_sendOnboardingEmail:(NSString *)email uid:(NSString *)uid
 {
+    [self pp_sendOnboardingEmail:email uid:uid didReauthenticate:NO];
+}
+
+- (void)pp_sendOnboardingEmail:(NSString *)email
+                           uid:(NSString *)uid
+             didReauthenticate:(BOOL)didReauthenticate
+{
     FIRUser *user = [FIRAuth auth].currentUser;
-    if (self.isSavingProfile || !uid.length || ![uid isEqualToString:user.uid]) return;
+    if (self.isSavingProfile || !uid.length || ![uid isEqualToString:user.uid] || email.length == 0) return;
+
+    BOOL isCurrentEmail = user.email.length > 0 &&
+        [email caseInsensitiveCompare:user.email] == NSOrderedSame;
+    if (isCurrentEmail && user.emailVerified) {
+        [self pp_checkOnboardingEmail:email uid:uid];
+        return;
+    }
+
     [self pp_setSaving:YES];
     [PPHUD showLoading:kLang(@"profile_email_sending")];
     __weak typeof(self) weakSelf = self;
-    [user sendEmailVerificationBeforeUpdatingEmail:email completion:^(NSError *error) {
+
+    void (^handleSendResult)(NSError * _Nullable) = ^(NSError * _Nullable error) {
         PPCompleteProfileDispatchMain(^{
             __strong typeof(weakSelf) self = weakSelf;
             if (!self) return;
-            [self pp_setSaving:NO];
-            [PPHUD dismiss];
-            if (![uid isEqualToString:[FIRAuth auth].currentUser.uid]) return;
-            if (error) {
-                NSString *message = error.code == FIRAuthErrorCodeRequiresRecentLogin
-                    ? kLang(@"profile_email_reauth_required") : error.localizedDescription;
-                [self pp_presentOnboardingEmailError:message uid:uid];
+            if (![uid isEqualToString:[FIRAuth auth].currentUser.uid]) {
+                [self pp_setSaving:NO];
+                [PPHUD dismiss];
                 return;
             }
+
+            if (error.code == FIRAuthErrorCodeRequiresRecentLogin && !didReauthenticate) {
+                [self pp_setSaving:NO];
+                [PPHUD dismiss];
+                [PPFirebaseSessionBridge reauthenticateCurrentUserFromViewController:self completion:^(NSError * _Nullable reauthError) {
+                    if (![uid isEqualToString:[FIRAuth auth].currentUser.uid]) return;
+                    if (reauthError) {
+                        if ([reauthError.domain isEqualToString:NSCocoaErrorDomain] && reauthError.code == NSUserCancelledError) {
+                            [self pp_presentEmailChoice:email uid:uid];
+                        } else {
+                            [self pp_presentOnboardingEmailError:kLang(@"profile_email_reauth_failed") uid:uid];
+                        }
+                        return;
+                    }
+                    [self pp_sendOnboardingEmail:email uid:uid didReauthenticate:YES];
+                }];
+                return;
+            }
+
+            [self pp_setSaving:NO];
+            [PPHUD dismiss];
+            if (error) {
+                NSLog(@"[PPEmailVerification] Onboarding request failed domain=%@ code=%ld",
+                      error.domain ?: @"", (long)error.code);
+                [self pp_presentOnboardingEmailError:error.localizedDescription uid:uid];
+                return;
+            }
+
+            NSLog(@"[PPEmailVerification] Onboarding request accepted mode=%@",
+                  isCurrentEmail ? @"verify-existing" : @"verify-before-update");
             self.pendingVerificationEmail = email;
             self.pendingVerificationUID = uid;
             [self pp_presentEmailChoice:email uid:uid];
         });
-    }];
+    };
+
+    if (isCurrentEmail) {
+        [user sendEmailVerificationWithCompletion:handleSendResult];
+    } else {
+        [user sendEmailVerificationBeforeUpdatingEmail:email completion:handleSendResult];
+    }
 }
 
 - (void)pp_presentOnboardingEmailError:(NSString *)message uid:(NSString *)uid
@@ -1897,6 +2383,8 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
                 [PPHUD dismiss];
 
                 if (error) {
+                    self.keepProfileOpenAfterEmailSave = NO;
+                    self.emailToVerifyAfterProfileSave = nil;
                     [self pp_presentAlertWithTitle:kLang(@"StatusSaveFailed")
                                            message:error.localizedDescription.length ? error.localizedDescription : kLang(@"SomethingWentWrong")];
                     return;
@@ -1909,6 +2397,22 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
                         if (resolvedUser && !reloadError) {
                             [UsrMgr cacheUser:resolvedUser];
                         }
+                        if (resolvedUser) {
+                            self.editingUser = resolvedUser;
+                        }
+
+                        if (self.keepProfileOpenAfterEmailSave) {
+                            self.keepProfileOpenAfterEmailSave = NO;
+                            NSString *emailToVerify = [self.emailToVerifyAfterProfileSave copy];
+                            self.emailToVerifyAfterProfileSave = nil;
+                            [self pp_updateProfileProgressUI];
+                            [PPHUD showSuccess:kLang(@"Saved")];
+                            if (emailToVerify.length > 0) {
+                                [self pp_presentEmailChoice:emailToVerify uid:authUID];
+                            }
+                            return;
+                        }
+
                         [PPHUD showSuccess:kLang(@"Saved")];
                         void (^completedCallback)(UserModel *) = self.onProfileCompleted;
                         if (completedCallback && self.navigationController && self.navigationController.viewControllers.firstObject != self) {

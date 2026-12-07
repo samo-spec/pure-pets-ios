@@ -1650,8 +1650,9 @@ enum HomeHeroV2Palette {
 
 // MARK: - Hero porcelain surface
 
-/// A solid white card in light appearance, with the existing dark surface
-/// in dark appearance. One neutral physical-pixel edge; no category wash.
+/// A quiet vertical porcelain fade: crisp white at the top, the existing
+/// elevated surface tone at the bottom. Dark and accessibility overrides stay
+/// solid so the surface remains predictable and high-contrast.
 @available(iOS 15.0, *)
 private struct HomeHeroPorcelainSurface: View {
     let shape: RoundedRectangle
@@ -1665,19 +1666,35 @@ private struct HomeHeroPorcelainSurface: View {
 
     var body: some View {
         let isDark = colorScheme == .dark
-        shape.fill(isDark ? Color.ppSurfaceElevated : Color.white)
-            .shadow(
-                color: Color.black.opacity(reduceTransparency || increasedContrast ? 0 : (isDark ? 0.06 : 0.015)),
-                radius: 2, x: 0, y: 1
-            )
-            .overlay {
-                shape.strokeBorder(
-                    increasedContrast ? Color.ppTextPrimary : Color.ppSurfaceBorder.opacity(isDark ? 0.62 : 0.46),
-                    lineWidth: increasedContrast ? 1.5 : 1 / max(displayScale, 2)
+        Group {
+            if isDark || increasedContrast || reduceTransparency {
+                shape.fill(isDark ? Color.ppSurfaceElevated : Color.homeRaisedSurface)
+            } else {
+                shape.fill(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .white, location: 0),
+                            .init(color: .white, location: 0.28),
+                            .init(color: .homeRaisedSurface, location: 1)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
                 )
             }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        }
+        .shadow(
+            color: Color.black.opacity(reduceTransparency || increasedContrast ? 0 : (isDark ? 0.06 : 0.015)),
+            radius: 2, x: 0, y: 1
+        )
+        .overlay {
+            shape.strokeBorder(
+                increasedContrast ? Color.ppTextPrimary : Color.ppSurfaceBorder.opacity(isDark ? 0.62 : 0.46),
+                lineWidth: increasedContrast ? 1.5 : 1 / max(displayScale, 2)
+            )
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

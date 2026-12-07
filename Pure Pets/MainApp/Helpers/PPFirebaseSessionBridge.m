@@ -4,6 +4,7 @@
 //
 
 #import "PPFirebaseSessionBridge.h"
+#import <UIKit/UIKit.h>
 #import <FirebaseAuth/FirebaseAuth.h>
 @import FirebaseAuth;
 #if __has_include(<FirebaseAppCheck/FirebaseAppCheck.h>)
@@ -449,6 +450,197 @@ static void PPFirebaseSessionEnsureCachedSession(FIRUser *user,
     }
 
     PPFirebaseSessionEnsureCachedSession(user, NO, completion);
+}
+
+
++ (void)reauthenticateCurrentUserFromViewController:(UIViewController *)viewController
+                                         completion:(void (^)(NSError * _Nullable error))completion
+{
+    FIRUser *user = [FIRAuth auth].currentUser;
+    NSString *uid = [user.uid copy];
+    if (!uid.length) {
+        NSError *error = PPFirebaseSessionError(PPFirebaseSessionBridgeErrorCodeUnauthenticated,
+                                                @"pp_auth_sign_in_required",
+                                                @"Please sign in to continue.",
+                                                nil);
+        PPFirebaseSessionCompleteOnMain(completion, error);
+        return;
+    }
+
+    if (!viewController || !viewController.viewIfLoaded.window || viewController.presentedViewController) {
+        NSError *error = PPFirebaseSessionError(PPFirebaseSessionBridgeErrorCodeInvalidRequest,
+                                                @"profile_email_reauth_unavailable",
+                                                @"Reauthentication is unavailable from this screen. Please try again.",
+                                                nil);
+        PPFirebaseSessionCompleteOnMain(completion, error);
+        return;
+    }
+
+    BOOL hasPasswordProvider = NO;
+    BOOL hasPhoneProvider = NO;
+    BOOL hasManagedProvider = NO;
+    for (id<FIRUserInfo> provider in user.providerData) {
+        NSString *providerID = [provider.providerID.lowercaseString copy] ?: @"";
+        hasPasswordProvider = hasPasswordProvider || [providerID isEqualToString:@"password"];
+        hasPhoneProvider = hasPhoneProvider || [providerID isEqualToString:@"phone"];
+        hasManagedProvider = hasManagedProvider ||
+            [providerID isEqualToString:@"google.com"] ||
+            [providerID isEqualToString:@"apple.com"];
+    }
+
+    if (hasPasswordProvider && user.email.length > 0) {
+        UIAlertController *alert = [UIAlertController
+            alertControllerWithTitle:kLang(@"profile_email_reauth_title")
+                             message:kLang(@"profile_email_reauth_password_message")
+                      preferredStyle:UIAlertControllerStyleAlert];
+        [alert addTextFieldWithConfigurationHandler:^(UITextField *textField) {
+            textField.secureTextEntry = YES;
+            textField.textContentType = UITextContentTypePassword;
+            textField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+            textField.autocorrectionType = UITextAutocorrectionTypeNo;
+            textField.clearButtonMode = UITextFieldViewModeWhileEditing;
+            textField.accessibilityLabel = kLang(@"profile_email_reauth_password_placeholder");
+        }];
+        [alert addAction:[UIAlertAction actionWithTitle:kLang(@"profile_email_reauth_cancel")
+                                                  style:UIAlertActionStyleCancel
+                                                handler:^(__unused UIAlertAction *action) {
+            NSError *cancelled = [NSError errorWithDomain:NSCocoaErrorDomain
+                                                      code:NSUserCancelledError
+                                                  userInfo:@{NSLocalizedDescriptionKey: kLang(@"profile_email_reauth_cancelled")}];
+            PPFirebaseSessionCompleteOnMain(completion, cancelled);
+        }]];
+        [alert addAction:[UIAlertAction actionWithTitle:kLang(@"profile_email_reauth_continue")
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(__unused UIAlertAction *action) {
+            NSString *password = alert.textFields.firstObject.text ?: @"";
+            if (password.length == 0) {
+                NSError *invalid = PPFirebaseSessionError(PPFirebaseSessionBridgeErrorCodeInvalidRequest,
+                                                          @"profile_email_reauth_invalid_input",
+                                                          @"Enter your password to continue.",
+                                                          nil);
+                PPFirebaseSessionCompleteOnMain(completion, invalid);
+                return;
+            }
+            if (![uid isEqualToString:[FIRAuth auth].currentUser.uid]) {
+                NSError *sessionChanged = PPFirebaseSessionError(PPFirebaseSessionBridgeErrorCodeUnauthenticated,
+                                                                 @"pp_auth_sign_in_required",
+                                                                 @"Your session changed. Please sign in again.",
+                                                                 nil);
+                PPFirebaseSessionCompleteOnMain(completion, sessionChanged);
+                return;
+            }
+            FIRAuthCredential *credential = [FIREmailAuthProvider credentialWithEmail:user.email password:password];
+            [user reauthenticateWithCredential:credential completion:^(__unused FIRAuthDataResult * _Nullable authResult,
+                                                                         NSError * _Nullable error) {
+                if (!error && ![uid isEqualToString:[FIRAuth auth].currentUser.uid]) {
+                    error = PPFirebaseSessionError(PPFirebaseSessionBridgeErrorCodeUnauthenticated,
+                                                    @"pp_auth_sign_in_required",
+                                                    @"Your session changed. Please sign in again.",
+                                                    nil);
+                }
+                PPFirebaseSessionCompleteOnMain(completion, error);
+            }];
+        }]];
+        [viewController presentViewController:alert animated:YES completion:nil];
+        return;
+    }
+
+    if (hasPhoneProvider && user.phoneNumber.length > 0) {
+        __weak UIViewController *weakViewController = viewController;
+        [[FIRPhoneAuthProvider provider] verifyPhoneNumber:user.phoneNumber
+                                               UIDelegate:nil
+                                               completion:^(NSString * _Nullable verificationID, NSError * _Nullable error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                UIViewController *presenter = weakViewController;
+                if (error || verificationID.length == 0) {
+                    PPFirebaseSessionCompleteOnMain(completion, error ?: PPFirebaseSessionError(
+                        PPFirebaseSessionBridgeErrorCodeInvalidRequest,
+                        @"profile_email_reauth_unavailable",
+                        @"We could not send a verification code. Please try again.",
+                        nil));
+                    return;
+                }
+                if (!presenter || !presenter.viewIfLoaded.window || presenter.presentedViewController ||
+                    ![uid isEqualToString:[FIRAuth auth].currentUser.uid]) {
+                    NSError *sessionChanged = PPFirebaseSessionError(PPFirebaseSessionBridgeErrorCodeUnauthenticated,
+                                                                     @"pp_auth_sign_in_required",
+                                                                     @"Your session changed. Please sign in again.",
+                                                                     nil);
+                    PPFirebaseSessionCompleteOnMain(completion, sessionChanged);
+                    return;
+                }
+
+                NSString *digits = [[user.phoneNumber componentsSeparatedByCharactersInSet:
+                    [[NSCharacterSet decimalDigitCharacterSet] invertedSet]] componentsJoinedByString:@""];
+                NSString *suffix = digits.length > 4 ? [digits substringFromIndex:digits.length - 4] : digits;
+                NSString *maskedPhone = suffix.length > 0 ? [NSString stringWithFormat:@"••••%@", suffix] : @"";
+                NSString *message = [NSString stringWithFormat:kLang(@"profile_email_reauth_phone_message"), maskedPhone];
+                UIAlertController *alert = [UIAlertController
+                    alertControllerWithTitle:kLang(@"profile_email_reauth_title")
+                                     message:message
+                              preferredStyle:UIAlertControllerStyleAlert];
+                [alert addTextFieldWithConfigurationHandler:^(UITextField *textField) {
+                    textField.keyboardType = UIKeyboardTypeNumberPad;
+                    textField.textContentType = UITextContentTypeOneTimeCode;
+                    textField.autocorrectionType = UITextAutocorrectionTypeNo;
+                    textField.accessibilityLabel = kLang(@"profile_email_reauth_code_placeholder");
+                }];
+                [alert addAction:[UIAlertAction actionWithTitle:kLang(@"profile_email_reauth_cancel")
+                                                          style:UIAlertActionStyleCancel
+                                                        handler:^(__unused UIAlertAction *action) {
+                    NSError *cancelled = [NSError errorWithDomain:NSCocoaErrorDomain
+                                                              code:NSUserCancelledError
+                                                          userInfo:@{NSLocalizedDescriptionKey: kLang(@"profile_email_reauth_cancelled")}];
+                    PPFirebaseSessionCompleteOnMain(completion, cancelled);
+                }]];
+                [alert addAction:[UIAlertAction actionWithTitle:kLang(@"profile_email_reauth_continue")
+                                                          style:UIAlertActionStyleDefault
+                                                        handler:^(__unused UIAlertAction *action) {
+                    NSString *code = [alert.textFields.firstObject.text
+                        stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+                    if (code.length == 0) {
+                        NSError *invalid = PPFirebaseSessionError(PPFirebaseSessionBridgeErrorCodeInvalidRequest,
+                                                                  @"profile_email_reauth_invalid_input",
+                                                                  @"Enter the verification code to continue.",
+                                                                  nil);
+                        PPFirebaseSessionCompleteOnMain(completion, invalid);
+                        return;
+                    }
+                    if (![uid isEqualToString:[FIRAuth auth].currentUser.uid]) {
+                        NSError *sessionChanged = PPFirebaseSessionError(PPFirebaseSessionBridgeErrorCodeUnauthenticated,
+                                                                         @"pp_auth_sign_in_required",
+                                                                         @"Your session changed. Please sign in again.",
+                                                                         nil);
+                        PPFirebaseSessionCompleteOnMain(completion, sessionChanged);
+                        return;
+                    }
+                    FIRPhoneAuthCredential *credential = [[FIRPhoneAuthProvider provider]
+                        credentialWithVerificationID:verificationID verificationCode:code];
+                    [user reauthenticateWithCredential:credential completion:^(__unused FIRAuthDataResult * _Nullable authResult,
+                                                                                 NSError * _Nullable reauthError) {
+                        if (!reauthError && ![uid isEqualToString:[FIRAuth auth].currentUser.uid]) {
+                            reauthError = PPFirebaseSessionError(PPFirebaseSessionBridgeErrorCodeUnauthenticated,
+                                                                 @"pp_auth_sign_in_required",
+                                                                 @"Your session changed. Please sign in again.",
+                                                                 nil);
+                        }
+                        PPFirebaseSessionCompleteOnMain(completion, reauthError);
+                    }];
+                }]];
+                [presenter presentViewController:alert animated:YES completion:nil];
+            });
+        }];
+        return;
+    }
+
+    NSString *key = hasManagedProvider ? @"profile_email_managed_by_provider" : @"profile_email_reauth_unavailable";
+    NSError *unsupported = PPFirebaseSessionError(PPFirebaseSessionBridgeErrorCodeInvalidRequest,
+                                                  key,
+                                                  hasManagedProvider
+                                                    ? @"Your email is managed by your sign-in provider."
+                                                    : @"Please sign out and sign in again before changing your email.",
+                                                  nil);
+    PPFirebaseSessionCompleteOnMain(completion, unsupported);
 }
 
 + (void)authorizeRequest:(NSMutableURLRequest *)request

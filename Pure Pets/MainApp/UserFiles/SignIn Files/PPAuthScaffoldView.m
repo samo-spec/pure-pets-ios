@@ -75,6 +75,56 @@
     self.bottomAccentView.alpha = 0.28;
 }
 
++ (UIFont *)titleFontWithSize:(CGFloat)size textStyle:(UIFontTextStyle)textStyle {
+    UIFont *baseFont = [GM boldFontWithSize:size];
+    if (!baseFont) {
+        baseFont = [UIFont systemFontOfSize:size weight:UIFontWeightBold];
+    }
+    return [[UIFontMetrics metricsForTextStyle:textStyle] scaledFontForFont:baseFont];
+}
+
++ (void)applyNavigationTitleTypographyToBar:(UINavigationBar *)navigationBar {
+    if (!navigationBar) {
+        return;
+    }
+
+    UIColor *titleColor = AppPrimaryTextClr ?: UIColor.labelColor;
+    UIFont *titleFont = [self titleFontWithSize:17.0 textStyle:UIFontTextStyleHeadline];
+    UIFont *largeTitleFont = [self titleFontWithSize:30.0 textStyle:UIFontTextStyleLargeTitle];
+
+    UINavigationBarAppearance *(^appearanceWithAuthTypography)(UINavigationBarAppearance *) =
+    ^UINavigationBarAppearance *(UINavigationBarAppearance *source) {
+        UINavigationBarAppearance *appearance = source
+            ? [source copy]
+            : [[UINavigationBarAppearance alloc] init];
+
+        NSMutableDictionary *titleAttributes = [appearance.titleTextAttributes mutableCopy]
+            ?: [NSMutableDictionary dictionary];
+        titleAttributes[NSFontAttributeName] = titleFont;
+        titleAttributes[NSForegroundColorAttributeName] = titleColor;
+        appearance.titleTextAttributes = titleAttributes;
+
+        NSMutableDictionary *largeTitleAttributes = [appearance.largeTitleTextAttributes mutableCopy]
+            ?: [NSMutableDictionary dictionary];
+        largeTitleAttributes[NSFontAttributeName] = largeTitleFont;
+        largeTitleAttributes[NSForegroundColorAttributeName] = titleColor;
+        appearance.largeTitleTextAttributes = largeTitleAttributes;
+        return appearance;
+    };
+
+    UINavigationBarAppearance *baseAppearance = navigationBar.standardAppearance
+        ?: [[UINavigationBarAppearance alloc] init];
+    navigationBar.standardAppearance = appearanceWithAuthTypography(baseAppearance);
+    navigationBar.scrollEdgeAppearance = appearanceWithAuthTypography(
+        navigationBar.scrollEdgeAppearance ?: baseAppearance);
+    navigationBar.compactAppearance = appearanceWithAuthTypography(
+        navigationBar.compactAppearance ?: baseAppearance);
+    if (@available(iOS 15.0, *)) {
+        navigationBar.compactScrollEdgeAppearance = appearanceWithAuthTypography(
+            navigationBar.compactScrollEdgeAppearance ?: baseAppearance);
+    }
+}
+
 + (UIColor *)identityCanvasColor {
     return UIColor.ppBackground;
 }
@@ -107,8 +157,7 @@
 
     UILabel *titleLabel = [[UILabel alloc] init];
     titleLabel.text = title ?: @"";
-    UIFont *titleFont = [GM boldFontWithSize:30.0] ?: [UIFont systemFontOfSize:30.0 weight:UIFontWeightBold];
-    titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleLargeTitle] scaledFontForFont:titleFont];
+    titleLabel.font = [self titleFontWithSize:30.0 textStyle:UIFontTextStyleLargeTitle];
     titleLabel.adjustsFontForContentSizeCategory = YES;
     titleLabel.accessibilityTraits |= UIAccessibilityTraitHeader;
     titleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;

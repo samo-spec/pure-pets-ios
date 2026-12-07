@@ -13,6 +13,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong, readonly) UIView *bottomAccentView;
 
 + (UIColor *)identityCanvasColor;
++ (UIFont *)titleFontWithSize:(CGFloat)size textStyle:(UIFontTextStyle)textStyle;
++ (void)applyNavigationTitleTypographyToBar:(UINavigationBar *)navigationBar;
 + (NSArray<NSString *> *)defaultStepTitles;
 + (UIStackView *)headerStackWithTitle:(NSString *)title
                               subtitle:(NSString *)subtitle

@@ -190,37 +190,74 @@ class MenuContract(unittest.TestCase):
 
     def test_profile_menu_uses_coherent_visual_tokens_and_large_text_reflow(self):
         for token in (
-            "static let card: CGFloat = 20",
-            "static let hero: CGFloat = 24",
-            "static let section: CGFloat = 20",
-            "static let nested: CGFloat = 16",
-            "static let action: CGFloat = 18",
-            "static let headerControl: CGFloat = 14",
-            "static let pageTitle: CGFloat = 30",
-            "static let sectionTitle: CGFloat = 20",
+            "static let card: CGFloat = PPCorner.card",
+            "static let hero: CGFloat = PPCorner.card",
+            "static let section: CGFloat = PPCorner.card",
+            "static let nested: CGFloat = PPCorner.medium",
+            "static let action: CGFloat = PPCorner.small",
+            "static let headerControl: CGFloat = PPCorner.small",
+            "static let pageTitle: CGFloat = 29",
+            "static let sectionTitle: CGFloat = 19",
+            "static let screenSpacing: CGFloat = PPSpace.base",
+            "static let sectionSpacing: CGFloat = PPSpace.md",
         ):
             self.assertIn(token, SOURCE)
-        # Compact colored shortcuts preserve the accessibility row fallback.
         tile = SOURCE.split("private struct PPProfileOverviewActionTile: View", 1)[1].split("private struct PPProfileOverviewInfoRow:", 1)[0]
-        self.assertIn(".font(.system(size: 16, weight: .semibold))", tile)
-        self.assertIn(".frame(width: 29, height: 29)", tile)
-        self.assertIn("static let screenSpacing: CGFloat = 20", SOURCE)
-        self.assertIn("static let sectionSpacing: CGFloat = 14", SOURCE)
+        self.assertIn(".font(.system(size: 17, weight: .semibold))", tile)
+        self.assertIn(".frame(width: 30, height: 30)", tile)
+        self.assertIn("minHeight: 76", tile)
         self.assertIn(".frame(maxWidth: .infinity, alignment: .topLeading)", tile)
-        self.assertIn(".frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)", tile)
-        self.assertNotIn("minHeight: 64", tile)
+        self.assertIn(".frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)", tile)
         self.assertNotIn("minHeight: 30", tile)
-        compact = tile.split("} else {", 1)[1].split(".padding(.horizontal, 9)", 1)[0]
+        compact = tile.split("} else {", 1)[1].split(".padding(.horizontal, 11)", 1)[0]
         self.assertIn("HStack(spacing: 6)", compact)
         self.assertIn("Spacer(minLength: 0)", compact)
         self.assertLess(compact.index("icon"), compact.index('Image(systemName: "chevron.forward")'))
-        self.assertIn("VStack(alignment: .leading, spacing: 4)", compact)
+        self.assertIn("VStack(alignment: .leading, spacing: 7)", compact)
         self.assertIn("PPMenuIconMetrics.section", SOURCE)
         self.assertIn("profileIdentityLayout", PHONE)
         self.assertIn("profileCompletionLayout", PHONE)
         self.assertIn("typeSize >= .xxLarge", PHONE)
         self.assertIn(".accessibilityLabel(title)", SOURCE)
         self.assertIn('.accessibilityValue(Text(verbatim: subtitle))', SOURCE)
+
+    def test_phone_sections_reduce_nested_card_chrome(self):
+        personal = PHONE.split("private var personalInformationCard: some View {", 1)[1].split("private var communicationPreferencesCard:", 1)[0]
+        communication = PHONE.split("private var communicationPreferencesCard: some View {", 1)[1].split("private var heroProfileVitrine:", 1)[0]
+        preference = SOURCE.split("private struct PPProfileOverviewPreferenceRow: View", 1)[1].split("private struct PPProfileOverviewProgressBar:", 1)[0]
+        self.assertNotIn(".background(Color.ppSurface.opacity(0.55)", personal)
+        self.assertNotIn(".stroke(Color.ppSurfaceBorder.opacity(0.62)", personal)
+        self.assertNotIn(".background(Color.ppSurface,", preference)
+        self.assertIn("profileCardSurface", personal)
+        self.assertIn("profileCardSurface", communication)
+
+    def test_phone_tools_separate_destructive_sign_out(self):
+        tools = PHONE.split("private var toolsSection: some View {", 1)[1].split("private var menuRowDivider:", 1)[0]
+        self.assertIn("onAction(.settings)", tools)
+        self.assertIn("onAction(.support)", tools)
+        self.assertIn("onAction(.logout)", tools)
+        self.assertIn("isDestructive: true", tools)
+        self.assertIn("grouped: false", tools)
+
+    def test_phone_color_mode_keeps_single_global_selection_owner(self):
+        phone = SOURCE.split("private var phoneBody: some View {", 1)[1].split("private var regularBody: some View {", 1)[0]
+        self.assertIn("phoneOption(isCategory: false)", phone)
+        self.assertIn("phoneOption(isCategory: true)", phone)
+        self.assertIn("animation(reduceMotion ? nil", phone)
+        option = SOURCE.split("private func phoneOption(isCategory: Bool)", 1)[1].split("private var phoneCategorySwatches:", 1)[0]
+        self.assertIn("guard !selected else { return }", option)
+        self.assertIn(".accessibilityValue(selected", option)
+        self.assertIn(".accessibilityAddTraits(selected ? .isSelected : [])", option)
+        self.assertIn("phoneCategorySwatches", option)
+
+    def test_phone_rows_remain_comfortable_and_iPad_row_density_is_unchanged(self):
+        activity = SOURCE.split("struct PPActivityMenuRow: View", 1)[1].split("// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━", 1)[0]
+        self.assertIn("phonePresentation ? 64 : 56", activity)
+        self.assertIn("phonePresentation ? 34 : 36", activity)
+        self.assertIn("phonePresentation ? 16.5 : 16", activity)
+        preference = SOURCE.split("private struct PPUserMenuPreferenceRow: View", 1)[1].split("private struct PPProfileOverviewAvatar:", 1)[0]
+        self.assertIn(".frame(minHeight: 60)", preference)
+        self.assertIn(".frame(width: 34, height: 34)", preference)
 
     def test_profile_overview_routes_to_existing_native_owners(self):
         for route in (

@@ -554,7 +554,7 @@
 "subSubKind" = "Breed";
 "subSubKindPlaceholder" = "Select Breed";
 "subcategory" = "Subcategory";
- 
+
 "sucsses" = "successfully";
 "supprot" = "technical support";
 "timeToCheck" = "It's time to check your cage:";
@@ -1329,7 +1329,7 @@
 "Accessory Posted!" = "Accessory Posted!";
 "Your food item has been listed successfully." = "Your food item has been listed successfully.";
 "Your accessory has been listed successfully." = "Your accessory has been listed successfully.";
- 
+
 "This will be listed as a used item." = "This will be listed as a used item.";
 
 /// MARK: - Accessory / Food Form - General
@@ -1553,7 +1553,7 @@
 "Please add the output to the box" = "Please add the output to the box";
 "CageAddedSuccessTitle" = "Cage added";
 "CageAddedSuccessSubtitle" = "The cage has been added successfully.";
-"CardDeletedTitle" = "This card has been deleted";  
+"CardDeletedTitle" = "This card has been deleted";
 "pickBirthDateOrToday" =  "Pick birth date or keep today";
 
 "Undo" = "Undo";
@@ -1581,7 +1581,7 @@
 "FilterByBreedTitle" = "Filter by breed";
 "FilterAllBirds" = "All birds";
 
- 
+
 "count_childs" = "number of chicks";
 
 
@@ -1714,7 +1714,7 @@
 "card_was_deleted"         = "Deleted";
 "card_moved_to_archive"    = "Moved to Archive";
 "moved_to_archive"         = "Moved to Archive";
-"Enter chick ring ID" = "Enter chick ring ID";  
+"Enter chick ring ID" = "Enter chick ring ID";
 "MainCategories" = "Main Categories";
 "ShowAll"        = "Show All";
 
@@ -1912,7 +1912,7 @@
 "chat.today_at" = "today at %@";
 "chat.yesterday_at" = "yesterday at %@";                     /* Last seen */
 "chat.online" = "Online";
-"chat.offline" = "Offline";   
+"chat.offline" = "Offline";
 
 
 /* Checkout Summary */
@@ -1985,7 +1985,7 @@
 "Hero_GuestFormatLTR" = "🐾 %@, join our pets lover community";
 
 "Good night" = "Good night";
-"Sweet dreams" =  "Sweet dreams";   
+"Sweet dreams" =  "Sweet dreams";
 "Hello" = "Hello";
 "How are you" = "How are you";
 "join our pets lover community" = "join our pets lover community";
@@ -2331,7 +2331,7 @@
 "Shop Now" = "Shop Now";
 "New Chat"= "New Chat" ;
 "profile_email_managed_by_provider" = "Email is managed by your login provider.";
-"profile_email_reauth_required" = "Please reauthenticate before changing email.";
+"profile_email_reauth_required" = "Confirm your identity before changing your email.";
 
 /* Profile Screen — Section Headers */
 "profile_details" = "Profile details";
@@ -4189,7 +4189,7 @@
 "saved_for_later_delete_failed" = "We could not delete this saved item. Please try again.";
 "saved_for_later_unsave_action" = "Unsave";
 "saved_for_later_unsaving" = "Unsaving...";
-"saved_for_later_unsave_hint" = "Removes this item from your saved items only."; 
+"saved_for_later_unsave_hint" = "Removes this item from your saved items only.";
 "saved_for_later_unsave_confirm_title" = "Unsave this item?";
 "saved_for_later_unsave_confirm_message" = "This removes the item from your saved items only. It does not delete the product or change your cart or orders.";
 "saved_for_later_unsave_confirm_action" = "Unsave";
@@ -6613,9 +6613,9 @@
 
 "profile_email_sending" = "Sending verification…";
 
-"profile_email_verify_title" = "Verify your new email";
+"profile_email_verify_title" = "Verify your email address";
 
-"profile_email_verify_message" = "A verification link was sent to %@. Open the link, then return here and check verification. Your other profile edits can be saved afterwards.";
+"profile_email_verify_message" = "A verification link was sent to %@. Open the link, then return here and check verification. Your profile changes have already been saved.";
 
 "profile_email_check" = "Check verification";
 
@@ -6648,3 +6648,26 @@
 "auth_profile_save_without_email" = "Save without changing email";
 
 "auth_profile_email_unavailable" = "Email verification unavailable";
+
+/* Email verification decision sheet */
+"auth_profile_email_address" = "Email address";
+"auth_profile_email_sheet_pending_message" = "Your profile details are saved. Open the verification link sent to the address below, then return here to check it. You can resend the link or continue without changing your email.";
+"auth_profile_email_sheet_new_message" = "Your profile details are saved. We’ll send a secure verification link to this address. You can continue without changing your email.";
+"auth_profile_email_sheet_check_hint" = "Refresh your account status after opening the verification link.";
+"auth_profile_email_sheet_resend_hint" = "Send another verification link to this address.";
+"auth_profile_email_sheet_send_hint" = "Send a secure verification link to this address.";
+"auth_profile_email_sheet_save_hint" = "Continue with your saved profile without changing your email.";
+"auth_profile_email_sheet_later_hint" = "Close this prompt and continue editing your profile.";
+
+/* Email-change reauthentication */
+"profile_email_reauth_title" = "Confirm your identity";
+"profile_email_reauth_password_message" = "Enter your account password to continue changing your email.";
+"profile_email_reauth_password_placeholder" = "Password";
+"profile_email_reauth_phone_message" = "Enter the verification code sent to the phone ending in %@.";
+"profile_email_reauth_code_placeholder" = "Verification code";
+"profile_email_reauth_invalid_input" = "Enter the password or verification code to continue.";
+"profile_email_reauth_cancelled" = "Identity confirmation was cancelled.";
+"profile_email_reauth_unavailable" = "We could not verify your identity with this sign-in method. Please sign in again.";
+"profile_email_reauth_failed" = "We could not confirm your identity. Check your password or verification code and try again.";
+"profile_email_reauth_continue" = "Continue";
+"profile_email_reauth_cancel" = "Cancel";

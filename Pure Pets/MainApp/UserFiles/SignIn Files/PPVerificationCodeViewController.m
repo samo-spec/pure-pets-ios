@@ -193,7 +193,7 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
     self.cardView.layer.shadowOpacity = 0.0;
 
     self.heroIconWrapView.backgroundColor = [AppPrimaryClr colorWithAlphaComponent:0.10];
-    self.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle1] scaledFontForFont:[GM boldFontWithSize:30.0]];
+    self.titleLabel.font = [PPAuthScaffoldView titleFontWithSize:30.0 textStyle:UIFontTextStyleLargeTitle];
     self.instructionLabel.font = [GM MidFontWithSize:14];
     self.codeField.keyboardType = UIKeyboardTypeNumberPad;
     self.codeField.textContentType = UITextContentTypeOneTimeCode;
@@ -273,7 +273,7 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
 
     self.titleLabel = [[UILabel alloc] init];
     self.titleLabel.text = kLang(@"verification_title");
-    self.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle1] scaledFontForFont:[GM boldFontWithSize:30.0]];
+    self.titleLabel.font = [PPAuthScaffoldView titleFontWithSize:30.0 textStyle:UIFontTextStyleLargeTitle];
     self.titleLabel.adjustsFontForContentSizeCategory = YES;
     self.titleLabel.textAlignment = NSTextAlignmentCenter;
     self.titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
@@ -343,10 +343,12 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
     [self.navigationController.navigationBar setBackgroundImage:[UIImage new] forBarMetrics:UIBarMetricsDefault];
     self.navigationController.navigationBar.shadowImage = [UIImage new];
     self.navigationController.navigationBar.tintColor = AppPrimaryClr ?: UIColor.labelColor;
+    [PPAuthScaffoldView applyNavigationTitleTypographyToBar:self.navigationController.navigationBar];
 
     UILabel *titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
     titleLabel.text = kLang(@"verification_title");
-    titleLabel.font = [GM boldFontWithSize:18.0] ?: [UIFont systemFontOfSize:18.0 weight:UIFontWeightBold];
+    titleLabel.font = [PPAuthScaffoldView titleFontWithSize:18.0 textStyle:UIFontTextStyleHeadline];
+    titleLabel.adjustsFontForContentSizeCategory = YES;
     titleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
     titleLabel.textAlignment = NSTextAlignmentCenter;
     titleLabel.adjustsFontSizeToFitWidth = YES;

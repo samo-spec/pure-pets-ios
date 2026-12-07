@@ -4,6 +4,7 @@
 //
 
 #import "PPAuthStepIndicatorView.h"
+#import "PPAuthScaffoldView.h"
 #import "Language.h"
 
 static NSString * const PPAuthStepDotMotionKey = @"pp_auth_step_dot_breath";
@@ -164,7 +165,8 @@ static NSString * const PPAuthStepHaloOpacityKey = @"pp_auth_step_halo_opacity";
 
         UILabel *label = [[UILabel alloc] initWithFrame:CGRectZero];
         label.text = title ?: @"";
-        label.font = [GM MidFontWithSize:11.0] ?: [UIFont systemFontOfSize:11.0 weight:UIFontWeightMedium];
+        label.font = [PPAuthScaffoldView titleFontWithSize:15.0 textStyle:UIFontTextStyleSubheadline];
+        label.adjustsFontForContentSizeCategory = YES;
         label.textAlignment = NSTextAlignmentCenter;
         label.numberOfLines = 2;
         label.adjustsFontSizeToFitWidth = YES;
@@ -258,7 +260,6 @@ static NSString * const PPAuthStepHaloOpacityKey = @"pp_auth_step_halo_opacity";
         segment.isAccessibilityElement = NO;
         label.hidden = !current;
         label.frame = CGRectMake(rtl ? cluster + 12.0 : 0, 0, MAX(0, total-cluster-12.0), CGRectGetHeight(self.bounds));
-        label.font = [GM boldFontWithSize:15.0] ?: [UIFont systemFontOfSize:15.0 weight:UIFontWeightSemibold];
         label.textAlignment = rtl ? NSTextAlignmentRight : NSTextAlignmentLeft;
         label.text = self.stepTitles[index];
         label.textColor = UIColor.labelColor;

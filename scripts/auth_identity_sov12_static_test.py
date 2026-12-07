@@ -78,6 +78,34 @@ class AuthIdentityContract(unittest.TestCase):
         profile = read('PPCompleteProfileVC')
         self.assertIn('standaloneNavigationItemWithButton:cancelButton', profile)
         self.assertIn('self.skipBTN.enabled = !isSaving', method(profile, 'pp_setSaving'))
+    def test_unified_beiruti_title_typography_across_auth_steps(self):
+        scaffold = read('PPAuthScaffoldView')
+        self.assertIn('+ (UIFont *)titleFontWithSize:', scaffold)
+        self.assertIn('fontWithName:@"Beiruti-Bold"', (ROOT / 'Pure Pets/GM.m').read_text())
+        self.assertIn('applyNavigationTitleTypographyToBar:', scaffold)
+        for token in ('UIFontTextStyleLargeTitle', 'UIFontTextStyleHeadline',
+                      'UIFontMetrics', 'NSFontAttributeName'):
+            self.assertIn(token, scaffold)
+        self.assertIn('titleFontWithSize:30.0 textStyle:UIFontTextStyleLargeTitle', scaffold)
+        otp = read('PPVerificationCodeViewController')
+        profile = read('PPCompleteProfileVC')
+        step = read('PPAuthStepIndicatorView')
+        sign_in = read('PPUserSigningController')
+        for source in (otp, profile, step, sign_in):
+            self.assertIn('titleFontWithSize:', source)
+        for source in (otp, profile, sign_in):
+            self.assertIn('applyNavigationTitleTypographyToBar:', source)
+        self.assertIn('titleFontWithSize:20.0 textStyle:UIFontTextStyleTitle2', profile)
+        self.assertIn('UIFontTextStyleTitle3', profile)
+        self.assertIn('titleFontWithSize:17.0 textStyle:UIFontTextStyleHeadline', profile)
+        self.assertIn('titleFontWithSize:15.0 textStyle:UIFontTextStyleSubheadline', step)
+
+    def test_profile_email_sheet_uses_writable_modal_property(self):
+        profile = read('PPCompleteProfileVC')
+        self.assertIn('self.modalInPresentation = YES;', profile)
+        self.assertIn('self.modalInPresentation = self.emailSheetPreviousModalLock;', profile)
+        self.assertNotIn('self.isModalInPresentation =', profile)
+
     def test_phone_verification_not_assumed(self):
         source = read('PPCompleteProfileVC')
         status = method(source,'pp_applyVerifiedPhonePresentationToCell')

@@ -24,7 +24,12 @@ typedef NS_ENUM(NSInteger, PPFirebaseSessionBridgeErrorCode) {
     PPFirebaseSessionBridgeErrorCodeInvalidRequest = 422
 };
 
+@class UIViewController;
+
 @interface PPFirebaseSessionBridge : NSObject
+
++ (void)reauthenticateCurrentUserFromViewController:(UIViewController *)viewController
+                                         completion:(void (^)(NSError * _Nullable error))completion;
 
 + (void)ensureFreshAuthSessionForcingRefresh:(BOOL)forceRefresh
                                   completion:(void (^)(NSError * _Nullable error))completion;

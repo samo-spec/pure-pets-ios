@@ -337,6 +337,7 @@ static inline void PPDispatchMain(void (^block)(void)) {
     [self.navigationController.navigationBar setBackgroundImage:[UIImage new] forBarMetrics:UIBarMetricsDefault];
     self.navigationController.navigationBar.shadowImage = [UIImage new];
     self.navigationController.navigationBar.tintColor = AppPrimaryClr ?: UIColor.labelColor;
+    [PPAuthScaffoldView applyNavigationTitleTypographyToBar:self.navigationController.navigationBar];
 
     self.navigationItem.titleView = nil;
     self.navigationItem.title = kLang(@"auth_step_mobile_number");
@@ -622,7 +623,7 @@ static inline void PPDispatchMain(void (^block)(void)) {
 
     UILabel *phoneSectionTitleLabel = [[UILabel alloc] init];
     phoneSectionTitleLabel.text = kLang(@"login_with_phone");
-    phoneSectionTitleLabel.font = PPAuthScaledFont([GM boldFontWithSize:18.0] ?: [UIFont systemFontOfSize:18.0 weight:UIFontWeightBold], UIFontTextStyleHeadline);
+    phoneSectionTitleLabel.font = [PPAuthScaffoldView titleFontWithSize:18.0 textStyle:UIFontTextStyleHeadline];
     phoneSectionTitleLabel.adjustsFontForContentSizeCategory = YES;
     phoneSectionTitleLabel.textColor = UIColor.ppTextPrimary;
     phoneSectionTitleLabel.textAlignment = NSTextAlignmentNatural;

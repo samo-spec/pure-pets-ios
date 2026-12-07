@@ -553,7 +553,7 @@
 "subSubKind" = "السلالة";
 "subSubKindPlaceholder" = "السلالة";
 "subcategory" = "السلالة";
- 
+
 "sucsses" = "بنجاح";
 "supprot" = "الدعم الفني";
 "timeToCheck" = "حان الوقت للتحقق من قفصك:";
@@ -1312,7 +1312,7 @@
 "Accessory Posted!" = "تم نشر الاكسسوار!";
 "Your food item has been listed successfully." = "لقد تم إدراج العنصر الغذائي الخاص بك بنجاح.";
 "Your accessory has been listed successfully." = "لقد تم إدراج الاكسسوار الخاص بك بنجاح.";
- 
+
 
 "This will be listed as a used item." = "سيتم إدراج هذا كإكسسوار مستخدم (مستعمل).";
 "Notifications" = "محادثات";
@@ -1549,8 +1549,8 @@
 "child_no_card_title" = "لم يتم إنشاء بطاقة";
 "child_no_card_message_fmt" = "لم يتم إنشاء بطاقة للفرخ %@، هل تريد إنشائها الآن؟";
 
-"show_childs" = "عرض الفراخ";   
-"count_childs" = "عدد الفراخ";  
+"show_childs" = "عرض الفراخ";
+"count_childs" = "عدد الفراخ";
 "delete_child_message_fmt" = "سيتم حذف الفرخ %@. هل أنت متأكد؟";
 "delete_child_title" = "حذف الفرخ";
 "create_card_failed_subtitle" = "تعذر إنشاء البطاقة";
@@ -1966,7 +1966,7 @@
 "checkout_failed_title" = "فشل إتمام الدفع";
 "order_placed_title" = "تم إنشاء الطلب";
 "order_paid_success_subtitle" = "تمت عملية الدفع بنجاح.";
- 
+
 
 "checkout_invalid_address" = "يرجى اختيار عنوان توصيل صالح قبل إتمام الطلب.";
 "checkout_no_address_on_file" = "أضف عنوان توصيل للمتابعة في إتمام الطلب.";
@@ -2304,7 +2304,7 @@
 "Shop Now" = "تسوق الآن";
 "New Chat"= "دردشة جديدة" ;
 "profile_email_managed_by_provider" = "البريد الإلكتروني مُدار بواسطة مزود تسجيل الدخول.";
-"profile_email_reauth_required" = "يرجى إعادة تسجيل الدخول قبل تغيير البريد الإلكتروني.";
+"profile_email_reauth_required" = "يرجى تأكيد هويتك قبل تغيير البريد الإلكتروني.";
 
 /* Profile Screen — Section Headers */
 "profile_details" = "تفاصيل الملف الشخصي";
@@ -2994,9 +2994,9 @@
 "home_provider_category_nearby" = "قريب";
 "home_provider_category_cleaning" = "تنظيف";
 "home_provider_category_maintenance" = "صيانة";
- 
- 
- 
+
+
+
 "home_provider_category_more" = "المزيد";
 "Home_ServiceProviders" = "مزودو الخدمات";
 "Home_ServiceProvidersSubtitle" = "تصفح خدمات العناية والتدريب والمزيد";
@@ -6598,9 +6598,9 @@
 
 "profile_email_sending" = "جارٍ إرسال التحقق…";
 
-"profile_email_verify_title" = "تحقّق من بريدك الإلكتروني الجديد";
+"profile_email_verify_title" = "تحقّق من بريدك الإلكتروني";
 
-"profile_email_verify_message" = "تم إرسال رابط تحقق إلى %@. افتح الرابط ثم ارجع إلى هنا للتحقق. يمكنك حفظ باقي تعديلات الملف الشخصي بعد ذلك.";
+"profile_email_verify_message" = "تم إرسال رابط تحقق إلى %@. افتح الرابط ثم ارجع إلى هنا للتحقق. تم حفظ تعديلات ملفك الشخصي بالفعل.";
 
 "profile_email_check" = "تحقّق الآن";
 
@@ -6633,3 +6633,26 @@
 "auth_profile_save_without_email" = "حفظ دون تغيير البريد الإلكتروني";
 
 "auth_profile_email_unavailable" = "تعذّر التحقق من البريد الإلكتروني";
+
+/* Email verification decision sheet */
+"auth_profile_email_address" = "عنوان البريد الإلكتروني";
+"auth_profile_email_sheet_pending_message" = "تم حفظ بيانات ملفك الشخصي. افتح رابط التحقق المرسل إلى العنوان أدناه، ثم عُد إلى هنا للتحقق. يمكنك إعادة إرسال الرابط أو المتابعة دون تغيير البريد الإلكتروني.";
+"auth_profile_email_sheet_new_message" = "تم حفظ بيانات ملفك الشخصي. سنرسل رابط تحقق آمنًا إلى هذا العنوان، ويمكنك المتابعة دون تغيير البريد الإلكتروني.";
+"auth_profile_email_sheet_check_hint" = "تحقق من حالة البريد بعد فتح رابط التحقق.";
+"auth_profile_email_sheet_resend_hint" = "أرسل رابط تحقق جديدًا إلى هذا العنوان.";
+"auth_profile_email_sheet_send_hint" = "أرسل رابط تحقق آمنًا إلى هذا العنوان.";
+"auth_profile_email_sheet_save_hint" = "تابع باستخدام ملفك المحفوظ دون تغيير البريد الإلكتروني.";
+"auth_profile_email_sheet_later_hint" = "أغلق هذه الرسالة وتابع تعديل ملفك لاحقًا.";
+
+/* إعادة تأكيد الهوية قبل تغيير البريد الإلكتروني */
+"profile_email_reauth_title" = "تأكيد هويتك";
+"profile_email_reauth_password_message" = "أدخل كلمة مرور حسابك للمتابعة في تغيير البريد الإلكتروني.";
+"profile_email_reauth_password_placeholder" = "كلمة المرور";
+"profile_email_reauth_phone_message" = "أدخل رمز التحقق المرسل إلى رقم الهاتف المنتهي بـ %@.";
+"profile_email_reauth_code_placeholder" = "رمز التحقق";
+"profile_email_reauth_invalid_input" = "أدخل كلمة المرور أو رمز التحقق للمتابعة.";
+"profile_email_reauth_cancelled" = "تم إلغاء تأكيد الهوية.";
+"profile_email_reauth_unavailable" = "تعذّر تأكيد هويتك باستخدام طريقة تسجيل الدخول هذه. يرجى تسجيل الدخول مرة أخرى.";
+"profile_email_reauth_failed" = "تعذّر تأكيد هويتك. تحقق من كلمة المرور أو رمز التحقق ثم حاول مرة أخرى.";
+"profile_email_reauth_continue" = "متابعة";
+"profile_email_reauth_cancel" = "إلغاء";

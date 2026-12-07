@@ -86,6 +86,7 @@ static NSString *PPHomeCanonicalMainCategoryImageURL(NSString *rawURL) {
 @property (nonatomic, assign) BOOL animationLoading;
 
 - (BOOL)pp_usesExactStoragePathForAnimationName;
+- (NSDictionary *)pp_adjustedHeroAnimationJSON:(NSDictionary *)json;
 - (void)pp_loadExactStorageAnimation;
 - (void)pp_loadPreferredFirebaseAnimation;
 - (void)pp_applyCustomTintIfNeeded;
@@ -300,7 +301,8 @@ static NSString *PPHomeCanonicalMainCategoryImageURL(NSString *rawURL) {
                 if (data) {
                     NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
                     if ([json isKindOfClass:NSDictionary.class]) {
-                        composition = [LOTComposition animationFromJSON:json];
+                        composition = [LOTComposition animationFromJSON:
+                            [self pp_adjustedHeroAnimationJSON:json]];
                     }
                 }
             }
@@ -335,7 +337,10 @@ static NSString *PPHomeCanonicalMainCategoryImageURL(NSString *rawURL) {
                 return;
             }
 
-            LOTComposition *loadedComp = [LOTComposition animationFromJSON:jsonDict];
+            NSDictionary *presentationJSON =
+                [strongSelf pp_adjustedHeroAnimationJSON:jsonDict];
+            LOTComposition *loadedComp =
+                [LOTComposition animationFromJSON:presentationJSON];
             strongSelf.animationLoaded = loadedComp != nil;
             if (loadedComp) {
                 [strongSelf.animationView setSceneModel:loadedComp];
@@ -361,7 +366,10 @@ static NSString *PPHomeCanonicalMainCategoryImageURL(NSString *rawURL) {
 
     NSDictionary *cachedJSON = [remoteJSONCache objectForKey:storagePath];
     if ([cachedJSON isKindOfClass:NSDictionary.class]) {
-        LOTComposition *cachedComposition = [LOTComposition animationFromJSON:cachedJSON];
+        NSDictionary *presentationJSON =
+            [self pp_adjustedHeroAnimationJSON:cachedJSON];
+        LOTComposition *cachedComposition =
+            [LOTComposition animationFromJSON:presentationJSON];
         self.animationLoading = NO;
         self.animationLoaded = cachedComposition != nil;
         if (cachedComposition) {
@@ -390,7 +398,10 @@ static NSString *PPHomeCanonicalMainCategoryImageURL(NSString *rawURL) {
                 if (!jsonError && [object isKindOfClass:NSDictionary.class]) {
                     NSDictionary *json = (NSDictionary *)object;
                     [remoteJSONCache setObject:json forKey:storagePath];
-                    loadedComposition = [LOTComposition animationFromJSON:json];
+                    NSDictionary *presentationJSON =
+                        [strongSelf pp_adjustedHeroAnimationJSON:json];
+                    loadedComposition =
+                        [LOTComposition animationFromJSON:presentationJSON];
                 }
             }
 
@@ -423,6 +434,116 @@ static NSString *PPHomeCanonicalMainCategoryImageURL(NSString *rawURL) {
     return [safeName containsString:@"/"] ||
         [lowercaseName hasSuffix:@".json"] ||
         [lowercaseName hasSuffix:@".lottie"];
+}
+
+/// The Firebase Caretiming artwork contains two concentric outline groups.
+/// Enlarge only Group 10 (the larger outer ring); leave Group 9, the calendar
+/// glyph, and the backing disc untouched. Work on a mutable JSON copy so the
+/// cached/downloaded source animation remains immutable and reusable.
+- (NSDictionary *)pp_adjustedHeroAnimationJSON:(NSDictionary *)json
+{
+    NSString *assetName = self.animationName.lastPathComponent
+        .stringByDeletingPathExtension.lowercaseString;
+    if (![assetName isEqualToString:@"caretiming"] ||
+        ![json isKindOfClass:NSDictionary.class]) {
+        return json;
+    }
+
+    NSError *serializationError = nil;
+    NSData *jsonData = [NSJSONSerialization dataWithJSONObject:json
+                                                       options:0
+                                                         error:&serializationError];
+    if (!jsonData) {
+        return json;
+    }
+
+    NSMutableDictionary *mutableJSON =
+        [NSJSONSerialization JSONObjectWithData:jsonData
+                                        options:NSJSONReadingMutableContainers
+                                          error:&serializationError];
+    if (![mutableJSON isKindOfClass:NSMutableDictionary.class]) {
+        return json;
+    }
+
+    NSArray *layers = [mutableJSON[@"layers"] isKindOfClass:NSArray.class]
+        ? mutableJSON[@"layers"]
+        : nil;
+    NSMutableDictionary *layer =
+        [layers.firstObject isKindOfClass:NSMutableDictionary.class]
+            ? layers.firstObject
+            : nil;
+    NSMutableArray *topLevelShapes =
+        [layer[@"shapes"] isKindOfClass:NSMutableArray.class]
+            ? layer[@"shapes"]
+            : nil;
+
+    NSMutableDictionary *reminderArtworkGroup = nil;
+    for (id shape in topLevelShapes) {
+        if ([shape isKindOfClass:NSMutableDictionary.class] &&
+            [shape[@"ty"] isEqual:@"gr"] &&
+            [shape[@"nm"] isEqual:@"Group 5"]) {
+            reminderArtworkGroup = shape;
+            break;
+        }
+    }
+
+    NSMutableArray *artworkElements =
+        [reminderArtworkGroup[@"it"] isKindOfClass:NSMutableArray.class]
+            ? reminderArtworkGroup[@"it"]
+            : nil;
+    NSMutableDictionary *calendarArtworkGroup = nil;
+    for (id element in artworkElements) {
+        if ([element isKindOfClass:NSMutableDictionary.class] &&
+            [element[@"ty"] isEqual:@"gr"] &&
+            [element[@"nm"] isEqual:@"Group 4"]) {
+            calendarArtworkGroup = element;
+            break;
+        }
+    }
+
+    NSMutableArray *calendarElements =
+        [calendarArtworkGroup[@"it"] isKindOfClass:NSMutableArray.class]
+            ? calendarArtworkGroup[@"it"]
+            : nil;
+    NSMutableDictionary *outerRingGroup = nil;
+    for (id element in calendarElements) {
+        if ([element isKindOfClass:NSMutableDictionary.class] &&
+            [element[@"ty"] isEqual:@"gr"] &&
+            [element[@"nm"] isEqual:@"Group 10"]) {
+            outerRingGroup = element;
+            break;
+        }
+    }
+
+    NSMutableArray *outerRingElements =
+        [outerRingGroup[@"it"] isKindOfClass:NSMutableArray.class]
+            ? outerRingGroup[@"it"]
+            : nil;
+    NSMutableDictionary *outerRingTransform = nil;
+    for (id element in outerRingElements) {
+        if ([element isKindOfClass:NSMutableDictionary.class] &&
+            [element[@"ty"] isEqual:@"tr"] &&
+            [element[@"nm"] isEqual:@"Transform"]) {
+            outerRingTransform = element;
+            break;
+        }
+    }
+
+    NSMutableDictionary *scale =
+        [outerRingTransform[@"s"] isKindOfClass:NSMutableDictionary.class]
+            ? outerRingTransform[@"s"]
+            : nil;
+    NSArray *components =
+        [scale[@"k"] isKindOfClass:NSArray.class] ? scale[@"k"] : nil;
+    if (components.count < 2) {
+        return json;
+    }
+
+    NSMutableArray *expandedScale = [components mutableCopy];
+    expandedScale[0] = @([components[0] doubleValue] * 1.5);
+    expandedScale[1] = @([components[1] doubleValue] * 1.5);
+    scale[@"k"] = expandedScale;
+    return mutableJSON;
 }
 
 - (void)pp_loadExactStorageAnimation

@@ -14,6 +14,7 @@
 #import "PPPetProfilesViewController.h"
 #import "PPModernAvatarRenderer.h"
 #import "PPRootTabBarController.h"
+#import "PPFirebaseSessionBridge.h"
 
 
 #import "PPProfileTextFieldCell.h"
@@ -2281,20 +2282,24 @@ static CGFloat PPProfileBottomBarClearance(void) {
     if ([baselineEmailValue isKindOfClass:NSString.class]) {
         baselineEmail = [[self pp_trimmedString:baselineEmailValue] lowercaseString];
     }
-    BOOL emailFieldEdited = ![userEmail isEqualToString:baselineEmail];
+    BOOL emailFieldEdited = [userEmail caseInsensitiveCompare:baselineEmail] != NSOrderedSame;
     if (userEmail.length == 0) {
         userEmail = currentEmail;
     }
-    if ([self.pendingVerificationUID isEqualToString:authUser.uid] &&
-        [self.pendingVerificationEmail isEqualToString:userEmail]) {
-        [self pp_checkVerifiedProfileEmail:userEmail uid:authUser.uid];
-        return;
-    }
-    BOOL emailChanged = emailFieldEdited && ![userEmail isEqualToString:currentEmail];
-    if (emailChanged) {
-        [self pp_requestVerifiedProfileEmail:userEmail authUser:authUser];
-        return; // Email verification is independent of saving other profile changes.
-    }
+
+    BOOL emailChanged = emailFieldEdited && [userEmail caseInsensitiveCompare:currentEmail] != NSOrderedSame;
+    BOOL emailVerificationPending =
+        [self.pendingVerificationUID isEqualToString:authUser.uid] &&
+        self.pendingVerificationEmail.length > 0 &&
+        [self.pendingVerificationEmail caseInsensitiveCompare:userEmail] == NSOrderedSame;
+    BOOL currentEmailNeedsVerification =
+        emailFieldEdited && !authUser.emailVerified &&
+        userEmail.length > 0 && [userEmail caseInsensitiveCompare:currentEmail] == NSOrderedSame;
+    // Persist the profile independently. A failed or pending email operation must
+    // never discard a selected residence country or other profile edits.
+    NSString *emailToVerifyAfterSave =
+        (emailChanged || emailVerificationPending || currentEmailNeedsVerification)
+            ? [userEmail copy] : nil;
 
     NSString *existingAuthMobile = [self pp_trimmedString:authUser.phoneNumber];
     NSString *baselineMobileForCompare = existingAuthMobile.length > 0 ? existingAuthMobile : existingMobile;
@@ -2339,18 +2344,18 @@ static CGFloat PPProfileBottomBarClearance(void) {
                     return;
                 }
 
-                [UsrMgr reloadCurrentUserWithCompletion:^(UserModel * _Nullable user, NSError * _Nullable loadError) {
-                    dispatch_async(dispatch_get_main_queue(), ^{
-                        if (user && !loadError) {
-                            [UsrMgr cacheUser:user];
-                        }
-                        [self pp_syncDraftStateFromCurrentUser];
-                        [PPHUD showSuccess:kLang(@"Saved")];
-                        if ([self.delegate respondsToSelector:@selector(refereshAvatar)]) {
-                            [self.delegate refereshAvatar];
-                        }
-                    });
-                }];
+                // UserManager refreshes its current-user model before completing this write.
+                // Avoid a second auth/profile reload here; it can stall an otherwise committed save.
+                [self pp_syncDraftStateFromCurrentUser];
+                if (emailToVerifyAfterSave.length > 0) {
+                    FIRUser *currentAuthUser = [FIRAuth auth].currentUser;
+                    [self pp_requestVerifiedProfileEmail:emailToVerifyAfterSave authUser:currentAuthUser];
+                } else {
+                    [PPHUD showSuccess:kLang(@"Saved")];
+                }
+                if ([self.delegate respondsToSelector:@selector(refereshAvatar)]) {
+                    [self.delegate refereshAvatar];
+                }
             });
         }];
     };
@@ -2408,34 +2413,116 @@ static CGFloat PPProfileBottomBarClearance(void) {
 
 - (void)pp_requestVerifiedProfileEmail:(NSString *)email authUser:(FIRUser *)authUser
 {
+    [self pp_requestVerifiedProfileEmail:email authUser:authUser didReauthenticate:NO];
+}
+
+- (void)pp_requestVerifiedProfileEmail:(NSString *)email
+                              authUser:(FIRUser *)authUser
+                    didReauthenticate:(BOOL)didReauthenticate
+{
     NSString *uid = [authUser.uid copy];
-    if (self.isSavingProfile || email.length == 0 || !uid.length || ![uid isEqualToString:[FIRAuth auth].currentUser.uid]) return;
+    if (self.isSavingProfile || email.length == 0 || !uid.length ||
+        ![uid isEqualToString:[FIRAuth auth].currentUser.uid]) {
+        return;
+    }
+
+    if ([self pp_authUser:authUser hasProviderID:@"google.com"] ||
+        [self pp_authUser:authUser hasProviderID:@"apple.com"]) {
+        self.draftUserEmail = email;
+        [self pp_rebuildFormEngineFields];
+        [self.tableView reloadData];
+        [self pp_refreshRightNavSaveState];
+        [PPAlertHelper showErrorIn:self
+                             title:kLang(@"StatusSaveFailed")
+                          subtitle:kLang(@"profile_email_managed_by_provider")];
+        return;
+    }
+
     if ([self.pendingVerificationUID isEqualToString:uid] &&
         [self.pendingVerificationEmail isEqualToString:email]) {
         [self pp_checkVerifiedProfileEmail:email uid:uid];
         return;
     }
+
+    BOOL isCurrentEmail = authUser.email.length > 0 &&
+        [email caseInsensitiveCompare:authUser.email] == NSOrderedSame;
+    if (isCurrentEmail && authUser.emailVerified) {
+        [self pp_checkVerifiedProfileEmail:email uid:uid];
+        return;
+    }
+
     [self pp_setProfileSaving:YES];
     [PPHUD showLoading:kLang(@"profile_email_sending")];
     __weak typeof(self) weakSelf = self;
-    [authUser sendEmailVerificationBeforeUpdatingEmail:email completion:^(NSError *error) {
+
+    void (^handleSendResult)(NSError * _Nullable) = ^(NSError * _Nullable error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) self = weakSelf;
             if (!self) return;
-            [self pp_setProfileSaving:NO];
-            [PPHUD dismiss];
-            if (![uid isEqualToString:[FIRAuth auth].currentUser.uid]) return;
-            if (error) {
-                NSString *message = error.code == FIRAuthErrorCodeRequiresRecentLogin
-                    ? kLang(@"profile_email_reauth_required") : error.localizedDescription;
-                [PPAlertHelper showErrorIn:self title:kLang(@"StatusSaveFailed") subtitle:message ?: @""];
+            if (![uid isEqualToString:[FIRAuth auth].currentUser.uid]) {
+                [self pp_setProfileSaving:NO];
+                [PPHUD dismiss];
                 return;
             }
+
+            if (error.code == FIRAuthErrorCodeRequiresRecentLogin && !didReauthenticate) {
+                [self pp_setProfileSaving:NO];
+                [PPHUD dismiss];
+                [PPFirebaseSessionBridge reauthenticateCurrentUserFromViewController:self completion:^(NSError * _Nullable reauthError) {
+                    if (![uid isEqualToString:[FIRAuth auth].currentUser.uid]) return;
+                    if (reauthError) {
+                        if (!([reauthError.domain isEqualToString:NSCocoaErrorDomain] && reauthError.code == NSUserCancelledError)) {
+                            self.draftUserEmail = email;
+                            [self pp_rebuildFormEngineFields];
+                            [self.tableView reloadData];
+                            [self pp_refreshRightNavSaveState];
+                            [PPAlertHelper showErrorIn:self
+                                                 title:kLang(@"StatusSaveFailed")
+                                              subtitle:kLang(@"profile_email_reauth_failed")];
+                        } else {
+                            self.draftUserEmail = email;
+                            [self pp_rebuildFormEngineFields];
+                            [self.tableView reloadData];
+                            [self pp_refreshRightNavSaveState];
+                        }
+                        return;
+                    }
+                    FIRUser *freshUser = [FIRAuth auth].currentUser;
+                    [self pp_requestVerifiedProfileEmail:email
+                                                authUser:freshUser
+                                      didReauthenticate:YES];
+                }];
+                return;
+            }
+
+            [self pp_setProfileSaving:NO];
+            [PPHUD dismiss];
+            if (error) {
+                self.draftUserEmail = email;
+                [self pp_rebuildFormEngineFields];
+                [self.tableView reloadData];
+                [self pp_refreshRightNavSaveState];
+                NSLog(@"[PPEmailVerification] Profile request failed domain=%@ code=%ld",
+                      error.domain ?: @"", (long)error.code);
+                [PPAlertHelper showErrorIn:self
+                                     title:kLang(@"StatusSaveFailed")
+                                  subtitle:error.localizedDescription ?: kLang(@"SomethingWentWrong")];
+                return;
+            }
+
+            NSLog(@"[PPEmailVerification] Profile request accepted mode=%@",
+                  isCurrentEmail ? @"verify-existing" : @"verify-before-update");
             self.pendingVerificationEmail = email;
             self.pendingVerificationUID = uid;
             [self pp_presentEmailVerificationPending:email uid:uid];
         });
-    }];
+    };
+
+    if (isCurrentEmail) {
+        [authUser sendEmailVerificationWithCompletion:handleSendResult];
+    } else {
+        [authUser sendEmailVerificationBeforeUpdatingEmail:email completion:handleSendResult];
+    }
 }
 
 - (void)pp_presentEmailVerificationPending:(NSString *)email uid:(NSString *)uid

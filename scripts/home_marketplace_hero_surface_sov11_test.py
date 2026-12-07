@@ -14,10 +14,22 @@ class MarketplaceSurfaceContract(unittest.TestCase):
         self.assertIn('if page.kind != .marketplace && page.kind != .pet', self.hero)
         self.assertIn('colorScheme == .dark ? 0.10 : 0.045', self.hero)
 
-    def test_solid_white_and_single_neutral_hairline(self):
-        for token in ['Color.white', 'Color.ppSurfaceElevated', 'Color.ppSurfaceBorder', 'displayScale', 'lineWidth: increasedContrast ? 1.5 : 1 / max(displayScale, 2)']:
+    def test_white_top_fades_to_existing_porcelain_tone_at_bottom(self):
+        for token in [
+            'LinearGradient(',
+            '.init(color: .white, location: 0)',
+            '.init(color: .white, location: 0.28)',
+            '.init(color: .homeRaisedSurface, location: 1)',
+            'startPoint: .top',
+            'endPoint: .bottom',
+            'Color.homeRaisedSurface'
+        ]:
             self.assertIn(token, self.surface)
-        self.assertNotIn('LinearGradient', self.surface)
+        self.assertIn('if isDark || increasedContrast || reduceTransparency', self.surface)
+        self.assertIn('shape.fill(isDark ? Color.ppSurfaceElevated : Color.homeRaisedSurface)', self.surface)
+        self.assertIn('Color.ppSurfaceBorder', self.surface)
+        self.assertIn('displayScale', self.surface)
+        self.assertIn('lineWidth: increasedContrast ? 1.5 : 1 / max(displayScale, 2)', self.surface)
         self.assertNotIn('sourceAccent(page)', self.hero.split('HomeHeroPorcelainSurface(',1)[1].split(')',1)[0])
         self.assertEqual(self.surface.count('strokeBorder('), 1)
         self.assertNotIn('shape.inset', self.surface)
