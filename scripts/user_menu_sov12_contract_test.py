@@ -38,14 +38,32 @@ class MenuContract(unittest.TestCase):
         self.assertIn("state.notificationsAuthorized",PHONE)
         self.assertIn("accessibilityReduceMotion",SOURCE)
     def test_phone_menu_prioritizes_account_and_activity(self):
-        body = PHONE.split("var body: some View", 1)[1].split("private var heroProfileVitrine", 1)[0]
-        self.assertLess(body.index("heroProfileVitrine"), body.index("activitySection"))
-        self.assertLess(body.index("activitySection"), body.index("quickAccessMatrix"))
+        body = PHONE.split("var body: some View", 1)[1].split("private var offlineStatusBanner:", 1)[0]
+        ordered = ("heroProfileVitrine", "activitySection", "quickAccessMatrix", "toolsSection")
+        positions = [body.index(item) for item in ordered]
+        self.assertEqual(positions, sorted(positions))
+        self.assertNotIn("profileQuickActions", body)
+        self.assertIn("Self.temporarilyHidesPersonalInformationSection", body)
+        hero = PHONE.split("private var profileHeroCard: some View {", 1)[1].split("private var profileCompletionText:", 1)[0]
+        self.assertIn("profileIdentityLayout", hero)
+        self.assertIn("profileCompletionSummary", hero)
+        self.assertIn("profileQuickActionsContent", hero)
+        self.assertIn("Color.ppMenuCardSurface", hero)
+        actions = PHONE.split("private var profileQuickActionsContent: some View {", 1)[1].split("private func profileShortcutButton(", 1)[0]
+        self.assertNotIn(".background(", actions)
+        self.assertNotIn(".overlay", actions)
         self.assertIn('Text(loc("profile_overview_title"))', PHONE)
-        self.assertNotIn("LazyVGrid", PHONE)
+        self.assertIn("private var activityGrid: some View", PHONE)
         self.assertEqual(PHONE.count("PPUserMenuPreferenceRow("), 4)
         self.assertIn("phonePresentation: true", PHONE)
         self.assertNotIn("phonePresentation: true", PAD)
+        self.assertNotIn("communicationPreferencesCard", PHONE)
+        self.assertNotIn("PPProfileOverviewActionTile(", PHONE)
+        activity_tile = SOURCE.split("private struct PPMenuActivityTile: View", 1)[1].split("struct PPUserMenuPhoneView:", 1)[0]
+        self.assertIn(".accessibilityLabel", activity_tile)
+        self.assertIn(".accessibilityValue(badgeCount > 0", activity_tile)
+        self.assertIn(".accessibilityHint", activity_tile)
+        self.assertNotIn(".background(Color.ppMenuCardSurface", activity_tile)
 
     def test_preference_rows_reflow_and_explain_next_action(self):
         row = SOURCE.split("private struct PPUserMenuPreferenceRow: View", 1)[1].split("struct PPUserMenuPhoneView:", 1)[0]
@@ -101,17 +119,18 @@ class MenuContract(unittest.TestCase):
             "profileHeaderBar",
             "profileTitleBlock",
             "heroProfileVitrine",
-            "profileQuickActions",
-            "personalInformationCard",
-            "communicationPreferencesCard",
+            "profileQuickActionsContent",
+            "accountSummarySection",
+            "activitySection",
+            "quickAccessMatrix",
+            "toolsSection",
         ):
             self.assertIn(view, PHONE)
 
         for source_token in (
             "PPProfileOverviewAvatar(",
-            "PPProfileOverviewActionTile(",
-            "PPProfileOverviewInfoRow(",
-            "PPProfileOverviewPreferenceRow(",
+            "PPMenuActivityTile(",
+            "profileSummaryTile(",
             "PPProfileOverviewProgressBar(",
             "CountryModel.safeUser()",
             "countryModel?.name ??",
@@ -120,13 +139,12 @@ class MenuContract(unittest.TestCase):
             "user.userImageUrl",
             "user.value(forKey: \"FirstName\")",
             "user.value(forKey: \"LastName\")",
+            "case username, firstName, lastName, phone, country",
             "clean(username).count >= 3",
             "!clean(firstName).isEmpty",
             "!clean(lastName).isEmpty",
-            "hasValidEmail",
             "!clean(phone).isEmpty",
             "Double(total - missingProfileFields.count) / Double(total) * 100",
-            "NSPredicate(format: \"SELF MATCHES[c] %@\", emailPattern)",
             "state.profileCompletion",
         ):
             self.assertIn(source_token, SOURCE)
@@ -169,21 +187,50 @@ class MenuContract(unittest.TestCase):
         self.assertIn(".fixedSize(horizontal: false, vertical: true)", title)
         self.assertNotIn(".frame(height: 58)", header)
 
+    def test_unified_hero_exposes_saved_country_without_device_guessing(self):
+        country = PHONE.split("private var profileCountryIdentity: some View {", 1)[1].split("private var profileIdentityLayout:", 1)[0]
+        self.assertIn("state.countryName", country)
+        self.assertIn("onAction(.profileCountry)", country)
+        self.assertIn('loc("profile_overview_country")', country)
+        self.assertIn(".accessibilityValue", country)
+        self.assertIn("profileCountryIdentity", PHONE)
+        self.assertIn("temporarilyHidesPersonalInformationSection = true", PHONE)
+
     def test_country_lookup_uses_imported_optional_safe_api(self):
         self.assertIn("CountryModel.safeUser()", SOURCE)
         self.assertNotIn("CountryModel.safeUserCountryModel()", SOURCE)
         self.assertIn('(countryModel?.name ?? "")', SOURCE)
         self.assertIn("countryID > 0", SOURCE)
 
+    def test_email_is_excluded_from_completion_but_retained_as_account_data(self):
+        completion_fields = SOURCE.split("enum PPMenuCompletionField: String, CaseIterable {", 1)[1].split("struct PPMenuCompletionAssessment {", 1)[0]
+        assessment = SOURCE.split("struct PPMenuCompletionAssessment {", 1)[1].split("public final class PPUserMenuState", 1)[0]
+        state = SOURCE.split("public final class PPUserMenuState: ObservableObject {", 1)[1].split("// ━", 1)[0]
+        refresh = SOURCE.split("@objc public func refreshState()", 1)[1].split("public override func traitCollectionDidChange", 1)[0]
+
+        self.assertNotIn("email", completion_fields)
+        self.assertNotIn("email", assessment)
+        self.assertIn("let total = PPMenuCompletionField.allCases.count", state)
+        self.assertIn("PPMenuCompletionField.allCases", state)
+        self.assertIn("phone: phone, countryID: savedCountryID", refresh)
+        self.assertNotIn("email:", refresh.split("let completion = PPMenuCompletionAssessment(", 1)[1].split(")", 1)[0])
+
+        # Email remains available to account/profile features; it is not a completion requirement.
+        self.assertIn("let storedEmail = user.userEmail", refresh)
+        self.assertIn("Auth.auth().currentUser?.email", refresh)
+        self.assertIn("state.metaInfo = !email.isEmpty ? email : phone", refresh)
+
     def test_completion_checklist_and_existing_brand_background(self):
         self.assertIn("state.missingProfileFields = completion.missing", SOURCE)
-        self.assertIn("PPMenuCompletionChecklist(fields: state.missingProfileFields", PHONE)
+        self.assertIn("profileCompletionNudge", PHONE)
+        self.assertIn("state.missingProfileFields.map", PHONE)
+        self.assertIn("onAction(.profile)", PHONE)
         self.assertIn("PPMenuCompletionChecklist(fields: state.missingProfileFields", PAD)
         self.assertIn(".background(Color.homeCanvas.ignoresSafeArea())", SOURCE)
         self.assertEqual(CONTROLLER.count("self.view.backgroundColor = UIColor.ppSurfaceBase;"), 2)
         self.assertNotIn("PPBackgroundView *menuBackground", CONTROLLER)
         self.assertIn("ppMenuCardSurface", SOURCE)
-        for key in ("username", "firstName", "lastName", "email", "phone", "country",
+        for key in ("username", "firstName", "lastName", "phone", "country",
                     "done", "remaining", "missing_title", "action"):
             for strings in (EN, AR):
                 self.assertIn('"user_menu_completion_' + key + '"', strings)
@@ -200,6 +247,10 @@ class MenuContract(unittest.TestCase):
             "static let sectionTitle: CGFloat = 19",
             "static let screenSpacing: CGFloat = PPSpace.base",
             "static let sectionSpacing: CGFloat = PPSpace.md",
+            "static let card: CGFloat = 20",
+            "static let hero: CGFloat = 24",
+            "private enum PPMenuPhoneSurfaceTokens",
+            "private enum PPMenuPhoneTypographyMetrics",
         ):
             self.assertIn(token, SOURCE)
         tile = SOURCE.split("private struct PPProfileOverviewActionTile: View", 1)[1].split("private struct PPProfileOverviewInfoRow:", 1)[0]
@@ -214,22 +265,27 @@ class MenuContract(unittest.TestCase):
         self.assertIn("Spacer(minLength: 0)", compact)
         self.assertLess(compact.index("icon"), compact.index('Image(systemName: "chevron.forward")'))
         self.assertIn("VStack(alignment: .leading, spacing: 7)", compact)
-        self.assertIn("PPMenuIconMetrics.section", SOURCE)
+        self.assertIn("PPMenuPhoneIconMetrics.section", SOURCE)
         self.assertIn("profileIdentityLayout", PHONE)
-        self.assertIn("profileCompletionLayout", PHONE)
+        self.assertIn("profileCompletionSummary", PHONE)
+        self.assertIn("profileCompletionNudge", PHONE)
         self.assertIn("typeSize >= .xxLarge", PHONE)
+        self.assertIn("private var activityGrid: some View", PHONE)
+        self.assertIn("profileShortcutButton", PHONE)
+        self.assertIn("Divider()", PHONE.split("private var activityGrid: some View {", 1)[1].split("private var activityCartRow:", 1)[0])
+        self.assertIn(".background { menuGroupedSurface }", PHONE.split("private var activityGrid: some View {", 1)[1].split("private var activityCartRow:", 1)[0])
         self.assertIn(".accessibilityLabel(title)", SOURCE)
         self.assertIn('.accessibilityValue(Text(verbatim: subtitle))', SOURCE)
 
     def test_phone_sections_reduce_nested_card_chrome(self):
-        personal = PHONE.split("private var personalInformationCard: some View {", 1)[1].split("private var communicationPreferencesCard:", 1)[0]
-        communication = PHONE.split("private var communicationPreferencesCard: some View {", 1)[1].split("private var heroProfileVitrine:", 1)[0]
-        preference = SOURCE.split("private struct PPProfileOverviewPreferenceRow: View", 1)[1].split("private struct PPProfileOverviewProgressBar:", 1)[0]
-        self.assertNotIn(".background(Color.ppSurface.opacity(0.55)", personal)
-        self.assertNotIn(".stroke(Color.ppSurfaceBorder.opacity(0.62)", personal)
-        self.assertNotIn(".background(Color.ppSurface,", preference)
-        self.assertIn("profileCardSurface", personal)
-        self.assertIn("profileCardSurface", communication)
+        summary = PHONE.split("private var accountSummarySection: some View {", 1)[1].split("private var profileCardSurface:", 1)[0]
+        preferences = PHONE.split("private var quickAccessMatrix: some View {", 1)[1].split("private var toolsSection:", 1)[0]
+        self.assertIn("profileCardSurface", summary)
+        self.assertIn("profileSummaryTile(", summary)
+        self.assertNotIn("communicationPreferencesCard", PHONE)
+        self.assertIn("PPUserMenuPreferenceRow(", preferences)
+        self.assertIn("menuGroupedSurface", preferences)
+        self.assertNotIn("PPProfileOverviewPreferenceRow(", preferences)
 
     def test_phone_tools_separate_destructive_sign_out(self):
         tools = PHONE.split("private var toolsSection: some View {", 1)[1].split("private var menuRowDivider:", 1)[0]

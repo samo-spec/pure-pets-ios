@@ -2,12 +2,16 @@
 //  PPStoreBranchInventoryManager.m
 //  Pure Pets
 //
-//  Single source of truth for branch-level live inventory (branchInventory) in Pure Pets iOS.
+//  Customer-safe stock projection from petAccessories; protected branch stock is server-only.
 //
 
 #import "PPStoreBranchInventoryManager.h"
 #import "PPStoreBranchManager.h"
 #import <FirebaseFirestore/FirebaseFirestore.h>
+#import <math.h>
+
+// Canonical platform owner from Infra/constants.js. Never accept another seller's stock as the official branch projection.
+static NSString * const PPConsumerStockOfficialOwnerID = @"PUIDPOFFICILAL20262214";
 
 NSString * const PPStoreBranchInventoryDidUpdateNotification = @"PPStoreBranchInventoryDidUpdateNotification";
 
@@ -70,6 +74,7 @@ NSString * const PPStoreBranchInventoryDidUpdateNotification = @"PPStoreBranchIn
 @property (nonatomic, strong) id<FIRListenerRegistration> listenerRegistration;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, PPStoreBranchInventoryRecord *> *inventoryMap;
 @property (nonatomic, strong) dispatch_queue_t syncQueue;
+@property (nonatomic, assign) NSUInteger listenerGeneration;
 
 @end
 
@@ -108,102 +113,152 @@ NSString * const PPStoreBranchInventoryDidUpdateNotification = @"PPStoreBranchIn
 }
 
 - (void)startListening {
-    NSString *branchId = [PPStoreBranchManager sharedManager].currentBranchId;
-    if (branchId.length > 0 && (!self.isListening || ![self.activeBranchId isEqualToString:branchId])) {
-        [self bindToBranchId:branchId];
-    }
+    [self bindToBranchId:[PPStoreBranchManager sharedManager].currentBranchId];
 }
 
 - (void)stopListening {
-    if (self.listenerRegistration) {
-        [self.listenerRegistration remove];
-        self.listenerRegistration = nil;
-    }
-    self.isListening = NO;
-}
-
-- (void)pp_storeBranchDidChange:(NSNotification *)notification {
-    NSString *newBranchId = notification.userInfo[@"branchId"] ?: [PPStoreBranchManager sharedManager].currentBranchId;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [self bindToBranchId:newBranchId];
-    });
-}
-
-- (void)bindToBranchId:(NSString *)branchId {
-    NSString *trimmed = [branchId isKindOfClass:[NSString class]]
-        ? [branchId stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
-        : @"";
-
-    if (trimmed.length > 0 && self.isListening && [self.activeBranchId isEqualToString:trimmed]) {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self stopListening]; });
         return;
     }
-
-    if (self.listenerRegistration) {
-        [self.listenerRegistration remove];
-        self.listenerRegistration = nil;
-    }
-    
-    dispatch_barrier_async(self.syncQueue, ^{
+    self.listenerGeneration += 1;
+    [self.listenerRegistration remove];
+    self.listenerRegistration = nil;
+    self.isListening = NO;
+    dispatch_barrier_sync(self.syncQueue, ^{
         [self.inventoryMap removeAllObjects];
+        self.activeBranchId = nil;
         self.isServerConfirmed = NO;
         self.lastSyncDate = nil;
     });
-    
-    if (trimmed.length == 0) {
-        self.activeBranchId = nil;
-        self.isListening = NO;
-        NSLog(@"[PPStoreBranchInventoryManager] No active branch ID -> cleared inventory listener");
+}
+
+- (void)pp_storeBranchDidChange:(NSNotification *)notification {
+    // Resolve the latest configuration, not a queued notification's old branch.
+    [self startListening];
+}
+
+- (void)bindToBranchId:(NSString *)branchId {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self bindToBranchId:[PPStoreBranchManager sharedManager].currentBranchId];
+        });
         return;
     }
-    
-    self.activeBranchId = trimmed;
+    NSString *trimmed = [branchId isKindOfClass:NSString.class]
+        ? [branchId stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
+        : @"";
+    if (trimmed.length > 0 && self.isListening && [self.activeBranchId isEqualToString:trimmed]) return;
+
+    [self stopListening];
+    if (trimmed.length == 0) return;
+
+    dispatch_barrier_sync(self.syncQueue, ^{
+        self.activeBranchId = trimmed;
+    });
     self.isListening = YES;
-    NSLog(@"[PPStoreBranchInventoryManager] Attaching live listener to branchInventory for branch: %@", trimmed);
-    
-    FIRQuery *query = [[[FIRFirestore firestore] collectionWithPath:@"branchInventory"] queryWhereField:@"branchId" isEqualTo:trimmed];
-    
+    NSUInteger generation = self.listenerGeneration;
+
+    // Infra exposes only the catalogue projection to customers. The operational
+    // branchInventory collection includes protected staff and stock-ledger data.
+    FIRQuery *query = [[[[FIRFirestore firestore] collectionWithPath:@"petAccessories"]
+                         queryWhereField:@"storeBranchId" isEqualTo:trimmed]
+                         queryWhereField:@"ownerID" isEqualTo:PPConsumerStockOfficialOwnerID];
+
     __weak typeof(self) weakSelf = self;
     self.listenerRegistration = [query addSnapshotListenerWithIncludeMetadataChanges:YES listener:^(FIRQuerySnapshot * _Nullable snapshot, NSError * _Nullable error) {
-        __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf) return;
-        
-        if (error != nil) {
-            NSLog(@"[PPStoreBranchInventoryManager] branchInventory listen note: %@", error.localizedDescription);
-            if (error.code == FIRFirestoreErrorCodePermissionDenied || error.code == FIRFirestoreErrorCodeUnauthenticated) {
-                [strongSelf stopListening];
-            }
-            return;
-        }
-        
-        if (!snapshot) return;
-        
-        NSMutableDictionary<NSString *, PPStoreBranchInventoryRecord *> *newMap = [NSMutableDictionary dictionaryWithCapacity:snapshot.documents.count];
-        for (FIRDocumentSnapshot *doc in snapshot.documents) {
-            PPStoreBranchInventoryRecord *record = [[PPStoreBranchInventoryRecord alloc] initWithDictionary:doc.data documentId:doc.documentID];
-            if (record.productId.length > 0) {
-                newMap[record.productId] = record;
-            }
-        }
-        
-        BOOL serverConfirmed = !snapshot.metadata.isFromCache && !snapshot.metadata.hasPendingWrites;
-        
-        dispatch_barrier_async(strongSelf.syncQueue, ^{
-            strongSelf.inventoryMap = newMap;
-            strongSelf.isServerConfirmed = serverConfirmed;
-            if (serverConfirmed) {
-                strongSelf.lastSyncDate = [NSDate date];
-            }
-        });
-        
-        NSLog(@"[PPStoreBranchInventoryManager] Live inventory snapshot received: %lu records for branch %@", (unsigned long)newMap.count, trimmed);
-        
         dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf || generation != strongSelf.listenerGeneration ||
+                ![trimmed isEqualToString:[PPStoreBranchManager sharedManager].currentBranchId]) return;
+
+            if (error) {
+                NSLog(@"[PPStoreBranchInventoryManager] Consumer catalogue projection unavailable: %@", error.localizedDescription);
+                if (error.code == FIRFirestoreErrorCodePermissionDenied ||
+                    error.code == FIRFirestoreErrorCodeUnauthenticated) {
+                    [strongSelf stopListening];
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        [[NSNotificationCenter defaultCenter] postNotificationName:PPStoreBranchInventoryDidUpdateNotification
+                                                                            object:strongSelf
+                                                                          userInfo:@{
+                            @"branchId": trimmed,
+                            @"recordsCount": @0,
+                            @"isFromCache": @NO,
+                            @"error": error
+                        }];
+                    });
+                }
+                return;
+            }
+            // Never clamp or reprice a cart from cached/pending snapshots.
+            if (!snapshot || snapshot.metadata.isFromCache || snapshot.metadata.hasPendingWrites) return;
+
+            NSMutableDictionary<NSString *, PPStoreBranchInventoryRecord *> *newMap = [NSMutableDictionary dictionaryWithCapacity:snapshot.documents.count];
+            for (FIRDocumentSnapshot *doc in snapshot.documents) {
+                NSDictionary *data = doc.data ?: @{};
+                if (![data[@"ownerID"] isEqual:PPConsumerStockOfficialOwnerID] ||
+                    ![data[@"storeBranchId"] isEqual:trimmed] || doc.documentID.length == 0) continue;
+
+                // Match consumerStockSync.isEligibleOfficialProjection exactly.
+                // A stale marker must not let variants, partner goods or unit-tracked
+                // products enter the ordinary quantity stock map.
+                NSInteger accessKind = [data[@"accessKindType"] respondsToSelector:@selector(integerValue)]
+                    ? [data[@"accessKindType"] integerValue] : -1;
+                if (accessKind != 1 && accessKind != 2 && accessKind != 4) continue;
+                if ([data[@"ownerType"] isEqual:@"partner"] ||
+                    [data[@"source"] isEqual:@"provider_marketplace"] ||
+                    [data[@"isBlocked"] boolValue] ||
+                    [data[@"isDeleted"] boolValue] ||
+                    [data[@"isArchived"] boolValue] ||
+                    [data[@"isDisabled"] boolValue] ||
+                    [data[@"isVariant"] boolValue] ||
+                    [data[@"variantIsArchived"] boolValue] ||
+                    [data[@"inventoryMode"] isEqual:@"INDIVIDUAL_TRACKED"]) continue;
+
+                id familyID = data[@"productFamilyId"];
+                id colorFamilyID = data[@"colorFamilyId"];
+                if (([familyID isKindOfClass:NSString.class] && [familyID length] > 0) ||
+                    ([colorFamilyID isKindOfClass:NSString.class] && [colorFamilyID length] > 0)) continue;
+                if ([data[@"variantSchemaVersion"] respondsToSelector:@selector(doubleValue)] &&
+                    [data[@"variantSchemaVersion"] doubleValue] >= 2.0) continue;
+                id trackingPolicy = data[@"inventoryTrackingPolicy"];
+                if (trackingPolicy && trackingPolicy != NSNull.null && ![trackingPolicy isEqual:@"quantity"]) continue;
+
+                id rawQuantity = data[@"quantity"];
+                double quantityValue = [rawQuantity isKindOfClass:NSNumber.class] ? [rawQuantity doubleValue] : -1.0;
+                BOOL validQuantity = isfinite(quantityValue) && quantityValue >= 0 &&
+                    quantityValue <= 9007199254740991.0 && floor(quantityValue) == quantityValue;
+                if (!validQuantity) continue;
+                NSInteger quantity = [rawQuantity integerValue];
+                BOOL unavailable = quantity <= 0;
+                for (NSString *key in @[@"noStock", @"isBlocked", @"isDeleted", @"isDisabled", @"isArchived", @"variantIsArchived"]) {
+                    id value = data[key];
+                    if ([value respondsToSelector:@selector(boolValue)] && [value boolValue]) unavailable = YES;
+                }
+                // Map only the explicitly public quantity/availability fields.
+                // No reserve counts, internal price, staff UID, or shelf data.
+                NSDictionary *projection = @{
+                    @"branchId": trimmed,
+                    @"productId": doc.documentID,
+                    @"quantity": @(quantity),
+                    @"availableQuantity": @(unavailable ? 0 : quantity),
+                    @"noStock": @(unavailable)
+                };
+                newMap[doc.documentID] = [[PPStoreBranchInventoryRecord alloc] initWithDictionary:projection documentId:doc.documentID];
+            }
+
+            // Publish before notifying consumers so every read observes this snapshot.
+            dispatch_barrier_sync(strongSelf.syncQueue, ^{
+                strongSelf.inventoryMap = newMap;
+                strongSelf.isServerConfirmed = YES;
+                strongSelf.lastSyncDate = [NSDate date];
+            });
             [[NSNotificationCenter defaultCenter] postNotificationName:PPStoreBranchInventoryDidUpdateNotification
                                                                 object:strongSelf
                                                               userInfo:@{
                                                                   @"branchId": trimmed,
                                                                   @"recordsCount": @(newMap.count),
-                                                                  @"isFromCache": @(snapshot.metadata.isFromCache)
+                                                                  @"isFromCache": @NO
                                                               }];
         });
     }];
@@ -212,67 +267,41 @@ NSString * const PPStoreBranchInventoryDidUpdateNotification = @"PPStoreBranchIn
 #pragma mark - Query Methods
 
 - (NSInteger)availableStockForProductId:(NSString *)productId fallback:(NSInteger)fallback {
-    if (!productId || productId.length == 0) return fallback;
-    
-    __block NSInteger result = fallback;
-    dispatch_sync(self.syncQueue, ^{
-        PPStoreBranchInventoryRecord *rec = self.inventoryMap[productId];
-        if (rec) {
-            result = MAX(0, rec.availableQuantity);
-        }
-    });
-    return result;
+    PPStoreBranchInventoryRecord *record = [self inventoryRecordForProductId:productId];
+    return record ? MAX(0, record.availableQuantity) : fallback;
 }
 
 - (BOOL)isOutOfStockForProductId:(NSString *)productId fallback:(BOOL)fallback {
-    if (!productId || productId.length == 0) return fallback;
-    
-    __block BOOL result = fallback;
-    dispatch_sync(self.syncQueue, ^{
-        PPStoreBranchInventoryRecord *rec = self.inventoryMap[productId];
-        if (rec) {
-            result = rec.noStock || (rec.availableQuantity <= 0);
-        }
-    });
-    return result;
+    PPStoreBranchInventoryRecord *record = [self inventoryRecordForProductId:productId];
+    return record ? (record.noStock || record.availableQuantity <= 0) : fallback;
 }
 
 - (nullable NSNumber *)sellingPriceForProductId:(NSString *)productId {
-    if (!productId || productId.length == 0) return nil;
-    
-    __block NSNumber *price = nil;
-    dispatch_sync(self.syncQueue, ^{
-        PPStoreBranchInventoryRecord *rec = self.inventoryMap[productId];
-        if (rec) {
-            price = rec.sellingPrice;
-        }
-    });
-    return price;
+    // Consumer prices are resolved from catalogue fields, never branch inventory.
+    return nil;
 }
 
 - (BOOL)hasInventoryRecordForProductId:(NSString *)productId {
-    if (!productId || productId.length == 0) return NO;
-    
-    __block BOOL exists = NO;
-    dispatch_sync(self.syncQueue, ^{
-        exists = (self.inventoryMap[productId] != nil);
-    });
-    return exists;
+    return [self inventoryRecordForProductId:productId] != nil;
 }
 
 - (nullable PPStoreBranchInventoryRecord *)inventoryRecordForProductId:(NSString *)productId {
-    if (!productId || productId.length == 0) return nil;
-    
-    __block PPStoreBranchInventoryRecord *rec = nil;
+    if (productId.length == 0) return nil;
+    NSString *currentBranch = [PPStoreBranchManager sharedManager].currentBranchId;
+    __block PPStoreBranchInventoryRecord *record = nil;
     dispatch_sync(self.syncQueue, ^{
-        rec = self.inventoryMap[productId];
+        if (self.isServerConfirmed && currentBranch.length > 0 && [self.activeBranchId isEqualToString:currentBranch]) {
+            record = self.inventoryMap[productId];
+        }
     });
-    return rec;
+    return record;
 }
 
 - (NSDictionary<NSString *, NSNumber *> *)availableStockSnapshot {
+    NSString *currentBranch = [PPStoreBranchManager sharedManager].currentBranchId;
     __block NSMutableDictionary<NSString *, NSNumber *> *copy = [NSMutableDictionary dictionary];
     dispatch_sync(self.syncQueue, ^{
+        if (!self.isServerConfirmed || currentBranch.length == 0 || ![self.activeBranchId isEqualToString:currentBranch]) return;
         [self.inventoryMap enumerateKeysAndObjectsUsingBlock:^(NSString *key, PPStoreBranchInventoryRecord *obj, BOOL *stop) {
             copy[key] = @(MAX(0, obj.availableQuantity));
         }];
@@ -281,7 +310,7 @@ NSString * const PPStoreBranchInventoryDidUpdateNotification = @"PPStoreBranchIn
 }
 
 - (void)dealloc {
-    [self stopListening];
+    [self.listenerRegistration remove];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 

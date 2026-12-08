@@ -5799,17 +5799,16 @@
 "ad_save_changes" = "حفظ التعديلات";
 
 /* Ad Readiness Radar Advice */
-"ad_advice_add_photo" = "أضف صورة للحيوان لرفع دقة وجودة الإعلان";
+"ad_advice_add_photo" = "أضف صورة واضحة لحيوانك الأليف.";
 "ad_advice_enter_title" = "أدخل عنواناً واضحاً للإعلان لجذب المشترين";
 "ad_advice_select_category" = "حدد فئة ونوع الحيوان";
 "ad_advice_select_breed" = "اختر سلالة الحيوان لتسهيل البحث";
 "ad_advice_select_gender" = "حدد جنس الحيوان (ذكر أو أنثى)";
-"ad_advice_enter_price" = "حدد سعر الحيوان أو ضعه 0 للتبني";
+"ad_advice_enter_price" = "أدخل سعرًا أكبر من صفر.";
 "ad_advice_select_location" = "حدد موقع الإعلان على الخريطة";
 "ad_advice_enter_age" = "أدخل عمر الحيوان بالأشهر";
 "ad_advice_enter_description" = "أضف وصفاً مختصراً يوضح حالة ومميزات الحيوان";
-"ad_advice_complete" = "الإعلان مكتمل وجاهز للمطابقة الفورية بنسبة 100% ✨";
-
+"ad_advice_complete" = "اكتملت جميع البيانات المطلوبة.";
 /* Ad Submit & Upload Feedback */
 "ad_save_failed_retry" = "تعذر حفظ الإعلان. يرجى المحاولة مرة أخرى.";
 "ad_upload_failed_retry" = "تعذر رفع صور الإعلان. يرجى التحقق من الاتصال والمحاولة مرة أخرى.";
@@ -6633,6 +6632,8 @@
 "auth_profile_save_without_email" = "حفظ دون تغيير البريد الإلكتروني";
 
 "auth_profile_email_unavailable" = "تعذّر التحقق من البريد الإلكتروني";
+"profile_email_send_timeout" = "استغرق طلب التحقق وقتًا أطول من المتوقع. تحقق من اتصالك وحاول مرة أخرى.";
+"profile_email_check_timeout" = "تعذّر تأكيد حالة التحقق في الوقت المحدد. تحقق من اتصالك وحاول مرة أخرى.";
 
 /* Email verification decision sheet */
 "auth_profile_email_address" = "عنوان البريد الإلكتروني";
@@ -6656,3 +6657,42 @@
 "profile_email_reauth_failed" = "تعذّر تأكيد هويتك. تحقق من كلمة المرور أو رمز التحقق ثم حاول مرة أخرى.";
 "profile_email_reauth_continue" = "متابعة";
 "profile_email_reauth_cancel" = "إلغاء";
+
+"logout_sheet_title" = "تسجيل الخروج من هذا الجهاز؟";
+"logout_sheet_message" = "سيظل حسابك كما هو. يمكنك تسجيل الدخول مجددًا في أي وقت.";
+"logout_confirm_hint" = "ينهي جلسة هذا الجهاز فقط ولا يحذف حسابك.";
+"logout_cancel_hint" = "يغلق هذه النافذة ويبقيك مسجلًا.";
+"logout_feedback_expand_hint" = "يعرض أسبابًا اختيارية وحقل ملاحظة خاصة.";
+"logout_feedback_collapse_hint" = "يخفي قسم الملاحظات الاختياري.";
+"logout_feedback_reason_hint" = "يحدد هذا السبب أو يلغي تحديده.";
+
+
+// أقسام تفاصيل الطلب الموحّدة
+"order_mission_delivery_group_eyebrow" = "تسليم الطلب";
+"order_mission_delivery_group_title" = "التوصيل وموقع التسليم";
+"order_mission_fulfillment_group_eyebrow" = "محتويات الطلب";
+"order_mission_fulfillment_group_title" = "التجهيز وعناصر الطلب";
+
+"logout_stay_signed_in" = "ابقَ مسجلًا";
+"ad_create_subtitle" = "ساعد الشخص المناسب في العثور على حيوانك.";
+"ad_progress_title" = "اكتمال الإعلان";
+"ad_media_title" = "صور الحيوان";
+"ad_media_guidance" = "أضف صورًا واضحة من زوايا مختلفة. الصورة الأولى ستكون صورة الغلاف.";
+"ad_pet_identity_title" = "نوع الحيوان والسلالة";
+"ad_pet_identity_subtitle" = "اختر نوع الحيوان وسلالته.";
+"ad_pet_details_title" = "بيانات الحيوان";
+"ad_pet_details_subtitle" = "أضف العمر، ويمكن ترك الجنس غير محدد إذا لم يكن معروفًا.";
+"ad_listing_details_title" = "تفاصيل الإعلان";
+"ad_listing_details_subtitle" = "أضف عنوانًا واضحًا وسعرًا وموقعًا ووصفًا.";
+"ad_publish" = "نشر الإعلان";
+"ad_publish_accessibility_hint" = "انشر إعلان الحيوان بعد استكمال البيانات المطلوبة.";
+"ad_close_accessibility_hint" = "إغلاق محرر إعلان الحيوان.";
+"ad_media_add_accessibility_label" = "إضافة صور أو فيديو للحيوان";
+"ad_media_add_accessibility_hint" = "اختر حتى 8 صور أو مقاطع فيديو واضحة.";
+"ad_media_preview_accessibility_hint" = "اضغط مرتين لمعاينة الصورة.";
+"ad_media_delete_accessibility_hint" = "إزالة هذه الصورة من الإعلان.";
+"ad_media_cover_accessibility_label" = "الصورة الرئيسية رقم %@";
+"ad_media_photo_accessibility_label" = "الصورة رقم %@";
+"ad_media_delete_photo" = "حذف الصورة رقم %@";
+"ad_media_count" = "%@ من %@";
+"order_courier_company_line" = "%1$@: %2$@";

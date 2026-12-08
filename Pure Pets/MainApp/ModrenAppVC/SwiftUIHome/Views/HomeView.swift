@@ -759,34 +759,57 @@ struct HomeView: View {
         )
     }
 
+    private var companionIndexSurfaceGradient: LinearGradient {
+        let appForegroundColor = Color(
+            uiColor: UIColor(named: "AppForegroundColor") ?? .ppForeground
+        )
+        return LinearGradient(
+            stops: [
+                .init(color: appForegroundColor, location: 0),
+                .init(color: appForegroundColor, location: 0.75),
+                .init(color: Color.ppWarmPorcelain.opacity(0.35), location: 1)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+
     /// Section 0 keeps the Home scope and companion stationary when its page changes.
     /// Sections 4 (promotions) and 17 (marketplace) have their own presentation.
     private var companionIndex: some View {
-        let outline = RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner, style: .continuous)
+        let outline = RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner + 4, style: .continuous)
         return VStack(alignment: .leading, spacing: 0) {
-            companionScope
+            VStack(alignment: .leading, spacing: 0) {
+                companionScope
+                    .padding(.horizontal, PPSpace.base)
+                    .padding(.top, store.state.pets.isEmpty ? PPSpace.lg : PPSpace.sm)
+                HomeSelectedCarousel(selection: store.heroSelection) { index in
+                    HomeCompanionIndexPages(
+                        pages: store.state.heroPages,
+                        selectedIndex: index,
+                        selectedCategory: store.selectedCategory,
+                        direction: store.heroSelection.direction,
+                        onSelect: store.selectHero,
+                        onAdvance: store.advanceHero,
+                        onPrimary: store.performHeroAction,
+                        onSecondary: { page in
+                            let pages = store.state.heroPages
+                            let index = store.heroSelection.index
+                            guard pages.indices.contains(index), pages[index].presentationID == page.presentationID else { return }
+                            store.performHeroSecondaryAction(pages[index])
+                        },
+                        onInteractionChanged: store.setHeroInteractionActive
+                    )
+                }
                 .padding(.horizontal, PPSpace.base)
-                .padding(.top, store.state.pets.isEmpty ? PPSpace.lg : PPSpace.sm)
-            HomeSelectedCarousel(selection: store.heroSelection) { index in
-                HomeCompanionIndexPages(
-                    pages: store.state.heroPages,
-                    selectedIndex: index,
-                    selectedCategory: store.selectedCategory,
-                    direction: store.heroSelection.direction,
-                    onSelect: store.selectHero,
-                    onAdvance: store.advanceHero,
-                    onPrimary: store.performHeroAction,
-                    onSecondary: { page in
-                        let pages = store.state.heroPages
-                        let index = store.heroSelection.index
-                        guard pages.indices.contains(index), pages[index].presentationID == page.presentationID else { return }
-                        store.performHeroSecondaryAction(pages[index])
-                    },
-                    onInteractionChanged: store.setHeroInteractionActive
-                )
+                Divider().accessibilityHidden(true)
             }
-            .padding(.horizontal, PPSpace.base)
-            Divider().accessibilityHidden(true)
+            .background {
+                Color.ppSurfaceElevated
+                    .overlay { companionIndexSurfaceGradient }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
             companionIdentity(compact: true)
                 .padding(.horizontal, PPSpace.base)
                 .padding(.vertical, PPSpace.sm)
@@ -2732,7 +2755,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
             let wave = phase.map {
                 (1 - cos($0 * 2 * Double.pi)) * 0.5
             } ?? 0.35
-            let radius = CGFloat(44 + wave * 3)
+            let radius = CGFloat(44 + wave * 3) * 1.5
             let bounds = CGRect(x: center.x - radius, y: center.y - radius,
                                 width: radius * 2, height: radius * 2)
             // Match the emblem plate without stacking two translucent fills
@@ -2746,7 +2769,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
             context.stroke(Path(ellipseIn: bounds),
                            with: .color(.white.opacity(opacity)), lineWidth: 1.15)
         }
-        .frame(width: 98, height: 98)
+        .frame(width: 147, height: 147)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -2912,7 +2935,8 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         }
         .frame(width: 60, height: 60)
         .background { primaryEmblemHalo }
-        // Reserve the extra orbit extent inside the clipped action panel.
+        // Keep the original layout footprint; the larger halo overflows behind
+        // the content and is clipped by the existing primaryPanelShape.
         .padding(7)
         .accessibilityHidden(true)
         .allowsHitTesting(false)

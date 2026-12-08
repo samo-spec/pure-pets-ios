@@ -47,7 +47,7 @@ class OnboardingEmailContract(unittest.TestCase):
     def test_verified_address_and_refreshed_token_precede_save(self):
         check = method(SOURCE, "pp_checkOnboardingEmail")
         self.assertIn("!current.emailVerified", check)
-        self.assertIn("[current.email.lowercaseString isEqualToString:email.lowercaseString]", check)
+        self.assertIn("[current.email caseInsensitiveCompare:email] != NSOrderedSame", check)
         self.assertLess(check.index("current.emailVerified"), check.index("getIDTokenForcingRefresh:YES"))
         self.assertLess(check.index("getIDTokenForcingRefresh:YES"), check.index("pp_saveProfileIgnoringEmail:NO"))
         self.assertIn("if (tokenError)", check)
@@ -130,8 +130,8 @@ class OnboardingEmailContract(unittest.TestCase):
         self.assertLess(save.index("self.emailToVerifyAfterProfileSave ="),
                         save.index("[self pp_saveProfileIgnoringEmail:YES]"))
         self.assertIn('updates[@"CountryID"] = @(country.ID)', save)
-        self.assertIn("BOOL hasExplicitResidenceCountry = self.didManuallySelectCountry || self.editingUser.CountryID > 0", save)
-        self.assertIn("&& !hasExplicitResidenceCountry", save)
+        self.assertIn("CountryCodeModel *phoneCountry = self.selectedPhoneCountry ?: country", save)
+        self.assertIn("updates[@\"CountryID\"] = @(country.ID)", save)
         self.assertIn("pp_presentEmailChoice:emailToVerify uid:authUID", commit)
         self.assertIn("self.editingUser = resolvedUser", commit)
 
@@ -141,15 +141,22 @@ class OnboardingEmailContract(unittest.TestCase):
         self.assertIn("sendEmailVerificationBeforeUpdatingEmail:email completion:handleSendResult", send)
         self.assertIn("didReauthenticate:YES", send)
 
-    def test_manual_country_change_preserves_existing_e164_phone(self):
+    def test_residence_country_and_phone_country_are_independent(self):
+        prepare = method(SOURCE, "pp_prepareDraftState")
+        self.assertIn("self.selectedPhoneCountry = [self pp_countryFromStoredMobileNumber:effectiveMobile] ?: self.selectedCountry", prepare)
         picker = method(SOURCE, "pp_presentCountryPicker")
-        self.assertIn("oldDialCode", picker)
-        self.assertIn("pp_normalizedE164FromInput:self.draftMobileLocal dialCode:oldDialCode", picker)
-        self.assertIn("self.draftMobileLocal = [existingE164 hasPrefix:newDialCode]", picker)
+        self.assertIn("self.selectedCountry = country", picker)
+        self.assertIn("if (!hasExistingMobile)", picker)
+        phone_start = SOURCE.index("PPProfilePhoneCell *cell")
+        cell = SOURCE[phone_start:SOURCE.index("return cell;", phone_start)]
+        self.assertIn("(self.selectedPhoneCountry ?: self.selectedCountry).phoneCode", cell)
         save = method(SOURCE, "pp_saveProfileIgnoringEmail")
-        self.assertIn("hasExplicitResidenceCountry", save)
+        self.assertIn("phoneDialCode", save)
+        self.assertIn('updates[@"CountryID"] = @(country.ID)', save)
+        self.assertIn('updates[@"MobileNo"] = normalizedMobile', save)
+        self.assertNotIn("self.selectedCountry = mobileCountry", save)
 
-    def test_login_country_restores_from_persisted_country_id_before_phone(self):
+    def test_profile_country_restores_from_persisted_country_id_before_phone(self):
         resolver = method(SOURCE, "pp_resolveAutomaticCountryFromMobile")
         self.assertLess(resolver.index("pp_countryWithID:self.editingUser.CountryID"),
                         resolver.index("pp_countryFromStoredMobileNumber:mobile"))
@@ -185,6 +192,29 @@ class OnboardingEmailContract(unittest.TestCase):
         for key in ("CountryID", "CountryName", "CountryDialCode", "CountryIsoCode"):
             self.assertIn(f"'{key}'", owner_changes)
 
+    def test_login_phone_country_does_not_use_residence_country_as_primary(self):
+        login = (ROOT / "Pure Pets/MainApp/UserFiles/SignIn Files/PPUserSigningController.m").read_text()
+        resolver = method(login, "pp_resolveAutomaticCountryFromCountries")
+        self.assertLess(resolver.index("pp_countryFromE164MobileNumber:currentUserMobile"),
+                        resolver.index("pp_countryWithID:currentUserCountryID"))
+        self.assertLess(resolver.index("pp_countryWithPhoneCode:savedPhoneDialCode"),
+                        resolver.index("pp_countryWithID:currentUserCountryID"))
+        self.assertIn("kPPAuthLastPhoneCountryDialCodeDefaultsKey", login)
+        self.assertIn("setObject:safePhoneCode", method(login, "showPickerSheetWithData"))
+
+    def test_profile_and_email_async_operations_have_bounded_timeouts(self):
+        profile = (USER / "ProfileVC.m").read_text()
+        onboarding = SOURCE
+        for body in (
+            method(profile, "updateUserData"),
+            method(profile, "pp_requestVerifiedProfileEmail", occurrence=1),
+            method(profile, "pp_checkVerifiedProfileEmail"),
+            method(onboarding, "pp_commitProfileUpdates"),
+            method(onboarding, "pp_sendOnboardingEmail", occurrence=1),
+            method(onboarding, "pp_checkOnboardingEmail"),
+        ):
+            self.assertIn("25.0 * NSEC_PER_SEC", body)
+
     def test_reauthentication_copy_is_localized(self):
         ar = (ROOT / "Pure Pets/ar.lproj/Localizable.strings").read_text()
         en = (ROOT / "Pure Pets/en.lproj/Localizable.strings").read_text()
@@ -198,6 +228,8 @@ class OnboardingEmailContract(unittest.TestCase):
             "profile_email_reauth_cancelled",
             "profile_email_reauth_unavailable",
             "profile_email_reauth_failed",
+            "profile_email_send_timeout",
+            "profile_email_check_timeout",
             "profile_email_reauth_continue",
             "profile_email_reauth_cancel",
         )

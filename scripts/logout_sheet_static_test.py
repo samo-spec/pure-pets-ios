@@ -23,6 +23,39 @@ assert 'self.feedbackToggle.enabled = !self.isSigningOut' in s
 assert 'if (self.isSigningOut || self.dismissing) return;' in s
 assert 'field.required = NO' in s
 assert 'logout_feedback_local_only' in s
+assert 'self.preferredDetentHeight = 220.0' in s
+assert 'MAX(204.0, desired)' in s
+assert 'safeAreaInsets.top + self.view.safeAreaInsets.bottom' in s
+assert 'actionSize = [self.actionStack systemLayoutSizeFittingSize:' in s
+assert 'self.view.bounds.size.width < 360.0' in s
+assert 'performWithoutAnimation:selectContentDetent' in s
 for name in ('PPUserMenuViewController.m','ProfileVC.m'):
     assert '[feedbackVC pp_presentFrom:self]' in (root/'MainApp/UserFiles'/name).read_text()
-print('PASS: logout sheet source and progressive disclosure contracts')
+profile = (root/'MainApp/UserFiles/ProfileVC.m').read_text()
+logout = profile.split('- (void)logoutTapped', 1)[1].split('- (void)pp_proceedWithLogout', 1)[0]
+assert '[self pp_proceedWithLogout];' in logout
+assert 'UIAlertControllerStyleActionSheet' not in logout
+print('PASS: compact adaptive logout sheet and single-confirmation contracts')
+
+
+# ORION logout decision hierarchy, disclosure restraint, and accessible action ordering.
+assert 'logout_sheet_title' in s and 'logout_sheet_message' in s
+assert 'self.reasonSurface.layer.borderColor = [UIColor.ppSurfaceBorder resolvedColorWithTraitCollection:self.traitCollection].CGColor' in s
+assert 'self.symbolPlate' not in s
+assert 'self.indicator.image = selected ? [UIImage systemImageNamed:@"checkmark"] : nil' in s
+assert 'config.background.backgroundColor = UIColor.clearColor' in s
+assert 'self.feedbackToggle.accessibilityHint' in s
+assert 'self.logoutButton.accessibilityHint' in s and 'self.cancelButton.accessibilityHint' in s
+assert 'self.feedbackExpanded ? self.reasonControls.firstObject : self.feedbackToggle' in s
+assert 'NSArray<UIView *> *desiredOrder = stacked' in s
+assert '? @[self.logoutButton, self.cancelButton]' in s
+assert ': @[self.cancelButton, self.logoutButton]' in s
+assert 'self.reasonSurface.layer.borderColor' in s
+for lang in ('ar','en'):
+    t=(root/f'{lang}.lproj/Localizable.strings').read_text()
+    for key in (
+        'logout_sheet_title','logout_sheet_message','logout_confirm_hint','logout_cancel_hint',
+        'logout_feedback_expand_hint','logout_feedback_collapse_hint','logout_feedback_reason_hint'
+    ):
+        assert t.count(f'"{key}" =') == 1, f'{lang}: missing or duplicate {key}'
+print('PASS: ORION decision-first hierarchy, progressive disclosure, RTL action ordering and bilingual accessibility')

@@ -46,24 +46,32 @@ static inline BOOL PPIsValidAdCoordinate(CLLocationCoordinate2D coordinate) {
 static const CGFloat kPPAdCellHorizontalInset = 20.0;
 static const CGFloat kPPAdCellVerticalInset   = 10.0;
 
+static inline UIFont *PPAdScaledFont(UIFont *font, UIFontTextStyle textStyle) {
+    if (!font) return [UIFont preferredFontForTextStyle:textStyle];
+    if (@available(iOS 11.0, *)) {
+        return [[UIFontMetrics metricsForTextStyle:textStyle] scaledFontForFont:font];
+    }
+    return font;
+}
+
 static inline UIColor *PPAdFormAccentColor(void) {
-    return AppPrimaryClr ?: UIColor.systemOrangeColor;
+    return UIColor.ppPrimary ?: UIColor.systemPinkColor;
 }
 
 static inline UIColor *PPAdFormPrimaryTextColor(void) {
-    return AppPrimaryTextClr ?: UIColor.labelColor;
+    return UIColor.ppTextPrimary ?: UIColor.labelColor;
 }
 
 static inline UIColor *PPAdFormSurfaceColor(void) {
-    return [AppBackgroundClrLigter colorWithAlphaComponent:0.88];
+    return UIColor.ppSurface ?: UIColor.secondarySystemBackgroundColor;
 }
 
 static inline UIColor *PPAdFormMutedSurfaceColor(void) {
-    return [AppForgroundColr colorWithAlphaComponent:0.92];
+    return UIColor.ppBackground ?: UIColor.systemGroupedBackgroundColor;
 }
 
 static inline UIColor *PPAdFormBorderColor(void) {
-    return [UIColor colorWithRed:0.25 green:0.17 blue:0.18 alpha:0.08];
+    return UIColor.ppSurfaceBorder ?: UIColor.separatorColor;
 }
 
 static inline UISemanticContentAttribute PPAdCurrentSemanticAttribute(void) {
@@ -965,10 +973,10 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 
 // Studio Redesign Properties
 @property (nonatomic, strong) UIView *studioApexHeaderView;
-@property (nonatomic, strong) UIView *studioRadarCardView;
-@property (nonatomic, strong) PPRadarProgressRingView *studioRadarRingView;
+@property (nonatomic, strong) UIView *studioComposerWorkspaceView;
+@property (nonatomic, strong) UIProgressView *studioReadinessProgressView;
+@property (nonatomic, strong) UILabel *studioReadinessPercentLabel;
 @property (nonatomic, strong) UILabel *studioRadarAdviceLabel;
-@property (nonatomic, strong) UIView *studioRadarCompleteBadge;
 @property (nonatomic, strong) UIView *studioMediaCardView;
 @property (nonatomic, strong) UILabel *studioMediaCountBadgeLabel;
 @property (nonatomic, strong) UIScrollView *studioMediaScrollView;
@@ -981,10 +989,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 @property (nonatomic, strong) UIButton *studioGenderUndefinedButton;
 @property (nonatomic, strong) UIView *studioListingCardView;
 @property (nonatomic, strong) UIView *studioFloatingDockView;
-@property (nonatomic, strong) UIView *studioDockGuidancePill;
-@property (nonatomic, strong) UILabel *studioDockGuidanceLabel;
 @property (nonatomic, strong) UIButton *studioDockHeroButton;
-@property (nonatomic, strong) CAGradientLayer *studioDockHeroGradient;
 @property (nonatomic, strong) UIActivityIndicatorView *studioDockSpinner;
 
 - (void)initBase;
@@ -993,6 +998,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 - (nullable PPAdGenderOption *)pp_genderOptionForAdModel;
 - (void)pp_applyGenderSelectionToAdModel:(id _Nullable)value;
 - (void)pp_animateInvalidFormRow:(PPFormFieldRowView *)row;
+- (NSString *)pp_localizedMediaIndexText:(NSInteger)index;
 @end
 
 
@@ -1041,21 +1047,17 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 
 - (UIColor *)pp_adCanvasColor
 {
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        return tc.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithRed:0.09 green:0.09 blue:0.11 alpha:1.0]
-            : [UIColor colorWithRed:0.98 green:0.97 blue:0.95 alpha:1.0];
-    }];
+    return UIColor.ppBackground ?: UIColor.systemGroupedBackgroundColor;
 }
 
 - (UIColor *)pp_adSurfaceColor
 {
-    return PPAdFormSurfaceColor();
+    return UIColor.ppSurface ?: UIColor.secondarySystemBackgroundColor;
 }
 
 - (UIColor *)pp_adSurfaceBorderColor
 {
-    return PPAdFormBorderColor();
+    return UIColor.ppSurfaceBorder ?: UIColor.separatorColor;
 }
 
 - (void)pp_applyAdCanvasBackground
@@ -1127,7 +1129,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     [self pp_applyAdCanvasBackground];
     [self setupPrefillLoadingUI];
     [self setupUploadProgressUI];
-    [self setupModernBackdrop];
+    // The Home canvas is a quiet semantic surface; no extra glow backdrop is installed.
     // [self setupFormHeroHeader];
     // [self pp_updateFormHeroHeaderLayoutIfNeeded];
     self.photoBrowserBridge = [PPPhotoBrowserBridge new];
@@ -1184,7 +1186,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 - (void)pp_keyboardWillHide:(NSNotification *)note {
     NSDictionary *info = note.userInfo;
     CGFloat dockHeight = CGRectGetHeight(self.studioFloatingDockView.bounds);
-    if (dockHeight <= 0) dockHeight = 120.0;
+    if (dockHeight <= 0) dockHeight = 112.0;
     CGFloat bottomInset = dockHeight + 20.0;
     NSTimeInterval duration = [info[UIKeyboardAnimationDurationUserInfoKey] doubleValue];
     UIViewAnimationOptions curve = [info[UIKeyboardAnimationCurveUserInfoKey] unsignedIntegerValue] << 16;
@@ -1205,30 +1207,10 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 }
 
 - (void)pp_updateDynamicBorderColors {
-    UIColor *borderDynamic = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        return tc.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithWhite:1.0 alpha:0.08]
-            : [UIColor colorWithRed:0.0 green:0.0 blue:0.0 alpha:0.06];
-    }];
-    CGColorRef resolvedBorder = [borderDynamic resolvedColorWithTraitCollection:self.traitCollection].CGColor;
-
-    for (UIView *card in self.contentStack.arrangedSubviews) {
-        if (card.layer.cornerRadius > 0) {
-            card.layer.borderColor = resolvedBorder;
-        }
-    }
-    if (self.studioRadarCardView) {
-        self.studioRadarCardView.layer.borderColor = resolvedBorder;
-    }
-    if (self.studioMediaCardView) {
-        self.studioMediaCardView.layer.borderColor = resolvedBorder;
-    }
-    if (self.studioDockGuidancePill) {
-        UIColor *pillBg = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-            return tc.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor colorWithWhite:0.2 alpha:0.85] : UIColor.whiteColor;
-        }];
-        self.studioDockGuidancePill.backgroundColor = [pillBg resolvedColorWithTraitCollection:self.traitCollection];
-    }
+    UIColor *resolvedBorder = [[self pp_adSurfaceBorderColor] resolvedColorWithTraitCollection:self.traitCollection];
+    self.studioComposerWorkspaceView.backgroundColor = [self pp_adSurfaceColor];
+    self.studioComposerWorkspaceView.layer.borderColor = resolvedBorder.CGColor;
+    self.studioFloatingDockView.backgroundColor = [self pp_adSurfaceColor];
 }
 
 - (void)pp_dismissKeyboard {
@@ -1270,14 +1252,22 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
             self.ppOriginalRightItem.enabled = enabled;
         }
         self.navigationItem.rightBarButtonItem.enabled = enabled;
-        if (self.studioDockHeroButton) {
-            self.studioDockHeroButton.enabled = enabled;
-            self.studioDockHeroButton.alpha = enabled ? 1.0 : 0.45;
-            if (!enabled && self.isSubmittingAd) {
-                [self.studioDockSpinner startAnimating];
-            } else {
-                [self.studioDockSpinner stopAnimating];
-            }
+
+        UIButton *button = self.studioDockHeroButton;
+        if (!button) return;
+
+        BOOL isSubmitting = (!enabled && self.isSubmittingAd);
+        button.enabled = enabled;
+        button.alpha = (enabled || isSubmitting) ? 1.0 : 0.45;
+
+        if (isSubmitting) {
+            [button setImage:nil forState:UIControlStateNormal];
+            [self.studioDockSpinner startAnimating];
+        } else {
+            UIImageSymbolConfiguration *symbolConfig = [UIImageSymbolConfiguration configurationWithPointSize:16.0 weight:UIImageSymbolWeightSemibold];
+            NSString *symbolName = (self.mode == AdEditorModeEdit) ? @"checkmark" : @"paperplane.fill";
+            [button setImage:[UIImage systemImageNamed:symbolName withConfiguration:symbolConfig] forState:UIControlStateNormal];
+            [self.studioDockSpinner stopAnimating];
         }
     });
 }
@@ -3362,8 +3352,10 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     scroll.showsVerticalScrollIndicator = NO;
     scroll.showsHorizontalScrollIndicator = NO;
     scroll.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
-    scroll.contentInset = UIEdgeInsetsMake(6, 0, 140, 0);
-    scroll.scrollIndicatorInsets = UIEdgeInsetsMake(6, 0, 140, 0);
+    // The solid dock is 112pt above the home indicator; keep an extra 20pt
+    // of scroll clearance so the final field can never sit beneath the CTA.
+    scroll.contentInset = UIEdgeInsetsMake(6, 0, 132, 0);
+    scroll.scrollIndicatorInsets = UIEdgeInsetsMake(6, 0, 132, 0);
     [self.view addSubview:scroll];
     self.scrollView = scroll;
 
@@ -3372,7 +3364,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     stack.axis = UILayoutConstraintAxisVertical;
     stack.alignment = UIStackViewAlignmentFill;
     stack.distribution = UIStackViewDistributionFill;
-    stack.spacing = 18.0;
+    stack.spacing = 14.0;
     stack.layoutMarginsRelativeArrangement = YES;
     stack.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(8.0, 18.0, 24.0, 18.0);
     [scroll addSubview:stack];
@@ -3411,23 +3403,15 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     style.rowBottomInset = 8.0;
     style.minimumSingleLineFieldHeight = 48.0;
     style.minimumTextViewFieldHeight = 110.0;
-    style.fieldBackgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        return tc.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithWhite:1.0 alpha:0.06]
-            : [UIColor colorWithRed:0.96 green:0.95 blue:0.93 alpha:1.0];
-    }];
-    style.fieldBorderWidth = 0.8;
-    style.fieldBorderColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        return tc.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithWhite:1.0 alpha:0.1]
-            : [UIColor colorWithWhite:0.0 alpha:0.06];
-    }];
+    style.fieldBackgroundColor = PPAdFormMutedSurfaceColor();
+    style.fieldBorderWidth = 1.0;
+    style.fieldBorderColor = PPAdFormBorderColor();
     style.accentColor = PPAdFormAccentColor();
     style.primaryTextColor = PPAdFormPrimaryTextColor();
-    style.secondaryTextColor = UIColor.secondaryLabelColor;
-    style.titleFont = [GM boldFontWithSize:13.0] ?: [UIFont systemFontOfSize:13.0 weight:UIFontWeightBold];
-    style.inputFont = [GM MidFontWithSize:14.5] ?: [UIFont systemFontOfSize:14.5 weight:UIFontWeightMedium];
-    style.placeholderFont = [GM MidFontWithSize:14.0] ?: [UIFont systemFontOfSize:14.0 weight:UIFontWeightMedium];
+    style.secondaryTextColor = UIColor.ppTextSecondary ?: UIColor.secondaryLabelColor;
+    style.titleFont = PPAdScaledFont([GM boldFontWithSize:13.0] ?: [UIFont systemFontOfSize:13.0 weight:UIFontWeightBold], UIFontTextStyleFootnote);
+    style.inputFont = PPAdScaledFont([GM MidFontWithSize:14.5] ?: [UIFont systemFontOfSize:14.5 weight:UIFontWeightMedium], UIFontTextStyleBody);
+    style.placeholderFont = PPAdScaledFont([GM MidFontWithSize:14.0] ?: [UIFont systemFontOfSize:14.0 weight:UIFontWeightMedium], UIFontTextStyleBody);
     style.fieldCornerRadius = 13.0;
     style.stackSpacing = 10.0;
     style.shadowOpacity = 0.0;
@@ -3439,23 +3423,11 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 - (UIView *)pp_createStudioCardContainer {
     UIView *card = [[UIView alloc] init];
     card.translatesAutoresizingMaskIntoConstraints = NO;
-    card.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        return tc.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithRed:0.16 green:0.16 blue:0.18 alpha:1.0]
-            : UIColor.whiteColor;
-    }];
-    card.layer.cornerRadius = 22.0;
-    card.layer.cornerCurve = kCACornerCurveContinuous;
-    card.layer.borderWidth = 0.8;
-    card.layer.borderColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        return tc.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithWhite:1.0 alpha:0.08]
-            : [UIColor colorWithRed:0.0 green:0.0 blue:0.0 alpha:0.06];
-    }].CGColor;
-    card.layer.shadowColor = UIColor.blackColor.CGColor;
-    card.layer.shadowOpacity = 0.035;
-    card.layer.shadowRadius = 12.0;
-    card.layer.shadowOffset = CGSizeMake(0.0, 3.0);
+    card.backgroundColor = UIColor.clearColor;
+    card.layer.cornerRadius = 0.0;
+    card.layer.borderWidth = 0.0;
+    card.layer.shadowOpacity = 0.0;
+    card.clipsToBounds = NO;
     return card;
 }
 
@@ -3473,6 +3445,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     iconView.translatesAutoresizingMaskIntoConstraints = NO;
     UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIImageSymbolWeightSemibold];
     iconView.image = [[UIImage systemImageNamed:symbolName withConfiguration:config] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    iconView.isAccessibilityElement = NO;
     iconView.tintColor = iconColor;
     iconView.contentMode = UIViewContentModeCenter;
     iconView.backgroundColor = iconBgColor;
@@ -3481,14 +3454,18 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 
     UILabel *titleLabel = [[UILabel alloc] init];
     titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    titleLabel.font = [GM boldFontWithSize:16.0] ?: [UIFont systemFontOfSize:16.0 weight:UIFontWeightBold];
+    titleLabel.font = PPAdScaledFont([GM boldFontWithSize:16.0] ?: [UIFont systemFontOfSize:16.0 weight:UIFontWeightBold], UIFontTextStyleHeadline);
+    titleLabel.adjustsFontForContentSizeCategory = YES;
+    titleLabel.numberOfLines = 2;
     titleLabel.textColor = PPAdFormPrimaryTextColor();
     titleLabel.text = title;
 
     UILabel *subLabel = [[UILabel alloc] init];
     subLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    subLabel.font = [GM fontWithSize:11.5] ?: [UIFont systemFontOfSize:11.5 weight:UIFontWeightRegular];
-    subLabel.textColor = UIColor.secondaryLabelColor;
+    subLabel.font = PPAdScaledFont([GM fontWithSize:12.0] ?: [UIFont systemFontOfSize:12.0 weight:UIFontWeightRegular], UIFontTextStyleSubheadline);
+    subLabel.adjustsFontForContentSizeCategory = YES;
+    subLabel.numberOfLines = 2;
+    subLabel.textColor = UIColor.ppTextSecondary ?: UIColor.secondaryLabelColor;
     subLabel.numberOfLines = 2;
     subLabel.text = subtitle;
 
@@ -3529,198 +3506,123 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 }
 
 - (UIView *)pp_buildApexHeaderView {
-    UIView *apex = [[UIView alloc] init];
-    apex.translatesAutoresizingMaskIntoConstraints = NO;
-    self.studioApexHeaderView = apex;
+    UIView *header = [[UIView alloc] init];
+    header.translatesAutoresizingMaskIntoConstraints = NO;
+    header.backgroundColor = UIColor.clearColor;
+    header.accessibilityIdentifier = @"addNewAd.header";
+    self.studioApexHeaderView = header;
 
-    // Badge capsule pill
-    UIView *badge = [[UIView alloc] init];
-    badge.translatesAutoresizingMaskIntoConstraints = NO;
-    badge.backgroundColor = [UIColor colorWithRed:1.0 green:0.95 blue:0.88 alpha:1.0];
-    badge.layer.cornerRadius = 12.0;
-
-    UIImageView *badgeIcon = [[UIImageView alloc] init];
-    badgeIcon.translatesAutoresizingMaskIntoConstraints = NO;
-    UIImageSymbolConfiguration *badgeSym = [UIImageSymbolConfiguration configurationWithPointSize:11 weight:UIImageSymbolWeightBold];
-    badgeIcon.image = [UIImage systemImageNamed:@"pawprint.fill" withConfiguration:badgeSym];
-    badgeIcon.tintColor = [UIColor colorWithRed:0.92 green:0.35 blue:0.05 alpha:1.0];
-
-    UILabel *badgeLabel = [[UILabel alloc] init];
-    badgeLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    badgeLabel.font = [GM boldFontWithSize:12.0] ?: [UIFont systemFontOfSize:12.0 weight:UIFontWeightBold];
-    badgeLabel.textColor = [UIColor colorWithRed:0.92 green:0.35 blue:0.05 alpha:1.0];
-    badgeLabel.text = (self.mode == AdEditorModeEdit)
-        ? ([self pp_localizedStringForKey:@"EditAdTitle" fallback:@"تعديل الإعلان"])
-        : [self pp_localizedStringForKey:@"ad_badge_pet_listing" fallback:@"إعلان حيوان أليف"];
-
-    UIStackView *badgeStack = [[UIStackView alloc] initWithArrangedSubviews:@[badgeIcon, badgeLabel]];
-    badgeStack.translatesAutoresizingMaskIntoConstraints = NO;
-    badgeStack.axis = UILayoutConstraintAxisHorizontal;
-    badgeStack.spacing = 6.0;
-    badgeStack.alignment = UIStackViewAlignmentCenter;
-    [badge addSubview:badgeStack];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [badge.heightAnchor constraintEqualToConstant:24.0],
-        [badgeStack.leadingAnchor constraintEqualToAnchor:badge.leadingAnchor constant:9.0],
-        [badgeStack.trailingAnchor constraintEqualToAnchor:badge.trailingAnchor constant:-9.0],
-        [badgeStack.centerYAnchor constraintEqualToAnchor:badge.centerYAnchor]
-    ]];
-
-    // Title label
     UILabel *titleLabel = [[UILabel alloc] init];
     titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    titleLabel.font = [GM boldFontWithSize:22.0] ?: [UIFont systemFontOfSize:22.0 weight:UIFontWeightBold];
+    titleLabel.font = PPAdScaledFont([GM boldFontWithSize:24.0] ?: [UIFont systemFontOfSize:24.0 weight:UIFontWeightBold], UIFontTextStyleTitle2);
+    titleLabel.adjustsFontForContentSizeCategory = YES;
     titleLabel.textColor = PPAdFormPrimaryTextColor();
+    titleLabel.numberOfLines = 2;
     titleLabel.text = (self.mode == AdEditorModeEdit)
-        ? ([self pp_localizedStringForKey:@"EditAdTitle" fallback:@"تعديل الإعلان"])
-        : ([self pp_localizedStringForKey:@"addNewAd" fallback:@"إضافة إعلان جديد"]);
+        ? [self pp_localizedStringForKey:@"EditAdTitle" fallback:@"تعديل الإعلان"]
+        : [self pp_localizedStringForKey:@"addNewAd" fallback:@"إنشاء إعلان حيوان"];
 
-    UIStackView *leadingStack = [[UIStackView alloc] initWithArrangedSubviews:@[badge, titleLabel]];
-    leadingStack.translatesAutoresizingMaskIntoConstraints = NO;
-    leadingStack.axis = UILayoutConstraintAxisVertical;
-    leadingStack.spacing = 4.0;
-    leadingStack.alignment = UIStackViewAlignmentLeading;
-    [apex addSubview:leadingStack];
+    UIButton *closeButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    closeButton.translatesAutoresizingMaskIntoConstraints = NO;
+    closeButton.backgroundColor = PPAdFormSurfaceColor();
+    closeButton.layer.cornerRadius = 14.0;
+    closeButton.layer.cornerCurve = kCACornerCurveContinuous;
+    closeButton.layer.borderWidth = 1.0;
+    closeButton.layer.borderColor = PPAdFormBorderColor().CGColor;
+    UIImageSymbolConfiguration *closeConfig = [UIImageSymbolConfiguration configurationWithPointSize:15.0 weight:UIImageSymbolWeightSemibold];
+    [closeButton setImage:[UIImage systemImageNamed:@"xmark" withConfiguration:closeConfig] forState:UIControlStateNormal];
+    closeButton.tintColor = UIColor.ppTextSecondary ?: UIColor.secondaryLabelColor;
+    closeButton.accessibilityLabel = [self pp_localizedStringForKey:@"Cancel" fallback:@"إلغاء"];
+    closeButton.accessibilityHint = [self pp_localizedStringForKey:@"ad_close_accessibility_hint" fallback:@"Close the pet ad editor"];
+    closeButton.accessibilityIdentifier = @"addNewAd.closeButton";
+    [closeButton addTarget:self action:@selector(pp_handleBackNavigation) forControlEvents:UIControlEventTouchUpInside];
 
-    // Cancel capsule button
-    UIButton *cancelBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-    cancelBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    cancelBtn.layer.cornerRadius = 17.0;
-    cancelBtn.layer.cornerCurve = kCACornerCurveContinuous;
-    cancelBtn.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        return tc.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithWhite:1.0 alpha:0.12]
-            : UIColor.whiteColor;
-    }];
-    cancelBtn.layer.borderWidth = 0.8;
-    cancelBtn.layer.borderColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        return tc.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithWhite:1.0 alpha:0.1]
-            : [UIColor colorWithWhite:0.0 alpha:0.08];
-    }].CGColor;
-    cancelBtn.layer.shadowColor = UIColor.blackColor.CGColor;
-    cancelBtn.layer.shadowOpacity = 0.04;
-    cancelBtn.layer.shadowRadius = 4.0;
-    cancelBtn.layer.shadowOffset = CGSizeMake(0.0, 2.0);
-
-    [cancelBtn setTitle:([self pp_localizedStringForKey:@"Cancel" fallback:@"إلغاء"]) forState:UIControlStateNormal];
-    [cancelBtn setTitleColor:UIColor.secondaryLabelColor forState:UIControlStateNormal];
-    cancelBtn.titleLabel.font = [GM MidFontWithSize:14.0] ?: [UIFont systemFontOfSize:14.0 weight:UIFontWeightMedium];
-
-    UIImageSymbolConfiguration *xSym = [UIImageSymbolConfiguration configurationWithPointSize:11 weight:UIImageSymbolWeightBold];
-    [cancelBtn setImage:[UIImage systemImageNamed:@"xmark" withConfiguration:xSym] forState:UIControlStateNormal];
-    cancelBtn.tintColor = UIColor.secondaryLabelColor;
-    cancelBtn.contentEdgeInsets = UIEdgeInsetsMake(7, 14, 7, 14);
-    cancelBtn.imageEdgeInsets = UIEdgeInsetsMake(0, Language.isRTL ? 5 : -5, 0, Language.isRTL ? -5 : 5);
-
-    [cancelBtn addTarget:self action:@selector(pp_handleBackNavigation) forControlEvents:UIControlEventTouchUpInside];
-    [apex addSubview:cancelBtn];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [leadingStack.topAnchor constraintEqualToAnchor:apex.topAnchor],
-        [leadingStack.leadingAnchor constraintEqualToAnchor:apex.leadingAnchor],
-        [leadingStack.bottomAnchor constraintEqualToAnchor:apex.bottomAnchor],
-
-        [cancelBtn.trailingAnchor constraintEqualToAnchor:apex.trailingAnchor],
-        [cancelBtn.centerYAnchor constraintEqualToAnchor:apex.centerYAnchor],
-        [cancelBtn.heightAnchor constraintEqualToConstant:34.0],
-        [leadingStack.trailingAnchor constraintLessThanOrEqualToAnchor:cancelBtn.leadingAnchor constant:-12.0]
-    ]];
-
-    return apex;
-}
-
-- (UIView *)pp_buildRadarCardView {
-    UIView *card = [self pp_createStudioCardContainer];
-    self.studioRadarCardView = card;
-
-    // Left circular ring view
-    self.studioRadarRingView = [[PPRadarProgressRingView alloc] init];
-    self.studioRadarRingView.translatesAutoresizingMaskIntoConstraints = NO;
-
-    // Right title & advice
-    UILabel *titleLabel = [[UILabel alloc] init];
-    titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    titleLabel.font = [GM boldFontWithSize:14.5] ?: [UIFont systemFontOfSize:14.5 weight:UIFontWeightBold];
-    titleLabel.textColor = PPAdFormPrimaryTextColor();
-    titleLabel.text = [self pp_localizedStringForKey:@"ad_radar_title" fallback:@"رادار اكتمال الإعلان"];
-
-    // Seal complete badge
-    UIView *sealBadge = [[UIView alloc] init];
-    sealBadge.translatesAutoresizingMaskIntoConstraints = NO;
-    sealBadge.backgroundColor = [UIColor colorWithRed:0.06 green:0.73 blue:0.51 alpha:0.12];
-    sealBadge.layer.cornerRadius = 10.0;
-    sealBadge.hidden = YES;
-    self.studioRadarCompleteBadge = sealBadge;
-
-    UIImageView *sealIcon = [[UIImageView alloc] init];
-    sealIcon.translatesAutoresizingMaskIntoConstraints = NO;
-    UIImageSymbolConfiguration *sealConfig = [UIImageSymbolConfiguration configurationWithPointSize:10 weight:UIImageSymbolWeightBold];
-    sealIcon.image = [UIImage systemImageNamed:@"checkmark.seal.fill" withConfiguration:sealConfig];
-    sealIcon.tintColor = [UIColor colorWithRed:0.06 green:0.73 blue:0.51 alpha:1.0];
-
-    UILabel *sealLabel = [[UILabel alloc] init];
-    sealLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    sealLabel.font = [GM MidFontWithSize:11.0] ?: [UIFont systemFontOfSize:11.0 weight:UIFontWeightMedium];
-    sealLabel.textColor = [UIColor colorWithRed:0.06 green:0.73 blue:0.51 alpha:1.0];
-    sealLabel.text = [self pp_localizedStringForKey:@"ad_radar_completed" fallback:@"مكتمل"];
-
-    UIStackView *sealStack = [[UIStackView alloc] initWithArrangedSubviews:@[sealIcon, sealLabel]];
-    sealStack.translatesAutoresizingMaskIntoConstraints = NO;
-    sealStack.axis = UILayoutConstraintAxisHorizontal;
-    sealStack.spacing = 3.0;
-    sealStack.alignment = UIStackViewAlignmentCenter;
-    [sealBadge addSubview:sealStack];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [sealBadge.heightAnchor constraintEqualToConstant:20.0],
-        [sealStack.leadingAnchor constraintEqualToAnchor:sealBadge.leadingAnchor constant:6.0],
-        [sealStack.trailingAnchor constraintEqualToAnchor:sealBadge.trailingAnchor constant:-6.0],
-        [sealStack.centerYAnchor constraintEqualToAnchor:sealBadge.centerYAnchor]
-    ]];
-
-    UIStackView *titleRow = [[UIStackView alloc] initWithArrangedSubviews:@[titleLabel, sealBadge]];
+    UIStackView *titleRow = [[UIStackView alloc] initWithArrangedSubviews:@[titleLabel, closeButton]];
     titleRow.translatesAutoresizingMaskIntoConstraints = NO;
     titleRow.axis = UILayoutConstraintAxisHorizontal;
-    titleRow.spacing = 6.0;
     titleRow.alignment = UIStackViewAlignmentCenter;
+    titleRow.spacing = 12.0;
+    titleRow.semanticContentAttribute = PPAdCurrentSemanticAttribute();
+    [titleLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [closeButton setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
 
-    UILabel *adviceLabel = [[UILabel alloc] init];
-    adviceLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    adviceLabel.font = [GM fontWithSize:12.0] ?: [UIFont systemFontOfSize:12.0 weight:UIFontWeightRegular];
-    adviceLabel.textColor = UIColor.secondaryLabelColor;
-    adviceLabel.numberOfLines = 2;
-    adviceLabel.text = [self pp_currentReadinessAdvice];
-    self.studioRadarAdviceLabel = adviceLabel;
+    UILabel *subtitleLabel = [[UILabel alloc] init];
+    subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    subtitleLabel.font = PPAdScaledFont([GM MidFontWithSize:13.0] ?: [UIFont systemFontOfSize:13.0], UIFontTextStyleSubheadline);
+    subtitleLabel.adjustsFontForContentSizeCategory = YES;
+    subtitleLabel.textColor = UIColor.ppTextSecondary ?: UIColor.secondaryLabelColor;
+    subtitleLabel.numberOfLines = 2;
+    subtitleLabel.textAlignment = PPAdCurrentTextAlignment();
+    subtitleLabel.text = [self pp_localizedStringForKey:@"ad_create_subtitle" fallback:@"Help the right person discover your pet."];
 
-    UIStackView *textStack = [[UIStackView alloc] initWithArrangedSubviews:@[titleRow, adviceLabel]];
-    textStack.translatesAutoresizingMaskIntoConstraints = NO;
-    textStack.axis = UILayoutConstraintAxisVertical;
-    textStack.spacing = 3.0;
+    UILabel *progressTitle = [[UILabel alloc] init];
+    progressTitle.translatesAutoresizingMaskIntoConstraints = NO;
+    progressTitle.font = PPAdScaledFont([GM MidFontWithSize:11.5] ?: [UIFont systemFontOfSize:11.5], UIFontTextStyleCaption1);
+    progressTitle.adjustsFontForContentSizeCategory = YES;
+    progressTitle.textColor = UIColor.ppTextSecondary ?: UIColor.secondaryLabelColor;
+    progressTitle.text = [self pp_localizedStringForKey:@"ad_progress_title" fallback:@"Listing completeness"];
 
-    UIStackView *mainStack = [[UIStackView alloc] initWithArrangedSubviews:@[self.studioRadarRingView, textStack]];
-    mainStack.translatesAutoresizingMaskIntoConstraints = NO;
-    mainStack.axis = UILayoutConstraintAxisHorizontal;
-    mainStack.spacing = 12.0;
-    mainStack.alignment = UIStackViewAlignmentCenter;
-    [card addSubview:mainStack];
+    self.studioReadinessPercentLabel = [[UILabel alloc] init];
+    self.studioReadinessPercentLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    self.studioReadinessPercentLabel.font = PPAdScaledFont([GM boldFontWithSize:12.0] ?: [UIFont systemFontOfSize:12.0 weight:UIFontWeightBold], UIFontTextStyleCaption1);
+    self.studioReadinessPercentLabel.adjustsFontForContentSizeCategory = YES;
+    self.studioReadinessPercentLabel.textColor = PPAdFormAccentColor();
+    self.studioReadinessPercentLabel.textAlignment = PPAdCurrentTextAlignment();
+    self.studioReadinessPercentLabel.text = @"0%";
+
+    UIStackView *progressMeta = [[UIStackView alloc] initWithArrangedSubviews:@[progressTitle, self.studioReadinessPercentLabel]];
+    progressMeta.translatesAutoresizingMaskIntoConstraints = NO;
+    progressMeta.axis = UILayoutConstraintAxisHorizontal;
+    progressMeta.alignment = UIStackViewAlignmentCenter;
+    progressMeta.distribution = UIStackViewDistributionFill;
+    progressMeta.semanticContentAttribute = PPAdCurrentSemanticAttribute();
+
+    self.studioReadinessProgressView = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
+    self.studioReadinessProgressView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.studioReadinessProgressView.progress = 0.0;
+    self.studioReadinessProgressView.progressTintColor = PPAdFormAccentColor();
+    self.studioReadinessProgressView.trackTintColor = PPAdFormBorderColor();
+    self.studioReadinessProgressView.layer.cornerRadius = 2.0;
+    self.studioReadinessProgressView.clipsToBounds = YES;
+    self.studioReadinessProgressView.semanticContentAttribute = PPAdCurrentSemanticAttribute();
+    self.studioReadinessProgressView.accessibilityLabel = [self pp_localizedStringForKey:@"ad_progress_title" fallback:@"Listing completeness"];
+    self.studioReadinessProgressView.accessibilityIdentifier = @"addNewAd.completenessProgress";
+
+    self.studioRadarAdviceLabel = [[UILabel alloc] init];
+    self.studioRadarAdviceLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    self.studioRadarAdviceLabel.font = PPAdScaledFont([GM MidFontWithSize:12.0] ?: [UIFont systemFontOfSize:12.0], UIFontTextStyleFootnote);
+    self.studioRadarAdviceLabel.adjustsFontForContentSizeCategory = YES;
+    self.studioRadarAdviceLabel.textColor = UIColor.ppTextSecondary ?: UIColor.secondaryLabelColor;
+    self.studioRadarAdviceLabel.numberOfLines = 2;
+    self.studioRadarAdviceLabel.textAlignment = PPAdCurrentTextAlignment();
+    self.studioRadarAdviceLabel.accessibilityIdentifier = @"addNewAd.nextRequirement";
+
+    UIStackView *headerStack = [[UIStackView alloc] initWithArrangedSubviews:@[
+        titleRow, subtitleLabel, progressMeta, self.studioReadinessProgressView, self.studioRadarAdviceLabel
+    ]];
+    headerStack.translatesAutoresizingMaskIntoConstraints = NO;
+    headerStack.axis = UILayoutConstraintAxisVertical;
+    headerStack.alignment = UIStackViewAlignmentFill;
+    headerStack.spacing = 7.0;
+    headerStack.semanticContentAttribute = PPAdCurrentSemanticAttribute();
+    [header addSubview:headerStack];
 
     [NSLayoutConstraint activateConstraints:@[
-        [self.studioRadarRingView.widthAnchor constraintEqualToConstant:46.0],
-        [self.studioRadarRingView.heightAnchor constraintEqualToConstant:46.0],
-        [mainStack.topAnchor constraintEqualToAnchor:card.topAnchor constant:14.0],
-        [mainStack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14.0],
-        [mainStack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14.0],
-        [mainStack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-14.0]
+        [closeButton.widthAnchor constraintEqualToConstant:44.0],
+        [closeButton.heightAnchor constraintEqualToConstant:44.0],
+        [self.studioReadinessProgressView.heightAnchor constraintEqualToConstant:4.0],
+        [headerStack.topAnchor constraintEqualToAnchor:header.topAnchor],
+        [headerStack.leadingAnchor constraintEqualToAnchor:header.leadingAnchor],
+        [headerStack.trailingAnchor constraintEqualToAnchor:header.trailingAnchor],
+        [headerStack.bottomAnchor constraintEqualToAnchor:header.bottomAnchor]
     ]];
-
-    return card;
+    return header;
 }
 
 - (UIView *)pp_buildMediaStudioCardView {
     UIView *card = [self pp_createStudioCardContainer];
     self.studioMediaCardView = card;
+    card.accessibilityIdentifier = @"addNewAd.mediaSection";
 
     // Trailing badge
     UILabel *countBadge = [[UILabel alloc] init];
@@ -3735,14 +3637,17 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     countBadge.layer.cornerRadius = 12.0;
     countBadge.layer.masksToBounds = YES;
     countBadge.textAlignment = NSTextAlignmentCenter;
-    countBadge.text = [NSString stringWithFormat:[self pp_localizedStringForKey:@"community_media_count" fallback:@"%d من %d"], (int)[self safeMediaOutputCount], 8];
+    NSInteger mediaLimit = self.imageCollection.maxImageCount > 0 ? self.imageCollection.maxImageCount : 8;
+    countBadge.text = [NSString stringWithFormat:[self pp_localizedStringForKey:@"ad_media_count" fallback:@"%@ / %@"],
+                       [self pp_localizedMediaIndexText:[self safeMediaOutputCount]],
+                       [self pp_localizedMediaIndexText:mediaLimit]];
     self.studioMediaCountBadgeLabel = countBadge;
 
     UIView *header = [self pp_createStudioCardHeaderWithIcon:@"photo.stack.fill"
-                                                   iconColor:[UIColor colorWithRed:0.39 green:0.40 blue:0.95 alpha:1.0]
-                                                 iconBgColor:[UIColor colorWithRed:0.93 green:0.95 blue:1.0 alpha:1.0]
-                                                       title:[self pp_localizedStringForKey:@"community_media_title" fallback:@"وسائط موثقة"]
-                                                    subtitle:[self pp_localizedStringForKey:@"community_media_privacy" fallback:@"تخضع الصور ومقاطع الفيديو للفحص والمراجعة قبل العرض العام."]
+                                                   iconColor:PPAdFormAccentColor()
+        iconBgColor:[PPAdFormAccentColor() colorWithAlphaComponent:0.10]
+                                                       title:[self pp_localizedStringForKey:@"ad_media_title" fallback:@"وسائط موثقة"]
+                                                    subtitle:[self pp_localizedStringForKey:@"ad_media_guidance" fallback:@"تخضع الصور ومقاطع الفيديو للفحص والمراجعة قبل العرض العام."]
                                                 trailingView:countBadge];
 
     [NSLayoutConstraint activateConstraints:@[
@@ -3755,6 +3660,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     mediaScroll.translatesAutoresizingMaskIntoConstraints = NO;
     mediaScroll.showsHorizontalScrollIndicator = NO;
     mediaScroll.alwaysBounceHorizontal = YES;
+    mediaScroll.semanticContentAttribute = PPAdCurrentSemanticAttribute();
     self.studioMediaScrollView = mediaScroll;
 
     UIStackView *mediaStack = [[UIStackView alloc] init];
@@ -3763,10 +3669,11 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     mediaStack.spacing = 12.0;
     mediaStack.alignment = UIStackViewAlignmentCenter;
     self.studioMediaThumbnailsStack = mediaStack;
+    self.studioMediaThumbnailsStack.semanticContentAttribute = PPAdCurrentSemanticAttribute();
     [mediaScroll addSubview:mediaStack];
 
     [NSLayoutConstraint activateConstraints:@[
-        [mediaScroll.heightAnchor constraintEqualToConstant:124.0],
+        [mediaScroll.heightAnchor constraintEqualToConstant:144.0],
         [mediaStack.topAnchor constraintEqualToAnchor:mediaScroll.contentLayoutGuide.topAnchor constant:4.0],
         [mediaStack.bottomAnchor constraintEqualToAnchor:mediaScroll.contentLayoutGuide.bottomAnchor constant:-4.0],
         [mediaStack.leadingAnchor constraintEqualToAnchor:mediaScroll.contentLayoutGuide.leadingAnchor],
@@ -3783,8 +3690,9 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 
     UILabel *footnoteLabel = [[UILabel alloc] init];
     footnoteLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    footnoteLabel.font = [GM fontWithSize:11.0] ?: [UIFont systemFontOfSize:11.0 weight:UIFontWeightRegular];
-    footnoteLabel.textColor = UIColor.secondaryLabelColor;
+    footnoteLabel.font = PPAdScaledFont([GM fontWithSize:11.5] ?: [UIFont systemFontOfSize:11.5 weight:UIFontWeightRegular], UIFontTextStyleFootnote);
+    footnoteLabel.adjustsFontForContentSizeCategory = YES;
+    footnoteLabel.textColor = UIColor.ppTextSecondary ?: UIColor.secondaryLabelColor;
     footnoteLabel.text = [self pp_localizedStringForKey:@"community_media_safe_inspection" fallback:@"تخضع الوسائط للفحص الأمني لضمان دقة الإعلانات وسلامة المجتمع"];
     footnoteLabel.numberOfLines = 2;
 
@@ -3811,169 +3719,196 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     return card;
 }
 
+- (NSString *)pp_localizedMediaIndexText:(NSInteger)index {
+    NSNumberFormatter *formatter = [[NSNumberFormatter alloc] init];
+    formatter.numberStyle = NSNumberFormatterDecimalStyle;
+    formatter.locale = [NSLocale localeWithLocaleIdentifier:(Language.isRTL ? @"ar" : @"en")];
+    return [formatter stringFromNumber:@(index)] ?: [NSString stringWithFormat:@"%ld", (long)index];
+}
+
 - (void)pp_refreshStudioMediaThumbnails {
     if (!self.studioMediaThumbnailsStack) return;
 
-    for (UIView *v in self.studioMediaThumbnailsStack.arrangedSubviews) {
-        [v removeFromSuperview];
+    for (UIView *view in self.studioMediaThumbnailsStack.arrangedSubviews) {
+        [self.studioMediaThumbnailsStack removeArrangedSubview:view];
+        [view removeFromSuperview];
     }
 
     NSArray<UIImage *> *images = [self safeMediaOutputArray];
     NSInteger count = images.count;
+    NSInteger mediaLimit = self.imageCollection.maxImageCount > 0 ? self.imageCollection.maxImageCount : 8;
 
     if (self.studioMediaCountBadgeLabel) {
-        self.studioMediaCountBadgeLabel.text = [NSString stringWithFormat:[self pp_localizedStringForKey:@"community_media_count" fallback:@"%d من %d"], (int)count, 8];
+        self.studioMediaCountBadgeLabel.text = [NSString stringWithFormat:[self pp_localizedStringForKey:@"ad_media_count" fallback:@"%@ / %@"],
+                                                 [self pp_localizedMediaIndexText:count],
+                                                 [self pp_localizedMediaIndexText:mediaLimit]];
         if (count > 0) {
-            self.studioMediaCountBadgeLabel.textColor = [UIColor colorWithRed:0.06 green:0.73 blue:0.51 alpha:1.0];
-            self.studioMediaCountBadgeLabel.backgroundColor = [UIColor colorWithRed:0.06 green:0.73 blue:0.51 alpha:0.12];
+            self.studioMediaCountBadgeLabel.textColor = UIColor.systemGreenColor;
+            self.studioMediaCountBadgeLabel.backgroundColor = [UIColor.systemGreenColor colorWithAlphaComponent:0.12];
         } else {
-            self.studioMediaCountBadgeLabel.textColor = UIColor.secondaryLabelColor;
-            self.studioMediaCountBadgeLabel.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-                return tc.userInterfaceStyle == UIUserInterfaceStyleDark
-                    ? [UIColor colorWithWhite:1.0 alpha:0.08]
-                    : [UIColor colorWithRed:0.95 green:0.94 blue:0.92 alpha:1.0];
-            }];
+            self.studioMediaCountBadgeLabel.textColor = UIColor.ppTextSecondary ?: UIColor.secondaryLabelColor;
+            self.studioMediaCountBadgeLabel.backgroundColor = PPAdFormMutedSurfaceColor();
         }
     }
 
-    // Dashed add button (if count < 8)
-    if (count < 8) {
-        PPDashedAddMediaButton *addBtn = [[PPDashedAddMediaButton alloc] initWithFrame:CGRectMake(0, 0, 104, 116)];
-        addBtn.translatesAutoresizingMaskIntoConstraints = NO;
-        addBtn.layer.cornerRadius = 16.0;
-        addBtn.layer.cornerCurve = kCACornerCurveContinuous;
-        addBtn.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-            return tc.userInterfaceStyle == UIUserInterfaceStyleDark
-                ? [UIColor colorWithWhite:1.0 alpha:0.05]
-                : [UIColor colorWithRed:0.96 green:0.96 blue:0.98 alpha:1.0];
-        }];
+    // Keep the first persisted media item first: it is the listing cover.
+    // The add tile follows selected media so the cover is always the visual anchor.
+    PPDashedAddMediaButton *pendingAddButton = nil;
+    if (count < mediaLimit) {
+        CGFloat addWidth = (count == 0) ? 124.0 : 104.0;
+        CGFloat addHeight = (count == 0) ? 136.0 : 116.0;
+        PPDashedAddMediaButton *addButton = [[PPDashedAddMediaButton alloc] initWithFrame:CGRectMake(0, 0, addWidth, addHeight)];
+        addButton.translatesAutoresizingMaskIntoConstraints = NO;
+        addButton.layer.cornerRadius = 16.0;
+        addButton.layer.cornerCurve = kCACornerCurveContinuous;
+        addButton.backgroundColor = PPAdFormMutedSurfaceColor();
+        addButton.accessibilityLabel = [self pp_localizedStringForKey:@"ad_media_add_accessibility_label" fallback:@"Add pet photos or video"];
+        addButton.accessibilityHint = [self pp_localizedStringForKey:@"ad_media_add_accessibility_hint" fallback:@"Choose up to 8 clear photos or videos."];
+        addButton.accessibilityIdentifier = @"addNewAd.addMediaButton";
 
         UIView *cameraCircle = [[UIView alloc] init];
         cameraCircle.translatesAutoresizingMaskIntoConstraints = NO;
         cameraCircle.userInteractionEnabled = NO;
-        cameraCircle.backgroundColor = [UIColor colorWithRed:0.39 green:0.40 blue:0.95 alpha:0.12];
-        cameraCircle.layer.cornerRadius = 22.0;
+        cameraCircle.backgroundColor = [PPAdFormAccentColor() colorWithAlphaComponent:0.10];
+        cameraCircle.layer.cornerRadius = 24.0;
 
         UIImageView *cameraIcon = [[UIImageView alloc] init];
         cameraIcon.translatesAutoresizingMaskIntoConstraints = NO;
-        UIImageSymbolConfiguration *camSym = [UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightSemibold];
-        cameraIcon.image = [UIImage systemImageNamed:@"camera.fill" withConfiguration:camSym];
-        cameraIcon.tintColor = [UIColor colorWithRed:0.39 green:0.40 blue:0.95 alpha:1.0];
+        UIImageSymbolConfiguration *cameraConfig = [UIImageSymbolConfiguration configurationWithPointSize:19.0 weight:UIImageSymbolWeightSemibold];
+        cameraIcon.image = [UIImage systemImageNamed:@"camera.fill" withConfiguration:cameraConfig];
+        cameraIcon.tintColor = PPAdFormAccentColor();
         [cameraCircle addSubview:cameraIcon];
 
         UILabel *addLabel = [[UILabel alloc] init];
         addLabel.translatesAutoresizingMaskIntoConstraints = NO;
         addLabel.userInteractionEnabled = NO;
-        addLabel.font = [GM boldFontWithSize:12.0] ?: [UIFont systemFontOfSize:12.0 weight:UIFontWeightBold];
-        addLabel.textColor = [UIColor colorWithRed:0.39 green:0.40 blue:0.95 alpha:1.0];
+        addLabel.font = PPAdScaledFont([GM boldFontWithSize:11.0] ?: [UIFont systemFontOfSize:11.0 weight:UIFontWeightBold], UIFontTextStyleCaption1);
+        addLabel.adjustsFontForContentSizeCategory = YES;
+        addLabel.textColor = PPAdFormAccentColor();
         addLabel.textAlignment = NSTextAlignmentCenter;
         addLabel.numberOfLines = 2;
         addLabel.text = [self pp_localizedStringForKey:@"community_add_media" fallback:@"إضافة صور أو فيديو"];
 
-        UIStackView *btnContent = [[UIStackView alloc] initWithArrangedSubviews:@[cameraCircle, addLabel]];
-        btnContent.translatesAutoresizingMaskIntoConstraints = NO;
-        btnContent.userInteractionEnabled = NO;
-        btnContent.axis = UILayoutConstraintAxisVertical;
-        btnContent.spacing = 8.0;
-        btnContent.alignment = UIStackViewAlignmentCenter;
-        [addBtn addSubview:btnContent];
+        UIStackView *buttonContent = [[UIStackView alloc] initWithArrangedSubviews:@[cameraCircle, addLabel]];
+        buttonContent.translatesAutoresizingMaskIntoConstraints = NO;
+        buttonContent.userInteractionEnabled = NO;
+        buttonContent.axis = UILayoutConstraintAxisVertical;
+        buttonContent.spacing = 8.0;
+        buttonContent.alignment = UIStackViewAlignmentCenter;
+        [addButton addSubview:buttonContent];
 
         [NSLayoutConstraint activateConstraints:@[
-            [addBtn.widthAnchor constraintEqualToConstant:104.0],
-            [addBtn.heightAnchor constraintEqualToConstant:116.0],
-
-            [cameraCircle.widthAnchor constraintEqualToConstant:44.0],
-            [cameraCircle.heightAnchor constraintEqualToConstant:44.0],
+            [addButton.widthAnchor constraintEqualToConstant:addWidth],
+            [addButton.heightAnchor constraintEqualToConstant:addHeight],
+            [cameraCircle.widthAnchor constraintEqualToConstant:48.0],
+            [cameraCircle.heightAnchor constraintEqualToConstant:48.0],
             [cameraIcon.centerXAnchor constraintEqualToAnchor:cameraCircle.centerXAnchor],
             [cameraIcon.centerYAnchor constraintEqualToAnchor:cameraCircle.centerYAnchor],
-
-            [btnContent.centerXAnchor constraintEqualToAnchor:addBtn.centerXAnchor],
-            [btnContent.centerYAnchor constraintEqualToAnchor:addBtn.centerYAnchor],
-            [btnContent.leadingAnchor constraintGreaterThanOrEqualToAnchor:addBtn.leadingAnchor constant:6.0],
-            [btnContent.trailingAnchor constraintLessThanOrEqualToAnchor:addBtn.trailingAnchor constant:-6.0]
+            [buttonContent.centerXAnchor constraintEqualToAnchor:addButton.centerXAnchor],
+            [buttonContent.centerYAnchor constraintEqualToAnchor:addButton.centerYAnchor],
+            [buttonContent.leadingAnchor constraintGreaterThanOrEqualToAnchor:addButton.leadingAnchor constant:6.0],
+            [buttonContent.trailingAnchor constraintLessThanOrEqualToAnchor:addButton.trailingAnchor constant:-6.0]
         ]];
 
-        [addBtn addTarget:self action:@selector(pp_handleAddMediaTapped) forControlEvents:UIControlEventTouchUpInside];
-        [self.studioMediaThumbnailsStack addArrangedSubview:addBtn];
+        [addButton addTarget:self action:@selector(pp_handleAddMediaTapped) forControlEvents:UIControlEventTouchUpInside];
+        pendingAddButton = addButton;
     }
 
-    // Thumbnails
-    for (NSInteger i = 0; i < count; i++) {
-        UIImage *img = images[i];
-        UIView *thumbContainer = [[UIView alloc] init];
-        thumbContainer.translatesAutoresizingMaskIntoConstraints = NO;
-        thumbContainer.layer.cornerRadius = 16.0;
-        thumbContainer.layer.cornerCurve = kCACornerCurveContinuous;
-        thumbContainer.layer.masksToBounds = YES;
-        thumbContainer.layer.borderWidth = 0.8;
-        thumbContainer.layer.borderColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-            return tc.userInterfaceStyle == UIUserInterfaceStyleDark
-                ? [UIColor colorWithWhite:1.0 alpha:0.1]
-                : [UIColor colorWithWhite:0.0 alpha:0.08];
-        }].CGColor;
+    for (NSInteger index = 0; index < count; index++) {
+        UIImage *image = images[index];
+        UIView *thumbnail = [[UIView alloc] init];
+        thumbnail.translatesAutoresizingMaskIntoConstraints = NO;
+        thumbnail.layer.cornerRadius = 16.0;
+        thumbnail.layer.cornerCurve = kCACornerCurveContinuous;
+        thumbnail.layer.masksToBounds = YES;
+        thumbnail.layer.borderWidth = 1.0;
+        thumbnail.layer.borderColor = PPAdFormBorderColor().CGColor;
+        thumbnail.isAccessibilityElement = NO;
 
-        UIImageView *imgView = [[UIImageView alloc] initWithImage:img];
-        imgView.translatesAutoresizingMaskIntoConstraints = NO;
-        imgView.contentMode = UIViewContentModeScaleAspectFill;
-        imgView.clipsToBounds = YES;
-        [thumbContainer addSubview:imgView];
+        UIImageView *imageView = [[UIImageView alloc] initWithImage:image];
+        imageView.translatesAutoresizingMaskIntoConstraints = NO;
+        imageView.contentMode = UIViewContentModeScaleAspectFill;
+        imageView.clipsToBounds = YES;
+        imageView.userInteractionEnabled = YES;
+        imageView.isAccessibilityElement = YES;
+        imageView.accessibilityTraits = UIAccessibilityTraitButton;
+        imageView.tag = index;
 
+        NSString *localizedIndex = [self pp_localizedMediaIndexText:index + 1];
+        NSString *accessibilityKey = (index == 0) ? @"ad_media_cover_accessibility_label" : @"ad_media_photo_accessibility_label";
+        NSString *accessibilityFallback = (index == 0) ? @"Cover photo %@" : @"Photo %@";
+        imageView.accessibilityLabel = [NSString stringWithFormat:[self pp_localizedStringForKey:accessibilityKey fallback:accessibilityFallback], localizedIndex];
+        imageView.accessibilityHint = [self pp_localizedStringForKey:@"ad_media_preview_accessibility_hint" fallback:@"Double-tap to preview this photo."];
+        [thumbnail addSubview:imageView];
+
+        CGFloat thumbnailWidth = (index == 0) ? 124.0 : 104.0;
+        CGFloat thumbnailHeight = (index == 0) ? 136.0 : 116.0;
         [NSLayoutConstraint activateConstraints:@[
-            [thumbContainer.widthAnchor constraintEqualToConstant:104.0],
-            [thumbContainer.heightAnchor constraintEqualToConstant:116.0],
-            [imgView.topAnchor constraintEqualToAnchor:thumbContainer.topAnchor],
-            [imgView.leadingAnchor constraintEqualToAnchor:thumbContainer.leadingAnchor],
-            [imgView.trailingAnchor constraintEqualToAnchor:thumbContainer.trailingAnchor],
-            [imgView.bottomAnchor constraintEqualToAnchor:thumbContainer.bottomAnchor]
+            [thumbnail.widthAnchor constraintEqualToConstant:thumbnailWidth],
+            [thumbnail.heightAnchor constraintEqualToConstant:thumbnailHeight],
+            [imageView.topAnchor constraintEqualToAnchor:thumbnail.topAnchor],
+            [imageView.leadingAnchor constraintEqualToAnchor:thumbnail.leadingAnchor],
+            [imageView.trailingAnchor constraintEqualToAnchor:thumbnail.trailingAnchor],
+            [imageView.bottomAnchor constraintEqualToAnchor:thumbnail.bottomAnchor]
         ]];
 
-        if (i == 0) {
+        if (index == 0) {
             UIView *coverPill = [[UIView alloc] init];
             coverPill.translatesAutoresizingMaskIntoConstraints = NO;
-            coverPill.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.65];
+            coverPill.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.68];
             coverPill.layer.cornerRadius = 8.0;
+            coverPill.isAccessibilityElement = NO;
 
             UILabel *coverLabel = [[UILabel alloc] init];
             coverLabel.translatesAutoresizingMaskIntoConstraints = NO;
-            coverLabel.font = [GM boldFontWithSize:9.0] ?: [UIFont systemFontOfSize:9.0 weight:UIFontWeightBold];
+            coverLabel.font = PPAdScaledFont([GM boldFontWithSize:10.0] ?: [UIFont systemFontOfSize:10.0 weight:UIFontWeightBold], UIFontTextStyleCaption2);
+            coverLabel.adjustsFontForContentSizeCategory = YES;
             coverLabel.textColor = UIColor.whiteColor;
             coverLabel.text = [self pp_localizedStringForKey:@"community_media_cover_badge" fallback:@"الصورة الرئيسية"];
             [coverPill addSubview:coverLabel];
-
-            [thumbContainer addSubview:coverPill];
+            [thumbnail addSubview:coverPill];
 
             [NSLayoutConstraint activateConstraints:@[
-                [coverPill.leadingAnchor constraintEqualToAnchor:thumbContainer.leadingAnchor constant:6.0],
-                [coverPill.bottomAnchor constraintEqualToAnchor:thumbContainer.bottomAnchor constant:-6.0],
-                [coverPill.heightAnchor constraintEqualToConstant:18.0],
-                [coverLabel.leadingAnchor constraintEqualToAnchor:coverPill.leadingAnchor constant:6.0],
-                [coverLabel.trailingAnchor constraintEqualToAnchor:coverPill.trailingAnchor constant:-6.0],
+                [coverPill.leadingAnchor constraintEqualToAnchor:thumbnail.leadingAnchor constant:6.0],
+                [coverPill.bottomAnchor constraintEqualToAnchor:thumbnail.bottomAnchor constant:-6.0],
+                [coverPill.heightAnchor constraintEqualToConstant:20.0],
+                [coverLabel.leadingAnchor constraintEqualToAnchor:coverPill.leadingAnchor constant:7.0],
+                [coverLabel.trailingAnchor constraintEqualToAnchor:coverPill.trailingAnchor constant:-7.0],
                 [coverLabel.centerYAnchor constraintEqualToAnchor:coverPill.centerYAnchor]
             ]];
         }
 
-        UIButton *delBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-        delBtn.translatesAutoresizingMaskIntoConstraints = NO;
-        delBtn.tag = i;
-        UIImageSymbolConfiguration *delSym = [UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightBold];
-        UIImage *delImg = [UIImage systemImageNamed:@"xmark.circle.fill" withConfiguration:delSym];
-        [delBtn setImage:delImg forState:UIControlStateNormal];
-        delBtn.tintColor = [UIColor colorWithRed:0.94 green:0.27 blue:0.24 alpha:1.0];
-        [delBtn addTarget:self action:@selector(pp_handleDeleteThumbnailTapped:) forControlEvents:UIControlEventTouchUpInside];
-        [thumbContainer addSubview:delBtn];
+        UIButton *deleteButton = [UIButton buttonWithType:UIButtonTypeCustom];
+        deleteButton.translatesAutoresizingMaskIntoConstraints = NO;
+        deleteButton.tag = index;
+        deleteButton.layer.cornerRadius = 22.0;
+        deleteButton.layer.cornerCurve = kCACornerCurveContinuous;
+        deleteButton.backgroundColor = [UIColor.systemRedColor colorWithAlphaComponent:0.96];
+        deleteButton.clipsToBounds = YES;
+        UIImageSymbolConfiguration *deleteConfig = [UIImageSymbolConfiguration configurationWithPointSize:16.0 weight:UIImageSymbolWeightSemibold];
+        [deleteButton setImage:[UIImage systemImageNamed:@"xmark" withConfiguration:deleteConfig] forState:UIControlStateNormal];
+        deleteButton.tintColor = UIColor.whiteColor;
+        deleteButton.accessibilityLabel = [NSString stringWithFormat:[self pp_localizedStringForKey:@"ad_media_delete_photo" fallback:@"Delete photo %@"], localizedIndex];
+        deleteButton.accessibilityHint = [self pp_localizedStringForKey:@"ad_media_delete_accessibility_hint" fallback:@"Remove this photo from the ad."];
+        deleteButton.accessibilityIdentifier = [NSString stringWithFormat:@"addNewAd.deleteMedia.%ld", (long)index];
+        [deleteButton addTarget:self action:@selector(pp_handleDeleteThumbnailTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [thumbnail addSubview:deleteButton];
 
         [NSLayoutConstraint activateConstraints:@[
-            [delBtn.trailingAnchor constraintEqualToAnchor:thumbContainer.trailingAnchor constant:-4.0],
-            [delBtn.topAnchor constraintEqualToAnchor:thumbContainer.topAnchor constant:4.0],
-            [delBtn.widthAnchor constraintEqualToConstant:24.0],
-            [delBtn.heightAnchor constraintEqualToConstant:24.0]
+            [deleteButton.trailingAnchor constraintEqualToAnchor:thumbnail.trailingAnchor constant:-4.0],
+            [deleteButton.topAnchor constraintEqualToAnchor:thumbnail.topAnchor constant:4.0],
+            [deleteButton.widthAnchor constraintEqualToConstant:44.0],
+            [deleteButton.heightAnchor constraintEqualToConstant:44.0]
         ]];
 
         UITapGestureRecognizer *previewTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(pp_handleThumbnailPreviewTapped:)];
-        thumbContainer.tag = i;
-        [thumbContainer addGestureRecognizer:previewTap];
+        [imageView addGestureRecognizer:previewTap];
+        [self.studioMediaThumbnailsStack addArrangedSubview:thumbnail];
+    }
 
-        [self.studioMediaThumbnailsStack addArrangedSubview:thumbContainer];
+    // The selected cover is always first; the add affordance is the final rail item.
+    if (pendingAddButton) {
+        [self.studioMediaThumbnailsStack addArrangedSubview:pendingAddButton];
     }
 }
 
@@ -4002,12 +3937,13 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 - (UIView *)pp_buildCategoryCardView {
     UIView *card = [self pp_createStudioCardContainer];
     self.studioCategoryCardView = card;
+    card.accessibilityIdentifier = @"addNewAd.identitySection";
 
     UIView *header = [self pp_createStudioCardHeaderWithIcon:@"pawprint.fill"
-                                                   iconColor:[UIColor colorWithRed:0.92 green:0.35 blue:0.05 alpha:1.0]
-                                                 iconBgColor:[UIColor colorWithRed:1.0 green:0.93 blue:0.84 alpha:1.0]
-                                                       title:[self pp_localizedStringForKey:@"ad_pet_type" fallback:@"تصنيف الحيوان"]
-                                                    subtitle:[self pp_localizedStringForKey:@"ad_category_subtitle" fallback:@"حدد فئة وسلالة الحيوان لتسهيل الوصول إليه."]
+                                                   iconColor:PPAdFormAccentColor()
+        iconBgColor:[PPAdFormAccentColor() colorWithAlphaComponent:0.10]
+                                                       title:[self pp_localizedStringForKey:@"ad_pet_identity_title" fallback:@"تصنيف الحيوان"]
+                                                    subtitle:[self pp_localizedStringForKey:@"ad_pet_identity_subtitle" fallback:@"حدد فئة وسلالة الحيوان لتسهيل الوصول إليه."]
                                                 trailingView:nil];
 
     UIScrollView *chipsScroll = [[UIScrollView alloc] init];
@@ -4023,6 +3959,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     chipsStack.alignment = UIStackViewAlignmentCenter;
     chipsStack.semanticContentAttribute = PPAdCurrentSemanticAttribute();
     self.studioSpeciesChipsStack = chipsStack;
+    self.studioSpeciesChipsStack.semanticContentAttribute = PPAdCurrentSemanticAttribute();
     [chipsScroll addSubview:chipsStack];
 
     [NSLayoutConstraint activateConstraints:@[
@@ -4042,7 +3979,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     [card addSubview:cardStack];
 
     [NSLayoutConstraint activateConstraints:@[
-        [chipsScroll.heightAnchor constraintEqualToConstant:38.0],
+        [chipsScroll.heightAnchor constraintEqualToConstant:44.0],
         [cardStack.topAnchor constraintEqualToAnchor:card.topAnchor constant:16.0],
         [cardStack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16.0],
         [cardStack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16.0],
@@ -4125,7 +4062,8 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
         NSString *title = kind.KindName ?: (Language.isRTL ? kind.KindNameAr : kind.KindNameEn);
         [btn setTitle:title forState:UIControlStateNormal];
         [btn setTitleColor:PPAdFormPrimaryTextColor() forState:UIControlStateNormal];
-        btn.titleLabel.font = [GM boldFontWithSize:13.0] ?: [UIFont systemFontOfSize:13.0 weight:UIFontWeightBold];
+        btn.titleLabel.font = PPAdScaledFont([GM boldFontWithSize:13.0] ?: [UIFont systemFontOfSize:13.0 weight:UIFontWeightBold], UIFontTextStyleSubheadline);
+        btn.titleLabel.adjustsFontForContentSizeCategory = YES;
 
         NSString *symName = [self pp_symbolForMainKind:kind];
         UIImage *symImg = [UIImage systemImageNamed:symName withConfiguration:symConfig] ?: [UIImage systemImageNamed:@"pawprint.fill" withConfiguration:symConfig];
@@ -4138,7 +4076,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
         [self.studioSpeciesChipsStack addArrangedSubview:btn];
 
         [NSLayoutConstraint activateConstraints:@[
-            [btn.heightAnchor constraintEqualToConstant:36.0]
+            [btn.heightAnchor constraintEqualToConstant:44.0]
         ]];
     }
 
@@ -4158,7 +4096,8 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     NSString *otherTitle = [self pp_localizedStringForKey:@"community_species_other" fallback:@"أخرى"];
     [otherBtn setTitle:otherTitle forState:UIControlStateNormal];
     [otherBtn setTitleColor:PPAdFormPrimaryTextColor() forState:UIControlStateNormal];
-    otherBtn.titleLabel.font = [GM boldFontWithSize:13.0] ?: [UIFont systemFontOfSize:13.0 weight:UIFontWeightBold];
+    otherBtn.titleLabel.font = PPAdScaledFont([GM boldFontWithSize:13.0] ?: [UIFont systemFontOfSize:13.0 weight:UIFontWeightBold], UIFontTextStyleSubheadline);
+    otherBtn.titleLabel.adjustsFontForContentSizeCategory = YES;
 
     UIImage *otherSym = [UIImage systemImageNamed:@"sparkles" withConfiguration:symConfig];
     [otherBtn setImage:[otherSym imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate] forState:UIControlStateNormal];
@@ -4170,7 +4109,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     [self.studioSpeciesChipsStack addArrangedSubview:otherBtn];
 
     [NSLayoutConstraint activateConstraints:@[
-        [otherBtn.heightAnchor constraintEqualToConstant:36.0]
+        [otherBtn.heightAnchor constraintEqualToConstant:44.0]
     ]];
 
     [self pp_syncSpeciesChipsState];
@@ -4190,35 +4129,15 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 
     for (UIView *subview in self.studioSpeciesChipsStack.arrangedSubviews) {
         if (![subview isKindOfClass:UIButton.class]) continue;
-        UIButton *btn = (UIButton *)subview;
-
-        BOOL isSelected = NO;
-        if (btn.tag > 0 && btn.tag == selectedKindID) {
-            isSelected = YES;
-        } else if (btn.tag == -999) {
-            // "Other" button: selected if a category is selected but not matching any specific visible chip
-            isSelected = (selectedKindID > 0 && !isKindInVisibleChips);
-        }
-
-        if (isSelected) {
-            btn.backgroundColor = [UIColor colorWithRed:0.98 green:0.48 blue:0.18 alpha:1.0];
-            [btn setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-            btn.tintColor = UIColor.whiteColor;
-            btn.layer.borderColor = UIColor.clearColor.CGColor;
-        } else {
-            btn.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-                return tc.userInterfaceStyle == UIUserInterfaceStyleDark
-                    ? [UIColor colorWithWhite:1.0 alpha:0.06]
-                    : [UIColor colorWithRed:0.96 green:0.95 blue:0.93 alpha:1.0];
-            }];
-            [btn setTitleColor:PPAdFormPrimaryTextColor() forState:UIControlStateNormal];
-            btn.tintColor = PPAdFormPrimaryTextColor();
-            btn.layer.borderColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-                return tc.userInterfaceStyle == UIUserInterfaceStyleDark
-                    ? [UIColor colorWithWhite:1.0 alpha:0.1]
-                    : [UIColor colorWithWhite:0.0 alpha:0.08];
-            }].CGColor;
-        }
+        UIButton *button = (UIButton *)subview;
+        BOOL selected = (button.tag > 0 && button.tag == selectedKindID) ||
+            (button.tag == -999 && selectedKindID > 0 && !isKindInVisibleChips);
+        button.backgroundColor = selected ? PPAdFormAccentColor() : PPAdFormMutedSurfaceColor();
+        button.layer.borderColor = PPAdFormBorderColor().CGColor;
+        button.layer.borderWidth = selected ? 0.0 : 1.0;
+        [button setTitleColor:selected ? UIColor.whiteColor : PPAdFormPrimaryTextColor() forState:UIControlStateNormal];
+        button.tintColor = selected ? UIColor.whiteColor : PPAdFormPrimaryTextColor();
+        button.accessibilityTraits = selected ? (UIAccessibilityTraitButton | UIAccessibilityTraitSelected) : UIAccessibilityTraitButton;
     }
 }
 
@@ -4263,17 +4182,19 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 - (UIView *)pp_buildAppearanceCardView {
     UIView *card = [self pp_createStudioCardContainer];
     self.studioAppearanceCardView = card;
+    card.accessibilityIdentifier = @"addNewAd.detailsSection";
 
     UIView *header = [self pp_createStudioCardHeaderWithIcon:@"sparkles"
-                                                   iconColor:[UIColor colorWithRed:0.58 green:0.20 blue:0.92 alpha:1.0]
-                                                 iconBgColor:[UIColor colorWithRed:0.95 green:0.91 blue:1.0 alpha:1.0]
-                                                       title:[self pp_localizedStringForKey:@"community_appearance_title" fallback:@"الصفات الظاهرية"]
-                                                    subtitle:[self pp_localizedStringForKey:@"community_appearance_message" fallback:@"أضف علامات تساعد على تمييز الحيوان."]
+                                                   iconColor:PPAdFormAccentColor()
+        iconBgColor:[PPAdFormAccentColor() colorWithAlphaComponent:0.10]
+                                                       title:[self pp_localizedStringForKey:@"ad_pet_details_title" fallback:@"الصفات الظاهرية"]
+                                                    subtitle:[self pp_localizedStringForKey:@"ad_pet_details_subtitle" fallback:@"أضف علامات تساعد على تمييز الحيوان."]
                                                 trailingView:nil];
 
     UILabel *genderTitleLabel = [[UILabel alloc] init];
     genderTitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    genderTitleLabel.font = [GM boldFontWithSize:13.0] ?: [UIFont systemFontOfSize:13.0 weight:UIFontWeightBold];
+    genderTitleLabel.font = PPAdScaledFont([GM boldFontWithSize:13.0] ?: [UIFont systemFontOfSize:13.0 weight:UIFontWeightBold], UIFontTextStyleSubheadline);
+    genderTitleLabel.adjustsFontForContentSizeCategory = YES;
     genderTitleLabel.textColor = PPAdFormPrimaryTextColor();
     genderTitleLabel.text = [self pp_localizedStringForKey:@"Gender" fallback:@"الجنس"];
 
@@ -4310,7 +4231,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     [card addSubview:cardStack];
 
     [NSLayoutConstraint activateConstraints:@[
-        [genderPillsStack.heightAnchor constraintEqualToConstant:42.0],
+        [genderPillsStack.heightAnchor constraintEqualToConstant:48.0],
         [cardStack.topAnchor constraintEqualToAnchor:card.topAnchor constant:16.0],
         [cardStack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16.0],
         [cardStack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16.0],
@@ -4330,7 +4251,8 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     btn.layer.borderWidth = 0.8;
 
     [btn setTitle:title forState:UIControlStateNormal];
-    btn.titleLabel.font = [GM boldFontWithSize:13.0] ?: [UIFont systemFontOfSize:13.0 weight:UIFontWeightBold];
+    btn.titleLabel.font = PPAdScaledFont([GM boldFontWithSize:13.0] ?: [UIFont systemFontOfSize:13.0 weight:UIFontWeightBold], UIFontTextStyleSubheadline);
+    btn.titleLabel.adjustsFontForContentSizeCategory = YES;
 
     UIImageSymbolConfiguration *symConfig = [UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightBold];
     UIImage *img = [UIImage systemImageNamed:symbol withConfiguration:symConfig];
@@ -4342,60 +4264,23 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 }
 
 - (void)pp_syncGenderButtonsState {
+    if (!self.studioGenderMaleButton || !self.studioGenderFemaleButton || !self.studioGenderUndefinedButton) return;
     NSString *gender = self.adModel.gender;
     BOOL isMale = [gender isEqualToString:PPAdGenderValueMale];
     BOOL isFemale = [gender isEqualToString:PPAdGenderValueFemale];
     BOOL isUndefined = [gender isEqualToString:PPAdGenderValueUndefined] || (!isMale && !isFemale);
 
-    UIColor *neutralBg = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        return tc.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithWhite:1.0 alpha:0.06]
-            : [UIColor colorWithRed:0.96 green:0.95 blue:0.93 alpha:1.0];
+    NSArray<UIButton *> *buttons = @[self.studioGenderMaleButton, self.studioGenderFemaleButton, self.studioGenderUndefinedButton];
+    NSArray<NSNumber *> *selectedStates = @[@(isMale), @(isFemale), @(isUndefined)];
+    [buttons enumerateObjectsUsingBlock:^(UIButton *button, NSUInteger index, BOOL *stop) {
+        BOOL selected = selectedStates[index].boolValue;
+        button.backgroundColor = selected ? PPAdFormAccentColor() : PPAdFormMutedSurfaceColor();
+        button.layer.borderColor = PPAdFormBorderColor().CGColor;
+        button.layer.borderWidth = selected ? 0.0 : 1.0;
+        [button setTitleColor:selected ? UIColor.whiteColor : PPAdFormPrimaryTextColor() forState:UIControlStateNormal];
+        button.tintColor = selected ? UIColor.whiteColor : PPAdFormPrimaryTextColor();
+        button.accessibilityTraits = selected ? (UIAccessibilityTraitButton | UIAccessibilityTraitSelected) : UIAccessibilityTraitButton;
     }];
-    UIColor *neutralBorder = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        return tc.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithWhite:1.0 alpha:0.1]
-            : [UIColor colorWithWhite:0.0 alpha:0.08];
-    }];
-
-    // Male button (tag 1)
-    if (isMale) {
-        self.studioGenderMaleButton.backgroundColor = [UIColor colorWithRed:0.23 green:0.51 blue:0.96 alpha:1.0];
-        [self.studioGenderMaleButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-        self.studioGenderMaleButton.tintColor = UIColor.whiteColor;
-        self.studioGenderMaleButton.layer.borderColor = UIColor.clearColor.CGColor;
-    } else {
-        self.studioGenderMaleButton.backgroundColor = neutralBg;
-        [self.studioGenderMaleButton setTitleColor:PPAdFormPrimaryTextColor() forState:UIControlStateNormal];
-        self.studioGenderMaleButton.tintColor = PPAdFormPrimaryTextColor();
-        self.studioGenderMaleButton.layer.borderColor = neutralBorder.CGColor;
-    }
-
-    // Female button (tag 2)
-    if (isFemale) {
-        self.studioGenderFemaleButton.backgroundColor = [UIColor colorWithRed:0.93 green:0.28 blue:0.60 alpha:1.0];
-        [self.studioGenderFemaleButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-        self.studioGenderFemaleButton.tintColor = UIColor.whiteColor;
-        self.studioGenderFemaleButton.layer.borderColor = UIColor.clearColor.CGColor;
-    } else {
-        self.studioGenderFemaleButton.backgroundColor = neutralBg;
-        [self.studioGenderFemaleButton setTitleColor:PPAdFormPrimaryTextColor() forState:UIControlStateNormal];
-        self.studioGenderFemaleButton.tintColor = PPAdFormPrimaryTextColor();
-        self.studioGenderFemaleButton.layer.borderColor = neutralBorder.CGColor;
-    }
-
-    // Undefined button (tag 3)
-    if (isUndefined) {
-        self.studioGenderUndefinedButton.backgroundColor = [UIColor colorWithRed:0.42 green:0.45 blue:0.50 alpha:1.0];
-        [self.studioGenderUndefinedButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-        self.studioGenderUndefinedButton.tintColor = UIColor.whiteColor;
-        self.studioGenderUndefinedButton.layer.borderColor = UIColor.clearColor.CGColor;
-    } else {
-        self.studioGenderUndefinedButton.backgroundColor = neutralBg;
-        [self.studioGenderUndefinedButton setTitleColor:PPAdFormPrimaryTextColor() forState:UIControlStateNormal];
-        self.studioGenderUndefinedButton.tintColor = PPAdFormPrimaryTextColor();
-        self.studioGenderUndefinedButton.layer.borderColor = neutralBorder.CGColor;
-    }
 }
 
 - (void)pp_handleGenderButtonTapped:(UIButton *)sender {
@@ -4418,12 +4303,13 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 - (UIView *)pp_buildListingCardView {
     UIView *card = [self pp_createStudioCardContainer];
     self.studioListingCardView = card;
+    card.accessibilityIdentifier = @"addNewAd.listingSection";
 
     UIView *header = [self pp_createStudioCardHeaderWithIcon:@"tag.fill"
-                                                   iconColor:[UIColor colorWithRed:0.01 green:0.52 blue:0.78 alpha:1.0]
-                                                 iconBgColor:[UIColor colorWithRed:0.88 green:0.95 blue:1.0 alpha:1.0]
-                                                       title:[self pp_localizedStringForKey:@"ad_offer_details_title" fallback:@"تفاصيل العرض والموقع"]
-                                                    subtitle:[self pp_localizedStringForKey:@"ad_offer_details_subtitle" fallback:@"حدد عنوان الإعلان والسعر وموقع المعاينة."]
+                                                   iconColor:PPAdFormAccentColor()
+        iconBgColor:[PPAdFormAccentColor() colorWithAlphaComponent:0.10]
+                                                       title:[self pp_localizedStringForKey:@"ad_listing_details_title" fallback:@"تفاصيل العرض والموقع"]
+                                                    subtitle:[self pp_localizedStringForKey:@"ad_listing_details_subtitle" fallback:@"حدد عنوان الإعلان والسعر وموقع المعاينة."]
                                                 trailingView:nil];
 
     UIStackView *cardStack = [[UIStackView alloc] initWithArrangedSubviews:@[header, self.listingFormView]];
@@ -4442,250 +4328,215 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     return card;
 }
 
-- (void)pp_setupFloatingActionDock {
-    if (self.studioFloatingDockView) return;
+- (UIView *)pp_buildComposerWorkspaceWithSections:(NSArray<UIView *> *)sections {
+    UIView *workspace = [[UIView alloc] init];
+    workspace.translatesAutoresizingMaskIntoConstraints = NO;
+    workspace.backgroundColor = [self pp_adSurfaceColor];
+    workspace.layer.cornerRadius = 24.0;
+    workspace.layer.cornerCurve = kCACornerCurveContinuous;
+    workspace.layer.borderWidth = 1.0;
+    workspace.layer.borderColor = [self pp_adSurfaceBorderColor].CGColor;
+    workspace.layer.shadowOpacity = 0.0;
+    workspace.clipsToBounds = YES;
+    workspace.accessibilityIdentifier = @"addNewAd.composerWorkspace";
 
-    UIVisualEffectView *blurView = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial]];
-    blurView.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:blurView];
-    self.studioFloatingDockView = blurView;
+    UIStackView *sectionStack = [[UIStackView alloc] init];
+    sectionStack.translatesAutoresizingMaskIntoConstraints = NO;
+    sectionStack.axis = UILayoutConstraintAxisVertical;
+    sectionStack.alignment = UIStackViewAlignmentFill;
+    sectionStack.distribution = UIStackViewDistributionFill;
+    sectionStack.spacing = 0.0;
+    sectionStack.semanticContentAttribute = PPAdCurrentSemanticAttribute();
+
+    [sections enumerateObjectsUsingBlock:^(UIView *section, NSUInteger index, BOOL *stop) {
+        if (![section isKindOfClass:UIView.class]) return;
+        [sectionStack addArrangedSubview:section];
+
+        if (index + 1 < sections.count) {
+            UIView *separatorContainer = [[UIView alloc] init];
+            separatorContainer.translatesAutoresizingMaskIntoConstraints = NO;
+            UIView *separator = [[UIView alloc] init];
+            separator.translatesAutoresizingMaskIntoConstraints = NO;
+            separator.backgroundColor = UIColor.ppSurfaceBorder ?: UIColor.separatorColor;
+            [separatorContainer addSubview:separator];
+            [NSLayoutConstraint activateConstraints:@[
+                [separatorContainer.heightAnchor constraintEqualToConstant:1.0],
+                [separator.leadingAnchor constraintEqualToAnchor:separatorContainer.leadingAnchor constant:16.0],
+                [separator.trailingAnchor constraintEqualToAnchor:separatorContainer.trailingAnchor constant:-16.0],
+                [separator.topAnchor constraintEqualToAnchor:separatorContainer.topAnchor],
+                [separator.bottomAnchor constraintEqualToAnchor:separatorContainer.bottomAnchor]
+            ]];
+            [sectionStack addArrangedSubview:separatorContainer];
+        }
+    }];
+
+    [workspace addSubview:sectionStack];
+    [NSLayoutConstraint activateConstraints:@[
+        [sectionStack.topAnchor constraintEqualToAnchor:workspace.topAnchor],
+        [sectionStack.leadingAnchor constraintEqualToAnchor:workspace.leadingAnchor],
+        [sectionStack.trailingAnchor constraintEqualToAnchor:workspace.trailingAnchor],
+        [sectionStack.bottomAnchor constraintEqualToAnchor:workspace.bottomAnchor]
+    ]];
+    self.studioComposerWorkspaceView = workspace;
+    return workspace;
+}
+
+- (void)pp_publishButtonTouchDown:(UIButton *)button {
+    button.backgroundColor = UIColor.ppPressedAction ?: PPAdFormAccentColor();
+}
+
+- (void)pp_publishButtonTouchUp:(UIButton *)button {
+    button.backgroundColor = PPAdFormAccentColor();
+}
+
+- (void)pp_setupFloatingActionDock {
+    if (self.studioFloatingDockView) {
+        [self.studioFloatingDockView removeFromSuperview];
+        self.studioFloatingDockView = nil;
+    }
+
+    UIView *dock = [[UIView alloc] init];
+    dock.translatesAutoresizingMaskIntoConstraints = NO;
+    dock.backgroundColor = [self pp_adSurfaceColor];
+    dock.accessibilityIdentifier = @"addNewAd.publishDock";
+    [self.view addSubview:dock];
+    self.studioFloatingDockView = dock;
 
     UIView *topLine = [[UIView alloc] init];
     topLine.translatesAutoresizingMaskIntoConstraints = NO;
-    topLine.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        return tc.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor colorWithWhite:1.0 alpha:0.1] : [UIColor colorWithWhite:0.0 alpha:0.06];
-    }];
-    [blurView.contentView addSubview:topLine];
+    topLine.backgroundColor = [self pp_adSurfaceBorderColor];
+    [dock addSubview:topLine];
 
-    UIView *guidancePill = [[UIView alloc] init];
-    guidancePill.translatesAutoresizingMaskIntoConstraints = NO;
-    guidancePill.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
-        return tc.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor colorWithWhite:0.2 alpha:0.85] : UIColor.whiteColor;
-    }];
-    guidancePill.layer.cornerRadius = 14.0;
-    guidancePill.layer.shadowColor = UIColor.blackColor.CGColor;
-    guidancePill.layer.shadowOpacity = 0.05;
-    guidancePill.layer.shadowRadius = 4.0;
-    guidancePill.layer.shadowOffset = CGSizeMake(0.0, 2.0);
-    self.studioDockGuidancePill = guidancePill;
+    UIButton *publishButton = [UIButton buttonWithType:UIButtonTypeCustom];
+    publishButton.translatesAutoresizingMaskIntoConstraints = NO;
+    publishButton.backgroundColor = PPAdFormAccentColor();
+    publishButton.layer.cornerRadius = 16.0;
+    publishButton.layer.cornerCurve = kCACornerCurveContinuous;
+    publishButton.clipsToBounds = YES;
+    publishButton.adjustsImageWhenHighlighted = NO;
+    publishButton.semanticContentAttribute = PPAdCurrentSemanticAttribute();
+    publishButton.contentEdgeInsets = UIEdgeInsetsMake(0.0, 18.0, 0.0, 18.0);
+    publishButton.titleLabel.font = PPAdScaledFont([GM boldFontWithSize:16.0] ?: [UIFont systemFontOfSize:16.0 weight:UIFontWeightBold], UIFontTextStyleHeadline);
+    publishButton.titleLabel.adjustsFontForContentSizeCategory = YES;
+    publishButton.titleLabel.adjustsFontSizeToFitWidth = YES;
+    publishButton.titleLabel.minimumScaleFactor = 0.85;
+    publishButton.titleLabel.textAlignment = NSTextAlignmentCenter;
+    [publishButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
 
-    UIImageView *guidanceIcon = [[UIImageView alloc] init];
-    guidanceIcon.translatesAutoresizingMaskIntoConstraints = NO;
-    UIImageSymbolConfiguration *infoConfig = [UIImageSymbolConfiguration configurationWithPointSize:12 weight:UIImageSymbolWeightMedium];
-    guidanceIcon.image = [UIImage systemImageNamed:@"exclamationmark.circle" withConfiguration:infoConfig];
-    guidanceIcon.tintColor = UIColor.secondaryLabelColor;
+    NSString *title = (self.mode == AdEditorModeEdit)
+        ? [self pp_localizedStringForKey:@"Save" fallback:@"حفظ التعديلات"]
+        : [self pp_localizedStringForKey:@"ad_publish" fallback:@"نشر الإعلان"];
+    [publishButton setTitle:title forState:UIControlStateNormal];
 
-    UILabel *guidanceLabel = [[UILabel alloc] init];
-    guidanceLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    guidanceLabel.font = [GM MidFontWithSize:12.0] ?: [UIFont systemFontOfSize:12.0 weight:UIFontWeightMedium];
-    guidanceLabel.textColor = UIColor.secondaryLabelColor;
-    self.studioDockGuidanceLabel = guidanceLabel;
-
-    UIStackView *guidanceStack = [[UIStackView alloc] initWithArrangedSubviews:@[guidanceIcon, guidanceLabel]];
-    guidanceStack.translatesAutoresizingMaskIntoConstraints = NO;
-    guidanceStack.axis = UILayoutConstraintAxisHorizontal;
-    guidanceStack.spacing = 6.0;
-    guidanceStack.alignment = UIStackViewAlignmentCenter;
-    [guidancePill addSubview:guidanceStack];
-
-    UIButton *heroBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-    heroBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    heroBtn.layer.cornerRadius = 18.0;
-    heroBtn.layer.masksToBounds = NO;
-    heroBtn.clipsToBounds = NO;
-    heroBtn.layer.shadowColor = [UIColor colorWithRed:0.98 green:0.45 blue:0.25 alpha:0.35].CGColor;
-    heroBtn.layer.shadowOpacity = 0.35;
-    heroBtn.layer.shadowRadius = 12.0;
-    heroBtn.layer.shadowOffset = CGSizeMake(0.0, 5.0);
-
-    CAGradientLayer *btnGrad = [CAGradientLayer layer];
-    btnGrad.cornerRadius = 18.0;
-    btnGrad.masksToBounds = YES;
-    btnGrad.colors = @[
-        (id)[UIColor colorWithRed:1.0 green:0.48 blue:0.27 alpha:1.0].CGColor,
-        (id)[UIColor colorWithRed:0.96 green:0.33 blue:0.22 alpha:1.0].CGColor
-    ];
-    btnGrad.startPoint = CGPointMake(0.0, 0.5);
-    btnGrad.endPoint = CGPointMake(1.0, 0.5);
-    [heroBtn.layer insertSublayer:btnGrad atIndex:0];
-    self.studioDockHeroGradient = btnGrad;
-
-    NSString *heroTitle = (self.mode == AdEditorModeEdit)
-        ? ([self pp_localizedStringForKey:@"Save" fallback:@"حفظ التعديلات"])
-        : [self pp_localizedStringForKey:@"ad_publish_instant_match" fallback:@"نشر الإعلان والمطابقة الفورية"];
-    [heroBtn setTitle:heroTitle forState:UIControlStateNormal];
-    [heroBtn setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    heroBtn.titleLabel.font = [GM boldFontWithSize:17.0] ?: [UIFont systemFontOfSize:17.0 weight:UIFontWeightBold];
-
-    UIImageSymbolConfiguration *planeConfig = [UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIImageSymbolWeightBold];
+    UIImageSymbolConfiguration *symbolConfig = [UIImageSymbolConfiguration configurationWithPointSize:16.0 weight:UIImageSymbolWeightSemibold];
     NSString *symbolName = (self.mode == AdEditorModeEdit) ? @"checkmark" : @"paperplane.fill";
-    [heroBtn setImage:[UIImage systemImageNamed:symbolName withConfiguration:planeConfig] forState:UIControlStateNormal];
-    heroBtn.tintColor = UIColor.whiteColor;
-    heroBtn.imageEdgeInsets = UIEdgeInsetsMake(0, Language.isRTL ? 8 : -8, 0, Language.isRTL ? -8 : 8);
-
-    [heroBtn addTarget:self action:@selector(saveFormData:) forControlEvents:UIControlEventTouchUpInside];
-    self.studioDockHeroButton = heroBtn;
+    [publishButton setImage:[UIImage systemImageNamed:symbolName withConfiguration:symbolConfig] forState:UIControlStateNormal];
+    publishButton.tintColor = UIColor.whiteColor;
+    publishButton.imageEdgeInsets = UIEdgeInsetsMake(0.0, Language.isRTL ? 8.0 : -8.0, 0.0, Language.isRTL ? -8.0 : 8.0);
+    publishButton.accessibilityLabel = title;
+    publishButton.accessibilityHint = [self pp_localizedStringForKey:@"ad_publish_accessibility_hint" fallback:@"Publish the pet ad after completing the required details."];
+    publishButton.accessibilityIdentifier = @"addNewAd.publishButton";
+    [publishButton addTarget:self action:@selector(saveFormData:) forControlEvents:UIControlEventTouchUpInside];
+    [publishButton addTarget:self action:@selector(pp_publishButtonTouchDown:) forControlEvents:UIControlEventTouchDown];
+    [publishButton addTarget:self action:@selector(pp_publishButtonTouchUp:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
+    self.studioDockHeroButton = publishButton;
 
     UIActivityIndicatorView *spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
     spinner.translatesAutoresizingMaskIntoConstraints = NO;
     spinner.color = UIColor.whiteColor;
     spinner.hidesWhenStopped = YES;
-    [heroBtn addSubview:spinner];
+    spinner.accessibilityElementsHidden = YES;
+    [publishButton addSubview:spinner];
     self.studioDockSpinner = spinner;
 
-    UIStackView *dockStack = [[UIStackView alloc] initWithArrangedSubviews:@[guidancePill, heroBtn]];
-    dockStack.translatesAutoresizingMaskIntoConstraints = NO;
-    dockStack.axis = UILayoutConstraintAxisVertical;
-    dockStack.alignment = UIStackViewAlignmentCenter;
-    dockStack.spacing = 8.0;
-    [blurView.contentView addSubview:dockStack];
 
     [NSLayoutConstraint activateConstraints:@[
-        [blurView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [blurView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [blurView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        [dock.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [dock.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [dock.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
 
-        [topLine.topAnchor constraintEqualToAnchor:blurView.contentView.topAnchor],
-        [topLine.leadingAnchor constraintEqualToAnchor:blurView.contentView.leadingAnchor],
-        [topLine.trailingAnchor constraintEqualToAnchor:blurView.contentView.trailingAnchor],
-        [topLine.heightAnchor constraintEqualToConstant:0.8],
+        [topLine.topAnchor constraintEqualToAnchor:dock.topAnchor],
+        [topLine.leadingAnchor constraintEqualToAnchor:dock.leadingAnchor],
+        [topLine.trailingAnchor constraintEqualToAnchor:dock.trailingAnchor],
+        [topLine.heightAnchor constraintEqualToConstant:1.0],
 
-        [dockStack.topAnchor constraintEqualToAnchor:blurView.contentView.topAnchor constant:12.0],
-        [dockStack.leadingAnchor constraintEqualToAnchor:blurView.contentView.leadingAnchor constant:20.0],
-        [dockStack.trailingAnchor constraintEqualToAnchor:blurView.contentView.trailingAnchor constant:-20.0],
-        [dockStack.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-12.0],
+        [publishButton.leadingAnchor constraintEqualToAnchor:dock.leadingAnchor constant:18.0],
+        [publishButton.trailingAnchor constraintEqualToAnchor:dock.trailingAnchor constant:-18.0],
+        [publishButton.topAnchor constraintEqualToAnchor:dock.topAnchor constant:12.0],
+        [publishButton.heightAnchor constraintEqualToConstant:54.0],
+        [publishButton.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-12.0],
 
-        [guidancePill.heightAnchor constraintEqualToConstant:28.0],
-        [guidanceStack.leadingAnchor constraintEqualToAnchor:guidancePill.leadingAnchor constant:12.0],
-        [guidanceStack.trailingAnchor constraintEqualToAnchor:guidancePill.trailingAnchor constant:-12.0],
-        [guidanceStack.centerYAnchor constraintEqualToAnchor:guidancePill.centerYAnchor],
-
-        [heroBtn.widthAnchor constraintEqualToAnchor:dockStack.widthAnchor],
-        [heroBtn.heightAnchor constraintEqualToConstant:54.0],
-
-        [spinner.centerYAnchor constraintEqualToAnchor:heroBtn.centerYAnchor],
-        [spinner.trailingAnchor constraintEqualToAnchor:heroBtn.trailingAnchor constant:-20.0]
+        [spinner.trailingAnchor constraintEqualToAnchor:publishButton.trailingAnchor constant:-16.0],
+        [spinner.centerYAnchor constraintEqualToAnchor:publishButton.centerYAnchor]
     ]];
 }
 
 - (NSInteger)pp_calculateReadinessPercentage {
-    NSInteger score = 0;
-
-    // Photos: 30%
-    if ([self safeMediaOutputCount] > 0) {
-        score += 30;
-    }
-
-    // Title: 15%
-    if (self.adModel.adTitle.length > 0) {
-        score += 15;
-    }
-
-    // Category / Species: 15%
-    if (self.selectedKind != nil || self.adModel.category > 0) {
-        score += 15;
-    }
-
-    // Breed / Subcategory: 10%
-    if (self.adModel.subcategory > 0) {
-        score += 10;
-    }
-
-    // Gender: 10%
-    if (self.adModel.gender.length > 0 && ![self.adModel.gender isEqualToString:PPAdGenderValueUndefined]) {
-        score += 10;
-    }
-
-    // Age: 5%
-    if (self.adModel.petAgeMonths != nil && self.adModel.petAgeMonths.integerValue > 0) {
-        score += 5;
-    }
-
-    // Price: 5%
-    if (self.adModel.price != nil) {
-        score += 5;
-    }
-
-    // Location: 5%
-    if (self.hasSelectedAdCoordinate || self.selectedAdLocationName.length > 0) {
-        score += 5;
-    }
-
-    // Description: 5%
-    if (self.adModel.adDescription.length > 0) {
-        score += 5;
-    }
-
-    return MIN(100, MAX(0, score));
+    NSInteger completedRequirements = 0;
+    // Media is required on create; editing an existing listing may retain its current media.
+    if (self.mode == AdEditorModeEdit || [self safeMediaOutputCount] > 0) completedRequirements += 1;
+    if (self.adModel.category > 0) completedRequirements += 1;
+    if (self.adModel.subcategory > 0) completedRequirements += 1;
+    if (self.adModel.petAgeMonths != nil && self.adModel.petAgeMonths.integerValue > 0) completedRequirements += 1;
+    if (self.adModel.adTitle.length > 0) completedRequirements += 1;
+    if (self.adModel.price.doubleValue > 0.0) completedRequirements += 1;
+    if (self.hasSelectedAdCoordinate && PPIsValidAdCoordinate(self.selectedAdCoordinate)) completedRequirements += 1;
+    if (self.adModel.adDescription.length > 0) completedRequirements += 1;
+    return (completedRequirements * 100) / 8;
 }
 
 - (NSString *)pp_currentReadinessAdvice {
-    if ([self safeMediaOutputCount] == 0) {
-        return [self pp_localizedStringForKey:@"ad_advice_add_photo"
-                                      fallback:@"أضف صورة للحيوان لرفع دقة وجودة الإعلان"];
+    if (self.mode != AdEditorModeEdit && [self safeMediaOutputCount] == 0) {
+        return [self pp_localizedStringForKey:@"ad_advice_add_photo" fallback:@"Add a clear photo of your pet."];
+    }
+    if (self.adModel.category <= 0) {
+        return [self pp_localizedStringForKey:@"ad_advice_select_category" fallback:@"Choose the pet category."];
+    }
+    if (self.adModel.subcategory <= 0) {
+        return [self pp_localizedStringForKey:@"ad_advice_select_breed" fallback:@"Choose the pet breed."];
+    }
+    if (self.adModel.petAgeMonths == nil || self.adModel.petAgeMonths.integerValue <= 0) {
+        return [self pp_localizedStringForKey:@"ad_advice_enter_age" fallback:@"Enter the pet's age in months."];
     }
     if (self.adModel.adTitle.length == 0) {
-        return [self pp_localizedStringForKey:@"ad_advice_enter_title"
-                                      fallback:@"أدخل عنواناً واضحاً للإعلان لجذب المشترين"];
+        return [self pp_localizedStringForKey:@"ad_advice_enter_title" fallback:@"Add a clear listing title."];
     }
-    if (!self.selectedKind && self.adModel.category == 0) {
-        return [self pp_localizedStringForKey:@"ad_advice_select_category"
-                                      fallback:@"حدد فئة ونوع الحيوان"];
+    if (self.adModel.price.doubleValue <= 0.0) {
+        return [self pp_localizedStringForKey:@"ad_advice_enter_price" fallback:@"Enter a price greater than zero."];
     }
-    if (self.adModel.subcategory == 0) {
-        return [self pp_localizedStringForKey:@"ad_advice_select_breed"
-                                      fallback:@"اختر سلالة الحيوان لتسهيل البحث"];
-    }
-    if (self.adModel.gender.length == 0 || [self.adModel.gender isEqualToString:PPAdGenderValueUndefined]) {
-        return [self pp_localizedStringForKey:@"ad_advice_select_gender"
-                                      fallback:@"حدد جنس الحيوان (ذكر أو أنثى)"];
-    }
-    if (self.adModel.price == nil) {
-        return [self pp_localizedStringForKey:@"ad_advice_enter_price"
-                                      fallback:@"حدد سعر الحيوان أو ضعه 0 للتبني"];
-    }
-    if (!self.hasSelectedAdCoordinate && self.selectedAdLocationName.length == 0) {
-        return [self pp_localizedStringForKey:@"ad_advice_select_location"
-                                      fallback:@"حدد موقع الإعلان على الخريطة"];
-    }
-    if (self.adModel.petAgeMonths == nil) {
-        return [self pp_localizedStringForKey:@"ad_advice_enter_age"
-                                      fallback:@"أدخل عمر الحيوان بالأشهر"];
+    if (!self.hasSelectedAdCoordinate || !PPIsValidAdCoordinate(self.selectedAdCoordinate)) {
+        return [self pp_localizedStringForKey:@"ad_advice_select_location" fallback:@"Choose a valid location on the map."];
     }
     if (self.adModel.adDescription.length == 0) {
-        return [self pp_localizedStringForKey:@"ad_advice_enter_description"
-                                      fallback:@"أضف وصفاً مختصراً يوضح حالة ومميزات الحيوان"];
+        return [self pp_localizedStringForKey:@"ad_advice_enter_description" fallback:@"Add a short description of your pet."];
     }
-    return [self pp_localizedStringForKey:@"ad_advice_complete"
-                                 fallback:@"الإعلان مكتمل وجاهز للمطابقة الفورية بنسبة 100% ✨"];
+    return [self pp_localizedStringForKey:@"ad_advice_complete" fallback:@"All required details are complete."];
 }
 
 - (void)pp_updateStudioReadinessRadarAnimated:(BOOL)animated {
-    if (!self.studioRadarRingView) return;
+    NSInteger percentage = [self pp_calculateReadinessPercentage];
+    BOOL isComplete = percentage >= 100;
+    CGFloat progress = (CGFloat)percentage / 100.0;
+    BOOL shouldAnimate = animated && !UIAccessibilityIsReduceMotionEnabled();
 
-    NSInteger pct = [self pp_calculateReadinessPercentage];
-    [self.studioRadarRingView setProgress:((CGFloat)pct / 100.0) animated:animated];
-
-    if (pct >= 100) {
-        self.studioRadarCompleteBadge.hidden = NO;
-        self.studioRadarAdviceLabel.text = [self pp_localizedStringForKey:@"ad_advice_complete" fallback:@"الإعلان مكتمل وجاهز للمطابقة الفورية بنسبة 100% ✨"];
-        self.studioRadarAdviceLabel.textColor = [UIColor colorWithRed:0.06 green:0.73 blue:0.51 alpha:1.0];
-
-        if (self.studioDockGuidanceLabel) {
-            self.studioDockGuidanceLabel.text = [self pp_localizedStringForKey:@"ad_ready_for_publish" fallback:@"✨ الإعلان مكتمل وجاهز للمطابقة الفورية"];
-            self.studioDockGuidanceLabel.textColor = [UIColor colorWithRed:0.06 green:0.73 blue:0.51 alpha:1.0];
-        }
-    } else {
-        self.studioRadarCompleteBadge.hidden = YES;
-        NSString *advice = [self pp_currentReadinessAdvice];
-        self.studioRadarAdviceLabel.text = advice;
-        self.studioRadarAdviceLabel.textColor = UIColor.secondaryLabelColor;
-
-        if (self.studioDockGuidanceLabel) {
-            self.studioDockGuidanceLabel.text = advice;
-            self.studioDockGuidanceLabel.textColor = UIColor.secondaryLabelColor;
-        }
+    if (self.studioReadinessProgressView) {
+        self.studioReadinessProgressView.progressTintColor = isComplete ? UIColor.systemGreenColor : PPAdFormAccentColor();
+        [self.studioReadinessProgressView setProgress:progress animated:shouldAnimate];
     }
+
+    NSNumberFormatter *formatter = [[NSNumberFormatter alloc] init];
+    formatter.numberStyle = NSNumberFormatterPercentStyle;
+    formatter.maximumFractionDigits = 0;
+    formatter.locale = [NSLocale localeWithLocaleIdentifier:(Language.isRTL ? @"ar" : @"en")];
+    NSString *percentText = [formatter stringFromNumber:@(progress)] ?: [NSString stringWithFormat:@"%ld%%", (long)percentage];
+
+    self.studioReadinessPercentLabel.text = percentText;
+    self.studioReadinessPercentLabel.textColor = isComplete ? UIColor.systemGreenColor : PPAdFormAccentColor();
+    self.studioRadarAdviceLabel.text = [self pp_currentReadinessAdvice];
+    self.studioRadarAdviceLabel.textColor = isComplete ? UIColor.systemGreenColor : (UIColor.ppTextSecondary ?: UIColor.secondaryLabelColor);
+    self.studioReadinessProgressView.accessibilityValue = percentText;
+
+    // The next requirement is shown once in the header; no duplicate dock guidance is created.
 }
 
 - (void)pp_rebuildFormFields {
@@ -4823,13 +4674,17 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 
     [self.listingFormView setFields:@[titleField, priceField, locationField, descField]];
 
-    // Assemble Studio Cards into Content Stack
+    // One continuous editor: media, pet identity, pet details and listing information
+    // share a single semantic surface. The existing form engines remain the field owners.
+    UIView *mediaSection = [self pp_buildMediaStudioCardView];
+    UIView *identitySection = [self pp_buildCategoryCardView];
+    UIView *detailsSection = [self pp_buildAppearanceCardView];
+    UIView *listingSection = [self pp_buildListingCardView];
+
     [self.contentStack addArrangedSubview:[self pp_buildApexHeaderView]];
-    [self.contentStack addArrangedSubview:[self pp_buildRadarCardView]];
-    [self.contentStack addArrangedSubview:[self pp_buildMediaStudioCardView]];
-    [self.contentStack addArrangedSubview:[self pp_buildCategoryCardView]];
-    [self.contentStack addArrangedSubview:[self pp_buildAppearanceCardView]];
-    [self.contentStack addArrangedSubview:[self pp_buildListingCardView]];
+    [self.contentStack addArrangedSubview:[self pp_buildComposerWorkspaceWithSections:@[
+        mediaSection, identitySection, detailsSection, listingSection
+    ]]];
 
     UIView *bottomSpacer = [[UIView alloc] init];
     bottomSpacer.translatesAutoresizingMaskIntoConstraints = NO;
@@ -4947,9 +4802,6 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 
     if (self.backgroundGlowViewTop.layer.sublayers.firstObject) {
         self.backgroundGlowViewTop.layer.sublayers.firstObject.frame = self.backgroundGlowViewTop.bounds;
-    }
-    if (self.studioDockHeroGradient && self.studioDockHeroButton) {
-        self.studioDockHeroGradient.frame = self.studioDockHeroButton.bounds;
     }
     if (self.studioFloatingDockView) {
         [self.view bringSubviewToFront:self.studioFloatingDockView];

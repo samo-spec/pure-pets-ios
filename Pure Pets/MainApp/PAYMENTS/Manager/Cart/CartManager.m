@@ -453,16 +453,29 @@ static void PPCartMergeVariantMetadata(CartItem *source, CartItem *target)
 
 - (NSInteger)pp_stockLimitForItem:(CartItem *)item existingItem:(CartItem *)existingItem
 {
-    // Live store branch inventory is authoritative: consult it FIRST.
-    if (item.itemID.length > 0 && [[PPStoreBranchInventoryManager sharedManager] hasInventoryRecordForProductId:item.itemID]) {
-        NSInteger branchStock = [[PPStoreBranchInventoryManager sharedManager] availableStockForProductId:item.itemID fallback:NSNotFound];
-        if (branchStock != NSNotFound) {
-            return branchStock;
+    // Both sources are customer catalogue data. Keep explicit catalogue
+    // restrictions authoritative even when a fresh branch projection exists.
+    PetAccessory *accessory = [[PetAccessoryManager sharedManager] getAccessoryID:item.itemID];
+    if (accessory && (accessory.isBlocked || accessory.isDeleted || accessory.isDisabled)) return 0;
+    PPStoreBranchInventoryManager *inventoryManager = [PPStoreBranchInventoryManager sharedManager];
+    PPStoreBranchInventoryRecord *record = [inventoryManager inventoryRecordForProductId:item.itemID];
+    if (record) return record.noStock ? 0 : MAX(0, record.availableQuantity);
+
+    // A stale catalogue projection from another branch is not a stock hint.
+    NSString *activeBranchID = [PPStoreBranchManager sharedManager].currentBranchId ?: @"";
+    if (accessory.storeBranchId.length > 0) {
+        if (activeBranchID.length == 0 ||
+            ![accessory.storeBranchId isEqualToString:activeBranchID] ||
+            !inventoryManager.isListening ||
+            !inventoryManager.isServerConfirmed ||
+            ![inventoryManager.activeBranchId isEqualToString:activeBranchID]) {
+            return 0;
         }
+        // A server-confirmed projection with no matching record is unavailable.
+        return 0;
     }
 
-    // F-22: the live catalogue document is authoritative, so it is consulted next.
-    PetAccessory *accessory = [[PetAccessoryManager sharedManager] getAccessoryID:item.itemID];
+    // F-22: fall back to the live catalogue document.
     if (accessory) {
         if (!accessory.isPurchasable) {
             return 0;
@@ -1864,6 +1877,10 @@ presentingViewController:(UIViewController *)presentingViewController
 
 - (void)revalidateCartItemsWithCompletion:(void (^)(NSArray<CartItem *> *clampedItems, NSArray<CartItem *> *outOfStockItems, NSString *branchName))completion
 {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self revalidateCartItemsWithCompletion:completion]; });
+        return;
+    }
     NSString *branchName = [[PPStoreBranchManager sharedManager] localizedCurrentBranchName] ?: @"";
     NSString *branchId = [PPStoreBranchManager sharedManager].currentBranchId ?: @"";
     if (self.cartItems.count == 0) {
@@ -1875,7 +1892,16 @@ presentingViewController:(UIViewController *)presentingViewController
     PPStoreBranchInventoryManager *invMgr = [PPStoreBranchInventoryManager sharedManager];
     NSMutableArray<CartItem *> *clampedItems = [NSMutableArray array];
     NSMutableArray<CartItem *> *outOfStockItems = [NSMutableArray array];
-    NSMutableArray<CartItem *> *priceChangedItems = [NSMutableArray array];
+
+    // Wait for the new branch listener's authoritative snapshot. Revalidating
+    // against the previous branch during this handoff creates false stock alerts.
+    if (branchId.length > 0 && invMgr.isListening &&
+        (![invMgr.activeBranchId isEqualToString:branchId] || !invMgr.isServerConfirmed)) {
+        if (completion) {
+            dispatch_async(dispatch_get_main_queue(), ^{ completion(@[], @[], branchName); });
+        }
+        return;
+    }
 
     BOOL didChange = NO;
     BOOL branchChanged = branchId.length > 0 && ![self.lastValidatedBranchId isEqualToString:branchId];
@@ -1884,32 +1910,25 @@ presentingViewController:(UIViewController *)presentingViewController
     for (CartItem *item in [self.cartItems copy]) {
         if (!item.itemID.length) continue;
 
-        BOOL hasRecord = [invMgr hasInventoryRecordForProductId:item.itemID];
-        if (hasRecord) {
-            NSInteger available = [invMgr availableStockForProductId:item.itemID fallback:item.stockQuantity];
-            BOOL isOut = [invMgr isOutOfStockForProductId:item.itemID fallback:(available <= 0)];
+        NSInteger available = [self pp_stockLimitForItem:item existingItem:item];
+        if (available == NSNotFound) continue;
 
-            if (item.stockQuantity != available) {
-                item.stockQuantity = available;
-                didChange = YES;
-            }
+        if (item.stockQuantity != available) {
+            item.stockQuantity = available;
+            didChange = YES;
+        }
 
-            if (isOut || available <= 0) {
-                [outOfStockItems addObject:item];
-                didChange = YES;
-            } else if (item.quantity > available) {
-                NSInteger clampedQty = available;
-                item.quantity = clampedQty;
-                item.stockQuantity = available;
+        if (available <= 0) {
+            [outOfStockItems addObject:item];
+            didChange = YES;
+        } else if (item.quantity > available) {
+            NSInteger clampedQty = available;
+            // Do not mutate quantity before the existing mutation pipeline;
+            // it must capture the previous quantity and persist the change.
+            NSInteger previousQuantity = item.quantity;
+            [self updateQuantity:clampedQty forItem:item completion:nil];
+            if (item.quantity < previousQuantity) {
                 [clampedItems addObject:item];
-                [self updateQuantity:clampedQty forItem:item completion:nil];
-                didChange = YES;
-            }
-
-            NSNumber *branchPrice = [invMgr sellingPriceForProductId:item.itemID];
-            if (branchPrice && fabs([branchPrice doubleValue] - item.price) > 0.001) {
-                item.price = [branchPrice doubleValue];
-                [priceChangedItems addObject:item];
                 didChange = YES;
             }
         }
@@ -1919,14 +1938,13 @@ presentingViewController:(UIViewController *)presentingViewController
         [self saveCart];
     }
 
-    BOOL shouldNotify = branchChanged || clampedItems.count > 0 || outOfStockItems.count > 0 || priceChangedItems.count > 0;
+    BOOL shouldNotify = branchChanged || clampedItems.count > 0 || outOfStockItems.count > 0;
     if (shouldNotify || completion) {
         NSDictionary *info = @{
             @"branchId": branchId,
             @"branchName": branchName,
             @"clampedItems": [clampedItems copy],
             @"outOfStockItems": [outOfStockItems copy],
-            @"priceChangedItems": [priceChangedItems copy]
         };
 
         dispatch_async(dispatch_get_main_queue(), ^{

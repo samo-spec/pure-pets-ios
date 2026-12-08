@@ -1499,6 +1499,8 @@ static AppDelegate *PPUserNotificationV2AppDelegate(void)
     // Prepare group dispatch to handle multiple updates
     dispatch_group_t group = dispatch_group_create();
     __block NSError *aggError = nil;
+    __block NSError *firestoreWriteError = nil;
+    NSLock *updateErrorLock = [[NSLock alloc] init];
     // If phone number update is requested (requires reauth with credential)
     // We won't handle phone here in bulk (use updatePhoneNumberForCurrentUser instead).
     // If displayName update is requested
@@ -1533,7 +1535,9 @@ static AppDelegate *PPUserNotificationV2AppDelegate(void)
         }
         [changeReq commitChangesWithCompletion:^(NSError * _Nullable error) {
             if (error) {
-                aggError = error;
+                [updateErrorLock lock];
+                if (!aggError) aggError = error;
+                [updateErrorLock unlock];
                 NSLog(@"[UserManager] Failed to update displayName: %@", error);
             } else {
                 NSLog(@"[UserManager] DisplayName updated in Auth.");
@@ -1554,7 +1558,9 @@ static AppDelegate *PPUserNotificationV2AppDelegate(void)
             changeReq.photoURL = photoURL;
             [changeReq commitChangesWithCompletion:^(NSError * _Nullable error) {
                 if (error) {
-                    aggError = error;
+                    [updateErrorLock lock];
+                    if (!aggError) aggError = error;
+                    [updateErrorLock unlock];
                     NSLog(@"[UserManager] Failed to update photoURL: %@", error);
                 } else {
                     NSLog(@"[UserManager] PhotoURL updated in Auth.");
@@ -1585,7 +1591,10 @@ static AppDelegate *PPUserNotificationV2AppDelegate(void)
         dispatch_group_enter(group);
         [self updateUserDocumentForUID:authUser.uid fields:firestoreFields completion:^(NSError * _Nullable error) {
             if (error) {
-                aggError = error;
+                [updateErrorLock lock];
+                if (!aggError) aggError = error;
+                if (!firestoreWriteError) firestoreWriteError = error;
+                [updateErrorLock unlock];
                 NSLog(@"[UserManager] Firestore fields update failed: %@", error);
             } else {
                 NSLog(@"[UserManager] Firestore fields updated: %@", firestoreFields);
@@ -1593,20 +1602,48 @@ static AppDelegate *PPUserNotificationV2AppDelegate(void)
             dispatch_group_leave(group);
         }];
     }
-    // Notify completion when all updates finished
+    // Firestore/Auth writes are the persistence boundary. Do not hold a successful
+    // profile save open while PPUserKit performs a second, unrelated model reload.
+    // That reload can be delayed by network/session restoration and used to leave
+    // the profile screen showing its blocking HUD after the write had already landed.
     dispatch_group_notify(group, dispatch_get_main_queue(), ^{
-        // Refresh currentUser model from Firestore to reflect changes
-        if (self.currentUser) {
-            [UserModel loadCurrentUserModelWithCompletion:^(UserModel * _Nullable u, NSError * _Nullable err) {
-                if (u) {
-                    self.currentUser = u;
-                    [self cacheUser:u];
+        [updateErrorLock lock];
+        NSError *finalError = aggError;
+        NSError *finalFirestoreError = firestoreWriteError;
+        [updateErrorLock unlock];
+
+        UserModel *updatedUser = self.currentUser;
+        if (!finalFirestoreError && updatedUser && [updatedUser.ID isEqualToString:authUser.uid]) {
+            NSArray<NSString *> *cachedProfileKeys = @[
+                @"FirstName", @"LastName", @"UserName", @"UserEmail",
+                @"MobileNo", @"UserAbout", @"CountryID"
+            ];
+            for (NSString *key in cachedProfileKeys) {
+                id value = normalizedValues[key];
+                if (!value || value == [NSNull null]) continue;
+                NSString *setterName = [NSString stringWithFormat:@"set%@:",
+                    [key stringByReplacingCharactersInRange:NSMakeRange(0, 1)
+                                                   withString:[[key substringToIndex:1] uppercaseString]]];
+                SEL setter = NSSelectorFromString(setterName);
+                if ([updatedUser respondsToSelector:setter]) {
+                    [updatedUser setValue:value forKey:key];
                 }
-                if (completion) completion(aggError);
-            }];
-        } else {
-            if (completion) completion(aggError);
+            }
+
+            id photoValue = normalizedValues[FUUpdateKeyPhotoURL] ?: normalizedValues[@"UserImageUrl"] ?: normalizedValues[@"photoURL"];
+            if ([photoValue isKindOfClass:NSString.class]) {
+                NSURL *photoURL = [NSURL URLWithString:photoValue];
+                if (photoURL && [updatedUser respondsToSelector:@selector(setUserImageUrl:)]) {
+                    updatedUser.UserImageUrl = photoURL;
+                }
+            }
+            if ([updatedUser respondsToSelector:@selector(setUpdatedAt:)]) {
+                updatedUser.updatedAt = [NSDate date];
+            }
+            [self cacheUser:updatedUser];
         }
+
+        if (completion) completion(finalError);
     });
 }
 

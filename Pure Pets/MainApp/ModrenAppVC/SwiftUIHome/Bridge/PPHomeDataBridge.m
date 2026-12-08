@@ -436,10 +436,10 @@ static NSString *PPHomeCanonicalMainCategoryImageURL(NSString *rawURL) {
         [lowercaseName hasSuffix:@".lottie"];
 }
 
-/// The Firebase Caretiming artwork contains two concentric outline groups.
-/// Enlarge only Group 10 (the larger outer ring); leave Group 9, the calendar
-/// glyph, and the backing disc untouched. Work on a mutable JSON copy so the
-/// cached/downloaded source animation remains immutable and reusable.
+/// The Firebase Caretiming artwork draws its outer circle with paired
+/// Group 10/11 shapes. Scale both together so the outer outline and its fill
+/// retain their relationship; Group 9 (the inner ring) and calendar glyph stay
+/// untouched. Work on a copy so the cached source animation remains reusable.
 - (NSDictionary *)pp_adjustedHeroAnimationJSON:(NSDictionary *)json
 {
     NSString *assetName = self.animationName.lastPathComponent
@@ -505,44 +505,47 @@ static NSString *PPHomeCanonicalMainCategoryImageURL(NSString *rawURL) {
         [calendarArtworkGroup[@"it"] isKindOfClass:NSMutableArray.class]
             ? calendarArtworkGroup[@"it"]
             : nil;
-    NSMutableDictionary *outerRingGroup = nil;
-    for (id element in calendarElements) {
-        if ([element isKindOfClass:NSMutableDictionary.class] &&
-            [element[@"ty"] isEqual:@"gr"] &&
-            [element[@"nm"] isEqual:@"Group 10"]) {
-            outerRingGroup = element;
-            break;
+    NSArray<NSString *> *outerRingShapeNames = @[@"Group 10", @"Group 11"];
+    for (NSString *shapeName in outerRingShapeNames) {
+        NSMutableDictionary *outerRingGroup = nil;
+        for (id element in calendarElements) {
+            if ([element isKindOfClass:NSMutableDictionary.class] &&
+                [element[@"ty"] isEqual:@"gr"] &&
+                [element[@"nm"] isEqual:shapeName]) {
+                outerRingGroup = element;
+                break;
+            }
         }
-    }
 
-    NSMutableArray *outerRingElements =
-        [outerRingGroup[@"it"] isKindOfClass:NSMutableArray.class]
-            ? outerRingGroup[@"it"]
-            : nil;
-    NSMutableDictionary *outerRingTransform = nil;
-    for (id element in outerRingElements) {
-        if ([element isKindOfClass:NSMutableDictionary.class] &&
-            [element[@"ty"] isEqual:@"tr"] &&
-            [element[@"nm"] isEqual:@"Transform"]) {
-            outerRingTransform = element;
-            break;
+        NSMutableArray *outerRingElements =
+            [outerRingGroup[@"it"] isKindOfClass:NSMutableArray.class]
+                ? outerRingGroup[@"it"]
+                : nil;
+        NSMutableDictionary *outerRingTransform = nil;
+        for (id element in outerRingElements) {
+            if ([element isKindOfClass:NSMutableDictionary.class] &&
+                [element[@"ty"] isEqual:@"tr"] &&
+                [element[@"nm"] isEqual:@"Transform"]) {
+                outerRingTransform = element;
+                break;
+            }
         }
-    }
 
-    NSMutableDictionary *scale =
-        [outerRingTransform[@"s"] isKindOfClass:NSMutableDictionary.class]
-            ? outerRingTransform[@"s"]
-            : nil;
-    NSArray *components =
-        [scale[@"k"] isKindOfClass:NSArray.class] ? scale[@"k"] : nil;
-    if (components.count < 2) {
-        return json;
-    }
+        NSMutableDictionary *scale =
+            [outerRingTransform[@"s"] isKindOfClass:NSMutableDictionary.class]
+                ? outerRingTransform[@"s"]
+                : nil;
+        NSArray *components =
+            [scale[@"k"] isKindOfClass:NSArray.class] ? scale[@"k"] : nil;
+        if (components.count < 2) {
+            return json;
+        }
 
-    NSMutableArray *expandedScale = [components mutableCopy];
-    expandedScale[0] = @([components[0] doubleValue] * 1.5);
-    expandedScale[1] = @([components[1] doubleValue] * 1.5);
-    scale[@"k"] = expandedScale;
+        NSMutableArray *expandedScale = [components mutableCopy];
+        expandedScale[0] = @([components[0] doubleValue] * 1.5);
+        expandedScale[1] = @([components[1] doubleValue] * 1.5);
+        scale[@"k"] = expandedScale;
+    }
     return mutableJSON;
 }
 

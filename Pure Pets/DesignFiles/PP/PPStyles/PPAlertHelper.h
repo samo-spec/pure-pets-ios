@@ -51,6 +51,15 @@ typedef void (^PPAlertSimpleActionBlock)(void);
 
 @interface PPAlertHelper : NSObject
 
++ (void)showVerificationCodeIn:(UIViewController *)vc
+                         title:(NSString *)title
+                      subtitle:(NSString *)subtitle
+                   placeholder:(NSString *)placeholder
+                       confirm:(NSString *)confirm
+                        cancel:(NSString *)cancel
+                    completion:(void (^)(NSString * _Nullable code))completion;
+
+
 + (void)showSuccessIn:(UIViewController * _Nullable)vc
                 title:(NSString *)title
              subtitle:(NSString *)subtitle

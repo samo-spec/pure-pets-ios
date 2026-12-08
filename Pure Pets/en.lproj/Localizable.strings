@@ -5814,17 +5814,16 @@
 "ad_save_changes" = "Save Changes";
 
 /* Ad Readiness Radar Advice */
-"ad_advice_add_photo" = "Add a pet photo to improve listing quality and reach";
+"ad_advice_add_photo" = "Add a clear photo of your pet.";
 "ad_advice_enter_title" = "Enter a clear listing title to attract buyers";
 "ad_advice_select_category" = "Select the animal category and type";
 "ad_advice_select_breed" = "Select the pet breed for easier discovery";
 "ad_advice_select_gender" = "Select the pet gender (male or female)";
-"ad_advice_enter_price" = "Set the pet price or 0 for adoption";
+"ad_advice_enter_price" = "Enter a price greater than zero.";
 "ad_advice_select_location" = "Pin the ad location on the map";
 "ad_advice_enter_age" = "Enter the pet age in months";
 "ad_advice_enter_description" = "Add a brief description of the pet's traits and health";
-"ad_advice_complete" = "Listing is 100% complete and ready for instant match ✨";
-
+"ad_advice_complete" = "All required details are complete.";
 /* Ad Submit & Upload Feedback */
 "ad_save_failed_retry" = "Could not save ad. Please try again.";
 "ad_upload_failed_retry" = "Failed to upload ad media. Please check your connection and try again.";
@@ -6648,6 +6647,8 @@
 "auth_profile_save_without_email" = "Save without changing email";
 
 "auth_profile_email_unavailable" = "Email verification unavailable";
+"profile_email_send_timeout" = "The verification request is taking too long. Check your connection and try again.";
+"profile_email_check_timeout" = "We could not confirm the verification status in time. Check your connection and try again.";
 
 /* Email verification decision sheet */
 "auth_profile_email_address" = "Email address";
@@ -6671,3 +6672,42 @@
 "profile_email_reauth_failed" = "We could not confirm your identity. Check your password or verification code and try again.";
 "profile_email_reauth_continue" = "Continue";
 "profile_email_reauth_cancel" = "Cancel";
+
+"logout_sheet_title" = "Log out of this device?";
+"logout_sheet_message" = "Your account stays intact. You can sign in again anytime.";
+"logout_confirm_hint" = "Ends this device's session; it does not delete your account.";
+"logout_cancel_hint" = "Closes this sheet and keeps you signed in.";
+"logout_feedback_expand_hint" = "Shows optional reasons and a private note field.";
+"logout_feedback_collapse_hint" = "Hides the optional feedback section.";
+"logout_feedback_reason_hint" = "Select or clear this reason.";
+
+
+// Unified Order Details sections
+"order_mission_delivery_group_eyebrow" = "DELIVERY HANDOFF";
+"order_mission_delivery_group_title" = "Delivery & location";
+"order_mission_fulfillment_group_eyebrow" = "ORDER CONTENTS";
+"order_mission_fulfillment_group_title" = "Fulfillment & items";
+
+"logout_stay_signed_in" = "Stay signed in";
+"ad_create_subtitle" = "Help the right person discover your pet.";
+"ad_progress_title" = "Listing completeness";
+"ad_media_title" = "Pet photos";
+"ad_media_guidance" = "Add clear photos from different angles. Your first photo becomes the cover.";
+"ad_pet_identity_title" = "Pet identity";
+"ad_pet_identity_subtitle" = "Choose the species and breed.";
+"ad_pet_details_title" = "Pet details";
+"ad_pet_details_subtitle" = "Add the age; gender can remain unspecified if unknown.";
+"ad_listing_details_title" = "Listing details";
+"ad_listing_details_subtitle" = "Add a clear title, price, location and description.";
+"ad_publish" = "Publish ad";
+"ad_publish_accessibility_hint" = "Publish the pet ad after completing the required details.";
+"ad_close_accessibility_hint" = "Close the pet ad editor.";
+"ad_media_add_accessibility_label" = "Add pet photos or video";
+"ad_media_add_accessibility_hint" = "Choose up to 8 clear photos or videos.";
+"ad_media_preview_accessibility_hint" = "Double-tap to preview this photo.";
+"ad_media_delete_accessibility_hint" = "Remove this photo from the ad.";
+"ad_media_cover_accessibility_label" = "Cover photo %@";
+"ad_media_photo_accessibility_label" = "Photo %@";
+"ad_media_delete_photo" = "Delete photo %@";
+"ad_media_count" = "%@ / %@";
+"order_courier_company_line" = "%1$@: %2$@";

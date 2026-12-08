@@ -12,6 +12,10 @@ typedef void (^PPImageLoader)(UIImageView *_Nullable imageView,
                               UIView *_Nullable card);
 
 @class PPUniversalCellViewModel;
+
+@protocol PPUniversalMoveToCartHandling <NSObject>
+- (void)setMoveToCartHandler:(void (^)(PPUniversalCellViewModel *model))handler;
+@end
  
 @protocol PPUniversalCellDelegate <NSObject>
 

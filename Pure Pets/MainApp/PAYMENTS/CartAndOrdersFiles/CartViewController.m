@@ -62,7 +62,8 @@ static os_log_t PPCartCheckoutInteractionLog(void)
 
 static UIColor *PPCartScreenBackgroundColor(void)
 {
-    return PPBackgroundColorForIOS26(AppBackgroundClr);
+    // Keep Cart on the same semantic canvas as the Home screen in both themes.
+    return UIColor.ppBackground;
 }
 
 static UIColor *PPSavedForLaterDeferredAccentColor(void) { return PPSavedCartAccent(); }
@@ -489,17 +490,71 @@ static UIFont *PPCartScaledFont(NSString *fontName,
 
 @end
 
-// A single geometry policy owns both the table row and its nested collection.
+// One model, one universal card renderer, and one geometry policy own the
+// saved-products grid. The measured height includes real title/price/status/CTA.
 static CGFloat const kPPSavedGridColumnSpacing = PPSpaceSM + PPSpaceXS;
 static CGFloat const kPPSavedGridRowSpacing = PPSpaceMD;
 static NSInteger const kPPSavedGridColumns = 2;
+
+static PPUniversalCellViewModel *PPSavedForLaterViewModelForItem(CartItem *item,
+                                                                  NSIndexPath * _Nullable indexPath)
+{
+    if (!item) return nil;
+    PPUniversalCellViewModel *viewModel = [[PPUniversalCellViewModel alloc] initWithModel:item
+                                                                                   context:PPCellForSavedForLater];
+    viewModel.ModelID = item.itemID ?: @"";
+    viewModel.title = item.name ?: @"";
+    viewModel.subtitle = @"";
+    viewModel.imageURL = item.imageURL ?: @"";
+    viewModel.imageSize = CGSizeMake(1.0, 1.0);
+    viewModel.price = @(item.price);
+    viewModel.finalPrice = @(item.price);
+    viewModel.priceText = [PPChatsFunc formattedCurrency:item.price] ?: @"";
+    viewModel.currencyCode = @"QAR";
+    viewModel.itemQuantitiy = MAX(1, item.quantity);
+    viewModel.availabilityText = item.stockQuantity == NSNotFound ? @"" :
+        (item.stockQuantity <= 0 ? kLang(@"Out of stock") : kLang(@"Available"));
+    viewModel.placeholder = [UIImage imageNamed:@"placeholder"];
+    viewModel.indexPath = indexPath;
+    viewModel.publiclyVisible = YES;
+    return viewModel;
+}
 
 static CGSize PPSavedGridCardSize(CGFloat width, BOOL accessibility)
 {
     CGFloat available = MAX(0.0, width - 2.0 * kCartScreenHorizontalInset);
     CGFloat cardWidth = MAX(1.0, floor((available - kPPSavedGridColumnSpacing) / kPPSavedGridColumns));
-    CGFloat cardHeight = accessibility ? MAX(420.0, cardWidth + 232.0) : MAX(356.0, cardWidth + 163.0);
+    // iOS 16+ can measure its SwiftUI card content and remove the oversized
+    // blank area. Keep the older UIKit renderer's taller fallback on iOS 15.
+    BOOL supportsMeasuredHeight = NO;
+    if (@available(iOS 16.0, *)) {
+        supportsMeasuredHeight = YES;
+    }
+    CGFloat compactHeight = accessibility ? MAX(390.0, cardWidth + 220.0) : MAX(296.0, cardWidth + 128.0);
+    CGFloat legacyHeight = accessibility ? MAX(420.0, cardWidth + 232.0) : MAX(356.0, cardWidth + 163.0);
+    CGFloat cardHeight = supportsMeasuredHeight ? compactHeight : legacyHeight;
     return CGSizeMake(cardWidth, ceil(cardHeight));
+}
+
+static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL accessibility)
+{
+    CGSize fallback = PPSavedGridCardSize(width, accessibility);
+    if (!item) return fallback;
+    if (@available(iOS 16.0, *)) {
+        PPUniversalCellViewModel *viewModel = PPSavedForLaterViewModelForItem(item, nil);
+        NSString *category = UIApplication.sharedApplication.preferredContentSizeCategory ?: UIContentSizeCategoryLarge;
+        CGFloat measured = [PPUniversalCardHostingCell discoveryFittingHeightForViewModel:viewModel
+                                                                                     width:fallback.width
+                                                                       contentSizeCategory:category
+                                                                       dataViewPresentation:YES];
+        if (isfinite(measured) && measured > 0.0) {
+            // The measured card contains its media, full product facts and CTA.
+            // Preserve a small safe floor for short titles without imposing
+            // the larger legacy minimum on every saved product.
+            fallback.height = MAX(accessibility ? 336.0 : 276.0, ceil(measured));
+        }
+    }
+    return fallback;
 }
 
 @interface PPSavedForLaterFlowLayout : UICollectionViewFlowLayout
@@ -516,7 +571,7 @@ static CGSize PPSavedGridCardSize(CGFloat width, BOOL accessibility)
 @property (nonatomic, copy, nullable) void (^onRemove)(CartItem *item);
 - (void)configureWithItems:(NSArray<CartItem *> *)items;
 - (UICollectionViewCell * _Nullable)cellForItemID:(NSString *)itemID;
-+ (CGFloat)heightForWidth:(CGFloat)width itemCount:(NSInteger)itemCount accessibility:(BOOL)accessibility;
++ (CGFloat)heightForWidth:(CGFloat)width items:(NSArray<CartItem *> *)items accessibility:(BOOL)accessibility;
 @end
 
 @implementation PPSavedForLaterGridTableCell
@@ -575,34 +630,28 @@ static CGSize PPSavedGridCardSize(CGFloat width, BOOL accessibility)
     [self.collectionView reloadData];
 }
 
-+ (CGFloat)heightForWidth:(CGFloat)width itemCount:(NSInteger)itemCount accessibility:(BOOL)accessibility
++ (CGFloat)heightForWidth:(CGFloat)width items:(NSArray<CartItem *> *)items accessibility:(BOOL)accessibility
 {
-    if (itemCount <= 0 || width <= 0.0) return 0.0;
-    CGSize cardSize = PPSavedGridCardSize(width, accessibility);
-    NSInteger rowCount = (itemCount + kPPSavedGridColumns - 1) / kPPSavedGridColumns;
-    return (rowCount * cardSize.height) + (MAX(0, rowCount - 1) * kPPSavedGridRowSpacing) + PPSpaceSM;
+    if (items.count == 0 || width <= 0.0) return 0.0;
+    NSInteger rowCount = (items.count + kPPSavedGridColumns - 1) / kPPSavedGridColumns;
+    CGFloat totalHeight = PPSpaceSM;
+    for (NSInteger row = 0; row < rowCount; row += 1) {
+        CGFloat rowHeight = 0.0;
+        for (NSInteger column = 0; column < kPPSavedGridColumns; column += 1) {
+            NSInteger itemIndex = row * kPPSavedGridColumns + column;
+            if (itemIndex >= (NSInteger)items.count) break;
+            CGSize cardSize = PPSavedGridCardSizeForItem(items[itemIndex], width, accessibility);
+            rowHeight = MAX(rowHeight, cardSize.height);
+        }
+        totalHeight += rowHeight;
+        if (row + 1 < rowCount) totalHeight += kPPSavedGridRowSpacing;
+    }
+    return ceil(totalHeight);
 }
 
 - (PPUniversalCellViewModel *)pp_viewModelForItem:(CartItem *)item indexPath:(NSIndexPath *)indexPath
 {
-    PPUniversalCellViewModel *viewModel = [[PPUniversalCellViewModel alloc] initWithModel:item
-                                                                                    context:PPCellForSavedForLater];
-    viewModel.ModelID = item.itemID ?: @"";
-    viewModel.title = item.name ?: @"";
-    viewModel.subtitle = @"";
-    viewModel.imageURL = item.imageURL ?: @"";
-    viewModel.imageSize = CGSizeMake(1.0, 1.0);
-    viewModel.price = @(item.price);
-    viewModel.finalPrice = @(item.price);
-    viewModel.priceText = [PPChatsFunc formattedCurrency:item.price] ?: @"";
-    viewModel.currencyCode = @"QAR";
-    viewModel.itemQuantitiy = MAX(1, item.quantity);
-    viewModel.availabilityText = item.stockQuantity == NSNotFound ? @"" :
-        (item.stockQuantity <= 0 ? kLang(@"Out of stock") : kLang(@"Available"));
-    viewModel.placeholder = [UIImage imageNamed:@"placeholder"];
-    viewModel.indexPath = indexPath;
-    viewModel.publiclyVisible = YES;
-    return viewModel;
+    return PPSavedForLaterViewModelForItem(item, indexPath);
 }
 
 - (void)pp_removeButtonTapped:(UIButton *)button
@@ -673,6 +722,22 @@ static CGSize PPSavedGridCardSize(CGFloat width, BOOL accessibility)
         (void)card;
         [GM setImageFromUrlString:url imageView:imageView phImage:@"placeholder"];
     }];
+
+    if ([cell conformsToProtocol:@protocol(PPUniversalMoveToCartHandling)]) {
+        __weak typeof(self) weakSelf = self;
+        [(id<PPUniversalMoveToCartHandling>)cell setMoveToCartHandler:^(PPUniversalCellViewModel *universalModel) {
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            NSString *modelID = universalModel.ModelID ?: @"";
+            if (!strongSelf || modelID.length == 0) return;
+            for (CartItem *savedItem in strongSelf.items) {
+                if ([savedItem.itemID isEqualToString:modelID]) {
+                    void (^moveHandler)(CartItem *) = strongSelf.onMoveToCart;
+                    if (moveHandler) moveHandler(savedItem);
+                    return;
+                }
+            }
+        }];
+    }
     [self pp_addRemoveButtonToCell:cell];
     return cell;
 }
@@ -686,10 +751,12 @@ static CGSize PPSavedGridCardSize(CGFloat width, BOOL accessibility)
 
 - (CGSize)collectionView:(UICollectionView *)collectionView layout:(UICollectionViewLayout *)layout sizeForItemAtIndexPath:(NSIndexPath *)indexPath
 {
-    (void)indexPath;
     (void)layout;
     BOOL accessibility = UIContentSizeCategoryIsAccessibilityCategory(UIApplication.sharedApplication.preferredContentSizeCategory);
-    return PPSavedGridCardSize(CGRectGetWidth(collectionView.bounds), accessibility);
+    if (indexPath.item >= (NSInteger)self.items.count) {
+        return PPSavedGridCardSize(CGRectGetWidth(collectionView.bounds), accessibility);
+    }
+    return PPSavedGridCardSizeForItem(self.items[indexPath.item], CGRectGetWidth(collectionView.bounds), accessibility);
 }
 
 - (UICollectionViewCell *)cellForItemID:(NSString *)itemID
@@ -1170,9 +1237,9 @@ static CGSize PPSavedGridCardSize(CGFloat width, BOOL accessibility)
 
 - (void)pp_applyCartScreenBackgroundColor
 {
-
-    self.view.backgroundColor = AppBackgroundClr;
-    self.navigationController.view.backgroundColor = AppBackgroundClr;
+    UIColor *canvas = PPCartScreenBackgroundColor();
+    self.view.backgroundColor = canvas;
+    self.navigationController.view.backgroundColor = canvas;
     self.cartTableView.backgroundColor = UIColor.clearColor;
     self.cartTableView.backgroundView.backgroundColor = UIColor.clearColor;
 }
@@ -1241,57 +1308,21 @@ static CGSize PPSavedGridCardSize(CGFloat width, BOOL accessibility)
 
 - (void)pp_installPremiumCartBackgroundViewIfNeeded
 {
-    if (!self.premiumBackgroundView) {
-        PPBackgroundView *backgroundView = [[PPBackgroundView alloc] initWithFrame:CGRectZero];
-        backgroundView.translatesAutoresizingMaskIntoConstraints = NO;
-        backgroundView.userInteractionEnabled = NO;
-        backgroundView.clipsToBounds = YES;
-        backgroundView.overrideBorders = YES;
-       // backgroundView.overrideCornerRadius = 0.01;
-        backgroundView.PPHeroApexUseShimmer = NO;
-        backgroundView.PPHeroApexUseUnderFingerMotion = NO;
-        backgroundView.accentStyle = PPHeroGlassAccentStyleFullScreen;
-        self.premiumBackgroundView = backgroundView;
-    }
-
-    if (self.premiumBackgroundView.superview != self.view) {
-        if (self.cartTableView.superview == self.view) {
-            [self.view insertSubview:self.premiumBackgroundView belowSubview:self.cartTableView];
-        } else {
-            [self.view insertSubview:self.premiumBackgroundView atIndex:0];
-        }
-
-        [NSLayoutConstraint activateConstraints:@[
-            [self.premiumBackgroundView.topAnchor constraintEqualToAnchor:self.view.topAnchor],
-            [self.premiumBackgroundView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-            [self.premiumBackgroundView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-            [self.premiumBackgroundView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
-        ]];
-    } else if (self.cartTableView.superview == self.view) {
-        [self.view insertSubview:self.premiumBackgroundView belowSubview:self.cartTableView];
-    } else {
-        [self.view sendSubviewToBack:self.premiumBackgroundView];
-    }
+    // The Cart screen now shares Home's semantic canvas; remove the former
+    // cart-only animated backdrop instead of layering a second color system.
+    [self.premiumBackgroundView stopAnimations];
+    [self.premiumBackgroundView removeFromSuperview];
+    self.premiumBackgroundView = nil;
 }
 
 - (void)pp_updatePremiumCartBackgroundAppearance
 {
     [self pp_installPremiumCartBackgroundViewIfNeeded];
-    self.view.backgroundColor = AppBackgroundClr;
-    self.navigationController.view.backgroundColor = AppBackgroundClr ?: UIColor.systemBackgroundColor;
+    UIColor *canvas = PPCartScreenBackgroundColor();
+    self.view.backgroundColor = canvas;
+    self.navigationController.view.backgroundColor = canvas;
     self.cartTableView.backgroundColor = UIColor.clearColor;
     self.cartTableView.backgroundView.backgroundColor = UIColor.clearColor;
-    self.premiumBackgroundView.accentStyle = PPHeroGlassAccentStyleFullScreen;
-    self.premiumBackgroundView.overrideBorders = YES;
-    self.premiumBackgroundView.overrideBorderColor = UIColor.clearColor;
-   // self.premiumBackgroundView.overrideCornerRadius = 0.01;
-    self.premiumBackgroundView.overrideSurfaceColor = AppBackgroundClr;
-   // self.premiumBackgroundView.accentColorOverride = AppPrimaryClr;
-  // self.premiumBackgroundView.overrideTopGlowColor = AppPrimaryClrShiner ?: AppPrimaryClr;
-    //self.premiumBackgroundView.overrideCenterGlowColor = AppPrimaryClr;
-   // self.premiumBackgroundView.overrideBottomGlowColor = AppPrimaryClr;
-    [self.premiumBackgroundView reapplyPalette];
-  //  self.premiumBackgroundView.layer.shadowOpacity = 0.0f;
 }
 
 - (UILabel *)pp_buildMetricLabel
@@ -4411,8 +4442,8 @@ static CGSize PPSavedGridCardSize(CGFloat width, BOOL accessibility)
             tableWidth = CGRectGetWidth(UIScreen.mainScreen.bounds);
         }
         return [PPSavedForLaterGridTableCell heightForWidth:tableWidth
-                                                 itemCount:[self pp_savedForLaterItems].count
-                                             accessibility:isAccessibilitySize];
+                                                    items:[self pp_savedForLaterItems]
+                                            accessibility:isAccessibilitySize];
     }
 
     if ([self pp_savedForLaterItemAtIndexPath:indexPath]) {
@@ -4447,8 +4478,8 @@ static CGSize PPSavedGridCardSize(CGFloat width, BOOL accessibility)
             tableWidth = CGRectGetWidth(UIScreen.mainScreen.bounds);
         }
         return [PPSavedForLaterGridTableCell heightForWidth:tableWidth
-                                                 itemCount:[self pp_savedForLaterItems].count
-                                             accessibility:isAccessibilitySize];
+                                                    items:[self pp_savedForLaterItems]
+                                            accessibility:isAccessibilitySize];
     }
 
     return UITableViewAutomaticDimension;

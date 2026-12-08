@@ -34,6 +34,7 @@
 @property (nonatomic, copy) NSString *notificationV2PendingReason;
 @property (nonatomic, copy) NSString *notificationV2InFlightSignature;
 @property (nonatomic, copy) NSString *notificationV2LastSuccessfulSignature;
+@property (nonatomic, copy) NSString *notificationV2RegistrationDeniedUID;
 @property (nonatomic, assign) BOOL notificationV2RegistrationNeedsForegroundRetry;
 @property (nonatomic, assign) BOOL notificationV2LogoutBarrierActive;
 @property (nonatomic, assign) NSUInteger notificationV2LifecycleEpoch;
@@ -869,10 +870,11 @@ static BOOL PPAppCheckErrorLooksLikeAppAttestFailure(NSError *error) {
     __weak typeof(self) weakSelf = self;
     self.notificationV2AuthHandle = [[FIRAuth auth] addAuthStateDidChangeListener:^(FIRAuth * _Nonnull auth, FIRUser * _Nullable user) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf || user.uid.length == 0) {
-            if (user.uid.length == 0) {
-                [PPMessagingContextCacheBridge clear];
-            }
+        if (!strongSelf) return;
+        if (user.uid.length == 0) {
+            // A fresh authenticated session is allowed to evaluate eligibility again.
+            strongSelf.notificationV2RegistrationDeniedUID = nil;
+            [PPMessagingContextCacheBridge clear];
             return;
         }
         [strongSelf pp_syncMessagingTokenIfAvailable];
@@ -961,6 +963,7 @@ static BOOL PPAppCheckErrorLooksLikeAppAttestFailure(NSError *error) {
     self.notificationV2PendingReason = nil;
     self.notificationV2InFlightSignature = nil;
     self.notificationV2LastSuccessfulSignature = nil;
+    self.notificationV2RegistrationDeniedUID = nil;
     self.notificationV2RegistrationNeedsForegroundRetry = YES;
     [self.notificationV2LogoutBarrierWaiters removeAllObjects];
     NSLog(@"PPLAB NotificationsV2 logout barrier lowered | appId=%@ epoch=%lu",
@@ -1091,6 +1094,12 @@ static BOOL PPAppCheckErrorLooksLikeAppAttestFailure(NSError *error) {
               safeReason.length > 0 ? safeReason : @"unknown");
         return;
     }
+    if ([self.notificationV2RegistrationDeniedUID isEqualToString:uid]) {
+        DLog(@"[NotificationsV2] Registration suppressed | reason=%@ appId=%@ permanentAccountDenial=yes",
+             safeReason.length > 0 ? safeReason : @"unknown",
+             kPPNotificationV2UserAppID);
+        return;
+    }
 
     self.notificationV2PendingReason =
         PPAppDelegateMergedNotificationReason(self.notificationV2PendingReason, safeReason);
@@ -1170,6 +1179,13 @@ static BOOL PPAppCheckErrorLooksLikeAppAttestFailure(NSError *error) {
     if (uid.length == 0) {
         NSLog(@"[NotificationsV2] Registration skipped. reason=%@ hasUID=no",
               safeReason.length > 0 ? safeReason : @"unknown");
+        return;
+    }
+    if ([self.notificationV2RegistrationDeniedUID isEqualToString:uid]) {
+        self.notificationV2PendingReason = nil;
+        self.notificationV2RegistrationNeedsForegroundRetry = NO;
+        DLog(@"[NotificationsV2] Pending registration discarded | appId=%@ permanentAccountDenial=yes",
+             kPPNotificationV2UserAppID);
         return;
     }
 
@@ -1307,11 +1323,21 @@ static BOOL PPAppCheckErrorLooksLikeAppAttestFailure(NSError *error) {
                         if (!strongSelf) return;
 
                         if (error) {
-                            NSLog(@"[NotificationsV2] Registration failed. reason=%@ appId=%@ scopes=%lu error=%@",
-                                  safeReason.length > 0 ? safeReason : @"unknown",
-                                  kPPNotificationV2UserAppID,
-                                  (unsigned long)notificationScopes.count,
-                                  error.localizedDescription ?: @"unknown");
+                            BOOL isPermanentPermissionDenial =
+                                [error.domain isEqualToString:@"com.firebase.functions"] && error.code == 7;
+                            if (isPermanentPermissionDenial) {
+                                strongSelf.notificationV2RegistrationDeniedUID = uid;
+                                strongSelf.notificationV2RegistrationNeedsForegroundRetry = NO;
+                                strongSelf.notificationV2PendingReason = nil;
+                                NSLog(@"[NotificationsV2] Registration denied for this account/app pairing | appId=%@ retry=after_account_change",
+                                      kPPNotificationV2UserAppID);
+                            } else {
+                                NSLog(@"[NotificationsV2] Registration failed. reason=%@ appId=%@ scopes=%lu error=%@",
+                                      safeReason.length > 0 ? safeReason : @"unknown",
+                                      kPPNotificationV2UserAppID,
+                                      (unsigned long)notificationScopes.count,
+                                      error.localizedDescription ?: @"unknown");
+                            }
                             [strongSelf pp_finishNotificationV2RegistrationCycle];
                             return;
                         }

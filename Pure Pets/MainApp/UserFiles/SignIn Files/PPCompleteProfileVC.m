@@ -273,6 +273,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
 @property (nonatomic, assign) BOOL emailSheetPreviousModalLock;
 @property (nonatomic, copy) NSString *draftUserAbout;
 @property (nonatomic, copy) NSString *draftMobileLocal;
+@property (nonatomic, strong) CountryCodeModel *selectedPhoneCountry;
 
 @property (nonatomic, assign) BOOL isSavingProfile;
 @property (nonatomic, assign) BOOL didAnimateIntro;
@@ -1036,6 +1037,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     NSString *effectiveMobile = storedMobile.length > 0 ? storedMobile : authMobile;
 
     self.selectedCountry = [self pp_resolveAutomaticCountryFromMobile:effectiveMobile];
+    self.selectedPhoneCountry = [self pp_countryFromStoredMobileNumber:effectiveMobile] ?: self.selectedCountry;
 
     self.draftUserName = [self pp_trimmedString:self.editingUser.UserName];
     self.draftFirstName = [self pp_trimmedString:self.editingUser.FirstName];
@@ -1043,8 +1045,9 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     // Firebase Auth owns email identity; a stale Firestore mirror is not a verified address.
     self.draftUserEmail = [self pp_trimmedString:[FIRAuth auth].currentUser.email];
     self.draftUserAbout = [self pp_trimmedString:self.editingUser.UserAbout];
-    if (effectiveMobile.length > 0 && self.selectedCountry.phoneCode.length > 0) {
-        self.draftMobileLocal = [self pp_localPhonePartFromE164:effectiveMobile dialCode:self.selectedCountry.phoneCode];
+    NSString *phoneDialCode = [self pp_normalizedDialCode:self.selectedPhoneCountry.phoneCode];
+    if (effectiveMobile.length > 0 && phoneDialCode.length > 0) {
+        self.draftMobileLocal = [self pp_localPhonePartFromE164:effectiveMobile dialCode:phoneDialCode];
     } else {
         self.draftMobileLocal = effectiveMobile ?: @"";
     }
@@ -1214,7 +1217,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
         if (indexPath.row == PPCompleteProfileContactRowMobile) {
             PPProfilePhoneCell *cell = [tableView dequeueReusableCellWithIdentifier:@"PPProfilePhoneCell" forIndexPath:indexPath];
             [cell configureWithTitle:kLang(@"MobileNo_Palce")
-                              prefix:[self pp_trimmedString:self.selectedCountry.phoneCode]
+                              prefix:[self pp_trimmedString:(self.selectedPhoneCountry ?: self.selectedCountry).phoneCode]
                                 text:self.draftMobileLocal
                          placeholder:kLang(@"MobileNo_Palce")
                            fieldKind:PPProfileFieldKindMobile
@@ -1631,17 +1634,13 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
             if (!self || ![country isKindOfClass:CountryCodeModel.class]) {
                 return;
             }
-            NSString *oldDialCode = [self pp_normalizedDialCode:self.selectedCountry.phoneCode];
-            NSString *newDialCode = [self pp_normalizedDialCode:country.phoneCode];
-            if (![oldDialCode isEqualToString:newDialCode] && self.draftMobileLocal.length > 0) {
-                NSString *existingE164 = [self pp_normalizedE164FromInput:self.draftMobileLocal dialCode:oldDialCode];
-                if (existingE164.length > 0) {
-                    self.draftMobileLocal = [existingE164 hasPrefix:newDialCode]
-                        ? [self pp_localPhonePartFromE164:existingE164 dialCode:newDialCode]
-                        : existingE164;
-                }
-            }
+            BOOL hasExistingMobile =
+                [self pp_trimmedString:self.editingUser.MobileNo].length > 0 ||
+                [self pp_trimmedString:[FIRAuth auth].currentUser.phoneNumber].length > 0;
             self.selectedCountry = country;
+            if (!hasExistingMobile) {
+                self.selectedPhoneCountry = country;
+            }
             self.didManuallySelectCountry = YES;
             [self.tableView reloadRowsAtIndexPaths:@[
                 [NSIndexPath indexPathForRow:PPCompleteProfileContactRowCountry inSection:PPCompleteProfileSectionContact],
@@ -1700,6 +1699,8 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     CountryCodeModel *country = shouldResolveCountry ? [self pp_validatedCountryForCurrentSelection] : nil;
     NSString *countryDialCode = [self pp_normalizedDialCode:country.phoneCode];
     NSString *countryISOCode = [[self pp_trimmedString:country.isoCountryCode] uppercaseString];
+    CountryCodeModel *phoneCountry = self.selectedPhoneCountry ?: country;
+    NSString *phoneDialCode = [self pp_normalizedDialCode:phoneCountry.phoneCode];
     NSString *normalizedMobile = @"";
 
     if (didProvideMobile) {
@@ -1708,7 +1709,11 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
             return;
         }
 
-        normalizedMobile = [self pp_normalizedE164FromInput:mobileInput dialCode:countryDialCode];
+        if (phoneDialCode.length == 0) {
+            [self pp_showCountryValidationError];
+            return;
+        }
+        normalizedMobile = [self pp_normalizedE164FromInput:mobileInput dialCode:phoneDialCode];
         if (normalizedMobile.length == 0) {
             [self pp_showValidationErrorForField:PPProfileFieldKindMobile subtitle:kLang(@"MobileNo_Palce")];
             return;
@@ -1720,23 +1725,11 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
             return;
         }
 
-        BOOL hasExplicitResidenceCountry = self.didManuallySelectCountry || self.editingUser.CountryID > 0;
-        if (![normalizedMobile hasPrefix:countryDialCode] && !hasExplicitResidenceCountry) {
-            // Infer from the phone only for a new, unconfirmed profile.
-            // A saved or manually selected residence country is independent of E.164.
-            CountryCodeModel *mobileCountry = [self pp_countryFromStoredMobileNumber:normalizedMobile];
-            if (!mobileCountry) {
-                [self pp_showCountryValidationError];
-                return;
-            }
-            self.selectedCountry = mobileCountry;
-            country = mobileCountry;
-            countryDialCode = [self pp_normalizedDialCode:mobileCountry.phoneCode];
-            countryISOCode = [[self pp_trimmedString:mobileCountry.isoCountryCode] uppercaseString];
-            [self.tableView reloadRowsAtIndexPaths:@[
-                [NSIndexPath indexPathForRow:PPCompleteProfileContactRowCountry inSection:PPCompleteProfileSectionContact],
-                [NSIndexPath indexPathForRow:PPCompleteProfileContactRowMobile inSection:PPCompleteProfileSectionContact]
-            ] withRowAnimation:UITableViewRowAnimationNone];
+        // MobileNo is stored as E.164 independently from the residence CountryID.
+        // If a full international number was pasted, keep its own prefix for the phone row.
+        CountryCodeModel *detectedPhoneCountry = [self pp_countryFromStoredMobileNumber:normalizedMobile];
+        if (detectedPhoneCountry) {
+            self.selectedPhoneCountry = detectedPhoneCountry;
         }
     } else if (self.didManuallySelectCountry &&
                (!country || country.ID <= 0 || countryDialCode.length == 0 || countryISOCode.length != 2)) {
@@ -2245,18 +2238,30 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     [self pp_setSaving:YES];
     [PPHUD showLoading:kLang(@"profile_email_sending")];
     __weak typeof(self) weakSelf = self;
+    __block BOOL didCompleteSend = NO;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(25.0 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        if (didCompleteSend) return;
+        didCompleteSend = YES;
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        [self pp_setSaving:NO];
+        [PPHUD dismiss];
+        [self pp_presentOnboardingEmailError:kLang(@"save_timeout_message") uid:uid];
+    });
 
     void (^handleSendResult)(NSError * _Nullable) = ^(NSError * _Nullable error) {
         PPCompleteProfileDispatchMain(^{
             __strong typeof(weakSelf) self = weakSelf;
-            if (!self) return;
+            if (!self || didCompleteSend) return;
+            didCompleteSend = YES;
             if (![uid isEqualToString:[FIRAuth auth].currentUser.uid]) {
                 [self pp_setSaving:NO];
                 [PPHUD dismiss];
                 return;
             }
 
-            if (error.code == FIRAuthErrorCodeRequiresRecentLogin && !didReauthenticate) {
+            if ([error.domain isEqualToString:FIRAuthErrorDomain] && error.code == FIRAuthErrorCodeRequiresRecentLogin && !didReauthenticate) {
                 [self pp_setSaving:NO];
                 [PPHUD dismiss];
                 [PPFirebaseSessionBridge reauthenticateCurrentUserFromViewController:self completion:^(NSError * _Nullable reauthError) {
@@ -2319,36 +2324,63 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     [self pp_setSaving:YES];
     [PPHUD showLoading:kLang(@"profile_email_check")];
     __weak typeof(self) weakSelf = self;
+    __block BOOL didFinishCheck = NO;
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(25.0 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        if (didFinishCheck) return;
+        didFinishCheck = YES;
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        [self pp_setSaving:NO];
+        [PPHUD dismiss];
+        [self pp_presentOnboardingEmailError:kLang(@"profile_email_check_timeout") uid:uid];
+    });
+
     [user reloadWithCompletion:^(NSError *error) {
         PPCompleteProfileDispatchMain(^{
             __strong typeof(weakSelf) self = weakSelf;
-            if (!self) return;
+            if (!self || didFinishCheck) return;
             FIRUser *current = [FIRAuth auth].currentUser;
-            if (![uid isEqualToString:current.uid] || error || !current.emailVerified ||
-                ![current.email.lowercaseString isEqualToString:email.lowercaseString]) {
+            if (![uid isEqualToString:current.uid]) {
+                didFinishCheck = YES;
                 [self pp_setSaving:NO];
                 [PPHUD dismiss];
-                if (![uid isEqualToString:current.uid]) return;
+                return;
+            }
+            if (error || !current.emailVerified ||
+                [current.email caseInsensitiveCompare:email] != NSOrderedSame) {
+                didFinishCheck = YES;
+                [self pp_setSaving:NO];
+                [PPHUD dismiss];
                 if (error) [self pp_presentOnboardingEmailError:error.localizedDescription uid:uid];
                 else [self pp_presentEmailChoice:email uid:uid];
                 return;
             }
+
             [current getIDTokenForcingRefresh:YES completion:^(__unused NSString *token, NSError *tokenError) {
                 PPCompleteProfileDispatchMain(^{
                     __strong typeof(weakSelf) self = weakSelf;
-                    if (!self) return;
-                    [self pp_setSaving:NO];
-                    [PPHUD dismiss];
-                    if (![uid isEqualToString:[FIRAuth auth].currentUser.uid]) return;
+                    if (!self || didFinishCheck) return;
+                    if (![uid isEqualToString:[FIRAuth auth].currentUser.uid]) {
+                        didFinishCheck = YES;
+                        [self pp_setSaving:NO];
+                        [PPHUD dismiss];
+                        return;
+                    }
                     if (tokenError) {
+                        didFinishCheck = YES;
+                        [self pp_setSaving:NO];
+                        [PPHUD dismiss];
                         [self pp_presentOnboardingEmailError:tokenError.localizedDescription uid:uid];
                         return;
                     }
+
+                    didFinishCheck = YES;
+                    [self pp_setSaving:NO];
+                    [PPHUD dismiss];
                     self.pendingVerificationEmail = nil;
                     self.pendingVerificationUID = nil;
-                    self.draftUserEmail = [FIRAuth auth].currentUser.email ?: @"";
-                    [self pp_updateProfileProgressUI];
-                    // The existing post-save reload repairs the Firestore mirror from Auth.
                     [self pp_saveProfileIgnoringEmail:NO];
                 });
             }];
@@ -2362,6 +2394,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     [PPHUD showLoading:kLang(@"Saving")];
 
     __weak typeof(self) weakSelf = self;
+    __block BOOL didCompleteWrite = NO;
     void (^performUserUpdate)(void) = ^{
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) {
@@ -2371,14 +2404,30 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
         if (![authUID isEqualToString:[FIRAuth auth].currentUser.uid]) {
             [self pp_setSaving:NO];
             [PPHUD dismiss];
+            self.keepProfileOpenAfterEmailSave = NO;
+            self.emailToVerifyAfterProfileSave = nil;
             return;
         }
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(25.0 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            if (didCompleteWrite) return;
+            didCompleteWrite = YES;
+            __strong typeof(weakSelf) timeoutSelf = weakSelf;
+            if (!timeoutSelf) return;
+            [timeoutSelf pp_setSaving:NO];
+            [PPHUD dismiss];
+            timeoutSelf.keepProfileOpenAfterEmailSave = NO;
+            timeoutSelf.emailToVerifyAfterProfileSave = nil;
+            [timeoutSelf pp_presentAlertWithTitle:kLang(@"StatusSaveFailed")
+                                          message:kLang(@"save_timeout_message")];
+        });
         [UsrMgr updateCurrentUserProfileWithValues:updates completion:^(NSError * _Nullable error) {
             PPCompleteProfileDispatchMain(^{
                 __strong typeof(weakSelf) self = weakSelf;
-                if (!self) {
+                if (!self || didCompleteWrite) {
                     return;
                 }
+                didCompleteWrite = YES;
                 [self pp_setSaving:NO];
                 [PPHUD dismiss];
 
@@ -2391,14 +2440,21 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
                 }
 
                 [self pp_applyCommittedUpdates:updates toUser:self.editingUser];
-                [UsrMgr reloadCurrentUserWithCompletion:^(UserModel * _Nullable user, NSError * _Nullable reloadError) {
+                __block BOOL didCompleteReload = NO;
+                void (^finishProfileReload)(UserModel * _Nullable, NSError * _Nullable) =
+                    ^(UserModel * _Nullable user, NSError * _Nullable reloadError) {
                     PPCompleteProfileDispatchMain(^{
-                        UserModel *resolvedUser = user ?: self.editingUser;
-                        if (resolvedUser && !reloadError) {
+                        if (didCompleteReload) return;
+                        didCompleteReload = YES;
+                        UserModel *resolvedUser = user ?: UsrMgr.currentUser ?: self.editingUser;
+                        if (resolvedUser) {
+                            [self pp_applyCommittedUpdates:updates toUser:resolvedUser];
+                            self.editingUser = resolvedUser;
                             [UsrMgr cacheUser:resolvedUser];
                         }
-                        if (resolvedUser) {
-                            self.editingUser = resolvedUser;
+                        if (reloadError) {
+                            NSLog(@"[PPCompleteProfileVC] Post-save refresh used committed local profile: %@",
+                                  reloadError.localizedDescription ?: @"timeout");
                         }
 
                         if (self.keepProfileOpenAfterEmailSave) {
@@ -2425,7 +2481,16 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
                             }
                         }];
                     });
-                }];
+                };
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8.0 * NSEC_PER_SEC)),
+                               dispatch_get_main_queue(), ^{
+                    if (didCompleteReload) return;
+                    NSError *refreshTimeout = [NSError errorWithDomain:@"PPProfileRefresh"
+                                                                   code:408
+                                                               userInfo:@{NSLocalizedDescriptionKey: kLang(@"save_timeout_message")}];
+                    finishProfileReload(UsrMgr.currentUser ?: self.editingUser, refreshTimeout);
+                });
+                [UsrMgr reloadCurrentUserWithCompletion:finishProfileReload];
             });
         }];
     };

@@ -2,8 +2,8 @@
 //  PPStoreBranchInventoryManager.h
 //  Pure Pets
 //
-//  Single source of truth for branch-level live inventory (branchInventory) in Pure Pets iOS.
-//  Subscribes to Firestore `branchInventory` collection for the active consumer store branch
+//  Customer-safe catalogue availability projection in Pure Pets iOS.
+//  Subscribes to public petAccessories for the active consumer store branch
 //  governed by PPStoreBranchManager (AppConfigCol/ConsumerStockConfig).
 //
 //  Provides real-time stock updates across all catalog kinds:
@@ -54,7 +54,7 @@ extern NSString * const PPStoreBranchInventoryDidUpdateNotification;
 /// Returns whether a product is out of stock in the current active branch.
 - (BOOL)isOutOfStockForProductId:(NSString *)productId fallback:(BOOL)fallback;
 
-/// Returns the branch-specific selling price if configured, or nil.
+/// Compatibility API: always nil; consumer pricing comes from the catalogue.
 - (nullable NSNumber *)sellingPriceForProductId:(NSString *)productId;
 
 /// Returns YES if a branch inventory record exists for the given product in the current branch.

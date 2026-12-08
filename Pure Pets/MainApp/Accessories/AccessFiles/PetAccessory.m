@@ -1,5 +1,6 @@
 #import "PetAccessory.h"
 #import "PPStoreBranchInventoryManager.h"
+#import "PPStoreBranchManager.h"
 #import "ArabicNormalizer.h"
 #import "GM.h"
 
@@ -174,11 +175,9 @@ static NSArray<NSNumber *> *PPAccessoryIntegerArray(id value) {
 }
 
 - (NSNumber *)calculateFinalPrice {
-    NSNumber *branchPrice = nil;
-    if (self.accessoryID.length > 0) {
-        branchPrice = [[PPStoreBranchInventoryManager sharedManager] sellingPriceForProductId:self.accessoryID];
-    }
-    NSNumber *effectiveBasePrice = branchPrice ?: self.price;
+    // The consumer catalogue is the price authority; never apply its discounts
+    // a second time to a branch inventory selling price.
+    NSNumber *effectiveBasePrice = self.price;
     if (!effectiveBasePrice) return nil;
     
     double basePrice = [effectiveBasePrice doubleValue];
@@ -201,23 +200,36 @@ static NSArray<NSNumber *> *PPAccessoryIntegerArray(id value) {
     return @(finalPrice);
 }
 
+- (BOOL)pp_isBranchProjectionUnavailableForCurrentBranch {
+    if (self.storeBranchId.length == 0) return NO;
+
+    NSString *currentBranchID = [PPStoreBranchManager sharedManager].currentBranchId ?: @"";
+    if (currentBranchID.length == 0 || ![self.storeBranchId isEqualToString:currentBranchID]) return YES;
+
+    PPStoreBranchInventoryManager *inventoryManager = [PPStoreBranchInventoryManager sharedManager];
+    return !inventoryManager.isListening ||
+        !inventoryManager.isServerConfirmed ||
+        ![inventoryManager.activeBranchId isEqualToString:currentBranchID];
+}
+
 - (NSInteger)quantity {
-    if (self.accessoryID.length > 0 && [[PPStoreBranchInventoryManager sharedManager] hasInventoryRecordForProductId:self.accessoryID]) {
-        return [[PPStoreBranchInventoryManager sharedManager] availableStockForProductId:self.accessoryID fallback:_quantity];
-    }
-    return _quantity;
+    if ([self pp_isBranchProjectionUnavailableForCurrentBranch]) return 0;
+    PPStoreBranchInventoryManager *inventoryManager = [PPStoreBranchInventoryManager sharedManager];
+    PPStoreBranchInventoryRecord *record = [inventoryManager inventoryRecordForProductId:self.accessoryID];
+    if (record) return MAX(0, record.availableQuantity);
+    return self.storeBranchId.length > 0 ? 0 : _quantity;
 }
 
 - (BOOL)isOutOfStock {
-    // Live branch inventory check first: if active store branch has an inventory record,
-    // its available quantity and noStock flag take absolute precedence.
-    if (self.accessoryID.length > 0 && [[PPStoreBranchInventoryManager sharedManager] hasInventoryRecordForProductId:self.accessoryID]) {
-        return [[PPStoreBranchInventoryManager sharedManager] isOutOfStockForProductId:self.accessoryID fallback:(self.serverMarkedNoStock || _quantity <= 0)];
-    }
-    // Either signal is sufficient. The server flag is authoritative; the quantity
-    // comparison remains as a conservative second check so a stale flag with a zero
-    // count still reads as unavailable.
-    return self.serverMarkedNoStock || self.quantity <= 0;
+    // Branch-managed stock is usable only after a server-confirmed snapshot for
+    // the currently selected branch. Never fall back to stale cached quantities.
+    if ([self pp_isBranchProjectionUnavailableForCurrentBranch]) return YES;
+
+    PPStoreBranchInventoryManager *inventoryManager = [PPStoreBranchInventoryManager sharedManager];
+    PPStoreBranchInventoryRecord *record = [inventoryManager inventoryRecordForProductId:self.accessoryID];
+    if (record) return record.noStock || record.availableQuantity <= 0;
+    if (self.storeBranchId.length > 0) return YES;
+    return self.serverMarkedNoStock || _quantity <= 0;
 }
 
 - (BOOL)isPurchasable {
@@ -443,6 +455,8 @@ static NSArray<NSNumber *> *PPAccessoryIntegerArray(id value) {
         }
 
         _ownerID = dict[@"ownerID"] ?: dict[@"ownerId"] ?: dict[@"userID"] ?: dict[@"userId"] ?: dict[@"sellerID"] ?: dict[@"sellerId"] ?: dict[@"providerID"] ?: dict[@"providerId"] ?: dict[@"user_id"] ?: dict[@"owner_id"] ?: @"";
+        NSString *projectedBranchID = PPAccessoryStringValueForKeys(dict, @[@"storeBranchId"]);
+        _storeBranchId = projectedBranchID.length > 0 ? projectedBranchID : nil;
         _ownerType = [dict[@"ownerType"] isKindOfClass:NSString.class] ? dict[@"ownerType"] : nil;
         _source = [dict[@"source"] isKindOfClass:NSString.class] ? dict[@"source"] : nil;
         _blurHash = dict[@"blurHash"] ?: @"";
@@ -588,6 +602,7 @@ static NSArray<NSNumber *> *PPAccessoryIntegerArray(id value) {
     copy.imageURLsArray = [source.imageURLsArray copy];
     copy.imageMeta = [source.imageMeta copy];
     copy.ownerID = [source.ownerID copy];
+    copy.storeBranchId = [source.storeBranchId copy];
     copy.createdAt = [source.createdAt copy];
     copy.expiryDate = [source.expiryDate copy];
     copy.quantity = source.quantity;

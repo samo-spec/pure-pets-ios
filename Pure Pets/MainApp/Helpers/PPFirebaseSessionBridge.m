@@ -4,6 +4,7 @@
 //
 
 #import "PPFirebaseSessionBridge.h"
+#import "PPAlertHelper.h"
 #import <UIKit/UIKit.h>
 #import <FirebaseAuth/FirebaseAuth.h>
 @import FirebaseAuth;
@@ -488,7 +489,7 @@ static void PPFirebaseSessionEnsureCachedSession(FIRUser *user,
             [providerID isEqualToString:@"apple.com"];
     }
 
-    if (hasPasswordProvider && user.email.length > 0) {
+    if (hasPasswordProvider && user.email.length > 0 && !(hasPhoneProvider && user.phoneNumber.length > 0)) {
         UIAlertController *alert = [UIAlertController
             alertControllerWithTitle:kLang(@"profile_email_reauth_title")
                              message:kLang(@"profile_email_reauth_password_message")
@@ -575,29 +576,14 @@ static void PPFirebaseSessionEnsureCachedSession(FIRUser *user,
                 NSString *suffix = digits.length > 4 ? [digits substringFromIndex:digits.length - 4] : digits;
                 NSString *maskedPhone = suffix.length > 0 ? [NSString stringWithFormat:@"••••%@", suffix] : @"";
                 NSString *message = [NSString stringWithFormat:kLang(@"profile_email_reauth_phone_message"), maskedPhone];
-                UIAlertController *alert = [UIAlertController
-                    alertControllerWithTitle:kLang(@"profile_email_reauth_title")
-                                     message:message
-                              preferredStyle:UIAlertControllerStyleAlert];
-                [alert addTextFieldWithConfigurationHandler:^(UITextField *textField) {
-                    textField.keyboardType = UIKeyboardTypeNumberPad;
-                    textField.textContentType = UITextContentTypeOneTimeCode;
-                    textField.autocorrectionType = UITextAutocorrectionTypeNo;
-                    textField.accessibilityLabel = kLang(@"profile_email_reauth_code_placeholder");
-                }];
-                [alert addAction:[UIAlertAction actionWithTitle:kLang(@"profile_email_reauth_cancel")
-                                                          style:UIAlertActionStyleCancel
-                                                        handler:^(__unused UIAlertAction *action) {
+                [PPAlertHelper showVerificationCodeIn:presenter title:kLang(@"profile_email_reauth_title") subtitle:message placeholder:kLang(@"profile_email_reauth_code_placeholder") confirm:kLang(@"profile_email_reauth_continue") cancel:kLang(@"profile_email_reauth_cancel") completion:^(NSString *code) {
+                    if (!code) {
                     NSError *cancelled = [NSError errorWithDomain:NSCocoaErrorDomain
                                                               code:NSUserCancelledError
                                                           userInfo:@{NSLocalizedDescriptionKey: kLang(@"profile_email_reauth_cancelled")}];
                     PPFirebaseSessionCompleteOnMain(completion, cancelled);
-                }]];
-                [alert addAction:[UIAlertAction actionWithTitle:kLang(@"profile_email_reauth_continue")
-                                                          style:UIAlertActionStyleDefault
-                                                        handler:^(__unused UIAlertAction *action) {
-                    NSString *code = [alert.textFields.firstObject.text
-                        stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+                        return;
+                    }
                     if (code.length == 0) {
                         NSError *invalid = PPFirebaseSessionError(PPFirebaseSessionBridgeErrorCodeInvalidRequest,
                                                                   @"profile_email_reauth_invalid_input",
@@ -626,8 +612,7 @@ static void PPFirebaseSessionEnsureCachedSession(FIRUser *user,
                         }
                         PPFirebaseSessionCompleteOnMain(completion, reauthError);
                     }];
-                }]];
-                [presenter presentViewController:alert animated:YES completion:nil];
+                }];
             });
         }];
         return;

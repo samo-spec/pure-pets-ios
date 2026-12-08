@@ -27,6 +27,7 @@ static NSString * const kPPGoogleSignInServerClientIDKey = @"GIDServerClientID";
 static NSString * const kPPGoogleClientIDSuffix = @".apps.googleusercontent.com";
 static NSString * const kPPGoogleReversedClientIDPrefix = @"com.googleusercontent.apps.";
 static NSString * const kPPHomeNearbySelectedAreaNameDefaultsKey = @"pp.home.nearby.areaName";
+static NSString * const kPPAuthLastPhoneCountryDialCodeDefaultsKey = @"pp.auth.lastPhoneCountryDialCode";
 
 static void PPResolvePhoneBoundsForDialDigits(NSString *dialDigits, NSUInteger *minOut, NSUInteger *maxOut) {
     static NSDictionary<NSString *, NSArray<NSNumber *> *> *boundsByDial = nil;
@@ -292,7 +293,7 @@ static inline void PPDispatchMain(void (^block)(void)) {
     self.subtitleLabel = (UILabel *)headerStack.arrangedSubviews[1];
     self.titleLabel.textAlignment = NSTextAlignmentCenter;
     self.subtitleLabel.textAlignment = NSTextAlignmentCenter;
-    UIImageView *mark = [[UIImageView alloc] initWithImage:[[UIImage imageNamed:@"tintLogo"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]];
+    UIImageView *mark = [[UIImageView alloc] initWithImage:[[UIImage imageNamed:@"pawprint"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]];
     mark.tintColor = AppPrimaryClr;
     mark.contentMode = UIViewContentModeScaleAspectFit;
     mark.isAccessibilityElement = NO;
@@ -543,6 +544,8 @@ static inline void PPDispatchMain(void (^block)(void)) {
             }
             w.autoDetectedCountry = selectedCountry;
             w.currentPhoneCode = safePhoneCode;
+            [[NSUserDefaults standardUserDefaults] setObject:safePhoneCode
+                                                      forKey:kPPAuthLastPhoneCountryDialCodeDefaultsKey];
             [w pp_applyCountryCodeToButton:safePhoneCode];
             [w.countryCodePickerBtn setNeedsLayout];
             [w.countryCodePickerBtn layoutIfNeeded];
@@ -995,6 +998,37 @@ static inline void PPDispatchMain(void (^block)(void)) {
     return nil;
 }
 
+- (CountryCodeModel *)pp_countryFromE164MobileNumber:(NSString *)mobileNumber
+                                             inCountries:(NSArray<CountryCodeModel *> *)countries {
+    NSString *number = [[PPSafeString(mobileNumber)
+                         stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] copy];
+    if (![number hasPrefix:@"+"] || countries.count == 0) {
+        return nil;
+    }
+
+    CountryCodeModel *matchedCountry = nil;
+    NSUInteger matchedDialLength = 0;
+    for (CountryCodeModel *country in countries) {
+        NSString *dialCode = [self normalizedCountryCode:country.phoneCode];
+        if (dialCode.length > matchedDialLength && [number hasPrefix:dialCode]) {
+            matchedCountry = country;
+            matchedDialLength = dialCode.length;
+        }
+    }
+    return matchedCountry;
+}
+
+- (void)pp_persistPhoneCountryFromMobileNumber:(NSString *)mobileNumber {
+    NSArray<CountryCodeModel *> *countries = [self pp_countriesForSelection];
+    CountryCodeModel *phoneCountry = [self pp_countryFromE164MobileNumber:mobileNumber
+                                                               inCountries:countries];
+    NSString *dialCode = [self normalizedCountryCode:phoneCountry.phoneCode];
+    if (dialCode.length > 0) {
+        [[NSUserDefaults standardUserDefaults] setObject:dialCode
+                                                  forKey:kPPAuthLastPhoneCountryDialCodeDefaultsKey];
+    }
+}
+
 - (CountryCodeModel *)pp_countryForAppCountry:(CountryModel *)country
                                   inCountries:(NSArray<CountryCodeModel *> *)countries {
     if (!country || countries.count == 0) {
@@ -1097,26 +1131,30 @@ static inline void PPDispatchMain(void (^block)(void)) {
 
     NSInteger currentUserCountryID = UserManager.sharedManager.currentUser.CountryID;
     NSInteger savedCountryID = [[NSUserDefaults standardUserDefaults] integerForKey:@"CountryID"];
+    NSString *currentUserMobile = UserManager.sharedManager.currentUser.MobileNo;
+    if (currentUserMobile.length == 0) {
+        currentUserMobile = [FIRAuth auth].currentUser.phoneNumber;
+    }
+
+    CountryCodeModel *resolved = [self pp_countryFromE164MobileNumber:currentUserMobile
+                                                           inCountries:countries];
+    if (resolved) {
+        return resolved;
+    }
+
+    NSString *savedPhoneDialCode = [[NSUserDefaults standardUserDefaults]
+                                    stringForKey:kPPAuthLastPhoneCountryDialCodeDefaultsKey];
+    resolved = [self pp_countryWithPhoneCode:savedPhoneDialCode inCountries:countries];
+    if (resolved) {
+        return resolved;
+    }
 
     CountryModel *currentCountry = CitiesManager.shared.CurrentCountry;
     NSString *rawCarrierISO = [GM getCurrentCountryFromCarrier];
     NSString *carrierISO = [self pp_isValidISOCountryCode:rawCarrierISO] ? rawCarrierISO : @"";
     NSString *localeISO = [[NSLocale currentLocale] objectForKey:NSLocaleCountryCode];
 
-    CountryCodeModel *resolved = nil;
-    if (PPIOS26()) {
-        NSInteger explicitCountryID = currentUserCountryID > 0 ? currentUserCountryID : savedCountryID;
-        resolved = [self pp_countryWithID:explicitCountryID inCountries:countries];
-    } else {
-        resolved = [self pp_countryWithID:currentUserCountryID inCountries:countries];
-        if (!resolved) {
-            resolved = [self pp_countryFromSavedHomeAreaInCountries:countries];
-        }
-        if (!resolved) {
-            resolved = [self pp_countryWithID:savedCountryID inCountries:countries];
-        }
-    }
-    if (!resolved && carrierISO.length == 2) {
+    if (carrierISO.length == 2) {
         resolved = [self pp_countryWithISOCode:carrierISO inCountries:countries];
     }
     if (!resolved && [self pp_isValidISOCountryCode:currentCountry.iso]) {
@@ -1124,6 +1162,18 @@ static inline void PPDispatchMain(void (^block)(void)) {
     }
     if (!resolved && [self pp_isValidISOCountryCode:localeISO]) {
         resolved = [self pp_countryWithISOCode:PPSafeString(localeISO) inCountries:countries];
+    }
+    if (!resolved) {
+        resolved = [self pp_countryFromSavedHomeAreaInCountries:countries];
+    }
+
+    // CountryID is the residence/profile country, not necessarily the phone prefix.
+    // Use it only after phone-specific and device-region signals have been exhausted.
+    if (!resolved) {
+        resolved = [self pp_countryWithID:currentUserCountryID inCountries:countries];
+    }
+    if (!resolved) {
+        resolved = [self pp_countryWithID:savedCountryID inCountries:countries];
     }
     if (!resolved) {
         resolved = [self pp_countryWithPhoneCode:PPSafeString(currentCountry.countryCode)
@@ -1650,6 +1700,8 @@ static inline void PPDispatchMain(void (^block)(void)) {
         self.phoneNumberField.text = rebuiltField;
     }
     if (didUpdateCountry) {
+        [self pp_persistPhoneCountryFromMobileNumber:
+            [NSString stringWithFormat:@"%@%@", self.currentPhoneCode, phoneDigits]];
         [self pp_applyCountryCodeToButton:self.currentPhoneCode];
     }
 
@@ -2639,6 +2691,10 @@ static inline void PPDispatchMain(void (^block)(void)) {
         }
 
         UserModel *resolvedUser = syncedUser ?: UsrMgr.currentUser;
+        if (resolvedUser) {
+            NSString *storedPhone = resolvedUser.MobileNo.length > 0 ? resolvedUser.MobileNo : authUser.phoneNumber;
+            [self pp_persistPhoneCountryFromMobileNumber:storedPhone];
+        }
         if (!resolvedUser) {
             [UsrMgr reloadCurrentUserWithCompletion:^(UserModel * _Nullable user, NSError * _Nullable reloadError) {
                 [self completeUserFetchWithUser:user error:reloadError completion:completion];

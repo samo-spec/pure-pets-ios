@@ -2327,13 +2327,16 @@ static CGFloat PPProfileBottomBarClearance(void) {
     updates[FUUpdateKeyDisplayName] = userName;
 
     __weak typeof(self) weakSelf = self;
+    __block BOOL didCompleteSave = NO;
     void (^commitUpdates)(void) = ^{
+        if (didCompleteSave) return;
         [UsrMgr updateCurrentUserProfileWithValues:updates completion:^(NSError * _Nullable error) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 __strong typeof(weakSelf) self = weakSelf;
-                if (!self) {
+                if (!self || didCompleteSave) {
                     return;
                 }
+                didCompleteSave = YES;
 
                 [self pp_setProfileSaving:NO];
                 [PPHUD dismiss];
@@ -2344,8 +2347,8 @@ static CGFloat PPProfileBottomBarClearance(void) {
                     return;
                 }
 
-                // UserManager refreshes its current-user model before completing this write.
-                // Avoid a second auth/profile reload here; it can stall an otherwise committed save.
+                // UserManager applies the persisted profile fields to its current-user cache
+                // before completing; do not add a second blocking reload here.
                 [self pp_syncDraftStateFromCurrentUser];
                 if (emailToVerifyAfterSave.length > 0) {
                     FIRUser *currentAuthUser = [FIRAuth auth].currentUser;
@@ -2369,16 +2372,35 @@ static CGFloat PPProfileBottomBarClearance(void) {
         [self pp_setProfileSaving:YES];
         [PPHUD showLoading:kLang(@"Saving")];
 
+        // Start the watchdog before avatar upload as well as the Firestore write.
+        // Every asynchronous stage of a profile save must have a terminal UI path.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(25.0 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            if (didCompleteSave) return;
+            didCompleteSave = YES;
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            [self pp_setProfileSaving:NO];
+            [PPHUD dismiss];
+            [PPAlertHelper showErrorIn:self
+                                 title:kLang(@"StatusSaveFailed")
+                              subtitle:kLang(@"save_timeout_message")];
+        });
+
         if (self.pendingAvatarImage) {
             [self uploadAvatar:self.pendingAvatarImage forUserID:authUser.uid completion:^(NSURL * _Nullable url, NSError * _Nullable err) {
-                if (url.absoluteString.length > 0) {
-                    updates[FUUpdateKeyPhotoURL] = url.absoluteString;
-                    updates[@"UserImageUrl"] = url.absoluteString;
-                    updates[@"photoURL"] = url.absoluteString;
-                } else if (err) {
-                    NSLog(@"Avatar upload failed, continuing without new avatar: %@", err.localizedDescription);
-                }
-                commitUpdates();
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    __strong typeof(weakSelf) self = weakSelf;
+                    if (!self || didCompleteSave) return;
+                    if (url.absoluteString.length > 0) {
+                        updates[FUUpdateKeyPhotoURL] = url.absoluteString;
+                        updates[@"UserImageUrl"] = url.absoluteString;
+                        updates[@"photoURL"] = url.absoluteString;
+                    } else if (err) {
+                        NSLog(@"Avatar upload failed, continuing without new avatar: %@", err.localizedDescription);
+                    }
+                    commitUpdates();
+                });
             }];
             return;
         }
@@ -2433,7 +2455,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
         [self.tableView reloadData];
         [self pp_refreshRightNavSaveState];
         [PPAlertHelper showErrorIn:self
-                             title:kLang(@"StatusSaveFailed")
+                             title:kLang(@"auth_profile_email_unavailable")
                           subtitle:kLang(@"profile_email_managed_by_provider")];
         return;
     }
@@ -2454,18 +2476,36 @@ static CGFloat PPProfileBottomBarClearance(void) {
     [self pp_setProfileSaving:YES];
     [PPHUD showLoading:kLang(@"profile_email_sending")];
     __weak typeof(self) weakSelf = self;
+    __block BOOL didCompleteSend = NO;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(25.0 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        if (didCompleteSend) return;
+        didCompleteSend = YES;
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        [self pp_setProfileSaving:NO];
+        [PPHUD dismiss];
+        self.draftUserEmail = email;
+        [self pp_rebuildFormEngineFields];
+        [self.tableView reloadData];
+        [self pp_refreshRightNavSaveState];
+        [PPAlertHelper showErrorIn:self
+                             title:kLang(@"auth_profile_email_unavailable")
+                          subtitle:kLang(@"profile_email_send_timeout")];
+    });
 
     void (^handleSendResult)(NSError * _Nullable) = ^(NSError * _Nullable error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) self = weakSelf;
-            if (!self) return;
+            if (!self || didCompleteSend) return;
+            didCompleteSend = YES;
             if (![uid isEqualToString:[FIRAuth auth].currentUser.uid]) {
                 [self pp_setProfileSaving:NO];
                 [PPHUD dismiss];
                 return;
             }
 
-            if (error.code == FIRAuthErrorCodeRequiresRecentLogin && !didReauthenticate) {
+            if ([error.domain isEqualToString:FIRAuthErrorDomain] && error.code == FIRAuthErrorCodeRequiresRecentLogin && !didReauthenticate) {
                 [self pp_setProfileSaving:NO];
                 [PPHUD dismiss];
                 [PPFirebaseSessionBridge reauthenticateCurrentUserFromViewController:self completion:^(NSError * _Nullable reauthError) {
@@ -2477,7 +2517,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
                             [self.tableView reloadData];
                             [self pp_refreshRightNavSaveState];
                             [PPAlertHelper showErrorIn:self
-                                                 title:kLang(@"StatusSaveFailed")
+                                                 title:kLang(@"auth_profile_email_unavailable")
                                               subtitle:kLang(@"profile_email_reauth_failed")];
                         } else {
                             self.draftUserEmail = email;
@@ -2505,7 +2545,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
                 NSLog(@"[PPEmailVerification] Profile request failed domain=%@ code=%ld",
                       error.domain ?: @"", (long)error.code);
                 [PPAlertHelper showErrorIn:self
-                                     title:kLang(@"StatusSaveFailed")
+                                     title:kLang(@"auth_profile_email_unavailable")
                                   subtitle:error.localizedDescription ?: kLang(@"SomethingWentWrong")];
                 return;
             }
@@ -2529,23 +2569,22 @@ static CGFloat PPProfileBottomBarClearance(void) {
 {
     if (!self.view.window || self.presentedViewController ||
         ![uid isEqualToString:[FIRAuth auth].currentUser.uid]) return;
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:kLang(@"profile_email_verify_title")
-        message:[NSString stringWithFormat:kLang(@"profile_email_verify_message"), email]
-        preferredStyle:UIAlertControllerStyleAlert];
     __weak typeof(self) weakSelf = self;
-    [alert addAction:[UIAlertAction actionWithTitle:kLang(@"profile_email_check") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
-        [weakSelf pp_checkVerifiedProfileEmail:email uid:uid];
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:kLang(@"profile_email_resend") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
-        __strong typeof(weakSelf) self = weakSelf;
-        FIRUser *user = [FIRAuth auth].currentUser;
-        if (!self || ![uid isEqualToString:user.uid]) return;
-        self.pendingVerificationEmail = nil;
-        self.pendingVerificationUID = nil;
-        [self pp_requestVerifiedProfileEmail:email authUser:user];
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:kLang(@"profile_email_later") style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
+    [PPAlertHelper showThreeActionConfirmationIn:self
+        title:kLang(@"profile_email_verify_title")
+        subtitle:[NSString stringWithFormat:kLang(@"profile_email_verify_message"), email]
+        primaryButton:kLang(@"profile_email_check") primaryStyle:UIAlertActionStyleDefault
+        secondaryButton:kLang(@"profile_email_resend") secondaryStyle:UIAlertActionStyleDefault
+        tertiaryButton:kLang(@"profile_email_later") tertiaryStyle:UIAlertActionStyleCancel
+        primaryBlock:^{ [weakSelf pp_checkVerifiedProfileEmail:email uid:uid]; }
+        secondaryBlock:^{
+            __strong typeof(weakSelf) self = weakSelf;
+            FIRUser *user = [FIRAuth auth].currentUser;
+            if (!self || ![uid isEqualToString:user.uid]) return;
+            self.pendingVerificationEmail = nil;
+            self.pendingVerificationUID = nil;
+            [self pp_requestVerifiedProfileEmail:email authUser:user];
+        } tertiaryBlock:nil];
 }
 
 - (void)pp_checkVerifiedProfileEmail:(NSString *)email uid:(NSString *)uid
@@ -2555,47 +2594,88 @@ static CGFloat PPProfileBottomBarClearance(void) {
     [self pp_setProfileSaving:YES];
     [PPHUD showLoading:kLang(@"profile_email_check")];
     __weak typeof(self) weakSelf = self;
+    __block BOOL didFinishCheck = NO;
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(25.0 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        if (didFinishCheck) return;
+        didFinishCheck = YES;
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        [self pp_setProfileSaving:NO];
+        [PPHUD dismiss];
+        [PPAlertHelper showErrorIn:self
+                             title:kLang(@"auth_profile_email_unavailable")
+                          subtitle:kLang(@"profile_email_check_timeout")];
+    });
+
     [authUser reloadWithCompletion:^(NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) self = weakSelf;
-            if (!self) return;
-            if (![uid isEqualToString:[FIRAuth auth].currentUser.uid] || error) {
+            if (!self || didFinishCheck) return;
+            if (![uid isEqualToString:[FIRAuth auth].currentUser.uid]) {
+                didFinishCheck = YES;
                 [self pp_setProfileSaving:NO];
                 [PPHUD dismiss];
-                if (error) [PPAlertHelper showErrorIn:self title:kLang(@"StatusSaveFailed") subtitle:error.localizedDescription ?: @""];
                 return;
             }
-            if (!authUser.emailVerified || ![authUser.email.lowercaseString isEqualToString:email.lowercaseString]) {
+            if (error) {
+                didFinishCheck = YES;
+                [self pp_setProfileSaving:NO];
+                [PPHUD dismiss];
+                [PPAlertHelper showErrorIn:self
+                                     title:kLang(@"auth_profile_email_unavailable")
+                                  subtitle:error.localizedDescription ?: kLang(@"SomethingWentWrong")];
+                return;
+            }
+
+            FIRUser *current = [FIRAuth auth].currentUser;
+            if (!current.emailVerified ||
+                [current.email caseInsensitiveCompare:email] != NSOrderedSame) {
+                didFinishCheck = YES;
                 [self pp_setProfileSaving:NO];
                 [PPHUD dismiss];
                 [self pp_presentEmailVerificationPending:email uid:uid];
                 return;
             }
-            // Synchronize only after Firebase confirms ownership and the new address.
-            [authUser getIDTokenForcingRefresh:YES completion:^(__unused NSString *token, NSError *tokenError) {
+
+            [current getIDTokenForcingRefresh:YES completion:^(__unused NSString *token, NSError *tokenError) {
                 dispatch_async(dispatch_get_main_queue(), ^{
                     __strong typeof(weakSelf) self = weakSelf;
-                    if (!self) return;
-                    if (tokenError || ![uid isEqualToString:[FIRAuth auth].currentUser.uid]) {
+                    if (!self || didFinishCheck) return;
+                    if (![uid isEqualToString:[FIRAuth auth].currentUser.uid]) {
+                        didFinishCheck = YES;
                         [self pp_setProfileSaving:NO];
                         [PPHUD dismiss];
-                        if (tokenError) [PPAlertHelper showErrorIn:self title:kLang(@"StatusSaveFailed") subtitle:tokenError.localizedDescription ?: @""];
                         return;
                     }
+                    if (tokenError) {
+                        didFinishCheck = YES;
+                        [self pp_setProfileSaving:NO];
+                        [PPHUD dismiss];
+                        [PPAlertHelper showErrorIn:self
+                                             title:kLang(@"auth_profile_email_unavailable")
+                                          subtitle:tokenError.localizedDescription ?: kLang(@"SomethingWentWrong")];
+                        return;
+                    }
+
                     [UsrMgr reloadCurrentUserWithCompletion:^(UserModel *user, NSError *loadError) {
                         dispatch_async(dispatch_get_main_queue(), ^{
                             __strong typeof(weakSelf) self = weakSelf;
-                            if (!self) return;
+                            if (!self || didFinishCheck) return;
+                            didFinishCheck = YES;
                             [self pp_setProfileSaving:NO];
                             [PPHUD dismiss];
                             if (![uid isEqualToString:[FIRAuth auth].currentUser.uid]) return;
                             if (loadError || !user) {
-                                [PPAlertHelper showErrorIn:self title:kLang(@"StatusSaveFailed") subtitle:loadError.localizedDescription ?: @""];
+                                [PPAlertHelper showErrorIn:self
+                                                     title:kLang(@"auth_profile_email_unavailable")
+                                                  subtitle:loadError.localizedDescription ?: kLang(@"SomethingWentWrong")];
                                 return;
                             }
                             self.pendingVerificationEmail = nil;
                             self.pendingVerificationUID = nil;
-                            self.draftUserEmail = authUser.email ?: @"";
+                            self.draftUserEmail = current.email ?: @"";
                             NSMutableDictionary *baseline = [self.profileDraftBaseline mutableCopy];
                             baseline[@"userEmail"] = self.draftUserEmail.lowercaseString;
                             self.profileDraftBaseline = baseline;
@@ -2861,32 +2941,8 @@ static CGFloat PPProfileBottomBarClearance(void) {
 
 - (void)logoutTapped
 {
-    UIAlertController *menu = [UIAlertController alertControllerWithTitle:nil
-                                                                  message:nil
-                                                           preferredStyle:UIAlertControllerStyleActionSheet];
-    menu.view.semanticContentAttribute = PPProfileCurrentSemanticAttribute();
-
-    UIAlertAction *logoutAction = [UIAlertAction actionWithTitle:(kLang(@"logout") ?: @"Log Out")
-                                                           style:UIAlertActionStyleDestructive
-                                                         handler:^(UIAlertAction * _Nonnull action) {
-        [self pp_proceedWithLogout];
-    }];
-    [menu addAction:logoutAction];
-
-    UIAlertAction *cancelAction = [UIAlertAction actionWithTitle:(kLang(@"Cancel") ?: @"Cancel")
-                                                           style:UIAlertActionStyleCancel
-                                                         handler:nil];
-    [menu addAction:cancelAction];
-
-    if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
-        menu.popoverPresentationController.sourceView = self.view;
-        menu.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds),
-                                                                     CGRectGetMaxY(self.view.bounds) - 80,
-                                                                     1, 1);
-        menu.popoverPresentationController.permittedArrowDirections = 0;
-    }
-
-    [self presentViewController:menu animated:YES completion:nil];
+    // LeaveFeedbackViewController is the single confirmation surface for every logout entry point.
+    [self pp_proceedWithLogout];
 }
 
 - (void)pp_proceedWithLogout

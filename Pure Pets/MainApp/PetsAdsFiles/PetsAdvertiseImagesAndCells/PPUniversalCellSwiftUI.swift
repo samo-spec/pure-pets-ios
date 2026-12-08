@@ -13,7 +13,7 @@ import UIKit
 /// Shared visual geometry for consumer cards, including Home and UIKit hosts.
 enum PPUniversalCardMetrics {
     static let cornerRadius: CGFloat = 18
-    static let mediaCornerRadius: CGFloat = 16
+    static let mediaCornerRadius: CGFloat = 4
     static let actionCornerRadius: CGFloat = 14
     static let utilityCornerRadius: CGFloat = 10
     static let utilityVisualSize: CGFloat = 32
@@ -771,6 +771,7 @@ public struct PPUniversalCardView: View {
         store.context.isCatalogCommerce ||
             store.context == .market ||
             store.context == .accessory ||
+            store.context == .savedForLater ||
             store.viewModel?.modelContext == .forMarket ||
             store.viewModel?.modelContext == .forContextAccessory ||
             (store.viewModel?.modelObject is PetAccessory) ||
@@ -1848,10 +1849,11 @@ private final class PPUniversalCardStore: ObservableObject {
     func handlePrimaryAction() {
         guard !model.isSkeleton else { return }
         if context == .savedForLater {
-            if let viewModel = viewModel {
+            if let moveHandler = actions.onMoveToCart {
+                moveHandler(model)
+            } else if let viewModel = viewModel {
                 delegate?.ppUniversalCell_tapMove?(toCart: viewModel)
             }
-            actions.onMoveToCart?(model)
             return
         }
         if !model.usesQuantityControl {
@@ -2703,12 +2705,14 @@ private struct PPUniversalServiceCard: View {
         PPUniversalImageRepresentable(
             references: store.uiReferences,
             signature: signature,
+            homeServiceImageIdentity: isHomeFeedShelf && store.imageLoader == nil && imageURL != nil
+                ? store.imageSignature : nil,
             imageURL: imageURL,
             cacheKey: store.model.id,
             placeholder: placeholder,
             placeholderSystemImage: symbol,
-            topCornerRadius: fullWidthServiceMedia ? 0 : PPCorner.medium,
-            bottomCornerRadius: fullWidthServiceMedia ? 0 : PPCorner.medium,
+            topCornerRadius: PPUniversalCardMetrics.mediaCornerRadius,
+            bottomCornerRadius: PPUniversalCardMetrics.mediaCornerRadius,
             usesAspectFitContainment: false,
             contained: false,
             fillsEmptyAreaWithImageBackground: false,
@@ -2745,7 +2749,7 @@ private struct PPUniversalServiceCard: View {
             .homeDiscoverServiceMediaFrame(fullWidth: fullWidthServiceMedia,
                                            cardWidth: homeDiscoverServiceCardWidth,
                                            defaultHeight: height)
-            .clipShape(RoundedRectangle(cornerRadius: fullWidthServiceMedia ? 0 : PPUniversalCardMetrics.mediaCornerRadius, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: PPUniversalCardMetrics.mediaCornerRadius, style: .continuous))
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
@@ -3171,6 +3175,7 @@ private struct PPUniversalCardRenderer: View {
             store.context.isCatalogCommerce ||
             store.context == .market ||
             store.context == .accessory ||
+            store.context == .savedForLater ||
             store.viewModel?.modelContext == .forMarket ||
             store.viewModel?.modelContext == .forContextAccessory ||
             (store.viewModel?.modelObject is PetAccessory) ||
@@ -3377,6 +3382,11 @@ private struct PPUniversalCardRenderer: View {
     }
 
     private var discoveryMediaRatio: CGFloat {
+        if store.context == .savedForLater {
+            // Keep saved products photographic, but give the details and
+            // return-to-cart action a more balanced share of the compact card.
+            return 0.84
+        }
         if isFoodPresentation {
             return 0.90
         }
@@ -3488,27 +3498,21 @@ private struct PPUniversalCardRenderer: View {
             if store.context == .savedForLater {
                 VStack(spacing: 0) {
                     ViewThatFits(in: .vertical) {
-                        petAdvertisementInformation.fixedSize(horizontal: false, vertical: true)
+                        foodInformation(showsAction: false).fixedSize(horizontal: false, vertical: true)
                         ScrollView(.vertical, showsIndicators: false) {
-                            petAdvertisementInformation.fixedSize(horizontal: false, vertical: true)
+                            foodInformation(showsAction: false).fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    Button {
-                        PPUniversalHaptics.light()
-                        store.handlePrimaryAction()
-                    } label: {
-                        Label(primaryActionTitle, systemImage: "cart.badge.plus")
-                            .font(.custom("Beiruti-Bold", size: 14, relativeTo: .callout))
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .foregroundStyle(store.palette.onPrimary)
-                            .background(primaryActionAccent, in: RoundedRectangle(cornerRadius: 12))
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+                    // Reuse the universal commerce CTA so hit testing, accessibility,
+                    // visual treatment and action routing share one implementation.
+                    foodPrimaryAction
+                        .frame(height: homeCartActionHeight)
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 8)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 standardDiscoveryInformationViewport
             }
@@ -3575,9 +3579,10 @@ private struct PPUniversalCardRenderer: View {
     }
 
     private func foodInformation(showsAction: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let isSavedForLaterCell = store.context == .savedForLater
+        return VStack(alignment: .leading, spacing: isSavedForLaterCell ? 6 : 8) {
             scopedCardNavigationTarget(
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: isSavedForLaterCell ? 4 : 6) {
                     commerceIdentity
                     foodPurchaseInformation
                 }
@@ -3590,11 +3595,12 @@ private struct PPUniversalCardRenderer: View {
             if showsAction && showsBottomCTA && !store.isContextFocused {
                 foodPrimaryAction
                     .frame(maxWidth: .infinity)
+                    .padding(.top, isSavedForLaterCell ? 2 : 0)
             }
         }
         .padding(.horizontal, store.isHomePresentation ? 7 : 9)
-        .padding(.top, 8)
-        .padding(.bottom, store.isHomePresentation ? 7 : 9)
+        .padding(.top, isSavedForLaterCell ? 6 : 8)
+        .padding(.bottom, isSavedForLaterCell ? 8 : (store.isHomePresentation ? 7 : 9))
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -5853,8 +5859,14 @@ private struct PPUniversalCardRenderer: View {
 
     private var primaryActionTitle: String {
         if store.context == .savedForLater {
+            if store.model.availability?.tone == .unavailable {
+                return PPUniversalCardStore.localized(
+                    "home_pulse_notify_available",
+                    fallback: "Notify me"
+                )
+            }
             return PPUniversalCardStore.localized(
-                "MoveToCart",
+                "move_to_cart",
                 fallback: "Move to cart"
             )
         }
@@ -5899,6 +5911,11 @@ private struct PPUniversalCardRenderer: View {
     }
 
     private var primaryActionIcon: String {
+        if store.context == .savedForLater {
+            return store.model.availability?.tone == .unavailable
+                ? "bell.badge.fill"
+                : "cart.badge.plus"
+        }
         guard store.model.usesQuantityControl else {
             if isAdAction {
                 return "megaphone.fill"
@@ -6595,6 +6612,9 @@ extension EnvironmentValues {
 private struct PPUniversalImageRepresentable: UIViewRepresentable {
     let references: PPUniversalUIKitReferences
     let signature: String
+    // Service artwork's presentation signature includes geometry and theme.
+    // Its Home image request instead follows the underlying image identity.
+    var homeServiceImageIdentity: String? = nil
     let imageURL: String?
     let cacheKey: String?
     let placeholder: UIImage?
@@ -6725,7 +6745,15 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
         }
         let fillsEmptyArea =
             contained && fillsEmptyAreaWithImageBackground
-        let requestSignature = "\(signature)|\(String(describing: marketplaceThumbnailSize))"
+        let requestSignature: String
+        if let identity = homeServiceImageIdentity, let imageURL {
+            // Home uses one of two fixed thumbnail sizes; geometry and theme
+            // change the placeholder but do not change the requested image.
+            let width = dynamicTypeSize.isAccessibilitySize ? 320 : 240
+            requestSignature = "\(identity)|\(imageURL)|home-\(width)x144"
+        } else {
+            requestSignature = "\(signature)|\(String(describing: marketplaceThumbnailSize))"
+        }
         let appearance = Coordinator.Appearance(
             signature: signature,
             aspectFit: usesAspectFitContainment,
@@ -6741,7 +6769,10 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
         if isHomeFeedShelf { container.setNeedsLayout() }
         let resolvedPlaceholder = placeholder ?? UIImage(systemName: placeholderSystemImage)
         if appearanceChanged {
+            let showingPreviousPlaceholder = context.coordinator.placeholder != nil &&
+                imageView.image === context.coordinator.placeholder
             context.coordinator.appearance = appearance
+            context.coordinator.placeholder = resolvedPlaceholder
             imageView.adaptivePlaceholder = resolvedPlaceholder
             imageView.adaptiveProductMedia = adaptiveProductMedia
             imageView.usesAspectFitContainment = usesAspectFitContainment
@@ -6752,6 +6783,9 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
                 placeholder: resolvedPlaceholder
             )
             context.coordinator.setImageBackgroundVisible(fillsEmptyArea)
+            if !requestChanged, showingPreviousPlaceholder {
+                imageView.image = resolvedPlaceholder
+            }
         }
         guard requestChanged else { return }
         context.coordinator.signature = requestSignature
@@ -6844,6 +6878,7 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
         var appearance: Appearance?
         var signature: String?
         var task: AppRemoteImageTask?
+        var placeholder: UIImage?
         weak var imageView: PPUniversalMirroredImageView?
         weak var backgroundImageView: UIImageView?
         weak var washView: UIView?
@@ -7268,7 +7303,7 @@ private struct PPUniversalCardDirectActionSurface: ViewModifier {
 
 @available(iOS 16.0, *)
 @objc(PPUniversalCardHostingCell)
-public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMenuInteractionDelegate {
+public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMenuInteractionDelegate, PPUniversalMoveToCartHandling {
     @objc public static let bridgeReuseIdentifier = "PPUniversalCell"
 
     private static let serviceSizingCache: NSCache<NSString, NSNumber> = {
@@ -7300,7 +7335,8 @@ public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMe
             (viewModel.modelObject is PetAccessory) ||
             PPUniversalCellSwiftUIBridge.isAccessoryViewModel(viewModel) ||
             PPUniversalCellSwiftUIBridge.usesQuantityControl(for: viewModel)
-        guard isAdvertisement || isFood || isAccessory, !viewModel.isSkeleton else {
+        let isSavedForLater = viewModel.modelContext == .forSavedForLater
+        guard isAdvertisement || isFood || isAccessory || isSavedForLater, !viewModel.isSkeleton else {
             return width + (serviceDynamicTypeSize(contentSizeCategory).isAccessibilitySize ? 320 : 160)
         }
         let snapshot = PPUniversalLegacyCardSnapshot(
@@ -7311,7 +7347,7 @@ public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMe
         let model = snapshot.model
         let isSold = (viewModel.modelObject as? PetAd)?.isSold ?? false
         var keyParts: [String] = []
-        keyParts.append("discovery-v5")
+        keyParts.append("discovery-v6")
         let isCareMedicine = viewModel.modelType == "VetMedicineModel"
         keyParts.append(String(isCareMedicine))
         keyParts.append(model.id)
@@ -7436,6 +7472,7 @@ public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMe
     private let store: PPUniversalCardStore
     private var bridgeViewModel: PPUniversalCellViewModel?
     private var bridgeImageLoader: PPImageLoader?
+    private var moveToCartHandler: ((PPUniversalCellViewModel) -> Void)?
     private let fallbackImageView = UIImageView()
     private let fallbackImageContainer = PPUniversalGradientView()
     private var contextMenuInteraction: UIContextMenuInteraction?
@@ -7642,11 +7679,22 @@ public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMe
         configureStore()
     }
 
+    @objc(setMoveToCartHandler:)
+    public func setMoveToCartHandler(_ handler: @escaping (PPUniversalCellViewModel) -> Void) {
+        moveToCartHandler = handler
+        store.actions.onMoveToCart = { [weak self] _ in
+            guard let self, let viewModel = self.bridgeViewModel else { return }
+            self.moveToCartHandler?(viewModel)
+        }
+    }
+
     public override func prepareForReuse() {
         super.prepareForReuse()
         clearObservers()
         bridgeViewModel = nil
         bridgeImageLoader = nil
+        moveToCartHandler = nil
+        store.actions.onMoveToCart = nil
         delegate = nil
         indexPath = nil
         onTap = nil

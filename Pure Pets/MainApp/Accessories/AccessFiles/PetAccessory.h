@@ -56,6 +56,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) NSDate *createdAt;
 @property (nonatomic, strong, nullable) NSDate *expiryDate;
 @property (nonatomic, strong) NSString *ownerID;
+/// Server-owned branch projection marker. Never serialize this field from the client.
+@property (nonatomic, copy, nullable) NSString *storeBranchId;
 @property (nonatomic, strong, nullable) NSString *ownerType;
 @property (nonatomic, strong, nullable) NSString *source;
 @property (nonatomic, assign) AccessKindType accessKindType;

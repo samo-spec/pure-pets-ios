@@ -181,6 +181,7 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
 @property (nonatomic, copy, nullable) NSString *textPlaceholder;
 @property (nonatomic, copy, nullable) NSString *initialText;
 @property (nonatomic, assign) BOOL secureEntry;
+@property (nonatomic, assign) BOOL verificationCode;
 @property (nonatomic, assign) UIKeyboardType keyboardType;
 @property (nonatomic, assign) BOOL shouldDismissOnBackgroundTap;
 
@@ -380,10 +381,17 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
     self.textField.text = self.initialText ?: @"";
     self.textField.secureTextEntry = self.secureEntry;
     self.textField.keyboardType = self.keyboardType;
+    if (self.verificationCode) {
+        self.textField.textContentType = UITextContentTypeOneTimeCode;
+        self.textField.autocorrectionType = UITextAutocorrectionTypeNo;
+        self.textField.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
+        self.textField.textAlignment = NSTextAlignmentCenter;
+        self.textField.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle2] scaledFontForFont:[UIFont monospacedDigitSystemFontOfSize:25 weight:UIFontWeightMedium]];
+    }
     self.textField.returnKeyType = UIReturnKeyDone;
     self.textField.clearButtonMode = UITextFieldViewModeWhileEditing;
     self.textField.borderStyle = UITextBorderStyleNone;
-    self.textField.textAlignment = Language.alignmentForCurrentLanguage;
+    self.textField.textAlignment = self.verificationCode ? NSTextAlignmentCenter : Language.alignmentForCurrentLanguage;
     self.textField.adjustsFontForContentSizeCategory = YES;
     self.textField.delegate = self;
     [self.textField addTarget:self action:@selector(textFieldDidChange:) forControlEvents:UIControlEventEditingChanged];
@@ -466,7 +474,7 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat width = CGRectGetWidth(self.cardContainerView.bounds) - 48;
-    BOOL vertical = self.actionItems.count != 2 || UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
+    BOOL vertical = self.verificationCode || self.actionItems.count != 2 || UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
     for (UIButton *button in self.buttonStackView.arrangedSubviews) {
         CGFloat required = [button.currentTitle sizeWithAttributes:@{NSFontAttributeName:button.titleLabel.font}].width + 32;
         if (required > (width - 8) / 2) vertical = YES;
@@ -584,7 +592,21 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
 #pragma mark - Keyboard Management
 
 - (void)textFieldDidChange:(UITextField *)textField {
-    // Dynamic validation hook if needed
+    if (!self.verificationCode) return;
+    NSMutableString *digits = [NSMutableString string];
+    for (NSUInteger i = 0; i < textField.text.length && digits.length < 6; i++) {
+        unichar c = [textField.text characterAtIndex:i];
+        if (c >= 0x0660 && c <= 0x0669) c = c - 0x0660 + '0';
+        if (c >= 0x06F0 && c <= 0x06F9) c = c - 0x06F0 + '0';
+        if (c >= '0' && c <= '9') [digits appendFormat:@"%C", c];
+    }
+    textField.text = digits;
+    for (UIButton *button in self.buttonStackView.arrangedSubviews) {
+        if (self.actionItems[button.tag].style == PPAlertActionStylePrimary) {
+            button.enabled = digits.length == 6;
+            button.alpha = button.enabled ? 1.0 : 0.45;
+        }
+    }
 }
 
 - (BOOL)textFieldShouldReturn:(UITextField *)textField {
@@ -769,6 +791,7 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
     if (self.isDismissingAlert || idx < 0 || idx >= self.actionItems.count) return;
     PPAlertActionItem *item = self.actionItems[idx];
     NSString *inputText = PPAlertTrimmedText(self.textField.text);
+    if (self.verificationCode && item.style == PPAlertActionStylePrimary && inputText.length != 6) return;
 
     [self dismissWithCompletion:^{
         if (item.completion) {
@@ -784,6 +807,24 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
 // MARK: - PPAlertHelper Facade Implementation
 
 @implementation PPAlertHelper
+
++ (void)showVerificationCodeIn:(UIViewController *)vc title:(NSString *)title subtitle:(NSString *)subtitle placeholder:(NSString *)placeholder confirm:(NSString *)confirm cancel:(NSString *)cancel completion:(void (^)(NSString * _Nullable))completion {
+    NSArray *actions = @[
+        [PPAlertActionItem itemWithTitle:confirm style:PPAlertActionStylePrimary completion:^(NSString *text, BOOL didConfirm) { if (completion) completion(text); } simpleCompletion:nil],
+        [PPAlertActionItem itemWithTitle:cancel style:PPAlertActionStyleCancel completion:nil simpleCompletion:^{ if (completion) completion(nil); }]
+    ];
+    PPAlert *alert = [[PPAlert alloc] initWithType:PPAlertTypeTextInput title:title subtitle:subtitle icon:[UIImage systemImageNamed:@"shield.checkered"] actions:actions placeholder:placeholder initialText:nil secureEntry:NO keyboardType:UIKeyboardTypeNumberPad shouldDismissOnBackgroundTap:NO];
+    alert.verificationCode = YES;
+    alert.textField.textContentType = UITextContentTypeOneTimeCode;
+    alert.textField.autocorrectionType = UITextAutocorrectionTypeNo;
+    alert.textField.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
+    alert.textField.textAlignment = NSTextAlignmentCenter;
+    alert.textField.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle2] scaledFontForFont:[UIFont monospacedDigitSystemFontOfSize:25 weight:UIFontWeightMedium]];
+    alert.autoFocusTextField = YES;
+    [alert showInViewController:vc];
+    [alert textFieldDidChange:alert.textField];
+}
+
 
 + (void)showSuccessIn:(UIViewController * _Nullable)vc
                 title:(NSString *)title
