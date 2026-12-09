@@ -830,6 +830,11 @@ static NSInteger PPPurchasedDaysBetweenDates(NSDate *fromDateTime, NSDate *toDat
 
 - (void)pp_updateEmptyState
 {
+    // iOS 15+ renders this screen through PPPurchasedItemsSurfaceController.
+    // The legacy UITableView and PPEmptyStateConfig are intentionally absent there;
+    // the SwiftUI surface owns its loading, empty and error states.
+    if (!self.tableView || !self.emptyStateConfig) return;
+
     if (self.items.count > 0) {
         [PPEmptyStateHelper removeEmptyStateFromListView:self.tableView];
         return;

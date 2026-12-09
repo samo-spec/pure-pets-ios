@@ -7,6 +7,10 @@
 
 #import "PPUserMenuViewController.h"
 #import "ProfileVC.h"
+#import "PPSelectOptionViewController.h"
+#import "CountryCodeModel.h"
+#import "PPAlertHelper.h"
+@import FirebaseAuth;
 #import "PPPetProfilesViewController.h"
 #import "PPRootTabBarController.h"
 #import "SettingVC.h"
@@ -32,6 +36,7 @@
 @property (nonatomic, strong) PPPureLensHostPresenter *pureLensPresenter;
 @property (nonatomic, assign) BOOL didCaptureNavigationBarHiddenState;
 @property (nonatomic, assign) BOOL previousNavigationBarHiddenState;
+@property (nonatomic, assign) BOOL countrySaveInProgress;
 - (void)pp_applyMarketplaceAccentModeUsesCategoryColors:(BOOL)usesCategoryColors;
 @end
 
@@ -125,16 +130,73 @@
     self.didCaptureNavigationBarHiddenState = NO;
 }
 
+#pragma mark - Direct profile country
+
+- (void)pp_presentDirectCountryPicker
+{
+    if (self.countrySaveInProgress || self.presentedViewController) return;
+    NSString *uid = [FIRAuth auth].currentUser.uid;
+    if (uid.length == 0) return;
+    NSArray<CountryCodeModel *> *countries = [GM getMiddleEastCountriesForLanguage:[Language currentLanguageCode]];
+    if (countries.count == 0) {
+        [PPAlertHelper showErrorIn:self title:kLang(@"StatusSaveFailed") subtitle:kLang(@"SelectCountry")];
+        return;
+    }
+    __weak typeof(self) weakSelf = self;
+    PPSelectOptionViewController *picker = [[PPSelectOptionViewController alloc]
+        initWithOptions:countries title:kLang(@"profile_overview_country") row:nil
+        presentationStyle:PPSelectOptionPresentationSheet completion:^(id selectedObject) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self || self.countrySaveInProgress ||
+                ![uid isEqualToString:[FIRAuth auth].currentUser.uid] ||
+                ![selectedObject isKindOfClass:CountryCodeModel.class]) return;
+            CountryCodeModel *country = selectedObject;
+            NSString *dial = [country.phoneCode stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            NSString *iso = [[country.isoCountryCode stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] uppercaseString];
+            if (dial.length && ![dial hasPrefix:@"+"]) dial = [@"+" stringByAppendingString:dial];
+            if (country.ID <= 0 || dial.length == 0 || iso.length != 2) {
+                [PPAlertHelper showErrorIn:self title:kLang(@"StatusSaveFailed") subtitle:kLang(@"SelectCountry")];
+                return;
+            }
+            self.countrySaveInProgress = YES;
+            [PPHUD showLoading:kLang(@"Saving")];
+            [UsrMgr updateCurrentUserProfileWithValues:@{
+                @"CountryID": @(country.ID),
+                @"CountryName": country.country ?: @"",
+                @"CountryDialCode": dial,
+                @"CountryIsoCode": iso
+            } completion:^(NSError *error) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    __strong typeof(weakSelf) self = weakSelf;
+                    [PPHUD dismiss];
+                    if (!self) return;
+                    self.countrySaveInProgress = NO;
+                    if (![uid isEqualToString:[FIRAuth auth].currentUser.uid]) return;
+                    if (error) {
+                        [PPAlertHelper showErrorIn:self title:kLang(@"StatusSaveFailed") subtitle:error.localizedDescription ?: @""];
+                        return;
+                    }
+                    [self.hostingController refreshState];
+                    [PPHUD showSuccess:kLang(@"Saved")];
+                });
+            }];
+        });
+    }];
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
 #pragma mark - PPUserMenuHostingDelegate
 
 - (void)userMenuDidSelectAction:(PPUserMenuActionType)action
 {
     switch (action) {
         case PPUserMenuActionTypeProfileCountry:
+            if ([PPFunc PPUserCheck]) [self pp_presentDirectCountryPicker];
+            break;
         case PPUserMenuActionTypeProfile: {
             if (![PPFunc PPUserCheck]) return;
             ProfileVC *vc = [ProfileVC new];
-            vc.shouldFocusCountryField = action == PPUserMenuActionTypeProfileCountry;
             vc.view.layer.cornerRadius = 42.0;
             vc.view.backgroundColor = AppBackgroundClr;
             vc.view.clipsToBounds = YES;

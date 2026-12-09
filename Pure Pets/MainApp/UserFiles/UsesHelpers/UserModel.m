@@ -166,7 +166,12 @@ static const void *PPUserModelCoreKey = &PPUserModelCoreKey;
     values[@"ID"] = auth.uid ?: @"";
     if (auth.email.length > 0) values[@"UserEmail"] = auth.email;
     if (auth.displayName.length > 0) values[@"UserName"] = auth.displayName;
-    if (auth.photoURL.absoluteString.length > 0) values[@"UserImageUrl"] = auth.photoURL.absoluteString;
+    // A persisted canonical photo (even an empty removal value) wins over
+    // an identity provider's older photo during session reconstruction.
+    if (values[@"UserImageUrl"] == nil && values[@"photoURL"] == nil &&
+        values[@"photoUrl"] == nil && auth.photoURL.absoluteString.length > 0) {
+        values[@"UserImageUrl"] = auth.photoURL.absoluteString;
+    }
     if (perms) values[@"permissions"] = perms;
     if (claims) values[@"claims"] = claims;
     return [[self alloc] initWithDict:values];

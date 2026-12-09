@@ -77,7 +77,7 @@ private func loc(_ key: String, alter: String? = nil) -> String {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 enum PPMenuCompletionField: String, CaseIterable {
-    case username, firstName, lastName, phone, country
+    case username, firstName, lastName, phone, country, avatar
 
     var titleKey: String { "user_menu_completion_" + rawValue }
     var symbol: String {
@@ -86,6 +86,7 @@ enum PPMenuCompletionField: String, CaseIterable {
         case .firstName, .lastName: return "person"
         case .phone: return "phone"
         case .country: return "globe"
+        case .avatar: return "person.crop.circle"
         }
     }
 }
@@ -95,16 +96,21 @@ struct PPMenuCompletionAssessment {
     let missing: [PPMenuCompletionField]
 
     init(username: String, firstName: String, lastName: String,
-         phone: String, countryID: Int) {
+         phone: String, countryID: Int, avatarURL: URL?) {
         func clean(_ value: String) -> String {
             value.trimmingCharacters(in: .whitespacesAndNewlines)
         }
+        let hasAvatar = avatarURL.map {
+            ["http", "https"].contains($0.scheme?.lowercased() ?? "") &&
+            !($0.host ?? "").isEmpty
+        } ?? false
         let fields: [(PPMenuCompletionField, Bool)] = [
             (.username, clean(username).count >= 3),
             (.firstName, !clean(firstName).isEmpty),
             (.lastName, !clean(lastName).isEmpty),
             (.phone, !clean(phone).isEmpty),
-            (.country, countryID > 0)
+            (.country, countryID > 0),
+            (.avatar, hasAvatar)
         ]
         missing = fields.filter { !$0.1 }.map { $0.0 }
     }
@@ -1008,24 +1014,24 @@ private struct PPProfileOverviewAvatar: View {
                         fallback
                     }
                 }
-                .frame(width: 100, height: 100)
+                .frame(width: 76, height: 76)
                 .clipShape(Circle())
 
                 Circle()
                     .strokeBorder(Color.ppPrimary.opacity(0.22), lineWidth: 2)
-                    .frame(width: 108, height: 108)
+                    .frame(width: 82, height: 82)
             }
-            .frame(width: 110, height: 110)
+            .frame(width: 84, height: 84)
             .overlay(alignment: .bottomTrailing) {
                 Image(systemName: "camera.fill")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color.ppPrimary)
-                    .frame(width: 34, height: 34)
+                    .frame(width: 30, height: 30)
                     .background(Color.ppSurfaceElevated, in: Circle())
                     .overlay(Circle().strokeBorder(Color.ppSurfaceBorder, lineWidth: 1))
-                    .padding(3)
+                    .padding(1)
             }
-            .contentShape(Circle())
+            .contentShape(Rectangle())
         }
         .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.985))
         .accessibilityLabel(loc("profile_overview_avatar_action"))
@@ -1561,16 +1567,17 @@ struct PPUserMenuPhoneView: View {
     }
 
     private var profileIdentityDetails: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: PPSpace.xs) {
+            HStack(alignment: .firstTextBaseline, spacing: PPSpace.xs) {
                 Text(verbatim: state.isLoggedIn ? state.displayName : loc("profile_overview_guest_name"))
                     .font(PPUserMenuFont.bold(size: PPMenuPhoneTypographyMetrics.identityTitle, relativeTo: .title2))
                     .foregroundStyle(Color.ppTextPrimary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
 
                 if state.isLoggedIn && state.isVerified {
                     Image(systemName: "checkmark.seal.fill")
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Color.ppPrimary)
                         .accessibilityLabel(loc("profile_overview_account_verified"))
                 }
@@ -1579,63 +1586,52 @@ struct PPUserMenuPhoneView: View {
             Text(verbatim: state.isLoggedIn ? state.profileHandle : loc("profile_overview_guest_handle"))
                 .font(PPUserMenuFont.regular(size: PPMenuPhoneTypographyMetrics.body, relativeTo: .subheadline))
                 .foregroundStyle(Color.ppTextSecondary)
-                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
                 .environment(\.layoutDirection, .leftToRight)
-
-            if state.isLoggedIn {
-                profileCountryIdentity
-            }
-
-            if state.isLoggedIn && !state.phoneNumber.isEmpty {
-                HStack(spacing: 7) {
-                    Image(systemName: "iphone")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(Color.ppPrimary)
-                        .accessibilityHidden(true)
-
-                    Text(verbatim: state.phoneNumber)
-                        .font(PPUserMenuFont.medium(size: 15, relativeTo: .body))
-                        .foregroundStyle(Color.ppTextPrimary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.82)
-                        .environment(\.layoutDirection, .leftToRight)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(Color.ppSurface.opacity(0.72), in: Capsule())
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var profilePhoneIdentity: some View {
+        HStack(spacing: PPSpace.sm) {
+            Image(systemName: "iphone")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Color.ppTextSecondary)
+                .accessibilityHidden(true)
+
+            Text(verbatim: state.phoneNumber)
+                .font(PPUserMenuFont.medium(size: 15, relativeTo: .body))
+                .foregroundStyle(Color.ppTextPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .environment(\.layoutDirection, .leftToRight)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private var profileCountryIdentity: some View {
         Button {
             onAction(.profileCountry)
         } label: {
-            HStack(spacing: 7) {
+            HStack(spacing: PPSpace.sm) {
                 Image(systemName: "globe")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(Color.ppTextSecondary)
                     .accessibilityHidden(true)
 
                 Text(verbatim: state.countryName.isEmpty
                      ? loc("profile_overview_country")
                      : state.countryName)
-                    .font(PPUserMenuFont.medium(size: 13.5, relativeTo: .footnote))
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .lineLimit(2)
+                    .font(PPUserMenuFont.medium(size: 15, relativeTo: .body))
+                    .foregroundStyle(Color.ppTextPrimary)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Image(systemName: "chevron.forward")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color.ppTextSecondary.opacity(0.8))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.ppPrimary)
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
             .frame(minHeight: 44, alignment: .leading)
-            .background(Color.ppSurface.opacity(0.48), in: Capsule())
-            .contentShape(Capsule())
+            .contentShape(Rectangle())
         }
         .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.99))
         .accessibilityElement(children: .ignore)
@@ -1647,29 +1643,60 @@ struct PPUserMenuPhoneView: View {
     }
 
     private var profileIdentityLayout: some View {
-        Group {
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
             if usesStackedLayout {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: PPSpace.sm) {
                     profileHeroAvatar
                     profileIdentityDetails
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                HStack(alignment: .center, spacing: 12) {
+                HStack(alignment: .center, spacing: PPSpace.md) {
                     profileHeroAvatar
                         .fixedSize(horizontal: true, vertical: true)
-
                     profileIdentityDetails
-                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            if state.isLoggedIn {
+                if usesStackedLayout {
+                    VStack(alignment: .leading, spacing: PPSpace.xs) {
+                        profileCountryIdentity
+                        if !state.phoneNumber.isEmpty {
+                            profilePhoneIdentity
+                        }
+                    }
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: PPSpace.md) {
+                            profileCountryIdentity
+                            if !state.phoneNumber.isEmpty {
+                                Spacer(minLength: PPSpace.sm)
+                                profilePhoneIdentity
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: PPSpace.xs) {
+                            profileCountryIdentity
+                            if !state.phoneNumber.isEmpty {
+                                profilePhoneIdentity
+                            }
+                        }
+                    }
+                }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var profileCompletionSummary: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .center, spacing: 12) {
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
+            HStack(alignment: .center, spacing: PPSpace.sm) {
+                if state.missingProfileFields.isEmpty {
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(Color.ppSuccess)
+                        .accessibilityHidden(true)
+                }
+
                 VStack(alignment: .leading, spacing: 2) {
                     Text(loc("profile_overview_profile_completion"))
                         .font(PPUserMenuFont.bold(size: 15.5, relativeTo: .body))
@@ -1678,39 +1705,31 @@ struct PPUserMenuPhoneView: View {
                     Text(loc(state.missingProfileFields.isEmpty
                              ? "user_menu_completion_done"
                              : "user_menu_completion_remaining"))
-                        .font(PPUserMenuFont.regular(size: 12.5, relativeTo: .caption))
+                        .font(PPUserMenuFont.regular(size: 13, relativeTo: .caption))
                         .foregroundStyle(Color.ppTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Spacer(minLength: 8)
+                Spacer(minLength: PPSpace.xs)
 
                 Text(profileCompletionText)
-                    .font(PPUserMenuFont.black(size: 24, relativeTo: .title2))
-                    .foregroundStyle(Color.ppPrimary)
+                    .font(PPUserMenuFont.bold(size: 21, relativeTo: .title2))
+                    .foregroundStyle(state.missingProfileFields.isEmpty ? Color.ppSuccess : Color.ppPrimary)
                     .monospacedDigit()
+                    .fixedSize()
             }
+            .accessibilityElement(children: .combine)
 
-            PPProfileOverviewProgressBar(value: state.profileCompletion)
-
-            profileCompletionNudge
+            if !state.missingProfileFields.isEmpty {
+                PPProfileOverviewProgressBar(value: state.profileCompletion)
+                profileCompletionNudge
+            }
         }
     }
 
     @ViewBuilder
     private var profileCompletionNudge: some View {
-        if state.missingProfileFields.isEmpty {
-            HStack(spacing: 8) {
-                Image(systemName: "checkmark.seal.fill")
-                    .foregroundStyle(Color.ppSuccess)
-                    .accessibilityHidden(true)
-
-                Text(loc("user_menu_completion_done"))
-                    .font(PPUserMenuFont.medium(size: 13.5, relativeTo: .footnote))
-                    .foregroundStyle(Color.ppSuccess)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } else {
+        if !state.missingProfileFields.isEmpty {
             HStack(alignment: .center, spacing: 9) {
                 Image(systemName: state.missingProfileFields.first?.symbol ?? "person.crop.circle.badge.questionmark")
                     .font(.system(size: 16, weight: .medium))
@@ -1762,7 +1781,7 @@ struct PPUserMenuPhoneView: View {
 
     private var profileHeroCard: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 13) {
+            VStack(spacing: PPSpace.md) {
                 profileIdentityLayout
 
                 if state.isLoggedIn {
@@ -1791,16 +1810,11 @@ struct PPUserMenuPhoneView: View {
             }
             .padding(.horizontal, PPMenuPhoneSurfaceTokens.cardPadding)
             .padding(.top, PPMenuPhoneSurfaceTokens.cardPadding)
-            .padding(.bottom, 14)
-
-            Rectangle()
-                .fill(Color.ppSurfaceBorder.opacity(0.78))
-                .frame(height: 1)
-                .padding(.horizontal, PPMenuPhoneSurfaceTokens.cardPadding)
+            .padding(.bottom, PPSpace.md)
 
             profileQuickActionsContent
-                .padding(.horizontal, 6)
-                .padding(.vertical, 6)
+                .padding(.horizontal, PPSpace.md)
+                .padding(.bottom, PPSpace.md)
         }
         .background(Color.ppMenuCardSurface, in: RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.hero, style: .continuous))
         .overlay {
@@ -1822,123 +1836,139 @@ struct PPUserMenuPhoneView: View {
         profileHeroCard
     }
 
+    // ORION workspace dock: three equal destinations, one tap each.
+    // Reflow rather than compress the Arabic or English labels.
     private var profileQuickActionsContent: some View {
         Group {
             if usesStackedLayout {
-                VStack(spacing: 0) {
-                    profileShortcutButton(
-                        symbol: "square.and.pencil",
-                        title: loc("profile_overview_edit_profile"),
-                        tint: Color.ppMenuProfileAccent
-                    ) { onAction(state.isLoggedIn ? .profile : .login) }
+                VStack(spacing: PPSpace.sm) {
+                    profileShortcutButtons(stacked: true)
+                }
+            } else if #available(iOS 16.0, *) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: PPSpace.sm) {
+                        profileShortcutButtons(stacked: false)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
 
-                    Divider().padding(.horizontal, 12)
-
-                    profileShortcutButton(
-                        symbol: "mappin.and.ellipse",
-                        title: loc("profile_overview_saved_addresses"),
-                        tint: Color.ppMenuAddressAccent
-                    ) { onAction(state.isLoggedIn ? .savedAddresses : .login) }
-
-                    Divider().padding(.horizontal, 12)
-
-                    profileShortcutButton(
-                        symbol: "pawprint",
-                        title: loc("profile_overview_my_pets"),
-                        tint: Color.ppMenuPetsAccent
-                    ) { onAction(state.isLoggedIn ? .pets : .login) }
+                    VStack(spacing: PPSpace.sm) {
+                        profileShortcutButtons(stacked: true)
+                    }
                 }
             } else {
-                HStack(spacing: 0) {
-                    profileShortcutButton(
-                        symbol: "square.and.pencil",
-                        title: loc("profile_overview_edit_profile"),
-                        tint: Color.ppMenuProfileAccent
-                    ) { onAction(state.isLoggedIn ? .profile : .login) }
-
-                    Rectangle()
-                        .fill(Color.ppSurfaceBorder)
-                        .frame(width: 1, height: 46)
-
-                    profileShortcutButton(
-                        symbol: "mappin.and.ellipse",
-                        title: loc("profile_overview_saved_addresses"),
-                        tint: Color.ppMenuAddressAccent
-                    ) { onAction(state.isLoggedIn ? .savedAddresses : .login) }
-
-                    Rectangle()
-                        .fill(Color.ppSurfaceBorder)
-                        .frame(width: 1, height: 46)
-
-                    profileShortcutButton(
-                        symbol: "pawprint",
-                        title: loc("profile_overview_my_pets"),
-                        tint: Color.ppMenuPetsAccent
-                    ) { onAction(state.isLoggedIn ? .pets : .login) }
+                VStack(spacing: PPSpace.sm) {
+                    profileShortcutButtons(stacked: true)
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func profileShortcutButtons(stacked: Bool) -> some View {
+        profileShortcutButton(
+            symbol: "square.and.pencil",
+            title: loc("profile_overview_edit_profile"),
+            tint: Color.ppMenuProfileAccent,
+            identifier: "menu.hero.shortcut.profile",
+            stacked: stacked
+        ) { onAction(state.isLoggedIn ? .profile : .login) }
+
+        profileShortcutButton(
+            symbol: "mappin.and.ellipse",
+            title: loc("profile_overview_saved_addresses"),
+            tint: Color.ppMenuAddressAccent,
+            identifier: "menu.hero.shortcut.addresses",
+            stacked: stacked
+        ) { onAction(state.isLoggedIn ? .savedAddresses : .login) }
+
+        profileShortcutButton(
+            symbol: "pawprint",
+            title: loc("profile_overview_my_pets"),
+            tint: Color.ppMenuPetsAccent,
+            identifier: "menu.hero.shortcut.pets",
+            stacked: stacked
+        ) { onAction(state.isLoggedIn ? .pets : .login) }
     }
 
     private func profileShortcutButton(
         symbol: String,
         title: String,
         tint: Color,
+        identifier: String,
+        stacked: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        Button {
+        let shape = RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
+        let glyph = Image(systemName: symbol)
+            .font(.system(size: 23, weight: .medium))
+            .foregroundStyle(tint)
+            .frame(width: 28, height: 28, alignment: .leading)
+            .accessibilityHidden(true)
+        let direction = Image(systemName: "chevron.forward")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(Color.ppTextSecondary)
+            .accessibilityHidden(true)
+
+        return Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             action()
         } label: {
             Group {
-                if usesStackedLayout {
-                    HStack(spacing: 10) {
-                        Image(systemName: symbol)
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(tint)
-                            .frame(width: 34, height: 34)
-                            .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.icon, style: .continuous))
-                            .accessibilityHidden(true)
-
+                if stacked {
+                    HStack(spacing: PPSpace.md) {
+                        glyph
                         Text(verbatim: title)
                             .font(PPUserMenuFont.bold(size: 15, relativeTo: .body))
                             .foregroundStyle(Color.ppTextPrimary)
                             .multilineTextAlignment(.leading)
-
-                        Spacer(minLength: 0)
-
-                        Image(systemName: "chevron.forward")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(tint)
-                            .accessibilityHidden(true)
-                    }
-                    .frame(minHeight: 50)
-                } else {
-                    VStack(spacing: 7) {
-                        Image(systemName: symbol)
-                            .font(.system(size: 19, weight: .semibold))
-                            .foregroundStyle(tint)
-                            .frame(width: 36, height: 36)
-                            .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.icon, style: .continuous))
-                            .accessibilityHidden(true)
-
-                        Text(verbatim: title)
-                            .font(PPUserMenuFont.bold(size: 13.5, relativeTo: .footnote))
-                            .foregroundStyle(Color.ppTextPrimary)
-                            .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: PPSpace.xs)
+                        direction
                     }
-                    .frame(maxWidth: .infinity, minHeight: 78)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                } else {
+                    VStack(alignment: .leading, spacing: PPSpace.sm) {
+                        HStack(alignment: .center, spacing: PPSpace.xs) {
+                            glyph
+                            Spacer(minLength: PPSpace.xs)
+                            direction
+                        }
+                        Text(verbatim: title)
+                            .font(PPUserMenuFont.bold(size: 14, relativeTo: .footnote))
+                            .foregroundStyle(Color.ppTextPrimary)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, minHeight: 34, alignment: .bottomLeading)
+                    }
+                    .frame(minWidth: 66, idealWidth: 76, maxWidth: .infinity, alignment: .leading)
+                    .frame(maxHeight: .infinity, alignment: .topLeading)
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
+            .padding(PPSpace.sm)
+            .background {
+                // A solid semantic base makes contrast independent of backdrop.
+                // The accent wash distinguishes destinations without heavy glass/blur.
+                shape.fill(Color.ppSurfaceElevated)
+                    .overlay {
+                        shape.fill(
+                            LinearGradient(
+                                colors: [tint.opacity(0.15), tint.opacity(0.035)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                    }
+            }
+            .overlay {
+                shape.strokeBorder(tint.opacity(contrast == .increased ? 0.65 : 0.23), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+            .contentShape(shape)
         }
-        .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.99))
+        .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.98))
         .accessibilityLabel(title)
         .accessibilityHint(loc("profile_overview_open_hint"))
+        .accessibilityIdentifier(identifier)
     }
 
     private func profileSectionHeader(title: String, subtitle: String, symbol: String) -> some View {
@@ -3237,6 +3267,12 @@ public final class PPUserMenuHostingController: UIViewController {
         registerLanguageNotifications()
         NotificationCenter.default.addObserver(
             self,
+            selector: #selector(handleCurrentUserDidSync),
+            name: NSNotification.Name("PPUserManagerDidSyncCurrentUserNotification"),
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
             selector: #selector(refreshNotificationAuthorization),
             name: UIApplication.didBecomeActiveNotification,
             object: nil
@@ -3257,6 +3293,12 @@ public final class PPUserMenuHostingController: UIViewController {
             name: NSNotification.Name("PPLanguageDidChangeNotification"),
             object: nil
         )
+    }
+
+    @objc private func handleCurrentUserDidSync() {
+        DispatchQueue.main.async { [weak self] in
+            self?.refreshState()
+        }
     }
 
     @objc private func handleLanguageDidChange() {
@@ -3322,9 +3364,10 @@ public final class PPUserMenuHostingController: UIViewController {
                 : username
 
             // Score the actual account data, never the device's inferred country.
+            let avatarURL = user.userImageUrl
             let completion = PPMenuCompletionAssessment(
                 username: username, firstName: firstName, lastName: lastName,
-                phone: phone, countryID: savedCountryID
+                phone: phone, countryID: savedCountryID, avatarURL: avatarURL
             )
 
             state.displayName = !bestName.isEmpty ? bestName : "Pure Pets"
@@ -3335,7 +3378,7 @@ public final class PPUserMenuHostingController: UIViewController {
             state.countryName = country
             state.missingProfileFields = completion.missing
             state.isVerified = user.isVerified
-            state.avatarURL = user.userImageUrl
+            state.avatarURL = avatarURL
             state.metaInfo = !email.isEmpty ? email : phone
             state.isProductionActive = (user.prodectionStatus.lowercased() == "active")
         } else {

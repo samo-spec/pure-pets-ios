@@ -61,12 +61,7 @@ public struct PPUserMapper: Sendable {
       ),
       phoneNumber: profile.ppString(["MobileNo", "phoneNumber", "mobile"]),
       about: profile.ppString(["UserAbout", "about", "bio"]),
-      avatarURL: authUser.photoURL
-        ?? profile.ppString([
-          "UserImageUrl", "UserImageURL", "photoURL", "photoUrl", "avatarURL", "avatarUrl",
-          "avatar", "userImageUrl", "userImageURL", "profileImageUrl", "profileImageURL",
-          "photo", "picture", "image",
-        ]).flatMap(URL.init(string:)),
+      avatarURL: Self.resolveAvatarURL(profile: profile, authPhotoURL: authUser.photoURL),
       presence: mapPresence(profile),
       countryID: profile.ppInt(["CountryID", "countryID"]),
       reputation: mapReputation(profile),
@@ -78,6 +73,30 @@ public struct PPUserMapper: Sendable {
     let access = mapAccess(
       profile: profile, permissions: remote.permissions, token: token, fetchedAt: fetchedAt)
     return PPCurrentUserSnapshot(user: user, access: access, profile: profile)
+  }
+
+  /// An explicitly present canonical photo is authoritative, including an
+  /// empty string or null written by the remove-photo transaction. Never let a
+  /// previously captured Auth photo or legacy alias resurrect that removal.
+  public static func resolveAvatarURL(profile: PPDocument, authPhotoURL: URL? = nil) -> URL? {
+    func valid(_ value: String?) -> URL? {
+      guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !value.isEmpty, let url = URL(string: value),
+            ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+            let host = url.host, !host.isEmpty else { return nil }
+      return url
+    }
+    for key in ["UserImageUrl", "photoURL", "photoUrl"] {
+      if let explicit = profile[key] {
+        return valid(explicit.stringValue)
+      }
+    }
+    if let authPhotoURL, let url = valid(authPhotoURL.absoluteString) { return url }
+    for key in ["UserImageURL", "avatarURL", "avatarUrl", "avatar", "userImageUrl",
+                "userImageURL", "profileImageUrl", "profileImageURL", "photo", "picture", "image"] {
+      if let url = valid(profile[key]?.stringValue) { return url }
+    }
+    return nil
   }
 
   private func mapPresence(_ profile: PPDocument) -> PPUser.Presence {

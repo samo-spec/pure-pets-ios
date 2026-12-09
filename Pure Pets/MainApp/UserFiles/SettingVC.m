@@ -23,6 +23,9 @@
 
 static NSString *const kSettingsMessagesPrivacyKey = @"messagesPrivacyValue";
 static NSString *const kSettingsNotificationsKey   = @"notificationsSet";
+static NSString *const kSettingsShowProductProvidersAvailabilityKey = @"PPShowProductProviders";
+static NSString *const kSettingsUserShowProductProvidersKey = @"PPUserShowProductProviders";
+static NSString *const kSettingsProductProvidersAvailabilityDidChange = @"PPShowProductProvidersAvailabilityDidChange";
 NSString * const PPThemePreferenceDidChangeNotification = @"PPThemePreferenceDidChangeNotification";
 
 // MARK: Legal URLs — update these to the production website URLs when available.
@@ -3074,6 +3077,29 @@ static NSString *const kStorageMeterCellID  = @"PPStorageMeterCell";
     experience.rows = @[themeRow, accentRow, languageRow];
     [allSections addObject:experience];
 
+    PPSettingsSectionModel *marketplace = [PPSettingsSectionModel new];
+    marketplace.headerTitle = PPSettingsLocalizedString(@"settings_marketplace_preferences_title", @"Marketplace");
+
+    BOOL productProvidersAvailable = [self.prefs boolForKey:kSettingsShowProductProvidersAvailabilityKey];
+    BOOL userWantsProductProviders = [self pp_boolPreferenceForKey:kSettingsUserShowProductProvidersKey defaultValue:YES];
+
+    PPSettingsRowModel *productProvidersRow = [PPSettingsRowModel new];
+    productProvidersRow.type = PPSettingsRowTypeToggle;
+    productProvidersRow.title = PPSettingsLocalizedString(@"settings_show_product_providers_title", @"Show Product Providers");
+    productProvidersRow.subtitle = productProvidersAvailable
+        ? PPSettingsLocalizedString(@"settings_show_product_providers_subtitle", @"Show the provider identity above eligible product images.")
+        : PPSettingsLocalizedString(@"settings_show_product_providers_unavailable", @"This feature is currently unavailable. Your preference will be remembered.");
+    productProvidersRow.iconName = @"storefront.fill";
+    productProvidersRow.enabled = productProvidersAvailable;
+    productProvidersRow.toggleEnabled = productProvidersAvailable;
+    productProvidersRow.toggleValue = productProvidersAvailable && userWantsProductProviders;
+    productProvidersRow.disabledHint = PPSettingsLocalizedString(@"settings_show_product_providers_admin_disabled_hint", @"Product provider display is currently controlled by Pure Pets.");
+    productProvidersRow.onToggle = ^(BOOL isOn) {
+        [weakSelf.prefs setBool:isOn forKey:kSettingsUserShowProductProvidersKey];
+    };
+    marketplace.rows = @[productProvidersRow];
+    [allSections addObject:marketplace];
+
     PPSettingsSectionModel *privacy = [PPSettingsSectionModel new];
     privacy.headerTitle = PPSettingsLocalizedString(@"settings_privacy_alerts_title", @"Privacy & Alerts");
     BOOL privacyControlsEnabled = PPIsUserLoggedIn;
@@ -4639,9 +4665,22 @@ forRowAtIndexPath:(NSIndexPath *)indexPath
                                              selector:@selector(pp_handleAppWillEnterForeground)
                                                  name:UIApplicationWillEnterForegroundNotification
                                                object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(pp_handleProductProviderAvailabilityDidChange:)
+                                                 name:kSettingsProductProvidersAvailabilityDidChange
+                                               object:nil];
 }
 
 - (void)pp_handleAppWillEnterForeground { [self pp_refreshNotificationStatusAsync]; }
+
+- (void)pp_handleProductProviderAvailabilityDidChange:(NSNotification *)notification
+{
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!self.isViewLoaded || !self.view.window) return;
+        [self pp_buildSections];
+        [self.tableView reloadData];
+    });
+}
 
 - (void)pp_refreshNotificationStatusAsync
 {

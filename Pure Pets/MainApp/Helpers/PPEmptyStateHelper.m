@@ -161,6 +161,10 @@ static const void *kPPEmptyStateTokenKey = &kPPEmptyStateTokenKey;
 
 + (void)removeEmptyStateFromListView:(UIView *)listView
 {
+    // Callers may be transitioning between legacy and SwiftUI-backed surfaces.
+    // A missing list view has no empty state to invalidate or remove.
+    if (!listView) return;
+
     // Synchronously increment token to invalidate any pending delayed show blocks immediately
     NSNumber *token = objc_getAssociatedObject(listView, kPPEmptyStateTokenKey);
     NSInteger newToken = token.integerValue + 1;

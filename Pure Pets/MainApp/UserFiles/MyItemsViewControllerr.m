@@ -17,6 +17,8 @@
 #import "PPImageLoaderManager.h"
 #import "UserManager.h"
 #import "PPUniversalCell.h"
+#import "PPUniversalCellHelper.h"
+#import "PPAlertHelper.h"
 #import "AddAdoptPetViewController.h"
 #import "CitiesManager.h"
 #import "AppManager.h"
@@ -24,9 +26,10 @@
 #import "AddNewAd.h"
 #import "AddNewAccessory.h"
 #import "AccessViewerVC.h"
+#import "CartManager.h"
+#import "CartItem.h"
 #import <Pure_Pets-Swift.h>
 
-static CGFloat const PPMyItemsColumnHeight = 332.0;
 static CGFloat const PPMyItemsGridInteritemSpacing = 10.0;
 static CGFloat const PPMyItemsGridVerticalSpacing = 12.0;
 static CGFloat const PPMyItemsMyAdsHorizontalInset = 12.0;
@@ -109,7 +112,7 @@ static UIColor *PPMyItemsAccentColor(void)
     _titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     _titleLabel.font = PPMyItemsScaledFont([GM boldFontWithSize:22.0], UIFontTextStyleTitle2);
     _titleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
-    _titleLabel.textAlignment = [Language alignmentForCurrentLanguage];
+    _titleLabel.textAlignment = NSTextAlignmentCenter;
     _titleLabel.accessibilityTraits |= UIAccessibilityTraitHeader;
     _titleLabel.numberOfLines = 0;
     _titleLabel.adjustsFontForContentSizeCategory = YES;
@@ -118,7 +121,7 @@ static UIColor *PPMyItemsAccentColor(void)
     _subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     _subtitleLabel.font = PPMyItemsScaledFont([GM MidFontWithSize:15.0], UIFontTextStyleBody);
     _subtitleLabel.textColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
-    _subtitleLabel.textAlignment = [Language alignmentForCurrentLanguage];
+    _subtitleLabel.textAlignment = NSTextAlignmentCenter;
     _subtitleLabel.numberOfLines = 0;
     _subtitleLabel.adjustsFontForContentSizeCategory = YES;
 
@@ -153,7 +156,7 @@ static UIColor *PPMyItemsAccentColor(void)
         [[UIStackView alloc] initWithArrangedSubviews:@[_iconPlate, textStack, _actionButton]];
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     stack.axis = UILayoutConstraintAxisVertical;
-    stack.alignment = UIStackViewAlignmentLeading;
+    stack.alignment = UIStackViewAlignmentCenter;
     stack.spacing = PPSpaceBase;
 
     UIScrollView *scroll = [UIScrollView new];
@@ -197,7 +200,7 @@ static UIColor *PPMyItemsAccentColor(void)
         [_iconView.heightAnchor constraintEqualToConstant:25.0],
         [textStack.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
         minimumActionHeight,
-        [_actionButton.widthAnchor constraintLessThanOrEqualToAnchor:stack.widthAnchor]
+        [_actionButton.widthAnchor constraintEqualToAnchor:stack.widthAnchor]
     ]];
 
     return self;
@@ -218,6 +221,7 @@ static UIColor *PPMyItemsAccentColor(void)
     self.titleLabel.text = title;
     self.subtitleLabel.text = subtitle;
     [self.actionButton removeTarget:nil action:NULL forControlEvents:UIControlEventTouchUpInside];
+    [self.actionButton addTarget:self action:@selector(pp_touchUp) forControlEvents:UIControlEventTouchUpInside];
     BOOL showsAction = actionTitle.length > 0 && target && action;
     self.actionButton.hidden = !showsAction;
     if (showsAction) {
@@ -379,7 +383,7 @@ static UIColor *PPMyItemsAccentColor(void)
 
 @interface MyItemsViewController () <
     UICollectionViewDataSource,
-    UICollectionViewDelegate,
+    UICollectionViewDelegateFlowLayout,
     PPUniversalCellDelegate,
     AddNewAdDelegate
 >
@@ -393,7 +397,11 @@ static UIColor *PPMyItemsAccentColor(void)
 @property (nonatomic, strong) PPMyItemsStateView *stateView;
 
 @property (nonatomic, strong) UIView *headerView;
+@property (nonatomic, strong) UIStackView *headerIdentityRow;
 @property (nonatomic, strong) UILabel *resultLabel;
+@property (nonatomic, strong) NSMutableSet<NSString *> *pendingFavoriteRemovals;
+@property (nonatomic, strong) NSMutableSet<NSString *> *pendingCartAdds;
+@property (nonatomic, strong) UIButton *refreshButton;
 
 @property (nonatomic, assign) PPMyItemsContentState contentState;
 @property (nonatomic, strong, nullable) NSError *contentError;
@@ -420,6 +428,8 @@ static UIColor *PPMyItemsAccentColor(void)
         _items = @[];
         _rawItems = @[];
         _pendingEntranceIndexPaths = [NSMutableSet set];
+        _pendingFavoriteRemovals = [NSMutableSet set];
+        _pendingCartAdds = [NSMutableSet set];
     }
     return self;
 }
@@ -429,7 +439,7 @@ static UIColor *PPMyItemsAccentColor(void)
     self = [self initWithMode:mode];
     if (self) {
         if (viewType == ViewTypeAccess || viewType == ViewTypeFood) {
-            _viewType = ViewTypeAds;
+            _viewType = mode == MyItemsModeFavorites ? ViewTypeAccess : ViewTypeAds;
         } else {
             _viewType = viewType;
         }
@@ -482,7 +492,7 @@ static UIColor *PPMyItemsAccentColor(void)
         return;
     }
 
-    NSString *title = kLang(@"myfavTitle");
+    NSString *title = kLang(@"myitems_dock_title");
     BOOL isNavigationRoot =
         self.navigationController.viewControllers.firstObject == self;
     BOOL shouldHideBackButton =
@@ -493,7 +503,8 @@ static UIColor *PPMyItemsAccentColor(void)
                       title:title
                    showBack:!shouldHideBackButton];
 
-    if (self.hasLoadedOnce && self.contentState != PPMyItemsContentStateLoading) {
+    if ((self.hasLoadedOnce && self.contentState != PPMyItemsContentStateLoading) ||
+        (self.contentState == PPMyItemsContentStateSignedOut && [UserManager sharedManager].currentUser.ID.length > 0)) {
         [self fetchDataForCurrentSegment];
     }
 }
@@ -553,58 +564,85 @@ static UIColor *PPMyItemsAccentColor(void)
 
 - (void)setupHeader
 {
-    NSTextAlignment alignment = [Language alignmentForCurrentLanguage];
     UIView *header = [UIView new];
     header.translatesAutoresizingMaskIntoConstraints = NO;
-    header.backgroundColor = UIColor.clearColor;
     header.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    header.accessibilityIdentifier = @"myitems.hero.surface";
+    header.accessibilityIdentifier = @"myitems.library.header";
     [self.view addSubview:header];
     self.headerView = header;
 
-    // Saved Library: a compact, editorial heading rather than a decorative hero card.
-    UILabel *titleLabel = [UILabel new];
-    titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    titleLabel.font = PPMyItemsScaledFont([GM boldFontWithSize:27.0], UIFontTextStyleTitle1);
-    titleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
-    titleLabel.textAlignment = alignment;
-    titleLabel.numberOfLines = 0;
-    titleLabel.adjustsFontForContentSizeCategory = YES;
-    titleLabel.text = kLang(@"myitems_hero_title_fav");
-    titleLabel.accessibilityTraits |= UIAccessibilityTraitHeader;
+    UIView *plate = [UIView new];
+    plate.translatesAutoresizingMaskIntoConstraints = NO;
+    plate.backgroundColor = [PPMyItemsAccentColor() colorWithAlphaComponent:0.09];
+    PPApplyContinuousCorners(plate, PPCornerSmall);
+    UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"heart.fill"
+        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:19 weight:UIImageSymbolWeightMedium]]];
+    icon.tintColor = PPMyItemsAccentColor();
+    icon.contentMode = UIViewContentModeScaleAspectFit;
+    icon.translatesAutoresizingMaskIntoConstraints = NO;
+    icon.isAccessibilityElement = NO;
+    [plate addSubview:icon];
 
-    UILabel *resultLabel = [UILabel new];
-    resultLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    resultLabel.font = PPMyItemsScaledFont([GM MidFontWithSize:14.0], UIFontTextStyleSubheadline);
-    resultLabel.textColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
-    resultLabel.textAlignment = alignment;
-    resultLabel.numberOfLines = 0;
-    resultLabel.adjustsFontForContentSizeCategory = YES;
-    resultLabel.accessibilityTraits = UIAccessibilityTraitUpdatesFrequently;
-    self.resultLabel = resultLabel;
-
-    UIStackView *identity = [[UIStackView alloc] initWithArrangedSubviews:@[titleLabel, resultLabel]];
-    identity.translatesAutoresizingMaskIntoConstraints = NO;
+    UILabel *caption = [UILabel new];
+    caption.font = PPMyItemsScaledFont([GM boldFontWithSize:18], UIFontTextStyleHeadline);
+    caption.adjustsFontForContentSizeCategory = YES;
+    caption.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
+    caption.text = kLang(@"myitems_orion_library");
+    caption.numberOfLines = 0;
+    caption.accessibilityTraits |= UIAccessibilityTraitHeader;
+    UILabel *result = [UILabel new];
+    result.font = PPMyItemsScaledFont([GM MidFontWithSize:14], UIFontTextStyleSubheadline);
+    result.adjustsFontForContentSizeCategory = YES;
+    result.textColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
+    result.numberOfLines = 0;
+    result.accessibilityTraits = UIAccessibilityTraitUpdatesFrequently;
+    self.resultLabel = result;
+    UIStackView *identity = [[UIStackView alloc] initWithArrangedSubviews:@[caption, result]];
     identity.axis = UILayoutConstraintAxisVertical;
-    identity.alignment = UIStackViewAlignmentFill;
-    identity.spacing = PPSpaceXS;
-    [header addSubview:identity];
+    identity.spacing = 2;
+    [identity setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+
+    UIButton *refresh = [UIButton buttonWithType:UIButtonTypeSystem];
+    refresh.translatesAutoresizingMaskIntoConstraints = NO;
+    refresh.tintColor = PPMyItemsAccentColor();
+    [refresh setImage:[UIImage systemImageNamed:@"arrow.clockwise"] forState:UIControlStateNormal];
+    refresh.backgroundColor = AppForgroundColr ?: UIColor.secondarySystemBackgroundColor;
+    PPApplyContinuousCorners(refresh, PPCornerSmall);
+    refresh.accessibilityLabel = kLang(@"myitems_refresh_accessibility");
+    [refresh addTarget:self action:@selector(refreshTriggered) forControlEvents:UIControlEventTouchUpInside];
+    self.refreshButton = refresh;
+
+    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[plate, identity, refresh]];
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    row.axis = UILayoutConstraintAxisHorizontal;
+    row.alignment = UIStackViewAlignmentCenter;
+    row.spacing = PPSpaceSM;
+    [header addSubview:row];
+    self.headerIdentityRow = row;
 
     CGFloat inset = [self pp_horizontalContentInset];
     [NSLayoutConstraint activateConstraints:@[
-        [header.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:PPSpaceMD],
+        [header.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:PPSpaceSM],
         [header.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:inset],
         [header.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-inset],
-        [identity.topAnchor constraintEqualToAnchor:header.topAnchor],
-        [identity.leadingAnchor constraintEqualToAnchor:header.leadingAnchor],
-        [identity.trailingAnchor constraintEqualToAnchor:header.trailingAnchor]
+        [row.topAnchor constraintEqualToAnchor:header.topAnchor],
+        [row.leadingAnchor constraintEqualToAnchor:header.leadingAnchor],
+        [row.trailingAnchor constraintEqualToAnchor:header.trailingAnchor],
+        [plate.widthAnchor constraintEqualToConstant:44],
+        [plate.heightAnchor constraintEqualToConstant:44],
+        [icon.centerXAnchor constraintEqualToAnchor:plate.centerXAnchor],
+        [icon.centerYAnchor constraintEqualToAnchor:plate.centerYAnchor],
+        [icon.widthAnchor constraintEqualToConstant:24],
+        [icon.heightAnchor constraintEqualToConstant:24],
+        [refresh.widthAnchor constraintEqualToConstant:44],
+        [refresh.heightAnchor constraintEqualToConstant:44]
     ]];
 }
 
 - (void)setupSegmentedControl
 {
     // All was previously an invisible default; expose the same existing data mode.
-    NSArray<NSString *> *titles = @[kLang(@"All"), kLang(@"Ads"), kLang(@"For Adoption")];
+    NSArray<NSString *> *titles = @[kLang(@"All"), kLang(@"Ads"), kLang(@"For Adoption"), kLang(@"myitems_orion_products")];
     self.segmentedControl = [[UISegmentedControl alloc] initWithItems:titles];
     self.segmentedControl.translatesAutoresizingMaskIntoConstraints = NO;
     self.segmentedControl.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
@@ -614,7 +652,7 @@ static UIColor *PPMyItemsAccentColor(void)
     [self.headerView addSubview:self.segmentedControl];
 
     [NSLayoutConstraint activateConstraints:@[
-        [self.segmentedControl.topAnchor constraintEqualToAnchor:self.resultLabel.bottomAnchor constant:PPSpaceBase],
+        [self.segmentedControl.topAnchor constraintEqualToAnchor:self.headerIdentityRow.bottomAnchor constant:PPSpaceMD],
         [self.segmentedControl.leadingAnchor constraintEqualToAnchor:self.headerView.leadingAnchor],
         [self.segmentedControl.trailingAnchor constraintEqualToAnchor:self.headerView.trailingAnchor],
         [self.segmentedControl.heightAnchor constraintGreaterThanOrEqualToConstant:48.0],
@@ -622,7 +660,7 @@ static UIColor *PPMyItemsAccentColor(void)
     ]];
 
     self.segmentedControl.selectedSegmentIndex = self.showsAllFavoriteCategories ? 0
-        : (self.viewType == ViewTypeAdopt ? 2 : 1);
+        : (self.viewType == ViewTypeAdopt ? 2 : (self.viewType == ViewTypeAccess || self.viewType == ViewTypeFood ? 3 : 1));
     self.segmentedControl.accessibilityLabel = kLang(@"myitems_segment_accessibility");
 }
 
@@ -630,16 +668,16 @@ static UIColor *PPMyItemsAccentColor(void)
 {
     self.collectionView =
         [[UICollectionView alloc] initWithFrame:CGRectZero
-                           collectionViewLayout:[self createCompositionalLayout]];
+                           collectionViewLayout:[self createFavoritesLayout]];
     self.collectionView.translatesAutoresizingMaskIntoConstraints = NO;
     self.collectionView.delegate = self;
     self.collectionView.dataSource = self;
     self.collectionView.backgroundColor = UIColor.clearColor;
     self.collectionView.alwaysBounceVertical = YES;
-    self.collectionView.showsVerticalScrollIndicator = NO;
+    self.collectionView.showsVerticalScrollIndicator = YES;
     self.collectionView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
-    self.collectionView.contentInset =
-        UIEdgeInsetsMake(0.0, 0.0, PPSpaceXL + self.view.safeAreaInsets.bottom, 0.0);
+    self.collectionView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    self.collectionView.contentInset = UIEdgeInsetsMake(0, 0, PPSpaceXL, 0);
 
     [PPUniversalCell pp_registerInCollectionView:self.collectionView];
     [self.collectionView registerClass:PPMyItemsSkeletonCell.class
@@ -659,67 +697,74 @@ static UIColor *PPMyItemsAccentColor(void)
         [self.collectionView.topAnchor constraintEqualToAnchor:self.headerView.bottomAnchor],
         [self.collectionView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.collectionView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [self.collectionView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
+        [self.collectionView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor]
     ]];
 }
 
-- (UICollectionViewCompositionalLayout *)createCompositionalLayout
+- (UICollectionViewFlowLayout *)createFavoritesLayout
 {
-    __weak typeof(self) weakSelf = self;
-    return [[UICollectionViewCompositionalLayout alloc]
-        initWithSectionProvider:^NSCollectionLayoutSection * _Nullable(
-            __unused NSInteger sectionIndex,
-            id<NSCollectionLayoutEnvironment> layoutEnvironment) {
-        __strong typeof(weakSelf) strongSelf = weakSelf;
-        CGFloat interItemSpacing = PPMyItemsGridInteritemSpacing;
-        CGFloat itemHeight = PPMyItemsColumnHeight;
-        CGFloat horizontalInset = strongSelf
-            ? [strongSelf pp_horizontalContentInset]
-            : PPScreenMargin;
-        CGFloat containerWidth = layoutEnvironment.container.contentSize.width;
-        if (containerWidth <= 0.0) {
-            containerWidth = CGRectGetWidth(UIScreen.mainScreen.bounds);
-        }
-        CGFloat availableWidth =
-            MAX(1.0, containerWidth - (horizontalInset * 2.0) - interItemSpacing);
-        CGFloat itemWidth = floor(availableWidth / 2.0);
+    UICollectionViewFlowLayout *layout = [UICollectionViewFlowLayout new];
+    layout.minimumInteritemSpacing = PPMyItemsGridInteritemSpacing;
+    layout.minimumLineSpacing = PPMyItemsGridVerticalSpacing;
+    layout.estimatedItemSize = CGSizeZero;
+    return layout;
+}
 
-        NSCollectionLayoutSize *itemSize =
-            [NSCollectionLayoutSize
-                sizeWithWidthDimension:[NSCollectionLayoutDimension absoluteDimension:itemWidth]
-                       heightDimension:[NSCollectionLayoutDimension fractionalHeightDimension:1.0]];
-        NSCollectionLayoutItem *item =
-            [NSCollectionLayoutItem itemWithLayoutSize:itemSize];
+- (CGFloat)pp_favoritesItemWidthForCollection:(UICollectionView *)collection
+{
+    CGFloat width = CGRectGetWidth(collection.bounds);
+    CGFloat available = MAX(1, width - 2 * [self pp_horizontalContentInset]);
+    BOOL accessibility = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
+    if (accessibility || available < 300) return available;
+    if (self.contentState == PPMyItemsContentStateContent && self.items.count == 1) {
+        return MIN(available, 300);
+    }
+    NSUInteger columns = available >= 690 ? 3 : 2;
+    return floor((available - (columns - 1) * PPMyItemsGridInteritemSpacing) / columns);
+}
 
-        NSCollectionLayoutSize *groupSize =
-            [NSCollectionLayoutSize
-                sizeWithWidthDimension:[NSCollectionLayoutDimension fractionalWidthDimension:1.0]
-                       heightDimension:[NSCollectionLayoutDimension absoluteDimension:itemHeight]];
-        NSCollectionLayoutGroup *group = nil;
+- (UIEdgeInsets)collectionView:(UICollectionView *)collectionView
+                        layout:(UICollectionViewLayout *)layout
+        insetForSectionAtIndex:(NSInteger)section
+{
+    CGFloat inset = [self pp_horizontalContentInset];
+    if (self.contentState == PPMyItemsContentStateContent && self.items.count == 1) {
+        inset = MAX(inset, floor((CGRectGetWidth(collectionView.bounds) -
+                    [self pp_favoritesItemWidthForCollection:collectionView]) / 2));
+    }
+    return UIEdgeInsetsMake(PPSpaceSM, inset, PPSpaceMD, inset);
+}
+
+- (CGSize)collectionView:(UICollectionView *)collectionView
+                  layout:(UICollectionViewLayout *)layout
+  sizeForItemAtIndexPath:(NSIndexPath *)indexPath
+{
+    CGFloat width = [self pp_favoritesItemWidthForCollection:collectionView];
+    CGFloat height = width + 145;
+    if (self.contentState == PPMyItemsContentStateLoading) {
+        return CGSizeMake(width, height);
+    }
+    if (indexPath.item < self.items.count) {
+        PPUniversalCellViewModel *model = self.items[indexPath.item];
         if (@available(iOS 16.0, *)) {
-            group =
-                [NSCollectionLayoutGroup horizontalGroupWithLayoutSize:groupSize
-                                                           repeatingSubitem:item
-                                                                    count:2];
-        } else {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-            group =
-                [NSCollectionLayoutGroup horizontalGroupWithLayoutSize:groupSize
-                                                                subitem:item
-                                                                  count:2];
-#pragma clang diagnostic pop
+            height = [PPUniversalCardHostingCell discoveryFittingHeightForViewModel:model
+                           width:width
+                           contentSizeCategory:self.traitCollection.preferredContentSizeCategory
+                           dataViewPresentation:NO];
+        } else if (UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory)) {
+            height = width + 320;
         }
-        group.interItemSpacing =
-            [NSCollectionLayoutSpacing fixedSpacing:interItemSpacing];
+    }
+    return CGSizeMake(width, MAX(1, ceil(height)));
+}
 
-        NSCollectionLayoutSection *section =
-            [NSCollectionLayoutSection sectionWithGroup:group];
-        section.contentInsets =
-            NSDirectionalEdgeInsetsMake(8.0, horizontalInset, PPSpaceXL, horizontalInset);
-        section.interGroupSpacing = PPMyItemsGridVerticalSpacing;
-        return section;
-    }];
+- (void)viewWillTransitionToSize:(CGSize)size
+       withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator
+{
+    [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+    [coordinator animateAlongsideTransition:^(__unused id<UIViewControllerTransitionCoordinatorContext> context) {
+        [self.collectionView.collectionViewLayout invalidateLayout];
+    } completion:nil];
 }
 
 - (void)setupStateView
@@ -759,7 +804,7 @@ static UIColor *PPMyItemsAccentColor(void)
 - (void)prepareItemEntrances
 {
     [self.pendingEntranceIndexPaths removeAllObjects];
-    NSUInteger count = MIN(self.items.count, 8);
+    NSUInteger count = self.mode == MyItemsModeFavorites || UIAccessibilityIsReduceMotionEnabled() ? 0 : MIN(self.items.count, 8);
     for (NSUInteger index = 0; index < count; index++) {
         [self.pendingEntranceIndexPaths addObject:[NSIndexPath indexPathForItem:index inSection:0]];
     }
@@ -770,11 +815,12 @@ static UIColor *PPMyItemsAccentColor(void)
 - (void)segmentChanged:(UISegmentedControl *)sender
 {
     NSInteger selected = sender.selectedSegmentIndex;
-    if (selected < 0 || selected > 2) {
+    if (selected < 0 || selected > 3) {
         return;
     }
     self.showsAllFavoriteCategories = selected == 0;
-    self.viewType = selected == 2 ? ViewTypeAdopt : ViewTypeAds;
+    self.viewType = selected == 3 ? ViewTypeAccess : (selected == 2 ? ViewTypeAdopt : ViewTypeAds);
+    [self.collectionView setContentOffset:CGPointZero animated:NO];
 
     UISelectionFeedbackGenerator *feedback = [UISelectionFeedbackGenerator new];
     [feedback selectionChanged];
@@ -806,6 +852,8 @@ static UIColor *PPMyItemsAccentColor(void)
     if (userID.length == 0) {
         self.requestGeneration += 1;
         self.contentError = nil;
+        self.rawItems = @[];
+        self.items = @[];
         [self finishRefreshControl];
         [self applyContentState:PPMyItemsContentStateSignedOut animated:YES];
         return;
@@ -886,6 +934,10 @@ static UIColor *PPMyItemsAccentColor(void)
         return;
     }
 
+    if (self.viewType == ViewTypeAdopt) {
+        [self pp_fetchSavedAdoptionPetsForUserID:userID completion:completion];
+        return;
+    }
     NSString *collection = @"";
     switch (self.viewType) {
         case ViewTypeAds:
@@ -939,6 +991,30 @@ static UIColor *PPMyItemsAccentColor(void)
     }];
 }
 
+- (void)pp_fetchSavedAdoptionPetsForUserID:(NSString *)userID
+                                    completion:(void (^)(NSArray *, NSError *))completion
+{
+    // Retain access to previously saved legacy records without creating new
+    // legacy documents. The server-owned Community list is the new authority.
+    [AdoptPetManager.shared fetchSavedPetsWithCompletion:^(NSArray<AdoptPetModel *> *canonical, NSError *canonicalError) {
+        if (![[UserManager sharedManager].currentUser.ID isEqualToString:userID]) {
+            completion(@[], canonicalError); return;
+        }
+        [PetAdManager fetchFavoriteAdIDsForUserID:userID collection:@"favoritesAdoptPets"
+            completion:^(NSArray<NSString *> *legacyIDs) {
+            NSMutableSet *known = [NSMutableSet set];
+            for (AdoptPetModel *pet in canonical) if (pet.documentID.length) [known addObject:pet.documentID];
+            NSMutableArray *remaining = [NSMutableArray array];
+            for (NSString *identifier in legacyIDs) if (![known containsObject:identifier]) [remaining addObject:identifier];
+            [AdoptPetManager.shared fetchPetsWithIDs:remaining completion:^(NSArray *legacy, NSError *legacyError) {
+                NSMutableArray *combined = [NSMutableArray arrayWithArray:canonical ?: @[]];
+                [combined addObjectsFromArray:legacy ?: @[]];
+                completion(combined.copy, combined.count ? nil : (canonicalError ?: legacyError));
+            }];
+        }];
+    }];
+}
+
 - (void)fetchAllFavoritesForUserID:(NSString *)userID
                            request:(NSUInteger)request
                         completion:(void (^)(NSArray *, NSError *))completion
@@ -981,19 +1057,10 @@ static UIColor *PPMyItemsAccentColor(void)
     }];
 
     dispatch_group_enter(group);
-    [PetAdManager fetchFavoriteAdIDsForUserID:userID
-                                   collection:@"favoritesAdoptPets"
-                                   completion:^(NSArray<NSString *> *identifiers) {
-        if (identifiers.count == 0) {
-            dispatch_group_leave(group);
-            return;
-        }
-        [AdoptPetManager.shared fetchPetsWithIDs:identifiers
-                                      completion:^(NSArray *pets, NSError *error) {
-            adoptionPets = pets ?: @[];
-            adoptionError = error;
-            dispatch_group_leave(group);
-        }];
+    [self pp_fetchSavedAdoptionPetsForUserID:userID completion:^(NSArray *pets, NSError *error) {
+        adoptionPets = pets ?: @[];
+        adoptionError = error;
+        dispatch_group_leave(group);
     }];
 
     dispatch_group_notify(group, dispatch_get_main_queue(), ^{
@@ -1020,6 +1087,8 @@ static UIColor *PPMyItemsAccentColor(void)
 - (void)applyContentState:(PPMyItemsContentState)state animated:(BOOL)animated
 {
     self.contentState = state;
+    self.refreshButton.enabled = state != PPMyItemsContentStateLoading;
+    [self.collectionView.collectionViewLayout invalidateLayout];
     BOOL showsCollection =
         state == PPMyItemsContentStateLoading || state == PPMyItemsContentStateContent;
     self.collectionView.hidden = !showsCollection;
@@ -1042,8 +1111,8 @@ static UIColor *PPMyItemsAccentColor(void)
             self.stateView.alpha = 0.0;
             self.stateView.transform = CGAffineTransformMakeTranslation(0.0, 8.0);
         }
-        [UIView transitionWithView:self.view
-                          duration:0.24
+        [UIView transitionWithView:self.collectionView
+                          duration:0.18
                            options:UIViewAnimationOptionTransitionCrossDissolve |
                                    UIViewAnimationOptionBeginFromCurrentState |
                                    UIViewAnimationOptionAllowUserInteraction
@@ -1091,12 +1160,11 @@ static UIColor *PPMyItemsAccentColor(void)
             BOOL isAds = self.mode == MyItemsModeMyAds;
             [self.stateView
                 configureWithSymbol:isAds ? @"square.stack.3d.up" : @"heart"
-                              title:kLang(isAds
-                                              ? @"myitems_empty_ads_title"
-                                              : @"myitems_empty_favorites_title")
-                           subtitle:kLang(isAds
-                                              ? @"myitems_empty_ads_subtitle"
-                                              : @"myitems_empty_favorites_subtitle")
+                              title:kLang(isAds ? @"myitems_empty_ads_title" : @"myitems_empty_favorites_title")
+                           subtitle:kLang(isAds ? @"myitems_empty_ads_subtitle" :
+                               (self.showsAllFavoriteCategories ? @"myitems_empty_favorites_subtitle" :
+                               (self.viewType == ViewTypeAdopt ? @"myitems_orion_empty_adoption" :
+                               (self.viewType == ViewTypeAccess || self.viewType == ViewTypeFood ? @"myitems_orion_empty_products" : @"myitems_orion_empty_ads"))))
                         actionTitle:nil
                              target:nil
                              action:nil];
@@ -1106,9 +1174,7 @@ static UIColor *PPMyItemsAccentColor(void)
             [self.stateView
                 configureWithSymbol:@"arrow.clockwise"
                               title:kLang(@"myitems_error_title")
-                           subtitle:self.contentError.localizedDescription.length > 0
-                                        ? self.contentError.localizedDescription
-                                        : kLang(@"myitems_error_subtitle")
+                           subtitle:kLang(@"myitems_error_subtitle")
                         actionTitle:kLang(@"Retry")
                              target:self
                              action:@selector(retryTapped)];
@@ -1255,8 +1321,8 @@ didSelectItemAtIndexPath:(NSIndexPath *)indexPath
             UISheetPresentationController *sheet =
                 viewController.sheetPresentationController;
             sheet.detents = @[[UISheetPresentationControllerDetent largeDetent]];
-            sheet.prefersGrabberVisible = NO;
-            sheet.preferredCornerRadius = 30.0;
+            sheet.prefersGrabberVisible = YES;
+            sheet.preferredCornerRadius = PPCornerCard;
             sheet.prefersScrollingExpandsWhenScrolledToEdge = YES;
             sheet.prefersEdgeAttachedInCompactHeight = YES;
             sheet.widthFollowsPreferredContentSizeWhenEdgeAttached = NO;
@@ -1266,6 +1332,150 @@ didSelectItemAtIndexPath:(NSIndexPath *)indexPath
 }
 
 #pragma mark - PPUniversalCellDelegate
+
+- (void)PPUniversalCell_removeSavedFavorite:(PPUniversalCellViewModel *)model
+{
+    if (self.mode != MyItemsModeFavorites || self.presentedViewController) return;
+    id object = model.ModelObject;
+    NSString *identifier = nil;
+    NSString *collection = nil;
+    if ([object isKindOfClass:PetAccessory.class]) {
+        identifier = ((PetAccessory *)object).accessoryID;
+        collection = @"favoritesAccessories";
+    } else if ([object isKindOfClass:PetAd.class]) {
+        identifier = ((PetAd *)object).adID;
+        collection = @"favoritesAds";
+    } else if ([object isKindOfClass:AdoptPetModel.class]) {
+        identifier = ((AdoptPetModel *)object).documentID;
+        collection = @"favoritesAdoptPets";
+    }
+    NSString *userID = [UserManager sharedManager].currentUser.ID;
+    if (!userID.length) { [self signInTapped]; return; }
+    if (!identifier.length || !collection.length) return;
+    NSString *key = [NSString stringWithFormat:@"%@/%@/%@", userID, collection, identifier];
+    if ([self.pendingFavoriteRemovals containsObject:key]) return;
+
+    [self.pendingFavoriteRemovals addObject:key];
+    __weak typeof(self) weakSelf = self;
+    [PPAlertHelper showActionSheetIn:self title:kLang(@"myitems_orion_remove_title")
+        subtitle:kLang(@"myitems_orion_remove_message") actions:@[kLang(@"myitems_orion_remove")]
+        actionStyles:@[@(PPAlertActionStyleDestructive)] cancelTitle:kLang(@"myitems_orion_keep")
+        completion:^(NSInteger choice) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        if (choice != 0 || ![[UserManager sharedManager].currentUser.ID isEqualToString:userID]) {
+            [self.pendingFavoriteRemovals removeObject:key]; return;
+        }
+        void (^finishRemoval)(NSError *) = ^(NSError *error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) self = weakSelf;
+                if (!self) return;
+                [self.pendingFavoriteRemovals removeObject:key];
+                if (![[UserManager sharedManager].currentUser.ID isEqualToString:userID]) return;
+                if (error) {
+                    if (self.viewIfLoaded.window) {
+                        [PPAlertHelper showErrorIn:self title:kLang(@"Error")
+                            subtitle:kLang(@"myitems_orion_remove_failed")];
+                    }
+                    return;
+                }
+                [[NSNotificationCenter defaultCenter] postNotificationName:@"PPUniversalFavoriteChanged" object:nil
+                    userInfo:@{@"userID":[PPUniversalCellSwiftUIBridge favoriteUserID], @"collection":collection,
+                               @"itemID":identifier, @"saved":@NO}];
+                // Invalidate any fetch that may have started before the write completed.
+                if (self.contentState == PPMyItemsContentStateLoading) {
+                    [self fetchDataForCurrentSegment];
+                } else {
+                    NSUInteger index = [self.rawItems indexOfObjectIdenticalTo:object];
+                    if (index == NSNotFound) {
+                        [self fetchDataForCurrentSegment];
+                    } else {
+                        self.requestGeneration += 1;
+                        NSMutableArray *next = self.rawItems.mutableCopy;
+                        [next removeObjectAtIndex:index];
+                        self.rawItems = next.copy;
+                        self.items = [self pp_generateUniversalModelsArrayFromArray:self.rawItems];
+                        [self applyContentState:self.items.count ? PPMyItemsContentStateContent : PPMyItemsContentStateEmpty animated:YES];
+                    }
+                }
+                if (self.viewIfLoaded.window) {
+                    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, kLang(@"myitems_orion_removed"));
+                }
+            });
+        };
+        if ([collection isEqualToString:@"favoritesAdoptPets"]) {
+            [PPUniversalCellSwiftUIBridge removeSavedAdoptionItem:identifier completion:finishRemoval];
+        } else {
+            [PetAdManager removeFavoriteAdWithID:identifier collection:collection forUserID:userID completion:finishRemoval];
+        }
+    }];
+}
+
+- (void)PPUniversalCell_tapFavorite:(PPUniversalCellViewModel *)model
+{
+    [self PPUniversalCell_removeSavedFavorite:model];
+}
+
+- (void)PPUniversalCell_changeQuantity:(PPUniversalCellViewModel *)model quantity:(NSInteger)quantity
+{
+    if (self.mode != MyItemsModeFavorites || ![model.ModelObject isKindOfClass:PetAccessory.class]) return;
+    PetAccessory *accessory = model.ModelObject;
+    NSString *identifier = accessory.accessoryID;
+    if (!identifier.length) return;
+    if (![UserManager sharedManager].isUserLoggedIn) {
+        [self signInTapped];
+        [[NSNotificationCenter defaultCenter] postNotificationName:kCartUpdatedNotification object:nil];
+        return;
+    }
+    if ([self.pendingCartAdds containsObject:identifier]) {
+        [[NSNotificationCenter defaultCenter] postNotificationName:kCartUpdatedNotification object:nil];
+        return;
+    }
+    NSInteger stock = MAX(accessory.quantity, 0);
+    NSInteger safeQuantity = MIN(MAX(quantity, 0), stock);
+    CartManager *cart = [CartManager sharedManager];
+    if (quantity > 0 && stock == 0) {
+        [PPAlertHelper showWarningIn:self title:kLang(@"Out of stock") subtitle:@""];
+        [[NSNotificationCenter defaultCenter] postNotificationName:kCartUpdatedNotification object:nil];
+        return;
+    }
+    if (quantity > stock) {
+        [PPAlertHelper showInfoIn:self title:kLang(@"Only") subtitle:[NSString stringWithFormat:@"%@ %ld %@", kLang(@"Only"), (long)stock, kLang(@"left in stock")]];
+    }
+    if (safeQuantity == 0) {
+        [cart removeItemForAccessory:accessory];
+        [[NSNotificationCenter defaultCenter] postNotificationName:kCartUpdatedNotification object:nil];
+        return;
+    }
+    CartItem *item = [[CartItem alloc] initWithAccessory:accessory quantity:safeQuantity];
+    if ([cart getCartItemForItemID:identifier]) {
+        __weak typeof(self) weakSelf = self;
+        [cart updateQuantity:safeQuantity forItem:item completion:^(BOOL success) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [[NSNotificationCenter defaultCenter] postNotificationName:kCartUpdatedNotification object:nil];
+                if (!success && weakSelf.viewIfLoaded.window) {
+                    [PPAlertHelper showErrorIn:weakSelf title:kLang(@"Error") subtitle:kLang(@"myitems_orion_cart_update_failed")];
+                }
+            });
+        }];
+        return;
+    }
+    [self.pendingCartAdds addObject:identifier];
+    __weak typeof(self) weakSelf = self;
+    [cart addItem:item presentingViewController:self completion:^(BOOL didAdd, BOOL didCancel) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            [self.pendingCartAdds removeObject:identifier];
+            [[NSNotificationCenter defaultCenter] postNotificationName:kCartUpdatedNotification object:nil];
+            if (!self.viewIfLoaded.window || didCancel) return;
+            if (didAdd) {
+                [PPAddToCartSuccessToast showWithTitle:kLang(@"ItemAddedToCart") ?: @""];
+            } else {
+                [PPAlertHelper showErrorIn:self title:kLang(@"Error") subtitle:kLang(@"myitems_orion_cart_failed")];
+            }
+        });
+    }];
+}
 
 - (void)PPUniversalCell_tapCard:(PPUniversalCellViewModel *)universalModel
 {
@@ -1428,8 +1638,8 @@ didSelectItemAtIndexPath:(NSIndexPath *)indexPath
     if (!segment) {
         return;
     }
-    segment.backgroundColor = UIColor.secondarySystemFillColor;
-    segment.selectedSegmentTintColor = AppForgroundColr ?: UIColor.secondarySystemBackgroundColor;
+    segment.backgroundColor = AppForgroundColr ?: UIColor.secondarySystemBackgroundColor;
+    segment.selectedSegmentTintColor = PPMyItemsAccentColor();
     PPApplyContinuousCorners(segment, PPCornerSmall);
     segment.clipsToBounds = YES;
 
@@ -1445,7 +1655,7 @@ didSelectItemAtIndexPath:(NSIndexPath *)indexPath
         NSFontAttributeName: normalFont
     } forState:UIControlStateNormal];
     [segment setTitleTextAttributes:@{
-        NSForegroundColorAttributeName: AppPrimaryTextClr ?: UIColor.labelColor,
+        NSForegroundColorAttributeName: UIColor.whiteColor,
         NSFontAttributeName: selectedFont
     } forState:UIControlStateSelected];
 }

@@ -17,6 +17,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) void (^onSaveUnavailableToSavedForLater)(void);
 @property (nonatomic, copy, nullable) void (^onDismiss)(void);
 
+- (void)prepareForAvailableWidth:(CGFloat)width;
+
 - (void)configureWithBranchName:(NSString *)branchName
                 outOfStockCount:(NSInteger)outOfStockCount
                    clampedCount:(NSInteger)clampedCount;

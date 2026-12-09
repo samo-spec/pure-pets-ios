@@ -95,6 +95,14 @@ typedef NS_ENUM(NSInteger, PPItemInteractionType) {
 ///////
 ///
 + (void)fetchAdsForUserID:(NSString *)userID completion:(void (^)(NSArray<PetAd *> *ads))completion;
+/// Error-aware owner read, retaining the legacy API for other consumers.
++ (void)fetchOwnedAdsForUserID:(NSString *)userID completion:(PetAdListCompletion)completion
+    NS_SWIFT_NAME(fetchOwnedAds(userID:completion:));
+/// Narrow transactional changes; never rewrite a stale full listing snapshot.
+- (void)markOwnedAdSoldWithID:(NSString *)adID completion:(PetAdCompletion)completion
+    NS_SWIFT_NAME(markOwnedAdSold(id:completion:));
+- (void)featureOwnedAdWithID:(NSString *)adID completion:(PetAdCompletion)completion
+    NS_SWIFT_NAME(featureOwnedAd(id:completion:));
 + (void)fetchAdsWithIDs:(NSArray<NSString *> *)adIDs completion:(void (^)(NSArray<PetAd *> *ads))completion;
 - (void)getAdsCountForCategory:(NSInteger)categoryID completion:(void(^)(NSInteger count))completion;
 - (void)getAdsForCategory:(NSInteger)categoryID subCategory:(NSInteger)subcategory completion:(void (^)(NSArray<PetAd *> *_Nullable ads))completion ;

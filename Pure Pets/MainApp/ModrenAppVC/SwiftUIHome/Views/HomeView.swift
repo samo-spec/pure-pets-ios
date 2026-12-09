@@ -121,6 +121,8 @@ private struct HomeHeroV2Stage: View {
     let onAdvance: ((Int) -> Void)?
     var categories: [HomeCategoryModel] = []
     var selectedCategoryID: Int? = nil
+    var petCategoryAccent: UIColor? = nil
+    var expandsCategoryArtworkForPetMismatch = false
     let onSelect: (Int) -> Void
     let onPrimary: (HomeHeroPage) -> Void
     let onSecondary: (HomeHeroPage) -> Void
@@ -136,6 +138,8 @@ private struct HomeHeroV2Stage: View {
         onAdvance: ((Int) -> Void)? = nil,
         categories: [HomeCategoryModel] = [],
         selectedCategoryID: Int? = nil,
+        petCategoryAccent: UIColor? = nil,
+        expandsCategoryArtworkForPetMismatch: Bool = false,
         marketplaceSignals: HomeMarketplaceSignals = HomeMarketplaceSignals(),
         onSelect: @escaping (Int) -> Void,
         onPrimary: @escaping (HomeHeroPage) -> Void,
@@ -152,6 +156,8 @@ private struct HomeHeroV2Stage: View {
         self.onAdvance = onAdvance
         self.categories = categories
         self.selectedCategoryID = selectedCategoryID
+        self.petCategoryAccent = petCategoryAccent
+        self.expandsCategoryArtworkForPetMismatch = expandsCategoryArtworkForPetMismatch
         self.onSelect = onSelect
         self.onPrimary = onPrimary
         self.onSecondary = onSecondary
@@ -175,6 +181,8 @@ private struct HomeHeroV2Stage: View {
             selectedIndex: resolvedIndex,
             categories: categories,
             selectedCategoryID: selectedCategoryID,
+            petCategoryAccent: petCategoryAccent,
+            expandsCategoryArtworkForPetMismatch: expandsCategoryArtworkForPetMismatch,
             discloseCampaign: discloseCampaign,
             promotionMotionDirection: promotionMotionDirection,
             onAdvance: onAdvance,
@@ -214,6 +222,7 @@ struct HomeView: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     @State private var verticalScrollActive = false
+    @State private var scrollIdleTask: Task<Void, Never>?
     @State private var loadedEntranceVisible = false
     @State private var loadedEntranceStopped = false
     @State private var pureLensContentMotionReady = false
@@ -225,7 +234,7 @@ struct HomeView: View {
     // MARK: Plan
 
     private var plan: PPHomePresentationPlan {
-        PPHomePresentationResolver.plan(for: store.state)
+        store.presentationPlan
     }
 
     var body: some View {
@@ -350,6 +359,8 @@ struct HomeView: View {
             settleLoadedEntrance()
         }
         .onDisappear {
+            scrollIdleTask?.cancel()
+            scrollIdleTask = nil
             store.setVerticalScrollActive(false)
             verticalScrollActive = false
             settleLoadedEntrance()
@@ -574,6 +585,7 @@ struct HomeView: View {
                     plan: resolvedPlan
                 ),
                 mainKindAccent: selectedMainKindAccent,
+                shopCategoryAccent: store.selectedCategory.map { Color(uiColor: $0.accent) } ?? .homeBrand,
                 onSelect: store.performPriorityAction
             )
             .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
@@ -851,7 +863,9 @@ struct HomeView: View {
             compact: compact,
             onSelect: store.selectPet,
             onEdit: store.editSelectedPet,
-            onOpenProfiles: store.openPetProfiles
+            onOpenProfiles: store.openPetProfiles,
+            isBrowsingAllCategories: store.state.selectedMainKindID == nil,
+            onBrowseAllCategories: store.browseAllMarketplaceCategories
         )
     }
 
@@ -865,6 +879,38 @@ struct HomeView: View {
 
     private var companionCategoryAccent: UIColor {
         selectedPetCategoryAccent ?? .ppPrimary
+    }
+
+    /// Only tint the Home hero when the active pet profile category matches
+    /// the current marketplace scope. Explicit All, guests, and category
+    /// mismatches retain the original porcelain fade.
+    private var activeHeroPetCategoryAccent: UIColor? {
+        guard store.state.isUserLoggedIn,
+              let selectedPet = store.selectedPriorityPet,
+              let selectedCategoryID = store.state.selectedMainKindID,
+              selectedPet.categoryID == selectedCategoryID,
+              let category = store.state.categories.first(where: {
+                  HomeModelAdapter.mainKindID($0.raw) == selectedCategoryID
+              }) else { return nil }
+        return category.accent
+    }
+
+    /// Expand only for a signed-in user with an active pet profile while
+    /// browsing a concrete, different category. All and matching scopes keep
+    /// the established hero artwork geometry.
+    private var shouldEnlargeCategoryArtworkForPetMismatch: Bool {
+        guard store.state.isUserLoggedIn,
+              let selectedPet = store.selectedPriorityPet,
+              let selectedCategoryID = store.state.selectedMainKindID,
+              selectedPet.categoryID > 0,
+              selectedPet.categoryID != selectedCategoryID,
+              store.state.categories.contains(where: {
+                  HomeModelAdapter.mainKindID($0.raw) == selectedPet.categoryID
+              }),
+              store.state.categories.contains(where: {
+                  HomeModelAdapter.mainKindID($0.raw) == selectedCategoryID
+              }) else { return false }
+        return true
     }
 
     @ViewBuilder
@@ -962,6 +1008,8 @@ struct HomeView: View {
                 onAdvance: onAdvance,
                 categories: categories,
                 selectedCategoryID: selectedCategoryID,
+                petCategoryAccent: activeHeroPetCategoryAccent,
+                expandsCategoryArtworkForPetMismatch: shouldEnlargeCategoryArtworkForPetMismatch,
                 marketplaceSignals: marketplaceSignals,
                 onSelect: onSelect,
                 onPrimary: onPrimary,
@@ -1376,10 +1424,26 @@ struct HomeView: View {
     }
 
     private func handleScrollActivity(_ active: Bool) {
-        guard verticalScrollActive != active else { return }
-        verticalScrollActive = active
-        if active { settleLoadedEntrance() }
-        store.setVerticalScrollActive(active)
+        if active {
+            scrollIdleTask?.cancel()
+            scrollIdleTask = nil
+            guard !verticalScrollActive else { return }
+            verticalScrollActive = true
+            if active { settleLoadedEntrance() }
+            store.setVerticalScrollActive(true)
+            return
+        }
+        // A brief native idle phase between consecutive flings must not
+        // restart animation clocks or drain queued catalog changes.
+        guard verticalScrollActive, scrollIdleTask == nil else { return }
+        scrollIdleTask = Task { @MainActor in
+            do { try await Task.sleep(nanoseconds: 180_000_000) }
+            catch { return }
+            guard !Task.isCancelled else { return }
+            scrollIdleTask = nil
+            verticalScrollActive = false
+            store.setVerticalScrollActive(false)
+        }
     }
 
     private func startLoadedEntranceIfNeeded() {
@@ -2755,7 +2819,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
             let wave = phase.map {
                 (1 - cos($0 * 2 * Double.pi)) * 0.5
             } ?? 0.35
-            let radius = CGFloat(44 + wave * 3) * 1.5
+            let radius = CGFloat(44 + wave * 3) * 1.65
             let bounds = CGRect(x: center.x - radius, y: center.y - radius,
                                 width: radius * 2, height: radius * 2)
             // Match the emblem plate without stacking two translucent fills
@@ -2763,13 +2827,13 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
             var plate = Path(ellipseIn: bounds)
             plate.addEllipse(in: CGRect(x: center.x - 30, y: center.y - 30,
                                         width: 60, height: 60))
-            context.fill(plate, with: .color(primaryEmblemPlateFill),
+            context.fill(plate, with: .color(primaryEmblemPlateFill.opacity(0.65)),
                          style: FillStyle(eoFill: true))
-            let opacity = 0.30 + wave * 0.13
+            let opacity = (0.30 + wave * 0.13) * 0.65
             context.stroke(Path(ellipseIn: bounds),
                            with: .color(.white.opacity(opacity)), lineWidth: 1.15)
         }
-        .frame(width: 147, height: 147)
+        .frame(width: 162, height: 162)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

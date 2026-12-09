@@ -45,6 +45,15 @@ typedef NS_ENUM(NSInteger, PPUniversalAvailabilityTone) {
 + (NSInteger)stockLimitForViewModel:(PPUniversalCellViewModel *)viewModel;
 + (NSInteger)cartQuantityForViewModel:(PPUniversalCellViewModel *)viewModel;
 + (NSString *)favoritesCollectionForContext:(PPCellContext)context;
++ (NSString *)favoriteUserID;
+/// Adoption reads include legacy library records; new writes use Community.
++ (void)removeSavedAdoptionItem:(NSString *)itemID completion:(void (^)(NSError * _Nullable error))completion;
++ (void)readFavoriteItem:(NSString *)itemID collection:(NSString *)collection
+              completion:(void (^)(BOOL known, BOOL saved))completion
+    NS_SWIFT_NAME(readFavorite(itemID:collection:completion:));
++ (void)requestFavoriteChangeForItem:(NSString *)itemID collection:(NSString *)collection
+                          completion:(void (^)(BOOL changed, BOOL saved))completion
+    NS_SWIFT_NAME(requestFavoriteChange(itemID:collection:completion:));
 
 + (nullable NSString *)displaySubtitleForViewModel:(PPUniversalCellViewModel *)viewModel
                                            context:(PPCellContext)context

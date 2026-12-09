@@ -13,6 +13,7 @@
 #import "SettingVC.h"
 #import "PPPetProfilesViewController.h"
 #import "PPModernAvatarRenderer.h"
+#import "UIImageView+YYWebImage.h"
 #import "PPRootTabBarController.h"
 #import "PPFirebaseSessionBridge.h"
 
@@ -859,15 +860,20 @@ static CGFloat PPProfileBottomBarClearance(void) {
 
 - (void)pp_refreshAvatarImageView
 {
+    [self.avatarIMV.imageView cancelCurrentImageRequest];
     if (self.pendingAvatarImage) {
         self.avatarIMV.imageView.image = self.pendingAvatarImage;
         return;
     }
     NSURL *avatarURL = PPCurrentUser.UserImageUrl;
     if (avatarURL.absoluteString.length > 0) {
-        [GM setImageFromUrlString:PPSafeString(avatarURL.absoluteString)
-                        imageView:self.avatarIMV.imageView
-                          phImage:@"person.crop.circle.fill"];
+        UIImage *placeholder = [PPModernAvatarRenderer avatarImageForName:PPCurrentUser.UserName size:72];
+        [self.avatarIMV.imageView setImageWithURL:avatarURL
+                                    placeholder:placeholder
+                                        options:(UIAccessibilityIsReduceMotionEnabled() ? 0 : YYWebImageOptionSetImageWithFadeAnimation)
+                                       progress:nil
+                                      transform:nil
+                                     completion:nil];
     } else {
         self.avatarIMV.imageView.image =
             [PPModernAvatarRenderer avatarImageForName:PPCurrentUser.UserName size:72];
@@ -1155,7 +1161,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
     self.avatarIMV = avatar;
     UIButton *photo = [UIButton buttonWithType:UIButtonTypeSystem];
     photo.translatesAutoresizingMaskIntoConstraints = NO;
-    photo.accessibilityLabel = kLang(@"Add profile photo");
+    photo.accessibilityLabel = kLang(@"profile_photo_actions_title");
     photo.accessibilityIdentifier = @"profile.photo";
     [photo setImage:[UIImage systemImageNamed:@"camera" withConfiguration:
         [UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightSemibold]] forState:UIControlStateNormal];
@@ -1994,32 +2000,265 @@ static CGFloat PPProfileBottomBarClearance(void) {
 
 #pragma mark - Avatar
 
+- (UIButton *)pp_avatarActionButtonWithTitle:(NSString *)title
+                                       symbol:(NSString *)symbol
+                                         tint:(UIColor *)tint
+                                         tile:(BOOL)tile
+                                      handler:(dispatch_block_t)handler
+{
+    UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
+    config.title = title;
+    config.image = [UIImage systemImageNamed:symbol withConfiguration:
+        [UIImageSymbolConfiguration configurationWithPointSize:(tile ? 27 : 19) weight:UIImageSymbolWeightMedium]];
+    config.imagePlacement = tile ? NSDirectionalRectEdgeTop : NSDirectionalRectEdgeLeading;
+    config.titleAlignment = tile ? UIButtonConfigurationTitleAlignmentCenter : UIButtonConfigurationTitleAlignmentLeading;
+    config.imagePadding = tile ? 10 : 12;
+    config.baseForegroundColor = tint;
+    config.contentInsets = tile ? NSDirectionalEdgeInsetsMake(16, 10, 16, 10) : NSDirectionalEdgeInsetsMake(12, 14, 12, 14);
+    config.titleLineBreakMode = NSLineBreakByWordWrapping;
+    config.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey,id> *(NSDictionary<NSAttributedStringKey,id> *attributes) {
+        NSMutableDictionary *result = [attributes mutableCopy];
+        result[NSFontAttributeName] = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody]
+            scaledFontForFont:([GM boldFontWithSize:17] ?: [UIFont boldSystemFontOfSize:17])];
+        return result;
+    };
+    config.cornerStyle = UIButtonConfigurationCornerStyleFixed;
+    config.background.backgroundColor = tile ? [tint colorWithAlphaComponent:0.08] : UIColor.clearColor;
+    config.background.cornerRadius = 18;
+    if (tile) {
+        config.background.strokeColor = UIColor.ppSurfaceBorder;
+        config.background.strokeWidth = 1.0 / UIScreen.mainScreen.scale;
+    }
+    UIButton *button = [UIButton buttonWithConfiguration:config primaryAction:
+        [UIAction actionWithHandler:^(__unused UIAction *action) { if (handler) handler(); }]];
+    button.contentHorizontalAlignment = tile ? UIControlContentHorizontalAlignmentCenter : UIControlContentHorizontalAlignmentLeading;
+    button.titleLabel.numberOfLines = 0;
+    button.titleLabel.adjustsFontForContentSizeCategory = YES;
+    [button.heightAnchor constraintGreaterThanOrEqualToConstant:(tile ? 100 : 48)].active = YES;
+    return button;
+}
+
 - (void)didTapAddPhoto
 {
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:nil message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-    sheet.view.semanticContentAttribute = PPProfileCurrentSemanticAttribute();
+    if (self.isSavingProfile || self.presentedViewController) return;
+    [self.view endEditing:YES];
 
-    if ([UIImagePickerController isSourceTypeAvailable:UIImagePickerControllerSourceTypeCamera]) {
-        [sheet addAction:[UIAlertAction actionWithTitle:kLang(@"Camera")
-                                                  style:UIAlertActionStyleDefault
-                                                handler:^(__unused UIAlertAction *action) {
-            [self openCamera];
+    UIViewController *sheet = [UIViewController new];
+    sheet.modalPresentationStyle = UIModalPresentationPageSheet;
+    sheet.view.backgroundColor = [UIColor ppSurface];
+    sheet.view.semanticContentAttribute = PPProfileCurrentSemanticAttribute();
+    sheet.view.accessibilityIdentifier = @"profile.photo.actions.sheet";
+    sheet.view.accessibilityViewIsModal = YES;
+    UIScrollView *scroll = [UIScrollView new];
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    scroll.alwaysBounceVertical = NO;
+    [sheet.view addSubview:scroll];
+
+    UIStackView *content = [UIStackView new];
+    content.axis = UILayoutConstraintAxisVertical;
+    content.spacing = 16;
+    content.translatesAutoresizingMaskIntoConstraints = NO;
+    [scroll addSubview:content];
+    [NSLayoutConstraint activateConstraints:@[
+        [scroll.topAnchor constraintEqualToAnchor:sheet.view.safeAreaLayoutGuide.topAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:sheet.view.safeAreaLayoutGuide.bottomAnchor],
+        [scroll.leadingAnchor constraintEqualToAnchor:sheet.view.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:sheet.view.trailingAnchor],
+        [content.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:22],
+        [content.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-20],
+        [content.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:20],
+        [content.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-20],
+        [content.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-40]
+    ]];
+
+    UILabel *title = [UILabel new];
+    title.text = kLang(@"profile_photo_actions_title");
+    title.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle2] scaledFontForFont:([GM boldFontWithSize:24] ?: [UIFont boldSystemFontOfSize:24])];
+    title.adjustsFontForContentSizeCategory = YES;
+    title.textColor = UIColor.labelColor;
+    title.numberOfLines = 0;
+    title.textAlignment = Language.alignmentForCurrentLanguage;
+    title.accessibilityTraits = UIAccessibilityTraitHeader;
+
+
+    UILabel *subtitle = [UILabel new];
+    subtitle.text = kLang(@"profile_photo_actions_subtitle");
+    subtitle.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline] scaledFontForFont:([GM MidFontWithSize:15] ?: [UIFont systemFontOfSize:15])];
+    subtitle.adjustsFontForContentSizeCategory = YES;
+    subtitle.textColor = UIColor.secondaryLabelColor;
+    subtitle.numberOfLines = 0;
+    subtitle.textAlignment = Language.alignmentForCurrentLanguage;
+
+
+    __weak typeof(self) weakSelf = self;
+    __weak UIViewController *weakSheet = sheet;
+    BOOL accessibility = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
+    BOOL stacked = accessibility || CGRectGetWidth(self.view.bounds) < 340.0;
+    UIStackView *identity = [[UIStackView alloc] initWithArrangedSubviews:@[title, subtitle]];
+    identity.axis = UILayoutConstraintAxisVertical;
+    identity.spacing = 3;
+    [identity setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+
+    UIButtonConfiguration *closeConfig = [UIButtonConfiguration plainButtonConfiguration];
+    closeConfig.image = [UIImage systemImageNamed:@"xmark" withConfiguration:
+        [UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightSemibold]];
+    closeConfig.baseForegroundColor = UIColor.ppTextSecondary;
+    closeConfig.background.backgroundColor = UIColor.ppBackground;
+    closeConfig.cornerStyle = UIButtonConfigurationCornerStyleFixed;
+    closeConfig.background.cornerRadius = 22;
+    UIButton *close = [UIButton buttonWithConfiguration:closeConfig primaryAction:
+        [UIAction actionWithHandler:^(__unused UIAction *action) {
+            [weakSheet dismissViewControllerAnimated:YES completion:nil];
         }]];
+    close.accessibilityLabel = kLang(@"Cancel");
+    close.accessibilityIdentifier = @"profile.photo.actions.close";
+    [close.widthAnchor constraintEqualToConstant:44].active = YES;
+    [close.heightAnchor constraintEqualToConstant:44].active = YES;
+
+    UIStackView *header = [UIStackView new];
+    header.axis = UILayoutConstraintAxisHorizontal;
+    header.alignment = UIStackViewAlignmentCenter;
+    header.spacing = 12;
+    if (!stacked) {
+        UIImage *current = self.pendingAvatarImage ?: self.avatarIMV.imageView.image;
+        UIImageView *preview = [[UIImageView alloc] initWithImage:current ?:
+            [PPModernAvatarRenderer avatarImageForName:PPCurrentUser.UserName size:56]];
+        preview.contentMode = UIViewContentModeScaleAspectFill;
+        preview.clipsToBounds = YES;
+        preview.layer.cornerRadius = 28;
+        preview.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
+        [preview pp_setBorderColor:UIColor.ppSurfaceBorder];
+        preview.isAccessibilityElement = NO;
+        [preview.widthAnchor constraintEqualToConstant:56].active = YES;
+        [preview.heightAnchor constraintEqualToConstant:56].active = YES;
+        [header addArrangedSubview:preview];
+    }
+    [header addArrangedSubview:identity];
+    [header addArrangedSubview:close];
+    [content addArrangedSubview:header];
+
+    UIStackView *sources = [UIStackView new];
+    sources.axis = stacked ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+    sources.distribution = UIStackViewDistributionFillEqually;
+    sources.alignment = UIStackViewAlignmentFill;
+    sources.spacing = 10;
+    sources.accessibilityIdentifier = @"profile.photo.actions.sources";
+    if ([UIImagePickerController isSourceTypeAvailable:UIImagePickerControllerSourceTypeCamera]) {
+        UIButton *camera = [self pp_avatarActionButtonWithTitle:kLang(@"Camera") symbol:@"camera" tint:UIColor.ppAccentText tile:!stacked handler:^{
+            [weakSheet dismissViewControllerAnimated:YES completion:^{ [weakSelf openCamera]; }];
+        }];
+        camera.accessibilityIdentifier = @"profile.photo.actions.camera";
+        [sources addArrangedSubview:camera];
+    }
+    UIButton *album = [self pp_avatarActionButtonWithTitle:kLang(@"Photo_Library") symbol:@"photo.on.rectangle" tint:UIColor.ppInfo tile:!stacked handler:^{
+        [weakSheet dismissViewControllerAnimated:YES completion:^{ [weakSelf openPhotoPicker]; }];
+    }];
+    album.accessibilityIdentifier = @"profile.photo.actions.album";
+    [sources addArrangedSubview:album];
+    [content addArrangedSubview:sources];
+
+    BOOL hasPhoto = self.pendingAvatarImage != nil || PPCurrentUser.UserImageUrl.absoluteString.length > 0 ||
+        [FIRAuth auth].currentUser.photoURL.absoluteString.length > 0;
+    if (hasPhoto) {
+        UIView *separator = [UIView new];
+        separator.backgroundColor = UIColor.ppSurfaceBorder;
+        separator.isAccessibilityElement = NO;
+        [separator.heightAnchor constraintEqualToConstant:1.0 / UIScreen.mainScreen.scale].active = YES;
+        [content addArrangedSubview:separator];
+        [content setCustomSpacing:6 afterView:separator];
+        UIButton *remove = [self pp_avatarActionButtonWithTitle:kLang(@"profile_photo_remove") symbol:@"trash" tint:UIColor.systemRedColor tile:NO handler:^{
+            [weakSheet dismissViewControllerAnimated:YES completion:^{ [weakSelf pp_confirmAvatarRemoval]; }];
+        }];
+        remove.accessibilityIdentifier = @"profile.photo.actions.remove";
+        [content addArrangedSubview:remove];
     }
 
-    [sheet addAction:[UIAlertAction actionWithTitle:kLang(@"Photo_Library")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(__unused UIAlertAction *action) {
-        [self openPhotoPicker];
-    }]];
-
-    [sheet addAction:[UIAlertAction actionWithTitle:kLang(@"Cancel")
-                                              style:UIAlertActionStyleCancel
-                                            handler:nil]];
-
-    sheet.popoverPresentationController.sourceView = self.addPhotoBtn;
-    sheet.popoverPresentationController.sourceRect = self.addPhotoBtn.bounds;
+    UISheetPresentationController *presentation = sheet.sheetPresentationController;
+    if (presentation) {
+        if (accessibility) {
+            presentation.detents = @[[UISheetPresentationControllerDetent largeDetent]];
+        } else if (@available(iOS 16.0, *)) {
+            CGFloat width = MAX(280, MIN(CGRectGetWidth(self.view.bounds), 540) - 40);
+            CGFloat measured = [content systemLayoutSizeFittingSize:CGSizeMake(width, UILayoutFittingCompressedSize.height)
+                withHorizontalFittingPriority:UILayoutPriorityRequired
+                verticalFittingPriority:UILayoutPriorityFittingSizeLevel].height + 46;
+            CGFloat desired = MAX(hasPhoto ? 300.0 : 232.0, measured);
+            presentation.detents = @[
+                [UISheetPresentationControllerDetent customDetentWithIdentifier:@"pp.profile.photo.content"
+                    resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> context) {
+                        return MIN(desired, context.maximumDetentValue * 0.90);
+                    }],
+                [UISheetPresentationControllerDetent largeDetent]
+            ];
+            presentation.selectedDetentIdentifier = @"pp.profile.photo.content";
+        } else {
+            presentation.detents = @[[UISheetPresentationControllerDetent mediumDetent], [UISheetPresentationControllerDetent largeDetent]];
+        }
+        presentation.prefersScrollingExpandsWhenScrolledToEdge = YES;
+        presentation.prefersGrabberVisible = YES;
+        presentation.preferredCornerRadius = 28;
+    }
     [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)pp_confirmAvatarRemoval
+{
+    if (self.isSavingProfile || self.presentedViewController) return;
+    BOOL hasStoredPhoto = PPCurrentUser.UserImageUrl.absoluteString.length > 0 ||
+        [FIRAuth auth].currentUser.photoURL.absoluteString.length > 0;
+    UIAlertController *confirmation = [UIAlertController alertControllerWithTitle:kLang(@"profile_photo_remove")
+        message:kLang(hasStoredPhoto ? @"profile_photo_remove_confirm" : @"profile_photo_discard_confirm")
+        preferredStyle:UIAlertControllerStyleAlert];
+    __weak typeof(self) weakSelf = self;
+    [confirmation addAction:[UIAlertAction actionWithTitle:kLang(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [confirmation addAction:[UIAlertAction actionWithTitle:kLang(@"profile_photo_remove") style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action) {
+        [weakSelf pp_removeCurrentAvatar];
+    }]];
+    [self presentViewController:confirmation animated:YES completion:nil];
+}
+
+- (void)pp_removeCurrentAvatar
+{
+    if (self.isSavingProfile) return;
+    FIRUser *auth = [FIRAuth auth].currentUser;
+    if (!auth.uid.length || ![PPCurrentUser.ID isEqualToString:auth.uid]) {
+        [PPAlertHelper showErrorIn:self title:kLang(@"StatusSaveFailed") subtitle:kLang(@"PleaseRegister")];
+        return;
+    }
+    BOOL hasStoredPhoto = PPCurrentUser.UserImageUrl.absoluteString.length > 0 || auth.photoURL.absoluteString.length > 0;
+    if (!hasStoredPhoto) {
+        self.pendingAvatarImage = nil;
+        [self pp_refreshAvatarImageView];
+        [self markFormAsEdited];
+        return;
+    }
+
+    NSString *uid = [auth.uid copy];
+    [self pp_setProfileSaving:YES];
+    self.addPhotoBtn.enabled = NO;
+    __weak typeof(self) weakSelf = self;
+    [UsrMgr deleteUserAvatarWithCompletion:^(NSError *error) {
+        PPDispatchMain(^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            self.addPhotoBtn.enabled = YES;
+            [self pp_setProfileSaving:NO];
+            if (![[FIRAuth auth].currentUser.uid isEqualToString:uid]) return;
+            if (error) {
+                [PPAlertHelper showErrorIn:self title:kLang(@"StatusSaveFailed") subtitle:kLang(@"profile_photo_remove_failed")];
+                return;
+            }
+            // Do not reset the other unsaved profile fields.
+            self.pendingAvatarImage = nil;
+            [self pp_refreshAvatarImageView];
+            [self markFormAsEdited];
+            if ([self.delegate respondsToSelector:@selector(refereshAvatar)]) {
+                [self.delegate refereshAvatar];
+            }
+            UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, kLang(@"profile_photo_removed"));
+            [PPHUD showSuccess:kLang(@"profile_photo_removed")];
+        });
+    }];
 }
 
 - (BOOL)pp_isRenderableAvatarImage:(UIImage *)image
@@ -2170,6 +2409,7 @@ static CGFloat PPProfileBottomBarClearance(void) {
                       duration:0.3
                        options:UIViewAnimationOptionTransitionCrossDissolve
                     animations:^{
+        [self.avatarIMV.imageView cancelCurrentImageRequest];
         self.pendingAvatarImage = image;
         self.avatarIMV.imageView.image = image;
         self.avatarIMV.tintColor = nil;

@@ -14,6 +14,10 @@ import UIKit
 enum PPUniversalCardMetrics {
     static let cornerRadius: CGFloat = 18
     static let mediaCornerRadius: CGFloat = 4
+    // Service-only media geometry. The image and its canvas share one shape.
+    static let serviceMediaCornerRadius: CGFloat = PPCorner.small
+    static let serviceMediaHorizontalInset: CGFloat = PPSpace.sm
+    static let productProviderMediaHorizontalInset: CGFloat = PPSpace.sm
     static let actionCornerRadius: CGFloat = 14
     static let utilityCornerRadius: CGFloat = 10
     static let utilityVisualSize: CGFloat = 32
@@ -289,6 +293,7 @@ public struct PPUniversalCardModel: Identifiable, Equatable {
     public var availability: PPUniversalAvailability?
     public var gender: PPUniversalCardGender?
     public var isFavorite: Bool
+    public var favoriteDocumentID: String? = nil
     public var isOwner: Bool
     public var isPubliclyVisible: Bool
     public var isSkeleton: Bool
@@ -1065,15 +1070,13 @@ private struct PPUniversalLegacyCardSnapshot {
         ].joined(separator: "|")
         self.favoriteCollection =
             PPUniversalCellSwiftUIBridge.favoritesCollection(for: objcContext)
-        let showsLeadingAction = !viewModel.isOwner && !stableID.isEmpty
+        let showsLeadingAction = !viewModel.isOwner && viewModel.modelID?.isEmpty == false
         if resolvedContext == .savedForLater {
             self.showsSaveForLater = false
             self.showsFavorite = false
         } else {
-            self.showsSaveForLater =
-                showsLeadingAction && (resolvedContext == .market || resolvedContext.isCatalogCommerce)
-            self.showsFavorite =
-                showsLeadingAction && !resolvedContext.isCatalogCommerce
+            self.showsSaveForLater = false
+            self.showsFavorite = showsLeadingAction
         }
         self.isSuggestionsAd = isSuggestionsAd
         self.isNearbyAdsSection =
@@ -1214,6 +1217,10 @@ private final class PPUniversalCardStore: ObservableObject {
     @Published var showsOwnerRow = false
     @Published var isContextFocused = false
     @Published var isSavedForLater = false
+    @Published private(set) var favoriteStatus: Bool?
+    @Published private(set) var favoriteBusy = false
+    private var favoriteGeneration: UInt = 0
+    private var loadedFavoriteIdentity = ""
     @Published var usesCarePalette = false
     @Published var variantSelection: PPUniversalVariantSelection?
 
@@ -1271,6 +1278,16 @@ private final class PPUniversalCardStore: ObservableObject {
         self.isSavedForLater = initialIsSavedForLater
         self.imagePlaceholder =
             model.placeholderImageName.flatMap { UIImage(named: $0) }
+        if model.favoriteDocumentID?.isEmpty == false {
+            self.showsFavorite = !model.isOwner && context != .savedForLater
+            switch context {
+            case .market, .food, .accessory: self.favoriteCollection = "favoritesAccessories"
+            case .adopt: self.favoriteCollection = "favoritesAdoptPets"
+            case .services: self.favoriteCollection = "favoritesServices"
+            case .vets: self.favoriteCollection = "favoritesVets"
+            default: self.favoriteCollection = "favoritesAds"
+            }
+        }
     }
 
     deinit {
@@ -1426,13 +1443,13 @@ private final class PPUniversalCardStore: ObservableObject {
         ].joined(separator: "|")
         self.favoriteCollection =
             PPUniversalCellSwiftUIBridge.favoritesCollection(for: objcContext)
-        let showsLeadingAction = !viewModel.isOwner && !stableID.isEmpty
+        let showsLeadingAction = !viewModel.isOwner && viewModel.modelID?.isEmpty == false
         if resolvedContext == .savedForLater {
             self.showsSaveForLater = false
             self.showsFavorite = false
         } else {
-            self.showsSaveForLater = showsLeadingAction && (resolvedContext == .market || resolvedContext.isCatalogCommerce)
-            self.showsFavorite = showsLeadingAction && !resolvedContext.isCatalogCommerce
+            self.showsSaveForLater = false
+            self.showsFavorite = showsLeadingAction
         }
         self.showsOwnerMenu =
             viewModel.isOwner && forceShowsOwnerMenuButton
@@ -1519,6 +1536,10 @@ private final class PPUniversalCardStore: ObservableObject {
         imageSignature = ""
         cardTap = nil
         quantityChange = nil
+        favoriteGeneration &+= 1
+        loadedFavoriteIdentity = ""
+        favoriteStatus = nil
+        favoriteBusy = false
         showsFavorite = false
         showsSaveForLater = false
         showsOwnerMenu = false
@@ -1622,18 +1643,94 @@ private final class PPUniversalCardStore: ObservableObject {
         }
     }
 
+    var isFavoritesLibrary: Bool {
+        delegateResponds(to: "PPUniversalCell_removeSavedFavorite:")
+    }
+
+    var favoriteDocumentID: String? {
+        viewModel?.modelID ?? model.favoriteDocumentID
+    }
+
+    var favoriteIdentity: String {
+        [PPUniversalCellSwiftUIBridge.favoriteUserID(), favoriteCollection, favoriteDocumentID ?? ""].joined(separator: "|")
+    }
+
+    var canShowFavorite: Bool {
+        !model.isSkeleton && (isFavoritesLibrary || (!model.isOwner &&
+            context != .savedForLater && (showsFavorite || (viewModel == nil && actions.onFavorite != nil))))
+    }
+
+    var isFavoriteSelected: Bool {
+        isFavoritesLibrary || (viewModel == nil && model.favoriteDocumentID == nil
+            ? model.isFavorite : (loadedFavoriteIdentity == favoriteIdentity && favoriteStatus == true))
+    }
+
+    func refreshFavorite(force: Bool = false) {
+        guard canShowFavorite, !isFavoritesLibrary, let itemID = favoriteDocumentID, !itemID.isEmpty else { return }
+        let identity = favoriteIdentity
+        if !force && loadedFavoriteIdentity == identity { return }
+        if loadedFavoriteIdentity != identity {
+            favoriteBusy = false
+            favoriteStatus = nil
+        }
+        loadedFavoriteIdentity = identity
+        favoriteGeneration &+= 1
+        let generation = favoriteGeneration
+        PPUniversalCellSwiftUIBridge.readFavorite(itemID: itemID, collection: favoriteCollection) { [weak self] known, saved in
+            guard let self, self.favoriteGeneration == generation, self.favoriteIdentity == identity else { return }
+            self.favoriteStatus = known ? saved : nil
+        }
+    }
+
+    func receiveFavoriteChange(_ note: Notification) {
+        guard let info = note.userInfo,
+              info["userID"] as? String == PPUniversalCellSwiftUIBridge.favoriteUserID(),
+              info["collection"] as? String == favoriteCollection,
+              info["itemID"] as? String == favoriteDocumentID,
+              let saved = info["saved"] as? Bool else { return }
+        favoriteGeneration &+= 1
+        loadedFavoriteIdentity = favoriteIdentity
+        favoriteStatus = saved
+    }
+
     func tapFavorite() {
-        guard !model.isSkeleton else {
+        guard canShowFavorite, !favoriteBusy else { return }
+        if isFavoritesLibrary, let viewModel {
+            delegate?.ppRemoveSavedFavorite?(viewModel)
             return
         }
-        if let viewModel {
-            delegate?.ppUniversalCell_tapFavorite?(viewModel)
-        } else {
-            var next = model
-            next.isFavorite.toggle()
-            model = next
-            actions.onFavorite?(next, next.isFavorite)
+        if let itemID = favoriteDocumentID, !itemID.isEmpty {
+            let identity = favoriteIdentity
+            favoriteGeneration &+= 1
+            loadedFavoriteIdentity = identity
+            favoriteBusy = true
+            PPUniversalCellSwiftUIBridge.requestFavoriteChange(itemID: itemID, collection: favoriteCollection) { [weak self] changed, saved in
+                guard let self, self.favoriteIdentity == identity else { return }
+                self.favoriteBusy = false
+                if changed {
+                    self.favoriteStatus = saved
+                } else {
+                    self.refreshFavorite(force: true)
+                }
+            }
+            return
         }
+        // Non-persistent previews retain their explicitly supplied action contract.
+        guard let action = actions.onFavorite else { return }
+        let id = model.id
+        let saved = model.isFavorite
+        PPAlertHelper.showConfirmation(in: nil,
+            title: Self.localized(saved ? "myitems_orion_remove_title" : "universal_favorite_add_title", fallback: "Favorites"),
+            subtitle: Self.localized(saved ? "myitems_orion_remove_message" : "universal_favorite_add_message", fallback: ""),
+            confirmButton: Self.localized(saved ? "myitems_orion_remove" : "universal_favorite_add", fallback: "Confirm"),
+            cancelButton: Self.localized("Cancel", fallback: "Cancel"),
+            icon: UIImage(systemName: "heart"), confirmBlock: { [weak self] _, confirmed in
+                guard confirmed, let self, self.model.id == id else { return }
+                var next = self.model
+                next.isFavorite = !saved
+                self.model = next
+                action(next, next.isFavorite)
+            }, cancelBlock: nil)
     }
 
     func tapSaveForLater() {
@@ -1645,7 +1742,7 @@ private final class PPUniversalCardStore: ObservableObject {
     }
 
     func contextActions() -> [PPUniversalCardContextAction] {
-        guard viewModel != nil, !model.isSkeleton else {
+        guard !model.isSkeleton, viewModel != nil || canShowFavorite else {
             return []
         }
 
@@ -1660,18 +1757,19 @@ private final class PPUniversalCardStore: ObservableObject {
             )
         ]
 
-        if showsFavorite &&
-            delegateResponds(to: "PPUniversalCell_tapFavorite:") {
-            items.append(
-                PPUniversalCardContextAction(
-                    kind: .favorite,
-                    title: Self.localized(
-                        "showfav",
-                        fallback: "Favorite"
-                    ),
-                    systemImage: "heart"
-                )
-            )
+        if isFavoritesLibrary {
+            items.append(PPUniversalCardContextAction(
+                kind: .favorite,
+                title: Self.localized("myitems_orion_remove", fallback: "Remove from favorites"),
+                systemImage: "heart.slash",
+                attributes: .destructive
+            ))
+        } else if canShowFavorite {
+            items.append(PPUniversalCardContextAction(
+                kind: .favorite,
+                title: Self.localized("universal_favorite_manage", fallback: "Manage favorite"),
+                systemImage: "heart"
+            ))
         }
 
         if delegateResponds(to: "PPUniversalCell_tapShare:") {
@@ -1725,18 +1823,18 @@ private final class PPUniversalCardStore: ObservableObject {
             )
         }
 
-        items.append(
-            PPUniversalCardContextAction(
-                kind: .saveForLater,
-                title: Self.localized(
-                    "saved_for_later",
-                    fallback: "Save for later"
-                ),
-                systemImage: "bookmark"
-            )
-        )
+        if isFavoritesLibrary { return items }
 
-        items.append(
+        if delegateResponds(to: "PPUniversalCell_tapSaveForLater:") {
+            items.append(PPUniversalCardContextAction(
+                kind: .saveForLater,
+                title: Self.localized("saved_for_later", fallback: "Save for later"),
+                systemImage: "bookmark"
+            ))
+        }
+
+        if delegateResponds(to: "PPUniversalCell_tapReport:") {
+            items.append(
             PPUniversalCardContextAction(
                 kind: .report,
                 title: Self.localized(
@@ -1746,7 +1844,8 @@ private final class PPUniversalCardStore: ObservableObject {
                 systemImage: "flag",
                 attributes: .destructive
             )
-        )
+            )
+        }
 
         return items
     }
@@ -2453,7 +2552,7 @@ private struct PPUniversalServiceCard: View {
     private var service: ServiceModel? { store.viewModel?.modelObject as? ServiceModel }
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: PPUniversalCardMetrics.cornerRadius, style: .continuous) }
     private var showsFavorite: Bool {
-        !store.model.isOwner && (store.showsFavorite || (store.viewModel == nil && store.actions.onFavorite != nil))
+        store.canShowFavorite
     }
 
     var body: some View {
@@ -2534,7 +2633,7 @@ private struct PPUniversalServiceCard: View {
                     .padding(.horizontal, condensed ? PPSpace.sm : PPSpace.base)
                     .padding(.vertical, PPSpace.sm)
                     artwork(note, condensed: condensed)
-                        .padding(.horizontal, fullWidthServiceMedia ? 0 : (condensed ? PPSpace.xs : PPSpace.sm))
+                        .padding(.horizontal, PPUniversalCardMetrics.serviceMediaHorizontalInset)
                         .padding(.bottom, PPSpace.xs)
                     VStack(alignment: .leading, spacing: condensed ? PPSpace.xs : PPSpace.sm) {
                         VStack(alignment: .leading, spacing: condensed ? PPSpace.xs : PPSpace.sm) {
@@ -2711,8 +2810,8 @@ private struct PPUniversalServiceCard: View {
             cacheKey: store.model.id,
             placeholder: placeholder,
             placeholderSystemImage: symbol,
-            topCornerRadius: PPUniversalCardMetrics.mediaCornerRadius,
-            bottomCornerRadius: PPUniversalCardMetrics.mediaCornerRadius,
+            topCornerRadius: PPUniversalCardMetrics.serviceMediaCornerRadius,
+            bottomCornerRadius: PPUniversalCardMetrics.serviceMediaCornerRadius,
             usesAspectFitContainment: false,
             contained: false,
             fillsEmptyAreaWithImageBackground: false,
@@ -2749,7 +2848,10 @@ private struct PPUniversalServiceCard: View {
             .homeDiscoverServiceMediaFrame(fullWidth: fullWidthServiceMedia,
                                            cardWidth: homeDiscoverServiceCardWidth,
                                            defaultHeight: height)
-            .clipShape(RoundedRectangle(cornerRadius: PPUniversalCardMetrics.mediaCornerRadius, style: .continuous))
+            .clipShape(PPUniversalMediaRoundedShape(
+                topRadius: PPUniversalCardMetrics.serviceMediaCornerRadius,
+                bottomRadius: PPUniversalCardMetrics.serviceMediaCornerRadius
+            ))
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
@@ -2846,32 +2948,18 @@ private struct PPUniversalServiceCard: View {
     private func favoriteControl(_ note: PPUniversalServiceNote) -> some View {
         if isMeasuring {
             Color.clear.frame(width: 44, height: 44)
-        } else if store.viewModel != nil {
-            PPUniversalFavoriteRepresentable(
-                itemID: store.model.id,
-                collection: store.favoriteCollection,
-                isRightToLeft: store.isRightToLeft,
-                accentColor: .ppBrandPrimary,
-                hidesBackground: true
-            )
-            .frame(width: 44, height: 44)
         } else {
-            Button {
-                perform(note) {
-                    PPUniversalHaptics.light()
-                    store.tapFavorite()
-                }
-            } label: {
-                Image(systemName: store.model.isFavorite ? "heart.fill" : "heart")
+            Button { perform(note) { store.tapFavorite() } } label: {
+                Image(systemName: store.isFavoriteSelected ? "heart.fill" : "heart")
                     .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(store.model.isFavorite ? Color.ppBrandPrimary : Color.ppTextSecondary)
+                    .foregroundStyle(store.isFavoriteSelected ? Color.ppBrandPrimary : Color.ppTextSecondary)
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .buttonStyle(PPUniversalServicePressStyle())
-            .accessibilityLabel(PPUniversalServiceNote.text(store.model.isFavorite
-                ? "service_cell_remove_favorite" : "service_cell_add_favorite"))
-            .accessibilityValue(PPUniversalServiceNote.text(store.model.isFavorite
-                ? "service_cell_favorite_saved" : "service_cell_favorite_unsaved"))
+            .disabled(store.favoriteBusy)
+            .accessibilityLabel(PPUniversalCardStore.localized(
+                store.isFavoriteSelected ? "myitems_orion_remove" : "universal_favorite_add",
+                fallback: store.isFavoriteSelected ? "Remove from favorites" : "Add to favorites"))
         }
     }
 
@@ -2921,8 +3009,14 @@ private struct PPUniversalServiceCard: View {
 
     private var loadingFolio: some View {
         VStack(alignment: .leading, spacing: PPSpace.md) {
-            RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
-                .fill(Color.ppSurfaceElevated).frame(height: compact ? 76 : 116)
+            PPUniversalMediaRoundedShape(
+                topRadius: PPUniversalCardMetrics.serviceMediaCornerRadius,
+                bottomRadius: PPUniversalCardMetrics.serviceMediaCornerRadius
+            )
+                .fill(Color.ppSurfaceElevated)
+                .homeDiscoverServiceMediaFrame(fullWidth: fullWidthServiceMedia,
+                                               cardWidth: homeDiscoverServiceCardWidth,
+                                               defaultHeight: compact ? 76 : 116)
             VStack(alignment: .leading, spacing: PPSpace.md) {
                 Capsule().fill(Color.ppSurfaceElevated).frame(width: 80, height: 12)
                 Capsule().fill(Color.ppSurfaceElevated).frame(height: 20)
@@ -3136,6 +3230,9 @@ private struct PPUniversalCardRenderer: View {
     @State private var ownerAvatarURL: String? = nil
     @State private var ownerRating: Double = 0.0
     @State private var hasFetchedOwner = false
+    @State private var isOpeningProviderProfile = false
+    @AppStorage("PPShowProductProviders") private var showProductProviders = false
+    @AppStorage("PPUserShowProductProviders") private var userShowProductProviders = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -3151,6 +3248,8 @@ private struct PPUniversalCardRenderer: View {
     @State private var measuredHomeBodyHeight: CGFloat = 0
     @ScaledMetric(relativeTo: .headline) private var homeTitleMinimumHeight: CGFloat = 26
     @ScaledMetric(relativeTo: .caption) private var discoveryNoticeMinimumHeight: CGFloat = 32
+    @ScaledMetric(relativeTo: .subheadline) private var providerNameFontSize: CGFloat = 13
+    @ScaledMetric(relativeTo: .caption) private var providerCaptionFontSize: CGFloat = 10
 
     private var isCareMedicine: Bool {
         store.viewModel?.modelType == "VetMedicineModel"
@@ -3160,7 +3259,12 @@ private struct PPUniversalCardRenderer: View {
         PPUniversalCardMetrics.cornerRadius
     }
     private var mediaBottomRadius: CGFloat {
-        PPUniversalCardMetrics.mediaCornerRadius
+        // Provider identity is part of this card's upper composition. When it is
+        // visible, keep the media canvas optically balanced with matching corners.
+        // Without the provider row, retain the established 4pt bottom treatment.
+        showsProductProviderEntry
+            ? mediaTopRadius
+            : PPUniversalCardMetrics.mediaCornerRadius
     }
 
     private var isFoodPresentation: Bool {
@@ -3191,6 +3295,33 @@ private struct PPUniversalCardRenderer: View {
         isFoodPresentation || isProductCommercePresentation
     }
 
+    private var productProviderAccessory: PetAccessory? {
+        guard (isProductCommercePresentation || isCareMedicine),
+              !isAdsMode,
+              !store.model.isSkeleton,
+              let accessory = store.viewModel?.modelObject as? PetAccessory,
+              PPAccessoryViewerLegacyBridge.isProviderMarketplace(accessory)
+        else {
+            return nil
+        }
+        let ownerID = accessory.ownerID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !ownerID.isEmpty, ownerID.lowercased() != "unknown" else {
+            return nil
+        }
+        return accessory
+    }
+
+    private var showsProductProviderEntry: Bool {
+        showProductProviders && userShowProductProviders && productProviderAccessory != nil
+    }
+
+    private var productProviderDisplayName: String {
+        let resolved = ownerName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return resolved.isEmpty
+            ? PPProviderStorefrontL10n.text("provider_marketplace_title")
+            : resolved
+    }
+
     private var usesProductCardActionStyle: Bool {
         store.model.usesQuantityControl
     }
@@ -3209,7 +3340,10 @@ private struct PPUniversalCardRenderer: View {
     }
 
     private var mediaTopRadius: CGFloat {
-        min(PPUniversalCardMetrics.mediaCornerRadius, max(0, cardRadius - mediaOuterInset))
+        // The media starts inside the card by mediaOuterInset. Subtracting
+        // that inset from the card radius preserves the same outer top curve
+        // instead of giving the image a visibly tighter, independent radius.
+        max(0, cardRadius - mediaOuterInset)
     }
 
     private var imageTopRadius: CGFloat {
@@ -3217,7 +3351,9 @@ private struct PPUniversalCardRenderer: View {
     }
 
     private var imageBottomRadius: CGFloat {
-        max(0, mediaBottomRadius - mediaContentInset)
+        showsProductProviderEntry
+            ? imageTopRadius
+            : max(0, mediaBottomRadius - mediaContentInset)
     }
 
     var body: some View {
@@ -3241,7 +3377,7 @@ private struct PPUniversalCardRenderer: View {
                 )
             } else {
                 VStack(spacing: 8) {
-                    if store.showsOwnerRow {
+                    if store.showsOwnerRow && !showsProductProviderEntry {
                         ownerDetailsRow
                             .padding(.horizontal, 14)
                             .padding(.vertical, 6)
@@ -3281,6 +3417,12 @@ private struct PPUniversalCardRenderer: View {
                             blendDuration: 0.08
                         ),
                     value: store.showsOwnerRow
+                )
+                .animation(
+                    reduceMotion
+                        ? nil
+                        : .spring(response: 0.34, dampingFraction: 0.86, blendDuration: 0.06),
+                    value: showsProductProviderEntry
                 )
                 .animation(
                     reduceMotion
@@ -3330,9 +3472,27 @@ private struct PPUniversalCardRenderer: View {
             }
         }
         .onAppear {
-            if !isMeasuring && store.showsOwnerRow {
+            if !isMeasuring { store.refreshFavorite() }
+            if !isMeasuring && (store.showsOwnerRow || showsProductProviderEntry) {
                 fetchOwnerIfNeeded()
             }
+        }
+        .onChange(of: store.favoriteIdentity) { _ in
+            if !isMeasuring { store.refreshFavorite() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("PPUniversalFavoriteChanged"))) { note in
+            if !isMeasuring { store.receiveFavoriteChange(note) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            if !isMeasuring { store.refreshFavorite(force: true) }
+        }
+        .onChange(of: showProductProviders) { enabled in
+            guard !isMeasuring, enabled, showsProductProviderEntry else { return }
+            fetchOwnerIfNeeded()
+        }
+        .onChange(of: userShowProductProviders) { enabled in
+            guard !isMeasuring, enabled, showsProductProviderEntry else { return }
+            fetchOwnerIfNeeded()
         }
         .onChange(of: store.showsOwnerRow) { showsOwnerRow in
             guard !isMeasuring && showsOwnerRow else { return }
@@ -3343,7 +3503,8 @@ private struct PPUniversalCardRenderer: View {
             ownerAvatarURL = nil
             ownerRating = 0
             hasFetchedOwner = false
-            if !isMeasuring && store.showsOwnerRow {
+            isOpeningProviderProfile = false
+            if !isMeasuring && (store.showsOwnerRow || showsProductProviderEntry) {
                 fetchOwnerIfNeeded()
             }
         }
@@ -3405,18 +3566,50 @@ private struct PPUniversalCardRenderer: View {
         }
     }
 
+    /// Provider-enabled product cards give the media canvas and its image the
+    /// same logical leading/trailing inset. The disabled branch deliberately
+    /// returns the original media view unchanged to preserve existing geometry.
+    @ViewBuilder
+    private var providerInsetDiscoveryMedia: some View {
+        if showsProductProviderEntry {
+            discoveryMedia
+                .padding(.horizontal, PPUniversalCardMetrics.productProviderMediaHorizontalInset)
+        } else {
+            discoveryMedia
+        }
+    }
+
     private var intrinsicDiscoveryCard: some View {
-        let card = PPUniversalDiscoveryLayout(
+        let discoveryContent = PPUniversalDiscoveryLayout(
             horizontal: store.layout.isHorizontal && !dynamicTypeSize.isAccessibilitySize,
             mediaRatio: discoveryMediaRatio,
             minimumMediaHeight: discoveryMinimumMediaHeight,
             fixedMediaHeight: isHomeFeedShelf ? homeMediaHeight + homeMediaCredit : nil
         ) {
-            discoveryMedia
+            providerInsetDiscoveryMedia
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             discoveryInformation.fixedSize(horizontal: false, vertical: true)
         }
         .padding(store.model.prefersEdgeToEdgeMedia ? 0 : (isHomeFeedShelf ? mediaOuterInset : 4))
+
+        // Provider identity belongs to the product card itself. Keeping it in
+        // this surface makes the profile entry travel with its product during
+        // shelf measurement, reuse and horizontal scrolling.
+        let card = VStack(spacing: 0) {
+            if showsProductProviderEntry {
+                productProviderEntryRow
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .overlay(alignment: .bottom) {
+                        Rectangle()
+                            .fill(Color.ppSeparator)
+                            .frame(height: 0.5)
+                            .padding(.horizontal, 12)
+                    }
+                    .transition(reduceMotion ? .identity : .opacity)
+            }
+            discoveryContent
+        }
         return decoratedCard(card)
     }
 
@@ -3426,16 +3619,20 @@ private struct PPUniversalCardRenderer: View {
         let horizontal = store.layout.isHorizontal && !dynamicTypeSize.isAccessibilitySize
         let inset: CGFloat = store.model.prefersEdgeToEdgeMedia ? 0 : (store.isHomePresentation ? 3 : 4)
         let contentWidth = max(1, size.width - inset * 2)
+        let providerHeaderHeight: CGFloat = showsProductProviderEntry
+            ? (dynamicTypeSize.isAccessibilitySize ? 66 : 54)
+            : 0
+        let contentHeight = max(0, size.height - providerHeaderHeight)
         let desiredMediaHeight = store.isHomePresentation && store.layout != .focus
             ? homeMediaHeight
             : contentWidth * discoveryMediaRatio
         let mediaHeight = store.layout == .focus
-            ? max(discoveryMinimumMediaHeight, min(desiredMediaHeight, size.height * 0.50))
+            ? max(discoveryMinimumMediaHeight, min(desiredMediaHeight, contentHeight * 0.50))
             : max(discoveryMinimumMediaHeight, desiredMediaHeight)
-        let card = Group {
+        let discoveryContent = Group {
             if horizontal {
                 HStack(alignment: .top, spacing: 0) {
-                    discoveryMedia
+                    providerInsetDiscoveryMedia
                         .frame(width: min(144, max(88, size.width * 0.32)))
                         .frame(maxHeight: .infinity)
                     discoveryInformationViewport
@@ -3444,7 +3641,7 @@ private struct PPUniversalCardRenderer: View {
                 .padding(4)
             } else {
                 VStack(spacing: 0) {
-                    discoveryMedia
+                    providerInsetDiscoveryMedia
                         .frame(maxWidth: .infinity)
                         .frame(height: mediaHeight)
                         .modifier(PPUniversalHomeShelfMediaSettle(state: homeShelfEntrance))
@@ -3457,13 +3654,29 @@ private struct PPUniversalCardRenderer: View {
                         }
                     }
                     .frame(maxWidth: .infinity)
-                    .frame(height: max(0, size.height - mediaHeight - inset - (store.isHomePresentation ? 2 : 4)), alignment: .topLeading)
+                    .frame(height: max(0, contentHeight - mediaHeight - inset - (store.isHomePresentation ? 2 : 4)), alignment: .topLeading)
                     .modifier(PPUniversalHomeShelfInformationDock(state: homeShelfEntrance))
                 }
                 .padding(.horizontal, inset)
                 .padding(.top, inset)
                 .padding(.bottom, store.isHomePresentation ? 2 : 4)
             }
+        }
+        let card = VStack(spacing: 0) {
+            if showsProductProviderEntry {
+                productProviderEntryRow
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .overlay(alignment: .bottom) {
+                        Rectangle()
+                            .fill(Color.ppSeparator)
+                            .frame(height: 0.5)
+                            .padding(.horizontal, 12)
+                    }
+                    .transition(reduceMotion ? .identity : .opacity)
+            }
+            discoveryContent
+                .frame(height: contentHeight, alignment: .top)
         }
         return decoratedCard(card, size: size)
     }
@@ -4216,9 +4429,7 @@ private struct PPUniversalCardRenderer: View {
         ZStack {
             VStack {
                 HStack(alignment: .top, spacing: 6) {
-                    if store.showsSaveForLater {
-                        saveForLaterControl
-                    } else if store.showsFavorite {
+                    if store.canShowFavorite {
                         favoriteControl
                     }
                     Spacer(minLength: 0)
@@ -5399,42 +5610,22 @@ private struct PPUniversalCardRenderer: View {
 
     @ViewBuilder
     private var favoriteControl: some View {
-        if store.viewModel != nil {
-            PPUniversalFavoriteRepresentable(
-                itemID: store.model.id,
-                collection: store.favoriteCollection,
-                isRightToLeft: store.isRightToLeft,
-                accentColor: primaryActionAccent,
-                hidesBackground: true
-            )
-            .frame(width: 44, height: 44)
-            .background(PPUniversalCardUtilitySurface())
+        if isMeasuring {
+            Color.clear.frame(width: 44, height: 44)
         } else {
-            Button {
-                var next = store.model
-                next.isFavorite.toggle()
-                store.model = next
-                if next.isFavorite {
-                    UINotificationFeedbackGenerator().notificationOccurred(.success)
-                } else {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                }
-                store.actions.onFavorite?(next, next.isFavorite)
-            } label: {
-                Image(systemName: store.model.isFavorite ? "heart.fill" : "heart")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(store.model.isFavorite ? store.palette.destructive : Color.ppTextPrimary)
-                    .frame(width: PPUniversalCardMetrics.minimumTouchTarget, height: PPUniversalCardMetrics.minimumTouchTarget)
-                    .background(PPUniversalCardUtilitySurface(selected: store.model.isFavorite, tint: store.palette.destructive))
+            Button { store.tapFavorite() } label: {
+                Image(systemName: store.isFavoriteSelected ? "heart.fill" : "heart")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(store.isFavoriteSelected ? primaryActionAccent : Color.ppTextPrimary)
+                    .frame(width: 44, height: 44)
+                    .background(PPUniversalCardUtilitySurface(selected: store.isFavoriteSelected, tint: primaryActionAccent))
                     .contentShape(Rectangle())
             }
             .buttonStyle(PPUniversalScaleButtonStyle())
-            .animation(
-                reduceMotion
-                    ? nil
-                    : .easeOut(duration: 0.16),
-                value: store.model.isFavorite
-            )
+            .disabled(store.favoriteBusy)
+            .accessibilityLabel(PPUniversalCardStore.localized(
+                store.isFavoriteSelected ? "myitems_orion_remove" : "universal_favorite_add",
+                fallback: store.isFavoriteSelected ? "Remove from favorites" : "Add to favorites"))
         }
     }
 
@@ -5656,6 +5847,156 @@ private struct PPUniversalCardRenderer: View {
                 self.ownerRating = rating
                 if name == nil {
                     self.hasFetchedOwner = false
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var productProviderEntryRow: some View {
+        if isMeasuring {
+            productProviderEntryContent
+        } else {
+            Button(action: openProductProviderProfile) {
+                productProviderEntryContent
+            }
+            .buttonStyle(.plain)
+            .disabled(isOpeningProviderProfile)
+            .accessibilityLabel(
+                Text("\(productProviderDisplayName), \(PPProviderStorefrontL10n.text("open_provider_profile"))")
+            )
+            .accessibilityHint(Text(PPProviderStorefrontL10n.text("open_provider_profile")))
+            .accessibilityIdentifier("pp.product.provider.open.\(store.model.id)")
+        }
+    }
+
+    private var productProviderEntryContent: some View {
+        HStack(spacing: 9) {
+            productProviderAvatar
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(productProviderDisplayName)
+                    .font(.custom("Beiruti-Medium", size: providerNameFontSize))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                    .truncationMode(.tail)
+
+                Text(PPProviderStorefrontL10n.text("product_provider"))
+                    .font(.custom("Beiruti-Medium", size: providerCaptionFontSize))
+                    .foregroundStyle(Color.ppTextTertiary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 0)
+
+            if isOpeningProviderProfile && !isMeasuring {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(store.palette.primary)
+            } else {
+                Image(systemName: store.isRightToLeft ? "chevron.left" : "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.ppTextTertiary)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityIdentifier("pp.product.provider.profile.\(store.model.id)")
+    }
+
+    @ViewBuilder
+    private var productProviderAvatar: some View {
+        Group {
+            if !isMeasuring,
+               let avatarString = ownerAvatarURL,
+               avatarString.hasPrefix("purepets://support-logo") {
+                // AppRemoteImage intentionally accepts HTTP(S) URLs only. The
+                // official marketplace mark is a bundled asset, not a remote URL.
+                if let image = UIImage(named: "newlogo") {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    providerAvatarPlaceholder
+                }
+            } else if !isMeasuring,
+                      let avatarString = ownerAvatarURL,
+                      let url = URL(string: avatarString) {
+                AppRemoteImage(
+                    url: url,
+                    cacheKey: ownerID,
+                    displaySize: CGSize(width: 32, height: 32),
+                    contentMode: .fill,
+                    showsRetryAction: false
+                ) {
+                    providerAvatarPlaceholder
+                } failurePlaceholder: {
+                    providerAvatarPlaceholder
+                }
+            } else {
+                providerAvatarPlaceholder
+            }
+        }
+        .frame(width: 32, height: 32)
+        .clipShape(Circle())
+        .accessibilityHidden(true)
+    }
+
+    private var providerAvatarPlaceholder: some View {
+        ZStack {
+            Circle()
+                .fill(store.palette.primary.opacity(0.10))
+            Image(systemName: "storefront.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(store.palette.primary)
+        }
+        .frame(width: 32, height: 32)
+    }
+
+    private func openProductProviderProfile() {
+        guard !isOpeningProviderProfile,
+              let accessory = productProviderAccessory else { return }
+
+        isOpeningProviderProfile = true
+        let requestedCardID = store.model.id
+        let requestedOwnerID = accessory.ownerID
+
+        PPAccessoryViewerLegacyBridge.fetchOwner(for: accessory) { owner, _ in
+            DispatchQueue.main.async {
+                guard showProductProviders,
+                      userShowProductProviders,
+                      store.model.id == requestedCardID,
+                      productProviderAccessory?.ownerID == requestedOwnerID else {
+                    isOpeningProviderProfile = false
+                    return
+                }
+                isOpeningProviderProfile = false
+
+                guard let owner else {
+                    let presenter = AppManager.sharedInstance().topViewController()
+                    PPAlertHelper.showInfo(
+                        in: presenter,
+                        title: PPProviderStorefrontL10n.text("provider_profile_unavailable_title"),
+                        subtitle: PPProviderStorefrontL10n.text("provider_profile_unavailable")
+                    )
+                    return
+                }
+
+                let presenter = AppManager.sharedInstance().topViewController()
+                let categoryIdentifier = accessory.isPetMedicine ? "pharmacy" : "marketplace"
+                let profile = PPProviderStorefrontProductsViewController(
+                    seller: owner,
+                    items: [accessory] as NSArray,
+                    categoryIdentifier: categoryIdentifier
+                )
+                profile.parentVC = presenter
+
+                if let navigationController = presenter.navigationController {
+                    navigationController.pushViewController(profile, animated: true)
+                } else {
+                    presenter.present(profile, animated: true)
                 }
             }
         }
@@ -6745,15 +7086,19 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
         }
         let fillsEmptyArea =
             contained && fillsEmptyAreaWithImageBackground
-        let requestSignature: String
+        let baseRequestSignature: String
         if let identity = homeServiceImageIdentity, let imageURL {
             // Home uses one of two fixed thumbnail sizes; geometry and theme
             // change the placeholder but do not change the requested image.
             let width = dynamicTypeSize.isAccessibilitySize ? 320 : 240
-            requestSignature = "\(identity)|\(imageURL)|home-\(width)x144"
+            baseRequestSignature = "\(identity)|\(imageURL)|home-\(width)x144"
         } else {
-            requestSignature = "\(signature)|\(String(describing: marketplaceThumbnailSize))"
+            baseRequestSignature = "\(signature)|\(String(describing: marketplaceThumbnailSize))"
         }
+        // Preserve existing non-Home bindings. A Home cell must rebind if
+        // the account changes even when the displayed URL is unchanged.
+        let requestScope = isHomeFeedShelf ? AppRemoteImagePipeline.bindingScope : nil
+        let requestSignature = requestScope.map { "\($0.utf8.count):\($0)|\(baseRequestSignature)" } ?? baseRequestSignature
         let appearance = Coordinator.Appearance(
             signature: signature,
             aspectFit: usesAspectFitContainment,
@@ -6816,6 +7161,7 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
             ) { [weak coordinator] image in
                 guard let coordinator,
                       coordinator.signature == requestSignature,
+                      requestScope == nil || AppRemoteImagePipeline.bindingScope == requestScope,
                       let image,
                       let targetView = coordinator.imageView else {
                     return
@@ -6901,45 +7247,7 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
     }
 }
 
-@available(iOS 16.0, *)
-private struct PPUniversalFavoriteRepresentable: UIViewRepresentable {
-    let itemID: String
-    let collection: String
-    let isRightToLeft: Bool
-    let accentColor: Color
-    var hidesBackground = false
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator()
-    }
-
-    func makeUIView(context: Context) -> FavoriteFloatingButton {
-        let button = FavoriteFloatingButton(type: .custom)
-        button.hidesBackground = hidesBackground
-        return button
-    }
-
-    func updateUIView(
-        _ button: FavoriteFloatingButton,
-        context: Context
-    ) {
-        button.favoriteAccentColor = UIColor(accentColor)
-        button.semanticContentAttribute =
-            isRightToLeft ? .forceRightToLeft : .forceLeftToRight
-        let signature = "\(collection)|\(itemID)"
-        guard signature != context.coordinator.signature else {
-            return
-        }
-        context.coordinator.signature = signature
-        button.adID = itemID
-        button.collection = collection
-        button.initValue()
-    }
-
-    final class Coordinator {
-        var signature = ""
-    }
-}
 
 // MARK: - Supporting Views
 
@@ -7276,9 +7584,7 @@ private struct PPUniversalCardDirectActionSurface: ViewModifier {
                                 ? .destructive
                                 : nil
                         ) {
-                            if presentedContext == .services || store.context == .services {
-                                guard store.context == presentedContext, store.model.id == presentedID else { return }
-                            }
+                            guard store.context == presentedContext, store.model.id == presentedID else { return }
                             store.performContextAction(action.kind)
                         } label: {
                             Label(action.title, systemImage: action.systemImage)
@@ -7288,9 +7594,7 @@ private struct PPUniversalCardDirectActionSurface: ViewModifier {
                 .accessibilityActions {
                     ForEach(actions) { action in
                         Button(action.title) {
-                            if presentedContext == .services || store.context == .services {
-                                guard store.context == presentedContext, store.model.id == presentedID else { return }
-                            }
+                            guard store.context == presentedContext, store.model.id == presentedID else { return }
                             store.performContextAction(action.kind)
                         }
                     }
@@ -7821,9 +8125,7 @@ public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMe
                     attributes: item.attributes
                 ) { [weak self] _ in
                     guard let self else { return }
-                    if presentedContext == .services || store.context == .services {
-                        guard store.context == presentedContext, store.model.id == presentedID else { return }
-                    }
+                    guard store.context == presentedContext, store.model.id == presentedID else { return }
                     store.performContextAction(item.kind)
                 }
                 if #available(iOS 16.0, *) {

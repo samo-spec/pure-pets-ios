@@ -20,9 +20,12 @@ struct HomePreparedProductImage: UIViewRepresentable {
 
     func updateUIView(_ view: UIImageView, context: Context) {
         let localID = localImage.map { ObjectIdentifier($0) }
+        let scope = AppRemoteImagePipeline.bindingScope
         guard !context.coordinator.loaded || context.coordinator.url != url ||
-                context.coordinator.localID != localID else { return }
+                context.coordinator.localID != localID ||
+                context.coordinator.scope != scope else { return }
         context.coordinator.localID = localID
+        context.coordinator.scope = scope
         context.coordinator.generation &+= 1
         let generation = context.coordinator.generation
         context.coordinator.loaded = true
@@ -43,7 +46,8 @@ struct HomePreparedProductImage: UIViewRepresentable {
         coordinator.task = AppRemoteImagePipeline.load(
             urlString: url, cacheKey: url, displaySize: CGSize(width: 240, height: 144)
         ) { [weak view, weak coordinator] image in
-            guard let image, coordinator?.url == url, coordinator?.generation == generation else { return }
+            guard let image, coordinator?.url == url, coordinator?.generation == generation,
+                  coordinator?.scope == scope, AppRemoteImagePipeline.bindingScope == scope else { return }
             (view as? PPUniversalAdaptiveProductImageView)?.adaptivePlaceholder = nil
             UIView.performWithoutAnimation {
                 view?.image = image
@@ -64,6 +68,7 @@ struct HomePreparedProductImage: UIViewRepresentable {
         var generation: UInt = 0
         var url: String?
         var localID: ObjectIdentifier?
+        var scope: String?
         var task: AppRemoteImageTask?
     }
 }
@@ -141,10 +146,11 @@ struct HomeProductInformationHeightPreferenceKey: PreferenceKey {
 extension View {
     @ViewBuilder
     func homeDiscoverServiceMediaFrame(fullWidth: Bool, cardWidth: CGFloat?, defaultHeight: CGFloat) -> some View {
-        if fullWidth, let cardWidth, cardWidth.isFinite, cardWidth > 6 {
-            // Both Universal Cell renderers have a 3pt outer inset per side.
-            // Explicit dimensions keep media full-width even during height probes.
-            let mediaWidth = cardWidth - 6
+        // Account for the existing 3pt outer card padding and the new
+        // service-only media inset exactly once in both Home renderers.
+        let totalHorizontalInset = 2 * (3 + PPUniversalCardMetrics.serviceMediaHorizontalInset)
+        if fullWidth, let cardWidth, cardWidth.isFinite, cardWidth > totalHorizontalInset {
+            let mediaWidth = cardWidth - totalHorizontalInset
             self.frame(width: mediaWidth,
                        height: mediaWidth / HomeUniversalCardSizing.discoverServiceMediaAspectRatio)
         } else if fullWidth {
@@ -428,8 +434,16 @@ private struct HomeUniversalCompatibilityCard: View {
         PPUniversalCellSwiftUIBridge.requiresVariantSelection(for: viewModel)
     }
 
+    private var isServiceMedia: Bool {
+        card.kind == .service || card.context == .forServices
+    }
+
     private var fullWidthServiceMedia: Bool {
-        isHomeDiscoverServicesShelf && (card.kind == .service || card.context == .forServices)
+        isHomeDiscoverServicesShelf && isServiceMedia
+    }
+
+    private var mediaCornerRadius: CGFloat {
+        isServiceMedia ? PPUniversalCardMetrics.serviceMediaCornerRadius : PPUniversalCardMetrics.mediaCornerRadius
     }
 
     private var mediaHeight: CGFloat {
@@ -466,7 +480,7 @@ private struct HomeUniversalCompatibilityCard: View {
                 .homeDiscoverServiceMediaFrame(fullWidth: fullWidthServiceMedia,
                                                cardWidth: homeDiscoverServiceCardWidth,
                                                defaultHeight: mediaHeight)
-                .clipShape(PPUniversalMediaRoundedShape(topRadius: PPUniversalCardMetrics.mediaCornerRadius, bottomRadius: PPUniversalCardMetrics.mediaCornerRadius))
+                .clipShape(PPUniversalMediaRoundedShape(topRadius: mediaCornerRadius, bottomRadius: mediaCornerRadius))
                 .overlay(alignment: .topTrailing) {
                     if !viewModel.badgeText.isEmpty {
                         Text(viewModel.badgeText)
@@ -484,6 +498,7 @@ private struct HomeUniversalCompatibilityCard: View {
                             .padding(6)
                     }
                 }
+            .padding(.horizontal, isServiceMedia ? PPUniversalCardMetrics.serviceMediaHorizontalInset : 0)
             .contentShape(Rectangle())
             .onTapGesture(perform: onTap)
             .accessibilityHidden(true)

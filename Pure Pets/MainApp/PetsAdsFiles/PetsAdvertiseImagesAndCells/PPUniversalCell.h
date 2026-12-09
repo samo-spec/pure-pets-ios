@@ -24,6 +24,8 @@ typedef void (^PPImageLoader)(UIImageView *_Nullable imageView,
 - (void)PPUniversalCell_tapShare:(PPUniversalCellViewModel *)universalModel;
 - (void)PPUniversalCell_tapVideo:(PPUniversalCellViewModel *)universalModel;
 - (void)PPUniversalCell_tapFavorite:(PPUniversalCellViewModel *)universalModel;
+/// Saved-library-only removal; must never delete the underlying listing or mutate save-for-later.
+- (void)PPUniversalCell_removeSavedFavorite:(PPUniversalCellViewModel *)universalModel NS_SWIFT_NAME(ppRemoveSavedFavorite(_:));
 - (void)PPUniversalCell_tapEdit:(PPUniversalCellViewModel *)universalModel;
 - (void)PPUniversalCell_tapVisibilityToggle:(PPUniversalCellViewModel *)universalModel;
 - (void)PPUniversalCell_tapDelete:(PPUniversalCellViewModel *)universalModel;

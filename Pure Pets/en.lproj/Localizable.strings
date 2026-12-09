@@ -3609,6 +3609,10 @@
 "premium_seller_on_platform" = "Premium seller on platform";
 "View_Profile" = "Explore all seller products";
 "provider_marketplace_title" = "Marketplace";
+"product_provider" = "Product provider";
+"open_provider_profile" = "Open provider profile";
+"provider_profile_unavailable_title" = "Provider unavailable";
+"provider_profile_unavailable" = "We couldn't load this provider profile. Please try again.";
 "provider_companies_title_marketplace" = "Provider Market";
 "provider_marketplace_hero_title" = "Trusted providers\nfor every pet need";
 "home_marketplace_hero_eyebrow" = "Marketplace";
@@ -5393,6 +5397,7 @@
 "community_application_reason_message" = "Share a clear reason. It will be visible to the applicant and recorded with this decision.";
 "community_application_reason_submit" = "Continue";
 "community_application_action_start_review" = "Start review";
+"community_application_action_respond_questions" = "Answer follow-up questions";
 "community_application_action_request_questions" = "Request more information";
 "community_application_action_schedule_meet" = "Arrange meet and greet";
 "community_application_action_request_home_check" = "Request home check";
@@ -6038,7 +6043,7 @@
 "myads_stat_favorites" = "saved";
 "myads_stat_days_active" = "Active since";
 "myads_pill_all" = "All";
-"myads_pill_active" = "Active Classifieds";
+"myads_pill_active" = "Active listings";
 "myads_pill_adoption" = "Adoption Listings";
 "myads_pill_accessories" = "Accessories & Food";
 "myads_pill_archive" = "Review & Archive";
@@ -6711,3 +6716,101 @@
 "ad_media_delete_photo" = "Delete photo %@";
 "ad_media_count" = "%@ / %@";
 "order_courier_company_line" = "%1$@: %2$@";
+
+// Marketplace provider visibility
+"settings_marketplace_preferences_title" = "Marketplace";
+"settings_show_product_providers_title" = "Show Product Providers";
+"settings_show_product_providers_subtitle" = "Show the provider identity above eligible product images.";
+"settings_show_product_providers_unavailable" = "This feature is currently unavailable. Your preference will be remembered.";
+"settings_show_product_providers_admin_disabled_hint" = "Product provider display is currently controlled by Pure Pets.";
+
+// ORION My Listings
+"myads_orion_title" = "My listings";
+"myads_orion_add" = "New";
+"myads_orion_overview" = "Overview";
+"myads_orion_review_hidden" = "In review / hidden";
+"myads_orion_boost" = "Feature listing";
+"myads_orion_shares" = "Shares";
+
+/* My Ads workflow */
+"myads_action_failed" = "The listing could not be updated. Refresh and try again.";
+"myads_action_refresh_required" = "This listing has changed or is not ready. Refresh and try again.";
+"myads_archive_listing" = "Archive listing";
+"myads_close_applications" = "Close applications";
+"myads_reopen_applications" = "Reopen applications";
+"myads_confirm_adopted" = "Complete the adoption after the selected application reaches handover. Eligibility will be checked before the update.";
+"myads_confirm_archive" = "Archive this adoption listing and remove it from public discovery. Its history is retained.";
+"myads_confirm_close" = "Stop accepting new adoption applications for this listing.";
+"myads_confirm_reopen" = "Allow new adoption applications for this listing again.";
+"myads_confirm_feature" = "Request featured status for this active classified listing. No payment is made here.";
+"myads_confirm_hide" = "Hide this listing from public discovery. You can show it again if eligible.";
+"myads_confirm_show" = "Make this listing publicly visible again if eligible.";
+"myads_confirm_sold" = "Mark this listing as sold so it is no longer shown as available.";
+"myads_create_adoption_detail" = "Offer a pet for free adoption through the protected adoption process.";
+"myads_create_choose" = "Choose what you want to publish.";
+"myads_create_classified_detail" = "Create a sale or wanted listing for pets or supplies.";
+"myads_created_format" = "Created %@";
+"myads_load_failed" = "Some listings could not be refreshed. Retry before making changes.";
+"myads_manage_listing" = "Manage listing";
+"myads_no_management_actions" = "No management actions are available in this state.";
+"myads_ok" = "OK";
+"myads_retry" = "Retry";
+"myads_share_unavailable" = "This listing cannot be shared in its current state.";
+"myads_sign_in_required" = "Sign in to manage your listings.";
+"myads_status_expired" = "Expired";
+"myads_status_unavailable" = "Unavailable";
+"myads_toast_archived" = "Listing archived";
+"myads_type_adoption" = "Adoption";
+"myads_type_classified" = "Classified";
+"myads_untitled" = "Untitled listing";
+"myads_working" = "Working…";
+"myads_empty_archive_detail" = "There are no listings in review or other non-active states.";
+"myads_empty_context_detail" = "Create a listing or choose a different filter.";
+"myads_show_all" = "See all listings";
+
+"profile_photo_actions_title" = "Profile photo";
+"profile_photo_actions_subtitle" = "Choose how to update your profile photo.";
+"profile_photo_remove" = "Remove photo";
+"profile_photo_remove_confirm" = "Remove your current profile photo? Your default avatar will be shown. Other profile changes will remain untouched.";
+"profile_photo_discard_confirm" = "Discard the selected photo?";
+"profile_photo_remove_failed" = "The photo could not be removed completely. Please try again.";
+"profile_photo_removed" = "Profile photo removed";
+
+// ORION Favorites Library
+"myitems_orion_library" = "Saved library";
+"myitems_orion_products" = "Products";
+"myitems_orion_remove_title" = "Remove from favorites?";
+"myitems_orion_remove_message" = "This only removes the item from your favorites. The listing itself will not be deleted.";
+"myitems_orion_keep" = "Keep saved";
+"myitems_orion_remove" = "Remove from favorites";
+"myitems_orion_remove_failed" = "Couldn't remove this item. Please try again.";
+"myitems_orion_removed" = "Removed from favorites";
+"myitems_orion_cart_failed" = "Couldn't add this item to your cart. Please try again.";
+"myitems_orion_empty_adoption" = "Save pets you are interested in adopting to find them here.";
+"myitems_orion_empty_products" = "Save food and accessories you like to find them here.";
+"myitems_orion_empty_ads" = "Save listings you want to revisit to find them here.";
+"myitems_orion_cart_update_failed" = "Couldn't update your cart. Please try again.";
+"user_menu_completion_avatar" = "Profile photo";
+"home_companion_all_scope_detail" = "Explore without a category filter";
+
+// Universal cell favorites
+"universal_favorite_add" = "Add to favorites";
+"universal_favorite_add_title" = "Add to favorites?";
+"universal_favorite_add_message" = "Save this item to your favorites so you can find it again.";
+"universal_favorite_added" = "Added to favorites";
+"universal_favorite_add_failed" = "Couldn't add this item to favorites. Please try again.";
+"universal_favorite_read_failed" = "Couldn't check your favorites. Please try again.";
+"universal_favorite_manage" = "Manage favorite";
+"checkout_store_stock_refresh_required" = "Store availability is being updated. Please refresh your cart and try again.";
+
+// ORION Cart branch recovery
+"cart_branch_orion_save" = "Save for later";
+"cart_branch_orion_remove" = "Remove items";
+"cart_branch_orion_blocked_detail" = "Unavailable items: %ld. Save or remove them to continue checkout.";
+"cart_branch_orion_save_hint" = "Move unavailable items to your saved cart list.";
+"cart_branch_orion_remove_hint" = "Remove unavailable items from your cart.";
+"cart_branch_orion_remove_confirm_title" = "Remove unavailable items?";
+"cart_branch_orion_remove_confirm_detail" = "Only items currently unavailable at this branch will be removed from your cart.";
+"cart_branch_orion_checkout_detail" = "Unavailable items: %ld at %@. Save them for later or remove them to continue.";
+"cart_branch_orion_signin" = "Sign in to save items for later.";
+"cart_branch_orion_remaining" = "Some unavailable items remain in your cart. Please try again.";

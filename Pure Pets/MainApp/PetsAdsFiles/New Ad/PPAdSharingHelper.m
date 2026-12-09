@@ -6,10 +6,40 @@
 //
 
 #import "PPAdSharingHelper.h"
+#import "AdoptPetModel.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
 @implementation PPAdSharingHelper
+
++ (BOOL)shareMyListing:(id)item fromViewController:(UIViewController *)vc {
+    if (!vc || vc.presentedViewController || !vc.view.window) return NO;
+    NSMutableArray *content = [NSMutableArray array];
+    if ([item isKindOfClass:PetAd.class]) {
+        PetAd *ad = item;
+        if (ad.visibility != PetAdVisibilityPublic || ad.status != PetAdStatusActive ||
+            !ad.isApproved || ad.isSold || ad.isBlocked || ad.isDeleted) return NO;
+        NSURL *url = [PetAd shareableLinkForPetAd:ad];
+        if (!url) return NO;
+        if (ad.adTitle.length) [content addObject:ad.adTitle];
+        [content addObject:url];
+    } else if ([item isKindOfClass:AdoptPetModel.class]) {
+        AdoptPetModel *pet = item;
+        if (pet.visibility != 0 ||
+            ![@[@"published", @"applications_closed"] containsObject:pet.status]) return NO;
+        if (pet.name.length) [content addObject:pet.name];
+        if (pet.locationDisplayName.length) [content addObject:pet.locationDisplayName];
+        [content addObject:kLang(@"community_share_privacy_note")];
+    } else {
+        return NO;
+    }
+    UIActivityViewController *sheet = [[UIActivityViewController alloc] initWithActivityItems:content applicationActivities:nil];
+    sheet.popoverPresentationController.sourceView = vc.view;
+    sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(vc.view.bounds), CGRectGetMidY(vc.view.bounds), 1, 1);
+    sheet.popoverPresentationController.permittedArrowDirections = 0;
+    [vc presentViewController:sheet animated:YES completion:nil];
+    return YES;
+}
 
 
 

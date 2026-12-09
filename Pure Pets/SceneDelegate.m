@@ -377,6 +377,10 @@ willConnectToSession:(UISceneSession *)session
     if (route.length == 0) {
         route = [[PPSceneFirstScalarForKeys(meta, @[@"route"]) lowercaseString] copy];
     }
+    NSString *applicationID = PPSceneFirstScalarForKeys(safeUserInfo, @[@"applicationId", @"applicationID"]);
+    if (applicationID.length == 0) {
+        applicationID = PPSceneFirstScalarForKeys(meta, @[@"applicationId", @"applicationID"]);
+    }
 
     NSString *petAdId = PPSceneFirstScalarForKeys(safeUserInfo, @[@"petAdId", @"petAdID", @"adId", @"adID", @"pet_ad_id"]);
     if (petAdId.length == 0) {
@@ -397,7 +401,7 @@ willConnectToSession:(UISceneSession *)session
           accessoryId ?: @"");
 
     if ([route isEqualToString:@"community"] || [route hasPrefix:@"community/"]) {
-        [self pp_navigateToCommunityRoute:route];
+        [self pp_navigateToCommunityRoute:route applicationID:applicationID];
         return;
     }
 
@@ -452,9 +456,10 @@ willConnectToSession:(UISceneSession *)session
     }
 }
 
-- (void)pp_navigateToCommunityRoute:(NSString *)route {
+- (void)pp_navigateToCommunityRoute:(NSString *)route applicationID:(NSString *)applicationID {
     PPCommunityViewController *controller = [PPCommunityViewController new];
     controller.initialRoute = PPSceneTrimmedString(route);
+    controller.initialApplicationID = PPSceneTrimmedString(applicationID);
     UIWindow *window = self.window ?: UIApplication.sharedApplication.keyWindow;
     UIViewController *root = window.rootViewController;
     if (!root) return;

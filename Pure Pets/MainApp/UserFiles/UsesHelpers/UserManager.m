@@ -1641,6 +1641,10 @@ static AppDelegate *PPUserNotificationV2AppDelegate(void)
                 updatedUser.updatedAt = [NSDate date];
             }
             [self cacheUser:updatedUser];
+            [[NSNotificationCenter defaultCenter]
+                postNotificationName:PPUserManagerDidSyncCurrentUserNotification
+                              object:self
+                            userInfo:@{ @"uid": updatedUser.ID ?: @"" }];
         }
 
         if (completion) completion(finalError);
@@ -1960,37 +1964,79 @@ static AppDelegate *PPUserNotificationV2AppDelegate(void)
 
 - (void)deleteUserAvatarWithCompletion:(FUCompletion)completion {
     FIRUser *authUser = [FIRAuth auth].currentUser;
-    if (!authUser) {
-        NSError *err = [NSError errorWithDomain:FUErrorDomain code:FUErrorCodeInvalidCredentials userInfo:@{NSLocalizedDescriptionKey: @"No current user."}];
-        if (completion) completion(err);
+    NSString *uid = [authUser.uid copy];
+    NSError *invalid = [NSError errorWithDomain:FUErrorDomain code:FUErrorCodeInvalidCredentials
+        userInfo:@{NSLocalizedDescriptionKey: @"No matching current user."}];
+    if (uid.length == 0 || ![self.currentUser.ID isEqualToString:uid]) {
+        if (completion) completion(invalid);
         return;
     }
-    // Delete avatar file from storage
-    FIRStorageReference *avatarRef = [[[FIRStorage storage] reference] child:[NSString stringWithFormat:@"users/%@/avatar.jpg", authUser.uid]];
-    [avatarRef deleteWithCompletion:^(NSError * _Nullable error) {
-        if (error) {
-            NSLog(@"[UserManager] Avatar deletion failed: %@", error);
-            if (completion) completion(error);
-        } else {
-            NSLog(@"[UserManager] Avatar deleted from storage.");
-            // Remove photoURL from Auth profile
-            FIRUserProfileChangeRequest *changeReq = [authUser profileChangeRequest];
-            changeReq.photoURL = nil;
-            [changeReq commitChangesWithCompletion:^(NSError * _Nullable error2) {
-                if (error2) {
-                    NSLog(@"[UserManager] Failed to clear Auth photoURL: %@", error2);
-                }
-                // Update Firestore fields to remove references
-                [self updateUserDocumentForUID:authUser.uid
-                                        fields:@{@"UserImageUrl": [FIRFieldValue fieldValueForDelete]}
-                                    completion:^(NSError * _Nullable error3) {
-                    if (error3) {
-                        NSLog(@"[UserManager] Warning: failed to clear photoURL in Firestore: %@", error3);
-                    }
-                    if (completion) completion(error2 ?: error3);
-                }];
-            }];
+
+    // A profile removal must not depend on the obsolete avatar.jpg storage path.
+    // Clear Auth first, then commit both profile projections in one online transaction.
+    FIRUserProfileChangeRequest *changeReq = [authUser profileChangeRequest];
+    changeReq.photoURL = nil;
+    [changeReq commitChangesWithCompletion:^(NSError *authError) {
+        if (authError) {
+            if (completion) completion(authError);
+            return;
         }
+        if (![[FIRAuth auth].currentUser.uid isEqualToString:uid]) {
+            if (completion) completion(invalid);
+            return;
+        }
+        FIRFirestore *db = [FIRFirestore firestore];
+        FIRDocumentReference *privateRef = [[db collectionWithPath:@"UsersCol"] documentWithPath:uid];
+        FIRDocumentReference *publicRef = [[db collectionWithPath:@"PublicUserProfiles"] documentWithPath:uid];
+        NSDictionary *clearFields = @{@"UserImageUrl": @"", @"photoURL": @"", @"photoUrl": @"",
+                                       @"updatedAt": [FIRFieldValue fieldValueForServerTimestamp]};
+        NSMutableDictionary *privateFields = [clearFields mutableCopy];
+        privateFields[@"UserImageName"] = @"";
+        NSMutableDictionary *publicFields = [clearFields mutableCopy];
+        publicFields[@"uid"] = uid;
+        publicFields[@"ID"] = uid;
+        // Transactions fail offline rather than silently queueing a removal
+        // while the profile stays locked awaiting server acknowledgement.
+        [db runTransactionWithBlock:^id _Nullable(FIRTransaction * _Nonnull transaction, NSError ** _Nonnull errorPointer) {
+            if (![[FIRAuth auth].currentUser.uid isEqualToString:uid]) {
+                *errorPointer = invalid;
+                return nil;
+            }
+            FIRDocumentSnapshot *snapshot = [transaction getDocument:privateRef error:errorPointer];
+            if (*errorPointer) return nil;
+            if (!snapshot.exists) {
+                *errorPointer = invalid;
+                return nil;
+            }
+            [transaction setData:privateFields forDocument:privateRef merge:YES];
+            [transaction setData:publicFields forDocument:publicRef merge:YES];
+            return @YES;
+        } completion:^(__unused id result, NSError *writeError) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (writeError) {
+                    if (completion) completion(writeError);
+                    return;
+                }
+                if (![[FIRAuth auth].currentUser.uid isEqualToString:uid] ||
+                    ![self.currentUser.ID isEqualToString:uid]) {
+                    if (completion) completion(invalid);
+                    return;
+                }
+                self.currentUser.UserImageUrl = nil;
+                self.currentUser.UserImageName = @"";
+                [self cacheUser:self.currentUser];
+                // Do not restore the pre-removal persisted UserKit snapshot
+                // if the process restarts before the Firestore listener settles.
+                [UserModel clearCachedUserWithUID:uid];
+                [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"UserImageUrl"];
+                [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"UserImageName"];
+                [[NSNotificationCenter defaultCenter]
+                    postNotificationName:PPUserManagerDidSyncCurrentUserNotification
+                                  object:self
+                                userInfo:@{ @"uid": uid }];
+                if (completion) completion(nil);
+            });
+        }];
     }];
 }
 
@@ -2070,12 +2116,25 @@ static AppDelegate *PPUserNotificationV2AppDelegate(void)
             [safeUpdateData removeObjectForKey:@"isAdminAll"];
             [safeUpdateData removeObjectForKey:@"isBlocked"];
             [safeUpdateData removeObjectForKey:@"createdAt"];
+            // A sign-in/bootstrap merge must not overwrite an existing
+            // user-selected avatar, including its explicit removal sentinel.
+            NSDictionary *existing = snapshot.data;
+            id existingPhoto = existing[@"UserImageUrl"] ?: existing[@"photoURL"] ?: existing[@"photoUrl"];
+            NSMutableDictionary *mirrorFields = [safeUpdateData mutableCopy];
+            if (existingPhoto != nil) {
+                // Do not replay a previously read photo into the private document.
+                // A concurrent explicit removal must not be overwritten by login.
+                for (NSString *key in @[@"UserImageUrl", @"photoURL", @"photoUrl"]) {
+                    [safeUpdateData removeObjectForKey:key];
+                    mirrorFields[key] = PPUserManagerTrimmedString(existingPhoto);
+                }
+            }
             NSLog(@"[UserManager] ⚠️ createUserDocumentForUID: doc already exists for UID %@, merging without admin flags.", userUID);
             [docRef setData:safeUpdateData merge:YES completion:^(NSError * _Nullable mergeError) {
                 if (mergeError) {
                     NSLog(@"[UserManager] Failed to merge existing user document: %@", mergeError);
                 } else {
-                    [self pp_syncPublicProfileForUID:userUID fields:safeUpdateData completion:^(NSError * _Nullable publicProfileError) {
+                    [self pp_syncPublicProfileForUID:userUID fields:mirrorFields completion:^(NSError * _Nullable publicProfileError) {
                         if (publicProfileError) {
                             NSLog(@"[UserManager] Public profile mirror update failed for UID %@: %@",
                                   userUID, publicProfileError.localizedDescription ?: @"unknown");
@@ -2141,13 +2200,16 @@ static AppDelegate *PPUserNotificationV2AppDelegate(void)
     PPUserManagerSetPublicString(payload, @"LastName", lastName);
     PPUserManagerSetPublicString(payload, @"UserAbout", fields[@"UserAbout"] ?: fallbackUser.UserAbout);
 
-    NSString *photoURL = PPUserManagerTrimmedString(fields[@"UserImageUrl"]);
-    if (photoURL.length == 0) photoURL = PPUserManagerTrimmedString(fields[FUUpdateKeyPhotoURL]);
-    if (photoURL.length == 0) photoURL = PPUserManagerTrimmedString(fields[@"photoURL"]);
-    if (photoURL.length == 0) photoURL = PPUserManagerTrimmedString(fallbackUser.UserImageUrl.absoluteString);
-    PPUserManagerSetPublicString(payload, @"UserImageUrl", photoURL);
-    PPUserManagerSetPublicString(payload, @"photoURL", photoURL);
-    PPUserManagerSetPublicString(payload, @"photoUrl", photoURL);
+    // Explicit empty avatar is authoritative; never repopulate it from a stale cache.
+    id explicitPhoto = fields[@"UserImageUrl"] ?: fields[FUUpdateKeyPhotoURL] ?: fields[@"photoUrl"];
+    NSString *photoURL = explicitPhoto != nil
+        ? PPUserManagerTrimmedString(explicitPhoto)
+        : PPUserManagerTrimmedString(fallbackUser.UserImageUrl.absoluteString);
+    if (explicitPhoto != nil || photoURL.length > 0) {
+        payload[@"UserImageUrl"] = photoURL ?: @"";
+        payload[@"photoURL"] = photoURL ?: @"";
+        payload[@"photoUrl"] = photoURL ?: @"";
+    }
 
     id countryIDValue = fields[@"CountryID"];
     if (![countryIDValue isKindOfClass:NSNumber.class] && fallbackUser.CountryID > 0) {
@@ -2517,6 +2579,8 @@ static AppDelegate *PPUserNotificationV2AppDelegate(void)
     [self stopListeningCurrentUserBlockedState];
 
     [[PPUserKitRuntime shared] start];
+    __block NSString *lastAvatarUID = [self.currentUser.ID copy];
+    __block NSString *lastAvatarURL = [self.currentUser.UserImageUrl.absoluteString copy] ?: @"";
     __weak typeof(self) weakSelf = self;
     self.userKitAccessObserver =
         [[NSNotificationCenter defaultCenter] addObserverForName:@"PPUserKitRuntimeDidChangeNotification"
@@ -2528,6 +2592,17 @@ static AppDelegate *PPUserNotificationV2AppDelegate(void)
 
         UserModel *user = strongSelf.currentUser;
         if (!user) return;
+
+        NSString *avatarUID = user.ID ?: @"";
+        NSString *avatarURL = user.UserImageUrl.absoluteString ?: @"";
+        if ([avatarUID isEqualToString:[FIRAuth auth].currentUser.uid] &&
+            (![avatarUID isEqualToString:lastAvatarUID] || ![avatarURL isEqualToString:lastAvatarURL])) {
+            lastAvatarUID = [avatarUID copy];
+            lastAvatarURL = [avatarURL copy];
+            [[NSNotificationCenter defaultCenter]
+                postNotificationName:PPUserManagerDidSyncCurrentUserNotification
+                              object:strongSelf userInfo:@{@"uid": avatarUID}];
+        }
 
         BOOL effectivelyBlocked = user.isEffectivelyBlocked;
         [[NSNotificationCenter defaultCenter]

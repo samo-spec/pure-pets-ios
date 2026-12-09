@@ -140,8 +140,23 @@ final class HomeCarouselSelection: ObservableObject {
 @MainActor
 final class HomeStore: ObservableObject {
     // Publish a completed presentation snapshot, not every field mutation.
-    @Published private(set) var committedState: HomeViewState
+    @Published private(set) var committedState: HomeViewState {
+        didSet { cachedPresentationPlan = nil }
+    }
+    private var cachedPresentationPlan: PPHomePresentationPlan?
     private var stagedState: HomeViewState?
+
+    /// The plan depends on the committed snapshot, not scroll phase or the
+    /// independently observed carousel cursor. Resolve once per snapshot.
+    var presentationPlan: PPHomePresentationPlan {
+        if let stagedState {
+            return PPHomePresentationResolver.plan(for: stagedState)
+        }
+        if let cachedPresentationPlan { return cachedPresentationPlan }
+        let plan = PPHomePresentationResolver.plan(for: committedState)
+        cachedPresentationPlan = plan
+        return plan
+    }
     private(set) var state: HomeViewState {
         get {
             var snapshot = stagedState ?? committedState

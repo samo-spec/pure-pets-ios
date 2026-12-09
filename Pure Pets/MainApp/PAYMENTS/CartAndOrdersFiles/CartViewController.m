@@ -983,6 +983,7 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     // Let scaled labels update before asking the table for its new row heights.
     dispatch_async(dispatch_get_main_queue(), ^{
         if (!self.isViewLoaded || self.cartTableView.hasUncommittedUpdates) return;
+        [self pp_sizeBranchBannerForWidth:CGRectGetWidth(self.cartTableView.bounds)];
         [UIView performWithoutAnimation:^{
             [self.cartTableView beginUpdates];
             [self.cartTableView endUpdates];
@@ -1057,6 +1058,10 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     }
 
     CGFloat tableWidth = CGRectGetWidth(self.cartTableView.bounds);
+    if (self.branchBannerView && !self.isPerformingTableMutation && !self.cartTableView.hasUncommittedUpdates &&
+        fabs(CGRectGetWidth(self.branchBannerView.bounds) - tableWidth) > 0.5) {
+        [self pp_sizeBranchBannerForWidth:tableWidth];
+    }
     if (!self.didPrimeInitialCartLayout && self.cartTableView && tableWidth > 0) {
         self.didPrimeInitialCartLayout = YES;
         if (fabs(self.lastCartTableLayoutWidth - tableWidth) > 0.5) {
@@ -2550,7 +2555,7 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
             NSString *bName = [[PPStoreBranchManager sharedManager] localizedCurrentBranchName] ?: @"";
             [self.summaryView setCheckoutSurfaceState:@"error"
                                                 title:kLang(@"cart_branch_unavailable_checkout_blocked_title") ?: @"Unavailable Items in Cart"
-                                             subtitle:[NSString stringWithFormat:kLang(@"cart_branch_unavailable_checkout_blocked_msg") ?: @"Your cart contains %ld items not available at %@.", (long)outOfStock.count, bName]];
+                                             subtitle:[NSString stringWithFormat:kLang(@"cart_branch_orion_checkout_detail") ?: @"%ld items are unavailable at %@.", (long)outOfStock.count, bName]];
             [[PPCommerceFeedbackManager shared] playEvent:PPCommerceFeedbackEventPaymentFailure];
             [self pp_presentUnavailableItemsAlertForItems:outOfStock];
             return;
@@ -2616,7 +2621,7 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
         self.branchBannerView = [[PPCartBranchBannerView alloc] initWithFrame:CGRectMake(0, 0, tableWidth, 160)];
         __weak typeof(self) weakSelf = self;
         self.branchBannerView.onRemoveUnavailable = ^{
-            [weakSelf pp_removeUnavailableItemsFromCart];
+            [weakSelf pp_confirmBranchUnavailableRemoval];
         };
         self.branchBannerView.onSaveUnavailableToSavedForLater = ^{
             [weakSelf pp_saveUnavailableItemsToSavedForLater];
@@ -2632,15 +2637,46 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     
     CGFloat tableWidth = CGRectGetWidth(self.cartTableView.bounds) > 0 ? CGRectGetWidth(self.cartTableView.bounds) : CGRectGetWidth(self.view.bounds);
     if (tableWidth <= 0) tableWidth = 375.0;
+    [self pp_sizeBranchBannerForWidth:tableWidth];
+    [self.cartTableView reloadData];
+}
+
+- (void)pp_sizeBranchBannerForWidth:(CGFloat)tableWidth
+{
+    if (!self.branchBannerView || tableWidth <= 0) return;
+    [self.branchBannerView prepareForAvailableWidth:tableWidth];
     CGSize fittingSize = [self.branchBannerView systemLayoutSizeFittingSize:CGSizeMake(tableWidth, UILayoutFittingCompressedSize.height)
                                               withHorizontalFittingPriority:UILayoutPriorityRequired
                                                     verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
     CGRect frame = self.branchBannerView.frame;
     frame.size.width = tableWidth;
-    frame.size.height = MAX(140.0, fittingSize.height);
-    self.branchBannerView.frame = frame;
-    self.cartTableView.tableHeaderView = self.branchBannerView;
-    [self.cartTableView reloadData];
+    frame.size.height = ceil(fittingSize.height);
+    if (!CGRectEqualToRect(self.branchBannerView.frame, frame) || self.cartTableView.tableHeaderView != self.branchBannerView) {
+        self.branchBannerView.frame = frame;
+        self.cartTableView.tableHeaderView = self.branchBannerView;
+    }
+}
+
+- (void)pp_confirmBranchUnavailableRemoval
+{
+    __weak typeof(self) weakSelf = self;
+    [PPAlertHelper showActionSheetIn:self title:kLang(@"cart_branch_orion_remove_confirm_title")
+        subtitle:kLang(@"cart_branch_orion_remove_confirm_detail")
+        actions:@[kLang(@"cart_branch_orion_remove")]
+        actionStyles:@[@(PPAlertActionStyleDestructive)] cancelTitle:kLang(@"Cancel")
+        completion:^(NSInteger choice) {
+            if (choice == 0) [weakSelf pp_removeUnavailableItemsFromCart];
+        }];
+}
+
+- (BOOL)pp_canResolveBranchItems:(NSArray<CartItem *> *)items
+{
+    BOOL blocked = self.isPerformingTableMutation || CartManager.sharedManager.isLocked;
+    for (CartItem *item in items) {
+        if ([CartManager.sharedManager isSyncPendingForItem:item]) { blocked = YES; break; }
+    }
+    if (blocked) [PPAlertHelper showInfoIn:self title:kLang(@"cart_quantity_syncing") subtitle:nil];
+    return !blocked;
 }
 
 - (void)pp_removeUnavailableItemsFromCart
@@ -2651,7 +2687,7 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
             [itemsToRemove addObject:item];
         }
     }
-    if (itemsToRemove.count == 0) return;
+    if (itemsToRemove.count == 0 || ![self pp_canResolveBranchItems:itemsToRemove]) return;
 
     for (CartItem *item in itemsToRemove) {
         [[CartManager sharedManager] removeItem:item];
@@ -2659,12 +2695,26 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     [[CartManager sharedManager] saveCart];
     [[PPCommerceFeedbackManager shared] playEvent:PPCommerceFeedbackEventCartItemRemoved];
     
-    [self pp_dismissBranchBanner];
+    NSMutableArray<CartItem *> *remaining = [NSMutableArray array];
+    for (CartItem *item in CartManager.sharedManager.cartItems) {
+        if ([CartManager.sharedManager availableQuantityForItem:item] == 0) [remaining addObject:item];
+    }
+    if (remaining.count == 0) {
+        [self pp_dismissBranchBanner];
+    } else {
+        [self pp_showBranchNoticeWithBranchName:[[PPStoreBranchManager sharedManager] localizedCurrentBranchName] ?: @""
+            outOfStockItems:remaining clampedItems:@[]];
+    }
     [self.cartTableView reloadData];
     [self updateTotalLabel];
     [self pp_notifyCartBadgeAndCollections];
     [self pp_applyEmptyStateIfNeeded];
-    [PPHUD showSuccess:kLang(@"ItemDeleted") ?: @"Removed"];
+    if (remaining.count == 0) {
+        [PPHUD showSuccess:kLang(@"ItemDeleted") ?: @"Removed"];
+    } else {
+        [PPAlertHelper showWarningIn:self title:kLang(@"cart_branch_unavailable_checkout_blocked_title")
+            subtitle:kLang(@"cart_branch_orion_remaining")];
+    }
 }
 
 - (void)pp_saveUnavailableItemsToSavedForLater
@@ -2675,69 +2725,65 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
             [itemsToMove addObject:item];
         }
     }
-    if (itemsToMove.count == 0) return;
+    if (itemsToMove.count == 0 || ![self pp_canResolveBranchItems:itemsToMove]) return;
+    if (!UserManager.sharedManager.isUserLoggedIn) {
+        [PPAlertHelper showWarningIn:self title:kLang(@"cart_branch_orion_signin") subtitle:nil];
+        return;
+    }
 
     for (CartItem *item in itemsToMove) {
         [[PPSaveForLaterManager sharedManager] saveItemForLater:item];
-        [[CartManager sharedManager] removeItem:item];
+        if ([[PPSaveForLaterManager sharedManager] isItemSaved:item.itemID]) {
+            [[CartManager sharedManager] removeItem:item];
+        }
     }
     [[CartManager sharedManager] saveCart];
     [[PPCommerceFeedbackManager shared] playEvent:PPCommerceFeedbackEventCartItemRemoved];
 
-    [self pp_dismissBranchBanner];
+    NSMutableArray<CartItem *> *remaining = [NSMutableArray array];
+    for (CartItem *item in CartManager.sharedManager.cartItems) {
+        if ([CartManager.sharedManager availableQuantityForItem:item] == 0) [remaining addObject:item];
+    }
+    if (remaining.count == 0) {
+        [self pp_dismissBranchBanner];
+    } else {
+        [self pp_showBranchNoticeWithBranchName:[[PPStoreBranchManager sharedManager] localizedCurrentBranchName] ?: @""
+            outOfStockItems:remaining clampedItems:@[]];
+    }
     [self.cartTableView reloadData];
     [self updateTotalLabel];
     [self pp_notifyCartBadgeAndCollections];
     [self pp_updateSavedForLaterFooter];
     [self pp_applyEmptyStateIfNeeded];
-    [PPHUD showSuccess:kLang(@"saved_for_later_added_toast") ?: @"Saved for later"];
+    if (remaining.count == 0) {
+        [PPHUD showSuccess:kLang(@"saved_for_later_added_toast") ?: @"Saved for later"];
+    } else {
+        [PPAlertHelper showWarningIn:self title:kLang(@"cart_branch_unavailable_checkout_blocked_title")
+            subtitle:kLang(@"cart_branch_orion_remaining")];
+    }
 }
 
 - (void)pp_dismissBranchBanner
 {
     if (!self.branchBannerView) return;
-    __weak typeof(self) weakSelf = self;
-    [UIView animateWithDuration:0.25 animations:^{
-        weakSelf.branchBannerView.alpha = 0.0;
-    } completion:^(__unused BOOL finished) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self) return;
-        self.cartTableView.tableHeaderView = nil;
-        self.branchBannerView = nil;
-        if (!self.isPerformingTableMutation) {
-            [self.cartTableView reloadData];
-        }
-    }];
+    self.cartTableView.tableHeaderView = nil;
+    self.branchBannerView = nil;
+    if (!self.isPerformingTableMutation) [self.cartTableView reloadData];
 }
 
 - (void)pp_presentUnavailableItemsAlertForItems:(NSArray<CartItem *> *)items
 {
     NSString *branchName = [[PPStoreBranchManager sharedManager] localizedCurrentBranchName] ?: @"";
-    NSString *title = kLang(@"cart_branch_unavailable_checkout_blocked_title") ?: @"Unavailable Items in Cart";
-    NSString *msg = [NSString stringWithFormat:kLang(@"cart_branch_unavailable_checkout_blocked_msg") ?: @"Your cart contains %ld items not available at %@. Please remove them to proceed with checkout.", (long)items.count, branchName];
-
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
-                                                                   message:msg
-                                                            preferredStyle:UIAlertControllerStyleAlert];
-
+    NSString *title = kLang(@"cart_branch_unavailable_checkout_blocked_title");
+    NSString *message = [NSString stringWithFormat:kLang(@"cart_branch_orion_checkout_detail"), (long)items.count, branchName];
     __weak typeof(self) weakSelf = self;
-    [alert addAction:[UIAlertAction actionWithTitle:kLang(@"cart_branch_remove_unavailable_action") ?: @"Remove Unavailable"
-                                              style:UIAlertActionStyleDestructive
-                                            handler:^(__unused UIAlertAction * _Nonnull action) {
-        [weakSelf pp_removeUnavailableItemsFromCart];
-    }]];
-
-    [alert addAction:[UIAlertAction actionWithTitle:kLang(@"cart_branch_save_unavailable_action") ?: @"Save for Later"
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(__unused UIAlertAction * _Nonnull action) {
-        [weakSelf pp_saveUnavailableItemsToSavedForLater];
-    }]];
-
-    [alert addAction:[UIAlertAction actionWithTitle:kLang(@"Cancel") ?: @"Cancel"
-                                              style:UIAlertActionStyleCancel
-                                            handler:nil]];
-
-    [self presentViewController:alert animated:YES completion:nil];
+    [PPAlertHelper showActionSheetIn:self title:title subtitle:message
+        actions:@[kLang(@"cart_branch_orion_save"), kLang(@"cart_branch_orion_remove")]
+        actionStyles:@[@(PPAlertActionStylePrimary), @(PPAlertActionStyleDestructive)]
+        cancelTitle:kLang(@"Cancel") completion:^(NSInteger choice) {
+            if (choice == 0) [weakSelf pp_saveUnavailableItemsToSavedForLater];
+            else if (choice == 1) [weakSelf pp_removeUnavailableItemsFromCart];
+        }];
 }
 
 #pragma mark - Saved For Later Inline Rows

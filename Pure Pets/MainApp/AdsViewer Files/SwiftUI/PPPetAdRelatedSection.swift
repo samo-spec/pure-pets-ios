@@ -243,7 +243,7 @@ struct PPPetAdRelatedSection: View {
         }
         
         let imageURL = item.imageURL.flatMap(URL.init(string:))
-        let model = PPUniversalCardModel(
+        var model = PPUniversalCardModel(
             id: item.id,
             title: item.title,
             subtitle: item.subtitle.isEmpty ? nil : item.subtitle,
@@ -252,6 +252,12 @@ struct PPPetAdRelatedSection: View {
             badgeText: kindLabel(for: item),
             prefersEdgeToEdgeMedia: true
         )
+        switch item.kind {
+        case .petAd(let ad):
+            model.favoriteDocumentID = ad.adID.isEmpty ? nil : ad.adID
+        case .accessory(let accessory):
+            model.favoriteDocumentID = accessory.accessoryID.isEmpty ? nil : accessory.accessoryID
+        }
         let context: PPUniversalCardContext = isPetAd ? .ads : .accessory
         
         return PPUniversalCardView(

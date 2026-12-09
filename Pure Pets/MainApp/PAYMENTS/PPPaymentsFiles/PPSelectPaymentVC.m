@@ -1810,6 +1810,7 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
     }
 
     return [self pp_checkoutMessage:trimmed containsAnyToken:@[
+        @"catalog_",
         @"firebase",
         @"firebasefunctions",
         @"functions",
@@ -1838,6 +1839,21 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
     NSString *rawReason = [self pp_trimmedCheckoutMessage:error.localizedDescription];
     if (rawReason.length == 0) {
         return retryable ? kLang(@"payment_retryable_failure_message") : kLang(@"checkout_generic_error");
+    }
+
+    NSString *domainCode = [self pp_trimmedCheckoutMessage:error.userInfo[@"domainCode"]].uppercaseString;
+    if ([domainCode hasPrefix:@"BRANCH_STOCK_"] ||
+        [domainCode isEqualToString:@"CONSUMER_BRANCH_CONTEXT_REQUIRED"] ||
+        [domainCode isEqualToString:@"PARTNER_SUBSCRIPTION_UNAVAILABLE"] ||
+        [rawReason isEqualToString:kLang(@"checkout_items_unavailable_review_cart")] ||
+        [rawReason.lowercaseString hasPrefix:@"catalog_"]) {
+        return kLang(@"checkout_items_unavailable_review_cart");
+    }
+    if ([domainCode isEqualToString:@"CONSUMER_STOCK_SYNC_IN_PROGRESS"] ||
+        [domainCode isEqualToString:@"CONSUMER_BRANCH_CHANGED"] ||
+        [domainCode isEqualToString:@"CONSUMER_BRANCH_UNAVAILABLE"] ||
+        [rawReason isEqualToString:kLang(@"checkout_store_stock_refresh_required")]) {
+        return kLang(@"checkout_store_stock_refresh_required");
     }
 
     if ([error.domain isEqualToString:@"Checkout"] && error.code == 1001) {
@@ -2305,7 +2321,7 @@ static BOOL PPPaymentUsesExpandedTextMetrics(UITraitCollection *traits)
                 }
                                       cancelBlock:nil];
             }];
-        } else if (isRetryable) {
+        } else if (isRetryable && !needsCartReview) {
             __weak typeof(self) weakRetry = self;
             [PPAlertHelper showConfirmationIn:self
                                         title:kLang(@"payment_failed_title")

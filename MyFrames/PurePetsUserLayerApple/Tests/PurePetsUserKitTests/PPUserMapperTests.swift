@@ -26,8 +26,33 @@ final class PPUserMapperTests: XCTestCase {
     XCTAssertEqual(snapshot.user.id.rawValue, "auth-id")
     XCTAssertEqual(snapshot.user.email, "auth@example.com")
     XCTAssertEqual(snapshot.user.username, "Auth Name")
-    XCTAssertEqual(snapshot.user.avatarURL?.absoluteString, "https://example.com/auth.jpg")
+    XCTAssertEqual(snapshot.user.avatarURL?.absoluteString, "https://example.com/profile.jpg")
     XCTAssertFalse(snapshot.access.isAdmin)
+  }
+
+  func testExplicitAvatarRemovalWinsOverStaleAuthAndLegacyAliases() {
+    let old = URL(string: "https://example.com/old.jpg")!
+    for cleared: PPDocumentValue in [.string(""), .string("  "), .null] {
+      let auth = PPAuthUser(id: PPUserID("removed")!, photoURL: old)
+      let remote = activeRemoteState(extra: [
+        "UserImageUrl": cleared, "UserImageURL": .string(old.absoluteString),
+        "photoURL": .string(old.absoluteString), "avatarURL": .string(old.absoluteString)
+      ])
+      let snapshot = mapper.map(authUser: auth, remote: remote, token: testToken(now: now), fetchedAt: now)
+      XCTAssertNil(snapshot.user.avatarURL)
+      XCTAssertNil(snapshot.cachedCopy().user.avatarURL)
+      XCTAssertNil(PPUserMapper.resolveAvatarURL(profile: remote.profile))
+    }
+  }
+
+  func testLegacyAuthPhotoFallbackOnlyWhenCanonicalPhotoIsAbsent() {
+    let old = URL(string: "https://example.com/old.jpg")!
+    let new = URL(string: "https://example.com/new.jpg")!
+    XCTAssertEqual(PPUserMapper.resolveAvatarURL(profile: [:], authPhotoURL: old), old)
+    XCTAssertEqual(PPUserMapper.resolveAvatarURL(profile: ["avatarUrl": .string(old.absoluteString)]), old)
+    XCTAssertNil(PPUserMapper.resolveAvatarURL(profile: ["photoURL": .string("")], authPhotoURL: old))
+    XCTAssertEqual(PPUserMapper.resolveAvatarURL(profile: ["UserImageUrl": .string(new.absoluteString)], authPhotoURL: old), new)
+    XCTAssertNil(PPUserMapper.resolveAvatarURL(profile: ["UserImageUrl": .string("invalid")], authPhotoURL: old))
   }
 
   func testResidenceCountryIDIsMappedFromCanonicalFirestoreField() throws {

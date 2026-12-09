@@ -112,13 +112,19 @@ static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
 @property (nonatomic, assign) NSInteger selectedReasonIndex;
 @property (nonatomic, strong) UIButton *logoutButton;
 @property (nonatomic, strong) UIButton *cancelButton;
+@property (nonatomic, strong) UIStackView *topBar;
 @property (nonatomic, strong) UIStackView *actionStack;
 @property (nonatomic, strong) UILabel *errorLabel;
+@property (nonatomic, strong) UIImageView *errorIcon;
+@property (nonatomic, strong) UIStackView *errorStack;
 @property (nonatomic, assign) BOOL isSigningOut;
 @property (nonatomic, strong) UIStackView *contentStack;
 @property (nonatomic, strong) UIStackView *feedbackStack;
 @property (nonatomic, strong) UIView *reasonSurface;
 @property (nonatomic, strong) UIButton *feedbackToggle;
+@property (nonatomic, strong) UIImageView *feedbackIcon;
+@property (nonatomic, strong) UILabel *feedbackTitleLabel;
+@property (nonatomic, strong) UIImageView *feedbackChevron;
 @property (nonatomic, assign) BOOL feedbackExpanded;
 @property (nonatomic, assign) CGFloat preferredDetentHeight;
 @property (nonatomic, assign) BOOL dismissing;
@@ -130,7 +136,7 @@ static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
 - (void)pp_presentFrom:(UIViewController *)presenter {
     if (presenter.presentedViewController || presenter.isBeingDismissed) return;
     self.modalPresentationStyle = UIModalPresentationPageSheet;
-    self.preferredDetentHeight = 220.0;
+    self.preferredDetentHeight = 320.0;
     if (@available(iOS 15.0, *)) {
         UISheetPresentationController *sheet = self.sheetPresentationController;
         if (@available(iOS 16.0, *)) {
@@ -171,32 +177,37 @@ static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
 - (UIView *)pp_header {
     UIView *plate = [UIView new];
     plate.backgroundColor = UIColor.ppSoftRose;
-    plate.layer.cornerRadius = 12.0;
+    plate.layer.cornerRadius = 26.0;
     plate.layer.cornerCurve = kCACornerCurveContinuous;
+
     UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"rectangle.portrait.and.arrow.right"
-        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightMedium]]];
-    icon.tintColor = UIColor.ppAccentText;
+        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:22 weight:UIImageSymbolWeightSemibold]]];
+    icon.tintColor = UIColor.ppError;
     icon.contentMode = UIViewContentModeScaleAspectFit;
     icon.translatesAutoresizingMaskIntoConstraints = NO;
     [plate addSubview:icon];
     [NSLayoutConstraint activateConstraints:@[
-        [plate.widthAnchor constraintEqualToConstant:40],
-        [plate.heightAnchor constraintEqualToConstant:40],
+        [plate.widthAnchor constraintEqualToConstant:52.0],
+        [plate.heightAnchor constraintEqualToConstant:52.0],
         [icon.centerXAnchor constraintEqualToAnchor:plate.centerXAnchor],
         [icon.centerYAnchor constraintEqualToAnchor:plate.centerYAnchor],
-        [icon.widthAnchor constraintEqualToConstant:24],
-        [icon.heightAnchor constraintEqualToConstant:24]
+        [icon.widthAnchor constraintEqualToConstant:26.0],
+        [icon.heightAnchor constraintEqualToConstant:26.0]
     ]];
     plate.isAccessibilityElement = NO;
     icon.isAccessibilityElement = NO;
+
     UILabel *title = PPExitLabel(kLang(@"logout_sheet_title"), 22, UIFontTextStyleTitle2, YES, UIColor.ppTextPrimary);
+    title.textAlignment = NSTextAlignmentCenter;
     title.accessibilityTraits |= UIAccessibilityTraitHeader;
     UILabel *subtitle = PPExitLabel(kLang(@"logout_sheet_message"), 15, UIFontTextStyleSubheadline, NO, UIColor.ppTextSecondary);
+    subtitle.textAlignment = NSTextAlignmentCenter;
     UIStackView *copy = PPExitStack(@[title, subtitle], PPSpaceXS);
-    UIStackView *header = PPExitStack(@[plate, copy], 12.0);
-    BOOL largeType = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
-    header.axis = largeType ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
-    header.alignment = largeType ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
+    copy.alignment = UIStackViewAlignmentCenter;
+
+    UIStackView *header = PPExitStack(@[plate, copy], PPSpaceMD);
+    header.alignment = UIStackViewAlignmentCenter;
+    header.axis = UILayoutConstraintAxisVertical;
     [plate setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     return header;
 }
@@ -245,24 +256,59 @@ static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
     return form;
 }
 
-- (UIButton *)pp_buttonWithTitle:(NSString *)title primary:(BOOL)primary action:(SEL)action {
+- (UIButton *)pp_buttonWithTitle:(NSString *)title destructive:(BOOL)destructive action:(SEL)action {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
     config.attributedTitle = [[NSAttributedString alloc] initWithString:title
-        attributes:@{NSFontAttributeName:PPExitFont(17, UIFontTextStyleHeadline, YES)}];
-    config.baseForegroundColor = primary ? UIColor.whiteColor : UIColor.ppTextPrimary;
-    config.background.backgroundColor = primary ? UIColor.ppPrimary : UIColor.ppSurface;
-    config.background.strokeColor = primary ? UIColor.clearColor : UIColor.ppSurfaceBorder;
-    config.background.strokeWidth = primary ? 0 : 1;
-    config.background.cornerRadius = 13.0;
+        attributes:@{NSFontAttributeName:PPExitFont(18, UIFontTextStyleHeadline, YES)}];
+    config.baseForegroundColor = destructive ? UIColor.ppError : UIColor.ppTextPrimary;
+    config.background.backgroundColor = UIColor.ppSurface;
+    config.background.strokeColor = destructive ? UIColor.ppError : UIColor.ppSurfaceBorder;
+    config.background.strokeWidth = 1.0;
+    config.background.cornerRadius = PPCornerMedium;
     config.cornerStyle = UIButtonConfigurationCornerStyleFixed;
-    config.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceMD, PPSpaceSM, PPSpaceMD, PPSpaceSM);
+    config.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceMD, PPSpaceBase, PPSpaceMD, PPSpaceBase);
     config.titleAlignment = UIButtonConfigurationTitleAlignmentCenter;
     config.titleLineBreakMode = NSLineBreakByWordWrapping;
+    if (destructive) {
+        UIImage *symbol = [UIImage systemImageNamed:@"rectangle.portrait.and.arrow.right"
+            withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightSemibold]];
+        config.image = [symbol imageFlippedForRightToLeftLayoutDirection];
+        config.imagePlacement = NSDirectionalRectEdgeLeading;
+        config.imagePadding = PPSpaceSM;
+    }
     button.configuration = config;
+    button.tintColor = destructive ? UIColor.ppError : UIColor.ppTextPrimary;
     button.titleLabel.numberOfLines = 0;
     [button.heightAnchor constraintGreaterThanOrEqualToConstant:PPButtonHeightLG].active = YES;
     [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    return button;
+}
+
+- (UIButton *)pp_cancelButton {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
+    UIImage *closeSymbol = [UIImage systemImageNamed:@"xmark"
+        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:12 weight:UIImageSymbolWeightSemibold]];
+    config.image = [closeSymbol imageFlippedForRightToLeftLayoutDirection];
+    config.imagePlacement = NSDirectionalRectEdgeLeading;
+    config.imagePadding = PPSpaceXS;
+    config.attributedTitle = [[NSAttributedString alloc] initWithString:kLang(@"logout_stay_signed_in")
+        attributes:@{NSFontAttributeName:PPExitFont(15, UIFontTextStyleBody, YES)}];
+    config.baseForegroundColor = UIColor.ppAccentText;
+    config.background.backgroundColor = UIColor.clearColor;
+    config.background.strokeColor = UIColor.clearColor;
+    config.background.strokeWidth = 0.0;
+    config.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceXS, 0, PPSpaceXS, 0);
+    config.titleAlignment = UIButtonConfigurationTitleAlignmentLeading;
+    config.titleLineBreakMode = NSLineBreakByWordWrapping;
+    button.configuration = config;
+    button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+    button.accessibilityIdentifier = @"logout.cancel";
+    button.accessibilityLabel = kLang(@"logout_stay_signed_in");
+    button.accessibilityHint = kLang(@"logout_cancel_hint");
+    [button.heightAnchor constraintGreaterThanOrEqualToConstant:PPTouchTargetMin].active = YES;
+    [button addTarget:self action:@selector(cancelTapped) forControlEvents:UIControlEventTouchUpInside];
     return button;
 }
 
@@ -273,6 +319,7 @@ static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
     self.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
     self.scrollView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
     [self.view addSubview:self.scrollView];
+
     NSArray *symbols = @[@"bell.slash", @"hand.thumbsdown", @"moon.zzz", @"ellipsis.bubble"];
     NSMutableArray *controls = [NSMutableArray array];
     for (NSUInteger i = 0; i < self.reasons.count; i++) {
@@ -284,83 +331,147 @@ static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
     }
     self.reasonControls = controls;
     self.feedbackForm = [self pp_feedbackForm];
-    self.errorLabel = PPExitLabel(@"", 14, UIFontTextStyleFootnote, NO, UIColor.ppError);
-    self.errorLabel.accessibilityIdentifier = @"logout.error";
-    self.errorLabel.hidden = YES;
+
+    UILabel *privacy = PPExitLabel(kLang(@"logout_feedback_local_only"), 13, UIFontTextStyleFootnote, NO, UIColor.ppTextSecondary);
     UIStackView *reasonsStack = PPExitStack(controls, 2.0);
     self.reasonSurface = [UIView new];
     self.reasonSurface.backgroundColor = UIColor.ppSurface;
-    self.reasonSurface.layer.cornerRadius = 14.0;
+    self.reasonSurface.layer.cornerRadius = PPCornerMedium;
     self.reasonSurface.layer.cornerCurve = kCACornerCurveContinuous;
     self.reasonSurface.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
     self.reasonSurface.layer.borderColor = [UIColor.ppSurfaceBorder resolvedColorWithTraitCollection:self.traitCollection].CGColor;
+    self.reasonSurface.clipsToBounds = YES;
     [self.reasonSurface addSubview:reasonsStack];
     [NSLayoutConstraint activateConstraints:@[
-        [reasonsStack.leadingAnchor constraintEqualToAnchor:self.reasonSurface.leadingAnchor constant:4.0],
-        [reasonsStack.trailingAnchor constraintEqualToAnchor:self.reasonSurface.trailingAnchor constant:-4.0],
-        [reasonsStack.topAnchor constraintEqualToAnchor:self.reasonSurface.topAnchor constant:4.0],
-        [reasonsStack.bottomAnchor constraintEqualToAnchor:self.reasonSurface.bottomAnchor constant:-4.0]
+        [reasonsStack.leadingAnchor constraintEqualToAnchor:self.reasonSurface.leadingAnchor constant:PPSpaceXS],
+        [reasonsStack.trailingAnchor constraintEqualToAnchor:self.reasonSurface.trailingAnchor constant:-PPSpaceXS],
+        [reasonsStack.topAnchor constraintEqualToAnchor:self.reasonSurface.topAnchor constant:PPSpaceXS],
+        [reasonsStack.bottomAnchor constraintEqualToAnchor:self.reasonSurface.bottomAnchor constant:-PPSpaceXS]
     ]];
-    UILabel *privacy = PPExitLabel(kLang(@"logout_feedback_local_only"), 13, UIFontTextStyleFootnote, NO, UIColor.ppTextSecondary);
-    self.feedbackStack = PPExitStack(@[privacy, self.reasonSurface, self.feedbackForm], 10.0);
+    self.feedbackStack = PPExitStack(@[privacy, self.reasonSurface, self.feedbackForm], PPSpaceSM);
 
-    self.feedbackToggle = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.feedbackToggle = [UIButton buttonWithType:UIButtonTypeCustom];
+    self.feedbackToggle.translatesAutoresizingMaskIntoConstraints = NO;
     self.feedbackToggle.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
-    [self.feedbackToggle addTarget:self action:@selector(pp_toggleFeedback) forControlEvents:UIControlEventTouchUpInside];
-    [self.feedbackToggle.heightAnchor constraintGreaterThanOrEqualToConstant:44.0].active = YES;
+    self.feedbackToggle.backgroundColor = UIColor.ppSurface;
+    self.feedbackToggle.layer.cornerRadius = PPCornerMedium;
+    self.feedbackToggle.layer.cornerCurve = kCACornerCurveContinuous;
+    self.feedbackToggle.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
+    self.feedbackToggle.layer.borderColor = [UIColor.ppSurfaceBorder resolvedColorWithTraitCollection:self.traitCollection].CGColor;
     self.feedbackToggle.accessibilityIdentifier = @"logout.feedback.toggle";
+    self.feedbackToggle.accessibilityTraits = UIAccessibilityTraitButton;
     self.feedbackToggle.accessibilityLabel = kLang(@"logout_feedback_expand");
+    [self.feedbackToggle addTarget:self action:@selector(pp_toggleFeedback) forControlEvents:UIControlEventTouchUpInside];
+
+    self.feedbackIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"text.bubble"
+        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightMedium]]];
+    self.feedbackIcon.tintColor = UIColor.ppAccentText;
+    self.feedbackIcon.contentMode = UIViewContentModeScaleAspectFit;
+    self.feedbackIcon.translatesAutoresizingMaskIntoConstraints = NO;
+    self.feedbackTitleLabel = PPExitLabel(kLang(@"logout_feedback_expand"), 15, UIFontTextStyleBody, YES, UIColor.ppTextPrimary);
+    self.feedbackTitleLabel.numberOfLines = 2;
+    self.feedbackChevron = [UIImageView new];
+    self.feedbackChevron.contentMode = UIViewContentModeScaleAspectFit;
+    self.feedbackChevron.translatesAutoresizingMaskIntoConstraints = NO;
+    UIView *toggleSpacer = [UIView new];
+    [toggleSpacer setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    UIStackView *toggleRow = [[UIStackView alloc] initWithArrangedSubviews:@[
+        self.feedbackIcon, self.feedbackTitleLabel, toggleSpacer, self.feedbackChevron
+    ]];
+    toggleRow.axis = UILayoutConstraintAxisHorizontal;
+    toggleRow.alignment = UIStackViewAlignmentCenter;
+    toggleRow.spacing = PPSpaceSM;
+    toggleRow.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    toggleRow.translatesAutoresizingMaskIntoConstraints = NO;
+    toggleRow.userInteractionEnabled = NO;
+    [self.feedbackToggle addSubview:toggleRow];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.feedbackIcon.widthAnchor constraintEqualToConstant:20.0],
+        [self.feedbackIcon.heightAnchor constraintEqualToConstant:20.0],
+        [self.feedbackChevron.widthAnchor constraintEqualToConstant:16.0],
+        [self.feedbackChevron.heightAnchor constraintEqualToConstant:16.0],
+        [toggleRow.leadingAnchor constraintEqualToAnchor:self.feedbackToggle.leadingAnchor constant:PPSpaceMD],
+        [toggleRow.trailingAnchor constraintEqualToAnchor:self.feedbackToggle.trailingAnchor constant:-PPSpaceMD],
+        [toggleRow.topAnchor constraintEqualToAnchor:self.feedbackToggle.topAnchor constant:PPSpaceSM],
+        [toggleRow.bottomAnchor constraintEqualToAnchor:self.feedbackToggle.bottomAnchor constant:-PPSpaceSM],
+        [self.feedbackToggle.heightAnchor constraintGreaterThanOrEqualToConstant:48.0]
+    ]];
+    self.feedbackToggle.isAccessibilityElement = YES;
     [self pp_updateFeedbackToggle];
 
-    self.contentStack = PPExitStack(@[[self pp_header], self.feedbackToggle, self.errorLabel], 12.0);
-    UIStackView *content = self.contentStack;
-    [self.scrollView addSubview:content];
+    self.errorLabel = PPExitLabel(@"", 14, UIFontTextStyleFootnote, YES, UIColor.ppTextPrimary);
+    self.errorLabel.accessibilityIdentifier = @"logout.error";
+    self.errorLabel.accessibilityTraits = UIAccessibilityTraitStaticText;
+    self.errorIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"exclamationmark.circle.fill"
+        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIImageSymbolWeightSemibold]]];
+    self.errorIcon.tintColor = UIColor.ppError;
+    self.errorIcon.contentMode = UIViewContentModeScaleAspectFit;
+    [self.errorIcon.widthAnchor constraintEqualToConstant:20.0].active = YES;
+    [self.errorIcon.heightAnchor constraintEqualToConstant:20.0].active = YES;
+    self.errorIcon.isAccessibilityElement = NO;
+    self.errorStack = PPExitStack(@[self.errorIcon, self.errorLabel], PPSpaceSM);
+    self.errorStack.axis = UILayoutConstraintAxisHorizontal;
+    self.errorStack.alignment = UIStackViewAlignmentCenter;
+    self.errorStack.layoutMarginsRelativeArrangement = YES;
+    self.errorStack.layoutMargins = UIEdgeInsetsMake(PPSpaceSM, PPSpaceMD, PPSpaceSM, PPSpaceMD);
+    self.errorStack.backgroundColor = UIColor.ppSoftRose;
+    self.errorStack.layer.cornerRadius = PPCornerSmall;
+    self.errorStack.layer.cornerCurve = kCACornerCurveContinuous;
+    self.errorStack.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
+    self.errorStack.layer.borderColor = [UIColor.ppSurfaceBorder resolvedColorWithTraitCollection:self.traitCollection].CGColor;
+    self.errorStack.clipsToBounds = YES;
+    self.errorStack.accessibilityIdentifier = @"logout.error.container";
+    self.errorStack.isAccessibilityElement = NO;
+    self.errorStack.hidden = YES;
 
-    self.logoutButton = [self pp_buttonWithTitle:kLang(@"logout") primary:YES action:@selector(logoutTapped)];
+    self.cancelButton = [self pp_cancelButton];
+    UIView *topBarSpacer = [UIView new];
+    self.topBar = PPExitStack(@[self.cancelButton, topBarSpacer], 0.0);
+    self.topBar.axis = UILayoutConstraintAxisHorizontal;
+    self.topBar.alignment = UIStackViewAlignmentCenter;
+    self.topBar.distribution = UIStackViewDistributionFill;
+
+    self.contentStack = PPExitStack(@[[self pp_header], self.feedbackToggle, self.errorStack], PPSpaceMD);
+    [self.scrollView addSubview:self.contentStack];
+
+    self.logoutButton = [self pp_buttonWithTitle:kLang(@"logout") destructive:YES action:@selector(logoutTapped)];
     self.logoutButton.accessibilityIdentifier = @"logout.confirm";
+    self.logoutButton.accessibilityLabel = kLang(@"logout");
     self.logoutButton.accessibilityHint = kLang(@"logout_confirm_hint");
-    self.cancelButton = [self pp_buttonWithTitle:kLang(@"logout_stay_signed_in") primary:NO action:@selector(cancelTapped)];
-    self.cancelButton.accessibilityIdentifier = @"logout.cancel";
-    self.cancelButton.accessibilityHint = kLang(@"logout_cancel_hint");
-    self.actionStack = PPExitStack(@[self.logoutButton, self.cancelButton], PPSpaceSM);
-    self.actionStack.axis = UILayoutConstraintAxisHorizontal;
-    self.actionStack.distribution = UIStackViewDistributionFillEqually;
-    [self.view addSubview:self.actionStack];
+    self.actionStack = PPExitStack(@[self.logoutButton], 0.0);
+    self.actionStack.alignment = UIStackViewAlignmentFill;
+    self.actionStack.distribution = UIStackViewDistributionFill;
 
+    [self.view addSubview:self.topBar];
+    [self.view addSubview:self.actionStack];
     [NSLayoutConstraint activateConstraints:@[
-        [self.scrollView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+        [self.topBar.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+        [self.topBar.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:PPScreenMargin],
+        [self.topBar.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-PPScreenMargin],
+        [self.topBar.heightAnchor constraintGreaterThanOrEqualToConstant:PPTouchTargetMin],
+
+        [self.scrollView.topAnchor constraintEqualToAnchor:self.topBar.bottomAnchor constant:PPSpaceSM],
         [self.scrollView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.scrollView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [self.scrollView.bottomAnchor constraintEqualToAnchor:self.actionStack.topAnchor constant:-PPSpaceSM],
-        [content.topAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.topAnchor constant:PPSpaceBase],
-        [content.leadingAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.leadingAnchor constant:PPScreenMargin],
-        [content.trailingAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.trailingAnchor constant:-PPScreenMargin],
-        [content.bottomAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.bottomAnchor constant:-PPSpaceBase],
-        [content.widthAnchor constraintEqualToAnchor:self.scrollView.frameLayoutGuide.widthAnchor constant:-2 * PPScreenMargin],
+
+        [self.contentStack.topAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.topAnchor constant:PPSpaceBase],
+        [self.contentStack.leadingAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.leadingAnchor constant:PPScreenMargin],
+        [self.contentStack.trailingAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.trailingAnchor constant:-PPScreenMargin],
+        [self.contentStack.bottomAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.bottomAnchor constant:-PPSpaceBase],
+        [self.contentStack.widthAnchor constraintEqualToAnchor:self.scrollView.frameLayoutGuide.widthAnchor constant:-2 * PPScreenMargin],
+
         [self.actionStack.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:PPScreenMargin],
         [self.actionStack.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-PPScreenMargin],
         [self.actionStack.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor constant:-PPSpaceSM]
     ]];
-    [self pp_adaptActions];
 }
 
 - (void)pp_updateFeedbackToggle {
-    UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
-    config.attributedTitle = [[NSAttributedString alloc] initWithString:kLang(@"logout_feedback_expand")
-        attributes:@{NSFontAttributeName:PPExitFont(15, UIFontTextStyleBody, YES)}];
-    config.image = [UIImage systemImageNamed:self.feedbackExpanded ? @"chevron.up" : @"chevron.down"
+    self.feedbackTitleLabel.text = kLang(@"logout_feedback_expand");
+    self.feedbackChevron.image = [UIImage systemImageNamed:self.feedbackExpanded ? @"chevron.up" : @"chevron.down"
         withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:12 weight:UIImageSymbolWeightSemibold]];
-    config.imagePlacement = NSDirectionalRectEdgeTrailing;
-    config.imagePadding = 10.0;
-    config.baseForegroundColor = UIColor.ppTextSecondary;
-    config.background.backgroundColor = UIColor.clearColor;
-    config.background.strokeColor = UIColor.clearColor;
-    config.background.strokeWidth = 0.0;
-    config.background.cornerRadius = 0.0;
-    config.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceSM, 0, PPSpaceSM, 0);
-    config.titleLineBreakMode = NSLineBreakByWordWrapping;
-    self.feedbackToggle.configuration = config;
-    self.feedbackToggle.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+    self.feedbackChevron.tintColor = UIColor.ppTextSecondary;
     self.feedbackToggle.accessibilityLabel = kLang(@"logout_feedback_expand");
     self.feedbackToggle.accessibilityValue = kLang(self.feedbackExpanded ? @"logout_feedback_expanded" : @"logout_feedback_collapsed");
     self.feedbackToggle.accessibilityHint = kLang(self.feedbackExpanded ? @"logout_feedback_collapse_hint" : @"logout_feedback_expand_hint");
@@ -409,7 +520,6 @@ static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    [self pp_adaptActions];
 
     CGFloat width = CGRectGetWidth(self.contentStack.bounds);
     if (width <= 0.0) return;
@@ -419,48 +529,28 @@ static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
     CGSize actionSize = [self.actionStack systemLayoutSizeFittingSize:CGSizeMake(width, UILayoutFittingCompressedSize.height)
         withHorizontalFittingPriority:UILayoutPriorityRequired verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
 
+    CGFloat topBarHeight = MAX(PPTouchTargetMin, CGRectGetHeight(self.topBar.bounds));
     CGFloat safeAreaHeight = self.view.safeAreaInsets.top + self.view.safeAreaInsets.bottom;
-    CGFloat fixedSpacing = PPSpaceBase * 2.0 + PPSpaceSM * 2.0;
-    CGFloat desired = ceil(contentSize.height + actionSize.height + safeAreaHeight + fixedSpacing);
+    CGFloat fixedSpacing = topBarHeight + PPSpaceSM * 3.0 + PPSpaceBase * 2.0 + safeAreaHeight;
+    CGFloat desired = ceil(contentSize.height + actionSize.height + fixedSpacing);
     if (fabs(self.preferredDetentHeight - desired) > 1.0) {
         self.preferredDetentHeight = desired;
         if (@available(iOS 16.0, *)) [self.sheetPresentationController invalidateDetents];
     }
 }
 
-- (void)pp_adaptActions {
-    BOOL accessibilityText = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
-    BOOL compactWidth = self.view.bounds.size.width > 0.0 && self.view.bounds.size.width < 360.0;
-    BOOL stacked = accessibilityText || compactWidth;
-    UILayoutConstraintAxis preferredAxis = stacked ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
-    // Horizontal: safe action leads, destructive action trails. Vertical: destructive action is first.
-    NSArray<UIView *> *desiredOrder = stacked
-        ? @[self.logoutButton, self.cancelButton]
-        : @[self.cancelButton, self.logoutButton];
-    BOOL orderMatches = [self.actionStack.arrangedSubviews isEqualToArray:desiredOrder];
-    if (self.actionStack.axis != preferredAxis || !orderMatches) {
-        [UIView performWithoutAnimation:^{
-            for (UIView *arranged in self.actionStack.arrangedSubviews.copy) {
-                [self.actionStack removeArrangedSubview:arranged];
-                [arranged removeFromSuperview];
-            }
-            self.actionStack.axis = preferredAxis;
-            self.actionStack.alignment = UIStackViewAlignmentFill;
-            self.actionStack.distribution = stacked ? UIStackViewDistributionFill : UIStackViewDistributionFillEqually;
-            for (UIView *button in desiredOrder) [self.actionStack addArrangedSubview:button];
-        }];
-        self.preferredDetentHeight = 0.0;
-        [self.view setNeedsLayout];
-    }
-}
 - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
     [super traitCollectionDidChange:previousTraitCollection];
     if (self.isViewLoaded) {
-        self.reasonSurface.layer.borderColor = [UIColor.ppSurfaceBorder resolvedColorWithTraitCollection:self.traitCollection].CGColor;
-        [self pp_adaptActions];
+        CGColorRef border = [UIColor.ppSurfaceBorder resolvedColorWithTraitCollection:self.traitCollection].CGColor;
+        self.reasonSurface.layer.borderColor = border;
+        self.feedbackToggle.layer.borderColor = border;
+        self.errorStack.layer.borderColor = border;
+        [self pp_updateFeedbackToggle];
         [self.view setNeedsLayout];
     }
 }
+
 - (void)pp_render {
     for (PPExitReasonControl *control in self.reasonControls) {
         [control renderSelection:control.tag == self.selectedReasonIndex];
@@ -471,10 +561,23 @@ static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
     self.cancelButton.enabled = !self.isSigningOut;
     self.modalInPresentation = self.isSigningOut;
     [self.feedbackForm setFieldEnabled:!self.isSigningOut identifier:@"logout.feedback"];
+
     UIButtonConfiguration *config = self.logoutButton.configuration;
+    NSString *actionTitle = kLang(self.isSigningOut ? @"logging_out" : @"logout");
+    config.attributedTitle = [[NSAttributedString alloc] initWithString:actionTitle
+        attributes:@{NSFontAttributeName:PPExitFont(18, UIFontTextStyleHeadline, YES)}];
     config.showsActivityIndicator = self.isSigningOut;
+    if (self.isSigningOut) {
+        config.image = nil;
+    } else {
+        UIImage *symbol = [UIImage systemImageNamed:@"rectangle.portrait.and.arrow.right"
+            withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightSemibold]];
+        config.image = [symbol imageFlippedForRightToLeftLayoutDirection];
+    }
     self.logoutButton.configuration = config;
+    self.logoutButton.accessibilityLabel = actionTitle;
 }
+
 - (void)reasonTapped:(PPExitReasonControl *)sender {
     if (self.isSigningOut) return;
     self.selectedReasonIndex = self.selectedReasonIndex == sender.tag ? -1 : sender.tag;
@@ -510,18 +613,18 @@ static UIStackView *PPExitStack(NSArray<UIView *> *views, CGFloat spacing) {
     // Existing feedback is local-only; avoid putting user-entered text in logs.
     NSLog(@"User logout feedback provided: %@", finalReason.length ? @"YES" : @"NO");
     self.isSigningOut = YES;
-    self.errorLabel.hidden = YES;
+    self.errorStack.hidden = YES;
     [self pp_render];
     [UserManager.sharedManager signOutCurrentUserWithCompletion:^(NSError * _Nullable error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (error) {
                 self.isSigningOut = NO;
-                self.errorLabel.text = kLang(@"SomethingWentWrong");
-                self.errorLabel.hidden = NO;
+                self.errorLabel.text = kLang(@"logout_failed_message");
+                self.errorStack.hidden = NO;
                 [self pp_render];
                 UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, self.errorLabel.text);
                 [self.view layoutIfNeeded];
-                [self.scrollView scrollRectToVisible:[self.errorLabel convertRect:self.errorLabel.bounds toView:self.scrollView]
+                [self.scrollView scrollRectToVisible:[self.errorStack convertRect:self.errorStack.bounds toView:self.scrollView]
                     animated:!UIAccessibilityIsReduceMotionEnabled()];
                 return;
             }

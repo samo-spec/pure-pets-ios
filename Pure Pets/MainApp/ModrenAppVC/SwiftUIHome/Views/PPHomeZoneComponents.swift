@@ -1601,6 +1601,10 @@ struct PPHomeHeroPlateBubbleParticle: View {
     let accent: Color
     let isDark: Bool
 
+    @Environment(\.homeVerticalScrollActive) private var scrollActive
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var motionAllowed: Bool { !scrollActive && !reduceMotion }
+
     @State private var isFloating = false
     @State private var isShimmering = false
 
@@ -1649,25 +1653,47 @@ struct PPHomeHeroPlateBubbleParticle: View {
         )
         .opacity(isFloating ? 0.88 : 0.30)
         .shadow(color: accent.opacity(isDark ? 0.35 : 0.25), radius: 5, x: 0, y: 2.5)
-        .onAppear {
-            withAnimation(
-                .easeInOut(duration: duration)
-                    .repeatForever(autoreverses: true)
-                    .delay(delay)
-            ) {
-                isFloating = true
-            }
-            withAnimation(
-                .easeInOut(duration: duration * 0.75)
-                    .repeatForever(autoreverses: true)
-                    .delay(delay + 0.15)
-            ) {
-                isShimmering = true
-            }
-        }
+        .onAppear(perform: updateMotion)
+        .onChange(of: motionAllowed) { _ in updateMotion() }
+        .onDisappear(perform: stopMotion)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
+
+    private func stopMotion() {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            isFloating = false
+            isShimmering = false
+        }
+    }
+
+    private func updateMotion() {
+        stopMotion()
+        guard motionAllowed else { return }
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            isFloating = false
+            isShimmering = false
+        }
+        withAnimation(
+            .easeInOut(duration: duration)
+                .repeatForever(autoreverses: true)
+                .delay(delay)
+        ) {
+            isFloating = true
+        }
+        withAnimation(
+            .easeInOut(duration: duration * 0.75)
+                .repeatForever(autoreverses: true)
+                .delay(delay + 0.15)
+        ) {
+            isShimmering = true
+        }
+    }
+
 }
 
 struct PPHomeHeroFluidWaveShape: Shape {
@@ -1800,6 +1826,10 @@ struct PPHomeHeroFeedingRisingBubble: View {
     let accent: Color
     let isDark: Bool
 
+    @Environment(\.homeVerticalScrollActive) private var scrollActive
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var motionAllowed: Bool { !scrollActive && !reduceMotion }
+
     @State private var riseProgress: CGFloat = 0
     @State private var isGlimmering = false
 
@@ -1863,27 +1893,49 @@ struct PPHomeHeroFeedingRisingBubble: View {
             x: 0,
             y: 1.5
         )
-        .onAppear {
-            // Linear travel keeps the cycle's exit velocity identical to its
-            // entry velocity, so the repeating rise has no visible restart.
-            withAnimation(
-                .linear(duration: duration)
-                    .repeatForever(autoreverses: false)
-                    .delay(delay)
-            ) {
-                riseProgress = 1.0
-            }
-            withAnimation(
-                .easeInOut(duration: duration * 0.5)
-                    .repeatForever(autoreverses: true)
-                    .delay(delay + 0.1)
-            ) {
-                isGlimmering = true
-            }
-        }
+        .onAppear(perform: updateMotion)
+        .onChange(of: motionAllowed) { _ in updateMotion() }
+        .onDisappear(perform: stopMotion)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
+
+    private func stopMotion() {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            riseProgress = 0.45
+            isGlimmering = false
+        }
+    }
+
+    private func updateMotion() {
+        stopMotion()
+        guard motionAllowed else { return }
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            riseProgress = 0
+            isGlimmering = false
+        }
+        // Linear travel keeps the cycle's exit velocity identical to its
+        // entry velocity, so the repeating rise has no visible restart.
+        withAnimation(
+            .linear(duration: duration)
+                .repeatForever(autoreverses: false)
+                .delay(delay)
+        ) {
+            riseProgress = 1.0
+        }
+        withAnimation(
+            .easeInOut(duration: duration * 0.5)
+                .repeatForever(autoreverses: true)
+                .delay(delay + 0.1)
+        ) {
+            isGlimmering = true
+        }
+    }
+
 }
 
 /// Next-Gen V6 Swarm of Alive Micro-Bubbles Feeding the Living Plate
@@ -1940,6 +1992,10 @@ struct PPHomeHeroFlankGlassOrb: View {
     let delay: Double
     let accent: Color
     let isDark: Bool
+
+    @Environment(\.homeVerticalScrollActive) private var scrollActive
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var motionAllowed: Bool { !scrollActive && !reduceMotion }
 
     @State private var phase: Double = 0.0
     @State private var isGlimmering: Bool = false
@@ -2029,25 +2085,47 @@ struct PPHomeHeroFlankGlassOrb: View {
             x: 0,
             y: 3
         )
-        .onAppear {
-            withAnimation(
-                .easeInOut(duration: duration)
-                    .repeatForever(autoreverses: false)
-                    .delay(delay)
-            ) {
-                phase = 1.0
-            }
-            withAnimation(
-                .easeInOut(duration: duration * 0.45)
-                    .repeatForever(autoreverses: true)
-                    .delay(delay + 0.15)
-            ) {
-                isGlimmering = true
-            }
-        }
+        .onAppear(perform: updateMotion)
+        .onChange(of: motionAllowed) { _ in updateMotion() }
+        .onDisappear(perform: stopMotion)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
+
+    private func stopMotion() {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            phase = 0.45
+            isGlimmering = false
+        }
+    }
+
+    private func updateMotion() {
+        stopMotion()
+        guard motionAllowed else { return }
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            phase = 0
+            isGlimmering = false
+        }
+        withAnimation(
+            .easeInOut(duration: duration)
+                .repeatForever(autoreverses: false)
+                .delay(delay)
+        ) {
+            phase = 1.0
+        }
+        withAnimation(
+            .easeInOut(duration: duration * 0.45)
+                .repeatForever(autoreverses: true)
+                .delay(delay + 0.15)
+        ) {
+            isGlimmering = true
+        }
+    }
+
 }
 
 /// Next-Gen V6 Ambient Living Flanks
@@ -2148,6 +2226,10 @@ struct PPHomeHeroLivingBlobView: View {
     let isDark: Bool
     let contentOverlay: AnyView?
 
+    @Environment(\.homeVerticalScrollActive) private var scrollActive
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var motionAllowed: Bool { !scrollActive && !reduceMotion }
+
     @State private var phase: CGFloat = 0
 
     init(
@@ -2204,16 +2286,36 @@ struct PPHomeHeroLivingBlobView: View {
                 lineWidth: 1.1
             )
         }
-        .onAppear {
-            withAnimation(
-                .linear(duration: 5.5).repeatForever(autoreverses: false)
-            ) {
-                phase = .pi * 2
-            }
-        }
+        .onAppear(perform: updateMotion)
+        .onChange(of: motionAllowed) { _ in updateMotion() }
+        .onDisappear(perform: stopMotion)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
+
+    private func stopMotion() {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            phase = 0
+        }
+    }
+
+    private func updateMotion() {
+        stopMotion()
+        guard motionAllowed else { return }
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            phase = 0
+        }
+        withAnimation(
+            .linear(duration: 5.5).repeatForever(autoreverses: false)
+        ) {
+            phase = .pi * 2
+        }
+    }
+
 }
 
 /// A presentation-only frame signal gives the recurring hero heartbeat an
@@ -5133,6 +5235,7 @@ struct PPHomeEcosystemLauncher: View {
     let featuredPet: HomePetModel?
     let actions: [HomePriorityAction]
     var mainKindAccent: Color = .homeBrand
+    var shopCategoryAccent: Color? = nil
     let onSelect: (HomePriorityAction) -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -5162,7 +5265,7 @@ struct PPHomeEcosystemLauncher: View {
             if let shop = destinations.first(where: { $0.id == "shop" }) {
                 PPExploreDestinationTile(
                     title: shop.title, detail: shop.subtitle, symbol: shop.systemImage,
-                    accent: mainKindAccent, featured: true,
+                    accent: shopCategoryAccent ?? mainKindAccent, featured: true,
                     action: { onSelect(shop) }
                 )
                 .accessibilityIdentifier("home_launcher_provisions")

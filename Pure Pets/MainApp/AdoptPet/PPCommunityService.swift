@@ -230,6 +230,7 @@ struct PPCommunityLostFoundPage {
 
 struct PPCommunityAdoptionApplicationDetail {
     let item: [String: Any]
+    let events: [[String: Any]]
     /// This is presentation metadata only. The callable remains the source of
     /// truth for every transition and validates the actor again in its
     /// transaction.
@@ -489,7 +490,8 @@ final class PPCommunityService {
         guard ["applicant", "listing_owner", "organization_operator"].contains(role) else {
             throw PPCommunityError.invalidResponse
         }
-        return PPCommunityAdoptionApplicationDetail(item: item, accessRole: role)
+        let events = result["events"] as? [[String: Any]] ?? []
+        return PPCommunityAdoptionApplicationDetail(item: item, events: events, accessRole: role)
     }
 
     func activity() async throws -> [String: [[String: Any]]] {
@@ -676,16 +678,19 @@ final class PPCommunityService {
         applicationID: String,
         expectedVersion: Int,
         action: String,
-        reason: String = ""
+        reason: String = "",
+        additionalPayload: [String: Any] = [:]
     ) async throws -> [String: Any] {
-        try await command(
+        var payload: [String: Any] = [
+            "applicationId": applicationID,
+            "expectedVersion": expectedVersion,
+            "action": action,
+            "reason": reason
+        ]
+        additionalPayload.forEach { payload[$0.key] = $0.value }
+        return try await command(
             "transitionAdoptionApplication",
-            payload: [
-                "applicationId": applicationID,
-                "expectedVersion": expectedVersion,
-                "action": action,
-                "reason": reason
-            ],
+            payload: payload,
             prefix: "application-transition"
         )
     }

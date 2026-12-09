@@ -1921,6 +1921,64 @@ if (completion) completion(ad, nil);
     }];
 }
 
++ (void)fetchOwnedAdsForUserID:(NSString *)userID completion:(PetAdListCompletion)completion {
+    FIRFirestore *db = [FIRFirestore firestore];
+    [[[db collectionWithPath:kPetAdsCollection] queryWhereField:@"ownerID" isEqualTo:userID]
+     getDocumentsWithCompletion:^(FIRQuerySnapshot *snapshot, NSError *error) {
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            NSMutableArray<PetAd *> *ads = [NSMutableArray array];
+            if (!error) {
+                for (FIRDocumentSnapshot *doc in snapshot.documents) {
+                    PetAd *ad = [PetAd adFromFirestoreData:doc.data documentID:doc.documentID];
+                    if (ad && !ad.isDeleted) [ads addObject:ad];
+                }
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                completion(error ? nil : ads.copy, error);
+            });
+        });
+    }];
+}
+
+- (void)markOwnedAdSoldWithID:(NSString *)adID completion:(PetAdCompletion)completion {
+    [self pp_applyOwnedListingActionWithID:adID feature:NO completion:completion];
+}
+
+- (void)featureOwnedAdWithID:(NSString *)adID completion:(PetAdCompletion)completion {
+    [self pp_applyOwnedListingActionWithID:adID feature:YES completion:completion];
+}
+
+- (void)pp_applyOwnedListingActionWithID:(NSString *)adID feature:(BOOL)feature completion:(PetAdCompletion)completion {
+    NSString *cleanID = [adID stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSString *uid = [FIRAuth auth].currentUser.uid ?: @"";
+    NSError *invalid = [NSError errorWithDomain:@"PetAdManagerError" code:409 userInfo:nil];
+    if (cleanID.length == 0 || uid.length == 0) {
+        completion(invalid);
+        return;
+    }
+    FIRDocumentReference *ref = [[self.db collectionWithPath:kPetAdsCollection] documentWithPath:cleanID];
+    [self.db runTransactionWithBlock:^id _Nullable(FIRTransaction * _Nonnull tx, NSError ** _Nonnull errorPointer) {
+        FIRDocumentSnapshot *snapshot = [tx getDocument:ref error:errorPointer];
+        if (*errorPointer) return nil;
+        NSDictionary *data = snapshot.data;
+        PetAd *current = data ? [PetAd adFromFirestoreData:data documentID:cleanID] : nil;
+        if (!current || ![current.ownerID isEqualToString:uid] || current.isDeleted ||
+            current.isBlocked || !current.isApproved || current.isSold || current.status != PetAdStatusActive ||
+            (feature && (current.visibility != PetAdVisibilityPublic || current.priorityScore.integerValue > 0))) {
+            *errorPointer = invalid;
+            return nil;
+        }
+        NSDictionary *fields = feature
+            ? @{@"priorityScore": @100, @"updatedAt": [FIRFieldValue fieldValueForServerTimestamp]}
+            : @{@"status": @(PetAdStatusSold), @"statusCode": @(PetAdStatusSold), @"isSold": @YES,
+                @"updatedAt": [FIRFieldValue fieldValueForServerTimestamp]};
+        [tx updateData:fields forDocument:ref];
+        return @YES;
+    } completion:^(__unused id result, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(error); });
+    }];
+}
+
 + (void)fetchAdsForUserID:(NSString *)userID completion:(void (^)(NSArray<PetAd *> *ads))completion {
     FIRFirestore *db = [FIRFirestore firestore];
     [[[db collectionWithPath:kPetAdsCollection]

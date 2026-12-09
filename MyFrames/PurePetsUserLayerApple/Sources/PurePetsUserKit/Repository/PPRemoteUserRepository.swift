@@ -164,6 +164,9 @@ public actor PPRemoteUserRepository: PPUserRepository {
     }
 
     guard let user else { return }
+    // Same-UID token events can carry changed profile data. Do not retain
+    // the Auth photo snapshot from the initial sign-in indefinitely.
+    currentAuthUser = user
     refreshToken(for: user, ticket: generation)
   }
 

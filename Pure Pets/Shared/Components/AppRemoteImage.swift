@@ -19,7 +19,16 @@ private enum PPImageIdentity {
     }()
     static func cacheKey(_ url: URL, scope: String) -> String {
         let material = "\(scope.utf8.count):\(scope)\(url.absoluteString)"
-        return "pp.image.v1." + SHA256.hash(data: Data(material.utf8)).map { String(format: "%02x", $0) }.joined()
+        // Preserve the exact existing cache key; avoid 32 formatted-string
+        // allocations on each SwiftUI body/image binding.
+        let alphabet = Array("0123456789abcdef".utf8)
+        var hex = [UInt8]()
+        hex.reserveCapacity(64)
+        for byte in SHA256.hash(data: Data(material.utf8)) {
+            hex.append(alphabet[Int(byte >> 4)])
+            hex.append(alphabet[Int(byte & 0x0f)])
+        }
+        return "pp.image.v1." + String(decoding: hex, as: UTF8.self)
     }
 }
 
@@ -347,6 +356,9 @@ final class AppRemoteImageTask {
 }
 
 enum AppRemoteImagePipeline {
+    /// In-memory binding identity only. Do not log or persist this value.
+    static var bindingScope: String { PPImageIdentity.scope }
+
     @discardableResult
     static func load(
         urlString: String?,

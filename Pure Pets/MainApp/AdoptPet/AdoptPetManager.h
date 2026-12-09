@@ -41,6 +41,12 @@ typedef void(^AdoptPetListenerHandle)(NSArray<AdoptPetModel *> *pets, NSError * 
                        visibility:(NSInteger)visibility
                        completion:(AdoptPetCompletion)completion;
 
+/// Existing server-owned lifecycle actions; the callable validates state and version.
+- (void)completeAdoptionWithID:(NSString *)documentID completion:(AdoptPetCompletion)completion
+    NS_SWIFT_NAME(completeAdoption(withID:completion:));
+- (void)setAdoptionApplicationsClosed:(BOOL)closed withID:(NSString *)documentID completion:(AdoptPetCompletion)completion
+    NS_SWIFT_NAME(setApplicationsClosed(_:id:completion:));
+
 /// Update a pet model and optionally replace all images.
 - (void)updatePet:(AdoptPetModel *)model
            images:(nullable NSArray<UIImage *> *)images
@@ -48,6 +54,9 @@ typedef void(^AdoptPetListenerHandle)(NSArray<AdoptPetModel *> *pets, NSError * 
 
 /// Fetch pets for a list of document IDs
 - (void)fetchPetsWithIDs:(NSArray<NSString *> *)ids completion:(AdoptPetArrayCompletion)completion;
+/// Community saved items are owned by the server, not by a direct client write.
+- (void)fetchSavedPetsWithCompletion:(AdoptPetArrayCompletion)completion;
+- (void)setSaved:(BOOL)saved forPetID:(NSString *)documentID completion:(AdoptPetCompletion)completion;
 
 @end
 

@@ -168,62 +168,45 @@ static FIRFunctions *PPOrderDefaultFunctionsClient(void) {
     return PPOrderFunctionsClient();
 }
 
+// Error details are structured metadata, never a source of arbitrary display strings.
 static NSString *PPOrderFunctionsMessageCandidate(id value, NSInteger depth) {
-    if (!value || depth > 4) return @"";
-
-    if ([value isKindOfClass:NSString.class]) {
-        return PPOrderTrimmedString((NSString *)value);
+    if (depth > 4 || ![value isKindOfClass:NSDictionary.class]) return @"";
+    NSDictionary *dictionary = value;
+    for (NSString *key in @[@"message", @"reason", NSLocalizedFailureReasonErrorKey, NSLocalizedDescriptionKey]) {
+        NSString *message = PPOrderTrimmedString(dictionary[key]);
+        if (message.length > 0) return message;
     }
-    if ([value isKindOfClass:NSDictionary.class]) {
-        NSDictionary *dictionary = (NSDictionary *)value;
-        NSArray<NSString *> *preferredKeys = @[
-            @"message",
-            @"error",
-            @"reason",
-            @"details",
-            NSLocalizedFailureReasonErrorKey,
-            NSLocalizedDescriptionKey
-        ];
-        for (NSString *key in preferredKeys) {
-            NSString *candidate = PPOrderFunctionsMessageCandidate(dictionary[key], depth + 1);
-            if (candidate.length > 0) {
-                return candidate;
-            }
-        }
-        for (id nestedValue in dictionary.allValues) {
-            NSString *candidate = PPOrderFunctionsMessageCandidate(nestedValue, depth + 1);
-            if (candidate.length > 0) {
-                return candidate;
-            }
-        }
-        return @"";
+    for (NSString *key in @[@"error", @"details"]) {
+        NSString *message = PPOrderFunctionsMessageCandidate(dictionary[key], depth + 1);
+        if (message.length > 0) return message;
     }
-    if ([value isKindOfClass:NSArray.class]) {
-        for (id nestedValue in (NSArray *)value) {
-            NSString *candidate = PPOrderFunctionsMessageCandidate(nestedValue, depth + 1);
-            if (candidate.length > 0) {
-                return candidate;
-            }
-        }
-        return @"";
+    return @"";
+}
+
+// Firebase SDK versions use different details keys. Only extract the typed
+// domainCode from dictionaries, never a product identifier or arbitrary value.
+static NSString *PPOrderCheckoutDomainCode(NSDictionary *info) {
+    NSString *code = PPOrderTrimmedString(info[@"domainCode"]);
+    if (code.length > 0) return code.uppercaseString;
+    for (id value in info.allValues) {
+        if (![value isKindOfClass:NSDictionary.class]) continue;
+        code = PPOrderTrimmedString(value[@"domainCode"]);
+        if (code.length > 0) return code.uppercaseString;
     }
-    if ([value isKindOfClass:NSError.class]) {
-        NSError *nestedError = (NSError *)value;
-        NSString *candidate = PPOrderFunctionsMessageCandidate(nestedError.userInfo, depth + 1);
-        if (candidate.length > 0) {
-            return candidate;
-        }
+    return @"";
+}
 
-        candidate = PPOrderTrimmedString(nestedError.localizedFailureReason);
-        if (candidate.length > 0) {
-            return candidate;
-        }
-
-        return PPOrderTrimmedString(nestedError.localizedDescription);
+static NSString *PPOrderCheckoutMessageForDomainCode(NSString *code) {
+    if ([code isEqualToString:@"PRICE_CHANGED"]) return kLang(@"checkout_delivery_fee_changed");
+    if ([code hasPrefix:@"BRANCH_STOCK_"] ||
+        [code isEqualToString:@"CONSUMER_BRANCH_CONTEXT_REQUIRED"] ||
+        [code isEqualToString:@"PARTNER_SUBSCRIPTION_UNAVAILABLE"]) {
+        return kLang(@"checkout_items_unavailable_review_cart");
     }
-
-    if ([value respondsToSelector:@selector(stringValue)]) {
-        return PPOrderTrimmedString([value stringValue]);
+    if ([code isEqualToString:@"CONSUMER_STOCK_SYNC_IN_PROGRESS"] ||
+        [code isEqualToString:@"CONSUMER_BRANCH_CHANGED"] ||
+        [code isEqualToString:@"CONSUMER_BRANCH_UNAVAILABLE"]) {
+        return kLang(@"checkout_store_stock_refresh_required");
     }
     return @"";
 }
@@ -268,6 +251,9 @@ static NSString *PPOrderLocalizedKnownBackendMessage(NSString *message) {
 
 static NSString *PPOrderFunctionsServerMessageFromError(NSError *error) {
     if (!error) return @"";
+
+    NSString *domainMessage = PPOrderCheckoutMessageForDomainCode(PPOrderCheckoutDomainCode(error.userInfo));
+    if (domainMessage.length > 0) return domainMessage;
 
     NSString *candidate = PPOrderFunctionsMessageCandidate(error.userInfo, 0);
     if (candidate.length == 0) {
@@ -371,12 +357,12 @@ static NSString *PPOrderFriendlyFunctionsErrorMessage(NSError *error) {
 static NSError *PPOrderWrappedCallableError(NSError *error) {
     if (!error) return nil;
     NSString *friendlyMessage = PPOrderFriendlyFunctionsErrorMessage(error);
-    if (friendlyMessage.length == 0 || [friendlyMessage isEqualToString:error.localizedDescription]) {
-        return error;
-    }
+    NSString *domainCode = PPOrderCheckoutDomainCode(error.userInfo);
+    if (friendlyMessage.length == 0 && domainCode.length == 0) return error;
 
     NSMutableDictionary *userInfo = [error.userInfo mutableCopy] ?: [NSMutableDictionary dictionary];
-    userInfo[NSLocalizedDescriptionKey] = friendlyMessage;
+    if (friendlyMessage.length > 0) userInfo[NSLocalizedDescriptionKey] = friendlyMessage;
+    if (domainCode.length > 0) userInfo[@"domainCode"] = domainCode;
     return [NSError errorWithDomain:error.domain code:error.code userInfo:userInfo];
 }
 
@@ -1235,7 +1221,7 @@ static NSData *PPOrderCompressedJPEGData(UIImage *image, NSInteger maxSizeKB) {
 
         dispatch_group_enter(group);
         FIRDocumentReference *ref = [[db collectionWithPath:@"petAccessories"] documentWithPath:itemID];
-        [ref getDocumentWithCompletion:^(FIRDocumentSnapshot * _Nullable snapshot, NSError * _Nullable error) {
+        [ref getDocumentWithSource:FIRFirestoreSourceServer completion:^(FIRDocumentSnapshot * _Nullable snapshot, NSError * _Nullable error) {
             dispatch_async(syncQueue, ^{
                 if (error) {
                     if (!firstError) firstError = error;

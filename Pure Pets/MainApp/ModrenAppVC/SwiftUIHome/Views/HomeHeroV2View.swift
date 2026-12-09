@@ -49,9 +49,17 @@ private enum HomeHeroV2Metrics {
     static let plateHeightRatio: CGFloat = 0.85
     static let artworkSide: CGFloat = 180
     static let artworkVerticalShift: CGFloat = 3
-    /// Hero-specific category artwork grows downward while its established top
-    /// edge, plate frame, and living-blob geometry remain unchanged.
-    static let heroImageScale: CGFloat = 1.18
+    /// A pet/category mismatch gives the category illustration and its living
+    /// plate enough visual height to reach the subtitle without changing layout.
+    static let petCategoryMismatchArtworkScale: CGFloat = 1.34
+    static let petCategoryMismatchArtworkMaxSide: CGFloat = 128
+
+    static func petCategoryMismatchScale(for side: CGFloat) -> CGFloat {
+        min(
+            petCategoryMismatchArtworkScale,
+            max(1, petCategoryMismatchArtworkMaxSide / max(side, 1))
+        )
+    }
     /// Visual plate touches and sticks to the screen edge.
     static let plateHorizontalOverflow: CGFloat = 24
     static let maximumPlateOverflowRatio: CGFloat = 0.10
@@ -112,6 +120,8 @@ struct HomeHeroV2View: View {
     let selectedIndex: Int
     var categories: [HomeCategoryModel] = []
     var selectedCategoryID: Int? = nil
+    var petCategoryAccent: UIColor? = nil
+    var expandsCategoryArtworkForPetMismatch = false
     var discloseCampaign = false
     var promotionMotionDirection: Int = 0
     var onAdvance: ((Int) -> Void)? = nil
@@ -163,6 +173,14 @@ struct HomeHeroV2View: View {
     }
 
     @State private var availableWidth: CGFloat = 0
+    // Owned above the page-identity boundary so the expansion can animate even
+    // when a category change replaces the marketplace page's presentation ID.
+    @State private var petMismatchArtworkExpansionProgress: CGFloat? = nil
+
+    private var resolvedPetMismatchArtworkExpansionProgress: CGFloat {
+        petMismatchArtworkExpansionProgress
+            ?? (expandsCategoryArtworkForPetMismatch ? 1 : 0)
+    }
 
     private var usesStackedLayout: Bool {
         dynamicTypeSize.isAccessibilitySize || (availableWidth > 0 && availableWidth < 280)
@@ -213,7 +231,43 @@ struct HomeHeroV2View: View {
         }
         .padding(.horizontal, embeddedInCompanionSurface ? 0 : HomeVisualTokens.contentHorizontalMargin)
         .accessibilityElement(children: .contain)
+        .onAppear {
+            if petMismatchArtworkExpansionProgress == nil {
+                petMismatchArtworkExpansionProgress = expandsCategoryArtworkForPetMismatch ? 1 : 0
+            }
+        }
+        .onChange(of: expandsCategoryArtworkForPetMismatch) { expanded in
+            setPetMismatchArtworkExpansion(expanded ? 1 : 0, animated: !reduceMotion && !verticalScrollActive)
+        }
+        .onChange(of: verticalScrollActive) { isActive in
+            if isActive {
+                setPetMismatchArtworkExpansion(expandsCategoryArtworkForPetMismatch ? 1 : 0, animated: false)
+            }
+        }
+        .onChange(of: reduceMotion) { isEnabled in
+            if isEnabled {
+                setPetMismatchArtworkExpansion(expandsCategoryArtworkForPetMismatch ? 1 : 0, animated: false)
+            }
+        }
         .onDisappear { onInteractionChanged(false) }
+    }
+
+    private func setPetMismatchArtworkExpansion(_ progress: CGFloat, animated: Bool) {
+        guard petMismatchArtworkExpansionProgress != nil else {
+            petMismatchArtworkExpansionProgress = progress
+            return
+        }
+        guard animated else {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                petMismatchArtworkExpansionProgress = progress
+            }
+            return
+        }
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.90)) {
+            petMismatchArtworkExpansionProgress = progress
+        }
     }
 
     /// Keep the page envelope independent of the selected index. Only the
@@ -289,7 +343,10 @@ struct HomeHeroV2View: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             if page.kind == .marketplace || page.kind == .pet {
-                HomeHeroPorcelainSurface(shape: heroShape)
+                HomeHeroPorcelainSurface(
+                    shape: heroShape,
+                    petCategoryAccent: petCategoryAccent
+                )
             } else {
                 heroShape.fill(Color.ppSurfaceElevated)
                     .overlay { heroShape.fill(Color(uiColor: sourceAccent(page)).opacity(colorScheme == .dark ? 0.10 : 0.045)) }
@@ -433,7 +490,14 @@ struct HomeHeroV2View: View {
     }
 
     private func artwork(_ page: HomeHeroPage) -> some View {
-        HomeHeroV2PageArtwork(page: page, accent: sourceAccent(page), side: artworkSide, onOpen: onPrimaryAction)
+        HomeHeroV2PageArtwork(
+            page: page,
+            accent: sourceAccent(page),
+            side: artworkSide,
+            categoryArtworkExpansionProgress: page.kind == .marketplace
+                ? resolvedPetMismatchArtworkExpansionProgress : 0,
+            onOpen: onPrimaryAction
+        )
     }
 
     private func companionSignalRow(_ signal: HomeCompanionSignal, action: @escaping () -> Void) -> some View {
@@ -589,8 +653,15 @@ struct HomeHeroV2PageArtwork: View {
     let accent: UIColor
     let side: CGFloat
     var category: HomeCategoryModel? = nil
+    var categoryArtworkExpansionProgress: CGFloat = 0
     let onOpen: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var categoryArtworkScale: CGFloat {
+        let progress = min(max(categoryArtworkExpansionProgress, 0), 1)
+        let target = HomeHeroV2Metrics.petCategoryMismatchScale(for: side)
+        return 1 + ((target - 1) * progress)
+    }
 
     var body: some View {
         if page.kind == .pet, let imageURL = normalizedHeroImageURL(page.imageURL) {
@@ -603,6 +674,10 @@ struct HomeHeroV2PageArtwork: View {
             HomeHeroV2Artwork(asset: heroArtworkAsset(for: page), accent: Color(uiColor: accent), side: side)
                 .frame(width: side, height: side)
                 .background(HomeHeroV2LivingPlate(accent: accent))
+                // One compositor transform keeps the illustration and its plate
+                // visually attached while the top edge stays anchored.
+                .scaleEffect(categoryArtworkScale, anchor: .top)
+                .frame(width: side, height: side, alignment: .top)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
@@ -950,6 +1025,7 @@ private struct HomeHeroV2MainKindArtwork: UIViewRepresentable {
     final class Coordinator {
         weak var imageView: UIImageView?
         var boundURL: String?
+        var boundScope: String?
         var generation: UInt = 0
         var task: AppRemoteImageTask?
     }
@@ -983,20 +1059,22 @@ private struct HomeHeroV2MainKindArtwork: UIViewRepresentable {
 
     func updateUIView(_ container: UIView, context: Context) {
         guard let imageView = context.coordinator.imageView else { return }
-        container.clipsToBounds = true
-        imageView.contentMode = .scaleAspectFit
-
-        let resolvedPlaceholder = placeholder?.withRenderingMode(.alwaysOriginal)
-        guard context.coordinator.boundURL != urlString else {
+        // Layout and content mode are established once in makeUIView.
+        // A render pass with the same scoped URL must not recreate artwork.
+        let scope = AppRemoteImagePipeline.bindingScope
+        guard context.coordinator.boundURL != urlString ||
+                context.coordinator.boundScope != scope else {
             if imageView.image == nil {
-                imageView.image = resolvedPlaceholder
+                imageView.image = placeholder?.withRenderingMode(.alwaysOriginal)
             }
             return
         }
+        let resolvedPlaceholder = placeholder?.withRenderingMode(.alwaysOriginal)
 
         context.coordinator.generation &+= 1
         let expectedGeneration = context.coordinator.generation
         context.coordinator.boundURL = urlString
+        context.coordinator.boundScope = scope
 
         context.coordinator.task?.cancel()
         imageView.image = resolvedPlaceholder
@@ -1005,7 +1083,9 @@ private struct HomeHeroV2MainKindArtwork: UIViewRepresentable {
         ) { [weak imageView, weak coordinator = context.coordinator] image in
             guard let imageView, let coordinator,
                   coordinator.generation == expectedGeneration,
-                  coordinator.boundURL == urlString, let image else { return }
+                  coordinator.boundURL == urlString,
+                  coordinator.boundScope == scope,
+                  AppRemoteImagePipeline.bindingScope == scope, let image else { return }
             imageView.image = image.withRenderingMode(.alwaysOriginal)
         }
     }
@@ -1016,6 +1096,7 @@ private struct HomeHeroV2MainKindArtwork: UIViewRepresentable {
     ) {
         coordinator.generation &+= 1
         coordinator.boundURL = nil
+        coordinator.boundScope = nil
         if let imageView = coordinator.imageView {
             coordinator.task?.cancel()
             coordinator.task = nil
@@ -1650,19 +1731,42 @@ enum HomeHeroV2Palette {
 
 // MARK: - Hero porcelain surface
 
-/// A quiet vertical porcelain fade: crisp white at the top, the existing
-/// elevated surface tone at the bottom. Dark and accessibility overrides stay
-/// solid so the surface remains predictable and high-contrast.
+/// A quiet vertical porcelain fade: crisp white at the top, with the active
+/// pet category softly blended into the existing elevated surface at the bottom.
+/// Dark and accessibility overrides stay solid and high-contrast.
 @available(iOS 15.0, *)
 private struct HomeHeroPorcelainSurface: View {
     let shape: RoundedRectangle
+    let petCategoryAccent: UIColor?
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.displayScale) private var displayScale
 
     private var increasedContrast: Bool { contrast == .increased }
+
+    /// The original bottom surface remains the fallback. When a pet profile
+    /// owns the active marketplace scope, blend only a restrained amount of
+    /// its category identity into that existing surface tone.
+    private var bottomSurfaceColor: Color {
+        guard let petCategoryAccent else { return .homeRaisedSurface }
+        let traits = UITraitCollection(
+            userInterfaceStyle: colorScheme == .dark ? .dark : .light
+        )
+        let base = UIColor.ppSurfaceElevated.resolvedColor(with: traits)
+        let accent = HomeHeroV2Palette.sourceAccent(
+            petCategoryAccent,
+            traits: traits
+        )
+        let blended = HomeHeroV2Palette.blend(
+            accent,
+            with: base,
+            ratio: 0.16
+        )
+        return Color(uiColor: blended)
+    }
 
     var body: some View {
         let isDark = colorScheme == .dark
@@ -1675,7 +1779,7 @@ private struct HomeHeroPorcelainSurface: View {
                         stops: [
                             .init(color: .white, location: 0),
                             .init(color: .white, location: 0.28),
-                            .init(color: .homeRaisedSurface, location: 1)
+                            .init(color: bottomSurfaceColor, location: 1)
                         ],
                         startPoint: .top,
                         endPoint: .bottom
@@ -1683,6 +1787,10 @@ private struct HomeHeroPorcelainSurface: View {
                 )
             }
         }
+        .animation(
+            reduceMotion ? nil : .easeInOut(duration: 0.24),
+            value: bottomSurfaceColor
+        )
         .shadow(
             color: Color.black.opacity(reduceTransparency || increasedContrast ? 0 : (isDark ? 0.06 : 0.015)),
             radius: 2, x: 0, y: 1

@@ -715,6 +715,15 @@ static UIViewController *PPAccessoryResolvedPresenter(
 + (void)fetchProviderProfileImageURLForOwnerID:(NSString *)ownerID
                                     completion:(void (^)(NSString * _Nullable))completion
 {
+    [self fetchProviderProfileImageURLForOwnerID:ownerID
+                                    providerType:@"marketplace"
+                                      completion:completion];
+}
+
++ (void)fetchProviderProfileImageURLForOwnerID:(NSString *)ownerID
+                                  providerType:(NSString *)providerType
+                                    completion:(void (^)(NSString * _Nullable))completion
+{
     if (!completion) {
         NSLog(@"[PPAccessoryViewer][SellerImage] Missing completion while fetching provider profile image for ownerID=%@", ownerID ?: @"<nil>");
         return;
@@ -731,8 +740,12 @@ static UIViewController *PPAccessoryResolvedPresenter(
         return;
     }
 
+    NSString *normalizedProviderType =
+        [PPAccessoryBridgeTrimmedString(providerType) lowercaseString];
+    NSString *profileType =
+        [normalizedProviderType isEqualToString:@"pharmacy"] ? @"pharmacy" : @"marketplace";
     NSString *profileID =
-        [NSString stringWithFormat:@"%@_%@", cleanOwnerID, @"marketplace"];
+        [NSString stringWithFormat:@"%@_%@", cleanOwnerID, profileType];
     NSLog(@"[PPAccessoryViewer][SellerImage] Fetching provider profile image. ownerID=%@ profileID=%@", cleanOwnerID, profileID);
     FIRDocumentReference *profileRef =
         [[[FIRFirestore firestore] collectionWithPath:@"providerProfiles"]

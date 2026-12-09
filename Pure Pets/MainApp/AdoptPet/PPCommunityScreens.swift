@@ -193,8 +193,17 @@ private func communityArea(_ item: [String: Any]) -> String {
 }
 
 private func communityStatus(_ item: [String: Any]) -> String {
-    let status = communityString(item["status"])
-    return status.isEmpty ? PPAdoptLang("community_status_unknown") : PPAdoptLang("community_status_\(status)")
+    let status = communityString(item["status"]).lowercased()
+    switch status {
+    case "questions": return Language.isRTL() ? "بانتظار إجاباتك" : "Awaiting your answers"
+    case "meet_and_greet": return Language.isRTL() ? "تم تحديد لقاء تعارف" : "Meet & greet scheduled"
+    case "home_check": return Language.isRTL() ? "فحص المنزل مطلوب" : "Home check requested"
+    case "handover": return Language.isRTL() ? "جارٍ تسليم الأليف" : "Handover in progress"
+    case "not_selected": return Language.isRTL() ? "تم اختيار متقدم آخر" : "Another applicant was selected"
+    case "listing_closed": return Language.isRTL() ? "أُغلق إعلان التبني" : "Listing closed"
+    default:
+        return status.isEmpty ? PPAdoptLang("community_status_unknown") : PPAdoptLang("community_status_\(status)")
+    }
 }
 
 @MainActor
@@ -225,6 +234,7 @@ struct PPCommunityGatewayScreen: View {
     let onCreateAdoption: () -> Void
     let onClose: () -> Void
     let initialRoute: String
+    let initialApplicationID: String
 
     @State private var opensInitialActivity = false
     @State private var opensAdoption = false
@@ -235,12 +245,14 @@ struct PPCommunityGatewayScreen: View {
         onSelectAdoption: @escaping (AdoptPetModel) -> Void,
         onCreateAdoption: @escaping () -> Void,
         onClose: @escaping () -> Void,
-        initialRoute: String = ""
+        initialRoute: String = "",
+        initialApplicationID: String = ""
     ) {
         self.onSelectAdoption = onSelectAdoption
         self.onCreateAdoption = onCreateAdoption
         self.onClose = onClose
         self.initialRoute = initialRoute
+        self.initialApplicationID = initialApplicationID
     }
 
     private var isPad: Bool {
@@ -257,7 +269,10 @@ struct PPCommunityGatewayScreen: View {
                 // Programmatic navigation destinations
                 ZStack {
                     NavigationLink(
-                        destination: CommunityActivityScreen(messagingEnabled: store.configuration?.messagingEnabled ?? false),
+                        destination: CommunityActivityScreen(
+                            messagingEnabled: store.configuration?.messagingEnabled ?? false,
+                            initialApplicationID: initialApplicationID
+                        ),
                         isActive: $opensInitialActivity
                     ) { EmptyView() }
                     .hidden()
@@ -4396,10 +4411,44 @@ private final class CommunityCollectionStore: ObservableObject {
 private struct CommunityActivityScreen: View {
     @StateObject private var store = CommunityCollectionStore()
     let messagingEnabled: Bool
+    let initialApplicationID: String
+    @State private var initialApplicationItem: [String: Any]?
+    @State private var opensInitialApplicationDetail = false
     private let order = ["adoptionApplications", "adoptionListings", "missingCases", "foundReports", "sightings", "matches"]
+
+    init(messagingEnabled: Bool, initialApplicationID: String = "") {
+        self.messagingEnabled = messagingEnabled
+        self.initialApplicationID = initialApplicationID
+    }
+
     var body: some View {
         ZStack { Color.ppBackground.ignoresSafeArea(); VStack(spacing: 0) { CommunityScreenHeader(title: PPAdoptLang("community_activity_title"), subtitle: PPAdoptLang("community_activity_message")); content } }
-            .navigationBarHidden(true).task { await store.loadActivity() }
+            .background {
+                NavigationLink(
+                    destination: CommunityAdoptionApplicationDetailScreen(
+                        item: initialApplicationItem ?? [:],
+                        messagingEnabled: messagingEnabled,
+                        onChanged: { Task { await store.loadActivity() } }
+                    ),
+                    isActive: $opensInitialApplicationDetail
+                ) { EmptyView() }
+                .hidden()
+            }
+            .navigationBarHidden(true)
+            .task {
+                await store.loadActivity()
+                openInitialApplicationIfAvailable()
+            }
+    }
+
+    private func openInitialApplicationIfAvailable() {
+        guard !initialApplicationID.isEmpty else { return }
+        // The detail screen resolves the ID through the server-authorized callable.
+        // Do not depend on the activity list's pagination or cached row contents.
+        initialApplicationItem = ["id": initialApplicationID, "applicationId": initialApplicationID]
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            opensInitialApplicationDetail = true
+        }
     }
     @ViewBuilder private var content: some View {
         if store.loading { CommunityStateView(symbol: "clock", title: PPAdoptLang("community_loading_title"), message: PPAdoptLang("community_loading_message"), showsProgress: true) }
@@ -4826,6 +4875,7 @@ private enum CommunityAdoptionApplicationAction: String, Identifiable {
     case requestQuestions = "request_questions"
     case scheduleMeetAndGreet = "schedule_meet_and_greet"
     case requestHomeCheck = "request_home_check"
+    case respondToQuestions = "respond_to_questions"
     case approve = "approve"
     case startHandover = "start_handover"
     case reject = "reject"
@@ -4839,6 +4889,7 @@ private enum CommunityAdoptionApplicationAction: String, Identifiable {
         case .requestQuestions: return "community_application_action_request_questions"
         case .scheduleMeetAndGreet: return "community_application_action_schedule_meet"
         case .requestHomeCheck: return "community_application_action_request_home_check"
+        case .respondToQuestions: return "community_application_action_respond_questions"
         case .approve: return "community_application_action_approve"
         case .startHandover: return "community_application_action_start_handover"
         case .reject: return "community_application_action_reject"
@@ -4852,6 +4903,7 @@ private enum CommunityAdoptionApplicationAction: String, Identifiable {
         case .requestQuestions: return "questionmark.bubble"
         case .scheduleMeetAndGreet: return "person.2.badge.gearshape"
         case .requestHomeCheck: return "house"
+        case .respondToQuestions: return "text.bubble.fill"
         case .approve: return "checkmark.seal.fill"
         case .startHandover: return "heart.circle.fill"
         case .reject, .cancelHandover: return "xmark.octagon.fill"
@@ -4865,6 +4917,7 @@ private enum CommunityAdoptionApplicationAction: String, Identifiable {
 @MainActor
 private final class CommunityAdoptionApplicationDetailStore: ObservableObject {
     @Published var item: [String: Any]
+    @Published private(set) var events: [[String: Any]] = []
     @Published private(set) var accessRole = ""
     @Published var loading = true
     @Published var actionInProgress = false
@@ -4890,6 +4943,7 @@ private final class CommunityAdoptionApplicationDetailStore: ObservableObject {
             let detail = try await PPCommunityService.shared.adoptionApplicationDetail(id: applicationID)
             guard generation == requestGeneration else { return }
             item = detail.item
+            events = detail.events
             accessRole = detail.accessRole
         } catch {
             guard generation == requestGeneration else { return }
@@ -4898,7 +4952,11 @@ private final class CommunityAdoptionApplicationDetailStore: ObservableObject {
         if generation == requestGeneration { loading = false }
     }
 
-    func transition(_ action: CommunityAdoptionApplicationAction, reason: String = "") async -> Bool {
+    func transition(
+        _ action: CommunityAdoptionApplicationAction,
+        reason: String = "",
+        additionalPayload: [String: Any] = [:]
+    ) async -> Bool {
         let applicationID = communityID(item)
         let expectedVersion = communityInt(item["version"])
         guard !applicationID.isEmpty, expectedVersion > 0 else {
@@ -4912,7 +4970,8 @@ private final class CommunityAdoptionApplicationDetailStore: ObservableObject {
                 applicationID: applicationID,
                 expectedVersion: expectedVersion,
                 action: action.rawValue,
-                reason: reason.trimmingCharacters(in: .whitespacesAndNewlines)
+                reason: reason.trimmingCharacters(in: .whitespacesAndNewlines),
+                additionalPayload: additionalPayload
             )
             item["status"] = result["status"] as? String ?? item["status"]
             item["version"] = result["version"] ?? item["version"]
@@ -4920,6 +4979,7 @@ private final class CommunityAdoptionApplicationDetailStore: ObservableObject {
                 item["statusReason"] = reason.trimmingCharacters(in: .whitespacesAndNewlines)
             }
             actionInProgress = false
+            await load()
             return true
         } catch {
             errorMessage = error.localizedDescription
@@ -4995,16 +5055,18 @@ private struct CommunityAdoptionApplicationDetailScreen: View {
             if let action = reasonAction {
                 CommunityAdoptionApplicationReasonSheet(
                     action: action,
+                    questions: activeQuestionRequest?["questions"] as? [[String: Any]] ?? [],
+                    questionRequestID: communityString(activeQuestionRequest?["questionRequestId"] ?? activeQuestionRequest?["id"]),
                     reason: $reason,
                     onCancel: {
                         reasonAction = nil
                         showsReasonEditor = false
                     },
-                    onSubmit: {
+                    onSubmit: { payload in
                         let submittedReason = reason.trimmingCharacters(in: .whitespacesAndNewlines)
                         reasonAction = nil
                         showsReasonEditor = false
-                        perform(action, reason: submittedReason)
+                        perform(action, reason: submittedReason, additionalPayload: payload)
                     }
                 )
             }
@@ -5034,6 +5096,7 @@ private struct CommunityAdoptionApplicationDetailScreen: View {
                     overviewCard
                     responseCard
                     statusReasonCard
+                    eventTimelineCard
                     actionCard
                     if let error = store.errorMessage {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
@@ -5123,6 +5186,70 @@ private struct CommunityAdoptionApplicationDetailScreen: View {
         }
     }
 
+    @ViewBuilder
+    private var eventTimelineCard: some View {
+        if !store.events.isEmpty {
+            VStack(alignment: .leading, spacing: 13) {
+                Text(Language.isRTL() ? "سجل متابعة الطلب" : "Application timeline")
+                    .font(CommunityFont.bold(18, relativeTo: .headline))
+                    .foregroundStyle(Color.ppTextPrimary)
+                ForEach(Array(store.events.reversed().enumerated()), id: \.offset) { _, event in
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 8) {
+                            Circle()
+                                .fill(CommunityPalette.adoption)
+                                .frame(width: 7, height: 7)
+                            Text(eventTitle(event))
+                                .font(CommunityFont.bold(14, relativeTo: .subheadline))
+                                .foregroundStyle(Color.ppTextPrimary)
+                            Spacer(minLength: 0)
+                            Text(communityString(event["afterStatus"]).replacingOccurrences(of: "_", with: " "))
+                                .font(CommunityFont.medium(11, relativeTo: .caption))
+                                .foregroundStyle(Color.ppTextSecondary)
+                        }
+                        let detail = eventDetail(event)
+                        if !detail.isEmpty {
+                            Text(detail)
+                                .font(CommunityFont.regular(13, relativeTo: .footnote))
+                                .foregroundStyle(Color.ppTextSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+            }
+            .padding(16)
+            .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.ppBorder.opacity(0.65), lineWidth: 0.8) }
+        }
+    }
+
+    private func eventTitle(_ event: [String: Any]) -> String {
+        switch communityString(event["type"]) {
+        case "questions_requested": return Language.isRTL() ? "طلب صاحب الإعلان إجابات إضافية" : "Owner requested more information"
+        case "questions_responded": return Language.isRTL() ? "تم إرسال إجاباتك" : "Your answers were submitted"
+        case "meeting_scheduled": return Language.isRTL() ? "تم تحديد لقاء تعارف" : "Meet & greet scheduled"
+        case "home_check_requested": return Language.isRTL() ? "تم طلب فحص المنزل" : "Home check requested"
+        case "adoption_completed": return Language.isRTL() ? "اكتمل التبني" : "Adoption completed"
+        default:
+            let state = communityString(event["afterStatus"]).replacingOccurrences(of: "_", with: " ")
+            return state.isEmpty ? (Language.isRTL() ? "تحديث على الطلب" : "Application updated") : state.capitalized
+        }
+    }
+
+    private func eventDetail(_ event: [String: Any]) -> String {
+        let parts: [String] = [
+            communityString(event["message"]),
+            communityString(communityDictionary(event["meetingDetails"])["location"]),
+            communityString(communityDictionary(event["meetingDetails"])["meetingLink"]),
+            communityString(communityDictionary(event["homeCheckDetails"])["instructions"]),
+            communityString(communityDictionary(event["homeCheckDetails"])["location"])
+        ].filter { !$0.isEmpty }
+        return parts.joined(separator: " · ")
+    }
+
     private var actionCard: some View {
         VStack(alignment: .leading, spacing: 11) {
             if canMessage {
@@ -5190,7 +5317,7 @@ private struct CommunityAdoptionApplicationDetailScreen: View {
     private var statusReason: String { communityString(store.item["statusReason"]) }
     private var canReview: Bool { ["listing_owner", "organization_operator"].contains(store.accessRole) }
     private var canMessage: Bool {
-        messagingEnabled && !["draft", "withdrawn", "rejected"].contains(status) && !peerUID.isEmpty
+        messagingEnabled && !["draft", "withdrawn", "rejected", "completed", "not_selected", "listing_closed"].contains(status) && !peerUID.isEmpty
     }
     private var peerUID: String {
         let applicantUID = communityString(store.item["applicantUid"])
@@ -5229,7 +5356,10 @@ private struct CommunityAdoptionApplicationDetailScreen: View {
             default: return []
             }
         }
-        if store.accessRole == "applicant", ["submitted", "under_review", "questions", "meet_and_greet", "home_check", "approved"].contains(status) {
+        if store.accessRole == "applicant", status == "questions" {
+            return [.respondToQuestions, .withdraw]
+        }
+        if store.accessRole == "applicant", ["submitted", "under_review", "meet_and_greet", "home_check", "approved"].contains(status) {
             return [.withdraw]
         }
         return []
@@ -5247,19 +5377,32 @@ private struct CommunityAdoptionApplicationDetailScreen: View {
         return preferred.isEmpty ? (fallback.isEmpty ? PPAdoptLang("community_application_response_title") : fallback) : preferred
     }
 
+    private var activeQuestionRequest: [String: Any]? {
+        let requestID = communityString(store.item["activeQuestionRequestId"])
+        return store.events.last(where: {
+            communityString($0["type"]) == "questions_requested" &&
+            communityString($0["questionRequestId"] ?? $0["id"]) == requestID
+        })
+    }
+
     private func select(_ action: CommunityAdoptionApplicationAction) {
-        if action.requiresReason {
+        switch action {
+        case .reject, .cancelHandover, .requestQuestions, .scheduleMeetAndGreet, .requestHomeCheck, .respondToQuestions:
             reason = ""
             reasonAction = action
             showsReasonEditor = true
-        } else {
+        default:
             confirmationAction = action
         }
     }
 
-    private func perform(_ action: CommunityAdoptionApplicationAction, reason: String = "") {
+    private func perform(
+        _ action: CommunityAdoptionApplicationAction,
+        reason: String = "",
+        additionalPayload: [String: Any] = [:]
+    ) {
         Task {
-            if await store.transition(action, reason: reason) {
+            if await store.transition(action, reason: reason, additionalPayload: additionalPayload) {
                 onChanged()
             }
         }
@@ -5296,32 +5439,133 @@ private struct CommunityApplicationResponseRow: View {
 
 private struct CommunityAdoptionApplicationReasonSheet: View {
     let action: CommunityAdoptionApplicationAction
+    let questions: [[String: Any]]
+    let questionRequestID: String
     @Binding var reason: String
     let onCancel: () -> Void
-    let onSubmit: () -> Void
+    let onSubmit: ([String: Any]) -> Void
     @FocusState private var isFocused: Bool
+    @State private var meetingMode = "in_person"
+    @State private var meetingDate = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date().addingTimeInterval(86_400)
+    @State private var meetingLocation = ""
+    @State private var meetingLink = ""
+    @State private var homeCheckMode = "in_person"
+    @State private var homeCheckDate = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date().addingTimeInterval(86_400)
+    @State private var homeCheckLocation = ""
+    @State private var homeCheckInstructions = ""
+    @State private var answers: [String: String] = [:]
 
     private var trimmedReason: String { reason.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var minimumReason: Int { action.requiresReason ? 10 : 3 }
+
+    private var canSubmit: Bool {
+        let reasonValid: Bool
+        if action == .respondToQuestions {
+            let requiredAnswered = questions.filter { $0["required"] as? Bool != false }.allSatisfy {
+                !communityString(answers[communityString($0["id"])]).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+            let hasAnyAnswer = answers.values.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            reasonValid = !questionRequestID.isEmpty && requiredAnswered && (hasAnyAnswer || !trimmedReason.isEmpty)
+        } else {
+            reasonValid = trimmedReason.count >= minimumReason
+        }
+        let meetingValid = action != .scheduleMeetAndGreet ||
+            (meetingDate > Date() &&
+             (meetingMode != "in_person" || !meetingLocation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) &&
+             (meetingMode != "video" || !meetingLink.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+        let homeValid = action != .requestHomeCheck ||
+            (homeCheckDate > Date() &&
+             homeCheckInstructions.trimmingCharacters(in: .whitespacesAndNewlines).count >= 10 &&
+             (homeCheckMode != "in_person" || !homeCheckLocation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+        return reasonValid && meetingValid && homeValid
+    }
 
     var body: some View {
         NavigationView {
             ZStack {
                 Color.ppBackground.ignoresSafeArea()
-                VStack(alignment: .leading, spacing: 16) {
-                    Text(PPAdoptLang("community_application_reason_message"))
-                        .font(CommunityFont.regular(14, relativeTo: .body))
-                        .foregroundStyle(Color.ppTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    TextEditor(text: $reason)
-                        .font(CommunityFont.regular(16, relativeTo: .body))
-                        .frame(minHeight: 150)
-                        .padding(10)
-                        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .focused($isFocused)
-                        .accessibilityLabel(PPAdoptLang("community_application_reason_title"))
-                    Spacer(minLength: 0)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text(actionIntro)
+                            .font(CommunityFont.regular(14, relativeTo: .body))
+                            .foregroundStyle(Color.ppTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        if action == .respondToQuestions {
+                            ForEach(Array(questions.enumerated()), id: \.offset) { _, question in
+                                let questionID = communityString(question["id"])
+                                VStack(alignment: .leading, spacing: 7) {
+                                    Text(communityString(question["prompt"]))
+                                        .font(CommunityFont.bold(15, relativeTo: .subheadline))
+                                        .foregroundStyle(Color.ppTextPrimary)
+                                    TextField(Language.isRTL() ? "اكتب إجابتك" : "Your answer", text: Binding(
+                                        get: { answers[questionID, default: ""] },
+                                        set: { answers[questionID] = $0 }
+                                    ), axis: .vertical)
+                                    .lineLimit(2...5)
+                                    .padding(12)
+                                    .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                }
+                            }
+                            TextEditor(text: $reason)
+                                .font(CommunityFont.regular(15, relativeTo: .body))
+                                .frame(minHeight: 90)
+                                .padding(10)
+                                .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                .accessibilityLabel(Language.isRTL() ? "رسالة إضافية اختيارية" : "Optional additional message")
+                        } else if action == .scheduleMeetAndGreet {
+                            Picker(Language.isRTL() ? "طريقة اللقاء" : "Meeting type", selection: $meetingMode) {
+                                Text(Language.isRTL() ? "حضوري" : "In person").tag("in_person")
+                                Text(Language.isRTL() ? "مرئي" : "Video").tag("video")
+                                Text(Language.isRTL() ? "هاتف" : "Phone").tag("phone")
+                            }
+                            .pickerStyle(.segmented)
+                            DatePicker(Language.isRTL() ? "الموعد" : "Date and time", selection: $meetingDate, in: Date().addingTimeInterval(60)..., displayedComponents: [.date, .hourAndMinute])
+                            if meetingMode == "in_person" {
+                                TextField(Language.isRTL() ? "مكان اللقاء" : "Meeting location", text: $meetingLocation)
+                                    .textFieldStyle(.roundedBorder)
+                            } else if meetingMode == "video" {
+                                TextField(Language.isRTL() ? "رابط اللقاء" : "Meeting link", text: $meetingLink)
+                                    .textInputAutocapitalization(.never)
+                                    .keyboardType(.URL)
+                                    .textFieldStyle(.roundedBorder)
+                            }
+                            TextEditor(text: $reason)
+                                .font(CommunityFont.regular(15, relativeTo: .body))
+                                .frame(minHeight: 80)
+                                .padding(10)
+                                .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        } else if action == .requestHomeCheck {
+                            Picker(Language.isRTL() ? "طريقة الفحص" : "Home check type", selection: $homeCheckMode) {
+                                Text(Language.isRTL() ? "حضوري" : "In person").tag("in_person")
+                                Text(Language.isRTL() ? "عن بُعد" : "Virtual").tag("virtual")
+                            }
+                            .pickerStyle(.segmented)
+                            DatePicker(Language.isRTL() ? "الموعد المقترح" : "Proposed time", selection: $homeCheckDate, in: Date().addingTimeInterval(60)..., displayedComponents: [.date, .hourAndMinute])
+                            if homeCheckMode == "in_person" {
+                                TextField(Language.isRTL() ? "عنوان الزيارة" : "Visit location", text: $homeCheckLocation)
+                                    .textFieldStyle(.roundedBorder)
+                            }
+                            TextEditor(text: $homeCheckInstructions)
+                                .font(CommunityFont.regular(15, relativeTo: .body))
+                                .frame(minHeight: 100)
+                                .padding(10)
+                                .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            Text(Language.isRTL() ? "اكتب تعليمات واضحة لا تقل عن 10 أحرف." : "Add clear instructions of at least 10 characters.")
+                                .font(CommunityFont.regular(12, relativeTo: .caption))
+                                .foregroundStyle(Color.ppTextSecondary)
+                        } else {
+                            TextEditor(text: $reason)
+                                .font(CommunityFont.regular(16, relativeTo: .body))
+                                .frame(minHeight: 150)
+                                .padding(10)
+                                .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                .focused($isFocused)
+                                .accessibilityLabel(PPAdoptLang("community_application_reason_title"))
+                        }
+                    }
+                    .padding(18)
                 }
-                .padding(18)
             }
             .navigationTitle(PPAdoptLang(action.titleKey))
             .navigationBarTitleDisplayMode(.inline)
@@ -5330,15 +5574,75 @@ private struct CommunityAdoptionApplicationReasonSheet: View {
                     Button(PPAdoptLang("Cancel"), action: onCancel)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(PPAdoptLang("community_application_reason_submit"), action: onSubmit)
-                        .disabled(trimmedReason.count < 3)
+                    Button(PPAdoptLang("community_application_reason_submit")) {
+                        onSubmit(makePayload())
+                    }
+                    .disabled(!canSubmit)
                 }
             }
         }
         .navigationViewStyle(StackNavigationViewStyle())
         .tint(CommunityPalette.adoption)
-        .onAppear { isFocused = true }
+        .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
+        .onAppear { isFocused = action == .reject || action == .cancelHandover || action == .requestQuestions }
     }
+
+    private var actionIntro: String {
+        switch action {
+        case .requestQuestions: return Language.isRTL() ? "اكتب رسالة واضحة أو سؤالاً للمتقدم." : "Write a clear message or follow-up question for the applicant."
+        case .respondToQuestions: return Language.isRTL() ? "أجب عن أسئلة صاحب الإعلان للعودة إلى مرحلة المراجعة." : "Answer the owner's questions to return the application to review."
+        case .scheduleMeetAndGreet: return Language.isRTL() ? "حدد موعداً وطريقة مناسبة للقاء التعارف." : "Choose a suitable time and format for the meet-and-greet."
+        case .requestHomeCheck: return Language.isRTL() ? "حدد موعد الفحص وتعليماته للأسرة." : "Set the home-check time and clear instructions for the family."
+        case .reject, .cancelHandover: return Language.isRTL() ? "اكتب سبباً واضحاً لا يقل عن 10 أحرف." : "Provide a meaningful reason of at least 10 characters."
+        default: return PPAdoptLang("community_application_reason_message")
+        }
+    }
+
+    private func makePayload() -> [String: Any] {
+        let formatter = Foundation.ISO8601DateFormatter()
+        switch action {
+        case .requestQuestions:
+            return ["message": trimmedReason]
+        case .scheduleMeetAndGreet:
+            var details: [String: Any] = [
+                "mode": meetingMode,
+                "startsAt": formatter.string(from: meetingDate),
+                "message": trimmedReason
+            ]
+            if !meetingLocation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                details["location"] = meetingLocation.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if !meetingLink.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                details["meetingLink"] = meetingLink.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            return ["meetingDetails": details]
+        case .requestHomeCheck:
+            var details: [String: Any] = [
+                "mode": homeCheckMode,
+                "proposedAt": formatter.string(from: homeCheckDate),
+                "instructions": homeCheckInstructions.trimmingCharacters(in: .whitespacesAndNewlines)
+            ]
+            if !homeCheckLocation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                details["location"] = homeCheckLocation.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            return ["homeCheckDetails": details]
+        case .respondToQuestions:
+            let responseAnswers = questions.compactMap { question -> [String: String]? in
+                let id = communityString(question["id"])
+                let answer = answers[id, default: ""].trimmingCharacters(in: .whitespacesAndNewlines)
+                return answer.isEmpty ? nil : ["questionId": id, "answer": answer]
+            }
+            var payload: [String: Any] = [
+                "questionRequestId": questionRequestID,
+                "answers": responseAnswers
+            ]
+            if !trimmedReason.isEmpty { payload["message"] = trimmedReason }
+            return payload
+        default:
+            return [:]
+        }
+    }
+
 }
 
 private struct CommunityActivityRow: View {
@@ -6092,6 +6396,7 @@ final class PPCommunityViewController: UIViewController {
     private var hosting: UIHostingController<AnyView>?
     private var previousNavigationBarHidden = false
     @objc var initialRoute: String = ""
+    @objc var initialApplicationID: String = ""
     override func viewDidLoad() {
         super.viewDidLoad()
         let attr = Language.semanticAttributeForCurrentLanguage()
@@ -6104,7 +6409,8 @@ final class PPCommunityViewController: UIViewController {
             onSelectAdoption: { weakSelf?.openDetails($0) },
             onCreateAdoption: { weakSelf?.openCreateAdoption() },
             onClose: { weakSelf?.close() },
-            initialRoute: initialRoute
+            initialRoute: initialRoute,
+            initialApplicationID: initialApplicationID
         )
         let isRTL = Language.isRTL()
         let directionalRoot = AnyView(

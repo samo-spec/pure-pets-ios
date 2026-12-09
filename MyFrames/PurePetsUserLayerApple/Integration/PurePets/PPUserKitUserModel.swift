@@ -415,16 +415,10 @@ public final class PPUserKitUserModel: NSObject, NSSecureCoding {
     MobileNo = string(in: dictionary, keys: ["MobileNo", "phoneNumber", "mobile"])
     UserAbout = string(in: dictionary, keys: ["UserAbout", "about", "bio"])
     UserImageName = string(in: dictionary, keys: ["UserImageName", "imageName"])
-    if let image = string(
-      in: dictionary,
-      keys: [
-        "UserImageUrl", "UserImageURL", "photoURL", "photoUrl", "avatarURL", "avatarUrl",
-        "avatar", "userImageUrl", "userImageURL", "profileImageUrl", "profileImageURL",
-        "photo", "picture", "image",
-      ])
-    {
-      UserImageUrl = URL(string: image)
-    }
+    // The dictionary bridge must use the same explicit-clear semantics as
+    // the authenticated projection (including an existing empty canonical key).
+    let avatarFields = PPFirebaseDocumentConverter.document(from: dictionary as? [String: Any] ?? [:])
+    UserImageUrl = PPUserMapper.resolveAvatarURL(profile: avatarFields)
     CountryID = int(in: dictionary, keys: ["CountryID", "countryID"]) ?? 0
     role = PPParseRoleFromUserDoc(dictionary as? [AnyHashable: Any] ?? [:])
     isAdmin = bool(in: dictionary, keys: ["isAdmin", "admin"]) ?? false

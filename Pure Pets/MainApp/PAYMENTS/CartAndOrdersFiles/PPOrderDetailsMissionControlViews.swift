@@ -817,15 +817,25 @@ struct PPOrderDetailsMissionControlScreen: View {
                 )
             }
 
-            ForEach(store.state.fulfillments) { fulfillment in
-                Button {
-                    store.activeSheet = .fulfillment(fulfillment)
-                } label: {
-                    PPOrderMissionFulfillmentRow(
-                        fulfillment: fulfillment
-                    )
+            ForEach(
+                Array(store.state.fulfillments.enumerated()),
+                id: \.element.id
+            ) { index, fulfillment in
+                VStack(spacing: 0) {
+                    if index > 0 {
+                        Divider()
+                            .overlay(Color.ppSeparator)
+                            .padding(.leading, PPSpace.sm)
+                    }
+                    Button {
+                        store.activeSheet = .fulfillment(fulfillment)
+                    } label: {
+                        PPOrderMissionFulfillmentRow(
+                            fulfillment: fulfillment
+                        )
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
 
             if store.state.fulfillments.isEmpty &&
@@ -858,18 +868,28 @@ struct PPOrderDetailsMissionControlScreen: View {
                     title: PPOrderMissionText("order_details_no_items")
                 )
             } else {
-                LazyVStack(spacing: PPSpace.sm) {
-                    ForEach(store.state.items) { item in
-                        Button {
-                            store.openItem(item)
-                        } label: {
-                            PPOrderMissionItemRow(
-                                item: item,
-                                accent: PPOrderMissionColorRole.primaryAction
-                            )
+                LazyVStack(spacing: 0) {
+                    ForEach(
+                        Array(store.state.items.enumerated()),
+                        id: \.element.id
+                    ) { index, item in
+                        VStack(spacing: 0) {
+                            if index > 0 {
+                                Divider()
+                                    .overlay(Color.ppSeparator)
+                                    .padding(.leading, PPSpace.sm)
+                            }
+                            Button {
+                                store.openItem(item)
+                            } label: {
+                                PPOrderMissionItemRow(
+                                    item: item,
+                                    accent: PPOrderMissionColorRole.primaryAction
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!item.canOpen)
                         }
-                        .buttonStyle(.plain)
-                        .disabled(!item.canOpen)
                     }
                 }
             }
@@ -1250,8 +1270,8 @@ private struct PPOrderMissionItemRow: View {
                 }
             }
         }
-        .padding(PPSpace.sm)
-        .modifier(PPOrderMissionInsetSurface(accent: accent))
+        .padding(.vertical, PPSpace.sm)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityHint(
             item.canOpen
@@ -1409,7 +1429,7 @@ private struct PPOrderMissionFulfillmentSummaryView: View {
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity, minHeight: 64)
-        .modifier(PPOrderMissionInsetSurface(accent: color, prominence: 0.16))
+        .padding(.vertical, PPSpace.xs)
         .accessibilityElement(children: .combine)
     }
 }
@@ -1456,8 +1476,8 @@ struct PPOrderMissionFulfillmentRow: View {
                     .foregroundStyle(color)
             }
         }
-        .padding(PPSpace.sm)
-        .modifier(PPOrderMissionInsetSurface(accent: color))
+        .padding(.vertical, PPSpace.sm)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 }

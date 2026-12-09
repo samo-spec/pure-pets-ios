@@ -1719,6 +1719,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
             YES
         );
     BOOL useLivingCompanion = PPHomeBridgeBoolValue(payload[PPHomeBridgeConfigLivingCompanionKey], YES);
+    BOOL showProductProviders = PPHomeBridgeBoolValue(payload[@"showProductProviders"], NO);
     BOOL novaUseGenkit =
         PPHomeBridgeBoolValue(
             payload[PPHomeBridgeConfigNovaUseGenkitKey],
@@ -1736,6 +1737,12 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
                               premiumCareVisible:premiumCareVisible];
     [NSUserDefaults.standardUserDefaults setBool:novaVisible
                                           forKey:@"PPNovaFloatingVisible"];
+    [NSUserDefaults.standardUserDefaults setBool:showProductProviders
+                                          forKey:@"PPShowProductProviders"];
+    [[NSNotificationCenter defaultCenter]
+        postNotificationName:@"PPShowProductProvidersAvailabilityDidChange"
+                      object:nil
+                    userInfo:@{@"enabled": @(showProductProviders)}];
     [NSUserDefaults.standardUserDefaults setBool:novaUseGenkit
                                           forKey:@"pp_nova_use_genkit"];
     if (self.homeConfigDidChange) {
@@ -1820,6 +1827,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
     BOOL pureLensVisible =
         PPHomeBridgeBoolValue(data[@"pureLensVisible"], YES);
     BOOL useLivingCompanion = PPHomeBridgeBoolValue(data[PPHomeBridgeConfigLivingCompanionKey], YES);
+    BOOL showProductProviders = PPHomeBridgeBoolValue(data[@"showProductProviders"], NO);
     BOOL novaUseGenkit =
         PPHomeBridgeBoolValue(data[@"novaUseGenkit"], YES);
     NSString *titleMode = [data[@"titleViewMode"] isKindOfClass:NSString.class]
@@ -1843,6 +1851,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
             PPHomeBridgeConfigBackgroundGlowsFadedKey : @(glowsFaded),
             @"pureLensVisible" : @(pureLensVisible),
             PPHomeBridgeConfigLivingCompanionKey : @(useLivingCompanion),
+            @"showProductProviders" : @(showProductProviders),
             PPHomeBridgeConfigNovaUseGenkitKey : @(novaUseGenkit),
         };
         [NSUserDefaults.standardUserDefaults setObject:cachePayload
@@ -1850,6 +1859,12 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
     }
     [NSUserDefaults.standardUserDefaults setBool:novaVisible
                                           forKey:@"PPNovaFloatingVisible"];
+    [NSUserDefaults.standardUserDefaults setBool:showProductProviders
+                                          forKey:@"PPShowProductProviders"];
+    [[NSNotificationCenter defaultCenter]
+        postNotificationName:@"PPShowProductProvidersAvailabilityDidChange"
+                      object:nil
+                    userInfo:@{@"enabled": @(showProductProviders)}];
     [NSUserDefaults.standardUserDefaults setBool:novaUseGenkit
                                           forKey:@"pp_nova_use_genkit"];
 

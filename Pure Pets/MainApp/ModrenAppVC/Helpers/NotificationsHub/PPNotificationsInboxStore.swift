@@ -329,6 +329,10 @@ final class PPNotificationsInboxStore: ObservableObject {
             guard let host = hostViewController else { return }
             let controller = PPCommunityViewController()
             controller.initialRoute = route
+            let applicationID = PPHubPayload.firstString(in: payload, keys: ["applicationId", "applicationID"]).isEmpty
+                ? PPHubPayload.firstString(in: meta, keys: ["applicationId", "applicationID"])
+                : PPHubPayload.firstString(in: payload, keys: ["applicationId", "applicationID"])
+            controller.initialApplicationID = applicationID
             if let navigationController = host.navigationController {
                 navigationController.pushViewController(controller, animated: true)
             } else {

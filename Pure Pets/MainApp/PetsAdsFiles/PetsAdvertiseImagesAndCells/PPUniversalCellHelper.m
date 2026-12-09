@@ -3,6 +3,12 @@
 #import "CartManager.h"
 #import "PetAccessory.h"
 #import "PetAd.h"
+#import "PetAdManager.h"
+#import "AdoptPetManager.h"
+#import "AdoptPetModel.h"
+#import "PPAlertHelper.h"
+@import FirebaseAuth;
+@import FirebaseFirestore;
 #import "ServiceModel.h"
 #import "VetModel.h"
 #import "UserManager.h"
@@ -48,6 +54,30 @@ static NSString *PPUniversalSwiftUICompactNumber(NSNumber *number)
         return [NSString stringWithFormat:@"%.0f", value];
     }
     return [NSString stringWithFormat:@"%.2f", value];
+}
+
+static double PPUniversalSwiftUIOwnerRating(UserModel *user, id modelObject)
+{
+    double rating = 0.0;
+    if ([modelObject isKindOfClass:ServiceModel.class]) {
+        NSNumber *serviceRating = [modelObject valueForKey:@"ratingValue"];
+        if (serviceRating) {
+            rating = [serviceRating doubleValue];
+        }
+    }
+    if (rating == 0.0 && user) {
+        @try {
+            NSNumber *userRating = [user valueForKey:@"providerRatingValue"];
+            if (userRating) rating = [userRating doubleValue];
+        } @catch (__unused NSException *e) {}
+    }
+    if (rating == 0.0 && user) {
+        @try {
+            NSNumber *userRating = [user valueForKey:@"rate"];
+            if (userRating) rating = [userRating doubleValue];
+        } @catch (__unused NSException *e) {}
+    }
+    return rating;
 }
 
 /// A product that belongs to `ProductFamilies/{familyId}`: one of several
@@ -278,12 +308,164 @@ static NSInteger PPUniversalFamilyCartQuantity(PetAccessory *accessory)
             return @"favoritesVets";
         case PPCellForServices:
             return @"favoritesServices";
+        case PPCellForAdopt:
+            return @"favoritesAdoptPets";
         case PPCellForHomeAds:
         case PPCellForAds:
-        case PPCellForAdopt:
         default:
             return @"favoritesAds";
     }
+}
+
+// Real account-scoped favorites. Save-for-later is intentionally not used here.
++ (NSString *)favoriteUserID
+{
+    return UserManager.sharedManager.isUserLoggedIn ? (FIRAuth.auth.currentUser.uid ?: @"") : @"";
+}
+
++ (void)readFavoriteItem:(NSString *)itemID collection:(NSString *)collection
+              completion:(void (^)(BOOL known, BOOL saved))completion
+{
+    NSString *uid = [self favoriteUserID];
+    if (!uid.length) { completion(YES, NO); return; }
+    if (!itemID.length || [itemID containsString:@"/"] || !collection.length) {
+        completion(NO, NO); return;
+    }
+    if ([collection isEqualToString:@"favoritesAdoptPets"]) {
+        // Community browsing uses one bounded account-scoped saved-items read.
+        // Coalesce simultaneous card reads; do not launch one callable per cell.
+        static NSMutableDictionary<NSString *, NSMutableArray *> *waiters;
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{ waiters = [NSMutableDictionary dictionary]; });
+        void (^checkLegacy)(NSSet<NSString *> *, NSError *) = ^(NSSet<NSString *> *savedIDs, NSError *error) {
+            if (![[self favoriteUserID] isEqualToString:uid] || error) { completion(NO, NO); return; }
+            if ([savedIDs containsObject:itemID]) { completion(YES, YES); return; }
+            FIRDocumentReference *legacy = [[[[FIRFirestore.firestore collectionWithPath:kUsersCollection]
+                documentWithPath:uid] collectionWithPath:collection] documentWithPath:itemID];
+            [legacy getDocumentWithCompletion:^(FIRDocumentSnapshot *snapshot, NSError *legacyError) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    BOOL sameUser = [[self favoriteUserID] isEqualToString:uid];
+                    completion(sameUser && !legacyError && snapshot != nil, sameUser && !legacyError && snapshot.exists);
+                });
+            }];
+        };
+        if (waiters[uid]) { [waiters[uid] addObject:[checkLegacy copy]]; return; }
+        waiters[uid] = [NSMutableArray arrayWithObject:[checkLegacy copy]];
+        [AdoptPetManager.shared fetchSavedPetsWithCompletion:^(NSArray<AdoptPetModel *> *pets, NSError *error) {
+            NSMutableSet *ids = [NSMutableSet set];
+            for (AdoptPetModel *pet in pets) if (pet.documentID.length) [ids addObject:pet.documentID];
+            NSArray *callbacks = [waiters[uid] copy];
+            [waiters removeObjectForKey:uid];
+            for (void (^callback)(NSSet *, NSError *) in callbacks) callback(ids, error);
+        }];
+        return;
+    }
+    FIRDocumentReference *doc = [[[[FIRFirestore.firestore collectionWithPath:kUsersCollection]
+        documentWithPath:uid] collectionWithPath:collection] documentWithPath:itemID];
+    [doc getDocumentWithCompletion:^(FIRDocumentSnapshot *snapshot, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            BOOL sameUser = [[self favoriteUserID] isEqualToString:uid];
+            completion(sameUser && !error && snapshot != nil, sameUser && !error && snapshot.exists);
+        });
+    }];
+}
+
+// Remove canonical Community saved state first; clean the legacy library alias
+// only when it exists. Never delete an adoption listing.
++ (void)removeSavedAdoptionItem:(NSString *)itemID completion:(void (^)(NSError *))completion
+{
+    NSString *uid = [self favoriteUserID];
+    if (!uid.length || !itemID.length) {
+        completion([NSError errorWithDomain:@"PPUniversalFavorite" code:400 userInfo:nil]); return;
+    }
+    [AdoptPetManager.shared setSaved:NO forPetID:itemID completion:^(BOOL success, NSError *error) {
+        if (!success || ![[self favoriteUserID] isEqualToString:uid]) {
+            completion(error ?: [NSError errorWithDomain:@"PPUniversalFavorite" code:401 userInfo:nil]); return;
+        }
+        FIRDocumentReference *legacy = [[[[FIRFirestore.firestore collectionWithPath:kUsersCollection]
+            documentWithPath:uid] collectionWithPath:@"favoritesAdoptPets"] documentWithPath:itemID];
+        [legacy getDocumentWithCompletion:^(FIRDocumentSnapshot *snapshot, NSError *readError) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (readError || !snapshot || ![[self favoriteUserID] isEqualToString:uid]) {
+                    completion(readError ?: [NSError errorWithDomain:@"PPUniversalFavorite" code:401 userInfo:nil]); return;
+                }
+                if (!snapshot.exists) { completion(nil); return; }
+                [PetAdManager removeFavoriteAdWithID:itemID collection:@"favoritesAdoptPets" forUserID:uid completion:completion];
+            });
+        }];
+    }];
+}
+
++ (void)requestFavoriteChangeForItem:(NSString *)itemID collection:(NSString *)collection
+                          completion:(void (^)(BOOL changed, BOOL saved))completion
+{
+    NSString *uid = [self favoriteUserID];
+    if (!uid.length) { [self showLoginPrompt]; completion(NO, NO); return; }
+    if (!itemID.length || [itemID containsString:@"/"] || !collection.length) {
+        completion(NO, NO); return;
+    }
+    static NSMutableSet<NSString *> *pending;
+    static BOOL confirmationPending = NO;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ pending = [NSMutableSet set]; });
+    NSString *key = [NSString stringWithFormat:@"%@/%@/%@", uid, collection, itemID];
+    if (confirmationPending || [pending containsObject:key]) { completion(NO, NO); return; }
+    confirmationPending = YES;
+    [pending addObject:key];
+    [self readFavoriteItem:itemID collection:collection completion:^(BOOL known, BOOL saved) {
+        if (![[self favoriteUserID] isEqualToString:uid]) {
+            confirmationPending = NO;
+            [pending removeObject:key]; completion(NO, NO); return;
+        }
+        if (!known) {
+            confirmationPending = NO;
+            [pending removeObject:key];
+            [PPAlertHelper showErrorIn:nil title:kLang(@"Error") subtitle:kLang(@"universal_favorite_read_failed")];
+            completion(NO, NO); return;
+        }
+        NSString *title = kLang(saved ? @"myitems_orion_remove_title" : @"universal_favorite_add_title");
+        NSString *message = kLang(saved ? @"myitems_orion_remove_message" : @"universal_favorite_add_message");
+        NSString *action = kLang(saved ? @"myitems_orion_remove" : @"universal_favorite_add");
+        NSString *cancel = kLang(saved ? @"myitems_orion_keep" : @"Cancel");
+        [PPAlertHelper showActionSheetIn:nil title:title subtitle:message actions:@[action]
+            actionStyles:@[@(saved ? PPAlertActionStyleDestructive : PPAlertActionStylePrimary)]
+            cancelTitle:cancel completion:^(NSInteger index) {
+            confirmationPending = NO;
+            if (index != 0 || ![[self favoriteUserID] isEqualToString:uid]) {
+                [pending removeObject:key]; completion(NO, saved); return;
+            }
+            void (^finish)(NSError *) = ^(NSError *error) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [pending removeObject:key];
+                    if (![[self favoriteUserID] isEqualToString:uid]) { completion(NO, NO); return; }
+                    if (error) {
+                        [PPAlertHelper showErrorIn:nil title:kLang(@"Error")
+                            subtitle:kLang(saved ? @"myitems_orion_remove_failed" : @"universal_favorite_add_failed")];
+                        completion(NO, saved);
+                        return;
+                    }
+                    [[NSNotificationCenter defaultCenter] postNotificationName:@"PPUniversalFavoriteChanged"
+                        object:nil userInfo:@{@"userID":uid, @"collection":collection, @"itemID":itemID, @"saved":@(!saved)}];
+                    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,
+                        kLang(saved ? @"myitems_orion_removed" : @"universal_favorite_added"));
+                    completion(YES, !saved);
+                });
+            };
+            if ([collection isEqualToString:@"favoritesAdoptPets"]) {
+                if (saved) {
+                    [self removeSavedAdoptionItem:itemID completion:finish];
+                } else {
+                    [AdoptPetManager.shared setSaved:YES forPetID:itemID completion:^(BOOL success, NSError *error) {
+                        finish(success ? nil : (error ?: [NSError errorWithDomain:@"PPUniversalFavorite" code:500 userInfo:nil]));
+                    }];
+                }
+            } else if (saved) {
+                [PetAdManager removeFavoriteAdWithID:itemID collection:collection forUserID:uid completion:finish];
+            } else {
+                [PetAdManager addFavoriteAdWithID:itemID collection:collection forUserID:uid completion:finish];
+            }
+        }];
+    }];
 }
 
 + (NSString *)displaySubtitleForViewModel:(PPUniversalCellViewModel *)viewModel
@@ -631,41 +813,71 @@ static NSInteger PPUniversalFamilyCartQuantity(PetAccessory *accessory)
         return;
     }
 
+    NSString *officialName = [PPAccessoryViewerLegacyBridge officialMarketplaceNameForUserID:uid];
+    if (officialName.length > 0) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            completion(officialName, @"purepets://support-logo", 0.0);
+        });
+        return;
+    }
+
+    id modelObject = viewModel.ModelObject;
+    PetAccessory *providerAccessory =
+        [modelObject isKindOfClass:PetAccessory.class] ? (PetAccessory *)modelObject : nil;
+    BOOL usesProviderProfile = providerAccessory &&
+        [PPAccessoryViewerLegacyBridge isProviderMarketplaceAccessory:providerAccessory];
+
+    if (usesProviderProfile) {
+        NSString *providerType = providerAccessory.isPetMedicine ? @"pharmacy" : @"marketplace";
+        dispatch_group_t group = dispatch_group_create();
+        __block UserModel *user = nil;
+        __block NSString *providerAvatarURL = nil;
+
+        // Resolve both sources concurrently. Provider profile media is authoritative;
+        // the public user avatar remains a graceful fallback for legacy providers.
+        dispatch_group_enter(group);
+        [UsrMgr getOtherUserModelFromFirestoreWithUID:uid completion:^(UserModel * _Nullable loadedUser, NSError * _Nullable error) {
+            user = loadedUser;
+            dispatch_group_leave(group);
+        }];
+
+        dispatch_group_enter(group);
+        [PPAccessoryViewerLegacyBridge fetchProviderProfileImageURLForOwnerID:uid
+                                                                  providerType:providerType
+                                                                    completion:^(NSString * _Nullable imageURL) {
+            providerAvatarURL = imageURL;
+            dispatch_group_leave(group);
+        }];
+
+        dispatch_group_notify(group, dispatch_get_main_queue(), ^{
+            NSString *name = user.userName;
+            if (name.length == 0) {
+                name = [self localizedStringForKey:@"provider_marketplace_title"
+                                          fallback:@"Marketplace"];
+            }
+            NSString *userAvatarURL = [PPAccessoryViewerLegacyBridge avatarURLForUser:user];
+            NSString *avatarURL = providerAvatarURL.length > 0
+                ? providerAvatarURL
+                : userAvatarURL;
+            completion(name, avatarURL, PPUniversalSwiftUIOwnerRating(user, modelObject));
+        });
+        return;
+    }
+
     [UsrMgr getOtherUserModelFromFirestoreWithUID:uid completion:^(UserModel * _Nullable user, NSError * _Nullable error) {
         if (error || !user) {
-            completion(nil, nil, 0.0);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                completion(nil, nil, 0.0);
+            });
             return;
         }
 
-        NSString *name = [PPAccessoryViewerLegacyBridge officialMarketplaceNameForUserID:uid] ?: user.userName;
-        NSString *avatarURL = [user userImageUrl].absoluteString;
-        
-        double rating = 0.0;
-        id modelObj = viewModel.ModelObject;
-        if ([modelObj isKindOfClass:NSClassFromString(@"ServiceModel")]) {
-            NSNumber *serviceRating = [modelObj valueForKey:@"ratingValue"];
-            if (serviceRating) {
-                rating = [serviceRating doubleValue];
-            }
-        }
-        if (rating == 0.0) {
-            @try {
-                NSNumber *userRating = [user valueForKey:@"providerRatingValue"];
-                if (userRating) {
-                    rating = [userRating doubleValue];
-                }
-            } @catch (__unused NSException *e) {}
-        }
-        if (rating == 0.0) {
-            @try {
-                NSNumber *userRating = [user valueForKey:@"rate"];
-                if (userRating) {
-                    rating = [userRating doubleValue];
-                }
-            } @catch (__unused NSException *e) {}
-        }
-
-        completion(name, avatarURL, rating);
+        NSString *name = user.userName;
+        NSString *avatarURL = [PPAccessoryViewerLegacyBridge avatarURLForUser:user];
+        double rating = PPUniversalSwiftUIOwnerRating(user, modelObject);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            completion(name, avatarURL, rating);
+        });
     }];
 }
 

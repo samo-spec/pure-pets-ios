@@ -30,6 +30,33 @@ final class PPRemoteUserRepositoryTests: XCTestCase {
     XCTAssertEqual(snapshot.access.trust, .verified)
   }
 
+  func testRemovedAvatarSurvivesListenerRefreshAndStaleAuthEvent() async throws {
+    let auth = TestAuthSource()
+    let store = TestUserStore()
+    let cache = PPMemoryUserCache()
+    let repository = PPRemoteUserRepository(auth: auth, store: store, cache: cache,
+      mapper: PPUserMapper(permissionCatalog: testCatalog), now: { Date(timeIntervalSince1970: 1_000) })
+    var iterator = repository.events().makeAsyncIterator()
+    let old = URL(string: "https://example.com/old.jpg")!
+    let user = PPAuthUser(id: PPUserID("avatar-owner")!, photoURL: old)
+    await auth.setToken(testToken(now: now), for: user.id)
+    await store.setState(activeRemoteState(extra: ["UserImageUrl": .string(old.absoluteString)]), for: user.id)
+    await auth.emit(user)
+    guard case .updated(let initial)? = await iterator.next() else { return XCTFail("Initial snapshot missing") }
+    XCTAssertEqual(initial.user.avatarURL, old)
+    await store.setState(activeRemoteState(extra: ["UserImageUrl": .string(""), "avatarURL": .string(old.absoluteString)]), for: user.id)
+    guard case .updated(let cleared)? = await iterator.next() else { return XCTFail("Removal snapshot missing") }
+    XCTAssertNil(cleared.user.avatarURL)
+    await auth.emit(user)
+    guard case .updated(let staleAuth)? = await iterator.next() else { return XCTFail("Auth update missing") }
+    XCTAssertNil(staleAuth.user.avatarURL)
+    let refreshed = try await repository.refresh(forceTokenRefresh: false)
+    XCTAssertNil(refreshed?.user.avatarURL)
+    let cached = await cache.load(for: user.id)
+    XCTAssertNotNil(cached)
+    XCTAssertNil(cached?.user.avatarURL)
+  }
+
   func testCrossAccountStaleTokenCannotPublishOldUser() async throws {
     let auth = TestAuthSource()
     let store = TestUserStore()

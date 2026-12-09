@@ -995,7 +995,8 @@ private struct HomeHeroPageMotionModifier: ViewModifier {
                 HomeRemoteImage(
                     urlString: remoteImageURL,
                     placeholder: localImage,
-                    contentMode: .scaleToFill
+                    contentMode: .scaleToFill,
+                    displaySize: CGSize(width: profileArtworkSize, height: profileArtworkSize)
                 )
                 .frame(width: profileArtworkSize, height: profileArtworkSize)
                 .clipShape(Circle())
@@ -1444,6 +1445,8 @@ private struct HomeHeroPageMotionModifier: ViewModifier {
         let animationName: String
         let loadsFromFirebase: Bool
         let playbackEnabled: Bool
+        @Environment(\.homeVerticalScrollActive) private var scrollActive
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
         var tintColor: UIColor? = nil
         var prefersFirebaseSource: Bool = false
         
@@ -1453,7 +1456,7 @@ private struct HomeHeroPageMotionModifier: ViewModifier {
                 loadsFromFirebase: loadsFromFirebase,
                 prefersFirebaseSource: prefersFirebaseSource
             )
-            view.isPlaybackEnabled = playbackEnabled
+            view.isPlaybackEnabled = playbackEnabled && !scrollActive && !reduceMotion
             if let tintColor {
                 view.customTintColor = tintColor
             }
@@ -1464,7 +1467,7 @@ private struct HomeHeroPageMotionModifier: ViewModifier {
             _ uiView: PPHomeHeroAnimationView,
             context: Context
         ) {
-            uiView.isPlaybackEnabled = playbackEnabled
+            uiView.isPlaybackEnabled = playbackEnabled && !scrollActive && !reduceMotion
             if let tintColor {
                 uiView.customTintColor = tintColor
             }

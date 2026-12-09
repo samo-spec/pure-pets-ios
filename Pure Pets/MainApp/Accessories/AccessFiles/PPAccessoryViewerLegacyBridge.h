@@ -122,6 +122,10 @@ typedef NS_ENUM(NSInteger, PPAccessoryLiveUpdateStatus) {
 + (void)fetchProviderProfileImageURLForOwnerID:(NSString *)ownerID
                                     completion:(void (^)(NSString * _Nullable imageURL))completion
     NS_SWIFT_NAME(fetchProviderProfileImageURL(ownerID:completion:));
++ (void)fetchProviderProfileImageURLForOwnerID:(NSString *)ownerID
+                                  providerType:(NSString *)providerType
+                                    completion:(void (^)(NSString * _Nullable imageURL))completion
+    NS_SWIFT_NAME(fetchProviderProfileImageURL(ownerID:providerType:completion:));
 
 + (void)fetchSuggestionsForAccessory:(PetAccessory *)accessory
                           completion:(void (^)(NSArray<PetAccessory *> *items,

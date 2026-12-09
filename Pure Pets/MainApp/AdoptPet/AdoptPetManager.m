@@ -79,6 +79,44 @@ static NSString * const PPCommunityManagerErrorDomain = @"com.purepets.community
     }];
 }
 
+- (void)fetchSavedPetsWithCompletion:(AdoptPetArrayCompletion)completion {
+    NSString *uid = FIRAuth.auth.currentUser.uid ?: @"";
+    if (!uid.length) {
+        if (completion) completion(nil, [self pp_errorWithCode:401 key:@"community_error_invalid_record"]);
+        return;
+    }
+    [self pp_call:@"communityBrowse" payload:@{@"action":@"saved", @"limit":@50}
+        completion:^(NSDictionary *data, NSError *error) {
+        if (error || ![uid isEqualToString:FIRAuth.auth.currentUser.uid]) {
+            if (completion) completion(nil, error ?: [self pp_errorWithCode:401 key:@"community_error_invalid_record"]);
+            return;
+        }
+        NSMutableArray *items = [NSMutableArray array];
+        NSArray *wrappers = [data[@"items"] isKindOfClass:NSArray.class] ? data[@"items"] : @[];
+        for (NSDictionary *wrapper in wrappers) {
+            if (![wrapper isKindOfClass:NSDictionary.class] || ![wrapper[@"targetType"] isEqual:@"adoption_listing"]) continue;
+            if ([wrapper[@"item"] isKindOfClass:NSDictionary.class]) [items addObject:wrapper[@"item"]];
+        }
+        if (completion) completion([self pp_modelsFromItems:items], nil);
+    }];
+}
+
+- (void)setSaved:(BOOL)saved forPetID:(NSString *)documentID completion:(AdoptPetCompletion)completion {
+    NSString *uid = FIRAuth.auth.currentUser.uid ?: @"";
+    if (!uid.length || !documentID.length) {
+        if (completion) completion(NO, [self pp_errorWithCode:400 key:@"community_error_invalid_record"]);
+        return;
+    }
+    [self pp_call:@"communitySavedItemCommand"
+        payload:@{@"action":saved ? @"save" : @"remove", @"targetType":@"adoption_listing",
+                  @"targetId":documentID, @"commandId":[self pp_commandID:saved ? @"save" : @"unsave"]}
+        completion:^(NSDictionary *data, NSError *error) {
+        BOOL confirmed = !error && [uid isEqualToString:FIRAuth.auth.currentUser.uid] &&
+            [data[@"saved"] isKindOfClass:NSNumber.class] && [data[@"saved"] boolValue] == saved;
+        if (completion) completion(confirmed, confirmed ? nil : (error ?: [self pp_errorWithCode:500 key:@"community_error_invalid_response"]));
+    }];
+}
+
 - (void)fetchPetsWithIDs:(NSArray<NSString *> *)ids completion:(AdoptPetArrayCompletion)completion {
     NSMutableOrderedSet<NSString *> *orderedIDs = [NSMutableOrderedSet orderedSet];
     for (id raw in ids) {
@@ -174,6 +212,14 @@ static NSString * const PPCommunityManagerErrorDomain = @"com.purepets.community
             if (completion) completion(transitionError == nil, transitionError);
         }];
     }];
+}
+
+- (void)completeAdoptionWithID:(NSString *)documentID completion:(AdoptPetCompletion)completion {
+    [self pp_transitionListing:documentID action:@"complete_adoption" visibility:nil completion:completion];
+}
+
+- (void)setAdoptionApplicationsClosed:(BOOL)closed withID:(NSString *)documentID completion:(AdoptPetCompletion)completion {
+    [self pp_transitionListing:documentID action:(closed ? @"close_applications" : @"reopen_applications") visibility:nil completion:completion];
 }
 
 #pragma mark - Retained legacy signatures

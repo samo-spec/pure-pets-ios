@@ -231,16 +231,26 @@ struct PPHomePresentationPlan: Equatable {
 
     /// Stable publication order across all visual zones.
     func publishedModulesInOrder(_ ids: [Int]) -> [PPHomeModule] {
-        var remaining = Dictionary(uniqueKeysWithValues: allModules.map { ($0.rawID, $0) })
+        var remaining: [Int: PPHomeModule] = [:]
+        for zone in zones {
+            for module in zone.modules {
+                remaining[module.rawID] = module
+            }
+        }
         return ids.compactMap { remaining.removeValue(forKey: $0) }
     }
 
     func containsModule(rawID: Int) -> Bool {
-        allModules.contains { $0.rawID == rawID }
+        zones.contains { zone in zone.modules.contains { $0.rawID == rawID } }
     }
 
     func module(rawID: Int) -> PPHomeModule? {
-        allModules.first { $0.rawID == rawID }
+        for zone in zones {
+            if let module = zone.modules.first(where: { $0.rawID == rawID }) {
+                return module
+            }
+        }
+        return nil
     }
 
     var isEmpty: Bool {

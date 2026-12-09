@@ -47,6 +47,7 @@ public enum PPMyAdsItemStatus: Int, CaseIterable {
     case sold = 2
     case adopted = 3
     case hidden = 4
+    case archived, expired, rejected, needsChanges, applicationsClosed, matchInProgress, unavailable
 
     var titleKey: String {
         switch self {
@@ -55,16 +56,25 @@ public enum PPMyAdsItemStatus: Int, CaseIterable {
         case .sold: return "myads_status_sold"
         case .adopted: return "myads_status_adopted"
         case .hidden: return "myads_status_hidden"
+        case .archived: return "community_status_archived"
+        case .expired: return "myads_status_expired"
+        case .rejected: return "community_status_rejected"
+        case .needsChanges: return "community_status_needs_changes"
+        case .applicationsClosed: return "community_status_applications_closed"
+        case .matchInProgress: return "community_status_match_in_progress"
+        case .unavailable: return "myads_status_unavailable"
         }
     }
 
     var badgeColor: Color {
         switch self {
-        case .active: return Color(red: 0.12, green: 0.72, blue: 0.42)
-        case .underReview: return Color(red: 0.95, green: 0.62, blue: 0.12)
+        case .active: return .ppSuccess
+        case .underReview: return .ppWarning
         case .sold: return Color(red: 0.48, green: 0.52, blue: 0.60)
         case .adopted: return Color(red: 0.56, green: 0.38, blue: 0.88)
-        case .hidden: return Color(red: 0.60, green: 0.62, blue: 0.68)
+        case .hidden, .archived, .expired, .unavailable: return .ppTextSecondary
+        case .rejected, .needsChanges: return .ppWarning
+        case .applicationsClosed, .matchInProgress: return .ppInfo
         }
     }
 
@@ -107,6 +117,112 @@ public struct PPMyAdsUnifiedItem: Identifiable {
     public let daysActiveText: String
     public var isBoosted: Bool
     public var isPublic: Bool
+
+    var canEdit: Bool {
+        if isAdoption {
+            return [.active, .underReview, .hidden, .needsChanges, .rejected, .applicationsClosed].contains(status)
+        }
+        return rawAd?.isBlocked == false && [.active, .hidden, .underReview, .rejected].contains(status)
+    }
+
+    var canShare: Bool {
+        isPublic && (status == .active || (isAdoption && status == .applicationsClosed))
+    }
+
+    var canFeature: Bool {
+        !isAdoption && status == .active && isPublic && !isBoosted
+    }
+
+    var canToggleVisibility: Bool {
+        if isAdoption { return (status == .active && isPublic) || (status == .hidden && !isPublic) }
+        guard let ad = rawAd else { return false }
+        return ad.status == .active && ad.isApproved && !ad.isSold && !ad.isBlocked &&
+            (ad.visibility == .public || ad.visibility == .hidden)
+    }
+
+    var canComplete: Bool {
+        isAdoption ? status == .matchInProgress : (status == .active || (status == .hidden && canToggleVisibility))
+    }
+
+    var canToggleApplications: Bool {
+        isAdoption && (status == .active || status == .applicationsClosed)
+    }
+
+    var canArchiveOrDelete: Bool {
+        if isAdoption {
+            return [.active, .hidden, .underReview, .needsChanges, .rejected, .applicationsClosed].contains(status)
+        }
+        return rawAd != nil && status != .unavailable
+    }
+}
+
+private enum PPMyAdsMutation: String, CaseIterable {
+    case visibility, complete, applications, feature, remove
+
+    func isAllowed(for item: PPMyAdsUnifiedItem) -> Bool {
+        switch self {
+        case .visibility: return item.canToggleVisibility
+        case .complete: return item.canComplete
+        case .applications: return item.canToggleApplications
+        case .feature: return item.canFeature
+        case .remove: return item.canArchiveOrDelete
+        }
+    }
+
+    func title(for item: PPMyAdsUnifiedItem) -> String {
+        switch self {
+        case .visibility: return loc(item.isPublic ? "myads_card_action_hide" : "myads_card_action_show")
+        case .complete: return loc(item.isAdoption ? "myads_card_action_mark_adopted" : "myads_card_action_mark_sold")
+        case .applications: return loc(item.status == .applicationsClosed ? "myads_reopen_applications" : "myads_close_applications")
+        case .feature: return loc("myads_orion_boost")
+        case .remove: return loc(item.isAdoption ? "myads_archive_listing" : "myads_card_action_delete")
+        }
+    }
+
+    func message(for item: PPMyAdsUnifiedItem) -> String {
+        switch self {
+        case .visibility: return loc(item.isPublic ? "myads_confirm_hide" : "myads_confirm_show")
+        case .complete: return loc(item.isAdoption ? "myads_confirm_adopted" : "myads_confirm_sold")
+        case .applications: return loc(item.status == .applicationsClosed ? "myads_confirm_reopen" : "myads_confirm_close")
+        case .feature: return loc("myads_confirm_feature")
+        case .remove: return loc(item.isAdoption ? "myads_confirm_archive" : "myads_delete_confirm_msg")
+        }
+    }
+
+    func symbol(for item: PPMyAdsUnifiedItem) -> String {
+        switch self {
+        case .visibility: return item.isPublic ? "eye.slash" : "eye"
+        case .complete: return "checkmark.seal"
+        case .applications: return item.status == .applicationsClosed ? "tray.and.arrow.down" : "lock"
+        case .feature: return "sparkles"
+        case .remove: return item.isAdoption ? "archivebox" : "trash"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .remove: return .ppError
+        case .feature: return .ppWarning
+        default: return .ppAccentText
+        }
+    }
+}
+
+private enum PPMyAdsRouteAction {
+    case createAd, createAdoption
+    case details(PPMyAdsUnifiedItem), edit(PPMyAdsUnifiedItem), share(PPMyAdsUnifiedItem)
+    case mutate(PPMyAdsUnifiedItem, PPMyAdsMutation)
+}
+
+private enum PPMyAdsWorkflowRoute: Identifiable {
+    case create, manage(PPMyAdsUnifiedItem), confirm(PPMyAdsUnifiedItem, PPMyAdsMutation)
+    var id: String {
+        switch self {
+        case .create: return "create"
+        case .manage(let item): return "manage-" + item.id
+        case .confirm(let item, let action): return "confirm-" + item.id + "-" + action.rawValue
+        }
+    }
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -119,10 +235,14 @@ public final class PPMyAdsStore: ObservableObject {
     @Published public var isLoading: Bool = true
     @Published public var isRefreshing: Bool = false
     @Published public var errorMessage: String? = nil
-    @Published public var showCreateSheet: Bool = false
     @Published public var toastMessage: String? = nil
-    @Published public var itemToDelete: PPMyAdsUnifiedItem? = nil
-    @Published public var itemToPromote: PPMyAdsUnifiedItem? = nil
+    @Published var actionError: String?
+    @Published private(set) var busyItemID: String?
+    private var loadInFlight = false
+    private var reloadAfterCurrent = false
+    private var loadGeneration = UUID()
+    private var loadedUserID = ""
+    private var loadCompletions: [() -> Void] = []
     @Published public var isArabic: Bool = true
 
     // Executive Metrics
@@ -152,25 +272,45 @@ public final class PPMyAdsStore: ObservableObject {
         }
     }
 
-    public func loadData(silent: Bool = false) {
-        if !silent {
-            self.isLoading = true
-        }
-        self.errorMessage = nil
+    public func loadData(silent: Bool = false, completion: (() -> Void)? = nil) {
+        loadData(silent: silent, completion: completion, afterMutation: false)
+    }
 
-        let currentUserID: String
-        if let uid = UserManager.shared().currentUser?.id {
-            currentUserID = uid.trimmingCharacters(in: .whitespacesAndNewlines)
-        } else {
-            currentUserID = ""
-        }
-        guard !currentUserID.isEmpty else {
-            self.isLoading = false
-            self.isRefreshing = false
-            self.items = []
-            self.calculateMetrics()
+    private func loadData(silent: Bool, completion: (() -> Void)?, afterMutation: Bool) {
+        let currentUserID = (UserManager.shared().currentUser?.id ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if busyItemID != nil && !afterMutation && loadedUserID == currentUserID {
+            completion?()
             return
         }
+        if let completion { loadCompletions.append(completion) }
+        if loadedUserID != currentUserID {
+            loadedUserID = currentUserID
+            loadGeneration = UUID()
+            loadInFlight = false
+            reloadAfterCurrent = false
+            busyItemID = nil
+            toastMessage = nil
+            actionError = nil
+            items = []
+            calculateMetrics()
+        }
+        guard !currentUserID.isEmpty else {
+            isLoading = false
+            isRefreshing = false
+            errorMessage = loc("myads_sign_in_required")
+            completeLoad()
+            return
+        }
+        guard !loadInFlight else {
+            if !silent { reloadAfterCurrent = true }
+            return
+        }
+        loadInFlight = true
+        let generation = UUID()
+        loadGeneration = generation
+        isLoading = !silent || items.isEmpty
+        isRefreshing = silent
+        errorMessage = nil
 
         let group = DispatchGroup()
         var fetchedAds: [PetAd] = []
@@ -179,8 +319,9 @@ public final class PPMyAdsStore: ObservableObject {
         var adoptError: NSError? = nil
 
         group.enter()
-        PetAdManager.fetchAds(forUserID: currentUserID) { ads in
+        PetAdManager.fetchOwnedAds(userID: currentUserID) { ads, error in
             fetchedAds = ads ?? []
+            adError = error as NSError?
             group.leave()
         }
 
@@ -192,25 +333,50 @@ public final class PPMyAdsStore: ObservableObject {
         }
 
         group.notify(queue: .main) { [weak self] in
-            guard let self = self else { return }
-            self.isLoading = false
-            self.isRefreshing = false
+            guard let self = self, self.loadGeneration == generation else { return }
+            defer {
+                self.isLoading = false
+                self.isRefreshing = false
+                self.loadInFlight = false
+                if self.reloadAfterCurrent {
+                    self.reloadAfterCurrent = false
+                    self.loadData(silent: true, completion: nil, afterMutation: afterMutation)
+                } else {
+                    self.completeLoad()
+                }
+            }
+            guard (UserManager.shared().currentUser?.id ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == currentUserID else {
+                self.items = []
+                self.calculateMetrics()
+                self.errorMessage = loc("myads_sign_in_required")
+                return
+            }
+            self.errorMessage = adError != nil || adoptError != nil ? loc("myads_load_failed") : nil
 
-            var unified: [PPMyAdsUnifiedItem] = []
+            // Preserve last known successful source independently on partial failure.
+            var unified = self.items.filter { $0.isAdoption ? adoptError != nil : adError != nil }
 
             // 1. Process Classified Ads
             for ad in fetchedAds {
-                var itemStatus: PPMyAdsItemStatus = .active
-                if ad.isSold || ad.status == .sold {
+                let id = (ad.adID ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !id.isEmpty, adError == nil else { continue }
+                let itemStatus: PPMyAdsItemStatus
+                if ad.isBlocked || ad.isDeleted || (ad.visibility != .public && ad.visibility != .hidden) {
+                    itemStatus = .unavailable
+                } else if ad.isSold || ad.status == .sold {
                     itemStatus = .sold
-                } else if ad.visibility == .hidden {
-                    itemStatus = .hidden
+                } else if ad.status == .archived {
+                    itemStatus = .archived
+                } else if ad.status == .expired {
+                    itemStatus = .expired
+                } else if ad.status == .rejected {
+                    itemStatus = .rejected
                 } else if ad.status == .draft || !ad.isApproved {
                     itemStatus = .underReview
                 } else if ad.status == .active {
-                    itemStatus = .active
+                    itemStatus = ad.visibility == .hidden ? .hidden : .active
                 } else {
-                    itemStatus = .sold
+                    itemStatus = .unavailable
                 }
 
                 let priceVal = ad.price?.doubleValue ?? 0.0
@@ -219,16 +385,10 @@ public final class PPMyAdsStore: ObservableObject {
                 let imageURL = URL(string: imageString)
                 let isBoosted = (ad.priorityScore?.intValue ?? 0) > 0
 
-                let daysText: String
-                if let created = ad.createdAt ?? ad.postedDate {
-                    let days = max(1, Calendar.current.dateComponents([.day], from: created, to: Date()).day ?? 1)
-                    daysText = String(format: "%@ %ld %@", loc("myads_stat_days_active", alter: "نشط منذ"), days, loc("days", alter: "يوم"))
-                } else {
-                    daysText = loc("myads_stat_days_active", alter: "نشط مؤخراً")
-                }
+                let daysText = self.createdText(ad.createdAt ?? ad.postedDate)
 
                 let item = PPMyAdsUnifiedItem(
-                    id: ad.adID ?? UUID().uuidString,
+                    id: "classified:" + id,
                     isAdoption: false,
                     rawAd: ad,
                     rawAdopt: nil,
@@ -236,7 +396,7 @@ public final class PPMyAdsStore: ObservableObject {
                     priceText: priceFormatted,
                     rawPrice: priceVal,
                     categoryName: ad.locationName ?? "",
-                    locationName: ad.locationName ?? "قطر",
+                    locationName: ad.locationName ?? "",
                     imageURL: imageURL,
                     status: itemStatus,
                     viewsCount: ad.viewsCount?.intValue ?? 0,
@@ -251,27 +411,29 @@ public final class PPMyAdsStore: ObservableObject {
 
             // 2. Process Adoption Listings
             for pet in fetchedAdoptions {
-                var itemStatus: PPMyAdsItemStatus = .active
-                let st = (pet.status ?? "").lowercased()
-                if st == "adopted" {
-                    itemStatus = .adopted
-                } else if pet.visibility == 1 {
-                    itemStatus = .hidden
-                } else if st == "pending" || st == "review" {
-                    itemStatus = .underReview
-                } else {
-                    itemStatus = .active
+                let id = pet.documentID.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !id.isEmpty, adoptError == nil else { continue }
+                let itemStatus: PPMyAdsItemStatus
+                switch pet.status.lowercased() {
+                case "published": itemStatus = .active
+                case "paused": itemStatus = .hidden
+                case "pending_review", "pending", "review": itemStatus = .underReview
+                case "needs_changes": itemStatus = .needsChanges
+                case "rejected": itemStatus = .rejected
+                case "applications_closed": itemStatus = .applicationsClosed
+                case "match_in_progress": itemStatus = .matchInProgress
+                case "adopted": itemStatus = .adopted
+                case "archived": itemStatus = .archived
+                default: itemStatus = .unavailable
                 }
 
                 let imageString = pet.imageURLs.first ?? ""
                 let imageURL = URL(string: imageString)
 
-                let created = pet.createdAt
-                let days = max(1, Calendar.current.dateComponents([.day], from: created, to: Date()).day ?? 1)
-                let daysText = String(format: "%@ %ld %@", loc("myads_stat_days_active", alter: "نشط منذ"), days, loc("days", alter: "يوم"))
+                let daysText = self.createdText(pet.createdAt)
 
                 let item = PPMyAdsUnifiedItem(
-                    id: pet.documentID ?? UUID().uuidString,
+                    id: "adoption:" + id,
                     isAdoption: true,
                     rawAd: nil,
                     rawAdopt: pet,
@@ -279,12 +441,12 @@ public final class PPMyAdsStore: ObservableObject {
                     priceText: loc("myads_free_adoption", alter: "تبني مجاني"),
                     rawPrice: 0.0,
                     categoryName: pet.mKindName ?? loc("Pets", alter: "حيوانات أليفة"),
-                    locationName: pet.mCityName ?? "الدوحة",
+                    locationName: pet.locationDisplayName.isEmpty ? pet.mCityName : pet.locationDisplayName,
                     imageURL: imageURL,
                     status: itemStatus,
-                    viewsCount: 42, // telemetry baseline
-                    chatsCount: 6,
-                    favoritesCount: 14,
+                    viewsCount: 0,
+                    chatsCount: 0,
+                    favoritesCount: 0,
                     daysActiveText: daysText,
                     isBoosted: false,
                     isPublic: pet.visibility == 0
@@ -292,9 +454,24 @@ public final class PPMyAdsStore: ObservableObject {
                 unified.append(item)
             }
 
-            self.items = unified
+            var seen = Set<String>()
+            self.items = unified.filter { seen.insert($0.id).inserted }
             self.calculateMetrics()
         }
+    }
+
+    private func completeLoad() {
+        let callbacks = loadCompletions
+        loadCompletions.removeAll()
+        callbacks.forEach { $0() }
+    }
+
+    private func createdText(_ date: Date?) -> String {
+        guard let date else { return "" }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: isArabic ? "ar" : "en")
+        formatter.dateStyle = .medium
+        return String(format: loc("myads_created_format"), formatter.string(from: date))
     }
 
     private func calculateMetrics() {
@@ -316,11 +493,9 @@ public final class PPMyAdsStore: ObservableObject {
             case .active:
                 activeC += 1
                 valuation += item.rawPrice
-            case .underReview:
-                reviewC += 1
             case .sold, .adopted:
                 soldC += 1
-            case .hidden:
+            default:
                 reviewC += 1
             }
 
@@ -341,112 +516,72 @@ public final class PPMyAdsStore: ObservableObject {
 
     // MARK: - Actions
 
-    public func deleteItem(_ item: PPMyAdsUnifiedItem) {
-        if item.isAdoption, let pet = item.rawAdopt {
-            let docID = pet.documentID
-            AdoptPetManager.shared().deletePet(withID: docID) { [weak self] success, _ in
-                guard let self = self, success else { return }
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
-                    self.items.removeAll { $0.id == item.id }
-                    self.calculateMetrics()
-                    self.toastMessage = loc("myads_toast_deleted", alter: "تم حذف الإعلان بنجاح")
+    fileprivate func performMutation(_ action: PPMyAdsMutation, expected: PPMyAdsUnifiedItem) {
+        guard busyItemID == nil, !isLoading, !isRefreshing, errorMessage == nil,
+              !loadedUserID.isEmpty,
+              (UserManager.shared().currentUser?.id ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == loadedUserID,
+              let item = items.first(where: { $0.id == expected.id }),
+              item.status == expected.status, item.isPublic == expected.isPublic,
+              item.isBoosted == expected.isBoosted,
+              item.rawAdopt?.version == expected.rawAdopt?.version,
+              action.isAllowed(for: item) else {
+            actionError = loc("myads_action_refresh_required")
+            return
+        }
+        let mutationUserID = loadedUserID
+        busyItemID = item.id
+        let finish: (Bool) -> Void = { [weak self] success in
+            DispatchQueue.main.async {
+                guard let self, self.busyItemID == item.id else { return }
+                guard (UserManager.shared().currentUser?.id ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == mutationUserID else {
+                    self.busyItemID = nil
+                    self.loadData(silent: true)
+                    return
                 }
-            }
-        } else if let ad = item.rawAd {
-            PetAdManager.shared().delete(ad) { [weak self] error in
-                guard let self = self, error == nil else { return }
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
-                    self.items.removeAll { $0.id == item.id }
-                    self.calculateMetrics()
-                    self.toastMessage = loc("myads_toast_deleted", alter: "تم حذف الإعلان بنجاح")
+                if success {
+                    self.toastMessage = loc(action == .feature ? "myads_toast_boosted" :
+                        (action == .remove ? (item.isAdoption ? "myads_toast_archived" : "myads_toast_deleted") : "myads_toast_status_updated"))
+                } else {
+                    self.actionError = loc("myads_action_failed")
                 }
+                self.loadData(silent: true, completion: { [weak self] in
+                    self?.busyItemID = nil
+                }, afterMutation: true)
             }
         }
-    }
 
-    public func toggleVisibility(for item: PPMyAdsUnifiedItem) {
-        let nextPublic = !item.isPublic
-        if item.isAdoption, let pet = item.rawAdopt {
-            let docID = pet.documentID
-            let nextVisibility = nextPublic ? 0 : 1
-            AdoptPetManager.shared().updatePetVisibility(withID: docID, visibility: nextVisibility) { [weak self] success, _ in
-                guard let self = self, success else { return }
-                if let index = self.items.firstIndex(where: { $0.id == item.id }) {
-                    withAnimation {
-                        self.items[index].isPublic = nextPublic
-                        self.items[index].status = nextPublic ? .active : .hidden
-                        self.calculateMetrics()
-                        self.toastMessage = loc("myads_toast_status_updated", alter: "تم تحديث حالة الإعلان بنجاح")
-                    }
-                }
+        if let pet = item.rawAdopt, item.isAdoption {
+            let manager = AdoptPetManager.shared()
+            let callback: (Bool, Error?) -> Void = { success, _ in finish(success) }
+            switch action {
+            case .visibility:
+                manager.updatePetVisibility(withID: pet.documentID, visibility: item.isPublic ? 1 : 0, completion: callback)
+            case .complete:
+                manager.completeAdoption(withID: pet.documentID, completion: callback)
+            case .applications:
+                manager.setApplicationsClosed(item.status != .applicationsClosed, id: pet.documentID, completion: callback)
+            case .remove:
+                manager.deletePet(withID: pet.documentID, completion: callback)
+            case .feature:
+                finish(false)
             }
         } else if let ad = item.rawAd {
-            let adID = ad.adID
-            let nextVisibility: PetAdVisibility = nextPublic ? .public : .hidden
-            PetAdManager.shared().updatePetAdID(adID, visibility: nextVisibility) { [weak self] error in
-                guard let self = self, error == nil else { return }
-                if let index = self.items.firstIndex(where: { $0.id == item.id }) {
-                    withAnimation {
-                        self.items[index].isPublic = nextPublic
-                        self.items[index].status = nextPublic ? .active : .hidden
-                        self.calculateMetrics()
-                        self.toastMessage = loc("myads_toast_status_updated", alter: "تم تحديث حالة الإعلان بنجاح")
-                    }
-                }
-            }
-        }
-    }
-
-    public func markAsSoldOrAdopted(_ item: PPMyAdsUnifiedItem) {
-        if item.isAdoption, let pet = item.rawAdopt {
-            let docID = pet.documentID
-            AdoptPetManager.shared().updatePet(withID: docID, data: ["status": "adopted"]) { [weak self] success, _ in
-                guard let self = self, success else { return }
-                if let index = self.items.firstIndex(where: { $0.id == item.id }) {
-                    withAnimation {
-                        self.items[index].status = .adopted
-                        self.calculateMetrics()
-                        self.toastMessage = loc("myads_toast_status_updated", alter: "تم تحديد الحيوان كـ تم التبني")
-                    }
-                }
-            }
-        } else if let ad = item.rawAd {
-            ad.status = .sold
-            ad.isSold = true
-            PetAdManager.shared().update(ad) { [weak self] error in
-                guard let self = self, error == nil else { return }
-                if let index = self.items.firstIndex(where: { $0.id == item.id }) {
-                    withAnimation {
-                        self.items[index].status = .sold
-                        self.calculateMetrics()
-                        self.toastMessage = loc("myads_toast_status_updated", alter: "تم تحديد الإعلان كـ تم البيع")
-                    }
-                }
-            }
-        }
-    }
-
-    public func boostItem(_ item: PPMyAdsUnifiedItem) {
-        if let ad = item.rawAd {
-            ad.priorityScore = NSNumber(value: 100)
-            PetAdManager.shared().update(ad) { [weak self] error in
-                guard let self = self, error == nil else { return }
-                if let index = self.items.firstIndex(where: { $0.id == item.id }) {
-                    withAnimation {
-                        self.items[index].isBoosted = true
-                        self.calculateMetrics()
-                        self.toastMessage = loc("myads_toast_boosted", alter: "تم تمييز الإعلان بنجاح في الصدارة!")
-                    }
-                }
+            let manager = PetAdManager.shared()
+            let callback: (Error?) -> Void = { error in finish(error == nil) }
+            switch action {
+            case .visibility:
+                manager.updatePetAdID(ad.adID, visibility: item.isPublic ? .hidden : .public, completion: callback)
+            case .complete:
+                manager.markOwnedAdSold(id: ad.adID, completion: callback)
+            case .feature:
+                manager.featureOwnedAd(id: ad.adID, completion: callback)
+            case .remove:
+                manager.delete(ad, completion: callback)
+            case .applications:
+                finish(false)
             }
         } else {
-            if let index = self.items.firstIndex(where: { $0.id == item.id }) {
-                withAnimation {
-                    self.items[index].isBoosted = true
-                    self.calculateMetrics()
-                    self.toastMessage = loc("myads_toast_boosted", alter: "تم تمييز الإعلان بنجاح في الصدارة!")
-                }
-            }
+            finish(false)
         }
     }
 }
@@ -456,13 +591,14 @@ public final class PPMyAdsStore: ObservableObject {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 private struct PPMyAdsCardButtonStyle: ButtonStyle {
-    var scaleAmount: CGFloat = 0.975
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var scaleAmount: CGFloat = 0.98
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? scaleAmount : 1.0)
-            .opacity(configuration.isPressed ? 0.92 : 1.0)
-            .animation(.spring(response: 0.28, dampingFraction: 0.72), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? scaleAmount : 1)
+            .opacity(configuration.isPressed ? 0.76 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: configuration.isPressed)
     }
 }
 
@@ -472,161 +608,98 @@ private struct PPMyAdsCardButtonStyle: ButtonStyle {
 
 struct PPMyAdsExecutiveSummaryCard: View {
     @ObservedObject var store: PPMyAdsStore
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            // Top Valuation & Active Count Row
+        VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(loc("myads_total_value_title", alter: "القيمة التقديرية للإعلانات النشطة"))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(loc("myads_orion_overview"))
+                        .font(PPMyAdsFont.bold(size: 18, relativeTo: .headline))
+                        .foregroundColor(.ppTextPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(loc("myads_total_value_title"))
                         .font(PPMyAdsFont.medium(size: 13, relativeTo: .caption))
-                        .foregroundColor(Color.ppTextSecondary)
-
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        .foregroundColor(.ppTextSecondary)
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
                         Text(formattedValuation)
-                            .font(PPMyAdsFont.black(size: 26, relativeTo: .title2))
-                            .foregroundColor(Color.ppTextPrimary)
-
-                        Text(loc("QAR", alter: "ر.ق"))
-                            .font(PPMyAdsFont.bold(size: 14, relativeTo: .subheadline))
-                            .foregroundColor(Color.ppPrimary)
+                            .font(PPMyAdsFont.black(size: 32, relativeTo: .largeTitle))
+                            .foregroundColor(.ppTextPrimary)
+                        Text(loc("QAR"))
+                            .font(PPMyAdsFont.bold(size: 15))
+                            .foregroundColor(.ppAccentText)
                     }
+                    .accessibilityElement(children: .combine)
                 }
-
-                Spacer(minLength: 8)
-
-                // Active Listings Pill Badge
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(Color(red: 0.12, green: 0.74, blue: 0.44))
-                        .frame(width: 8, height: 8)
-
-                    Text(String(format: loc("myads_active_listings_count", alter: "%ld إعلان معروض"), store.totalActiveCount))
-                        .font(PPMyAdsFont.bold(size: 12, relativeTo: .caption))
-                        .foregroundColor(Color(red: 0.08, green: 0.54, blue: 0.32))
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(
-                    Capsule(style: .continuous)
-                        .fill(Color(red: 0.12, green: 0.74, blue: 0.44).opacity(0.12))
-                )
+                Spacer(minLength: 4)
+                Image(systemName: "chart.bar.xaxis")
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundColor(.ppAccentText)
+                    .frame(width: 44, height: 44)
+                    .background(Color.ppPrimary.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
+                    .accessibilityHidden(true)
             }
 
-            // Multi-Segmented Progress Bar
-            GeometryReader { proxy in
-                let total = max(1, store.items.count)
-                let activeRatio = CGFloat(store.totalActiveCount) / CGFloat(total)
-                let reviewRatio = CGFloat(store.totalReviewCount) / CGFloat(total)
-                let soldRatio = CGFloat(store.totalSoldAdoptedCount) / CGFloat(total)
-
-                HStack(spacing: 3) {
-                    // Green: Active
-                    if activeRatio > 0 {
-                        RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                            .fill(Color(red: 0.12, green: 0.74, blue: 0.44))
-                            .frame(width: max(6, (proxy.size.width - 6) * activeRatio))
-                    }
-                    // Orange: Review / Expiring
-                    if reviewRatio > 0 {
-                        RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                            .fill(Color(red: 0.96, green: 0.62, blue: 0.14))
-                            .frame(width: max(6, (proxy.size.width - 6) * reviewRatio))
-                    }
-                    // Red/Slate: Inactive / Sold
-                    if soldRatio > 0 {
-                        RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                            .fill(Color(red: 0.88, green: 0.28, blue: 0.34))
-                            .frame(width: max(6, (proxy.size.width - 6) * soldRatio))
+            if !store.items.isEmpty {
+                GeometryReader { proxy in
+                    let total = max(1, store.totalActiveCount + store.totalReviewCount + store.totalSoldAdoptedCount)
+                    HStack(spacing: 0) {
+                        Rectangle().fill(Color.ppSuccess)
+                            .frame(width: proxy.size.width * CGFloat(store.totalActiveCount) / CGFloat(total))
+                        Rectangle().fill(Color.ppWarning)
+                            .frame(width: proxy.size.width * CGFloat(store.totalReviewCount) / CGFloat(total))
+                        Rectangle().fill(Color.ppTextTertiary)
+                            .frame(width: proxy.size.width * CGFloat(store.totalSoldAdoptedCount) / CGFloat(total))
                     }
                 }
+                .frame(height: 5)
+                .clipShape(Capsule())
+                .accessibilityHidden(true)
             }
-            .frame(height: 7)
-            .padding(.vertical, 2)
 
-            // 4-Metric Status Row with Circular Icons
-            HStack(spacing: 0) {
-                metricItem(
-                    icon: "checkmark.circle.fill",
-                    tint: Color(red: 0.12, green: 0.74, blue: 0.44),
-                    count: store.totalActiveCount,
-                    label: loc("myads_metric_available", alter: "نشط ومتاح")
-                )
-
-                Divider()
-                    .frame(height: 28)
-                    .background(Color.ppSurfaceBorder)
-
-                metricItem(
-                    icon: "clock.badge.exclamationmark.fill",
-                    tint: Color(red: 0.96, green: 0.62, blue: 0.14),
-                    count: store.totalReviewCount,
-                    label: loc("myads_metric_review", alter: "قيد المراجعة")
-                )
-
-                Divider()
-                    .frame(height: 28)
-                    .background(Color.ppSurfaceBorder)
-
-                metricItem(
-                    icon: "bag.fill.badge.minus",
-                    tint: Color(red: 0.88, green: 0.28, blue: 0.34),
-                    count: store.totalSoldAdoptedCount,
-                    label: loc("myads_metric_sold", alter: "تم البيع/التبني")
-                )
-
-                Divider()
-                    .frame(height: 28)
-                    .background(Color.ppSurfaceBorder)
-
-                metricItem(
-                    icon: "sparkles",
-                    tint: Color(red: 0.88, green: 0.62, blue: 0.12),
-                    count: store.totalFeaturedCount,
-                    label: loc("myads_metric_featured", alter: "إعلانات مميزة")
-                )
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: typeSize.isAccessibilitySize ? 1 : 2), alignment: .leading, spacing: 8) {
+                metricItem(icon: "checkmark.circle.fill", tint: .ppSuccess, count: store.totalActiveCount, label: loc("myads_metric_available"))
+                metricItem(icon: "clock", tint: .ppWarning, count: store.totalReviewCount, label: loc("myads_orion_review_hidden"))
+                metricItem(icon: "checkmark.seal", tint: .ppTextSecondary, count: store.totalSoldAdoptedCount, label: loc("myads_metric_sold"))
+                metricItem(icon: "sparkles", tint: .ppWarning, count: store.totalFeaturedCount, label: loc("myads_metric_featured"))
             }
-            .padding(.top, 4)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 16)
-        .background(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(Color.ppSurfaceElevated)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .strokeBorder(Color.ppSurfaceBorder, lineWidth: 0.8)
-                )
-                .shadow(color: Color.black.opacity(0.04), radius: 12, x: 0, y: 5)
-        )
+        .padding(16)
+        .background(Color.ppSurfaceElevated, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.ppSurfaceBorder, lineWidth: 0.7))
     }
 
     private var formattedValuation: String {
         let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: store.isArabic ? "ar_QA" : "en_QA")
         formatter.numberStyle = .decimal
         formatter.maximumFractionDigits = 0
         return formatter.string(from: NSNumber(value: store.totalValuation)) ?? "0"
     }
 
     private func metricItem(icon: String, tint: Color, count: Int, label: String) -> some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 5) {
-                Image(systemName: icon)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(tint)
-
-                Text("\(count)")
-                    .font(PPMyAdsFont.black(size: 15, relativeTo: .headline))
-                    .foregroundColor(Color.ppTextPrimary)
+        HStack(alignment: .center, spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(tint)
+                .frame(width: 30, height: 30)
+                .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(count, format: .number)
+                    .font(PPMyAdsFont.bold(size: 20, relativeTo: .headline))
+                    .foregroundColor(.ppTextPrimary)
+                Text(label)
+                    .font(PPMyAdsFont.medium(size: 12, relativeTo: .caption))
+                    .foregroundColor(.ppTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-
-            Text(label)
-                .font(PPMyAdsFont.medium(size: 10.5, relativeTo: .caption2))
-                .foregroundColor(Color.ppTextSecondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity)
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.ppSurfaceBase, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -636,45 +709,42 @@ struct PPMyAdsExecutiveSummaryCard: View {
 
 struct PPMyAdsFilterPillBar: View {
     @ObservedObject var store: PPMyAdsStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: 18) {
                 ForEach(PPMyAdsFilterTab.allCases, id: \.self) { tab in
-                    let isSelected = store.selectedFilter == tab
-                    Button(action: {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
-                            store.selectedFilter = tab
-                        }
-                    }) {
-                        HStack(spacing: 6) {
-                            if isSelected {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundColor(.white)
-                            }
-
+                    let selected = store.selectedFilter == tab
+                    Button {
+                        guard !selected else { return }
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        store.selectedFilter = tab
+                    } label: {
+                        VStack(spacing: 6) {
                             Text(loc(tab.titleKey))
-                                .font(isSelected ? PPMyAdsFont.bold(size: 13.5, relativeTo: .subheadline) : PPMyAdsFont.medium(size: 13.5, relativeTo: .subheadline))
-                                .foregroundColor(isSelected ? .white : Color.ppTextPrimary)
+                                .font(PPMyAdsFont.bold(size: 15, relativeTo: .subheadline))
+                                .foregroundColor(selected ? .ppAccentText : .ppTextSecondary)
+                                .fixedSize(horizontal: true, vertical: false)
+                            Capsule()
+                                .fill(Color.ppPrimary)
+                                .frame(height: 3)
+                                .scaleEffect(x: selected ? 1 : 0.15, y: 1)
+                                .opacity(selected ? 1 : 0)
+                                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: selected)
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 9)
-                        .background(
-                            Capsule(style: .continuous)
-                                .fill(isSelected ? Color.ppPrimary : Color.ppSurfaceElevated)
-                                .overlay(
-                                    Capsule(style: .continuous)
-                                        .strokeBorder(isSelected ? Color.clear : Color.ppSurfaceBorder, lineWidth: 0.8)
-                                )
-                        )
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(PPMyAdsCardButtonStyle())
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
             .padding(.horizontal, 16)
         }
+        .background(Color.ppBackground)
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.ppSurfaceBorder).frame(height: 1) }
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -684,282 +754,418 @@ struct PPMyAdsFilterPillBar: View {
 
 struct PPMyAdsCardView: View {
     let item: PPMyAdsUnifiedItem
+    let isBusy: Bool
+    let actionsLocked: Bool
     let onDetails: () -> Void
     let onEdit: () -> Void
-    let onBoost: () -> Void
     let onShare: () -> Void
-    let onToggleVisibility: () -> Void
-    let onMarkSoldOrAdopted: () -> Void
-    let onDelete: () -> Void
+    let onFeature: () -> Void
+    let onManage: () -> Void
 
-    @State private var showActionMenu: Bool = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        VStack(spacing: 12) {
-            // Main Top Row: Image & Info
-            HStack(alignment: .top, spacing: 12) {
-                // Media Thumbnail
-                ZStack(alignment: .topTrailing) {
-                    if let url = item.imageURL {
-                        AsyncImage(url: url) { phase in
-                            switch phase {
-                            case .success(let image):
-                                image
-                                    .resizable()
-                                    .aspectRatio(contentMode: .fill)
-                            default:
-                                thumbnailPlaceholder
-                            }
-                        }
+        VStack(alignment: .leading, spacing: PPSpace.md) {
+            HStack(spacing: PPSpace.sm) {
+                HStack(spacing: 5) {
+                    Image(systemName: item.isAdoption ? "pawprint" : "tag")
+                        .font(.system(size: 12, weight: .medium))
+                        .accessibilityHidden(true)
+                    Text(loc(item.isAdoption ? "myads_type_adoption" : "myads_type_classified"))
+                        .font(PPMyAdsFont.medium(size: 13, relativeTo: .caption))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(Color.ppTextSecondary)
+                Spacer(minLength: 4)
+                if isBusy {
+                    ProgressView()
+                        .frame(minWidth: 44, minHeight: 44)
+                        .accessibilityLabel(Text(loc("myads_working")))
+                } else {
+                    if item.canFeature && !typeSize.isAccessibilitySize {
+                        iconButton("sparkles", title: loc("myads_orion_boost"), perform: onFeature)
+                            .disabled(actionsLocked)
+                    }
+                    iconButton("ellipsis", title: loc("myads_manage_listing"), perform: onManage)
+                        .disabled(actionsLocked)
+                }
+            }
+
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: PPSpace.md) {
+                    thumbnail
+                    listingInfo
+                }
+            } else {
+                HStack(alignment: .top, spacing: PPSpace.md) {
+                    thumbnail
+                    listingInfo
+                }
+            }
+
+            if !item.isAdoption || !item.daysActiveText.isEmpty {
+                engagement
+            }
+
+            Divider().overlay(Color.ppSurfaceBorder)
+            actionDeck
+                .disabled(isBusy || actionsLocked)
+        }
+        .padding(PPSpace.md)
+        .background(Color.ppSurfaceElevated, in: RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
+                .strokeBorder(Color.ppSurfaceBorder, lineWidth: contrast == .increased ? 1.4 : 0.7)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var thumbnail: some View {
+        ZStack(alignment: .topTrailing) {
+            if let url = item.imageURL {
+                AsyncImage(url: url) { phase in
+                    if case .success(let image) = phase {
+                        image.resizable().scaledToFill()
                     } else {
                         thumbnailPlaceholder
                     }
-
-                    // Boosted Gold Star
-                    if item.isBoosted {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundColor(Color(red: 0.98, green: 0.78, blue: 0.12))
-                            .padding(5)
-                            .background(Circle().fill(Color.black.opacity(0.65)))
-                            .offset(x: -4, y: 4)
-                    }
                 }
-                .frame(width: 90, height: 90)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(Color.ppSurfaceBorder, lineWidth: 0.6)
-                )
+            } else {
+                thumbnailPlaceholder
+            }
+            if item.isBoosted {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .padding(7)
+                    .background(Color.black.opacity(0.72), in: Circle())
+                    .padding(5)
+            }
+        }
+        .frame(width: 96, height: 112)
+        .clipped()
+        .clipShape(RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+        .accessibilityLabel(Text(item.title))
+        .accessibilityHidden(true)
+    }
 
-                // Info Details
-                VStack(alignment: .leading, spacing: 5) {
-                    // Status Pill & Category
-                    HStack(spacing: 6) {
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(item.status.badgeColor)
-                                .frame(width: 6, height: 6)
+    private var listingInfo: some View {
+        VStack(alignment: .leading, spacing: PPSpace.xs) {
+            HStack(spacing: 5) {
+                Circle().fill(item.status.badgeColor)
+                    .frame(width: 7, height: 7)
+                    .accessibilityHidden(true)
+                Text(loc(item.status.titleKey))
+                    .font(PPMyAdsFont.medium(size: 12, relativeTo: .caption))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, PPSpace.sm)
+            .padding(.vertical, 4)
+            .background(item.status.badgeBgColor, in: RoundedRectangle(cornerRadius: PPCorner.verysmall, style: .continuous))
 
-                            Text(loc(item.status.titleKey))
-                                .font(PPMyAdsFont.bold(size: 11, relativeTo: .caption2))
-                                .foregroundColor(item.status.badgeColor)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3.5)
-                        .background(
-                            Capsule(style: .continuous)
-                                .fill(item.status.badgeBgColor)
-                        )
+            Text(item.title.isEmpty ? loc("myads_untitled") : item.title)
+                .font(PPMyAdsFont.bold(size: 21, relativeTo: .headline))
+                .foregroundStyle(Color.ppTextPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
 
-                        Text("·")
-                            .foregroundColor(Color.ppTextTertiary)
+            if !item.priceText.isEmpty {
+                Text(item.priceText)
+                    .font(PPMyAdsFont.bold(size: 17, relativeTo: .subheadline))
+                    .foregroundStyle(item.isAdoption ? Color.ppSuccess : Color.ppAccentText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if item.isAdoption && !item.categoryName.isEmpty {
+                Text(item.categoryName)
+                    .font(PPMyAdsFont.medium(size: 13, relativeTo: .caption))
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !item.locationName.isEmpty {
+                Label(item.locationName, systemImage: "mappin")
+                    .font(PPMyAdsFont.medium(size: 13, relativeTo: .caption))
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
 
-                        Text(item.categoryName)
-                            .font(PPMyAdsFont.medium(size: 12, relativeTo: .caption))
-                            .foregroundColor(Color.ppTextSecondary)
-                            .lineLimit(1)
-
-                        Spacer(minLength: 0)
-
-                        // 3-Dots Action Menu Button
-                        Button(action: {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            showActionMenu = true
-                        }) {
-                            Image(systemName: "ellipsis")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundColor(Color.ppTextSecondary)
-                                .frame(width: 28, height: 28)
-                                .background(Color.ppSurfaceBase.opacity(0.8))
-                                .clipShape(Circle())
-                        }
-                    }
-
-                    // Title
-                    Text(item.title)
-                        .font(PPMyAdsFont.bold(size: 15.5, relativeTo: .subheadline))
-                        .foregroundColor(Color.ppTextPrimary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-
-                    // Price & Location
-                    HStack(alignment: .center, spacing: 6) {
-                        Text(item.priceText)
-                            .font(PPMyAdsFont.black(size: 16, relativeTo: .headline))
-                            .foregroundColor(item.isAdoption ? Color(red: 0.12, green: 0.72, blue: 0.42) : Color.ppPrimary)
-
-                        Spacer(minLength: 4)
-
-                        HStack(spacing: 3) {
-                            Image(systemName: "mappin.circle.fill")
-                                .font(.system(size: 11))
-                                .foregroundColor(Color.ppTextTertiary)
-
-                            Text(item.locationName)
-                                .font(PPMyAdsFont.regular(size: 11.5, relativeTo: .caption2))
-                                .foregroundColor(Color.ppTextSecondary)
-                                .lineLimit(1)
-                        }
-                    }
+    @ViewBuilder private var engagement: some View {
+        VStack(alignment: .leading, spacing: PPSpace.xs) {
+            if !item.isAdoption {
+                if typeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: PPSpace.sm) { engagementMetrics }
+                } else {
+                    HStack(spacing: PPSpace.base) { engagementMetrics }
                 }
             }
-
-            // Live Engagement Strip
-            HStack(spacing: 12) {
-                statPill(icon: "eye.fill", count: item.viewsCount, label: loc("myads_stat_views", alter: "مشاهدة"))
-                statPill(icon: "bubble.left.and.bubble.right.fill", count: item.chatsCount, label: loc("myads_stat_chats", alter: "محادثة"))
-                statPill(icon: "heart.fill", count: item.favoritesCount, label: loc("myads_stat_favorites", alter: "إعجاب"))
-
-                Spacer(minLength: 0)
-
+            if !item.daysActiveText.isEmpty {
                 Text(item.daysActiveText)
-                    .font(PPMyAdsFont.regular(size: 10.5, relativeTo: .caption2))
-                    .foregroundColor(Color.ppTextTertiary)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.ppSurfaceBase.opacity(0.65))
-            )
-
-            // Action Deck Row
-            HStack(spacing: 8) {
-                // View Details Pill with Pawprint
-                Button(action: {
-                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                    onDetails()
-                }) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "pawprint.fill")
-                            .font(.system(size: 12, weight: .bold))
-
-                        Text(loc("myads_card_action_details", alter: "عرض التفاصيل"))
-                            .font(PPMyAdsFont.bold(size: 12.5, relativeTo: .caption))
-                    }
-                    .foregroundColor(Color.ppPrimary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(
-                        Capsule(style: .continuous)
-                            .fill(Color.ppPrimary.opacity(0.10))
-                    )
-                }
-                .buttonStyle(PPMyAdsCardButtonStyle())
-
-                // Edit Button
-                Button(action: {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    onEdit()
-                }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "pencil")
-                            .font(.system(size: 12, weight: .semibold))
-
-                        Text(loc("Edit", alter: "تعديل"))
-                            .font(PPMyAdsFont.medium(size: 12.5, relativeTo: .caption))
-                    }
-                    .foregroundColor(Color.ppTextPrimary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(
-                        Capsule(style: .continuous)
-                            .fill(Color.ppSurfaceBase)
-                            .overlay(Capsule(style: .continuous).strokeBorder(Color.ppSurfaceBorder, lineWidth: 0.6))
-                    )
-                }
-                .buttonStyle(PPMyAdsCardButtonStyle())
-
-                // Boost Button (if not already boosted)
-                if !item.isBoosted {
-                    Button(action: {
-                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                        onBoost()
-                    }) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "sparkles")
-                                .font(.system(size: 11, weight: .bold))
-
-                            Text(loc("myads_card_action_boost", alter: "ترقية"))
-                                .font(PPMyAdsFont.bold(size: 12, relativeTo: .caption))
-                        }
-                        .foregroundColor(Color(red: 0.85, green: 0.58, blue: 0.08))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(
-                            Capsule(style: .continuous)
-                                .fill(Color(red: 0.98, green: 0.78, blue: 0.12).opacity(0.14))
-                        )
-                    }
-                    .buttonStyle(PPMyAdsCardButtonStyle())
-                }
-
-                Spacer(minLength: 0)
-
-                // Share Button
-                Button(action: {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    onShare()
-                }) {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(Color.ppTextSecondary)
-                        .frame(width: 32, height: 32)
-                        .background(Color.ppSurfaceBase)
-                        .clipShape(Circle())
-                        .overlay(Circle().strokeBorder(Color.ppSurfaceBorder, lineWidth: 0.6))
-                }
-                .buttonStyle(PPMyAdsCardButtonStyle())
+                    .font(PPMyAdsFont.regular(size: 12, relativeTo: .caption))
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Color.ppSurfaceElevated)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .strokeBorder(Color.ppSurfaceBorder, lineWidth: 0.8)
-                )
-                .shadow(color: Color.black.opacity(0.035), radius: 10, x: 0, y: 4)
-        )
-        .actionSheet(isPresented: $showActionMenu) {
-            ActionSheet(
-                title: Text(item.title),
-                message: Text(loc("ChooseAction", alter: "اختر الإجراء المطلوب")),
-                buttons: [
-                    .default(Text(loc("myads_card_action_details", alter: "عرض التفاصيل")), action: onDetails),
-                    .default(Text(loc("myads_card_action_edit", alter: "تعديل الإعلان")), action: onEdit),
-                    .default(Text(loc("myads_card_action_boost", alter: "ترقية وتمييز الإعلان")), action: onBoost),
-                    .default(Text(loc("myads_card_action_share", alter: "مشاركة الإعلان")), action: onShare),
-                    .default(Text(item.isAdoption ? loc("myads_card_action_mark_adopted", alter: "تحديد كـ تم التبني") : loc("myads_card_action_mark_sold", alter: "تحديد كـ تم البيع")), action: onMarkSoldOrAdopted),
-                    .default(Text(item.isPublic ? loc("myads_card_action_hide", alter: "إخفاء الإعلان مؤقتاً") : loc("myads_card_action_show", alter: "إظهار الإعلان للعامة")), action: onToggleVisibility),
-                    .destructive(Text(loc("myads_card_action_delete", alter: "حذف الإعلان نهائياً")), action: onDelete),
-                    .cancel(Text(loc("myads_cancel_btn", alter: "إلغاء")))
-                ]
-            )
+    }
+
+    @ViewBuilder private var engagementMetrics: some View {
+        statPill(icon: "eye", count: item.viewsCount, label: loc("myads_stat_views"))
+        statPill(icon: "square.and.arrow.up", count: item.chatsCount, label: loc("myads_orion_shares"))
+        statPill(icon: "heart", count: item.favoritesCount, label: loc("myads_stat_favorites"))
+        if item.isBoosted {
+            Image(systemName: "sparkles").foregroundStyle(Color.ppWarning)
+                .accessibilityLabel(Text(loc("myads_metric_featured")))
         }
+    }
+
+    @ViewBuilder private var actionDeck: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(spacing: PPSpace.sm) {
+                detailsButton
+                if item.canEdit { editButton }
+                if item.canShare {
+                    action(icon: "square.and.arrow.up", title: loc("myads_card_action_share"), tint: .ppTextPrimary, fill: .ppSurfaceBase, perform: onShare)
+                }
+            }
+        } else {
+            HStack(spacing: PPSpace.sm) {
+                detailsButton
+                if item.canEdit { editButton }
+                if item.canShare {
+                    iconButton("square.and.arrow.up", title: loc("myads_card_action_share"), perform: onShare)
+                }
+            }
+        }
+    }
+
+    private var detailsButton: some View {
+        action(icon: "arrow.up.right.square", title: loc("myads_card_action_details"), tint: .ppAccentText, fill: Color.ppPrimary.opacity(0.10), perform: onDetails)
+    }
+    private var editButton: some View {
+        action(icon: "pencil", title: loc("Edit"), tint: .ppTextPrimary, fill: .ppSurfaceBase, perform: onEdit)
+    }
+
+    private func iconButton(_ icon: String, title: String, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            Image(systemName: icon)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Color.ppTextPrimary)
+                .frame(width: 44, height: 44)
+                .background(Color.ppSurfaceBase, in: RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous))
+        }
+        .buttonStyle(PPMyAdsCardButtonStyle())
+        .accessibilityLabel(Text(title))
+    }
+
+    private func action(icon: String, title: String, tint: Color, fill: Color, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 14, weight: .semibold))
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(PPMyAdsFont.bold(size: 15, relativeTo: .subheadline))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(tint)
+            .padding(.horizontal, PPSpace.sm)
+            .padding(.vertical, PPSpace.sm)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(fill, in: RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PPMyAdsCardButtonStyle())
+        .accessibilityLabel(Text(title))
     }
 
     private var thumbnailPlaceholder: some View {
         ZStack {
             Color.ppSurfaceBase
-            Image(systemName: item.isAdoption ? "heart.circle.fill" : "pawprint.circle.fill")
-                .font(.system(size: 32))
-                .foregroundColor(Color.ppPrimary.opacity(0.35))
+            Image(systemName: "photo")
+                .font(.system(size: 25, weight: .light))
+                .foregroundStyle(Color.ppTextTertiary)
         }
     }
 
     private func statPill(icon: String, count: Int, label: String) -> some View {
-        HStack(spacing: 3) {
-            Image(systemName: icon)
-                .font(.system(size: 10))
-                .foregroundColor(Color.ppTextTertiary)
-
-            Text("\(count)")
-                .font(PPMyAdsFont.bold(size: 11, relativeTo: .caption2))
-                .foregroundColor(Color.ppTextSecondary)
+        HStack(spacing: 5) {
+            Image(systemName: icon).font(.system(size: 13, weight: .medium)).accessibilityHidden(true)
+            Text(count, format: .number)
+                .font(PPMyAdsFont.medium(size: 14, relativeTo: .caption))
         }
+        .foregroundStyle(Color.ppTextSecondary)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(label))
+        .accessibilityValue(Text(count, format: .number))
+    }
+}
+
+// Single root-owned sheet: create destination, management menu, and explicit confirmation.
+private struct PPMyAdsWorkflowSheet: View {
+    let route: PPMyAdsWorkflowRoute
+    let onClose: () -> Void
+    let onFinish: (PPMyAdsRouteAction) -> Void
+    @State private var selectedMutation: PPMyAdsMutation?
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: PPSpace.base) {
+                HStack(alignment: .center) {
+                    Text(heading)
+                        .font(PPMyAdsFont.black(size: 24, relativeTo: .title2))
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: PPSpace.sm)
+                    Button(action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Color.ppTextSecondary)
+                            .frame(width: 44, height: 44)
+                            .background(Color.ppSurfaceBase, in: Circle())
+                    }
+                    .buttonStyle(PPMyAdsCardButtonStyle())
+                    .accessibilityLabel(Text(loc("myads_cancel_btn")))
+                }
+
+                switch route {
+                case .create:
+                    Text(loc("myads_create_choose"))
+                        .font(PPMyAdsFont.regular(size: 15, relativeTo: .body))
+                        .foregroundStyle(Color.ppTextSecondary)
+                    sheetRow("tag", title: loc("myads_action_add_classified"), detail: loc("myads_create_classified_detail"), tint: .ppAccentText) {
+                        onFinish(.createAd)
+                    }
+                    sheetRow("heart.circle", title: loc("myads_action_add_adoption"), detail: loc("myads_create_adoption_detail"), tint: .ppSuccess) {
+                        onFinish(.createAdoption)
+                    }
+                case .manage(let item):
+                    if let selectedMutation {
+                        confirmation(item, selectedMutation, canGoBack: true)
+                    } else {
+                        itemContext(item)
+                        if item.canEdit {
+                            sheetRow("pencil", title: loc("myads_card_action_edit"), tint: .ppTextPrimary) { onFinish(.edit(item)) }
+                        }
+                        if item.canShare {
+                            sheetRow("square.and.arrow.up", title: loc("myads_card_action_share"), tint: .ppTextPrimary) { onFinish(.share(item)) }
+                        }
+                        ForEach(PPMyAdsMutation.allCases.filter { $0.isAllowed(for: item) }, id: \.rawValue) { action in
+                            sheetRow(action.symbol(for: item), title: action.title(for: item), tint: action.tint) {
+                                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { selectedMutation = action }
+                            }
+                        }
+                        if !item.canEdit && !item.canShare && !PPMyAdsMutation.allCases.contains(where: { $0.isAllowed(for: item) }) {
+                            Text(loc("myads_no_management_actions"))
+                                .font(PPMyAdsFont.regular(size: 15))
+                                .foregroundStyle(Color.ppTextSecondary)
+                        }
+                    }
+                case .confirm(let item, let action):
+                    confirmation(item, action, canGoBack: false)
+                }
+            }
+            .padding(PPSpace.lg)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
+        }
+        .background(Color.ppSurfaceElevated.ignoresSafeArea())
+    }
+
+    private var heading: String {
+        switch route {
+        case .create: return loc("myads_btn_add_new")
+        case .manage(let item): return selectedMutation?.title(for: item) ?? loc("myads_manage_listing")
+        case .confirm(let item, let action): return action.title(for: item)
+        }
+    }
+
+    private func itemContext(_ item: PPMyAdsUnifiedItem) -> some View {
+        VStack(alignment: .leading, spacing: PPSpace.xs) {
+            Text(item.title.isEmpty ? loc("myads_untitled") : item.title)
+                .font(PPMyAdsFont.bold(size: 19, relativeTo: .headline))
+                .foregroundStyle(Color.ppTextPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(loc(item.status.titleKey))
+                .font(PPMyAdsFont.medium(size: 14, relativeTo: .subheadline))
+                .foregroundStyle(Color.ppTextSecondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(PPSpace.md)
+        .background(Color.ppSurfaceBase, in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+    }
+
+    private func confirmation(_ item: PPMyAdsUnifiedItem, _ action: PPMyAdsMutation, canGoBack: Bool) -> some View {
+        VStack(alignment: .leading, spacing: PPSpace.base) {
+            itemContext(item)
+            Text(action.message(for: item))
+                .font(PPMyAdsFont.regular(size: 16, relativeTo: .body))
+                .foregroundStyle(Color.ppTextPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Button(role: action == .remove && !item.isAdoption ? .destructive : nil) {
+                onFinish(.mutate(item, action))
+            } label: {
+                Text(action.title(for: item))
+                    .font(PPMyAdsFont.bold(size: 16, relativeTo: .headline))
+                    .foregroundStyle(Color.white)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .padding(.vertical, 4)
+                    .background(action == .remove && !item.isAdoption ? Color.ppError : Color.ppPrimary,
+                                in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+            }
+            .buttonStyle(PPMyAdsCardButtonStyle())
+            Button {
+                if canGoBack {
+                    selectedMutation = nil
+                } else { onClose() }
+            } label: {
+                Text(loc("myads_cancel_btn"))
+                    .font(PPMyAdsFont.bold(size: 16, relativeTo: .body))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(PPMyAdsCardButtonStyle())
+        }
+    }
+
+    private func sheetRow(_ symbol: String, title: String, detail: String? = nil, tint: Color, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            HStack(alignment: .center, spacing: PPSpace.md) {
+                Image(systemName: symbol)
+                    .font(.system(size: 19, weight: .medium))
+                    .foregroundStyle(tint)
+                    .frame(width: 44, height: 44)
+                    .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: PPSpace.xs) {
+                    Text(title)
+                        .font(PPMyAdsFont.bold(size: 17, relativeTo: .body))
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let detail {
+                        Text(detail)
+                            .font(PPMyAdsFont.regular(size: 13, relativeTo: .caption))
+                            .foregroundStyle(Color.ppTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.forward")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(PPSpace.md)
+            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+            .background(Color.ppSurfaceBase, in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PPMyAdsCardButtonStyle())
     }
 }
 
@@ -969,114 +1175,57 @@ struct PPMyAdsCardView: View {
 
 struct PPMyAdsEmptyStateView: View {
     let tab: PPMyAdsFilterTab
-    let onPostAd: () -> Void
+    let onCreate: () -> Void
     let onPostAdoption: () -> Void
+    let onShowAll: () -> Void
 
     var body: some View {
-        VStack(spacing: 18) {
-            // Concentric Glowing Auras with Pastel Squircle
-            ZStack {
-                Circle()
-                    .fill(Color.ppPrimary.opacity(0.06))
-                    .frame(width: 120, height: 120)
+        VStack(spacing: PPSpace.md) {
+            Image(systemName: iconForTab)
+                .font(.system(size: 30, weight: .medium))
+                .foregroundStyle(Color.ppAccentText)
+                .frame(width: 70, height: 70)
+                .background(Color.ppPrimary.opacity(0.09), in: RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
+                .accessibilityHidden(true)
 
-                Circle()
-                    .fill(Color.ppPrimary.opacity(0.10))
-                    .frame(width: 88, height: 88)
+            Text(loc("myads_empty_title"))
+                .font(PPMyAdsFont.black(size: 20, relativeTo: .title3))
+                .foregroundStyle(Color.ppTextPrimary)
+                .multilineTextAlignment(.center)
+            Text(loc(tab == .archive ? "myads_empty_archive_detail" : "myads_empty_context_detail"))
+                .font(PPMyAdsFont.regular(size: 15, relativeTo: .body))
+                .foregroundStyle(Color.ppTextSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
 
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [Color.ppPrimary.opacity(0.18), Color.ppPrimary.opacity(0.08)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 64, height: 64)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 24, style: .continuous)
-                            .strokeBorder(Color.ppPrimary.opacity(0.20), lineWidth: 1)
-                    )
-
-                Image(systemName: iconForTab)
-                    .font(.system(size: 28, weight: .bold))
-                    .foregroundColor(Color.ppPrimary)
-            }
-            .padding(.top, 24)
-
-            // Text Info
-            VStack(spacing: 6) {
-                Text(loc("myads_empty_title", alter: "لم تنشر أي إعلان في هذا القسم"))
-                    .font(PPMyAdsFont.black(size: 19, relativeTo: .title3))
-                    .foregroundColor(Color.ppTextPrimary)
-                    .multilineTextAlignment(.center)
-
-                Text(loc("myads_empty_subtitle", alter: "انشر إعلانك الآن واعرض حيوانك الأليف أو مستلزماته ليصل إلى آلاف المهتمين في قطر فوراً."))
-                    .font(PPMyAdsFont.regular(size: 13.5, relativeTo: .subheadline))
-                    .foregroundColor(Color.ppTextSecondary)
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(4)
-                    .padding(.horizontal, 24)
-            }
-
-            // Direct Call to Action Buttons
-            VStack(spacing: 10) {
-                Button(action: {
-                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                    onPostAd()
-                }) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "plus.circle.fill")
-                            .font(.system(size: 16, weight: .bold))
-
-                        Text(loc("myads_empty_cta_ad", alter: "انشر إعلانك الأول الآن"))
-                            .font(PPMyAdsFont.bold(size: 15, relativeTo: .headline))
-                    }
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 50)
-                    .background(
-                        LinearGradient(
-                            colors: [Color.ppPrimary, Color(red: 0.85, green: 0.22, blue: 0.38)],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .shadow(color: Color.ppPrimary.opacity(0.35), radius: 8, x: 0, y: 4)
+            Button {
+                UISelectionFeedbackGenerator().selectionChanged()
+                switch tab {
+                case .all, .active: onCreate()
+                case .adoption: onPostAdoption()
+                case .archive: onShowAll()
                 }
-                .buttonStyle(PPMyAdsCardButtonStyle())
-
-                Button(action: {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    onPostAdoption()
-                }) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "heart.fill")
-                            .font(.system(size: 14, weight: .bold))
-
-                        Text(loc("myads_empty_cta_adoption", alter: "اعرض حيوانك للتبني مجاناً"))
-                            .font(PPMyAdsFont.medium(size: 14, relativeTo: .subheadline))
-                    }
-                    .foregroundColor(Color.ppPrimary)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 46)
-                    .background(Color.ppPrimary.opacity(0.08))
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                }
-                .buttonStyle(PPMyAdsCardButtonStyle())
+            } label: {
+                Text(loc(tab == .archive ? "myads_show_all" : tab == .adoption ? "myads_action_add_adoption" : "myads_btn_add_new"))
+                    .font(PPMyAdsFont.bold(size: 16, relativeTo: .headline))
+                    .foregroundStyle(Color.white)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .padding(.vertical, PPSpace.xs)
+                    .background(Color.ppPrimary, in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 6)
+            .buttonStyle(PPMyAdsCardButtonStyle())
         }
-        .padding(.vertical, 20)
+        .padding(PPSpace.xl)
+        .frame(maxWidth: 420)
+        .frame(maxWidth: .infinity)
     }
 
     private var iconForTab: String {
         switch tab {
-        case .all, .active: return "megaphone.fill"
-        case .adoption: return "heart.circle.fill"
-        case .archive: return "archivebox.fill"
+        case .all, .active: return "megaphone"
+        case .adoption: return "heart.circle"
+        case .archive: return "archivebox"
         }
     }
 }
@@ -1086,7 +1235,6 @@ struct PPMyAdsEmptyStateView: View {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 struct PPMyAdsSkeletonView: View {
-    @State private var phase: CGFloat = 0.0
 
     var body: some View {
         VStack(spacing: 14) {
@@ -1127,11 +1275,7 @@ struct PPMyAdsSkeletonView: View {
             }
         }
         .opacity(0.65)
-        .onAppear {
-            withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) {
-                phase = 1.0
-            }
-        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -1141,6 +1285,10 @@ struct PPMyAdsSkeletonView: View {
 
 public struct PPMyAdsNextGenView: View {
     @ObservedObject public var store: PPMyAdsStore
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var workflow: PPMyAdsWorkflowRoute?
+    @State private var queuedAction: PPMyAdsRouteAction?
 
     public var onDismiss: (() -> Void)?
     public var onOpenAdDetail: ((PetAd) -> Void)?
@@ -1175,214 +1323,239 @@ public struct PPMyAdsNextGenView: View {
 
     public var body: some View {
         ZStack(alignment: .bottom) {
-            Color.ppBackground
-                .ignoresSafeArea()
+            Color.ppBackground.ignoresSafeArea()
 
             VStack(spacing: 0) {
-                // Top Custom Header Cockpit
                 headerBar
-
-                // Content Scrollable Horizon
                 ScrollView(.vertical, showsIndicators: false) {
-                    VStack(spacing: 14) {
-                        // Executive Classifieds Valuation & Status Summary Card
-                        PPMyAdsExecutiveSummaryCard(store: store)
-                            .padding(.horizontal, 16)
-                            .padding(.top, 4)
-
-                        // Filter Pills Bar
-                        PPMyAdsFilterPillBar(store: store)
-
-                        // Content Items List or States
-                        if store.isLoading {
-                            PPMyAdsSkeletonView()
-                                .padding(.horizontal, 16)
-                                .padding(.top, 4)
-                        } else if store.filteredItems.isEmpty {
-                            PPMyAdsEmptyStateView(
-                                tab: store.selectedFilter,
-                                onPostAd: { onCreateAd?() },
-                                onPostAdoption: { onCreateAdopt?() }
-                            )
-                        } else {
-                            LazyVStack(spacing: 12) {
+                    LazyVStack(spacing: PPSpace.md, pinnedViews: [.sectionHeaders]) {
+                        if !store.isLoading && store.errorMessage == nil {
+                            PPMyAdsExecutiveSummaryCard(store: store)
+                                .padding(.horizontal, PPSpace.base)
+                                .padding(.top, PPSpace.xs)
+                        }
+                        Section {
+                            if let error = store.errorMessage {
+                                loadError(error)
+                                    .padding(.horizontal, PPSpace.base)
+                            }
+                            if store.isLoading {
+                                PPMyAdsSkeletonView()
+                                    .padding(.horizontal, PPSpace.base)
+                                    .accessibilityLabel(Text(loc("myads_working")))
+                            } else if store.filteredItems.isEmpty {
+                                if store.errorMessage == nil {
+                                    PPMyAdsEmptyStateView(
+                                        tab: store.selectedFilter,
+                                        onCreate: { workflow = .create },
+                                        onPostAdoption: { perform(.createAdoption) },
+                                        onShowAll: { store.selectedFilter = .all }
+                                    )
+                                }
+                            } else {
                                 ForEach(store.filteredItems) { item in
                                     PPMyAdsCardView(
                                         item: item,
-                                        onDetails: {
-                                            if let ad = item.rawAd {
-                                                onOpenAdDetail?(ad)
-                                            } else if let pet = item.rawAdopt {
-                                                onOpenAdoptDetail?(pet)
-                                            }
-                                        },
-                                        onEdit: {
-                                            if let ad = item.rawAd {
-                                                onEditAd?(ad)
-                                            } else if let pet = item.rawAdopt {
-                                                onEditAdopt?(pet)
-                                            }
-                                        },
-                                        onBoost: {
-                                            store.boostItem(item)
-                                        },
-                                        onShare: {
-                                            if let obj: Any = item.rawAd ?? item.rawAdopt {
-                                                onShareItem?(obj)
-                                            }
-                                        },
-                                        onToggleVisibility: {
-                                            store.toggleVisibility(for: item)
-                                        },
-                                        onMarkSoldOrAdopted: {
-                                            store.markAsSoldOrAdopted(item)
-                                        },
-                                        onDelete: {
-                                            store.itemToDelete = item
-                                        }
+                                        isBusy: store.busyItemID == item.id,
+                                        actionsLocked: store.busyItemID != nil || store.isRefreshing || store.errorMessage != nil,
+                                        onDetails: { perform(.details(item)) },
+                                        onEdit: { perform(.edit(item)) },
+                                        onShare: { perform(.share(item)) },
+                                        onFeature: { workflow = .confirm(item, .feature) },
+                                        onManage: { workflow = .manage(item) }
                                     )
+                                    .padding(.horizontal, PPSpace.base)
                                 }
                             }
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 32)
+                        } header: {
+                            PPMyAdsFilterPillBar(store: store)
+                                .padding(.vertical, PPSpace.xs)
+                                .background(Color.ppBackground)
+                                .zIndex(1)
                         }
                     }
-                    .padding(.bottom, 24)
+                    .padding(.bottom, PPSpace.xxl)
                 }
                 .refreshable {
-                    store.loadData(silent: true)
+                    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                        store.loadData(silent: true) { continuation.resume() }
+                    }
                 }
             }
 
-            // Toast Banner
             if let toast = store.toastMessage {
-                HStack(spacing: 8) {
+                HStack(spacing: PPSpace.sm) {
                     Image(systemName: "checkmark.circle.fill")
-                        .foregroundColor(.green)
+                        .foregroundStyle(Color.ppSuccess)
+                        .accessibilityHidden(true)
                     Text(toast)
-                        .font(PPMyAdsFont.medium(size: 13, relativeTo: .footnote))
-                        .foregroundColor(.white)
+                        .font(PPMyAdsFont.medium(size: 14, relativeTo: .footnote))
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(Color.black.opacity(0.85))
-                .clipShape(Capsule())
-                .shadow(radius: 6)
-                .padding(.bottom, 24)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .onAppear {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-                        withAnimation {
-                            store.toastMessage = nil
-                        }
-                    }
+                .padding(PPSpace.md)
+                .background(Color.ppSurfaceElevated, in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous).strokeBorder(Color.ppSurfaceBorder))
+                .padding(.horizontal, PPSpace.base)
+                .padding(.bottom, PPSpace.lg)
+                .transition(reduceMotion ? .identity : .opacity)
+                .accessibilityElement(children: .combine)
+                .task(id: toast) {
+                    UIAccessibility.post(notification: .announcement, argument: toast)
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    guard !Task.isCancelled, store.toastMessage == toast else { return }
+                    store.toastMessage = nil
                 }
             }
         }
         .environment(\.layoutDirection, store.isArabic ? .rightToLeft : .leftToRight)
-        .alert(item: $store.itemToDelete) { item in
-            Alert(
-                title: Text(loc("myads_delete_confirm_title", alter: "تأكيد الحذف")),
-                message: Text(loc("myads_delete_confirm_msg", alter: "هل أنت متأكد من حذف هذا الإعلان نهائياً؟")),
-                primaryButton: .destructive(Text(loc("myads_delete_btn", alter: "حذف"))) {
-                    store.deleteItem(item)
-                },
-                secondaryButton: .cancel(Text(loc("myads_cancel_btn", alter: "إلغاء")))
-            )
+        .sheet(item: $workflow, onDismiss: finishWorkflow) { route in
+            workflowContent(route)
+                .environment(\.layoutDirection, store.isArabic ? .rightToLeft : .leftToRight)
         }
-        .actionSheet(isPresented: $store.showCreateSheet) {
-            ActionSheet(
-                title: Text(loc("myads_btn_add_new", alter: "أضف إعلان جديد")),
-                message: Text(loc("myads_cockpit_subtitle", alter: "اختر نوع الإعلان الذي ترغب بنشره في قطر")),
-                buttons: [
-                    .default(Text(loc("myads_action_add_classified", alter: "إعلان بيع أو طلب جديد"))) {
-                        onCreateAd?()
-                    },
-                    .default(Text(loc("myads_action_add_adoption", alter: "عرض حيوان أليف للتبني مجاناً"))) {
-                        onCreateAdopt?()
-                    },
-                    .cancel(Text(loc("myads_cancel_btn", alter: "إلغاء")))
-                ]
-            )
+        .alert(isPresented: Binding(
+            get: { store.actionError != nil },
+            set: { if !$0 { store.actionError = nil } }
+        )) {
+            Alert(title: Text(loc("Error")),
+                  message: Text(store.actionError ?? ""),
+                  dismissButton: .default(Text(loc("myads_ok"))) { store.actionError = nil })
         }
-        .onAppear {
-            store.loadData()
+        .onAppear { store.loadData(silent: true) }
+    }
+
+    @ViewBuilder private func workflowContent(_ route: PPMyAdsWorkflowRoute) -> some View {
+        let content = PPMyAdsWorkflowSheet(route: route, onClose: {
+            guard queuedAction == nil else { return }
+            workflow = nil
+        }, onFinish: { action in
+            guard queuedAction == nil else { return }
+            queuedAction = action
+            workflow = nil
+        })
+        if #available(iOS 16.0, *) {
+            content
+                .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+                .presentationDragIndicator(.visible)
+        } else {
+            content
         }
+    }
+
+    private func finishWorkflow() {
+        let action = queuedAction
+        queuedAction = nil
+        if let action { perform(action) }
+    }
+
+    private func perform(_ action: PPMyAdsRouteAction) {
+        switch action {
+        case .createAd:
+            onCreateAd?()
+        case .createAdoption:
+            onCreateAdopt?()
+        case .details(let item):
+            guard let current = store.items.first(where: { $0.id == item.id }) else {
+                store.actionError = loc("myads_action_refresh_required"); return
+            }
+            if let ad = current.rawAd { onOpenAdDetail?(ad) }
+            else if let pet = current.rawAdopt { onOpenAdoptDetail?(pet) }
+        case .edit(let item):
+            guard let current = store.items.first(where: { $0.id == item.id }), current.canEdit,
+                  store.busyItemID == nil, store.errorMessage == nil else {
+                store.actionError = loc("myads_action_refresh_required"); return
+            }
+            if let ad = current.rawAd { onEditAd?(ad) }
+            else if let pet = current.rawAdopt { onEditAdopt?(pet) }
+        case .share(let item):
+            guard let current = store.items.first(where: { $0.id == item.id }), current.canShare,
+                  store.busyItemID == nil, store.errorMessage == nil else {
+                store.actionError = loc("myads_action_refresh_required"); return
+            }
+            if let ad = current.rawAd { onShareItem?(ad) }
+            else if let pet = current.rawAdopt { onShareItem?(pet) }
+        case .mutate(let item, let mutation):
+            store.performMutation(mutation, expected: item)
+        }
+    }
+
+    private func loadError(_ message: String) -> some View {
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
+            Label(message, systemImage: "exclamationmark.circle")
+                .font(PPMyAdsFont.medium(size: 15, relativeTo: .body))
+                .foregroundStyle(Color.ppTextPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                store.loadData(silent: true)
+            } label: {
+                Label(loc("myads_retry"), systemImage: "arrow.clockwise")
+                    .font(PPMyAdsFont.bold(size: 15, relativeTo: .body))
+                    .foregroundStyle(Color.ppAccentText)
+                    .frame(minHeight: 44)
+            }
+            .buttonStyle(PPMyAdsCardButtonStyle())
+            .disabled(store.busyItemID != nil)
+        }
+        .padding(PPSpace.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.ppSurfaceElevated, in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
     }
 
     // MARK: - Header Bar
 
     private var headerBar: some View {
-        HStack(spacing: 12) {
-            // Dismiss / Back Button
-            Button(action: {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        HStack(alignment: .center, spacing: 10) {
+            Button {
                 onDismiss?()
-            }) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color.ppSurfaceElevated)
-                        .frame(width: 40, height: 40)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(Color.ppSurfaceBorder, lineWidth: 0.8)
-                        )
-
-                    Image(systemName: store.isArabic ? "chevron.right" : "chevron.left")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundColor(Color.ppTextPrimary)
-                }
+            } label: {
+                Image(systemName: "chevron.backward")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundColor(.ppTextPrimary)
+                    .frame(width: 44, height: 44)
+                    .background(Color.ppSurfaceElevated, in: RoundedRectangle(cornerRadius: 14))
             }
             .buttonStyle(PPMyAdsCardButtonStyle())
+            .accessibilityLabel(Text(loc("Back")))
 
-            // Title & Subtitle Cockpit
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 6) {
-                    Text(loc("myads_cockpit_title", alter: "مركز إدارة إعلاناتي"))
-                        .font(PPMyAdsFont.black(size: 18, relativeTo: .headline))
-                        .foregroundColor(Color.ppTextPrimary)
-                        .lineLimit(1)
+            Text(loc("myads_orion_title"))
+                .font(PPMyAdsFont.black(size: 25, relativeTo: .title2))
+                .foregroundColor(.ppTextPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button {
+                guard workflow == nil else { return }
+                UISelectionFeedbackGenerator().selectionChanged()
+                workflow = .create
+            } label: {
+                HStack(spacing: PPSpace.xs) {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.system(size: 20, weight: .medium))
+                        .accessibilityHidden(true)
+                    if !typeSize.isAccessibilitySize {
+                        Text(loc("myads_orion_add"))
+                            .font(PPMyAdsFont.bold(size: 16, relativeTo: .headline))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-
-                Text(loc("myads_cockpit_subtitle", alter: "لوحة التحكم الحية في إعلاناتك"))
-                    .font(PPMyAdsFont.medium(size: 11.5, relativeTo: .caption2))
-                    .foregroundColor(Color.ppTextSecondary)
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: 4)
-
-            // Prominent Header CTA: "+ أضف إعلان"
-            Button(action: {
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                store.showCreateSheet = true
-            }) {
-                HStack(spacing: 5) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 12, weight: .bold))
-
-                    Text(loc("myads_btn_add_new", alter: "أضف إعلان"))
-                        .font(PPMyAdsFont.bold(size: 13, relativeTo: .subheadline))
-                }
-                .foregroundColor(.white)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(
-                    LinearGradient(
-                        colors: [Color.ppPrimary, Color(red: 0.85, green: 0.22, blue: 0.38)],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
-                .clipShape(Capsule())
-                .shadow(color: Color.ppPrimary.opacity(0.35), radius: 6, x: 0, y: 3)
+                .foregroundStyle(Color.ppAccentText)
+                .padding(.horizontal, PPSpace.md)
+                .frame(minWidth: 44, minHeight: 44)
+                .background(Color.ppPrimary.opacity(0.10), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.ppPrimary.opacity(0.18), lineWidth: 1))
+                .contentShape(Capsule())
             }
             .buttonStyle(PPMyAdsCardButtonStyle())
+            .disabled(store.busyItemID != nil)
+            .accessibilityLabel(Text(loc("myads_btn_add_new")))
         }
         .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 10)
+        .padding(.vertical, 10)
+        .background(Color.ppBackground)
     }
+
+
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -1412,12 +1585,16 @@ public final class PPMyAdsNextGenHostingController: UIViewController, AddNewAdDe
                 PPOverlayCoordinator.pp_openDetail(for: ad, fromVC: self, routingNav: nil)
             },
             onOpenAdoptDetail: { [weak self] pet in
-                guard let self = self else { return }
+                guard let self = self, self.presentedViewController == nil else { return }
                 let viewer = AdoptPetDetailsViewController(model: pet)
                 self.present(viewer, animated: true)
             },
             onEditAd: { [weak self] ad in
-                guard let self = self else { return }
+                guard let self = self, self.presentedViewController == nil else { return }
+                guard UserManager.shared().isUserLoggedIn() else {
+                    self.store.actionError = loc("myads_sign_in_required")
+                    return
+                }
                 let editor = AddNewAd()
                 editor.mode = .edit
                 editor.editingAd = ad
@@ -1427,14 +1604,22 @@ public final class PPMyAdsNextGenHostingController: UIViewController, AddNewAdDe
                 self.present(nav, animated: true)
             },
             onEditAdopt: { [weak self] pet in
-                guard let self = self else { return }
+                guard let self = self, self.presentedViewController == nil else { return }
+                guard UserManager.shared().isUserLoggedIn() else {
+                    self.store.actionError = loc("myads_sign_in_required")
+                    return
+                }
                 let controller = AddAdoptPetHostingController(pet: pet, onDismiss: nil, onSuccess: { [weak self] in
                     self?.store.loadData(silent: false)
                 })
                 self.present(controller, animated: true)
             },
             onCreateAd: { [weak self] in
-                guard let self = self else { return }
+                guard let self = self, self.presentedViewController == nil else { return }
+                guard UserManager.shared().isUserLoggedIn() else {
+                    self.store.actionError = loc("myads_sign_in_required")
+                    return
+                }
                 let editor = AddNewAd()
                 editor.mode = .create
                 editor.delegate = self
@@ -1443,7 +1628,11 @@ public final class PPMyAdsNextGenHostingController: UIViewController, AddNewAdDe
                 self.present(nav, animated: true)
             },
             onCreateAdopt: { [weak self] in
-                guard let self = self else { return }
+                guard let self = self, self.presentedViewController == nil else { return }
+                guard UserManager.shared().isUserLoggedIn() else {
+                    self.store.actionError = loc("myads_sign_in_required")
+                    return
+                }
                 let controller = AddAdoptPetHostingController(pet: nil, onDismiss: nil, onSuccess: { [weak self] in
                     self?.store.loadData(silent: false)
                 })
@@ -1451,7 +1640,9 @@ public final class PPMyAdsNextGenHostingController: UIViewController, AddNewAdDe
             },
             onShareItem: { [weak self] item in
                 guard let self = self else { return }
-                PPAdSharingHelper.shareItem(item, from: self)
+                if !PPAdSharingHelper.shareMyListing(item, from: self) {
+                    self.store.actionError = loc("myads_share_unavailable")
+                }
             }
         )
 

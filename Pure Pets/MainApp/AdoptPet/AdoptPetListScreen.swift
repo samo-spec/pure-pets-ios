@@ -708,7 +708,11 @@ private struct AdoptPetList_iPhone: View {
                 }
                 .padding(.top, PPSpace.sm)
 
-                LazyVStack(spacing: PPSpace.md) {
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: PPSpace.sm, alignment: .top),
+                                   count: dynamicTypeSize.isAccessibilitySize ? 1 : 2),
+                    spacing: PPSpace.sm
+                ) {
                     ForEach(store.filteredPets.dropFirst(), id: \.documentID) { pet in
                         Button(action: {
                             AdoptHaptics.impactLight()
@@ -1400,64 +1404,50 @@ private struct AdoptPetCompanionCard: View {
 
     var body: some View {
         Group {
-            if isCompact && !dynamicTypeSize.isAccessibilitySize {
-                // Horizontal Split on iPhone
-                HStack(spacing: 12) {
+            if isCompact {
+                VStack(alignment: .leading, spacing: PPSpace.sm) {
                     AdoptPetMediaView(pet: pet)
-                        .frame(width: 108, height: 116)
+                        .aspectRatio(1, contentMode: .fit)
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(adoptPetTitle(pet))
-                            .font(AdoptFont.bold(17, relativeTo: .headline))
-                            .foregroundStyle(Color.ppTextPrimary)
-                            .lineLimit(1)
+                    Text(adoptPetTitle(pet))
+                        .font(AdoptFont.bold(18, relativeTo: .headline))
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .lineLimit(1)
 
-                        HStack(spacing: 3) {
-                            Image(systemName: "mappin.and.ellipse")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(Color.ppAdoptionInk)
-                            Text(adoptPetSubtitle(pet))
-                                .font(AdoptFont.medium(12, relativeTo: .caption))
-                                .foregroundStyle(Color.ppTextSecondary)
-                                .lineLimit(1)
-                        }
+                    Text(adoptPetSubtitle(pet))
+                        .font(AdoptFont.medium(12, relativeTo: .caption))
+                        .foregroundStyle(Color.ppTextSecondary)
+                        .lineLimit(2, reservesSpace: true)
 
-                        let facts = adoptPetFacts(pet)
-                        if !facts.isEmpty {
-                            HStack(spacing: 4) {
-                                ForEach(facts.prefix(2)) { fact in
-                                    HStack(spacing: 3) {
-                                        Image(systemName: fact.symbol)
-                                            .font(.system(size: 9, weight: .bold))
-                                            .foregroundStyle(Color.ppAdoptionInk)
-                                        Text(fact.title)
-                                            .font(AdoptFont.medium(11, relativeTo: .caption2))
-                                    }
-                                    .foregroundStyle(Color.ppTextPrimary)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 3)
-                                    .background(Color.ppSurface, in: Capsule())
-                                    .overlay { Capsule().strokeBorder(Color.ppBorder, lineWidth: 0.75).allowsHitTesting(false) }
-                                }
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(["gender", "age"], id: \.self) { key in
+                            if let fact = adoptPetFacts(pet).first(where: { $0.id == key }) {
+                                Label(fact.title, systemImage: fact.symbol)
+                                    .foregroundStyle(Color.ppTextSecondary)
+                                    .lineLimit(1)
+                            } else {
+                                Text(" ").accessibilityHidden(true)
                             }
                         }
-
-                        Spacer(minLength: 2)
-
-                        HStack(spacing: 3) {
-                            Text(PPAdoptLang("adopt_list_view_profile"))
-                                .font(AdoptFont.bold(12, relativeTo: .caption))
-                            Image(systemName: "chevron.forward")
-                                .font(.system(size: 9, weight: .bold))
-                        }
-                        .foregroundStyle(Color.ppAdoptionInk)
                     }
-                    .padding(.vertical, PPSpace.sm)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .font(AdoptFont.medium(12, relativeTo: .caption))
+
+                    HStack(spacing: 4) {
+                        Text(PPAdoptLang("adopt_list_view_profile"))
+                            .font(AdoptFont.bold(13, relativeTo: .subheadline))
+                        Image(systemName: "chevron.forward")
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                    .foregroundStyle(Color.ppAdoptionInk)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(Color.ppAdoptionInk.opacity(0.35), lineWidth: 1)
+                    }
                 }
                 .padding(PPSpace.sm)
-                .frame(minHeight: 132)
+                .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 // Vertical Card on iPad
                 VStack(alignment: .leading, spacing: 0) {
@@ -1777,6 +1767,7 @@ private struct AdoptTipsCard: View {
 
 private struct AdoptPetSkeletonView: View {
     let isPad: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var shimmerPhase: CGFloat = -1.0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1799,19 +1790,23 @@ private struct AdoptPetSkeletonView: View {
                 }
                 .skeletonCard(cornerRadius: PPCorner.hero)
 
-                // Row Skeletons
-                ForEach(0..<3, id: \.self) { _ in
-                    HStack(spacing: 0) {
-                        skeletonBox(width: 120, height: 130)
-                        VStack(alignment: .leading, spacing: PPSpace.xs) {
-                            skeletonBox(width: 120, height: 16)
-                            skeletonBox(width: 80, height: 12)
-                            Spacer()
-                            skeletonBox(width: 90, height: 12)
+                // Companion grid skeletons
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: PPSpace.sm),
+                                         count: dynamicTypeSize.isAccessibilitySize ? 1 : 2),
+                          spacing: PPSpace.sm) {
+                    ForEach(0..<4, id: \.self) { _ in
+                        VStack(alignment: .leading, spacing: PPSpace.sm) {
+                            RoundedRectangle(cornerRadius: 16)
+                                .fill(Color.ppAdoptionSoftSurface)
+                                .aspectRatio(1, contentMode: .fit)
+                            skeletonBox(width: 90, height: 18)
+                            skeletonBox(height: 32)
+                            skeletonBox(width: 70, height: 32)
+                            skeletonBox(height: 44)
                         }
-                        .padding(PPSpace.base)
+                        .padding(PPSpace.sm)
+                        .skeletonCard(cornerRadius: PPCorner.card)
                     }
-                    .skeletonCard(cornerRadius: PPCorner.card)
                 }
             } else {
                 // iPad Multi-Column Skeletons

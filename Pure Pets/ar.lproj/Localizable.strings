@@ -1963,7 +1963,7 @@
 
 "payment_load_methods_failed" = "تعذر تحميل طرق الدفع المحفوظة. يمكنك اختيار إحدى طرق الدفع المدمجة.";
 "auth_register_required_subtitle" = "تحتاج إلى التسجيل للمتابعة.";
-"checkout_failed_title" = "فشل إتمام الدفع";
+"checkout_failed_title" = "تعذّر إتمام الطلب";
 "order_placed_title" = "تم إنشاء الطلب";
 "order_paid_success_subtitle" = "تمت عملية الدفع بنجاح.";
 
@@ -3585,6 +3585,10 @@
 "premium_seller_on_platform" = "بائع متميز على المنصة";
 "View_Profile" = "استكشف كل منتجات البائع";
 "provider_marketplace_title" = "المتجر";
+"product_provider" = "مزوّد المنتج";
+"open_provider_profile" = "فتح ملف المزوّد";
+"provider_profile_unavailable_title" = "المزوّد غير متاح";
+"provider_profile_unavailable" = "تعذّر تحميل ملف المزوّد. يُرجى المحاولة مرة أخرى.";
 "provider_companies_title_marketplace" = "سوق المزودين";
 "provider_marketplace_hero_title" = "مزودون موثوقون\nلكل احتياجات حيوانك";
 "home_marketplace_hero_eyebrow" = "المتجر";
@@ -5377,6 +5381,7 @@
 "community_application_reason_message" = "اكتب سببًا واضحًا. سيظهر لمقدم الطلب ويُسجل مع هذا القرار.";
 "community_application_reason_submit" = "متابعة";
 "community_application_action_start_review" = "بدء المراجعة";
+"community_application_action_respond_questions" = "الإجابة عن الأسئلة الإضافية";
 "community_application_action_request_questions" = "طلب معلومات إضافية";
 "community_application_action_schedule_meet" = "ترتيب لقاء تعارف";
 "community_application_action_request_home_check" = "طلب معاينة المنزل";
@@ -6696,3 +6701,101 @@
 "ad_media_delete_photo" = "حذف الصورة رقم %@";
 "ad_media_count" = "%@ من %@";
 "order_courier_company_line" = "%1$@: %2$@";
+
+// إظهار هوية مزوّدي المنتجات
+"settings_marketplace_preferences_title" = "السوق";
+"settings_show_product_providers_title" = "إظهار مزوّدي المنتجات";
+"settings_show_product_providers_subtitle" = "إظهار هوية مزوّد المنتج أعلى صور المنتجات المتاحة.";
+"settings_show_product_providers_unavailable" = "هذه الميزة غير متاحة حاليًا. سيتم الاحتفاظ بتفضيلك.";
+"settings_show_product_providers_admin_disabled_hint" = "يتحكم تطبيق بيور بتس حاليًا في إتاحة عرض مزوّدي المنتجات.";
+
+// ORION My Listings
+"myads_orion_title" = "إعلاناتي";
+"myads_orion_add" = "إضافة";
+"myads_orion_overview" = "نظرة عامة";
+"myads_orion_review_hidden" = "قيد المراجعة / مخفي";
+"myads_orion_boost" = "تمييز الإعلان";
+"myads_orion_shares" = "المشاركات";
+
+/* My Ads workflow */
+"myads_action_failed" = "تعذّر تحديث الإعلان. حدّث القائمة وحاول مرة أخرى.";
+"myads_action_refresh_required" = "تغيّرت حالة الإعلان أو أنه غير جاهز. حدّث القائمة وحاول مرة أخرى.";
+"myads_archive_listing" = "أرشفة عرض التبني";
+"myads_close_applications" = "إغلاق طلبات التبني";
+"myads_reopen_applications" = "إعادة فتح طلبات التبني";
+"myads_confirm_adopted" = "أكمل التبني بعد وصول الطلب المختار إلى مرحلة التسليم. سيتم التحقق من الأهلية قبل التحديث.";
+"myads_confirm_archive" = "أرشف عرض التبني وأوقف ظهوره للعامة مع الاحتفاظ بسجله.";
+"myads_confirm_close" = "أوقف استقبال طلبات تبنٍ جديدة لهذا العرض.";
+"myads_confirm_reopen" = "اسمح باستقبال طلبات تبنٍ جديدة لهذا العرض مرة أخرى.";
+"myads_confirm_feature" = "اطلب تمييز هذا الإعلان النشط. لن يتم إجراء أي عملية دفع هنا.";
+"myads_confirm_hide" = "أخفِ الإعلان عن العامة. يمكنك إظهاره مرة أخرى إذا كان مؤهلاً.";
+"myads_confirm_show" = "أظهر الإعلان للعامة مرة أخرى إذا كان مؤهلاً.";
+"myads_confirm_sold" = "حدّد الإعلان على أنه تم بيعه حتى لا يظهر كمتاح.";
+"myads_create_adoption_detail" = "اعرض حيوانًا أليفًا للتبني المجاني عبر إجراءات التبني المحمية.";
+"myads_create_choose" = "اختر نوع الإعلان الذي ترغب في نشره.";
+"myads_create_classified_detail" = "أنشئ إعلان بيع أو طلب لحيوان أليف أو مستلزمات.";
+"myads_created_format" = "تاريخ الإنشاء: %@";
+"myads_load_failed" = "تعذّر تحديث بعض الإعلانات. أعد المحاولة قبل إجراء أي تغييرات.";
+"myads_manage_listing" = "إدارة الإعلان";
+"myads_no_management_actions" = "لا تتوفر إجراءات إدارة في هذه الحالة.";
+"myads_ok" = "حسنًا";
+"myads_retry" = "إعادة المحاولة";
+"myads_share_unavailable" = "لا يمكن مشاركة الإعلان في حالته الحالية.";
+"myads_sign_in_required" = "سجّل الدخول لإدارة إعلاناتك.";
+"myads_status_expired" = "منتهي الصلاحية";
+"myads_status_unavailable" = "غير متاح";
+"myads_toast_archived" = "تمت أرشفة العرض";
+"myads_type_adoption" = "عرض تبنٍ";
+"myads_type_classified" = "إعلان مبوّب";
+"myads_untitled" = "إعلان بدون عنوان";
+"myads_working" = "جارٍ التنفيذ…";
+"myads_empty_archive_detail" = "لا توجد إعلانات قيد المراجعة أو في حالات غير نشطة.";
+"myads_empty_context_detail" = "أنشئ إعلانًا أو اختر تصفية أخرى.";
+"myads_show_all" = "عرض كل الإعلانات";
+
+"profile_photo_actions_title" = "الصورة الشخصية";
+"profile_photo_actions_subtitle" = "اختر طريقة تحديث صورتك الشخصية.";
+"profile_photo_remove" = "إزالة الصورة";
+"profile_photo_remove_confirm" = "هل تريد إزالة صورتك الشخصية الحالية؟ ستظهر الصورة الافتراضية، ولن تتأثر تعديلات الملف الأخرى.";
+"profile_photo_discard_confirm" = "هل تريد إلغاء الصورة المحددة؟";
+"profile_photo_remove_failed" = "تعذّرت إزالة الصورة بالكامل. يرجى المحاولة مرة أخرى.";
+"profile_photo_removed" = "تمت إزالة الصورة الشخصية";
+
+// ORION Favorites Library
+"myitems_orion_library" = "عناصرك المحفوظة";
+"myitems_orion_products" = "منتجات";
+"myitems_orion_remove_title" = "إزالة من المفضلة؟";
+"myitems_orion_remove_message" = "سيُزال هذا العنصر من مفضلتك فقط، ولن يُحذف الإعلان نفسه.";
+"myitems_orion_keep" = "إبقاء في المفضلة";
+"myitems_orion_remove" = "إزالة من المفضلة";
+"myitems_orion_remove_failed" = "تعذرت إزالة العنصر. يرجى المحاولة مرة أخرى.";
+"myitems_orion_removed" = "تمت الإزالة من المفضلة";
+"myitems_orion_cart_failed" = "تعذرت إضافة العنصر إلى السلة. يرجى المحاولة مرة أخرى.";
+"myitems_orion_empty_adoption" = "احفظ الحيوانات التي ترغب في تبنيها لتجدها هنا.";
+"myitems_orion_empty_products" = "احفظ الأطعمة والمستلزمات التي تعجبك لتجدها هنا.";
+"myitems_orion_empty_ads" = "احفظ الإعلانات التي ترغب في الرجوع إليها لتجدها هنا.";
+"myitems_orion_cart_update_failed" = "تعذر تحديث سلتك. يرجى المحاولة مرة أخرى.";
+"user_menu_completion_avatar" = "صورة الملف الشخصي";
+"home_companion_all_scope_detail" = "استكشف دون تصفية حسب الفئة";
+
+// Universal cell favorites
+"universal_favorite_add" = "إضافة إلى المفضلة";
+"universal_favorite_add_title" = "إضافة إلى المفضلة؟";
+"universal_favorite_add_message" = "احفظ هذا العنصر في مفضلتك لتتمكن من العثور عليه لاحقًا.";
+"universal_favorite_added" = "تمت الإضافة إلى المفضلة";
+"universal_favorite_add_failed" = "تعذرت إضافة العنصر إلى المفضلة. يرجى المحاولة مرة أخرى.";
+"universal_favorite_read_failed" = "تعذر التحقق من مفضلتك. يرجى المحاولة مرة أخرى.";
+"universal_favorite_manage" = "إدارة المفضلة";
+"checkout_store_stock_refresh_required" = "يتم تحديث توفر المنتجات في المتجر. يرجى تحديث سلة التسوق والمحاولة مرة أخرى.";
+
+// ORION Cart branch recovery
+"cart_branch_orion_save" = "حفظ لوقت لاحق";
+"cart_branch_orion_remove" = "إزالة الأصناف";
+"cart_branch_orion_blocked_detail" = "الأصناف غير المتوفرة: %ld. احفظها أو أزلها لمتابعة الدفع.";
+"cart_branch_orion_save_hint" = "نقل الأصناف غير المتوفرة إلى قائمة المحفوظات.";
+"cart_branch_orion_remove_hint" = "إزالة الأصناف غير المتوفرة من سلتك.";
+"cart_branch_orion_remove_confirm_title" = "إزالة الأصناف غير المتوفرة؟";
+"cart_branch_orion_remove_confirm_detail" = "ستُزال من سلتك فقط الأصناف غير المتوفرة حالياً في هذا الفرع.";
+"cart_branch_orion_checkout_detail" = "الأصناف غير المتوفرة: %ld في %@. احفظها لوقت لاحق أو أزلها للمتابعة.";
+"cart_branch_orion_signin" = "سجّل الدخول لحفظ الأصناف لوقت لاحق.";
+"cart_branch_orion_remaining" = "لا تزال بعض الأصناف غير المتوفرة في سلتك. يرجى المحاولة مرة أخرى.";

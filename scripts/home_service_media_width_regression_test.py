@@ -17,8 +17,9 @@ class HomeServiceMediaWidthTests(unittest.TestCase):
         self.assertIn(".frame(width: width)", rail)
 
     def test_media_uses_width_not_height_proposal(self):
-        self.assertIn("cardWidth.isFinite, cardWidth > 6", HELPER)
-        self.assertIn("let mediaWidth = cardWidth - 6", HELPER)
+        self.assertIn("let totalHorizontalInset = 2 * (3 + PPUniversalCardMetrics.serviceMediaHorizontalInset)", HELPER)
+        self.assertIn("cardWidth.isFinite, cardWidth > totalHorizontalInset", HELPER)
+        self.assertIn("let mediaWidth = cardWidth - totalHorizontalInset", HELPER)
         self.assertIn("self.frame(width: mediaWidth,", HELPER)
         self.assertIn("height: mediaWidth / HomeUniversalCardSizing.discoverServiceMediaAspectRatio", HELPER)
         self.assertNotIn(".aspectRatio(", HELPER)
@@ -37,7 +38,11 @@ class HomeServiceMediaWidthTests(unittest.TestCase):
         self.assertIn("ViewThatFits(in: .vertical)", SERVICE)
 
     def test_unchanged_non_service_scope(self):
-        self.assertIn("isHomeDiscoverServicesShelf && (card.kind == .service || card.context == .forServices)", CARD)
+        self.assertIn("card.kind == .service || card.context == .forServices", CARD)
+        self.assertIn("isHomeDiscoverServicesShelf && isServiceMedia", CARD)
+        self.assertIn("isServiceMedia ? PPUniversalCardMetrics.serviceMediaCornerRadius : PPUniversalCardMetrics.mediaCornerRadius", CARD)
+        self.assertIn(".padding(.horizontal, isServiceMedia ? PPUniversalCardMetrics.serviceMediaHorizontalInset : 0)", CARD)
+        self.assertIn(".padding(.horizontal, PPUniversalCardMetrics.serviceMediaHorizontalInset)", SERVICE)
         self.assertIn("isHomeFeedShelf && isHomeDiscoverServicesShelf", SERVICE)
         self.assertIn("self.frame(height: defaultHeight)", HELPER)
         self.assertIn(".scaledToFill()", SERVICE)
