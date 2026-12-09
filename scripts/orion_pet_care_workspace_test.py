@@ -21,6 +21,18 @@ class CareWorkspace(unittest.TestCase):
         self.assertIn("[_finderStack addArrangedSubview:intro]",s)
         self.assertIn("[_stateStack addArrangedSubview:_alternateButton]",s)
         self.assertIn("[_stateIcon.centerXAnchor constraintEqualToAnchor:iconLine.centerXAnchor]",s)
+    def test_top_deck_is_full_bleed_and_begins_at_host_safe_area(self):
+        view=(CARE/"PPPetCareDiscoveryView.m").read_text()
+        controller=(CARE/"PPPetCareViewController.m").read_text()
+        self.assertIn("[_stack.topAnchor constraintEqualToAnchor:self.topAnchor]",view)
+        self.assertNotIn("[_stack.topAnchor constraintEqualToAnchor:self.topAnchor constant:8.0]",view)
+        self.assertIn("_contentWidthConstraint.constant = width;",view)
+        self.assertIn("CGFloat contentWidth = MIN(920.0, MAX(1.0, width - 2.0 * PPSpaceBase));",view)
+        self.assertIn("[_deckStack.topAnchor constraintEqualToAnchor:_finderConsoleSurface.topAnchor]",view)
+        self.assertIn("[_deckStack.centerXAnchor constraintEqualToAnchor:_finderConsoleSurface.centerXAnchor]",view)
+        self.assertIn("_deckContentWidthConstraint.constant = contentWidth;",view)
+        self.assertIn("[self.collectionView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor]",controller)
+
     def test_motion_is_interruptible_and_accessible(self):
         s=(CARE/"PPPetCareDiscoveryView.m").read_text()
         self.assertIn("pp_updateSectionIndicatorAnimated:",s)

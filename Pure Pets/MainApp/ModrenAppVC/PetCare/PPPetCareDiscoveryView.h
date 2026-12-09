@@ -29,6 +29,7 @@ typedef NS_ENUM(NSInteger, PPPetCareDiscoveryState) {
 @property (nonatomic, strong, readonly) UIImageView *careMark;
 @property (nonatomic, strong, readonly, nullable) LOTAnimationView *careLottieView;
 @property (nonatomic, strong, readonly) UIView *careContainer;
+- (void)installDeckBackButton:(UIButton *)back cartButton:(UIButton *)cart title:(NSString *)title;
 - (void)resumeCareAnimationIfNeeded;
 - (void)configureForSection:(PPPetCareInitialSection)section
                   kindName:(nullable NSString *)kindName

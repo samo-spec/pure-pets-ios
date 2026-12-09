@@ -88,6 +88,7 @@ struct PPHubTopTabsView: View {
             }
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("notificationsHub.tab.\(item.id)")
         .accessibilityLabel(item.title)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: isSelected)

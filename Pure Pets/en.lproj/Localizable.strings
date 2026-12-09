@@ -5717,6 +5717,10 @@
 "home_companion_switch" = "Switch";
 "home_companion_switch_a11y" = "Change Home’s companion";
 "home_companion_add_detail" = "Their profile and everyday care, together";
+"home_companion_switch_subtitle" = "Choose the companion who shapes your Home experience.";
+"home_companion_active_badge" = "Current companion";
+"home_companion_all_scope_active_badge" = "Current browsing scope";
+"home_companion_manage_pets_hint" = "Open your companion profiles to manage them.";
 
 /* Pet Care — discovery and recovery */
 "pet_care_discovery_title" = "Care starts here";
@@ -6459,6 +6463,9 @@
 "order_success_title" = "Order placed successfully";
 "order_success_subtitle" = "Thank you for shopping with Pure Pets.";
 "order_success_reference" = "Order reference";
+"order_success_copy_reference" = "Copy order reference";
+"order_success_copy_reference_hint" = "Copies the order reference to your clipboard.";
+"order_success_reference_copied" = "Order reference copied";
 "order_success_payment_label" = "Payment";
 "order_success_payment_unknown" = "Your order has been placed. Check your order details for the latest payment status.";
 "order_success_next_steps" = "What happens next";
@@ -6466,6 +6473,7 @@
 "order_success_preparation" = "Next: preparation by the provider";
 "order_success_delivery" = "Then: delivery and handover";
 "order_success_tracking_hint" = "Open your order for the latest confirmed progress and delivery updates.";
+"order_success_journey_subtitle" = "We’ll guide you through every stage until your order arrives.";
 "order_success_home" = "Back to Home";
 
 "profile_workspace_unsaved" = "Unsaved changes — tap Save to apply.";
@@ -6774,6 +6782,7 @@
 "profile_photo_remove_confirm" = "Remove your current profile photo? Your default avatar will be shown. Other profile changes will remain untouched.";
 "profile_photo_discard_confirm" = "Discard the selected photo?";
 "profile_photo_remove_failed" = "The photo could not be removed completely. Please try again.";
+"profile_photo_upload_failed" = "Your profile photo could not be uploaded. Check your connection and try again.";
 "profile_photo_removed" = "Profile photo removed";
 
 // ORION Favorites Library

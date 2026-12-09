@@ -68,6 +68,7 @@ final class PPAccessoryViewerStore: ObservableObject {
     private var accessory: PetAccessory?
     private weak var presenter: UIViewController?
     private var didLoad = false
+    private var didStartSupplementaryLoads = false
     private var successResetTask: Task<Void, Never>?
     private var checkoutTask: Task<Void, Never>?
     private var preparedCheckoutCartQuantity: Int?
@@ -88,6 +89,21 @@ final class PPAccessoryViewerStore: ObservableObject {
         self.presenter = presenter
         self.contentScope = contentScope
         self.initialFamilyID = accessory?.productFamilyId ?? ""
+
+        // The tapped product is already available locally. Build its first-frame
+        // presentation model before the UIKit push starts instead of showing a
+        // loading shell and waiting for SwiftUI's post-appearance task.
+        if let accessory {
+            self.snapshot = PPAccessoryViewerSnapshot(accessory: accessory)
+            self.phase = .loaded
+        } else {
+            self.phase = .failed(
+                message: PPAccessoryViewerL10n.text(
+                    "accessory_view_unavailable_message"
+                )
+            )
+        }
+
         cartObserver = NotificationCenter.default.addObserver(
             forName: Notification.Name("CartUpdated"),
             object: nil,
@@ -110,9 +126,18 @@ final class PPAccessoryViewerStore: ObservableObject {
         }
     }
 
+    /// Remote product media waits for the UIKit push to finish. Quick-add is
+    /// presented by SwiftUI and therefore remains immediately eligible to load.
+    var shouldLoadRemoteMedia: Bool {
+        contentScope == .quickAdd || hostTransitionDidComplete
+    }
+
     func markHostTransitionDidComplete() {
         guard !hostTransitionDidComplete else { return }
         hostTransitionDidComplete = true
+        if didLoad {
+            startSupplementaryLoadsIfNeeded()
+        }
     }
 
     func load() async {
@@ -131,15 +156,28 @@ final class PPAccessoryViewerStore: ObservableObject {
             return
         }
 
-        let resolvedSnapshot = PPAccessoryViewerSnapshot(
-            accessory: accessory
-        )
-        snapshot = resolvedSnapshot
+        if snapshot == nil {
+            snapshot = PPAccessoryViewerSnapshot(accessory: accessory)
+            phase = .loaded
+        }
         refreshCartState()
-        phase = .loaded
 
-        let urls = resolvedSnapshot.media.compactMap(\.imageURL)
-        PPAccessoryViewerLegacyBridge.prefetch(urls: urls)
+        // Do not start Firebase reads/listeners or image prefetch while UIKit is
+        // animating the product-detail push. Quick-add is a sheet owned by SwiftUI
+        // and has no AccessViewerVC transition callback, so it starts immediately.
+        guard contentScope == .quickAdd || hostTransitionDidComplete else {
+            return
+        }
+        startSupplementaryLoadsIfNeeded()
+    }
+
+    private func startSupplementaryLoadsIfNeeded() {
+        guard !didStartSupplementaryLoads, let snapshot else { return }
+        didStartSupplementaryLoads = true
+
+        PPAccessoryViewerLegacyBridge.prefetch(
+            urls: snapshot.media.compactMap(\.imageURL)
+        )
         loadOwner()
         loadSuggestions()
         loadFavorite()
@@ -787,6 +825,15 @@ final class PPAccessoryViewerStore: ObservableObject {
 
     func resume() {
         guard didLoad else { return }
+
+        if !didStartSupplementaryLoads {
+            guard contentScope == .quickAdd || hostTransitionDidComplete else {
+                return
+            }
+            startSupplementaryLoadsIfNeeded()
+            return
+        }
+
         if checkoutPhase == .openingPayment {
             checkoutPhase = .ready
             preparedCheckoutCartQuantity = nil
@@ -795,8 +842,12 @@ final class PPAccessoryViewerStore: ObservableObject {
             cartPhase = .ready
         }
         refreshCartState()
-        loadFavorite()
-        if contentScope == .quickAdd && resolvedFamilyID == nil {
+        if favoritePhase != .loading {
+            loadFavorite()
+        }
+        if contentScope == .quickAdd &&
+            resolvedFamilyID == nil &&
+            variantsPhase != .loading {
             loadVariants()
         }
         if liveRegistration == nil {

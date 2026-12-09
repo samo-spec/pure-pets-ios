@@ -2636,10 +2636,21 @@ static CGFloat PPProfileBottomBarClearance(void) {
                         updates[FUUpdateKeyPhotoURL] = url.absoluteString;
                         updates[@"UserImageUrl"] = url.absoluteString;
                         updates[@"photoURL"] = url.absoluteString;
-                    } else if (err) {
-                        NSLog(@"Avatar upload failed, continuing without new avatar: %@", err.localizedDescription);
+                        commitUpdates();
+                        return;
                     }
-                    commitUpdates();
+
+                    // An avatar is part of this save. Never report success for the
+                    // remaining fields while silently dropping the selected photo.
+                    didCompleteSave = YES;
+                    NSLog(@"[ProfileVC] Avatar upload failed: %@",
+                          err.localizedDescription ?: @"Storage returned no download URL.");
+                    [self pp_setProfileSaving:NO];
+                    [PPHUD dismiss];
+                    [PPAlertHelper showErrorIn:self
+                                         title:kLang(@"StatusSaveFailed")
+                                      subtitle:kLang(@"profile_photo_upload_failed")];
+                    return;
                 });
             }];
             return;
@@ -3022,16 +3033,44 @@ static CGFloat PPProfileBottomBarClearance(void) {
         return;
     }
 
-    NSData *jpeg = UIImageJPEGRepresentation(image, 0.82);
-    if (!jpeg) {
-        if (completion) {
-            completion(nil, [NSError errorWithDomain:@"app.profile" code:-2 userInfo:@{NSLocalizedDescriptionKey: kLang(@"error_could_not_encode_image")}]);
-        }
+    // Match the Storage rule's 10 MB ceiling before starting the upload.
+    UIImage *uploadImage = image;
+    CGFloat maxPixel = 1200.0;
+    CGFloat sourcePixelWidth = image.size.width * image.scale;
+    CGFloat sourcePixelHeight = image.size.height * image.scale;
+    CGFloat maxDimension = MAX(sourcePixelWidth, sourcePixelHeight);
+    if (maxDimension > maxPixel) {
+        CGFloat scale = maxPixel / maxDimension;
+        CGSize targetSize = CGSizeMake(
+            MAX(1.0, round(sourcePixelWidth * scale)),
+            MAX(1.0, round(sourcePixelHeight * scale))
+        );
+        UIGraphicsBeginImageContextWithOptions(targetSize, NO, 1.0);
+        [image drawInRect:CGRectMake(0.0, 0.0, targetSize.width, targetSize.height)];
+        UIImage *resizedImage = UIGraphicsGetImageFromCurrentImageContext();
+        UIGraphicsEndImageContext();
+        if (resizedImage) uploadImage = resizedImage;
+    }
+
+    NSUInteger maxUploadBytes = 9 * 1024 * 1024;
+    CGFloat compression = 0.82;
+    NSData *jpeg = UIImageJPEGRepresentation(uploadImage, compression);
+    while (jpeg.length > maxUploadBytes && compression > 0.35) {
+        compression = MAX(0.35, compression - 0.08);
+        jpeg = UIImageJPEGRepresentation(uploadImage, compression);
+    }
+    if (jpeg.length == 0 || jpeg.length > maxUploadBytes) {
+        NSError *encodingError = [NSError errorWithDomain:@"app.profile"
+                                                     code:-2
+                                                 userInfo:@{NSLocalizedDescriptionKey: kLang(@"profile_photo_upload_failed")}];
+        if (completion) completion(nil, encodingError);
         return;
     }
 
-    NSString *fileName = [NSString stringWithFormat:@"avatar_%@", @((long long)(NSDate.date.timeIntervalSince1970 * 1000))];
-    NSString *path = [NSString stringWithFormat:@"users/%@/%@.jpg", userID, fileName];
+    // User profile images must live under UsersImages/{uid}; this is the
+    // owner-scoped path explicitly allowed by the deployed Storage rules.
+    NSString *fileName = [NSString stringWithFormat:@"avatar_%@.jpg", [[NSUUID UUID] UUIDString]];
+    NSString *path = [NSString stringWithFormat:@"UsersImages/%@/%@", userID, fileName];
 
     FIRStorage *storage = [FIRStorage storage];
     FIRStorageReference *ref = [[storage reference] child:path];

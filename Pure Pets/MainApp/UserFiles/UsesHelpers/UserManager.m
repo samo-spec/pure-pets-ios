@@ -1898,7 +1898,7 @@ static AppDelegate *PPUserNotificationV2AppDelegate(void)
             imageData = UIImageJPEGRepresentation(imageToUpload, compression);
         }
     }
-    // Get storage reference path: "users/<uid>/avatar.jpg"
+    // User profile images are owned under UsersImages/{uid}, matching Storage rules.
     NSString *uid = [FIRAuth auth].currentUser.uid;
     if (!uid) {
         NSError *err = [NSError errorWithDomain:FUErrorDomain code:FUErrorCodeInvalidCredentials userInfo:@{NSLocalizedDescriptionKey: @"No user logged in for image upload."}];
@@ -1907,8 +1907,10 @@ static AppDelegate *PPUserNotificationV2AppDelegate(void)
     }
     NSString *imageName = @"avatar.jpg";
     FIRStorageReference *storageRef = [[FIRStorage storage] reference];
-    FIRStorageReference *avatarRef = [[storageRef child:@"users"] child:[NSString stringWithFormat:@"%@/%@", uid, imageName]];
-    FIRStorageUploadTask *uploadTask = [avatarRef putData:imageData metadata:nil completion:^(FIRStorageMetadata *metadata, NSError *error) {
+    FIRStorageReference *avatarRef = [storageRef child:[NSString stringWithFormat:@"UsersImages/%@/%@", uid, imageName]];
+    FIRStorageMetadata *metadata = [FIRStorageMetadata new];
+    metadata.contentType = @"image/jpeg";
+    FIRStorageUploadTask *uploadTask = [avatarRef putData:imageData metadata:metadata completion:^(FIRStorageMetadata *metadata, NSError *error) {
         if (error) {
             NSLog(@"[UserManager] Avatar upload failed: %@", error);
             if (completion) completion(nil, error);
@@ -2046,8 +2048,8 @@ static AppDelegate *PPUserNotificationV2AppDelegate(void)
         if (completion) completion(nil, err);
         return;
     }
-    // We assume avatar stored at users/<uid>/avatar.jpg
-    FIRStorageReference *avatarRef = [[[FIRStorage storage] reference] child:[NSString stringWithFormat:@"users/%@/avatar.jpg", userUID]];
+    // Keep this helper aligned with uploadUserAvatar and the UsersImages rule.
+    FIRStorageReference *avatarRef = [[[FIRStorage storage] reference] child:[NSString stringWithFormat:@"UsersImages/%@/avatar.jpg", userUID]];
     [avatarRef downloadURLWithCompletion:^(NSURL * _Nullable URL, NSError * _Nullable error) {
         if (error) {
             if (completion) completion(nil, error);
@@ -3294,12 +3296,14 @@ static NSMutableDictionary<NSString*, UserModel*> *userCacheByUID;
         return;
     }
 
-    // Storage path: users/{uid}/{imageName}
+    // Keep user-owned images inside the owner-scoped Storage rules path.
     FIRStorageReference *root = [[FIRStorage storage] reference];
-    NSString *path = [NSString stringWithFormat:@"users/%@/%@", authUser.uid, imageName];
+    NSString *path = [NSString stringWithFormat:@"UsersImages/%@/%@", authUser.uid, imageName];
     FIRStorageReference *ref = [root child:path];
+    FIRStorageMetadata *metadata = [FIRStorageMetadata new];
+    metadata.contentType = @"image/jpeg";
 
-    [ref putData:imageData metadata:nil
+    [ref putData:imageData metadata:metadata
                                    completion:^(FIRStorageMetadata *metadata, NSError *error) {
         if (error) {
             NSLog(@"[UserManager] ❌ Upload failed: %@", error);

@@ -15,6 +15,7 @@ typedef void (^PPImageLoader)(UIImageView *_Nullable imageView,
 
 @protocol PPUniversalMoveToCartHandling <NSObject>
 - (void)setMoveToCartHandler:(void (^)(PPUniversalCellViewModel *model))handler;
+- (void)setSavedForLaterActionState:(NSString * _Nullable)operation blocked:(BOOL)blocked;
 @end
  
 @protocol PPUniversalCellDelegate <NSObject>

@@ -962,7 +962,6 @@
 /* Begin PBXFileReference section */
 		007A72FD2FE30D16C657EBC1 /* PPStoreBranchManager.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PPStoreBranchManager.h; sourceTree = "<group>"; };
 		0148D5DFAD4AAE07D3F2AAE9 /* PPPetProfileManager.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = PPPetProfileManager.m; sourceTree = "<group>"; };
-		05379D0C6D2A941CA7A992D0 /* Pods-Pure Pets.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Pure Pets.release.xcconfig"; path = "Target Support Files/Pods-Pure Pets/Pods-Pure Pets.release.xcconfig"; sourceTree = "<group>"; };
 		0EBAC4A826E059903E122487 /* PPReminderNotificationManager.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PPReminderNotificationManager.h; sourceTree = "<group>"; };
 		116E326DECD74C788FB8D4F9 /* NovaAmbientAssistantCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NovaAmbientAssistantCoordinator.swift; sourceTree = "<group>"; };
 		12AC9DB60A8A6C4966591D47 /* NovaVoiceService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NovaVoiceService.swift; sourceTree = "<group>"; };
@@ -983,12 +982,14 @@
 		425167313B2C23734EA30648 /* PPPermissionHelper.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PPPermissionHelper.m; sourceTree = "<group>"; };
 		471B98E18FD0A42C1B1F054F /* Network.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Network.framework; path = System/Library/Frameworks/Network.framework; sourceTree = SDKROOT; };
 		4A07F5F900EF407FA841676C /* PPAgentMessage.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = PPAgentMessage.m; sourceTree = "<group>"; };
+		4C2E6FF1956A27D88C120524 /* Pods-Pure Pets.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Pure Pets.release.xcconfig"; path = "Target Support Files/Pods-Pure Pets/Pods-Pure Pets.release.xcconfig"; sourceTree = "<group>"; };
 		4F54411260FD45AF8B522280 /* PPAgentMessage.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = PPAgentMessage.h; sourceTree = "<group>"; };
 		54CF9E88F5084302B07E92AD /* PPAgentClient.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = PPAgentClient.m; sourceTree = "<group>"; };
 		5567B37190496A6732104BBC /* PPRatingView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = PPRatingView.m; path = "Pure Pets/DesignFiles/PP/PPComponent/PPRatingView.m"; sourceTree = SOURCE_ROOT; };
 		5D1B30DFD70D93C5EE1D52A2 /* Pods_Pure_Pets.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_Pure_Pets.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		6027D32F8BFF42DE85792BE5 /* PPInAppChatNotificationPresenter.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PPInAppChatNotificationPresenter.m; sourceTree = "<group>"; };
 		6A83DC70A7020B60DBD910AC /* ChatBarView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ChatBarView.swift; sourceTree = "<group>"; };
+		6DC82360EFCD1A2E5D105F87 /* Pods-Pure Pets.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Pure Pets.debug.xcconfig"; path = "Target Support Files/Pods-Pure Pets/Pods-Pure Pets.debug.xcconfig"; sourceTree = "<group>"; };
 		7248B299EE6D39A2B3A84800 /* NovaSpeechTranscriber.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NovaSpeechTranscriber.swift; sourceTree = "<group>"; };
 		78BDBCFB11D05E53A115F3C0 /* PPVaccinationEditorSheet.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PPVaccinationEditorSheet.h; sourceTree = "<group>"; };
 		7B587E8B16A4B9E9190699CD /* PPReminderNotificationManager.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PPReminderNotificationManager.m; sourceTree = "<group>"; };
@@ -1004,7 +1005,6 @@
 		A11D00062FFD100000000006 /* UIViewController+PPBottomSurface.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "UIViewController+PPBottomSurface.m"; sourceTree = "<group>"; };
 		A21D44B1CD8666A784125689 /* NovaSpeechSpeaker.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NovaSpeechSpeaker.swift; sourceTree = "<group>"; };
 		A3B174093025000000000001 /* PPUniversalVariantPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPUniversalVariantPicker.swift; sourceTree = "<group>"; };
-		A45CC182E429B46A93999705 /* Pods-Pure Pets.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Pure Pets.debug.xcconfig"; path = "Target Support Files/Pods-Pure Pets/Pods-Pure Pets.debug.xcconfig"; sourceTree = "<group>"; };
 		A5E100012FF1000100A5E001 /* PPHeroApex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPHeroApex.swift; sourceTree = "<group>"; };
 		A5E100032FF1000100A5E003 /* PPBackgroundViewApexBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PPBackgroundViewApexBridge.m; sourceTree = "<group>"; };
 		A5E200012FF2000100A5E001 /* PPHeroApexMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPHeroApexMotion.swift; sourceTree = "<group>"; };
@@ -2539,8 +2539,8 @@
 		07D577F1CC0A3CD1744A9EF3 /* Pods */ = {
 			isa = PBXGroup;
 			children = (
-				A45CC182E429B46A93999705 /* Pods-Pure Pets.debug.xcconfig */,
-				05379D0C6D2A941CA7A992D0 /* Pods-Pure Pets.release.xcconfig */,
+				6DC82360EFCD1A2E5D105F87 /* Pods-Pure Pets.debug.xcconfig */,
+				4C2E6FF1956A27D88C120524 /* Pods-Pure Pets.release.xcconfig */,
 			);
 			path = Pods;
 			sourceTree = "<group>";
@@ -5461,17 +5461,17 @@
 			mainGroup = F2D0C5CC2C4BE1B80023CE53;
 			packageReferences = (
 				F20CB1402EF50E1500CDD5AD /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,
-				F2AF383F300AB06200FBF82D /* XCLocalSwiftPackageReference "MyFrames/PurePetsLayoutKit" */,
+				F2AF383F300AB06200FBF82D /* XCLocalSwiftPackageReference "PurePetsLayoutKit" */,
 				F2AF3850300AC46E00FBF82D /* XCRemoteSwiftPackageReference "swiftui-hosting-transitions" */,
 				F2ACA9FD301ACF4900F55032 /* XCRemoteSwiftPackageReference "Kingfisher" */,
 				F22D551630215DE700A5EC3C /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
-				F2AEFEC13023025900892AB2 /* XCLocalSwiftPackageReference "MyFrames/PurePetsMessaging" */,
-				F2AEFEC63023057600892AB2 /* XCLocalSwiftPackageReference "MyFrames/PPWorldClassChatCell" */,
-				F2AEFECB30230B2000892AB2 /* XCLocalSwiftPackageReference "MyFrames/SpearLivingChatHeader" */,
-				F2AD5A020000000000000001 /* XCLocalSwiftPackageReference "MyFrames/PurePetsAdShareKit-1.0.0" */,
-				F2C7743930242EF6000447CD /* XCLocalSwiftPackageReference "MyFrames/PurePetsUserLayerApple" */,
-				F2C7743F30246714000447CD /* XCLocalSwiftPackageReference "MyFrames/PureLensPackage" */,
-				F260E78B3077C99B006F79A8 /* XCLocalSwiftPackageReference "MyFrames/HXPhotoPicker-master" */,
+				F2AEFEC13023025900892AB2 /* XCLocalSwiftPackageReference "PurePetsMessaging" */,
+				F2AEFEC63023057600892AB2 /* XCLocalSwiftPackageReference "PPWorldClassChatCell" */,
+				F2AEFECB30230B2000892AB2 /* XCLocalSwiftPackageReference "SpearLivingChatHeader" */,
+				F2AD5A020000000000000001 /* XCLocalSwiftPackageReference "PurePetsAdShareKit-1.0.0" */,
+				F2C7743930242EF6000447CD /* XCLocalSwiftPackageReference "PurePetsUserLayerApple" */,
+				F2C7743F30246714000447CD /* XCLocalSwiftPackageReference "PureLensPackage" */,
+				F260E78B3077C99B006F79A8 /* XCLocalSwiftPackageReference "HXPhotoPicker-master" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = F2D0C5D62C4BE1B80023CE53 /* Products */;
@@ -5568,13 +5568,9 @@
 			inputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-Pure Pets/Pods-Pure Pets-resources-${CONFIGURATION}-input-files.xcfilelist",
 			);
-			inputPaths = (
-			);
 			name = "[CP] Copy Pods Resources";
 			outputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-Pure Pets/Pods-Pure Pets-resources-${CONFIGURATION}-output-files.xcfilelist",
-			);
-			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -5589,13 +5585,9 @@
 			inputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-Pure Pets/Pods-Pure Pets-frameworks-${CONFIGURATION}-input-files.xcfilelist",
 			);
-			inputPaths = (
-			);
 			name = "[CP] Embed Pods Frameworks";
 			outputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-Pure Pets/Pods-Pure Pets-frameworks-${CONFIGURATION}-output-files.xcfilelist",
-			);
-			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -5637,8 +5629,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 1;
 			shellPath = /bin/sh;
-			shellScript = "
-";
+			shellScript = "\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -6667,7 +6658,7 @@
 		};
 		F2D0C6052C4BE1BB0023CE53 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = A45CC182E429B46A93999705 /* Pods-Pure Pets.debug.xcconfig */;
+			baseConfigurationReference = 6DC82360EFCD1A2E5D105F87 /* Pods-Pure Pets.debug.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = YES;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -6776,7 +6767,7 @@
 		};
 		F2D0C6062C4BE1BB0023CE53 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 05379D0C6D2A941CA7A992D0 /* Pods-Pure Pets.release.xcconfig */;
+			baseConfigurationReference = 4C2E6FF1956A27D88C120524 /* Pods-Pure Pets.release.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = YES;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -6888,7 +6879,6 @@
 		};
 		F2D0C6082C4BE1BB0023CE53 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = A45CC182E429B46A93999705 /* Pods-Pure Pets.debug.xcconfig */;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
@@ -6913,7 +6903,6 @@
 		};
 		F2D0C6092C4BE1BB0023CE53 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 05379D0C6D2A941CA7A992D0 /* Pods-Pure Pets.release.xcconfig */;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
@@ -7012,35 +7001,35 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		F260E78B3077C99B006F79A8 /* XCLocalSwiftPackageReference "MyFrames/HXPhotoPicker-master" */ = {
+		F260E78B3077C99B006F79A8 /* XCLocalSwiftPackageReference "HXPhotoPicker-master" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = "MyFrames/HXPhotoPicker-master";
 		};
-		F2AD5A020000000000000001 /* XCLocalSwiftPackageReference "MyFrames/PurePetsAdShareKit-1.0.0" */ = {
+		F2AD5A020000000000000001 /* XCLocalSwiftPackageReference "PurePetsAdShareKit-1.0.0" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = "MyFrames/PurePetsAdShareKit-1.0.0";
 		};
-		F2AEFEC13023025900892AB2 /* XCLocalSwiftPackageReference "MyFrames/PurePetsMessaging" */ = {
+		F2AEFEC13023025900892AB2 /* XCLocalSwiftPackageReference "PurePetsMessaging" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = MyFrames/PurePetsMessaging;
 		};
-		F2AEFEC63023057600892AB2 /* XCLocalSwiftPackageReference "MyFrames/PPWorldClassChatCell" */ = {
+		F2AEFEC63023057600892AB2 /* XCLocalSwiftPackageReference "PPWorldClassChatCell" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = MyFrames/PPWorldClassChatCell;
 		};
-		F2AEFECB30230B2000892AB2 /* XCLocalSwiftPackageReference "MyFrames/SpearLivingChatHeader" */ = {
+		F2AEFECB30230B2000892AB2 /* XCLocalSwiftPackageReference "SpearLivingChatHeader" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = MyFrames/SpearLivingChatHeader;
 		};
-		F2AF383F300AB06200FBF82D /* XCLocalSwiftPackageReference "MyFrames/PurePetsLayoutKit" */ = {
+		F2AF383F300AB06200FBF82D /* XCLocalSwiftPackageReference "PurePetsLayoutKit" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = MyFrames/PurePetsLayoutKit;
 		};
-		F2C7743930242EF6000447CD /* XCLocalSwiftPackageReference "MyFrames/PurePetsUserLayerApple" */ = {
+		F2C7743930242EF6000447CD /* XCLocalSwiftPackageReference "PurePetsUserLayerApple" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = MyFrames/PurePetsUserLayerApple;
 		};
-		F2C7743F30246714000447CD /* XCLocalSwiftPackageReference "MyFrames/PureLensPackage" */ = {
+		F2C7743F30246714000447CD /* XCLocalSwiftPackageReference "PureLensPackage" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = MyFrames/PureLensPackage;
 		};
@@ -7094,7 +7083,7 @@
 		};
 		F260E78C3077C99B006F79A8 /* HXPHPicker */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = F260E78B3077C99B006F79A8 /* XCLocalSwiftPackageReference "MyFrames/HXPhotoPicker-master" */;
+			package = F260E78B3077C99B006F79A8 /* XCLocalSwiftPackageReference "HXPhotoPicker-master" */;
 			productName = HXPHPicker;
 		};
 		F29EFFAB3020EFFA00125FB9 /* PureLens */ = {
@@ -7112,7 +7101,7 @@
 		};
 		F2AD5A030000000000000001 /* PurePetsAdShareKit */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = F2AD5A020000000000000001 /* XCLocalSwiftPackageReference "MyFrames/PurePetsAdShareKit-1.0.0" */;
+			package = F2AD5A020000000000000001 /* XCLocalSwiftPackageReference "PurePetsAdShareKit-1.0.0" */;
 			productName = PurePetsAdShareKit;
 		};
 		F2AEFEC23023025900892AB2 /* PurePetsMessagingCore */ = {

@@ -1218,7 +1218,7 @@ final class HomeStore: ObservableObject {
             schedulePublicEventFlush()
         case let .connectivity(connectivity):
             guard state.connectivity != connectivity else { return }
-            if hasPendingPublicWork {
+            if hasPendingPublicWork && !shouldDeferPublicScrollBatch {
                 flushPublicEvents(including: [event])
             } else {
                 withStateBatch {

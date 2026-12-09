@@ -62,9 +62,15 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
     UIStackView *_stack;
     NSLayoutConstraint *_contentWidthConstraint;
     UIStackView *_modeStack;
+    UIStackView *_deckStack;
+    NSLayoutConstraint *_deckContentWidthConstraint;
+    UIStackView *_navigationRow;
+    UILabel *_navigationTitle;
     UIView *_sectionRail;
     UIView *_sectionIndicator;
+    UIView *_sectionBaseline;
     UIView *_finderConsoleSurface;
+    CAGradientLayer *_deckTintLayer;
     UIStackView *_finderStack;
     UIView *_consoleDivider;
     UIStackView *_scopeStack;
@@ -110,12 +116,14 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
     _stack.spacing = PPSpaceSM;
     [self addSubview:_stack];
 
-    // Width is a required input, never an intrinsic-size preference. Activate
-    // only after a real viewport is available (the controller starts at CGRectZero).
+    // The outer stack owns the full available viewport width. Its first surface
+    // starts at the host safe-area edge (the controller pins the collection view
+    // there), so the deck does not add a second top or horizontal outer gutter.
+    // Only the content inside that full-bleed surface is width-capped and inset.
     _contentWidthConstraint = [_stack.widthAnchor constraintEqualToConstant:0];
     _contentWidthConstraint.priority = UILayoutPriorityRequired;
     [NSLayoutConstraint activateConstraints:@[
-        [_stack.topAnchor constraintEqualToAnchor:self.topAnchor constant:8.0],
+        [_stack.topAnchor constraintEqualToAnchor:self.topAnchor],
         [_stack.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-PPSpaceSM],
         [_stack.centerXAnchor constraintEqualToAnchor:self.centerXAnchor]
     ]];
@@ -182,44 +190,66 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
     _modeStack.translatesAutoresizingMaskIntoConstraints = NO;
     _sectionRail = [[UIView alloc] init];
     _sectionRail.accessibilityIdentifier = @"petCare.sectionRail";
-    PPApplyContinuousCorners(_sectionRail, PPCornerCard);
+    _sectionRail.backgroundColor = UIColor.clearColor;
+    _sectionRail.clipsToBounds = NO;
+    _sectionBaseline = [[UIView alloc] init];
+    _sectionBaseline.translatesAutoresizingMaskIntoConstraints = NO;
+    _sectionBaseline.isAccessibilityElement = NO;
     _sectionIndicator = [[UIView alloc] init];
     _sectionIndicator.userInteractionEnabled = NO;
     _sectionIndicator.isAccessibilityElement = NO;
-    PPApplyContinuousCorners(_sectionIndicator, PPCornerSmall);
+    _sectionIndicator.layer.cornerRadius = 1.5;
+    _sectionIndicator.layer.masksToBounds = YES;
+    [_sectionRail addSubview:_sectionBaseline];
     [_sectionRail addSubview:_sectionIndicator];
     [_sectionRail addSubview:_modeStack];
     [NSLayoutConstraint activateConstraints:@[
         [_modeStack.topAnchor constraintEqualToAnchor:_sectionRail.topAnchor constant:PPSpaceXS],
         [_modeStack.bottomAnchor constraintEqualToAnchor:_sectionRail.bottomAnchor constant:-PPSpaceXS],
         [_modeStack.leadingAnchor constraintEqualToAnchor:_sectionRail.leadingAnchor constant:PPSpaceXS],
-        [_modeStack.trailingAnchor constraintEqualToAnchor:_sectionRail.trailingAnchor constant:-PPSpaceXS]
+        [_modeStack.trailingAnchor constraintEqualToAnchor:_sectionRail.trailingAnchor constant:-PPSpaceXS],
+        [_sectionBaseline.leadingAnchor constraintEqualToAnchor:_sectionRail.leadingAnchor],
+        [_sectionBaseline.trailingAnchor constraintEqualToAnchor:_sectionRail.trailingAnchor],
+        [_sectionBaseline.bottomAnchor constraintEqualToAnchor:_sectionRail.bottomAnchor],
+        [_sectionBaseline.heightAnchor constraintEqualToConstant:0.5]
     ]];
-    [_stack addArrangedSubview:_sectionRail];
+
 
     _finderConsoleSurface = [[UIView alloc] init];
     _finderConsoleSurface.translatesAutoresizingMaskIntoConstraints = NO;
     _finderConsoleSurface.accessibilityIdentifier = @"petCare.finderConsole";
-    PPApplyContinuousCorners(_finderConsoleSurface, PPCornerCard);
-    _finderConsoleSurface.layer.masksToBounds = NO;
-    _finderConsoleSurface.clipsToBounds = NO;
+    _finderConsoleSurface.layer.cornerRadius = 0;
+    _finderConsoleSurface.layer.masksToBounds = YES;
+    _finderConsoleSurface.clipsToBounds = YES;
+    _deckTintLayer = [CAGradientLayer layer];
+    _deckTintLayer.startPoint = CGPointMake(Language.isRTL ? 1.0 : 0.0, 0.5);
+    _deckTintLayer.endPoint = CGPointMake(Language.isRTL ? 0.0 : 1.0, 0.5);
+    [_finderConsoleSurface.layer insertSublayer:_deckTintLayer atIndex:0];
 
     _finderStack = [[UIStackView alloc] init];
     _finderStack.accessibilityIdentifier = @"petCare.workspace";
     _finderStack.translatesAutoresizingMaskIntoConstraints = NO;
     _finderStack.axis = UILayoutConstraintAxisVertical;
     _finderStack.spacing = PPSpaceSM;
-    [_finderConsoleSurface addSubview:_finderStack];
+    _deckStack = [[UIStackView alloc] init];
+    _deckStack.axis = UILayoutConstraintAxisVertical;
+    _deckStack.spacing = PPSpaceSM;
+    _deckStack.translatesAutoresizingMaskIntoConstraints = NO;
+    [_finderConsoleSurface addSubview:_deckStack];
+    [_deckStack addArrangedSubview:_sectionRail];
+    [_deckStack addArrangedSubview:_finderStack];
+    _deckContentWidthConstraint = [_deckStack.widthAnchor constraintEqualToConstant:0];
+    _deckContentWidthConstraint.priority = UILayoutPriorityRequired;
     [NSLayoutConstraint activateConstraints:@[
-        [_finderStack.topAnchor constraintEqualToAnchor:_finderConsoleSurface.topAnchor constant:PPSpaceBase],
-        [_finderStack.leadingAnchor constraintEqualToAnchor:_finderConsoleSurface.leadingAnchor constant:PPSpaceBase],
-        [_finderStack.trailingAnchor constraintEqualToAnchor:_finderConsoleSurface.trailingAnchor constant:-PPSpaceBase],
-        [_finderStack.bottomAnchor constraintEqualToAnchor:_finderConsoleSurface.bottomAnchor constant:-PPSpaceBase]
+        [_deckStack.topAnchor constraintEqualToAnchor:_finderConsoleSurface.topAnchor],
+        [_deckStack.centerXAnchor constraintEqualToAnchor:_finderConsoleSurface.centerXAnchor],
+        _deckContentWidthConstraint,
+        [_deckStack.bottomAnchor constraintEqualToAnchor:_finderConsoleSurface.bottomAnchor constant:-PPSpaceBase]
     ]];
 
     [_finderStack addArrangedSubview:intro];
     _searchSurface = [[UIView alloc] init];
-    PPApplyContinuousCorners(_searchSurface, PPCornerSmall);
+    PPApplyContinuousCorners(_searchSurface, PPCornerMedium);
     _searchField = [[UITextField alloc] init];
     _searchField.translatesAutoresizingMaskIntoConstraints = NO;
     _searchField.adjustsFontForContentSizeCategory = YES;
@@ -266,7 +296,7 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
     _scopeStack.spacing = PPSpaceSM;
     _scopeStack.distribution = UIStackViewDistributionFillEqually;
     [_finderStack addArrangedSubview:_scopeStack];
-    [_finderStack setCustomSpacing:8.0 afterView:_scopeStack];
+    [_finderStack setCustomSpacing:PPSpaceSM afterView:_scopeStack];
 
     _consoleDivider = [[UIView alloc] init];
     _consoleDivider.translatesAutoresizingMaskIntoConstraints = NO;
@@ -314,12 +344,12 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
     _resultStack = [[UIStackView alloc] initWithArrangedSubviews:@[_resultCluster, _resultActionsStack]];
     _resultStack.alignment = UIStackViewAlignmentCenter;
     _resultStack.spacing = PPSpaceSM;
+    _resultStack.layoutMarginsRelativeArrangement = YES;
+    _resultStack.layoutMargins = UIEdgeInsetsMake(2.0, 0.0, 0.0, 0.0);
+    [_finderStack addArrangedSubview:_consoleDivider];
+    [_finderStack addArrangedSubview:_resultStack];
     [_stack addArrangedSubview:_finderConsoleSurface];
     [_stack setCustomSpacing:PPSpaceXS afterView:_finderConsoleSurface];
-    [_stack addArrangedSubview:_consoleDivider];
-    [_stack setCustomSpacing:2.0 afterView:_consoleDivider];
-    [_stack addArrangedSubview:_resultStack];
-    [_stack setCustomSpacing:4.0 afterView:_resultStack];
 
     _retainedLabel = PPCareLabel();
     [_stack addArrangedSubview:_retainedLabel];
@@ -365,6 +395,28 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
     _alternateButton = PPCareButton(@"petCare.otherSection");
     [_stateStack addArrangedSubview:_alternateButton];
     return self;
+}
+
+- (void)installDeckBackButton:(UIButton *)back cartButton:(UIButton *)cart title:(NSString *)title
+{
+    if (!_navigationRow) {
+        _navigationTitle = PPCareLabel();
+        _navigationTitle.textAlignment = NSTextAlignmentCenter;
+        _navigationTitle.accessibilityTraits = UIAccessibilityTraitHeader;
+        _navigationRow = [[UIStackView alloc] initWithArrangedSubviews:@[back, _navigationTitle, cart]];
+        _navigationRow.axis = UILayoutConstraintAxisHorizontal;
+        _navigationRow.alignment = UIStackViewAlignmentCenter;
+        _navigationRow.spacing = PPSpaceSM;
+        [_deckStack insertArrangedSubview:_navigationRow atIndex:0];
+    }
+    UIButton *existingBack = (UIButton *)_navigationRow.arrangedSubviews.firstObject;
+    [existingBack setImage:[back imageForState:UIControlStateNormal] forState:UIControlStateNormal];
+    existingBack.accessibilityLabel = back.accessibilityLabel;
+    existingBack.hidden = back.hidden;
+    _navigationTitle.text = title;
+    _navigationTitle.font = PPCareFont(19.0, UIFontTextStyleHeadline, YES, self.traitCollection);
+    _navigationTitle.textColor = PPPetCareTextColor();
+    [self setNeedsLayout];
 }
 
 - (void)styleButton:(UIButton *)button title:(NSString *)title symbol:(NSString *)symbol selected:(BOOL)selected filled:(BOOL)filled
@@ -436,8 +488,8 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
     UIColor *wellBackground = PPPetCareCareStudioSurface();
     UIColor *borderColor = _searchFocused
         ? (highContrast ? PPPetCareDarkAccentColor() : PPPetCareAccentColor())
-        : PPPetCareCoolBorderColor();
-    CGFloat borderWidth = _searchFocused ? (highContrast ? 2.0 : 1.0) : (highContrast ? 1.5 : 0.0);
+        : [PPPetCareCoolBorderColor() colorWithAlphaComponent:0.62];
+    CGFloat borderWidth = _searchFocused ? (highContrast ? 2.0 : 1.0) : (highContrast ? 1.5 : 0.5);
     UIColor *iconTint = active ? PPPetCareDarkAccentTextColor() : PPPetCareAccentColor();
 
     void (^apply)(void) = ^{
@@ -468,11 +520,12 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
     [self styleButton:button title:title symbol:symbol selected:selected filled:selected];
     UIButtonConfiguration *config = button.configuration;
     config.baseForegroundColor = selected ? PPPetCareActiveChipTextColor() : PPPetCareTextColor();
-    config.background.backgroundColor = selected ? PPPetCareActiveChipBackgroundColor() : PPPetCareCareStudioSurface();
-    config.background.strokeColor = selected ? PPPetCareActiveChipBorderColor() : PPPetCareCoolBorderColor();
-    config.background.strokeWidth = strokeWidth;
-    config.background.cornerRadius = PPCornerSmall;
-    config.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceSM, PPSpaceSM, PPSpaceSM, 24.0);
+    config.background.backgroundColor = selected ? PPPetCareActiveChipBackgroundColor() : UIColor.clearColor;
+    config.background.strokeColor = selected ? PPPetCareActiveChipBorderColor()
+        : [PPPetCareCoolBorderColor() colorWithAlphaComponent:0.58];
+    config.background.strokeWidth = selected ? strokeWidth : 0;
+    config.background.cornerRadius = PPCornerMedium;
+    config.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceSM, PPSpaceMD, PPSpaceSM, 28.0);
     config.imagePadding = 6.0;
     config.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:15.0 weight:UIImageSymbolWeightMedium];
     config.subtitle = button == _kindButton ? kLang(@"pet_care_kind_filter") : kLang(@"pet_care_filter_by");
@@ -523,6 +576,8 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
     [self pp_updateCareAtlasMarkForSection:section animated:NO];
     _title.text = kLang(medicines ? @"pet_care_medicine_title" : (clinics ? @"pet_care_clinics_title" : @"pet_care_vets_title"));
     _subtitle.text = kLang(medicines ? @"pet_care_discovery_medicines" : (clinics ? @"pet_care_discovery_clinics" : @"pet_care_discovery_vets"));
+    _navigationTitle.font = PPCareFont(19.0, UIFontTextStyleHeadline, YES, self.traitCollection);
+    _navigationTitle.textColor = PPPetCareTextColor();
     _title.font = PPCareFont(23.0, UIFontTextStyleTitle2, YES, self.traitCollection);
     _subtitle.font = PPCareFont(PPFontSubheadline, UIFontTextStyleSubheadline, NO, self.traitCollection);
     _resultLabel.font = PPCareFont(PPFontFootnote, UIFontTextStyleFootnote, YES, self.traitCollection);
@@ -545,17 +600,28 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
         : PPPetCareAccentColor();
 
     BOOL highContrast = (self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh);
-    _finderConsoleSurface.backgroundColor = PPPetCareFinderWellColor();
-    _sectionRail.backgroundColor = PPPetCareFinderWellColor();
+    _finderConsoleSurface.backgroundColor = PPPetCareSurfaceColor();
+    _sectionRail.backgroundColor = UIColor.clearColor;
+    _sectionBaseline.backgroundColor = [PPPetCareCoolBorderColor() colorWithAlphaComponent:0.42];
     _sectionIndicator.backgroundColor = PPPetCareDarkAccentColor();
-    _consoleDivider.hidden = YES;
+    _consoleDivider.hidden = NO;
+    _consoleDivider.backgroundColor = [PPPetCareCoolBorderColor() colorWithAlphaComponent:0.58];
     [_finderConsoleSurface pp_setBorderColor:PPPetCareCoolBorderColor()];
     _finderConsoleSurface.layer.borderWidth = 0.0;
-    [_finderConsoleSurface pp_setShadowColor:PPPetsUIShadowColor()];
     _finderConsoleSurface.layer.shadowOpacity = 0.0;
-    _finderConsoleSurface.layer.shadowRadius = 12.0;
-    _finderConsoleSurface.layer.shadowOffset = CGSizeMake(0.0, 3.0);
-    _consoleDivider.backgroundColor = PPPetCareCoolBorderColor();
+    _finderConsoleSurface.layer.shadowRadius = 0.0;
+    _finderConsoleSurface.layer.shadowOffset = CGSizeZero;
+    _deckTintLayer.startPoint = CGPointMake(Language.isRTL ? 1.0 : 0.0, 0.5);
+    _deckTintLayer.endPoint = CGPointMake(Language.isRTL ? 0.0 : 1.0, 0.5);
+    BOOL darkAppearance = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+    UIColor *deckTint = [PPPetCareAccentColor() colorWithAlphaComponent:darkAppearance ? 0.12 : 0.065];
+    UIColor *clearTint = [deckTint colorWithAlphaComponent:0];
+    _deckTintLayer.colors = @[(id)deckTint.CGColor,
+                              (id)[deckTint colorWithAlphaComponent:darkAppearance ? 0.045 : 0.022].CGColor,
+                              (id)clearTint.CGColor];
+    _deckTintLayer.hidden = highContrast || UIAccessibilityIsReduceTransparencyEnabled();
+    _deckTintLayer.locations = @[@0.0, @0.48, @1.0];
+    _deckTintLayer.frame = _finderConsoleSurface.bounds;
 
     [self pp_updateSearchWellAppearanceAnimated:NO];
     _stateSurface.backgroundColor = PPPetCareCareStudioSurface();
@@ -582,15 +648,18 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
         [self styleButton:button title:kLang(sectionTitles[index]) symbol:accessibility && selected ? @"checkmark.circle.fill" : sectionSymbols[index] selected:selected filled:NO];
         // Stacked symbols leave room for three translated titles on compact phones.
         UIButtonConfiguration *configuration = button.configuration;
-        configuration.baseForegroundColor = selected ? UIColor.whiteColor : PPPetCareTextColor();
-        configuration.background.backgroundColor = UIColor.clearColor;
-        configuration.background.strokeWidth = 0.0;
-        configuration.background.cornerRadius = PPCornerSmall;
+        configuration.baseForegroundColor = selected ? PPPetCareDarkAccentTextColor() : PPPetCareSecondaryTextColor();
+        configuration.background.backgroundColor = accessibility && selected
+            ? PPPetCareActiveChipBackgroundColor() : UIColor.clearColor;
+        configuration.background.strokeColor = accessibility && selected
+            ? PPPetCareActiveChipBorderColor() : UIColor.clearColor;
+        configuration.background.strokeWidth = accessibility && selected && highContrast ? 1.5 : 0.0;
+        configuration.background.cornerRadius = PPCornerMedium;
         configuration.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:16.0 weight:UIImageSymbolWeightSemibold];
-        configuration.imagePlacement = accessibility ? NSDirectionalRectEdgeLeading : NSDirectionalRectEdgeTop;
+        configuration.imagePlacement = NSDirectionalRectEdgeLeading;
         configuration.titleAlignment = accessibility ? UIButtonConfigurationTitleAlignmentLeading : UIButtonConfigurationTitleAlignmentCenter;
         configuration.imagePadding = PPSpaceXS;
-        configuration.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceSM, PPSpaceXS, PPSpaceSM, PPSpaceXS);
+        configuration.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceSM, PPSpaceMD, PPSpaceSM, PPSpaceMD);
         button.configuration = configuration;
         button.contentHorizontalAlignment = accessibility ? UIControlContentHorizontalAlignmentLeading : UIControlContentHorizontalAlignmentCenter;
         button.titleLabel.textAlignment = accessibility ? [Language alignmentForCurrentLanguage] : NSTextAlignmentCenter;
@@ -723,14 +792,21 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
 - (void)pp_updateContentWidthForWidth:(CGFloat)width
 {
     if (width <= 0.0) return;
-    CGFloat contentWidth = MIN(920.0, MAX(1.0, width - 2.0 * PPScreenMargin));
+    CGFloat contentWidth = MIN(920.0, MAX(1.0, width - 2.0 * PPSpaceBase));
     BOOL stackFilters = contentWidth < 320.0 ||
         UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
     _scopeStack.axis = stackFilters ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
     _scopeStack.distribution = stackFilters ? UIStackViewDistributionFill : UIStackViewDistributionFillEqually;
-    if (!_contentWidthConstraint.active || fabs(_contentWidthConstraint.constant - contentWidth) > 0.01) {
-        _contentWidthConstraint.constant = contentWidth;
+
+    // Full-bleed surface; max-width content keeps iPad layouts composed while
+    // retaining a compact, intentional 16pt control inset on iPhone.
+    if (!_contentWidthConstraint.active || fabs(_contentWidthConstraint.constant - width) > 0.01) {
+        _contentWidthConstraint.constant = width;
         _contentWidthConstraint.active = YES;
+    }
+    if (!_deckContentWidthConstraint.active || fabs(_deckContentWidthConstraint.constant - contentWidth) > 0.01) {
+        _deckContentWidthConstraint.constant = contentWidth;
+        _deckContentWidthConstraint.active = YES;
     }
 }
 
@@ -749,6 +825,10 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
     [_finderConsoleSurface pp_resolveLayerColors];
     [_searchSurface pp_resolveLayerColors];
     if (_hasConfiguration) {
+        _deckTintLayer.startPoint = CGPointMake(Language.isRTL ? 1.0 : 0.0, 0.5);
+        _deckTintLayer.endPoint = CGPointMake(Language.isRTL ? 0.0 : 1.0, 0.5);
+    }
+    if (_hasConfiguration) {
         [self configureForSection:_selectedSection kindName:_kindName filterName:_filterName count:_count state:_state loading:_loading animated:NO];
     }
 }
@@ -759,15 +839,25 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
 {
     [self pp_updateContentWidthForWidth:CGRectGetWidth(self.bounds)];
     [super layoutSubviews];
+    _deckTintLayer.frame = _finderConsoleSurface.bounds;
     [self pp_updateSectionIndicatorAnimated:NO];
 }
 
 - (void)pp_updateSectionIndicatorAnimated:(BOOL)animated
 {
+    BOOL accessibility = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
+    _sectionIndicator.hidden = accessibility;
+    if (accessibility) return;
+
     UIButton *selected = _selectedSection == PPPetCareInitialSectionMedicines ? _medicineButton :
         (_selectedSection == PPPetCareInitialSectionClinics ? _clinicsButton : _vetsButton);
     CGRect target = [selected convertRect:selected.bounds toView:_sectionRail];
     if (CGRectIsEmpty(target)) return;
+    CGFloat indicatorWidth = MIN(120.0, MAX(42.0, target.size.width * 0.58));
+    target.origin.x += (target.size.width - indicatorWidth) * 0.5;
+    target.size.width = indicatorWidth;
+    target.origin.y = MAX(0.0, CGRectGetHeight(_sectionRail.bounds) - 3.0);
+    target.size.height = 3.0;
     if (CGRectEqualToRect(_sectionIndicator.frame, target)) return;
     void (^update)(void) = ^{ self->_sectionIndicator.frame = target; };
     if (animated && self.window && !UIAccessibilityIsReduceMotionEnabled()) {

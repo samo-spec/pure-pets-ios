@@ -53,6 +53,22 @@
     [self attachScreen:app name:@"Search opened from Home"];
 }
 
+- (void)testNotificationsInboxBaseline {
+    XCUIApplication *app = [self launchHomeWithArguments:@[]];
+    XCUIElement *bell = app.buttons[@"home.notifications.open"];
+    XCTAssertTrue([bell waitForExistenceWithTimeout:20], @"Home notification entry must be reachable");
+    [bell tap];
+
+    XCUIElement *notificationsTab = app.buttons[@"notificationsHub.tab.2"];
+    XCTAssertTrue([notificationsTab waitForExistenceWithTimeout:20], @"Notifications tab must be reachable in the existing hub");
+    [notificationsTab tap];
+
+    XCUIElement *inbox = [[app descendantsMatchingType:XCUIElementTypeAny]
+        matchingIdentifier:@"notificationsHub.inbox"].firstMatch;
+    XCTAssertTrue([inbox waitForExistenceWithTimeout:20], @"The durable notification inbox must render");
+    [self attachScreen:app name:@"Notifications inbox baseline — Arabic device locale"];
+}
+
 - (void)testAccessibilitySizeKeepsSearchAndNavigationReachable {
     XCUIApplication *app = [self launchHomeWithArguments:@[@"-UIPreferredContentSizeCategoryName",
                                                            UIContentSizeCategoryAccessibilityExtraExtraExtraLarge]];

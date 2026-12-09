@@ -567,9 +567,14 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 @interface PPSavedForLaterGridTableCell : UITableViewCell <UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, PPUniversalCellDelegate>
 @property (nonatomic, strong) UICollectionView *collectionView;
 @property (nonatomic, copy) NSArray<CartItem *> *items;
+@property (nonatomic, copy) NSDictionary<NSString *, NSString *> *itemSignatures;
+@property (nonatomic, copy, nullable) NSString *pendingItemID;
+@property (nonatomic, copy, nullable) NSString *pendingOperation;
 @property (nonatomic, copy, nullable) void (^onMoveToCart)(CartItem *item);
 @property (nonatomic, copy, nullable) void (^onRemove)(CartItem *item);
 - (void)configureWithItems:(NSArray<CartItem *> *)items;
+- (void)configureWithItems:(NSArray<CartItem *> *)items completion:(dispatch_block_t _Nullable)completion;
+- (void)setPendingItemID:(NSString * _Nullable)itemID operation:(NSString * _Nullable)operation;
 - (UICollectionViewCell * _Nullable)cellForItemID:(NSString *)itemID;
 + (CGFloat)heightForWidth:(CGFloat)width items:(NSArray<CartItem *> *)items accessibility:(BOOL)accessibility;
 @end
@@ -586,6 +591,8 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     self.contentView.backgroundColor = UIColor.clearColor;
     self.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     self.contentView.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    self.items = @[];
+    self.itemSignatures = @{};
 
     UICollectionViewFlowLayout *layout = [[PPSavedForLaterFlowLayout alloc] init];
     layout.scrollDirection = UICollectionViewScrollDirectionVertical;
@@ -619,15 +626,163 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 {
     [super prepareForReuse];
     self.items = @[];
+    self.itemSignatures = @{};
+    self.pendingItemID = nil;
+    self.pendingOperation = nil;
     self.onMoveToCart = nil;
     self.onRemove = nil;
     [self.collectionView reloadData];
 }
 
+- (NSString *)pp_signatureForItem:(CartItem *)item
+{
+    return [NSString stringWithFormat:@"%@|%@|%@|%.6f|%.6f|%ld|%ld",
+            item.itemID ?: @"", item.name ?: @"", item.imageURL ?: @"",
+            item.price, item.originalPrice, (long)item.stockQuantity, (long)item.quantity];
+}
+
 - (void)configureWithItems:(NSArray<CartItem *> *)items
 {
-    self.items = [items copy] ?: @[];
-    [self.collectionView reloadData];
+    [self configureWithItems:items completion:nil];
+}
+
+- (void)configureWithItems:(NSArray<CartItem *> *)items completion:(dispatch_block_t)completion
+{
+    NSArray<CartItem *> *nextItems = [items copy] ?: @[];
+    NSArray<CartItem *> *previousItems = self.items ?: @[];
+    NSMutableArray<NSString *> *previousIDs = [NSMutableArray arrayWithCapacity:previousItems.count];
+    NSMutableArray<NSString *> *nextIDs = [NSMutableArray arrayWithCapacity:nextItems.count];
+    NSMutableDictionary<NSString *, NSString *> *previousSignatures = [NSMutableDictionary dictionary];
+    NSMutableDictionary<NSString *, NSString *> *nextSignatures = [NSMutableDictionary dictionary];
+    NSMutableSet<NSString *> *previousIDSet = [NSMutableSet set];
+    NSMutableSet<NSString *> *nextIDSet = [NSMutableSet set];
+
+    for (CartItem *item in previousItems) {
+        NSString *itemID = item.itemID ?: @"";
+        [previousIDs addObject:itemID];
+        [previousIDSet addObject:itemID];
+        previousSignatures[itemID] = [self pp_signatureForItem:item];
+    }
+    for (CartItem *item in nextItems) {
+        NSString *itemID = item.itemID ?: @"";
+        [nextIDs addObject:itemID];
+        [nextIDSet addObject:itemID];
+        nextSignatures[itemID] = [self pp_signatureForItem:item];
+    }
+
+    NSMutableArray<NSIndexPath *> *deletedPaths = [NSMutableArray array];
+    NSMutableArray<NSIndexPath *> *insertedPaths = [NSMutableArray array];
+    NSMutableArray<NSString *> *changedIDs = [NSMutableArray array];
+    NSMutableArray<NSString *> *previousCommonOrder = [NSMutableArray array];
+    NSMutableArray<NSString *> *nextCommonOrder = [NSMutableArray array];
+
+    for (NSInteger index = 0; index < (NSInteger)previousIDs.count; index += 1) {
+        NSString *itemID = previousIDs[index];
+        if (![nextIDSet containsObject:itemID]) {
+            [deletedPaths addObject:[NSIndexPath indexPathForItem:index inSection:0]];
+        } else {
+            [previousCommonOrder addObject:itemID];
+        }
+    }
+    for (NSInteger index = 0; index < (NSInteger)nextIDs.count; index += 1) {
+        NSString *itemID = nextIDs[index];
+        if (![previousIDSet containsObject:itemID]) {
+            [insertedPaths addObject:[NSIndexPath indexPathForItem:index inSection:0]];
+        } else {
+            [nextCommonOrder addObject:itemID];
+            if (![previousSignatures[itemID] isEqualToString:nextSignatures[itemID]]) {
+                [changedIDs addObject:itemID];
+            }
+        }
+    }
+
+    BOOL stableCommonOrder = [previousCommonOrder isEqualToArray:nextCommonOrder];
+    self.items = nextItems;
+    self.itemSignatures = nextSignatures;
+
+    void (^finish)(void) = ^{
+        [self.collectionView.collectionViewLayout invalidateLayout];
+        [self.collectionView layoutIfNeeded];
+        [self pp_refreshVisibleActionStates];
+        if (completion) completion();
+    };
+
+    if ((deletedPaths.count > 0 || insertedPaths.count > 0) && stableCommonOrder) {
+        [self.collectionView performBatchUpdates:^{
+            if (deletedPaths.count > 0) [self.collectionView deleteItemsAtIndexPaths:deletedPaths];
+            if (insertedPaths.count > 0) [self.collectionView insertItemsAtIndexPaths:insertedPaths];
+        } completion:^(__unused BOOL finished) {
+            if (changedIDs.count > 0) {
+                NSMutableArray<NSIndexPath *> *reloadPaths = [NSMutableArray array];
+                for (NSInteger index = 0; index < (NSInteger)self.items.count; index += 1) {
+                    if ([changedIDs containsObject:self.items[index].itemID ?: @""]) {
+                        [reloadPaths addObject:[NSIndexPath indexPathForItem:index inSection:0]];
+                    }
+                }
+                if (reloadPaths.count > 0) [self.collectionView reloadItemsAtIndexPaths:reloadPaths];
+            }
+            finish();
+        }];
+        return;
+    }
+
+    if (deletedPaths.count > 0 || insertedPaths.count > 0) {
+        [self.collectionView reloadData];
+        finish();
+        return;
+    }
+
+    if (changedIDs.count > 0) {
+        NSMutableArray<NSIndexPath *> *reloadPaths = [NSMutableArray array];
+        for (NSInteger index = 0; index < (NSInteger)self.items.count; index += 1) {
+            if ([changedIDs containsObject:self.items[index].itemID ?: @""]) {
+                [reloadPaths addObject:[NSIndexPath indexPathForItem:index inSection:0]];
+            }
+        }
+        if (reloadPaths.count > 0) [self.collectionView reloadItemsAtIndexPaths:reloadPaths];
+    }
+    finish();
+}
+
+- (void)setPendingItemID:(NSString *)itemID operation:(NSString *)operation
+{
+    self.pendingItemID = itemID.length > 0 ? itemID : nil;
+    self.pendingOperation = self.pendingItemID ? operation : nil;
+    [self pp_refreshVisibleActionStates];
+}
+
+- (void)pp_refreshVisibleActionStates
+{
+    for (NSIndexPath *indexPath in self.collectionView.indexPathsForVisibleItems) {
+        if (indexPath.item >= (NSInteger)self.items.count) continue;
+        UICollectionViewCell *cell = [self.collectionView cellForItemAtIndexPath:indexPath];
+        [self pp_updateActionStateForCell:cell item:self.items[indexPath.item]];
+    }
+}
+
+- (void)pp_updateActionStateForCell:(UICollectionViewCell *)cell item:(CartItem *)item
+{
+    if (!cell || !item) return;
+    BOOL isPendingItem = self.pendingItemID.length > 0 && [item.itemID isEqualToString:self.pendingItemID];
+    NSString *operation = isPendingItem ? self.pendingOperation : nil;
+    BOOL blocked = self.pendingItemID.length > 0;
+    if ([cell conformsToProtocol:@protocol(PPUniversalMoveToCartHandling)]) {
+        [(id<PPUniversalMoveToCartHandling>)cell setSavedForLaterActionState:operation blocked:blocked];
+    }
+    UIButton *removeButton = (UIButton *)[cell viewWithTag:9741];
+    UIActivityIndicatorView *indicator = (UIActivityIndicatorView *)[cell viewWithTag:9742];
+    if (![removeButton isKindOfClass:UIButton.class]) return;
+    BOOL removing = isPendingItem && [operation isEqualToString:@"remove"];
+    removeButton.enabled = !blocked;
+    removeButton.accessibilityLabel = removing ? kLang(@"saved_for_later_unsaving") : kLang(@"saved_for_later_unsave_action");
+    removeButton.accessibilityHint = kLang(@"saved_for_later_unsave_hint");
+    if (removing) {
+        [removeButton setImage:nil forState:UIControlStateNormal];
+        [indicator startAnimating];
+    } else {
+        [indicator stopAnimating];
+        [removeButton setImage:[UIImage systemImageNamed:@"bookmark.slash"] forState:UIControlStateNormal];
+    }
 }
 
 + (CGFloat)heightForWidth:(CGFloat)width items:(NSArray<CartItem *> *)items accessibility:(BOOL)accessibility
@@ -662,38 +817,49 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     }
     if (!ancestor) return;
     NSIndexPath *indexPath = [self.collectionView indexPathForCell:(UICollectionViewCell *)ancestor];
-    if (!indexPath || indexPath.item >= (NSInteger)self.items.count || !self.onRemove) return;
+    if (!indexPath || indexPath.item >= (NSInteger)self.items.count || !self.onRemove || self.pendingItemID.length > 0) return;
     self.onRemove(self.items[indexPath.item]);
 }
 
 - (void)pp_addRemoveButtonToCell:(UICollectionViewCell *)cell
 {
-    UIButton *existing = (UIButton *)[cell viewWithTag:9741];
-    if ([existing isKindOfClass:UIButton.class]) {
-        [existing removeTarget:nil action:NULL forControlEvents:UIControlEventTouchUpInside];
-        [existing addTarget:self action:@selector(pp_removeButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
-        [existing.superview bringSubviewToFront:existing];
-        return;
+    UIButton *button = (UIButton *)[cell viewWithTag:9741];
+    if (![button isKindOfClass:UIButton.class]) {
+        button = [UIButton buttonWithType:UIButtonTypeSystem];
+        button.translatesAutoresizingMaskIntoConstraints = NO;
+        button.tag = 9741;
+        button.accessibilityLabel = kLang(@"saved_for_later_unsave_action");
+        button.accessibilityHint = kLang(@"saved_for_later_unsave_hint");
+        button.tintColor = PPSavedCartAccent();
+        button.backgroundColor = [UIColor systemBackgroundColor];
+        PPApplyContinuousCorners(button, PPCornerSmall);
+        button.layer.masksToBounds = YES;
+        [button setImage:[UIImage systemImageNamed:@"bookmark.slash"] forState:UIControlStateNormal];
+        [cell addSubview:button];
+        [NSLayoutConstraint activateConstraints:@[
+            [button.topAnchor constraintEqualToAnchor:cell.topAnchor constant:PPSpaceMD],
+            [button.trailingAnchor constraintEqualToAnchor:cell.trailingAnchor constant:-PPSpaceMD],
+            [button.widthAnchor constraintEqualToConstant:PPTouchTargetMin],
+            [button.heightAnchor constraintEqualToConstant:PPTouchTargetMin]
+        ]];
     }
-
-    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
-    button.translatesAutoresizingMaskIntoConstraints = NO;
-    button.tag = 9741;
-    button.accessibilityLabel = kLang(@"saved_for_later_unsave_action");
-    button.accessibilityHint = kLang(@"saved_for_later_unsave_hint");
-    button.tintColor = PPSavedCartAccent();
-    button.backgroundColor = [UIColor systemBackgroundColor];
-    PPApplyContinuousCorners(button, PPCornerSmall);
-    button.layer.masksToBounds = YES;
-    [button setImage:[UIImage systemImageNamed:@"bookmark.slash"] forState:UIControlStateNormal];
+    [button removeTarget:nil action:NULL forControlEvents:UIControlEventTouchUpInside];
     [button addTarget:self action:@selector(pp_removeButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
-    [cell addSubview:button];
-    [NSLayoutConstraint activateConstraints:@[
-        [button.topAnchor constraintEqualToAnchor:cell.topAnchor constant:PPSpaceMD],
-        [button.trailingAnchor constraintEqualToAnchor:cell.trailingAnchor constant:-PPSpaceMD],
-        [button.widthAnchor constraintEqualToConstant:PPTouchTargetMin],
-        [button.heightAnchor constraintEqualToConstant:PPTouchTargetMin]
-    ]];
+    [button.superview bringSubviewToFront:button];
+
+    UIActivityIndicatorView *indicator = (UIActivityIndicatorView *)[cell viewWithTag:9742];
+    if (![indicator isKindOfClass:UIActivityIndicatorView.class]) {
+        indicator = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+        indicator.translatesAutoresizingMaskIntoConstraints = NO;
+        indicator.tag = 9742;
+        indicator.hidesWhenStopped = YES;
+        indicator.userInteractionEnabled = NO;
+        [button addSubview:indicator];
+        [NSLayoutConstraint activateConstraints:@[
+            [indicator.centerXAnchor constraintEqualToAnchor:button.centerXAnchor],
+            [indicator.centerYAnchor constraintEqualToAnchor:button.centerYAnchor]
+        ]];
+    }
 }
 
 - (__kindof UICollectionViewCell *)collectionView:(UICollectionView *)collectionView cellForItemAtIndexPath:(NSIndexPath *)indexPath
@@ -739,6 +905,7 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
         }];
     }
     [self pp_addRemoveButtonToCell:cell];
+    [self pp_updateActionStateForCell:cell item:item];
     return cell;
 }
 
@@ -857,6 +1024,7 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 - (void)pp_configureSavedCartCell:(PPCartTableCell *)cell item:(CartItem *)item;
 - (PPSavedForLaterGridTableCell *)pp_savedForLaterGridCell;
 - (void)pp_configureSavedForLaterGridCell:(PPSavedForLaterGridTableCell *)cell;
+- (void)pp_configureSavedForLaterGridCell:(PPSavedForLaterGridTableCell *)cell completion:(dispatch_block_t _Nullable)completion;
 - (UIView *)pp_savedForLaterSourceViewForItem:(CartItem *)item;
 - (void)pp_refreshVisibleSavedItemID:(NSString * _Nullable)itemID;
 - (void)pp_animateTransferSnapshot:(UIView * _Nullable)snapshot
@@ -864,7 +1032,9 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
                         completion:(void (^ _Nullable)(void))completion;
 - (void)pp_presentGridSavedMoveForItem:(CartItem *)item
                        sourceSnapshot:(UIView * _Nullable)sourceSnapshot
-                               partial:(BOOL)partial;
+                               partial:(BOOL)partial
+                         oldCartCount:(NSInteger)oldCartCount
+                           oldCartRow:(NSInteger)oldCartRow;
 - (void)pp_performSavedTransferTableUpdates:(dispatch_block_t)updates
                                   completion:(void (^ _Nullable)(BOOL finished))completion;
 
@@ -2214,11 +2384,16 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 // Guard: avoid structural table reloads during local quantity taps or row mutations.
 - (void)updateViewFromSync
 {
-    if (self.pendingQuantitySyncReloadSkips > 0) {
-        if ([self.pendingSavedForLaterOperation isEqualToString:@"move"]) {
+    if ([self.pendingSavedForLaterOperation isEqualToString:@"move"]) {
+        if (self.pendingQuantitySyncReloadSkips > 0) {
             self.pendingQuantitySyncReloadSkips -= 1;
-            return;
         }
+        // The move completion performs one authoritative, targeted update.
+        // Reconfiguring rows here would reload product artwork mid-transition.
+        return;
+    }
+
+    if (self.pendingQuantitySyncReloadSkips > 0) {
         NSInteger currentRows = CartManager.sharedManager.cartItems.count;
         NSInteger displayedRows = 0;
         if ([self.cartTableView numberOfSections] > 0) {
@@ -2910,14 +3085,44 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 
 - (UIView *)pp_snapshotForSourceView:(UIView *)sourceView
 {
-    if (!sourceView || !sourceView.window) {
+    if (!sourceView || !sourceView.window || CGRectIsEmpty(sourceView.bounds)) {
         return nil;
     }
+
     [sourceView layoutIfNeeded];
     UIView *snapshot = [sourceView snapshotViewAfterScreenUpdates:NO];
+    if (!snapshot) {
+        // SwiftUI-hosted collection cells can occasionally return nil while
+        // their hosting surface is transitioning. Render the resting card as
+        // a bitmap so a successful move never silently loses its flight.
+        UIGraphicsImageRendererFormat *format = [[UIGraphicsImageRendererFormat alloc] init];
+        format.scale = UIScreen.mainScreen.scale;
+        format.opaque = NO;
+        UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:sourceView.bounds.size
+                                                                                   format:format];
+        UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+            BOOL rendered = [sourceView drawViewHierarchyInRect:sourceView.bounds afterScreenUpdates:NO];
+            if (!rendered) {
+                [sourceView.layer renderInContext:context.CGContext];
+            }
+        }];
+        if (image) {
+            UIImageView *imageSnapshot = [[UIImageView alloc] initWithImage:image];
+            imageSnapshot.contentMode = UIViewContentModeScaleToFill;
+            imageSnapshot.clipsToBounds = YES;
+            snapshot = imageSnapshot;
+        }
+    }
+
+    if (!snapshot || !sourceView.superview) {
+        return nil;
+    }
+
     snapshot.frame = [sourceView.superview convertRect:sourceView.frame toView:self.view];
     snapshot.layer.cornerRadius = sourceView.layer.cornerRadius;
     snapshot.layer.masksToBounds = YES;
+    snapshot.accessibilityElementsHidden = YES;
+    snapshot.userInteractionEnabled = NO;
     if (@available(iOS 13.0, *)) {
         snapshot.layer.cornerCurve = kCACornerCurveContinuous;
     }
@@ -3098,7 +3303,9 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     if (expanded && savedItems.count == 0) {
         return;
     }
-    if (self.savedForLaterExpanded == expanded || self.isPerformingTableMutation) {
+    if (self.savedForLaterExpanded == expanded ||
+        self.isPerformingTableMutation ||
+        self.pendingSavedForLaterItemID.length > 0) {
         return;
     }
 
@@ -3417,8 +3624,17 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 
 - (void)pp_configureSavedForLaterGridCell:(PPSavedForLaterGridTableCell *)cell
 {
-    if (![cell isKindOfClass:PPSavedForLaterGridTableCell.class]) return;
-    [cell configureWithItems:[self pp_savedForLaterItems]];
+    [self pp_configureSavedForLaterGridCell:cell completion:nil];
+}
+
+- (void)pp_configureSavedForLaterGridCell:(PPSavedForLaterGridTableCell *)cell completion:(dispatch_block_t)completion
+{
+    if (![cell isKindOfClass:PPSavedForLaterGridTableCell.class]) {
+        if (completion) completion();
+        return;
+    }
+    [cell setPendingItemID:self.pendingSavedForLaterItemID operation:self.pendingSavedForLaterOperation];
+    [cell configureWithItems:[self pp_savedForLaterItems] completion:completion];
     __weak typeof(self) weakSelf = self;
     cell.onMoveToCart = ^(CartItem *item) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
@@ -3433,6 +3649,11 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 - (void)pp_refreshVisibleSavedItemID:(NSString *)itemID
 {
     if (itemID.length == 0) return;
+    if ([self pp_savedForLaterGridMode]) {
+        PPSavedForLaterGridTableCell *gridCell = [self pp_savedForLaterGridCell];
+        [gridCell setPendingItemID:self.pendingSavedForLaterItemID operation:self.pendingSavedForLaterOperation];
+        return;
+    }
     NSIndexPath *indexPath = [self pp_indexPathForSavedForLaterItemID:itemID];
     if (!indexPath) return;
     PPCartTableCell *cell = (PPCartTableCell *)[self.cartTableView cellForRowAtIndexPath:indexPath];
@@ -3440,8 +3661,6 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     if ([cell isKindOfClass:PPCartTableCell.class] && item) {
         [self pp_configureSavedCartCell:cell item:item];
         if (!self.isPerformingTableMutation) [self pp_remeasureCartRows];
-    } else if ([self pp_savedForLaterGridMode]) {
-        [self pp_configureSavedForLaterGridCell:[self pp_savedForLaterGridCell]];
     }
 }
 
@@ -3449,32 +3668,48 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
                      toTargetFrame:(CGRect)targetFrame
                         completion:(void (^)(void))completion
 {
-    CGRect visibleFrame = [self.cartTableView convertRect:self.cartTableView.bounds toView:self.view];
     if (!snapshot || !self.view.window ||
         UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
         [snapshot removeFromSuperview];
         if (completion) completion();
         return;
     }
-    BOOL spatial = !UIAccessibilityIsReduceMotionEnabled() &&
-        !CGRectIsEmpty(targetFrame) && CGRectIntersectsRect(visibleFrame, targetFrame);
+    BOOL spatial = !UIAccessibilityIsReduceMotionEnabled() && !CGRectIsEmpty(targetFrame);
     if (!snapshot.superview) [self.view addSubview:snapshot];
     [self.view bringSubviewToFront:snapshot];
     snapshot.userInteractionEnabled = NO;
     snapshot.accessibilityElementsHidden = YES;
-    [UIView animateWithDuration:spatial ? kPPSavedTransferDuration : 0.14
-                          delay:0.0
-                        options:UIViewAnimationOptionCurveEaseInOut | UIViewAnimationOptionBeginFromCurrentState
-                     animations:^{
-        if (spatial) {
-            snapshot.center = CGPointMake(CGRectGetMidX(targetFrame), CGRectGetMidY(targetFrame));
-            snapshot.transform = CGAffineTransformMakeScale(0.94, 0.94);
-        }
-        snapshot.alpha = 0.0;
-    } completion:^(__unused BOOL finished) {
+    void (^finish)(BOOL) = ^(__unused BOOL finished) {
         [snapshot removeFromSuperview];
         if (completion) completion();
-    }];
+    };
+    if (spatial) {
+        CGFloat sourceWidth = MAX(snapshot.bounds.size.width, 1.0);
+        CGFloat sourceHeight = MAX(snapshot.bounds.size.height, 1.0);
+        CGFloat scaleX = targetFrame.size.width / sourceWidth;
+        CGFloat scaleY = targetFrame.size.height / sourceHeight;
+        CGFloat targetScale = MIN(scaleX, scaleY);
+        targetScale = MIN(MAX(targetScale, 0.18), 0.52);
+        CGRect landingFrame = CGRectInset(targetFrame, 2.0, 2.0);
+
+        [UIView animateWithDuration:kPPSavedTransferDuration
+                              delay:0.0
+             usingSpringWithDamping:0.91
+              initialSpringVelocity:0.22
+                            options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
+                         animations:^{
+            snapshot.center = CGPointMake(CGRectGetMidX(landingFrame), CGRectGetMidY(landingFrame));
+            snapshot.transform = CGAffineTransformMakeScale(targetScale, targetScale);
+            snapshot.layer.cornerRadius = 16.0;
+            snapshot.alpha = 0.18;
+        } completion:finish];
+    } else {
+        [UIView animateWithDuration:0.14
+                              delay:0.0
+                            options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState
+                         animations:^{ snapshot.alpha = 0.0; }
+                         completion:finish];
+    }
 }
 
 - (CGRect)pp_controllerFrameForCartRow:(NSInteger)row
@@ -3486,17 +3721,43 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     NSIndexPath *indexPath = [NSIndexPath indexPathForRow:row inSection:0];
     UITableViewCell *visibleCell = [self.cartTableView cellForRowAtIndexPath:indexPath];
     CGRect frame = CGRectZero;
-    if (visibleCell && visibleCell.superview) {
-        frame = [visibleCell.superview convertRect:visibleCell.frame toView:self.view];
-        frame.size.height = 134.0;
-    } else {
+    if ([visibleCell isKindOfClass:PPCartTableCell.class]) {
+        PPCartTableCell *cartCell = (PPCartTableCell *)visibleCell;
+        [cartCell layoutIfNeeded];
+        UIImageView *imageView = cartCell.itemImageView;
+        if (imageView.superview && !CGRectIsEmpty(imageView.bounds)) {
+            frame = [imageView.superview convertRect:imageView.frame toView:self.view];
+            frame = CGRectInset(frame, 2.0, 2.0);
+        }
+    }
+
+    if (CGRectIsEmpty(frame)) {
         CGRect rowRect = [self.cartTableView rectForRowAtIndexPath:indexPath];
-        rowRect.size.height = 134.0;
-        frame = [self.cartTableView convertRect:rowRect toView:self.view];
+        CGRect rowFrame = [self.cartTableView convertRect:rowRect toView:self.view];
+        if (CGRectIsEmpty(rowFrame)) return CGRectZero;
+        CGFloat imageSize = 64.0;
+        UIUserInterfaceLayoutDirection direction =
+            [UIView userInterfaceLayoutDirectionForSemanticContentAttribute:Language.semanticAttributeForCurrentLanguage];
+        CGFloat x = direction == UIUserInterfaceLayoutDirectionRightToLeft
+            ? CGRectGetMaxX(rowFrame) - 16.0 - imageSize
+            : CGRectGetMinX(rowFrame) + 16.0;
+        frame = CGRectMake(x, CGRectGetMinY(rowFrame) + 12.0, imageSize, imageSize);
     }
 
     CGRect visibleTableFrame = [self.cartTableView convertRect:self.cartTableView.bounds toView:self.view];
-    if (!CGRectIntersectsRect(frame, visibleTableFrame)) return CGRectZero;
+    if (CGRectIsEmpty(frame) || CGRectIsEmpty(visibleTableFrame)) return CGRectZero;
+    if (!CGRectIntersectsRect(frame, visibleTableFrame)) {
+        // When the real row is offscreen, preserve its direction of travel and
+        // land at the nearest visible edge using a thumbnail-sized target.
+        CGFloat edgeY = CGRectGetMidY(frame) < CGRectGetMinY(visibleTableFrame)
+            ? CGRectGetMinY(visibleTableFrame) + 18.0
+            : CGRectGetMaxY(visibleTableFrame) - 18.0;
+        frame.size = CGSizeMake(56.0, 56.0);
+        frame.origin.y = edgeY - CGRectGetHeight(frame) * 0.5;
+        CGFloat minX = CGRectGetMinX(visibleTableFrame) + 8.0;
+        CGFloat maxX = CGRectGetMaxX(visibleTableFrame) - CGRectGetWidth(frame) - 8.0;
+        frame.origin.x = MIN(MAX(CGRectGetMidX(frame) - CGRectGetWidth(frame) * 0.5, minX), MAX(minX, maxX));
+    }
     return frame;
 }
 
@@ -3539,7 +3800,9 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 
 - (void)pp_finishSavedForLaterMoveFeedback
 {
+    [self pp_clearSavedForLaterPendingStateAndReload];
     self.isPerformingTableMutation = NO;
+    self.cartTableView.scrollEnabled = YES;
     self.cartTableView.userInteractionEnabled = YES;
     [self updateTotalLabel];
     [self pp_notifyCartBadgeAndCollections];
@@ -3578,13 +3841,13 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
         targetCell.alpha = 1.0;
         targetCell.transform = CGAffineTransformIdentity;
         if ([targetCell isKindOfClass:PPCartTableCell.class]) {
-        dispatch_group_enter(choreographyGroup);
-        [targetCell playSavedForLaterArrivalAnimationWithCompletion:^{
-            if (UIAccessibilityIsVoiceOverRunning()) {
-                UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, targetCell);
-            }
-            dispatch_group_leave(choreographyGroup);
-        }];
+            dispatch_group_enter(choreographyGroup);
+            [targetCell playSavedForLaterArrivalAnimationWithCompletion:^{
+                if (UIAccessibilityIsVoiceOverRunning()) {
+                    UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, targetCell);
+                }
+                dispatch_group_leave(choreographyGroup);
+            }];
         }
     }
 
@@ -3593,25 +3856,30 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
         PPSavedForLaterDockTableCell *dockCell =
         (PPSavedForLaterDockTableCell *)[self.cartTableView cellForRowAtIndexPath:dockIndexPath];
         if ([dockCell isKindOfClass:PPSavedForLaterDockTableCell.class]) {
-            dispatch_group_enter(choreographyGroup);
-            [UIView transitionWithView:dockCell.countBadgeLabel
-                              duration:0.20
-                               options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowUserInteraction
-                            animations:^{
+            if (UIAccessibilityIsReduceMotionEnabled()) {
+                dockCell.countBadgeLabel.transform = CGAffineTransformIdentity;
                 [dockCell configureWithSavedCount:savedCount expanded:YES];
-                dockCell.countBadgeLabel.transform = CGAffineTransformMakeScale(1.035, 1.035);
-            } completion:^(__unused BOOL finished) {
-                [UIView animateWithDuration:0.18
-                                      delay:0.0
-                     usingSpringWithDamping:0.92
-                      initialSpringVelocity:0.16
-                                    options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
-                                 animations:^{
-                    dockCell.countBadgeLabel.transform = CGAffineTransformIdentity;
-                } completion:^(__unused BOOL settled) {
-                    dispatch_group_leave(choreographyGroup);
+            } else {
+                dispatch_group_enter(choreographyGroup);
+                [UIView transitionWithView:dockCell.countBadgeLabel
+                                  duration:0.20
+                                   options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowUserInteraction
+                                animations:^{
+                    [dockCell configureWithSavedCount:savedCount expanded:YES];
+                    dockCell.countBadgeLabel.transform = CGAffineTransformMakeScale(1.035, 1.035);
+                } completion:^(__unused BOOL finished) {
+                    [UIView animateWithDuration:0.18
+                                          delay:0.0
+                         usingSpringWithDamping:0.92
+                          initialSpringVelocity:0.16
+                                        options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
+                                     animations:^{
+                        dockCell.countBadgeLabel.transform = CGAffineTransformIdentity;
+                    } completion:^(__unused BOOL settled) {
+                        dispatch_group_leave(choreographyGroup);
+                    }];
                 }];
-            }];
+            }
         }
     } else if (self.savedForLaterRetainsEmptyDockDuringTransition) {
         NSIndexPath *emptyDockIndexPath = [NSIndexPath indexPathForRow:[self pp_cartItemsCount] inSection:0];
@@ -3657,58 +3925,90 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 - (void)pp_presentGridSavedMoveForItem:(CartItem *)item
                        sourceSnapshot:(UIView *)sourceSnapshot
                                partial:(BOOL)partial
+                         oldCartCount:(NSInteger)oldCartCount
+                           oldCartRow:(NSInteger)oldCartRow
 {
-    NSInteger targetRow = [self pp_cartRowForItemID:item.itemID];
+    NSInteger newCartCount = [self pp_cartItemsCount];
     NSInteger savedCount = [self pp_savedForLaterItems].count;
-    self.pendingSavedForLaterItemID = nil;
-    self.pendingSavedForLaterOperation = nil;
+    NSInteger targetRow = [self pp_cartRowForItem:item];
+    BOOL insertedNewCartRow = oldCartRow == NSNotFound &&
+        targetRow != NSNotFound && newCartCount == oldCartCount + 1;
+    BOOL mergedIntoCartRow = oldCartRow != NSNotFound &&
+        targetRow != NSNotFound && newCartCount == oldCartCount;
+
     self.completedSavedForLaterItemID = nil;
     self.savedForLaterRetainsEmptyDockDuringTransition = NO;
     self.savedForLaterExpanded = savedCount > 0;
 
-    [UIView performWithoutAnimation:^{
-        [self.cartTableView reloadData];
-        [self.cartTableView layoutIfNeeded];
-    }];
-
-    if (targetRow == NSNotFound) {
+    if (targetRow == NSNotFound || (!insertedNewCartRow && !mergedIntoCartRow)) {
         [sourceSnapshot removeFromSuperview];
+        [self pp_clearSavedForLaterPendingStateAndReload];
         self.isPerformingTableMutation = NO;
+        self.cartTableView.scrollEnabled = YES;
         self.cartTableView.userInteractionEnabled = YES;
+        [self.cartTableView reloadData];
         [self updateTotalLabel];
+        [self pp_notifyCartBadgeAndCollections];
         [self pp_updateSavedForLaterFooter];
         [self pp_applyEmptyStateIfNeeded];
-        if (partial) {
-            [PPHUD showError:kLang(@"saved_for_later_move_partial_error")];
-        } else {
-            [PPHUD showError:kLang(@"SomethingWentWrong")];
-        }
+        [PPHUD showError:partial ? kLang(@"saved_for_later_move_partial_error") : kLang(@"SomethingWentWrong")];
+        UINotificationFeedbackGenerator *notification = [[UINotificationFeedbackGenerator alloc] init];
+        [notification prepare];
+        [notification notificationOccurred:UINotificationFeedbackTypeError];
         return;
     }
 
-    CGRect targetFrame = [self pp_controllerFrameForCartRow:targetRow];
-    [self pp_animateTransferSnapshot:sourceSnapshot
-                       toTargetFrame:targetFrame
-                          completion:^{
-        [self pp_finishSavedForLaterArrivalAtRow:targetRow
-                                     savedCount:savedCount
-                                      completion:^{
-            self.isPerformingTableMutation = NO;
-            self.cartTableView.userInteractionEnabled = YES;
-            [self updateTotalLabel];
-            [self pp_notifyCartBadgeAndCollections];
-            [self pp_updateSavedForLaterFooter];
-            [self pp_applyEmptyStateIfNeeded];
+    NSMutableArray<NSIndexPath *> *deletePaths = [NSMutableArray array];
+    if (savedCount == 0) {
+        [deletePaths addObject:[NSIndexPath indexPathForRow:oldCartCount inSection:0]];
+        [deletePaths addObject:[NSIndexPath indexPathForRow:oldCartCount + 1 inSection:0]];
+    }
+    NSIndexPath *targetIndexPath = [NSIndexPath indexPathForRow:targetRow inSection:0];
 
-            if (partial) {
-                UINotificationFeedbackGenerator *notification = [[UINotificationFeedbackGenerator alloc] init];
-                [notification prepare];
-                [notification notificationOccurred:UINotificationFeedbackTypeError];
-                [PPHUD showError:kLang(@"saved_for_later_move_partial_error")];
-            } else {
-                [self pp_finishSavedForLaterMoveFeedback];
-            }
-        }];
+    [self.cartTableView performBatchUpdates:^{
+        if (deletePaths.count > 0) {
+            [self.cartTableView deleteRowsAtIndexPaths:deletePaths withRowAnimation:UITableViewRowAnimationNone];
+        }
+        if (insertedNewCartRow) {
+            [self.cartTableView insertRowsAtIndexPaths:@[targetIndexPath] withRowAnimation:UITableViewRowAnimationNone];
+        } else if (mergedIntoCartRow) {
+            [self.cartTableView reloadRowsAtIndexPaths:@[targetIndexPath] withRowAnimation:UITableViewRowAnimationNone];
+        }
+    } completion:^(__unused BOOL finished) {
+        [self.cartTableView layoutIfNeeded];
+
+        void (^animateArrival)(void) = ^{
+            [self pp_remeasureCartRows];
+            CGRect targetFrame = [self pp_controllerFrameForCartRow:targetRow];
+            [self pp_animateTransferSnapshot:sourceSnapshot toTargetFrame:targetFrame completion:^{
+                [self pp_finishSavedForLaterArrivalAtRow:targetRow savedCount:savedCount completion:^{
+                    if (partial) {
+                        [self pp_clearSavedForLaterPendingStateAndReload];
+                        self.isPerformingTableMutation = NO;
+                        self.cartTableView.scrollEnabled = YES;
+                        self.cartTableView.userInteractionEnabled = YES;
+                        [self updateTotalLabel];
+                        [self pp_notifyCartBadgeAndCollections];
+                        [self pp_updateSavedForLaterFooter];
+                        [self pp_applyEmptyStateIfNeeded];
+                        UINotificationFeedbackGenerator *notification = [[UINotificationFeedbackGenerator alloc] init];
+                        [notification prepare];
+                        [notification notificationOccurred:UINotificationFeedbackTypeError];
+                        [PPHUD showError:kLang(@"saved_for_later_move_partial_error")];
+                    } else {
+                        [self pp_finishSavedForLaterMoveFeedback];
+                    }
+                }];
+            }];
+        };
+
+        if (savedCount > 0) {
+            [self pp_configureSavedForLaterGridCell:[self pp_savedForLaterGridCell] completion:^{
+                animateArrival();
+            }];
+        } else {
+            animateArrival();
+        }
     }];
 }
 
@@ -3720,19 +4020,18 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 {
     NSInteger newCartCount = [self pp_cartItemsCount];
     NSInteger newSavedCount = [self pp_savedForLaterItems].count;
-    NSInteger targetRow = [self pp_cartRowForItemID:item.itemID];
+    NSInteger targetRow = [self pp_cartRowForItem:item];
     BOOL insertedNewCartRow = oldCartRow == NSNotFound &&
         targetRow != NSNotFound && newCartCount == oldCartCount + 1;
     BOOL mergedIntoCartRow = oldCartRow != NSNotFound &&
         targetRow != NSNotFound && newCartCount == oldCartCount;
 
-    self.pendingSavedForLaterItemID = nil;
-    self.pendingSavedForLaterOperation = nil;
     self.completedSavedForLaterItemID = nil;
-    self.cartTableView.userInteractionEnabled = NO;
+    self.isPerformingTableMutation = YES;
+    self.cartTableView.scrollEnabled = NO;
 
     if ([self pp_savedForLaterGridMode]) {
-        [self pp_presentGridSavedMoveForItem:item sourceSnapshot:sourceSnapshot partial:NO];
+        [self pp_presentGridSavedMoveForItem:item sourceSnapshot:sourceSnapshot partial:NO oldCartCount:oldCartCount oldCartRow:oldCartRow];
         return;
     }
 
@@ -3932,26 +4231,27 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 {
     self.savedMoveFeedbackGenerator = nil;
     NSInteger newCartCount = [self pp_cartItemsCount];
-    NSInteger targetRow = [self pp_cartRowForItemID:item.itemID];
+    NSInteger targetRow = [self pp_cartRowForItem:item];
     BOOL insertedNewCartRow = oldCartRow == NSNotFound &&
         targetRow != NSNotFound && newCartCount == oldCartCount + 1;
     BOOL mergedIntoCartRow = oldCartRow != NSNotFound &&
         targetRow != NSNotFound && newCartCount == oldCartCount;
 
-    self.pendingSavedForLaterItemID = nil;
-    self.pendingSavedForLaterOperation = nil;
     self.completedSavedForLaterItemID = nil;
-    self.cartTableView.userInteractionEnabled = NO;
+    self.isPerformingTableMutation = YES;
+    self.cartTableView.scrollEnabled = NO;
 
     if ([self pp_savedForLaterGridMode]) {
-        [self pp_presentGridSavedMoveForItem:item sourceSnapshot:sourceSnapshot partial:YES];
+        [self pp_presentGridSavedMoveForItem:item sourceSnapshot:sourceSnapshot partial:YES oldCartCount:oldCartCount oldCartRow:oldCartRow];
         return;
     }
 
     if (targetRow == NSNotFound) {
         [sourceSnapshot removeFromSuperview];
+        [self pp_clearSavedForLaterPendingStateAndReload];
         [self.cartTableView reloadData];
         self.isPerformingTableMutation = NO;
+        self.cartTableView.scrollEnabled = YES;
         self.cartTableView.userInteractionEnabled = YES;
         [self updateTotalLabel];
         [self pp_notifyCartBadgeAndCollections];
@@ -3994,7 +4294,9 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
             targetCell = (PPCartTableCell *)[self.cartTableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:targetRow inSection:0]];
 
             void (^finishPartialFeedback)(void) = ^{
+                [self pp_clearSavedForLaterPendingStateAndReload];
                 self.isPerformingTableMutation = NO;
+                self.cartTableView.scrollEnabled = YES;
                 self.cartTableView.userInteractionEnabled = YES;
                 [self updateTotalLabel];
                 [self pp_notifyCartBadgeAndCollections];
@@ -4072,13 +4374,24 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
         self.pendingSavedForLaterOperation = nil;
         self.completedSavedForLaterItemID = nil;
         self.savedForLaterExpanded = newSavedCount > 0;
-        [UIView performWithoutAnimation:^{
-            [self.cartTableView reloadData];
-            [self.cartTableView layoutIfNeeded];
-        }];
-        self.isPerformingTableMutation = NO;
-        [self pp_updateSavedForLaterFooter];
-        [self pp_applyEmptyStateIfNeeded];
+        if (newSavedCount > 0) {
+            [self pp_configureSavedForLaterGridCell:[self pp_savedForLaterGridCell] completion:^{
+                [self pp_remeasureCartRows];
+                self.isPerformingTableMutation = NO;
+                [self pp_updateSavedForLaterFooter];
+                [self pp_applyEmptyStateIfNeeded];
+            }];
+        } else {
+            NSIndexPath *dockPath = [NSIndexPath indexPathForRow:[self pp_savedForLaterDockRowIndex] inSection:0];
+            NSIndexPath *gridPath = [NSIndexPath indexPathForRow:[self pp_savedForLaterDockRowIndex] + 1 inSection:0];
+            [self.cartTableView performBatchUpdates:^{
+                [self.cartTableView deleteRowsAtIndexPaths:@[dockPath, gridPath] withRowAnimation:UITableViewRowAnimationNone];
+            } completion:^(__unused BOOL finished) {
+                self.isPerformingTableMutation = NO;
+                [self pp_updateSavedForLaterFooter];
+                [self pp_applyEmptyStateIfNeeded];
+            }];
+        }
         return;
     }
 
@@ -4126,8 +4439,9 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 
     NSIndexPath *oldIndexPath = [self pp_indexPathForSavedForLaterItemID:item.itemID];
     NSInteger oldSavedCount = [self pp_savedForLaterItems].count;
-    if (showLoading && ![self.pendingSavedForLaterItemID isEqualToString:item.itemID]) {
-        [self pp_setSavedForLaterPendingItemID:item.itemID operation:@"remove"];
+    if (showLoading && (![self.pendingSavedForLaterItemID isEqualToString:item.itemID] ||
+                        ![self.pendingSavedForLaterOperation isEqualToString:@"remove"])) {
+        [self pp_setSavedForLaterPendingItemID:item.itemID operation:@"confirmRemove"];
     }
 
     self.isPerformingTableMutation = YES;
@@ -4157,6 +4471,9 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 
 - (void)pp_confirmRemoveSavedForLaterItem:(CartItem *)item
 {
+    if (self.isPerformingTableMutation || self.pendingSavedForLaterItemID.length > 0) {
+        return;
+    }
     if (!item || item.itemID.length == 0) {
         [PPHUD showError:kLang(@"SomethingWentWrong")];
         return;
@@ -4189,19 +4506,19 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 
 - (void)pp_moveSavedForLaterItemToCart:(CartItem *)item
 {
-    if (!item || item.itemID.length == 0 || self.pendingSavedForLaterItemID.length > 0) {
+    if (!item || item.itemID.length == 0 ||
+        self.isPerformingTableMutation || self.pendingSavedForLaterItemID.length > 0) {
         return;
     }
 
     [PPHUD dismiss];
-    NSInteger oldCartCount = [self pp_cartItemsCount];
-    NSInteger oldCartRow = [self pp_cartRowForItemID:item.itemID];
-    NSIndexPath *sourceIndexPath = [self pp_indexPathForSavedForLaterItemID:item.itemID];
+
+    // Capture the resting card before its CTA changes to a progress indicator.
+    // The snapshot is not presented yet; its frame is re-anchored after sync so
+    // scrolling during the network wait cannot produce a stale flight origin.
     UIView *sourceView = [self pp_savedForLaterSourceViewForItem:item];
-    UIView *transferSnapshot = [self pp_snapshotForSourceView:sourceView];
+    __block UIView *transferSnapshot = [self pp_snapshotForSourceView:sourceView];
     [self pp_setSavedForLaterPendingItemID:item.itemID operation:@"move"];
-    self.isPerformingTableMutation = YES;
-    self.cartTableView.userInteractionEnabled = NO;
     self.savedMoveFeedbackGenerator = [[UINotificationFeedbackGenerator alloc] init];
     [self.savedMoveFeedbackGenerator prepare];
 
@@ -4214,8 +4531,6 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
             if (!strongSelf) { return; }
 
             if (!resolvedItem) {
-                strongSelf.isPerformingTableMutation = NO;
-                strongSelf.cartTableView.userInteractionEnabled = YES;
                 strongSelf.savedMoveFeedbackGenerator = nil;
                 if (isOutOfStock) {
                     [strongSelf pp_registerStockNotificationForSavedItem:item];
@@ -4227,21 +4542,23 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
                 return;
             }
 
+            // Resolve the pre-add line identity immediately before CartManager's
+            // confirmed add, preserving variant/quantity merge semantics.
+            NSInteger oldCartCount = [strongSelf pp_cartItemsCount];
+            NSInteger oldCartRow = [strongSelf pp_cartRowForItem:resolvedItem];
             NSUInteger previousSkipCount = strongSelf.pendingQuantitySyncReloadSkips;
             strongSelf.pendingQuantitySyncReloadSkips = MIN(previousSkipCount + 2, 8);
-            [[CartManager sharedManager] addItem:resolvedItem
-                         presentingViewController:strongSelf
-                                      completion:^(BOOL success, BOOL didCancel) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    __strong typeof(weakSelf) strongSelf = weakSelf;
-                    if (!strongSelf) { return; }
 
+            [[CartManager sharedManager] addItemAndWaitForSync:resolvedItem
+                                       presentingViewController:strongSelf
+                                                    completion:^(BOOL success, BOOL didCancel) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    __strong typeof(weakSelf) operationSelf = weakSelf;
                     if (!success) {
-                        strongSelf.pendingQuantitySyncReloadSkips = previousSkipCount;
-                        strongSelf.isPerformingTableMutation = NO;
-                        strongSelf.cartTableView.userInteractionEnabled = YES;
-                        strongSelf.savedMoveFeedbackGenerator = nil;
-                        [strongSelf pp_clearSavedForLaterPendingStateAndReload];
+                        if (!operationSelf) { return; }
+                        operationSelf.pendingQuantitySyncReloadSkips = previousSkipCount;
+                        operationSelf.savedMoveFeedbackGenerator = nil;
+                        [operationSelf pp_clearSavedForLaterPendingStateAndReload];
                         if (!didCancel) {
                             [PPHUD showError:kLang(@"SomethingWentWrong")];
                             [[PPCommerceFeedbackManager shared] playEvent:PPCommerceFeedbackEventPaymentFailure];
@@ -4249,7 +4566,28 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
                         return;
                     }
 
-                    strongSelf.pendingQuantitySyncReloadSkips = previousSkipCount;
+                    if (!operationSelf) {
+                        // The cart write is confirmed. Finish the saved-library
+                        // half even if the user dismissed this cart controller.
+                        [[PPSaveForLaterManager sharedManager] removeItem:item completion:nil];
+                        return;
+                    }
+
+                    operationSelf.pendingQuantitySyncReloadSkips = previousSkipCount;
+                    NSIndexPath *sourceIndexPath =
+                        [operationSelf pp_indexPathForSavedForLaterItemID:item.itemID];
+                    UIView *currentSourceView =
+                        [operationSelf pp_savedForLaterSourceViewForItem:item];
+                    if (transferSnapshot && currentSourceView.window) {
+                        transferSnapshot.frame =
+                            [currentSourceView.superview convertRect:currentSourceView.frame
+                                                              toView:operationSelf.view];
+                    } else if (transferSnapshot) {
+                        // The user may scroll the source cell out of view while
+                        // Firestore is syncing. Keep the original tap-time frame
+                        // so the confirmed transfer still has a truthful origin.
+                        NSLog(@"[SavedForLater] Source cell reused during sync; preserving captured flight origin");
+                    }
 
                     [[PPSaveForLaterManager sharedManager] removeItem:item
                                                             completion:^(NSError * _Nullable error) {
@@ -4282,7 +4620,7 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     if (!item || item.itemID.length == 0) {
         return;
     }
-    if (self.isPerformingTableMutation) {
+    if (self.isPerformingTableMutation || self.pendingSavedForLaterItemID.length > 0) {
         return;
     }
     if (CartManager.sharedManager.isLocked || [CartManager.sharedManager isSyncPendingForItem:item]) {
@@ -4659,6 +4997,14 @@ forRowAtIndexPath:(NSIndexPath *)indexPath {
 
 - (void)pp_updateSavedForLaterFooter
 {
+    if ([self.pendingSavedForLaterOperation isEqualToString:@"move"]) {
+        // PPSaveForLaterManager posts this notification as soon as the remote
+        // removal commits. The move coordinator owns the matching table/grid
+        // batch; reloading here would apply the same cart delta twice and can
+        // recycle product-image cells before the transfer animation lands.
+        return;
+    }
+
     NSArray *saved = [self pp_savedForLaterItems];
     if (saved.count == 0) {
         self.savedForLaterFooterPillButton = nil;

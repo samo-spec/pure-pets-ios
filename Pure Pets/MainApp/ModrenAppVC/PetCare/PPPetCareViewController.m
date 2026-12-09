@@ -135,8 +135,8 @@ static NSString *PPPetCareNormalizedText(NSString *value)
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    [self pp_setupNavigation];
     [self pp_setupViews];
+    [self pp_setupNavigation];
     [self pp_applyKeyboardManagerOverridesIfNeeded];
     [self pp_loadFilters];
     [self pp_loadData];
@@ -331,7 +331,7 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     self.title = nil;
     self.navigationItem.title = nil;
     self.navigationItem.titleView = nil;
-    [self pp_navBarSetTitle:kLang(@"pet_care_title")];
+    [self pp_setupNavigation];
     self.navCartButton.semanticContentAttribute = self.view.semanticContentAttribute;
     self.navCartButton.accessibilityLabel = kLang(@"Cart");
     [self pp_updateCartBadge];
@@ -415,10 +415,17 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     self.navigationItem.rightBarButtonItem = nil;
     UIButton *cartButton = [self pp_ensureCartNavigationButton];
     BOOL showBack = (self.navigationController.viewControllers.count > 1) || (self.presentingViewController != nil);
-    [self pp_navBarApplyBase:PPNavBarBaseLayoutAuto
-                      button:cartButton
-                       title:kLang(@"pet_care_title")
-                    showBack:showBack];
+    [self pp_removeNavBar];
+    [self.navigationController setNavigationBarHidden:YES animated:NO];
+    UIButton *back = [UIButton buttonWithType:UIButtonTypeSystem];
+    back.translatesAutoresizingMaskIntoConstraints = NO;
+    [back setImage:[UIImage systemImageNamed:Language.isRTL ? @"chevron.right" : @"chevron.left"] forState:UIControlStateNormal];
+    back.tintColor = PPPetCareTextColor();
+    back.accessibilityLabel = Language.isRTL ? @"رجوع" : @"Back";
+    [back addTarget:self action:@selector(onBack) forControlEvents:UIControlEventTouchUpInside];
+    [NSLayoutConstraint activateConstraints:@[[back.widthAnchor constraintEqualToConstant:44], [back.heightAnchor constraintEqualToConstant:44]]];
+    back.hidden = !showBack;
+    [self.discoveryView installDeckBackButton:back cartButton:cartButton title:kLang(@"pet_care_title")];
     [self pp_refreshCartButtonAppearance];
     [self pp_updateCartBadge];
 }
@@ -429,11 +436,8 @@ static NSString *PPPetCareNormalizedText(NSString *value)
         return self.navCartButton;
     }
 
-    CGFloat btnSize = 40.0;
-    if (@available(iOS 26.0, *)) {
-        btnSize = 44.0;
-    }
-    CGFloat cornerRadius = (btnSize >= 44.0) ? 13.0 : 12.0;
+    CGFloat btnSize = 44.0;
+    CGFloat cornerRadius = btnSize * 0.5;
 
     UIImageSymbolConfiguration *symCfg = [UIImageSymbolConfiguration configurationWithPointSize:17.0
                                                                                        weight:UIImageSymbolWeightSemibold
@@ -446,7 +450,7 @@ static NSString *PPPetCareNormalizedText(NSString *value)
         cfg.contentInsets = NSDirectionalEdgeInsetsMake(6.0, 6.0, 6.0, 6.0);
         cfg.cornerStyle = UIButtonConfigurationCornerStyleFixed;
         cfg.background.cornerRadius = cornerRadius;
-        cfg.baseForegroundColor = UIColor.ppTextPrimary;
+        cfg.baseForegroundColor = PPPetCareDarkAccentTextColor();
         cfg.image = cartIcon;
         cartNavBtn = [UIButton buttonWithConfiguration:cfg primaryAction:nil];
     } else if (@available(iOS 15.0, *)) {
@@ -454,19 +458,19 @@ static NSString *PPPetCareNormalizedText(NSString *value)
         cfg.contentInsets = NSDirectionalEdgeInsetsMake(6.0, 6.0, 6.0, 6.0);
         cfg.cornerStyle = UIButtonConfigurationCornerStyleFixed;
         cfg.background.cornerRadius = cornerRadius;
-        cfg.background.backgroundColor = UIColor.ppElevatedSurface;
-        cfg.background.strokeColor = UIColor.ppSurfaceBorder;
-        cfg.background.strokeWidth = 0.8;
-        cfg.baseForegroundColor = UIColor.ppTextPrimary;
+        cfg.background.backgroundColor = PPPetCareSurfaceColor();
+        cfg.background.strokeColor = [PPPetCareCoolBorderColor() colorWithAlphaComponent:0.62];
+        cfg.background.strokeWidth = 0.7;
+        cfg.baseForegroundColor = PPPetCareDarkAccentTextColor();
         cfg.image = cartIcon;
         cartNavBtn = [UIButton buttonWithConfiguration:cfg primaryAction:nil];
     } else {
         cartNavBtn = [UIButton buttonWithType:UIButtonTypeSystem];
         [cartNavBtn setImage:cartIcon forState:UIControlStateNormal];
-        cartNavBtn.backgroundColor = UIColor.ppElevatedSurface;
-        cartNavBtn.tintColor = UIColor.ppTextPrimary;
-        cartNavBtn.layer.borderWidth = 0.8;
-        [cartNavBtn pp_setBorderColor:UIColor.ppSurfaceBorder];
+        cartNavBtn.backgroundColor = PPPetCareSurfaceColor();
+        cartNavBtn.tintColor = PPPetCareDarkAccentTextColor();
+        cartNavBtn.layer.borderWidth = 0.7;
+        [cartNavBtn pp_setBorderColor:PPPetCareCoolBorderColor()];
     }
 
     cartNavBtn.translatesAutoresizingMaskIntoConstraints = NO;
@@ -474,10 +478,9 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     if (@available(iOS 13.0, *)) {
         cartNavBtn.layer.cornerCurve = kCACornerCurveContinuous;
     }
-    [cartNavBtn pp_setShadowColor:PPPetsUIShadowColor()];
-    cartNavBtn.layer.shadowOpacity = 0.10;
-    cartNavBtn.layer.shadowOffset = CGSizeMake(0.0, 2.0);
-    cartNavBtn.layer.shadowRadius = 6.0;
+    cartNavBtn.layer.shadowOpacity = 0.0;
+    cartNavBtn.layer.shadowOffset = CGSizeZero;
+    cartNavBtn.layer.shadowRadius = 0.0;
     cartNavBtn.layer.masksToBounds = NO;
     cartNavBtn.clipsToBounds = NO;
     cartNavBtn.accessibilityLabel = PPPetCareLocalized(@"Cart", @"Cart");
@@ -537,12 +540,12 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     if (@available(iOS 15.0, *)) {
         UIButtonConfiguration *cfg = self.navCartButton.configuration;
         if (cfg) {
-            cfg.baseForegroundColor = UIColor.ppTextPrimary;
+            cfg.baseForegroundColor = PPPetCareDarkAccentTextColor();
             if (@available(iOS 26.0, *)) {
                 // Glass background adapts natively to current trait appearance.
             } else {
-                cfg.background.backgroundColor = UIColor.ppElevatedSurface;
-                cfg.background.strokeColor = UIColor.ppSurfaceBorder;
+                cfg.background.backgroundColor = PPPetCareSurfaceColor();
+                cfg.background.strokeColor = [PPPetCareCoolBorderColor() colorWithAlphaComponent:0.62];
             }
             self.navCartButton.configuration = cfg;
         }

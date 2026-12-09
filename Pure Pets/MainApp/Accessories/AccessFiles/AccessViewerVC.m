@@ -55,6 +55,11 @@
     self.extendedLayoutIncludesOpaqueBars = YES;
     self.additionalSafeAreaInsets = UIEdgeInsetsZero;
     
+    // UIKit keeps the outgoing controller visible during a push. Give the
+    // destination an opaque app surface before SwiftUI produces its first frame
+    // so the previous marketplace screen cannot bleed through the viewer.
+    self.view.backgroundColor = AppBackgroundClr ?: UIColor.systemBackgroundColor;
+    self.view.opaque = YES;
     self.view.clipsToBounds = YES;
     [self pp_installSwiftUIAccessoryViewer];
 }

@@ -857,6 +857,64 @@ presentingViewController:(UIViewController *)presentingViewController
 }
 
 
+- (void)addItemAndWaitForSync:(CartItem *)item
+presentingViewController:(UIViewController *)presentingViewController
+     completion:(PPCartAddItemCompletion)completion
+{
+    if (![item isKindOfClass:CartItem.class] || item.itemID.length == 0) {
+        PPCartCompleteAdd(completion, NO, NO);
+        return;
+    }
+
+    if (!UserManager.sharedManager.isUserLoggedIn) {
+        PPCartCompleteAdd(completion, NO, NO);
+        return;
+    }
+
+    if (![self shouldConfirmProviderSwitchForItem:item]) {
+        [self addItemAndWaitForSync:item completion:^(BOOL success) {
+            PPCartCompleteAdd(completion, success, NO);
+        }];
+        return;
+    }
+
+    UIViewController *presenter = presentingViewController ?: AppMgr.topViewController;
+    if (!presenter) {
+        PPCartCompleteAdd(completion, NO, NO);
+        return;
+    }
+
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [PPAlertHelper showConfirmationIn:presenter
+                                    title:kLang(@"cart_provider_switch_title")
+                                 subtitle:kLang(@"cart_provider_switch_message")
+                            confirmButton:kLang(@"cart_provider_switch_confirm")
+                             cancelButton:kLang(@"cart_provider_switch_cancel")
+                                     icon:nil
+                             confirmBlock:^(NSString * _Nullable text, BOOL didConfirm) {
+            (void)text;
+            if (!didConfirm) {
+                PPCartCompleteAdd(completion, NO, YES);
+                return;
+            }
+
+            [self clearCartAndSyncToFirestoreWithCompletion:^(BOOL success) {
+                if (!success) {
+                    PPCartCompleteAdd(completion, NO, NO);
+                    return;
+                }
+
+                [self addItemAndWaitForSync:item completion:^(BOOL success) {
+                    PPCartCompleteAdd(completion, success, NO);
+                }];
+            } postNotification:NO];
+        } cancelBlock:^{
+            PPCartCompleteAdd(completion, NO, YES);
+        }];
+    });
+}
+
+
 - (NSInteger)indexOfCartItemForItem:(CartItem *)myitem {
     for (NSInteger i = 0; i < self.cartItems.count; i++) {
         CartItem *item = self.cartItems[i];

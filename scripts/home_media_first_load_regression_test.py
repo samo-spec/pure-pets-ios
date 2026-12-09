@@ -42,7 +42,8 @@ class FirstLoadMedia(unittest.TestCase):
     def test_compatibility_image_canvas(self):
         self.assertIn("GeometryReader { canvas in\n                                HomePreparedProductImage", H)
         self.assertIn(".frame(width: canvas.size.width, height: canvas.size.height)", H)
-        self.assertIn("view?.layoutIfNeeded()", H)
+        self.assertIn("if let view, !view.bounds.isEmpty", H)
+        self.assertIn("view.layoutIfNeeded()", H)
 
     def test_non_home_and_image_policy_preserved(self):
         self.assertIn("if !isHomeFeedShelf {", REP)

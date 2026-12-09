@@ -26,18 +26,18 @@ enum PPAccessorySubviewBackground {
     static let baseSurface = Color.ppForeground
     static let basePage = Color.ppBackground
 
-    static let chromeFill = Color.ppForeground.opacity(0.78)
-    static let quietFill = Color.ppForeground.opacity(0.58)
-    static let mediaFill = Color.ppForeground.opacity(0.42)
-    static let iconFill = Color.ppForeground.opacity(0.64)
-    static let bottomBarFill = Color.ppForeground.opacity(0.62)
+    static let chromeFill = Color.ppSurface
+    static let quietFill = Color.ppSurfaceOverlay.opacity(0.40)
+    static let mediaFill = Color.ppSecondarySurface
+    static let iconFill = Color.ppSurfaceOverlay.opacity(0.56)
+    static let bottomBarFill = Color.ppSurface
     static let dangerFill = Color.ppError.opacity(0.08)
     static let fullScreenChromeFill = Color.ppBackground.opacity(0.86)
     static let videoChromeFill = Color.black.opacity(0.66)
 
-    static let faintStroke = Color.ppSeparator.opacity(0.40)
-    static let controlStroke = Color.ppSeparator.opacity(0.60)
-    static let chromeStroke = Color.ppSeparator.opacity(0.80)
+    static let faintStroke = Color.ppSurfaceBorder.opacity(0.72)
+    static let controlStroke = Color.ppSurfaceBorder
+    static let chromeStroke = Color.ppSurfaceBorder
     static let divider = Color.ppSeparator
 }
 
@@ -60,45 +60,30 @@ extension View {
 private struct PPAccessoryBottomFaceSurface: View {
     let isCommerce: Bool
 
-    @Environment(\.accessibilityReduceTransparency)
-    private var reduceTransparency
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
     var body: some View {
-        let topStroke = colorSchemeContrast == .increased
-            ? PPAccessorySubviewBackground.chromeStroke
-            : PPAccessorySubviewBackground.faintStroke
-
-        surface
-        .overlay {
-            if isCommerce {
+        shape
+            .fill(Color.ppSurface)
+            .overlay {
                 shape.strokeBorder(
-                    LinearGradient(
-                        colors: [
-                            PPAccessoryPalette.brand.opacity(
-                                colorSchemeContrast == .increased ? 0.46 : 0.20
-                            ),
-                            topStroke.opacity(0.76),
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: colorSchemeContrast == .increased ? 1.5 : 1
+                    isCommerce
+                        ? PPAccessoryPalette.brand.opacity(
+                            colorSchemeContrast == .increased ? 0.42 : 0.18
+                        )
+                        : Color.ppSurfaceBorder,
+                    lineWidth: colorSchemeContrast == .increased ? 1.4 : 0.8
                 )
-            } else {
-                shape.stroke(topStroke.opacity(0.78), lineWidth: 0.8)
             }
-        }
-        .shadow(
-            color: Color.black.opacity(
-                colorScheme == .dark
-                    ? (isCommerce ? 0.20 : 0.18)
-                    : (isCommerce ? 0.09 : 0.08)
-            ),
-            radius: isCommerce ? 16 : 18,
-            y: isCommerce ? 7 : 8
-        )
+            .shadow(
+                color: Color.black.opacity(
+                    colorScheme == .dark ? 0.20 : 0.045
+                ),
+                radius: 14,
+                x: 0,
+                y: 5
+            )
     }
 
     private var shape: RoundedRectangle {
@@ -107,85 +92,6 @@ private struct PPAccessoryBottomFaceSurface: View {
                 ? PPCorner.hero
                 : PPBottomDecisionBarGeometry.surfaceRadius,
             style: .continuous
-        )
-    }
-
-    @ViewBuilder
-    private var surface: some View {
-#if compiler(>=6.2)
-        if #available(iOS 26.0, *), isCommerce, !reduceTransparency {
-            shape
-                .fill(Color.clear)
-                .glassEffect(
-                    .regular.tint(
-                        PPAccessoryPalette.brand.opacity(
-                            colorScheme == .dark ? 0.10 : 0.055
-                        )
-                    ),
-                    in: shape
-                )
-                .overlay {
-                    semanticCommerceTint
-                }
-        } else {
-            fallbackSurface
-        }
-#else
-        fallbackSurface
-#endif
-    }
-
-    private var fallbackSurface: some View {
-        ZStack {
-            if reduceTransparency {
-                shape.fill(
-                    colorScheme == .dark
-                        ? Color.ppElevatedSurface
-                        : Color.ppSurface
-                )
-            } else if isCommerce {
-                shape.fill(.regularMaterial)
-            } else {
-                shape.fill(.ultraThinMaterial)
-            }
-
-            shape.fill(
-                isCommerce
-                    ? Color.ppElevatedSurface.opacity(
-                        reduceTransparency
-                            ? 0
-                            : (colorScheme == .dark ? 0.42 : 0.30)
-                    )
-                    : (colorScheme == .dark
-                        ? Color.ppElevatedSurface.opacity(
-                            reduceTransparency ? 0 : 0.46
-                        )
-                        : Color.ppForeground.opacity(
-                            reduceTransparency ? 0 : 0.58
-                        ))
-            )
-
-            if isCommerce {
-                semanticCommerceTint
-            }
-        }
-    }
-
-    private var semanticCommerceTint: some View {
-        shape.fill(
-            LinearGradient(
-                colors: [
-                    PPAccessoryPalette.brand.opacity(
-                        colorScheme == .dark ? 0.10 : 0.055
-                    ),
-                    Color.clear,
-                    Color.ppElevatedSurface.opacity(
-                        colorScheme == .dark ? 0.06 : 0.20
-                    ),
-                ],
-                startPoint: .bottomLeading,
-                endPoint: .topTrailing
-            )
         )
     }
 }
@@ -283,25 +189,25 @@ struct PPAccessoryPressStyle: ButtonStyle {
     }
 }
 
-/// Accessory viewer's atmospheric canvas.
-///
-/// Overrides the shared `WorldGlassBackground` dominant tint with the adoption
-/// quick-action accent (`ppQuickActionAdoption`) so the viewer's ambient glow
-/// reads in the same warm terracotta-coral as the adoption surfaces it links to.
-/// Companion environmental hues (teal, champagne, mist) are intentionally left
-/// to the component defaults to preserve the layered, living-canvas depth.
-struct PPHero: View {
-    var body: some View {
-        WorldGlassBackground(tint: .ppQuickActionAdoption)
-    }
-}
-
+/// Static, product-first canvas inspired by the warm blush marketplace surfaces.
+/// The product viewer does not need a moving atmospheric layer behind its media.
 struct PPAccessoryBeachCanvas: View {
     var body: some View {
-        PPHero()
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        ZStack {
+            Color.ppBackground
+
+            LinearGradient(
+                colors: [
+                    Color.clear,
+                    Color.ppSurfaceOverlay.opacity(0.64)
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -474,16 +380,15 @@ struct PPAccessoryViewerNavBarSmartPill: View {
         .padding(.leading, 6)
         .padding(.trailing, 10)
         .padding(.vertical, 5)
-        .ppGlassSurface(
-            in: Capsule(),
-            tint: Color.ppCard.opacity(0.85),
-            fallback: Color(uiColor: .systemBackground).opacity(0.95),
-            stroke: Color.white.opacity(0.24),
-            lineWidth: 0.5
+        .ppAccessorySubviewBackground(
+            PPAccessorySubviewBackground.chromeFill,
+            in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous),
+            stroke: PPAccessorySubviewBackground.chromeStroke,
+            lineWidth: 0.8
         )
         .shadow(
-            color: Color.black.opacity(0.06),
-            radius: 4,
+            color: Color.black.opacity(0.035),
+            radius: 5,
             x: 0,
             y: 2
         )
@@ -644,6 +549,7 @@ struct PPAccessoryShorelineGallery: View {
     let snapshot: PPAccessoryViewerSnapshot
     let height: CGFloat
     let compact: Bool
+    let mediaLoadingEnabled: Bool
     let onShare: () -> Void
 
     @State private var selection = 0
@@ -699,7 +605,7 @@ struct PPAccessoryShorelineGallery: View {
         .clipShape(galleryShape)
         .overlay {
             galleryShape
-                .stroke(PPAccessoryPalette.ink.opacity(0.08), lineWidth: 1)
+                .stroke(Color.ppSurfaceBorder, lineWidth: 0.8)
         }
         .contentShape(Rectangle())
         .onChange(of: selection) { _ in
@@ -765,7 +671,9 @@ struct PPAccessoryShorelineGallery: View {
                     blurHash: item.blurHash,
                     contentMode: .fit,
                     accessibilityLabel: mediaLabel(index),
-                    cacheKey: item.id
+                    cacheKey: item.id,
+                    isRemoteLoadingEnabled: mediaLoadingEnabled,
+                    fadeDuration: 0.08
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -903,7 +811,9 @@ struct PPAccessoryShorelineGallery: View {
                             blurHash: item.blurHash,
                             contentMode: .fill,
                             accessibilityLabel: mediaLabel(index),
-                            cacheKey: item.id
+                            cacheKey: item.id,
+                            isRemoteLoadingEnabled: mediaLoadingEnabled,
+                            fadeDuration: 0.08
                         )
                         if item.isVideo {
                             Image(systemName: "play.fill")
@@ -992,6 +902,7 @@ struct PPAccessoryProductIdentity: View {
     let compact: Bool
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 12 : 16) {
@@ -1100,7 +1011,7 @@ struct PPAccessoryProductIdentity: View {
             .lineLimit(1)
             .minimumScaleFactor(0.78)
             .layoutPriority(2)
-            .contentTransition(.numericText())
+            .contentTransition(reduceMotion ? .identity : .numericText())
             .priceHaloTransition(pulseToken: store.pricePulseToken)
     }
 
@@ -7179,7 +7090,7 @@ private struct PPAccessoryCommerceDock: View {
             (state.tone == .quiet ? Color.ppBackground : tone.opacity(0.08)),
             in: RoundedRectangle(cornerRadius: 12, style: .continuous)
         )
-        .transition(.opacity)
+        .transition(reduceMotion ? .identity : .opacity)
         .accessibilityElement(children: .contain)
     }
 

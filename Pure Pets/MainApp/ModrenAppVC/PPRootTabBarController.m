@@ -37,6 +37,7 @@
 #import "UIViewController+PPBottomSurface.h"
 #import "Pure_Pets-Swift.h"
 #import <SDWebImage/SDImageCache.h>
+#import <SDWebImage/SDWebImageManager.h>
 #import <objc/runtime.h>
 
 @class PPCommunityCaseFormHostingController;
@@ -92,6 +93,7 @@ static CGFloat const PPRootCenterActionSize = PPButtonHeightMD * 0.90f;
 - (void)pp_setupPremiumBottomFade;
 - (void)pp_updatePremiumBottomFadeAppearance;
 @property (nonatomic, strong) NSArray<UITabBarItem *> *premiumTabItems;
+@property (nonatomic, copy, nullable) NSString *profileTabAvatarLoadingURL;
 @property (nonatomic, strong) UIButton *premiumNovaButton;
 @property (nonatomic, strong, nullable) LOTAnimationView *premiumNovaLottieView;
 @property (nonatomic, assign) BOOL premiumNovaVisibleByConfiguration;
@@ -142,6 +144,7 @@ static CGFloat const PPRootCenterActionSize = PPButtonHeightMD * 0.90f;
 - (UIImage *)pp_premiumSymbolForTabIndex:(NSInteger)index selected:(BOOL)selected;
 - (UIImage *)pp_profileTabItemImageSelected:(BOOL)selected;
 - (UIImage *)pp_userMenuTabAvatarImageSelected:(BOOL)selected;
+- (void)pp_loadProfileTabAvatarAtURLString:(NSString *)urlString;
 - (void)pp_refreshProfileTabPresentation;
 - (void)pp_handleReduceTransparencyStatusChange:(NSNotification *)notification;
 - (void)pp_handleRootTabContentSizeCategoryChange:(NSNotification *)notification;
@@ -3481,6 +3484,10 @@ static NSString *PPCartFloatingBarAmountText(double totalAmount)
         }
         if (cachedAvatar) {
             avatar = cachedAvatar;
+        } else {
+            // The tab item is a synchronous image API. Fetch once in the
+            // background, then rebuild both selected/unselected variants.
+            [self pp_loadProfileTabAvatarAtURLString:avatarCacheKey];
         }
     }
 
@@ -3555,6 +3562,46 @@ static NSString *PPCartFloatingBarAmountText(double totalAmount)
         }
     }
     return bestImageView;
+}
+
+- (void)pp_loadProfileTabAvatarAtURLString:(NSString *)urlString
+{
+    if (urlString.length == 0 ||
+        [self.profileTabAvatarLoadingURL isEqualToString:urlString]) {
+        return;
+    }
+
+    NSURL *url = [NSURL URLWithString:urlString];
+    if (!url) return;
+
+    self.profileTabAvatarLoadingURL = [urlString copy];
+    __weak typeof(self) weakSelf = self;
+    [[SDWebImageManager sharedManager]
+        loadImageWithURL:url
+                 options:SDWebImageRetryFailed | SDWebImageScaleDownLargeImages
+                progress:nil
+               completed:^(UIImage * _Nullable image,
+                           NSData * _Nullable data,
+                           NSError * _Nullable error,
+                           SDImageCacheType cacheType,
+                           BOOL finished,
+                           NSURL * _Nullable imageURL) {
+        if (!finished) return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+
+            if ([self.profileTabAvatarLoadingURL isEqualToString:urlString]) {
+                self.profileTabAvatarLoadingURL = nil;
+            }
+
+            UserModel *currentUser = UserManager.sharedManager.currentUser ?: PPCurrentUser;
+            NSString *currentURL = PPSafeString(currentUser.UserImageUrl.absoluteString);
+            if (!image || ![currentURL isEqualToString:urlString]) return;
+
+            [self pp_refreshProfileTabPresentation];
+        });
+    }];
 }
 
 - (void)pp_refreshProfileTabPresentation

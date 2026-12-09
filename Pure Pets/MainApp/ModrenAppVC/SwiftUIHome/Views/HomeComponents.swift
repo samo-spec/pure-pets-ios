@@ -822,22 +822,23 @@ struct HomeCompanionIdentity: View {
     }
 
     @State private var showsCompanionSwitcher = false
-    @State private var companionSheetHeight: CGFloat = 320
 
-    // A single compact detent is resolved before presentation, never from
-    // the size of the presented sheet. Longer lists scroll inside it.
+    // Resolve a generous sheet height before presentation. The footer stays
+    // anchored while the companion list scrolls when the account has many pets.
     private var compactCompanionSheetHeight: CGFloat {
+        let petRowHeight: CGFloat = typeSize.isAccessibilitySize ? 132 : 108
+        let allCategoriesHeight: CGFloat = onBrowseAllCategories == nil ? 0 : (typeSize.isAccessibilitySize ? 116 : 96)
+        let headerAndFooter: CGFloat = typeSize.isAccessibilitySize ? 270 : 230
         let rowCount = pets.count + (onBrowseAllCategories == nil ? 0 : 1)
-        let rowHeight: CGFloat = typeSize.isAccessibilitySize ? 100 : 72
-        let dividerHeight: CGFloat = onBrowseAllCategories == nil ? 0 : 9
-        let chromeHeight: CGFloat = typeSize.isAccessibilitySize ? 156 : 140
-        return min(typeSize.isAccessibilitySize ? 480 : 450,
-                   max(216, chromeHeight + CGFloat(rowCount) * rowHeight + dividerHeight))
+        let spacing = CGFloat(max(0, rowCount)) * PPSpace.md + PPSpace.md + (onBrowseAllCategories == nil ? 0 : 2 * PPSpace.xs + 1)
+        let contentHeight = headerAndFooter + allCategoriesHeight
+            + CGFloat(pets.count) * petRowHeight + spacing
+        let screenHeight = UIScreen.main.bounds.height
+        return min(screenHeight * 0.88, max(screenHeight * 0.62, contentHeight))
     }
 
     private func switchMenu(_ pet: HomePetModel) -> some View {
         Button {
-            companionSheetHeight = compactCompanionSheetHeight
             showsCompanionSwitcher = true
         } label: {
             HStack(spacing: PPSpace.xs) {
@@ -862,18 +863,18 @@ struct HomeCompanionIdentity: View {
         .sheet(isPresented: $showsCompanionSwitcher) {
             if #available(iOS 16.4, *) {
                 companionSwitcherSheet(pet)
-                    .presentationDetents([.height(companionSheetHeight)])
+                    .presentationDetents([.height(compactCompanionSheetHeight)])
                     .presentationDragIndicator(.visible)
                     .presentationBackground(Color.ppSurface)
-                    .presentationCornerRadius(PPCorner.hero)
+                    .presentationCornerRadius(PPCorner.large)
                     .presentationContentInteraction(.scrolls)
             } else if #available(iOS 16.0, *) {
                 companionSwitcherSheet(pet)
-                    .presentationDetents([.height(companionSheetHeight)])
+                    .presentationDetents([.height(compactCompanionSheetHeight)])
                     .presentationDragIndicator(.visible)
             } else {
                 companionSwitcherSheet(pet)
-                    .background(CompanionMediumSheetConfiguration().frame(width: 0, height: 0))
+                    .background(CompanionExpandedSheetConfiguration().frame(width: 0, height: 0))
             }
         }
         .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
@@ -883,45 +884,120 @@ struct HomeCompanionIdentity: View {
     }
 
     private func companionSwitcherSheet(_ pet: HomePetModel) -> some View {
-        VStack(alignment: .leading, spacing: PPSpace.sm) {
-            HStack {
-                Text(HomeModelAdapter.localized("home_companion_switch_a11y", fallback: "Change Home’s companion"))
-                    .font(HomeFont.bold(23))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button { showsCompanionSwitcher = false } label: {
+        VStack(alignment: .leading, spacing: PPSpace.md) {
+            HStack(alignment: .top, spacing: PPSpace.md) {
+                HStack(alignment: .center, spacing: PPSpace.sm) {
+                    ZStack {
+                        Circle().fill(Color.ppSoftRose.opacity(0.78))
+                        Image(systemName: "pawprint.fill")
+                            .font(.system(size: 21, weight: .semibold))
+                            .foregroundStyle(Color.ppPrimary)
+                    }
+                    .frame(width: 46, height: 46)
+                    .accessibilityHidden(true)
+
+                    VStack(alignment: .leading, spacing: PPSpace.xs) {
+                        Text(HomeModelAdapter.localized(
+                            "home_companion_switch_a11y",
+                            fallback: "Change Home’s companion"
+                        ))
+                        .font(HomeFont.bold(24))
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+
+                        Text(HomeModelAdapter.localized(
+                            "home_companion_switch_subtitle",
+                            fallback: "Choose the companion who shapes your Home experience."
+                        ))
+                        .font(HomeFont.subheadline())
+                        .foregroundStyle(Color.ppTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                Button {
+                    showsCompanionSwitcher = false
+                } label: {
                     Image(systemName: "xmark")
-                        .font(.body.weight(.semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Color.ppTextSecondary)
                         .frame(width: 44, height: 44)
+                        .background(Color.ppSecondarySurface, in: Circle())
+                        .overlay {
+                            Circle().strokeBorder(
+                                HomeVisualTokens.cardBorder(colorScheme: scheme, contrast: contrast),
+                                lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast)
+                            )
+                        }
+                        .contentShape(Circle())
                 }
+                .buttonStyle(HomeCardPressStyle())
                 .accessibilityLabel(HomeModelAdapter.localized("Close", fallback: "Close"))
+                .accessibilityIdentifier("home.hero.switchPet.close")
             }
-            ScrollView {
+
+            ScrollView(.vertical, showsIndicators: false) {
                 companionSwitcherRows(pet)
+                    .padding(.bottom, PPSpace.xs)
             }
             .frame(maxHeight: .infinity)
-            .layoutPriority(0)
+            .layoutPriority(1)
+
             Divider()
+                .overlay(Color.ppSurfaceBorder.opacity(0.75))
+
             Button {
                 showsCompanionSwitcher = false
                 onOpenProfiles()
             } label: {
-                Label(HomeModelAdapter.localized("home_companion_menu_manage_pets", fallback: "Manage pets"), systemImage: "pawprint")
-                    .font(HomeFont.semiBold(15))
-                    .foregroundStyle(Color.ppPrimary)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                HStack(spacing: PPSpace.md) {
+                    Image(systemName: "pawprint.fill")
+                        .font(.system(size: 21, weight: .semibold))
+
+                    Text(HomeModelAdapter.localized(
+                        "home_companion_menu_manage_pets",
+                        fallback: "Manage companions"
+                    ))
+                    .font(HomeFont.bold(17))
+
+                    Spacer(minLength: PPSpace.sm)
+
+                    Image(systemName: "chevron.forward")
+                        .font(.system(size: 16, weight: .bold))
+                        .flipsForRightToLeftLayoutDirection(true)
+                }
+                .foregroundStyle(Color.white)
+                .padding(.horizontal, PPSpace.lg)
+                .frame(maxWidth: .infinity, minHeight: 66)
+                .background {
+                    RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
+                        .fill(LinearGradient(
+                            colors: [Color.ppPrimary, Color.ppPrimary.opacity(0.88)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ))
+                }
+                .contentShape(RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
             }
             .buttonStyle(HomeCardPressStyle())
+            .accessibilityHint(HomeModelAdapter.localized(
+                "home_companion_manage_pets_hint",
+                fallback: "Open your companion profiles."
+            ))
+            .accessibilityIdentifier("home.hero.switchPet.manageCompanions")
         }
         .padding(.horizontal, PPSpace.base)
-        .padding(.top, PPSpace.lg)
+        .padding(.top, PPSpace.md)
         .padding(.bottom, PPSpace.sm)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Color.ppSurface.ignoresSafeArea())
     }
 
     // iOS 15 has no SwiftUI detents; configure the owning UIKit sheet.
-    private struct CompanionMediumSheetConfiguration: UIViewControllerRepresentable {
+    private struct CompanionExpandedSheetConfiguration: UIViewControllerRepresentable {
         func makeUIViewController(context: Context) -> Controller { Controller() }
         func updateUIViewController(_ controller: Controller, context: Context) {
             controller.configureSheet()
@@ -948,11 +1024,11 @@ struct HomeCompanionIdentity: View {
                 var owner = parent
                 while let candidate = owner {
                     if let sheet = candidate.sheetPresentationController {
-                        sheet.detents = [.medium()]
-                        sheet.selectedDetentIdentifier = .medium
+                        sheet.detents = [.large()]
+                        sheet.selectedDetentIdentifier = .large
                         sheet.prefersGrabberVisible = true
                         sheet.prefersScrollingExpandsWhenScrolledToEdge = false
-                        sheet.preferredCornerRadius = PPCorner.hero
+                        sheet.preferredCornerRadius = PPCorner.large
                         return
                     }
                     owner = candidate.parent
@@ -962,76 +1038,215 @@ struct HomeCompanionIdentity: View {
     }
 
     private func companionSwitcherRows(_ pet: HomePetModel) -> some View {
-                VStack(alignment: .leading, spacing: PPSpace.sm) {
-                    if let onBrowseAllCategories {
-                        Button(action: {
-                            showsCompanionSwitcher = false
-                            onBrowseAllCategories()
-                        }) {
-                            switcherRow(
-                                title: HomeModelAdapter.localized("home_companion_menu_all_categories", fallback: "All categories"),
-                                subtitle: HomeModelAdapter.localized("home_companion_all_scope_detail", fallback: "Explore without a category filter"),
-                                selected: isBrowsingAllCategories
-                            ) {
-                                Image(systemName: "square.grid.2x2")
-                                    .font(.title2)
-                                    .foregroundStyle(Color.ppPrimary)
-                                    .frame(width: 48, height: 48)
-                            }
+        VStack(alignment: .leading, spacing: PPSpace.md) {
+            if let onBrowseAllCategories {
+                Button {
+                    showsCompanionSwitcher = false
+                    onBrowseAllCategories()
+                } label: {
+                    switcherRow(
+                        title: HomeModelAdapter.localized(
+                            "home_companion_menu_all_categories",
+                            fallback: "All categories"
+                        ),
+                        subtitle: HomeModelAdapter.localized(
+                            "home_companion_all_scope_detail",
+                            fallback: "Explore without a category filter"
+                        ),
+                        selected: isBrowsingAllCategories,
+                        status: isBrowsingAllCategories
+                            ? HomeModelAdapter.localized("home_companion_all_scope_active_badge", fallback: "Current browsing scope")
+                            : nil,
+                        isAllCategories: true
+                    ) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
+                                .fill(Color.ppSoftRose.opacity(0.78))
+                            Image(systemName: "square.grid.2x2")
+                                .font(.system(size: 25, weight: .semibold))
+                                .foregroundStyle(Color.ppPrimary)
                         }
-                        .buttonStyle(HomeCardPressStyle())
-                        .disabled(isBrowsingAllCategories)
-                        .accessibilityAddTraits(isBrowsingAllCategories ? .isSelected : [])
-                        .accessibilityIdentifier("home.hero.switchPet.browseAllCategories")
-                        Divider()
-                    }
-                    ForEach(pets) { candidate in
-                        Button {
-                            showsCompanionSwitcher = false
-                            onSelect(candidate)
-                        } label: {
-                            switcherRow(title: displayName(candidate), subtitle: candidate.breedOrCategory,
-                                        selected: candidate.id == pet.id) {
-                                ZStack {
-                                    Color.ppSecondarySurface
-                                    if let url = candidate.imageURL, !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                        HomeRemoteImage(urlString: url, placeholder: UIImage(systemName: "pawprint.fill"),
-                                                        contentMode: .scaleAspectFill, cacheKey: candidate.id,
-                                                        displaySize: CGSize(width: 48, height: 48))
-                                    } else {
-                                        Image(systemName: "pawprint.fill").foregroundStyle(Color.ppTextSecondary)
-                                    }
-                                }
-                                .frame(width: 48, height: 48)
-                                .clipShape(RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
-                            }
-                        }
-                        .buttonStyle(HomeCardPressStyle())
-                        .accessibilityAddTraits(candidate.id == pet.id ? .isSelected : [])
+                        .frame(width: 58, height: 58)
                     }
                 }
+                .buttonStyle(HomeCardPressStyle())
+                .disabled(isBrowsingAllCategories)
+                .accessibilityAddTraits(isBrowsingAllCategories ? .isSelected : [])
+                .accessibilityIdentifier("home.hero.switchPet.browseAllCategories")
+
+                Rectangle()
+                    .fill(Color.ppSurfaceBorder.opacity(0.75))
+                    .frame(height: 1)
+                    .padding(.vertical, PPSpace.xs)
+                    .accessibilityHidden(true)
+            }
+
+            ForEach(pets) { candidate in
+                let selected = candidate.id == pet.id
+                Button {
+                    showsCompanionSwitcher = false
+                    onSelect(candidate)
+                } label: {
+                    switcherRow(
+                        title: displayName(candidate),
+                        subtitle: candidate.breedOrCategory,
+                        selected: selected,
+                        status: selected
+                            ? HomeModelAdapter.localized("home_companion_active_badge", fallback: "Current Home companion")
+                            : nil
+                    ) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
+                                .fill(Color.ppSecondarySurface)
+                            if let url = candidate.imageURL,
+                               !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                HomeRemoteImage(
+                                    urlString: url,
+                                    placeholder: UIImage(systemName: "pawprint.fill"),
+                                    contentMode: .scaleAspectFill,
+                                    cacheKey: candidate.id,
+                                    displaySize: CGSize(width: 76, height: 76)
+                                )
+                            } else {
+                                Image(systemName: "pawprint.fill")
+                                    .font(.system(size: 27, weight: .medium))
+                                    .foregroundStyle(Color.ppTextSecondary)
+                            }
+                        }
+                        .frame(width: 76, height: 76)
+                        .clipShape(RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
+                                .strokeBorder(Color.ppSurface.opacity(0.9), lineWidth: 1.5)
+                        }
+                    }
+                }
+                .buttonStyle(HomeCardPressStyle())
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("home.hero.switchPet.pet.\(candidate.id)")
+            }
+        }
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func switcherRow<Portrait: View>(title: String, subtitle: String, selected: Bool,
-                                            @ViewBuilder portrait: () -> Portrait) -> some View {
-        HStack(spacing: PPSpace.md) {
-            portrait().accessibilityHidden(true)
+    private func switcherRow<Portrait: View>(
+        title: String,
+        subtitle: String,
+        selected: Bool,
+        status: String? = nil,
+        isAllCategories: Bool = false,
+        @ViewBuilder portrait: () -> Portrait
+    ) -> some View {
+        let shape = RoundedRectangle(
+            cornerRadius: isAllCategories ? PPCorner.hero : PPCorner.card,
+            style: .continuous
+        )
+
+        return HStack(spacing: PPSpace.md) {
+            portrait()
+                .accessibilityHidden(true)
+
             VStack(alignment: .leading, spacing: PPSpace.xxs) {
-                Text(verbatim: title).font(HomeFont.semiBold(17)).foregroundStyle(Color.ppTextPrimary)
-                Text(verbatim: subtitle).font(HomeFont.subheadline()).foregroundStyle(Color.ppTextSecondary)
+                Text(verbatim: title)
+                    .font(HomeFont.bold(isAllCategories ? 20 : 19))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text(verbatim: subtitle)
+                    .font(HomeFont.subheadline())
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: PPSpace.xs)
-            if selected {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(Color.ppPrimary)
-                    .accessibilityHidden(true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if let status, !typeSize.isAccessibilitySize {
+                Text(verbatim: status)
+                    .font(HomeFont.medium(12))
+                    .foregroundStyle(selected ? Color.ppPrimary : Color.ppTextSecondary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, PPSpace.sm)
+                    .padding(.vertical, PPSpace.xs)
+                    .background(
+                        selected ? Color.ppPrimary.opacity(0.10) : Color.ppSecondarySurface,
+                        in: Capsule()
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
             }
+
+            ZStack {
+                Circle()
+                    .fill(
+                        selected
+                            ? AnyShapeStyle(LinearGradient(
+                                colors: [Color.ppPrimary, Color.ppPrimary.opacity(0.82)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ))
+                            : AnyShapeStyle(Color.ppSurface)
+                    )
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Color.white)
+                } else {
+                    Circle()
+                        .strokeBorder(Color.ppTextSecondary.opacity(0.55), lineWidth: 1.7)
+                        .padding(1)
+                }
+            }
+            .frame(width: 28, height: 28)
+            .overlay {
+                if selected {
+                    Circle().strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.ppPrimary.opacity(0.42),
+                                Color.ppPrimary.opacity(0.18)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1.25
+                    )
+                    .padding(-3)
+                }
+            }
+            .accessibilityHidden(true)
         }
-        .padding(PPSpace.sm)
-        .frame(minHeight: 64)
-        .background(selected ? Color.ppSoftRose : Color.ppSecondarySurface.opacity(0.55), in: RoundedRectangle(cornerRadius: PPCorner.medium))
+        .padding(PPSpace.md)
+        .frame(minHeight: isAllCategories ? 96 : 108)
+        .background {
+            shape.fill(
+                LinearGradient(
+                    colors: selected
+                        ? [Color.ppSoftRose.opacity(0.46), Color.ppSurface]
+                        : [Color.ppSecondarySurface.opacity(0.68), Color.ppSurface],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+            )
+        }
+        .overlay {
+            shape.strokeBorder(
+                selected
+                    ? AnyShapeStyle(LinearGradient(
+                        colors: [
+                            Color.ppPrimary.opacity(0.72),
+                            Color.ppPrimary.opacity(0.48)
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    ))
+                    : AnyShapeStyle(HomeVisualTokens.cardBorder(colorScheme: scheme, contrast: contrast)),
+                lineWidth: selected ? 1.6 : HomeVisualTokens.cardBorderWidth(contrast: contrast)
+            )
+            .allowsHitTesting(false)
+        }
+        .contentShape(shape)
         .accessibilityElement(children: .combine)
     }
 
@@ -5277,7 +5492,7 @@ struct HomeFeedSection: View {
     let entrancePresented: Bool
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var viewportWidth: CGFloat = 0
+    @Environment(\.homeShelfViewportWidth) private var viewportWidth
     @State private var productInformationRegions: [HomeProductInformationRegion: CGFloat] = [:]
 
     private var cardSizing = HomeUniversalCardSizing()
@@ -5320,7 +5535,7 @@ struct HomeFeedSection: View {
     }
 
     private var shelfWidth: CGFloat {
-        let viewport = viewportWidth > 0 ? viewportWidth : 390
+        let viewport = viewportWidth
         let baseWidth = HomeCarouselMetrics.cardWidth(
             viewport: viewport,
             accessibility: dynamicTypeSize.isAccessibilitySize
@@ -5474,14 +5689,6 @@ struct HomeFeedSection: View {
                 .padding(.horizontal, HomeCarouselMetrics.inset)
             }
         }
-        .background {
-            GeometryReader { bounds in
-                Color.clear.preference(key: HomeShelfViewportWidthKey.self, value: bounds.size.width)
-            }
-        }
-        .onPreferenceChange(HomeShelfViewportWidthKey.self) { width in
-            if width.isFinite, width > 0, abs(width - viewportWidth) > 0.5 { viewportWidth = width }
-        }
         .accessibilityElement(children: .contain)
     }
 
@@ -5504,9 +5711,15 @@ struct HomeFeedSection: View {
 
 }
 
-private struct HomeShelfViewportWidthKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+private struct HomeShelfViewportWidthKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 390
+}
+
+extension EnvironmentValues {
+    var homeShelfViewportWidth: CGFloat {
+        get { self[HomeShelfViewportWidthKey.self] }
+        set { self[HomeShelfViewportWidthKey.self] = newValue }
+    }
 }
 
 struct HomeSectionHeader: View {

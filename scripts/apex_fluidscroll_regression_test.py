@@ -57,7 +57,10 @@ class FluidScroll(unittest.TestCase):
         self.assertIn('@synchronized (formatter)',O)
         self.assertIn('@synchronized (fallbackFormatter)',O)
     def test_lifecycle_drains_and_reentrant_pan(self):
-        self.assertIn('sceneActive = active\n        if !active {\n            verticalScrollActive = false\n            flushPublicEvents()',S)
+        lifecycle = region(S, 'func setSceneActive(_ active:', 'private func refreshOnVisibilityIfNeeded')
+        self.assertIn('sceneActive = active', lifecycle)
+        self.assertIn('notificationBadge.setActive(visible && sceneActive)', lifecycle)
+        self.assertIn('if !active {\n            verticalScrollActive = false\n            flushPublicEvents()', lifecycle)
         self.assertIn('private func beginTrackedRefresh() -> Int? {\n        flushPublicEvents()',S)
         self.assertIn('gesture.state == .began || !active',H)
         self.assertIn('ReloadPlaybackKey(revision: revision, suppressed: motionIsSuppressed)',H)

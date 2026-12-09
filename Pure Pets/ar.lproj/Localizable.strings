@@ -5701,6 +5701,10 @@
 "home_companion_switch" = "تبديل";
 "home_companion_switch_a11y" = "غيّر رفيق الصفحة الرئيسية";
 "home_companion_add_detail" = "ملفه ورعايته اليومية، في مكان واحد";
+"home_companion_switch_subtitle" = "اختر الرفيق الذي يضبط لك تجربة الصفحة الرئيسية.";
+"home_companion_active_badge" = "الرفيق الحالي";
+"home_companion_all_scope_active_badge" = "نطاق التصفح الحالي";
+"home_companion_manage_pets_hint" = "افتح ملفات رفاقك لإدارتها.";
 
 /* Pet Care — discovery and recovery */
 "pet_care_discovery_title" = "العناية تبدأ من هنا";
@@ -6444,6 +6448,9 @@
 "order_success_title" = "تم إنشاء طلبك بنجاح";
 "order_success_subtitle" = "شكرًا لتسوقك مع بيوربتس.";
 "order_success_reference" = "مرجع الطلب";
+"order_success_copy_reference" = "نسخ مرجع الطلب";
+"order_success_copy_reference_hint" = "ينسخ رقم الطلب إلى الحافظة.";
+"order_success_reference_copied" = "تم نسخ مرجع الطلب";
 "order_success_payment_label" = "الدفع";
 "order_success_payment_unknown" = "تم إنشاء طلبك. اطّلع على تفاصيل الطلب لمعرفة آخر حالة للدفع.";
 "order_success_next_steps" = "ماذا بعد؟";
@@ -6451,6 +6458,7 @@
 "order_success_preparation" = "الخطوة التالية: التجهيز لدى المزود";
 "order_success_delivery" = "ثم: التوصيل والتسليم";
 "order_success_tracking_hint" = "افتح طلبك للاطلاع على آخر تحديثات التجهيز والتوصيل المؤكدة.";
+"order_success_journey_subtitle" = "سنطلعك على كل مرحلة حتى يصل طلبك.";
 "order_success_home" = "العودة للرئيسية";
 
 "profile_workspace_unsaved" = "تغييرات غير محفوظة — اضغط حفظ لتطبيقها.";
@@ -6759,6 +6767,7 @@
 "profile_photo_remove_confirm" = "هل تريد إزالة صورتك الشخصية الحالية؟ ستظهر الصورة الافتراضية، ولن تتأثر تعديلات الملف الأخرى.";
 "profile_photo_discard_confirm" = "هل تريد إلغاء الصورة المحددة؟";
 "profile_photo_remove_failed" = "تعذّرت إزالة الصورة بالكامل. يرجى المحاولة مرة أخرى.";
+"profile_photo_upload_failed" = "تعذّر رفع صورتك الشخصية. تحقق من اتصالك بالإنترنت ثم حاول مرة أخرى.";
 "profile_photo_removed" = "تمت إزالة الصورة الشخصية";
 
 // ORION Favorites Library

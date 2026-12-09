@@ -19,6 +19,8 @@ struct PPAccessoryRemoteImageView: View {
     /// mark is authored inside its own canvas, so filling crops it; those callers
     /// pass `true` and supply their own inset plate.
     var avatarFitsContent: Bool = false
+    var isRemoteLoadingEnabled: Bool = true
+    var fadeDuration: TimeInterval = 0.2
     var onImageLoaded: ((UIImage) -> Void)? = nil
 
     @State private var blurHashImage: UIImage?
@@ -33,6 +35,8 @@ struct PPAccessoryRemoteImageView: View {
         cacheKey: String? = nil,
         displaySize: CGSize? = nil,
         avatarFitsContent: Bool = false,
+        isRemoteLoadingEnabled: Bool = true,
+        fadeDuration: TimeInterval = 0.2,
         onImageLoaded: ((UIImage) -> Void)? = nil
     ) {
         self.urlString = urlString
@@ -44,6 +48,8 @@ struct PPAccessoryRemoteImageView: View {
         self.cacheKey = cacheKey
         self.displaySize = displaySize
         self.avatarFitsContent = avatarFitsContent
+        self.isRemoteLoadingEnabled = isRemoteLoadingEnabled
+        self.fadeDuration = max(0, fadeDuration)
         self.onImageLoaded = onImageLoaded
     }
 
@@ -78,34 +84,17 @@ struct PPAccessoryRemoteImageView: View {
                         .aspectRatio(contentMode: resolvedContentMode)
                         .foregroundStyle(Color.ppPrimary)
                 }
-            } else {
+            } else if isRemoteLoadingEnabled {
                 AppRemoteImage(
                     urlString: urlString,
                     cacheKey: cacheKey,
                     displaySize: displaySize,
                     contentMode: resolvedContentMode,
+                    fadeDuration: fadeDuration,
                     showsRetryAction: !isAvatar,
                     onImageLoaded: onImageLoaded
                 ) {
-                    ZStack {
-                        placeholder
-                        if let blurHashImage {
-                            Image(uiImage: blurHashImage)
-                                .resizable()
-                                .aspectRatio(
-                                    contentMode: resolvedContentMode
-                                )
-                        }
-                        if !isAvatar {
-                            ProgressView()
-                                .tint(PPAccessoryPalette.accent)
-                                .accessibilityLabel(
-                                    PPAccessoryViewerL10n.text(
-                                        "accessory_view_loading_image"
-                                    )
-                                )
-                        }
-                    }
+                    loadingPlaceholder
                 } failurePlaceholder: {
                     if isAvatar {
                         avatarFallback
@@ -121,6 +110,8 @@ struct PPAccessoryRemoteImageView: View {
                         .contentShape(Rectangle())
                     }
                 }
+            } else {
+                loadingPlaceholder
             }
         }
         .clipped()
@@ -133,6 +124,26 @@ struct PPAccessoryRemoteImageView: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(.isImage)
+    }
+
+    private var loadingPlaceholder: some View {
+        ZStack {
+            placeholder
+            if let blurHashImage {
+                Image(uiImage: blurHashImage)
+                    .resizable()
+                    .aspectRatio(contentMode: resolvedContentMode)
+            }
+            if isRemoteLoadingEnabled && !isAvatar {
+                ProgressView()
+                    .tint(PPAccessoryPalette.accent)
+                    .accessibilityLabel(
+                        PPAccessoryViewerL10n.text(
+                            "accessory_view_loading_image"
+                        )
+                    )
+            }
+        }
     }
 
     private var placeholder: some View {
@@ -429,7 +440,7 @@ struct PPAccessoryFullScreenMediaViewer: View {
 
             if chromeVisible {
                 chrome
-                    .transition(.opacity)
+                    .transition(reduceMotion ? .identity : .opacity)
             }
         }
         .statusBar(hidden: true)
@@ -455,6 +466,7 @@ struct PPAccessoryFullScreenMediaViewer: View {
                 .onTapGesture(perform: toggleChrome)
                 .accessibilityLabel(mediaLabel(index: index))
                 .accessibilityAddTraits(.isImage)
+                .accessibilityAction(.default, toggleChrome)
         } else {
             PPAccessoryZoomableImage(
                 item: item,

@@ -58,6 +58,19 @@ class ProfileSaveCompletionContractTests(unittest.TestCase):
         self.assertIn("dispatch_async(dispatch_get_main_queue()", avatar_body)
         self.assertIn("if (!self || didCompleteSave) return;", avatar_body)
 
+    def test_avatar_upload_failure_aborts_the_profile_save(self):
+        body = method_body(
+            PROFILE,
+            "- (void)updateUserData",
+            "- (void)pp_requestVerifiedProfileEmail:",
+        )
+        failure = body.split("// An avatar is part of this save.", 1)[1].split("return;", 1)[0]
+        self.assertIn("didCompleteSave = YES;", failure)
+        self.assertIn("[self pp_setProfileSaving:NO];", failure)
+        self.assertIn("[PPHUD dismiss];", failure)
+        self.assertIn('kLang(@"profile_photo_upload_failed")', failure)
+        self.assertNotIn("commitUpdates();", failure)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

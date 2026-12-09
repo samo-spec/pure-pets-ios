@@ -238,8 +238,16 @@ struct HomeView: View {
     }
 
     var body: some View {
+        // The viewport is known before any lazy child is created. Shelves
+        // must not measure a guessed width and publish a correction on entry.
+        GeometryReader { viewport in
+            homeContent(viewportWidth: min(max(1, viewport.size.width), 1120))
+        }
+    }
+
+    private func homeContent(viewportWidth: CGFloat) -> some View {
         let resolvedPlan = plan
-        ScrollViewReader { proxy in
+        return ScrollViewReader { proxy in
             VStack(spacing: 0) {
                 HomeCommandBar(
                     state: store.state,
@@ -313,6 +321,7 @@ struct HomeView: View {
             \.layoutDirection,
             store.state.isRightToLeft ? .rightToLeft : .leftToRight
         )
+        .environment(\.homeShelfViewportWidth, viewportWidth)
         .environment(\.homeEntranceMotionStopped, loadedEntranceStopped)
         .environment(\.homeVerticalScrollActive, verticalScrollActive)
         // Images arriving during a fling must not start independent fades.

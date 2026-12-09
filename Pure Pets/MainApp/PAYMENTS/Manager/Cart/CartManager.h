@@ -48,6 +48,9 @@ typedef void (^PPCartAddItemCompletion)(BOOL success, BOOL didCancel);
 - (void)addItem:(CartItem *)item
 presentingViewController:(UIViewController * _Nullable)presentingViewController
      completion:(PPCartAddItemCompletion _Nullable)completion;
+- (void)addItemAndWaitForSync:(CartItem *)item
+presentingViewController:(UIViewController * _Nullable)presentingViewController
+     completion:(PPCartAddItemCompletion _Nullable)completion;
 - (void)syncCartToFirestore:(NSArray<CartItem *> *)items;
 - (void)saveCart;
 - (void)clearCart;

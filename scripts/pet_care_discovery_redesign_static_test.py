@@ -13,3 +13,9 @@ assert "_finderConsoleSurface.layer.shadowOpacity = 0.0" in view
 assert "fittingHeightForWidth:" in view
 assert "UIAccessibilityIsReduceMotionEnabled()" in view
 print("Pet Care discovery source contracts passed")
+
+assert "_sectionBaseline" in view
+assert "target.size.height = 3.0" in view
+assert "PPPetCareSurfaceColor()" in view
+assert "[_finderStack addArrangedSubview:_resultStack]" in view
+print("Pet Care Deck UI contracts passed")

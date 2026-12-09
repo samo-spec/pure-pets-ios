@@ -55,6 +55,7 @@ struct PPNotificationsInboxView: View {
             }
         }
         .onAppear { store.activate() }
+        .accessibilityIdentifier("notificationsHub.inbox")
     }
 
     private func accessibilityLabel(for item: PPNotificationInboxItem) -> String {

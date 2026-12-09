@@ -28,10 +28,6 @@ private struct PPAccessoryWarningBannerHeightPreferenceKey: PreferenceKey {
 
 private enum PPAccessoryViewerMotion {
     static let phaseTransition = Animation.easeInOut(duration: 0.18)
-
-    static func entrance(delay: Double = 0) -> Animation {
-        .easeOut(duration: 0.28).delay(delay)
-    }
 }
 
 @available(iOS 16.0, *)
@@ -48,11 +44,12 @@ struct PPAccessoryViewerScreen: View {
     private let bottomScreenSpacing = PPSpace.base
 
     var body: some View {
-        NavigationStack {
-            screenBody
-                .toolbar(.hidden, for: .navigationBar)
-        }
-        .ignoresSafeArea(.all, edges: .bottom)
+        // AccessViewerVC is already pushed by the UIKit navigation controller.
+        // A second NavigationStack adds an unnecessary navigation host and a
+        // competing transition owner to this full-screen detail surface.
+        screenBody
+            .background(Color.ppBackground)
+            .ignoresSafeArea(.all, edges: .bottom)
         .environment(
             \.layoutDirection,
             PPAccessoryViewerLegacyBridge.isRTL()
@@ -175,6 +172,7 @@ struct PPAccessoryViewerScreen: View {
                             snapshot: snapshot,
                             height: heroHeight,
                             compact: compact,
+                            mediaLoadingEnabled: store.shouldLoadRemoteMedia,
                             onShare: store.share
                         )
                         .padding(.horizontal, horizontalPadding)

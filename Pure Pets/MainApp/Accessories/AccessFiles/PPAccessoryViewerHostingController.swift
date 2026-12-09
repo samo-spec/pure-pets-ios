@@ -33,12 +33,17 @@ final class PPAccessoryViewerHostingController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .clear
+        // Keep every UIKit layer opaque during the navigation push. The SwiftUI
+        // canvas will paint its own background on the first render, but it must
+        // not expose the previous screen while that render is being prepared.
+        view.backgroundColor = .ppBackground
+        view.isOpaque = true
 
         addChild(contentController)
         contentController.view.translatesAutoresizingMaskIntoConstraints =
             false
-        contentController.view.backgroundColor = .clear
+        contentController.view.backgroundColor = .ppBackground
+        contentController.view.isOpaque = true
         view.addSubview(contentController.view)
         NSLayoutConstraint.activate([
             contentController.view.topAnchor.constraint(

@@ -51,8 +51,12 @@ struct HomePreparedProductImage: UIViewRepresentable {
             (view as? PPUniversalAdaptiveProductImageView)?.adaptivePlaceholder = nil
             UIView.performWithoutAnimation {
                 view?.image = image
-                view?.setNeedsLayout()
-                view?.layoutIfNeeded()
+                // If the canvas has not been sized, its normal layout pass
+                // owns the first render. Do not force zero-bounds layout.
+                if let view, !view.bounds.isEmpty {
+                    view.setNeedsLayout()
+                    view.layoutIfNeeded()
+                }
             }
         }
     }

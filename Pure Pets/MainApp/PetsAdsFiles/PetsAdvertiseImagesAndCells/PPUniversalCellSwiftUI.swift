@@ -744,6 +744,10 @@ public struct PPUniversalCardView: View {
         )
             .frame(minHeight: minimumHeight)
             .modifier(PPUniversalCardDirectActionSurface(store: store))
+            .onAppear {
+                // Reconcile after lazy eviction or an off-screen cart change.
+                if legacyIsHomePresentation { store.refreshCartQuantity() }
+            }
             .onChange(of: legacySourceSignature) { _ in
                 // The initializer is the first-render authority. Only a real
                 // legacy input change reaches configure, and the store moves
@@ -831,7 +835,7 @@ public struct PPUniversalCardView: View {
             legacyForceShowsOwnerMenuButton ? "1" : "0",
             legacyDataViewPresentation ? "1" : "0",
             legacyIsHomePresentation ? "1" : "0",
-            legacyDataViewPresentation ? "notification-owned" : "\(PPUniversalCellSwiftUIBridge.cartQuantity(for: legacyViewModel))"
+            (legacyDataViewPresentation || legacyIsHomePresentation) ? "notification-owned" : "\(PPUniversalCellSwiftUIBridge.cartQuantity(for: legacyViewModel))"
         ].joined(separator: "|")
     }
 
@@ -1205,6 +1209,12 @@ private final class PPUniversalCardStore: ObservableObject {
     @Published var isEditingQuantity = false
     @Published var isNotifyInFlight = false
     @Published var notifySucceeded = false
+    @Published var savedForLaterPendingOperation: String?
+    @Published var isSavedForLaterActionBlocked = false
+
+    var isSavedForLaterMoveInFlight: Bool {
+        savedForLaterPendingOperation == "move" || savedForLaterPendingOperation == "notify"
+    }
     @Published var isVideoPlaying = false
     @Published var player: AVPlayer?
     @Published var isHighlighted = false
@@ -1948,6 +1958,7 @@ private final class PPUniversalCardStore: ObservableObject {
     func handlePrimaryAction() {
         guard !model.isSkeleton else { return }
         if context == .savedForLater {
+            guard !isSavedForLaterActionBlocked else { return }
             if let moveHandler = actions.onMoveToCart {
                 moveHandler(model)
             } else if let viewModel = viewModel {
@@ -2277,6 +2288,8 @@ private final class PPUniversalCardStore: ObservableObject {
         isEditingQuantity = false
         isNotifyInFlight = false
         notifySucceeded = false
+        savedForLaterPendingOperation = nil
+        isSavedForLaterActionBlocked = false
         notifyItemID = nil
     }
 
@@ -2589,11 +2602,18 @@ private struct PPUniversalServiceCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.ppForeground, in: shape)
                 .overlay {
-                    shape.strokeBorder(
-                        contrast == .increased ? Color.ppTextPrimary
-                            : (store.isSelected || store.isContextFocused ? Color.ppBrandPrimary : Color.ppSeparator),
-                        lineWidth: contrast == .increased || store.isSelected ? 1.5 : 0.75
-                    )
+                    if isHomeFeedShelf && !store.isSelected && !store.isContextFocused && contrast != .increased {
+                        shape.strokeBorder(
+                            HomeVisualTokens.cardBorder(colorScheme: colorScheme, contrast: contrast),
+                            lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast)
+                        )
+                    } else {
+                        shape.strokeBorder(
+                            contrast == .increased ? Color.ppTextPrimary
+                                : (store.isSelected || store.isContextFocused ? Color.ppBrandPrimary : Color.ppSeparator),
+                            lineWidth: contrast == .increased || store.isSelected ? 1.5 : 0.75
+                        )
+                    }
                 }
                 .accessibilityElement(children: .contain)
             }
@@ -4779,7 +4799,7 @@ private struct PPUniversalCardRenderer: View {
             store.handlePrimaryAction()
         } label: {
             Group {
-                if store.isNotifyInFlight {
+                if store.isNotifyInFlight || store.isSavedForLaterMoveInFlight {
                     ProgressView()
                         .controlSize(.small)
                 } else {
@@ -4809,7 +4829,7 @@ private struct PPUniversalCardRenderer: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PPUniversalScaleButtonStyle())
-        .disabled(store.isNotifyInFlight)
+        .disabled(store.isNotifyInFlight || store.isSavedForLaterActionBlocked)
         .accessibilityLabel(primaryActionTitle)
         .accessibilityValue(store.quantity > 0 ? cartQuantityAccessibilityValue(store.quantity) : "")
         .accessibilityHint(store.requiresVariantSelection
@@ -5347,7 +5367,7 @@ private struct PPUniversalCardRenderer: View {
                     tint: store.isOutOfStock && !store.requiresVariantSelection
                         ? (store.notifySucceeded ? store.palette.success : store.palette.secondaryInk)
                         : primaryActionAccent,
-                    isProcessing: store.isNotifyInFlight,
+                    isProcessing: store.isNotifyInFlight || store.isSavedForLaterMoveInFlight,
                     prominent: store.quantity > 0 && !store.isOutOfStock && store.context != .savedForLater
                 )
             } else {
@@ -5357,7 +5377,7 @@ private struct PPUniversalCardRenderer: View {
         .buttonStyle(PPUniversalScaleButtonStyle(
             isProductCart: usesProductCardActionStyle
         ))
-        .disabled(store.isNotifyInFlight)
+        .disabled(store.isNotifyInFlight || store.isSavedForLaterActionBlocked)
         .accessibilityLabel(primaryActionTitle)
         .accessibilityHint(store.requiresVariantSelection
             ? PPAccessoryViewerL10n.text("accessory_view_options_title") : "")
@@ -5365,7 +5385,7 @@ private struct PPUniversalCardRenderer: View {
 
     private var standardPrimaryActionLabel: some View {
         HStack(spacing: 7) {
-                if store.isNotifyInFlight {
+                if store.isNotifyInFlight || store.isSavedForLaterMoveInFlight {
                     ProgressView()
                         .controlSize(.small)
                         .tint(primaryActionForeground)
@@ -6200,6 +6220,11 @@ private struct PPUniversalCardRenderer: View {
 
     private var primaryActionTitle: String {
         if store.context == .savedForLater {
+            if store.isSavedForLaterMoveInFlight {
+                return store.model.availability?.tone == .unavailable
+                    ? PPUniversalCardStore.localized("notify_me_loading", fallback: "Saving alert")
+                    : PPUniversalCardStore.localized("moving_to_cart", fallback: "Moving to cart…")
+            }
             if store.model.availability?.tone == .unavailable {
                 return PPUniversalCardStore.localized(
                     "home_pulse_notify_available",
@@ -6253,6 +6278,7 @@ private struct PPUniversalCardRenderer: View {
 
     private var primaryActionIcon: String {
         if store.context == .savedForLater {
+            if store.isSavedForLaterMoveInFlight { return "hourglass" }
             return store.model.availability?.tone == .unavailable
                 ? "bell.badge.fill"
                 : "cart.badge.plus"
@@ -6586,6 +6612,7 @@ class PPUniversalAdaptiveProductImageView: UIImageView {
 @available(iOS 16.0, *)
 private final class PPUniversalMirroredImageView: PPUniversalAdaptiveProductImageView {
     weak var mirroredBackgroundImageView: UIImageView?
+    var mirrorsWithoutTransition = false
     var usesAspectFitContainment = false {
         didSet {
             if usesAspectFitContainment {
@@ -6613,16 +6640,20 @@ private final class PPUniversalMirroredImageView: PPUniversalAdaptiveProductImag
         didSet {
             if let mirroredBackgroundImageView, !mirroredBackgroundImageView.isHidden,
                mirroredBackgroundImageView.image !== image {
-                let duration: TimeInterval = image == nil ? 0.0 : 0.25
-                UIView.transition(
-                    with: mirroredBackgroundImageView,
-                    duration: duration,
-                    options: .transitionCrossDissolve,
-                    animations: {
-                        mirroredBackgroundImageView.image = self.image
-                    },
-                    completion: nil
-                )
+                if mirrorsWithoutTransition {
+                    mirroredBackgroundImageView.image = image
+                } else {
+                    let duration: TimeInterval = image == nil ? 0.0 : 0.25
+                    UIView.transition(
+                        with: mirroredBackgroundImageView,
+                        duration: duration,
+                        options: .transitionCrossDissolve,
+                        animations: {
+                            mirroredBackgroundImageView.image = self.image
+                        },
+                        completion: nil
+                    )
+                }
             }
             requestPetFaceFocus(for: image)
         }
@@ -7020,6 +7051,7 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
         container.addSubview(washView)
 
         let imageView = PPUniversalMirroredImageView()
+        imageView.mirrorsWithoutTransition = isHomeFeedShelf
         imageView.translatesAutoresizingMaskIntoConstraints = isHomeFeedShelf
         imageView.clipsToBounds = true
         imageView.backgroundColor = .clear
@@ -7172,9 +7204,10 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
                     // a compositor transition for every asynchronously loaded thumbnail.
                     UIView.performWithoutAnimation {
                         targetView.image = image
-                        if isHomeFeedShelf {
-                            // Cache hits may precede the first UIKit layout;
-                            // later bounds changes are handled by the canvas.
+                        if isHomeFeedShelf && adaptiveProductMedia && !targetView.bounds.isEmpty {
+                            // Only the adaptive edge canvas needs an atomic
+                            // first-display settle; ordinary service/ad images
+                            // never force a synchronous layout pass.
                             targetView.setNeedsLayout()
                             targetView.layoutIfNeeded()
                         }
@@ -7188,8 +7221,9 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
                     targetView.image = image
                     }
                 }
-                if coordinator.backgroundImageView?.isHidden == false {
-                    coordinator.backgroundImageView?.image = image
+                if let background = coordinator.backgroundImageView,
+                   !background.isHidden, background.image !== image {
+                    background.image = image
                 }
             }
             return
@@ -7990,6 +8024,12 @@ public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMe
             guard let self, let viewModel = self.bridgeViewModel else { return }
             self.moveToCartHandler?(viewModel)
         }
+    }
+
+    @objc(setSavedForLaterActionState:blocked:)
+    public func setSavedForLaterActionState(_ operation: String?, blocked: Bool) {
+        store.savedForLaterPendingOperation = operation
+        store.isSavedForLaterActionBlocked = blocked
     }
 
     public override func prepareForReuse() {
