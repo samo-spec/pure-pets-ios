@@ -3,6 +3,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "Pure Pets/MainApp/AdoptPet/AddAdoptPetScreen.swift").read_text()
+DESIGN_SYSTEM = (ROOT / "Pure Pets/DesignFiles/PP/PPStyles/PurePets-DesignSystem.swift").read_text()
+COMMUNITY_SOURCE = (ROOT / "Pure Pets/MainApp/AdoptPet/PPCommunityScreens.swift").read_text()
 
 
 def between(start: str, end: str, source: str = SOURCE) -> str:
@@ -14,6 +16,28 @@ def between(start: str, end: str, source: str = SOURCE) -> str:
 def check(name: str, condition: bool) -> None:
     assert condition, name
     print("PASS", name)
+
+
+def palette_token(group: str, name: str) -> str:
+    block = DESIGN_SYSTEM.split(f"enum {group} {{", 1)[1]
+    if group == "Light":
+        block = block.split("    enum Dark {", 1)[0]
+    else:
+        block = block.split("\n    }\n}", 1)[0]
+    line = next((line for line in block.splitlines() if line.strip().startswith(f"static let {name}")), None)
+    assert line is not None, f"Missing {group}.{name} palette token"
+    return line.split('"')[1]
+
+
+def luminance(hex_value: str) -> float:
+    channels = [int(hex_value[index:index + 2], 16) / 255 for index in (0, 2, 4)]
+    linear = [value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4 for value in channels]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def contrast_ratio(first: str, second: str) -> float:
+    high, low = sorted((luminance(first), luminance(second)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
 
 
 iphone = between("private struct iPhoneAddAdoptPetDeck: View {", "private struct iPadAddAdoptPetCockpit: View {")
@@ -106,7 +130,7 @@ check(
     "iPad cockpit remains present and legacy picker arguments remain source-compatible",
     "private struct iPadAddAdoptPetCockpit: View" in SOURCE
     and "var icon: String? = nil" in picker
-    and "var iconTint: Color = AdoptFormChrome.accent" in picker,
+    and "var iconTint: Color = AdoptFormChrome.accentInk" in picker,
 )
 check(
     "Adoption persistence contracts remain in the existing store",
@@ -114,9 +138,51 @@ check(
     and "PPCommunityService.shared.updateAdoptionListing(payload: payload)" in SOURCE,
 )
 check(
-    "Adoption composer uses only the scoped adoption accent instead of global brand primary",
-    "static let accent = Color(uiColor: UIColor.ppAdoptionAccent)" in SOURCE
-    and "static let accent = Color(uiColor: UIColor.ppPrimary)" not in SOURCE,
+    "Add Adopt Pet uses the exact primary and ink tokens used by the Community screen",
+    "static let accent = Color.ppAdoptionPrimary" in SOURCE
+    and "static let accentInk = Color.ppAdoptionInk" in SOURCE
+    and "static let adoption = Color.ppAdoptionInk" in COMMUNITY_SOURCE
+    and "static let adoptionAction = Color.ppAdoptionPrimary" in COMMUNITY_SOURCE
+    and "Color(uiColor: UIColor.ppAdoptionAccent)" not in SOURCE,
+)
+check(
+    "Community adoption primary remains purple in both appearances",
+    'dynamicHex(light: "6854A4", dark: "6854A4")' in between(
+        "@objc static var ppAdoptionPrimary: UIColor {",
+        "@objc static var ppAdoptionInk",
+        DESIGN_SYSTEM,
+    ),
+)
+check(
+    "White text on the Community primary action meets WCAG AA 4.5:1",
+    "static let onAccent = Color.white" in SOURCE
+    and "foregroundColor(AdoptFormChrome.onAccent)" in SOURCE
+    and contrast_ratio("FFFFFF", "6854A4") >= 4.5,
+)
+light_surface = palette_token("Light", "surface")
+dark_surface = palette_token("Dark", "surface")
+light_canvas = palette_token("Light", "mainBackground")
+dark_canvas = palette_token("Dark", "background")
+check(
+    "Community adoption ink remains adaptive and meets WCAG AA on both surfaces",
+    "static let accentInk = Color.ppAdoptionInk" in SOURCE
+    and 'dynamicHex(light: "6854A4", dark: "B9A8F2")' in between(
+        "@objc static var ppAdoptionInk: UIColor {",
+        "@objc static var ppAdoptionSoftSurface",
+        DESIGN_SYSTEM,
+    )
+    and contrast_ratio("6854A4", light_surface) >= 4.5
+    and contrast_ratio("B9A8F2", dark_surface) >= 4.5,
+)
+check(
+    "Purple progress accent meets 3:1 contrast against the canvas track in light and dark",
+    contrast_ratio("6854A4", light_canvas) >= 3.0
+    and contrast_ratio("6854A4", dark_canvas) >= 3.0,
+)
+check(
+    "Progress rail uses the canvas track for reliable contrast",
+    "Capsule().fill(AdoptFormChrome.canvas)" in SOURCE
+    and ".fill(store.isFormReadyToSubmit ? AdoptFormChrome.success : AdoptFormChrome.accent)" in SOURCE,
 )
 
-print("14/14 Add Adopt Pet form parity source-contract checks passed")
+print("20/20 Add Adopt Pet form parity and Community palette checks passed")

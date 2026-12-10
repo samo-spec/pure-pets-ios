@@ -6862,3 +6862,32 @@
 "public_profile_ads_error" = "تعذر تحميل الإعلانات العامة";
 "try_again" = "حاول مرة أخرى";
 "open_public_profile" = "فتح الملف الشخصي العام";
+
+/* إجراءات صاحب إعلان الحيوان والتقييمات الموثقة */
+"public_profile_owner_title" = "صاحب الإعلان";
+"public_profile_owner_role" = "صاحب إعلان";
+"public_profile_message_owner" = "راسل صاحب الإعلان";
+"public_profile_rate_owner" = "قيّم صاحب الإعلان";
+"public_profile_update_rating" = "تحديث تقييمك";
+"public_profile_ads_metric_label" = "إعلان عام";
+"public_profile_verified_reviews_label" = "تقييمات السوق";
+"public_profile_no_ratings" = "لا توجد تقييمات موثقة بعد";
+"public_profile_rating_check_error_title" = "التقييم غير متاح";
+"public_profile_rating_check_error_message" = "تعذر التحقق من أهلية التقييم. حاول مرة أخرى.";
+"public_profile_rating_purchase_required_title" = "يلزم وجود عملية شراء موثقة";
+"public_profile_rating_purchase_required" = "يمكنك تقييم صاحب الإعلان بعد إتمام عملية شراء موثقة منه.";
+"public_profile_rating_error_title" = "تعذر إرسال التقييم";
+"public_profile_rating_error_message" = "حاول مرة أخرى بعد قليل.";
+"public_profile_rating_success_title" = "تم إرسال التقييم";
+"public_profile_rating_success_message" = "شكرًا لمشاركة تجربتك بعد عملية شراء موثقة.";
+"public_profile_rate_owner_title" = "قيّم صاحب الإعلان";
+"public_profile_rating_subtitle" = "شارك تجربتك بعد عملية شراء موثقة من صاحب الإعلان.";
+"public_profile_rating_comment" = "تجربتك (اختياري)";
+"public_profile_rating_submit" = "إرسال التقييم";
+"public_profile_rating_star_accessibility_1" = "نجمة واحدة";
+"public_profile_rating_star_accessibility_2" = "نجمتان";
+"public_profile_rating_star_accessibility_3" = "ثلاث نجوم";
+"public_profile_rating_star_accessibility_4" = "أربع نجوم";
+"public_profile_rating_star_accessibility_5" = "خمس نجوم";
+"public_profile_message_error_title" = "تعذر بدء المحادثة";
+"public_profile_message_error_message" = "حاول مرة أخرى بعد قليل.";

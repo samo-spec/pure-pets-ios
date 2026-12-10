@@ -54,17 +54,23 @@ check("arabic-and-english-strings", all(k in EN and k in AR for k in ["public_pr
       "Public profile states and headings are localized in both languages.")
 check("message-owner-action-is-wired", "onMessageOwner" in PROFILE and "PPPetAdViewerLegacyBridge.fetchOwner" in PROFILE and "PPPetAdViewerLegacyBridge.openChat" in PROFILE,
       "Message Owner uses the existing authenticated owner fetch and canonical direct-chat bridge.")
+check("message-owner-has-loading-and-error-recovery", "isStartingOwnerChat" in PROFILE and "setOwnerChatLoading(true)" in PROFILE and "showMessageError()" in PROFILE,
+      "The direct-chat action prevents repeated taps and reports a recoverable failure.")
+check("owner-actions-require-authentication", "pp_performAuthenticatedAction" in PROFILE and "PPPetAdViewerLegacyBridge.presentSignIn" in PROFILE,
+      "Message and rating actions recover through the existing sign-in flow.")
+check("no-add-owner-or-follow-feature-added", "add owner" not in PROFILE.lower() and "follow owner" not in PROFILE.lower(),
+      "The clarified request adds rating only, not owner saving or following.")
 check("rate-owner-uses-existing-eligibility-contract", 'httpsCallable(\"getProviderReviewEligibility\")' in PROFILE and 'data[\"eligible\"]' in PROFILE,
       "Rate Owner checks the existing verified-purchase eligibility contract before opening the rating sheet.")
-check("rate-owner-uses-existing-submit-contract", 'httpsCallable(\"submitProviderReview\")' in PROFILE and 'data[\"providerID\"]' in PROFILE,
-      "Rate Owner submits only through the existing audited marketplace review callable.")
+check("rate-owner-uses-existing-submit-contract", 'httpsCallable(\"submitProviderReview\")' in PROFILE and '\"providerID\": userID' in PROFILE and 'payload[\"verifiedPurchase\"] as? Bool == true' in PROFILE,
+      "Rate Owner submits only through the existing audited marketplace review callable and verifies its purchase receipt.")
 check("rating-summary-is-server-derived", 'httpsCallable(\"getProviderReviewSummaries\")' in PROFILE and "providerReviewCount" in PROFILE,
       "The public profile displays only server-derived review aggregates.")
 check("rating-sheet-has-update-and-loading-states", all(k in PROFILE for k in ["showsRatingSheet", "hasExistingOwnerReview", "isSubmittingOwnerReview", "selectedRating"]),
       "Rating UI supports existing-review updates, selection and submission progress.")
 check("owner-actions-exclude-self", "isOwnProfile" in PROFILE and "!store.isOwnProfile" in PROFILE,
       "Message and rate actions are hidden for the current user's own public profile.")
-check("owner-actions-and-rating-copy-localized", all(k in EN and k in AR for k in ["public_profile_message_owner", "public_profile_rate_owner", "public_profile_owner_rating", "public_profile_rating_purchase_required", "public_profile_rating_submit", "public_profile_rating_comment"]),
+check("owner-actions-and-rating-copy-localized", all(k in EN and k in AR for k in ["public_profile_owner_title", "public_profile_message_owner", "public_profile_rate_owner", "public_profile_rating_purchase_required", "public_profile_rating_submit", "public_profile_rating_comment"]),
       "Owner actions and verified-purchase rating states are localized in Arabic and English.")
 
 for name, passed, detail in checks:

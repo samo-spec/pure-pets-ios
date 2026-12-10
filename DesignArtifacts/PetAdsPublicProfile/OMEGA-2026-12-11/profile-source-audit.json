@@ -1,0 +1,15 @@
+{
+  "classification": "STATIC_HINT",
+  "scope": "Bounded lexical hints only; never compilation, native runtime, accessibility, RTL, motion, or performance proof.",
+  "language": "swiftui",
+  "findings": [],
+  "findingIds": [],
+  "requiresStructuredAnalysis": true,
+  "requiresBuildVerification": true,
+  "requiresNativeRuntimeVerification": true,
+  "limitations": [
+    "Lexical matching cannot resolve types, macros, availability deployment context, or runtime ownership.",
+    "A finding is a review hint, while absence of a finding is not certification evidence."
+  ],
+  "readOnly": true
+}

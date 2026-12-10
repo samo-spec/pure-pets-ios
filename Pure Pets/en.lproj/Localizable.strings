@@ -6877,3 +6877,32 @@
 "public_profile_ads_error" = "Could not load public ads";
 "try_again" = "Try again";
 "open_public_profile" = "Open public profile";
+
+/* Public pet-ad owner actions and verified ratings */
+"public_profile_owner_title" = "Pet owner";
+"public_profile_owner_role" = "PET AD OWNER";
+"public_profile_message_owner" = "Message owner";
+"public_profile_rate_owner" = "Rate owner";
+"public_profile_update_rating" = "Update rating";
+"public_profile_ads_metric_label" = "public ads";
+"public_profile_verified_reviews_label" = "marketplace reviews";
+"public_profile_no_ratings" = "No verified ratings yet";
+"public_profile_rating_check_error_title" = "Rating unavailable";
+"public_profile_rating_check_error_message" = "We couldn't verify your rating eligibility. Please try again.";
+"public_profile_rating_purchase_required_title" = "Verified purchase required";
+"public_profile_rating_purchase_required" = "You can rate this owner after completing a verified marketplace purchase from them.";
+"public_profile_rating_error_title" = "Couldn't submit rating";
+"public_profile_rating_error_message" = "Please try again in a moment.";
+"public_profile_rating_success_title" = "Rating submitted";
+"public_profile_rating_success_message" = "Thank you for sharing your verified purchase experience.";
+"public_profile_rate_owner_title" = "Rate this owner";
+"public_profile_rating_subtitle" = "Share your experience after a verified purchase from this owner.";
+"public_profile_rating_comment" = "Your experience (optional)";
+"public_profile_rating_submit" = "Submit rating";
+"public_profile_rating_star_accessibility_1" = "1 star";
+"public_profile_rating_star_accessibility_2" = "2 stars";
+"public_profile_rating_star_accessibility_3" = "3 stars";
+"public_profile_rating_star_accessibility_4" = "4 stars";
+"public_profile_rating_star_accessibility_5" = "5 stars";
+"public_profile_message_error_title" = "Couldn't start conversation";
+"public_profile_message_error_message" = "Please try again in a moment.";

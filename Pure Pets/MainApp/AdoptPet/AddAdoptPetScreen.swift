@@ -91,10 +91,13 @@ private enum AdoptFont {
     }
 }
 
-// The Add New Ad composer and adoption composer share one native form surface
-// language: brand primary, PP surface, muted field surface and PP border tokens.
+// The Add Adopt Pet composer reuses the exact adoption action palette from
+// Community: solid action color, adaptive ink, PP surfaces and border tokens.
+// This mapping is intentionally local to the adoption composer.
 private enum AdoptFormChrome {
-    static let accent = Color(uiColor: UIColor.ppPrimary)
+    static let accent = Color.ppAdoptionAccent
+    static let accentInk = Color.ppAdoptionInk
+    static let onAccent = Color(hex: 0x1B1B1B)
     static let surface = Color(uiColor: UIColor.ppSurface)
     static let canvas = Color(uiColor: UIColor.ppBackground)
     static let field = Color(uiColor: UIColor.ppBackground)
@@ -1342,7 +1345,7 @@ private struct AdoptFormPickerRow: View {
     // Kept as compatibility inputs for the dedicated iPad cockpit call sites;
     // the shared field row intentionally uses the Add New Ad field grammar.
     var icon: String? = nil
-    var iconTint: Color = AdoptFormChrome.accent
+    var iconTint: Color = AdoptFormChrome.accentInk
     var isEnabled: Bool = true
     var isRequired: Bool = true
     let action: () -> Void
@@ -1357,7 +1360,7 @@ private struct AdoptFormPickerRow: View {
                 if isRequired {
                     Text("*")
                         .font(AdoptFont.bold(13, relativeTo: .footnote))
-                        .foregroundColor(AdoptFormChrome.accent)
+                        .foregroundColor(AdoptFormChrome.accentInk)
                         .accessibilityHidden(true)
                 }
             }
@@ -1506,7 +1509,7 @@ private struct iPhoneAddAdoptPetDeck: View {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 }
         )
-        .tint(AdoptFormChrome.accent)
+        .tint(AdoptFormChrome.accentInk)
         .sheet(isPresented: $showSpeciesPicker) {
             AdoptSpeciesPickerSheet(
                 kinds: store.availableKinds,
@@ -1652,13 +1655,13 @@ private struct iPhoneAddAdoptPetDeck: View {
 
                 Text(formProgressPercentText)
                     .font(AdoptFont.bold(12, relativeTo: .caption))
-                    .foregroundColor(store.isFormReadyToSubmit ? AdoptFormChrome.success : AdoptFormChrome.accent)
+                    .foregroundColor(store.isFormReadyToSubmit ? AdoptFormChrome.success : AdoptFormChrome.accentInk)
                     .monospacedDigit()
             }
 
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(AdoptFormChrome.border)
+                    Capsule().fill(AdoptFormChrome.canvas)
                     Capsule()
                         .fill(store.isFormReadyToSubmit ? AdoptFormChrome.success : AdoptFormChrome.accent)
                         .frame(width: proxy.size.width * min(max(store.readinessFraction, 0), 1))
@@ -1694,7 +1697,7 @@ private struct iPhoneAddAdoptPetDeck: View {
         HStack(spacing: 10) {
             Image(systemName: symbol)
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundColor(AdoptFormChrome.accent)
+                .foregroundColor(AdoptFormChrome.accentInk)
                 .frame(width: 36, height: 36)
                 .background(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -1735,7 +1738,7 @@ private struct iPhoneAddAdoptPetDeck: View {
             if required {
                 Text("*")
                     .font(AdoptFont.bold(13, relativeTo: .footnote))
-                    .foregroundColor(AdoptFormChrome.accent)
+                    .foregroundColor(AdoptFormChrome.accentInk)
                     .accessibilityHidden(true)
             }
         }
@@ -1817,7 +1820,7 @@ private struct iPhoneAddAdoptPetDeck: View {
                             VStack(spacing: 8) {
                                 Image(systemName: "camera.fill")
                                     .font(.system(size: 22, weight: .semibold))
-                                    .foregroundColor(AdoptFormChrome.accent)
+                                    .foregroundColor(AdoptFormChrome.accentInk)
                                     .frame(width: 52, height: 52)
                                     .background(
                                         Circle()
@@ -1826,7 +1829,7 @@ private struct iPhoneAddAdoptPetDeck: View {
 
                                 Text(PPAdoptLang("adopt_form_media_add_button"))
                                     .font(AdoptFont.bold(12, relativeTo: .footnote))
-                                    .foregroundColor(AdoptFormChrome.accent)
+                                    .foregroundColor(AdoptFormChrome.accentInk)
                                     .lineLimit(2)
                                     .multilineTextAlignment(.center)
                             }
@@ -1976,7 +1979,7 @@ private struct iPhoneAddAdoptPetDeck: View {
                         .foregroundColor(AdoptFormChrome.primaryText)
                     Text("*")
                         .font(AdoptFont.bold(13, relativeTo: .footnote))
-                        .foregroundColor(AdoptFormChrome.accent)
+                        .foregroundColor(AdoptFormChrome.accentInk)
                         .accessibilityHidden(true)
                     Spacer(minLength: 8)
                     Text(formattedAge(months: store.ageMonths))
@@ -2099,7 +2102,7 @@ private struct iPhoneAddAdoptPetDeck: View {
         } label: {
             Text(label)
                 .font(isSelected ? AdoptFont.bold(12, relativeTo: .caption) : AdoptFont.medium(12, relativeTo: .caption))
-                .foregroundColor(isSelected ? .white : AdoptFormChrome.primaryText)
+                .foregroundColor(isSelected ? AdoptFormChrome.onAccent : AdoptFormChrome.primaryText)
                 .padding(.horizontal, 11)
                 .frame(minHeight: 44)
                 .background(
@@ -2201,7 +2204,7 @@ private struct iPhoneAddAdoptPetDeck: View {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 }
                 .font(AdoptFont.bold(14))
-                .foregroundColor(AdoptFormChrome.accent)
+                .foregroundColor(AdoptFormChrome.accentInk)
             }
         }
         .accessibilityIdentifier("adoptPet.storySection")
@@ -2285,7 +2288,7 @@ private struct iPhoneAddAdoptPetDeck: View {
                 HStack(spacing: 8) {
                     if store.isSubmitting {
                         ProgressView()
-                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                            .progressViewStyle(CircularProgressViewStyle(tint: AdoptFormChrome.onAccent))
                     } else {
                         Image(systemName: store.isEditing ? "checkmark" : "paperplane.fill")
                             .font(.system(size: 16, weight: .semibold))
@@ -2296,7 +2299,7 @@ private struct iPhoneAddAdoptPetDeck: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                 }
-                .foregroundColor(.white)
+                .foregroundColor(AdoptFormChrome.onAccent)
                 .frame(maxWidth: .infinity, minHeight: 54, maxHeight: 54)
                 .background(
                     RoundedRectangle(cornerRadius: 16, style: .continuous)

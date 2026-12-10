@@ -696,7 +696,8 @@ struct HomeCompanionScopeLine: View {
                 .padding(.horizontal, PPSpace.sm)
                 .padding(.vertical, PPSpace.xs)
                 .frame(minHeight: heroChipHeight)
-                .background(Color.ppSecondarySurface.opacity(0.6), in: RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous))
+                // Keep the scope affordance typographic; the hero itself
+                // provides the containing surface, so no extra chip fill.
                 .frame(minHeight: HomeVisualTokens.minimumTouchTarget)
             } else {
                 Text(verbatim: detail)
@@ -725,12 +726,8 @@ struct HomeCompanionScopeLine: View {
             .frame(minWidth: HomeVisualTokens.minimumTouchTarget,
                    minHeight: reflowsInHero ? heroChipHeight : HomeVisualTokens.minimumTouchTarget,
                    alignment: .leading)
-            .background {
-                if reflowsInHero {
-                    RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
-                        .fill(Color.ppSoftRose.opacity(0.55))
-                }
-            }
+            // No chip fill or outline: retain the action's typography,
+            // spacing and full touch target directly on the hero surface.
             .frame(minHeight: HomeVisualTokens.minimumTouchTarget)
             .contentShape(Rectangle())
         }

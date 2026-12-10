@@ -5238,24 +5238,22 @@ struct PPHomeEcosystemLauncher: View {
     var shopCategoryAccent: Color? = nil
     let onSelect: (HomePriorityAction) -> Void
 
-    @Environment(\.dynamicTypeSize) private var typeSize
-
     private var destinations: [HomePriorityAction] {
         // Community listings and adoption have their own configured Home entries.
         actions.filter { ["shop", "food", "pharmacy", "vet", "services"].contains($0.id) }
     }
 
+    private var careDestinations: [HomePriorityAction] {
+        // Deliberate reading order for the 2×2 care panel (RTL first): Food, Vet,
+        // Pharmacy, Services. Keep the action models as the only routing source.
+        ["food", "vet", "pharmacy", "services"].compactMap { id in
+            destinations.first(where: { $0.id == id })
+        }
+    }
+
     private var companion: HomePriorityAction? {
         if let featuredAction, featuredAction.id == "pet" { return featuredAction }
         return actions.first { $0.id == "pet" }
-    }
-
-    private var columns: [GridItem] {
-        if typeSize >= .xxLarge {
-            return [GridItem(.flexible(), alignment: .topLeading)]
-        }
-        return [GridItem(.adaptive(minimum: 136, maximum: 310),
-                         spacing: PPSpace.xs, alignment: .topLeading)]
     }
 
     var body: some View {
@@ -5271,17 +5269,11 @@ struct PPHomeEcosystemLauncher: View {
                 .accessibilityIdentifier("home_launcher_provisions")
             }
 
-            if destinations.contains(where: { $0.id != "shop" }) {
-                LazyVGrid(columns: columns, alignment: .leading, spacing: PPSpace.xs) {
-                    ForEach(destinations.filter { $0.id != "shop" }) { item in
-                        PPExploreDestinationTile(
-                            title: item.title, detail: item.subtitle, symbol: item.systemImage,
-                            accent: PPMarketplaceQuickActionTone.accent(for: item.id),
-                            action: { onSelect(item) }
-                        )
-                        .accessibilityIdentifier("home_launcher_\(item.id)")
-                    }
-                }
+            if !careDestinations.isEmpty {
+                PPUnifiedCareActionPanel(
+                    actions: careDestinations,
+                    onSelect: onSelect
+                )
             }
 
             if let companion {
@@ -5294,6 +5286,150 @@ struct PPHomeEcosystemLauncher: View {
             }
         }
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// One continuous 2×2 destination surface. The dividers belong to the panel,
+/// never to individual cells, so all four actions read as one intentional control group.
+@available(iOS 15.0, *)
+private struct PPUnifiedCareActionPanel: View {
+    let actions: [HomePriorityAction]
+    let onSelect: (HomePriorityAction) -> Void
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: HomeVisualTokens.quickActionCorner + 3, style: .continuous)
+    }
+
+    private var separatorColor: Color {
+        Color.ppSurfaceBorder.opacity(contrast == .increased ? 1 : 0.82)
+    }
+
+    var body: some View {
+        Group {
+            if dynamicTypeSize >= .xxLarge || actions.count != 4 {
+                accessibleStack
+            } else {
+                compactGrid
+            }
+        }
+        .background(Color.ppSurfaceElevated, in: shape)
+        .clipShape(shape)
+        .overlay {
+            shape.strokeBorder(
+                HomeVisualTokens.cardBorder(colorScheme: colorScheme, contrast: contrast),
+                lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast)
+            )
+            .allowsHitTesting(false)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("home.launcher.careActions")
+    }
+
+    private var compactGrid: some View {
+        LazyVGrid(
+            columns: [
+                GridItem(.flexible(), spacing: 0, alignment: .center),
+                GridItem(.flexible(), spacing: 0, alignment: .center)
+            ],
+            alignment: .center,
+            spacing: 0
+        ) {
+            ForEach(actions) { action in
+                cell(action)
+            }
+        }
+        .overlay(alignment: .center) {
+            Rectangle()
+                .fill(separatorColor)
+                .frame(width: contrast == .increased ? 1.5 : 1)
+                .padding(.vertical, 12)
+                .allowsHitTesting(false)
+        }
+        .overlay(alignment: .center) {
+            Rectangle()
+                .fill(separatorColor)
+                .frame(height: contrast == .increased ? 1.5 : 1)
+                .padding(.horizontal, 12)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private var accessibleStack: some View {
+        VStack(spacing: 0) {
+            ForEach(actions.indices, id: \.self) { index in
+                cell(actions[index], compact: false)
+                if index < actions.count - 1 {
+                    Rectangle()
+                        .fill(separatorColor)
+                        .frame(height: contrast == .increased ? 1.5 : 1)
+                        .padding(.horizontal, 12)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+    }
+
+    private func cell(_ action: HomePriorityAction, compact: Bool = true) -> some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            onSelect(action)
+        } label: {
+            HStack(spacing: PPSpace.sm) {
+                icon(for: action)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: action.title)
+                        .font(HomeFont.bold(15))
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !action.subtitle.isEmpty {
+                        Text(verbatim: action.subtitle)
+                            .font(HomeFont.regular(12.5))
+                            .foregroundStyle(Color.ppTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, compact ? PPSpace.md : PPSpace.base)
+            .padding(.vertical, compact ? PPSpace.sm : PPSpace.md)
+            .frame(maxWidth: .infinity, minHeight: compact ? 88 : 64, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PPHomeSurfacePressStyle(reduceMotion: reduceMotion))
+        .hoverEffect(.highlight)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(action.title)
+        .accessibilityHint(action.subtitle)
+        .accessibilityIdentifier("home_launcher_\(action.id)")
+    }
+
+    @ViewBuilder
+    private func icon(for action: HomePriorityAction) -> some View {
+        Group {
+            if action.systemImage == "pet-food" {
+                Image("pet-food")
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 20, height: 20)
+            } else {
+                Image(systemName: action.systemImage)
+                    .font(.system(size: 19, weight: .semibold))
+            }
+        }
+        .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : PPMarketplaceQuickActionTone.accent(for: action.id))
+        .frame(width: 42, height: 42)
+        .background(
+            PPMarketplaceQuickActionTone.accent(for: action.id).opacity(colorScheme == .dark ? 0.16 : 0.085),
+            in: RoundedRectangle(cornerRadius: HomeVisualTokens.quickActionIconCorner + 2, style: .continuous)
+        )
+        .accessibilityHidden(true)
     }
 }
 

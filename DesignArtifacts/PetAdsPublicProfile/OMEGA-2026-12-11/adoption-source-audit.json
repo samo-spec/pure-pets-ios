@@ -1,0 +1,136 @@
+{
+  "classification": "STATIC_HINT",
+  "scope": "Bounded lexical hints only; never compilation, native runtime, accessibility, RTL, motion, or performance proof.",
+  "language": "swiftui",
+  "findings": [
+    {
+      "id": "legacy-navigation-view",
+      "severity": "high",
+      "line": 3393,
+      "classification": "STATIC_HINT",
+      "message": "NavigationView is superseded; use NavigationStack for a single column or NavigationSplitView for multi-column layouts so routing, deep links, and restoration stay value-driven."
+    },
+    {
+      "id": "duplicate-declaration",
+      "severity": "high",
+      "line": 3926,
+      "classification": "STATIC_HINT",
+      "message": "Duplicate declaration named Coordinator."
+    },
+    {
+      "id": "decorative-infinite-animation",
+      "severity": "high",
+      "line": 1329,
+      "classification": "STATIC_HINT",
+      "message": "Indefinitely repeating motion requires product justification, lifecycle control, and a finite/static alternative."
+    },
+    {
+      "id": "repeating-motion-lifecycle-missing",
+      "severity": "high",
+      "line": 1329,
+      "classification": "STATIC_HINT",
+      "message": "Repeat, autoreverse, or display-link motion has no visible lifecycle boundary paired with stop, cancellation, or invalidation."
+    },
+    {
+      "id": "reduce-motion-missing",
+      "severity": "high",
+      "line": 697,
+      "classification": "STATIC_HINT",
+      "message": "Meaningful motion API usage has no explicit Reduce Motion path; preserve equivalent state and feedback with gentler or non-spatial treatment."
+    },
+    {
+      "id": "long-ui-animation-duration",
+      "severity": "medium",
+      "line": 1329,
+      "classification": "STATIC_HINT",
+      "message": "Explicit UI animation duration 1.1s exceeds 0.3s; verify a source-backed modal, explanatory, or other deliberate exception."
+    },
+    {
+      "id": "long-ui-animation-duration",
+      "severity": "medium",
+      "line": 1332,
+      "classification": "STATIC_HINT",
+      "message": "Explicit UI animation duration 0.85s exceeds 0.3s; verify a source-backed modal, explanatory, or other deliberate exception."
+    },
+    {
+      "id": "animated-layout-mutation",
+      "severity": "medium",
+      "line": 1670,
+      "classification": "STATIC_HINT",
+      "message": "Frame, bounds, constraint, or layout mutation appears animation-driven; require measured performance and prefer transform/opacity when behavior permits."
+    },
+    {
+      "id": "unstructured-task",
+      "severity": "medium",
+      "line": 338,
+      "classification": "STATIC_HINT",
+      "message": "Task is launched without a visible retained owner."
+    },
+    {
+      "id": "cancellation-missing",
+      "severity": "high",
+      "line": 338,
+      "classification": "STATIC_HINT",
+      "message": "Asynchronous work has no visible cancellation or lifecycle-stop path."
+    },
+    {
+      "id": "unsafe-force-operation",
+      "severity": "high",
+      "line": 964,
+      "classification": "STATIC_HINT",
+      "message": "Reachable UI source contains a force try, cast, or unwrap."
+    },
+    {
+      "id": "hardcoded-user-facing-string",
+      "severity": "medium",
+      "line": 1361,
+      "classification": "STATIC_HINT",
+      "message": "A user-facing string literal is not visibly routed through localization."
+    },
+    {
+      "id": "accessibility-name-missing",
+      "severity": "high",
+      "line": 1369,
+      "classification": "STATIC_HINT",
+      "message": "Image-only interactive control lacks a visible accessibility name."
+    },
+    {
+      "id": "gesture-only-essential-action",
+      "severity": "high",
+      "line": 1508,
+      "classification": "STATIC_HINT",
+      "message": "An essential action appears gesture-only without a semantic or accessibility equivalent."
+    },
+    {
+      "id": "excessive-compositing",
+      "severity": "medium",
+      "line": 2562,
+      "classification": "STATIC_HINT",
+      "message": "Multiple blur/material/shadow/compositing operations require measured rendering proof."
+    }
+  ],
+  "findingIds": [
+    "legacy-navigation-view",
+    "duplicate-declaration",
+    "decorative-infinite-animation",
+    "repeating-motion-lifecycle-missing",
+    "reduce-motion-missing",
+    "long-ui-animation-duration",
+    "animated-layout-mutation",
+    "unstructured-task",
+    "cancellation-missing",
+    "unsafe-force-operation",
+    "hardcoded-user-facing-string",
+    "accessibility-name-missing",
+    "gesture-only-essential-action",
+    "excessive-compositing"
+  ],
+  "requiresStructuredAnalysis": true,
+  "requiresBuildVerification": true,
+  "requiresNativeRuntimeVerification": true,
+  "limitations": [
+    "Lexical matching cannot resolve types, macros, availability deployment context, or runtime ownership.",
+    "A finding is a review hint, while absence of a finding is not certification evidence."
+  ],
+  "readOnly": true
+}
