@@ -6858,3 +6858,9 @@
 "passport_folio_share_intro" = "Review these pet details before opening the share sheet.";
 "passport_folio_share_exclusions" = "Private notes, care history, identification numbers and account details are excluded.";
 "passport_folio_share_action" = "Open share sheet";
+
+"community_error_service_retry" = "The service is temporarily unreachable. Please try again.";
+"community_error_precondition" = "Publishing requirements could not be verified. Your draft is safe; try again or contact support.";
+"community_error_media_processing" = "Your media is still being processed. Please try again shortly.";
+"community_error_media_service" = "Media verification is temporarily unavailable. Please try again later.";
+"community_error_profile_missing" = "Your account profile could not be found. Refresh your account or contact support.";

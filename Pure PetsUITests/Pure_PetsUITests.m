@@ -53,6 +53,41 @@
     [self attachScreen:app name:@"Search opened from Home"];
 }
 
+- (void)testHomeHeroQuickActionsRenderAsOneBalancedRail {
+    XCUIApplication *app = [self launchHomeWithArguments:@[]];
+    XCUIElement *rail = [[app descendantsMatchingType:XCUIElementTypeAny]
+        matchingIdentifier:@"home.livingCompanion.quickActionRail"].firstMatch;
+    XCTAssertTrue([rail waitForExistenceWithTimeout:20],
+                  @"The three marketplace destinations must be presented as one unified quick-action rail.");
+
+    NSArray<NSString *> *identifiers = @[
+        @"home.livingCompanion.explore.stores",
+        @"home.livingCompanion.explore.services",
+        @"home.livingCompanion.explore.supplies"
+    ];
+    NSMutableArray<XCUIElement *> *buttons = [NSMutableArray array];
+    for (NSString *identifier in identifiers) {
+        // SwiftUI's explicit accessibilityElement(children: .ignore) exposes
+        // these actions as accessible elements rather than guaranteed Button
+        // query types across iOS releases.
+        XCUIElement *button = [[app descendantsMatchingType:XCUIElementTypeAny]
+            matchingIdentifier:identifier].firstMatch;
+        XCTAssertTrue([button waitForExistenceWithTimeout:10],
+                      @"Every original destination must remain available: %@", identifier);
+        XCTAssertTrue(button.isHittable, @"Every quick action must remain directly tappable.");
+        [buttons addObject:button];
+    }
+
+    XCTAssertLessThanOrEqual(rail.frame.size.height, 112.0,
+                             @"The unified rail must remain spatially compact.");
+    CGFloat referenceWidth = buttons.firstObject.frame.size.width;
+    for (XCUIElement *button in buttons) {
+        XCTAssertLessThan(fabs(button.frame.size.width - referenceWidth), 12.0,
+                          @"The three action zones must have balanced widths.");
+    }
+    [self attachScreen:app name:@"Pure Pets unified Home Hero quick actions"];
+}
+
 - (void)testCompanionSwitcherUsesHalfHeightAndCompactRows {
     XCUIApplication *app = [self launchHomeWithArguments:@[]];
     XCUIElement *switchButton = app.buttons[@"home.hero.switchPet"];

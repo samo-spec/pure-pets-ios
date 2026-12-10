@@ -1,0 +1,10 @@
+{
+  "kind": "comparison",
+  "subject": "Instagram profile grid reordering — curated social portfolio",
+  "observation": "Instagram's profile-grid reordering and pinning support creator curation; pet ads have availability and expiry semantics, and the PetAd model has no pinned-order contract, so chronological public inventory is safer.",
+  "sourceEvidenceIds": [
+    "public-user-profiles-schema-and-rules",
+    "pet-ad-model-and-owner-id",
+    "pp-design-system-and-localization"
+  ]
+}

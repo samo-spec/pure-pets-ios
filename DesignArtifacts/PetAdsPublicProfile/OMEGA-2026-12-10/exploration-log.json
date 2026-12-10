@@ -1,0 +1,38 @@
+[
+  {
+    "round": 1,
+    "conceptIds": [
+      "identity-first",
+      "catalog-first"
+    ],
+    "marginalValue": "high",
+    "unresolvedQuestions": [
+      "Does the identity masthead delay the first listing on the physical device?",
+      "Does deferring About reduce trust for new advertisers?"
+    ],
+    "rationale": "The first round separated identity-led trust from inventory-led speed, exposing the main tradeoff between recognizing the advertiser and reaching another pet listing."
+  },
+  {
+    "round": 2,
+    "conceptIds": [
+      "editorial-profile",
+      "chronological-stream"
+    ],
+    "marginalValue": "high",
+    "unresolvedQuestions": [
+      "Will long biographies bury listings?",
+      "Does a one-column stream improve listing detail comprehension enough to justify extra scrolling?"
+    ],
+    "rationale": "The second round changed the reading topology rather than styling: narrative-first and chronological stream create different scanning behavior from a compact identity-plus-gallery structure."
+  },
+  {
+    "round": 3,
+    "conceptIds": [
+      "category-sliced",
+      "featured-listing"
+    ],
+    "marginalValue": "low",
+    "unresolvedQuestions": [],
+    "rationale": "The third round tested two additional inventory mechanisms. Local filters add state and viewport cost for users with few listings; a featured latest ad adds hierarchy without a user-controlled pin contract. Their marginal value is lower than the simpler identity-first gallery."
+  }
+]

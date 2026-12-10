@@ -1,0 +1,15 @@
+{
+  "baseConceptId": "identity-first",
+  "contributions": [
+    {
+      "conceptId": "identity-first",
+      "mechanismId": "identity-masthead",
+      "compatibilityRationale": "Retain the identity-first task sequence because it gives the advertiser context before public inventory, uses the one existing profile state owner and does not introduce a new backend or navigation owner."
+    }
+  ],
+  "coherenceReview": {
+    "reviewerId": "APEX sequential critic role",
+    "status": "pass",
+    "observation": "The selected identity masthead and public listing gallery share one profile state owner and one navigation owner; no category filter, pinning, seller storefront or private account data is introduced."
+  }
+}

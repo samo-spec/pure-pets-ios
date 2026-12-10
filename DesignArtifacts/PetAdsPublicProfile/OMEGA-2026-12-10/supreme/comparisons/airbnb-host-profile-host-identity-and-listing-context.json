@@ -1,0 +1,10 @@
+{
+  "kind": "comparison",
+  "subject": "Airbnb host profile — host identity and listing context",
+  "observation": "Airbnb positions host identity and trust context alongside the listing journey; Pure Pets borrows identity continuity but omits host tenure, ratings and reviews because those fields are not in its public projection.",
+  "sourceEvidenceIds": [
+    "public-user-profiles-schema-and-rules",
+    "pet-ad-model-and-owner-id",
+    "pp-design-system-and-localization"
+  ]
+}

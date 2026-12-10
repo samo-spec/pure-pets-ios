@@ -1,0 +1,746 @@
+{
+  "domain": "Pet advertiser identity and public pet-ad discovery",
+  "concepts": [
+    "identity-first",
+    "catalog-first",
+    "editorial-profile",
+    "chronological-stream",
+    "category-sliced",
+    "featured-listing"
+  ],
+  "genome": {
+    "isError": false,
+    "result": {
+      "valid": true,
+      "domain": "Pet advertiser identity and public pet-ad discovery",
+      "pairs": [
+        {
+          "conceptA": "identity-first",
+          "conceptB": "catalog-first",
+          "changedFields": [
+            "informationTopology",
+            "dominantRegion",
+            "navigationFocusModel",
+            "disclosureStrategy",
+            "signatureInteraction",
+            "motionModel",
+            "stateRecoveryModel",
+            "adaptationModel"
+          ],
+          "sharedMechanisms": [],
+          "distinct": true,
+          "reason": "STRUCTURALLY_DIVERGENT"
+        },
+        {
+          "conceptA": "identity-first",
+          "conceptB": "editorial-profile",
+          "changedFields": [
+            "informationTopology",
+            "dominantRegion",
+            "navigationFocusModel",
+            "disclosureStrategy",
+            "signatureInteraction",
+            "motionModel",
+            "stateRecoveryModel",
+            "adaptationModel"
+          ],
+          "sharedMechanisms": [],
+          "distinct": true,
+          "reason": "STRUCTURALLY_DIVERGENT"
+        },
+        {
+          "conceptA": "identity-first",
+          "conceptB": "chronological-stream",
+          "changedFields": [
+            "informationTopology",
+            "dominantRegion",
+            "navigationFocusModel",
+            "disclosureStrategy",
+            "signatureInteraction",
+            "motionModel",
+            "stateRecoveryModel",
+            "adaptationModel"
+          ],
+          "sharedMechanisms": [],
+          "distinct": true,
+          "reason": "STRUCTURALLY_DIVERGENT"
+        },
+        {
+          "conceptA": "identity-first",
+          "conceptB": "category-sliced",
+          "changedFields": [
+            "informationTopology",
+            "dominantRegion",
+            "navigationFocusModel",
+            "disclosureStrategy",
+            "signatureInteraction",
+            "motionModel",
+            "stateRecoveryModel",
+            "adaptationModel"
+          ],
+          "sharedMechanisms": [],
+          "distinct": true,
+          "reason": "STRUCTURALLY_DIVERGENT"
+        },
+        {
+          "conceptA": "identity-first",
+          "conceptB": "featured-listing",
+          "changedFields": [
+            "informationTopology",
+            "dominantRegion",
+            "navigationFocusModel",
+            "disclosureStrategy",
+            "signatureInteraction",
+            "motionModel",
+            "stateRecoveryModel",
+            "adaptationModel"
+          ],
+          "sharedMechanisms": [],
+          "distinct": true,
+          "reason": "STRUCTURALLY_DIVERGENT"
+        },
+        {
+          "conceptA": "catalog-first",
+          "conceptB": "editorial-profile",
+          "changedFields": [
+            "informationTopology",
+            "dominantRegion",
+            "navigationFocusModel",
+            "disclosureStrategy",
+            "signatureInteraction",
+            "motionModel",
+            "stateRecoveryModel",
+            "adaptationModel"
+          ],
+          "sharedMechanisms": [],
+          "distinct": true,
+          "reason": "STRUCTURALLY_DIVERGENT"
+        },
+        {
+          "conceptA": "catalog-first",
+          "conceptB": "chronological-stream",
+          "changedFields": [
+            "informationTopology",
+            "dominantRegion",
+            "navigationFocusModel",
+            "disclosureStrategy",
+            "signatureInteraction",
+            "motionModel",
+            "stateRecoveryModel",
+            "adaptationModel"
+          ],
+          "sharedMechanisms": [],
+          "distinct": true,
+          "reason": "STRUCTURALLY_DIVERGENT"
+        },
+        {
+          "conceptA": "catalog-first",
+          "conceptB": "category-sliced",
+          "changedFields": [
+            "informationTopology",
+            "dominantRegion",
+            "navigationFocusModel",
+            "disclosureStrategy",
+            "signatureInteraction",
+            "motionModel",
+            "stateRecoveryModel",
+            "adaptationModel"
+          ],
+          "sharedMechanisms": [],
+          "distinct": true,
+          "reason": "STRUCTURALLY_DIVERGENT"
+        },
+        {
+          "conceptA": "catalog-first",
+          "conceptB": "featured-listing",
+          "changedFields": [
+            "informationTopology",
+            "dominantRegion",
+            "navigationFocusModel",
+            "disclosureStrategy",
+            "signatureInteraction",
+            "motionModel",
+            "stateRecoveryModel",
+            "adaptationModel"
+          ],
+          "sharedMechanisms": [],
+          "distinct": true,
+          "reason": "STRUCTURALLY_DIVERGENT"
+        },
+        {
+          "conceptA": "editorial-profile",
+          "conceptB": "chronological-stream",
+          "changedFields": [
+            "informationTopology",
+            "dominantRegion",
+            "navigationFocusModel",
+            "disclosureStrategy",
+            "signatureInteraction",
+            "motionModel",
+            "stateRecoveryModel",
+            "adaptationModel"
+          ],
+          "sharedMechanisms": [],
+          "distinct": true,
+          "reason": "STRUCTURALLY_DIVERGENT"
+        },
+        {
+          "conceptA": "editorial-profile",
+          "conceptB": "category-sliced",
+          "changedFields": [
+            "informationTopology",
+            "dominantRegion",
+            "navigationFocusModel",
+            "disclosureStrategy",
+            "signatureInteraction",
+            "motionModel",
+            "stateRecoveryModel",
+            "adaptationModel"
+          ],
+          "sharedMechanisms": [],
+          "distinct": true,
+          "reason": "STRUCTURALLY_DIVERGENT"
+        },
+        {
+          "conceptA": "editorial-profile",
+          "conceptB": "featured-listing",
+          "changedFields": [
+            "informationTopology",
+            "dominantRegion",
+            "navigationFocusModel",
+            "disclosureStrategy",
+            "signatureInteraction",
+            "motionModel",
+            "stateRecoveryModel",
+            "adaptationModel"
+          ],
+          "sharedMechanisms": [],
+          "distinct": true,
+          "reason": "STRUCTURALLY_DIVERGENT"
+        },
+        {
+          "conceptA": "chronological-stream",
+          "conceptB": "category-sliced",
+          "changedFields": [
+            "informationTopology",
+            "dominantRegion",
+            "navigationFocusModel",
+            "disclosureStrategy",
+            "signatureInteraction",
+            "motionModel",
+            "stateRecoveryModel",
+            "adaptationModel"
+          ],
+          "sharedMechanisms": [],
+          "distinct": true,
+          "reason": "STRUCTURALLY_DIVERGENT"
+        },
+        {
+          "conceptA": "chronological-stream",
+          "conceptB": "featured-listing",
+          "changedFields": [
+            "informationTopology",
+            "dominantRegion",
+            "navigationFocusModel",
+            "disclosureStrategy",
+            "signatureInteraction",
+            "motionModel",
+            "stateRecoveryModel",
+            "adaptationModel"
+          ],
+          "sharedMechanisms": [],
+          "distinct": true,
+          "reason": "STRUCTURALLY_DIVERGENT"
+        },
+        {
+          "conceptA": "category-sliced",
+          "conceptB": "featured-listing",
+          "changedFields": [
+            "informationTopology",
+            "dominantRegion",
+            "navigationFocusModel",
+            "disclosureStrategy",
+            "signatureInteraction",
+            "motionModel",
+            "stateRecoveryModel",
+            "adaptationModel"
+          ],
+          "sharedMechanisms": [],
+          "distinct": true,
+          "reason": "STRUCTURALLY_DIVERGENT"
+        }
+      ],
+      "structuralDiversitySatisfied": true,
+      "marketNoveltyVerified": false,
+      "limitations": [
+        "Comparisons are between supplied concepts, not against market products or art history.",
+        "Synonymic or paraphrased descriptions can evade textual matching; independent semantic and rendered review is required."
+      ],
+      "targetCertified": false,
+      "errors": [],
+      "readOnly": true
+    }
+  },
+  "journeys": [
+    {
+      "id": "public-profile/identity-first",
+      "goal": "Identify the advertiser from a pet-ad card, understand their public identity, and open another public pet advertisement.",
+      "steps": [
+        {
+          "id": "e",
+          "title": "Open the pet-ad card",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "not-needed",
+          "nextId": "c"
+        },
+        {
+          "id": "c",
+          "title": "Recognize the advertiser identity",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "not-needed",
+          "nextId": "t"
+        },
+        {
+          "id": "t",
+          "title": "Review the public profile",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "not-needed",
+          "nextId": "a"
+        },
+        {
+          "id": "a",
+          "title": "Open another public pet ad",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "available",
+          "nextId": "z"
+        },
+        {
+          "id": "z",
+          "title": "Reach the selected pet-ad detail",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "not-needed",
+          "nextId": null
+        }
+      ]
+    },
+    {
+      "id": "public-profile/catalog-first",
+      "goal": "Identify the advertiser from a pet-ad card, understand their public identity, and open another public pet advertisement.",
+      "steps": [
+        {
+          "id": "e",
+          "title": "Open the pet-ad card",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "not-needed",
+          "nextId": "t1"
+        },
+        {
+          "id": "t1",
+          "title": "Review the public profile",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "not-needed",
+          "nextId": "t2"
+        },
+        {
+          "id": "t2",
+          "title": "Review the public profile",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "not-needed",
+          "nextId": "a"
+        },
+        {
+          "id": "a",
+          "title": "Open another public pet ad",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "available",
+          "nextId": "z"
+        },
+        {
+          "id": "z",
+          "title": "Reach the selected pet-ad detail",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "not-needed",
+          "nextId": null
+        }
+      ]
+    },
+    {
+      "id": "public-profile/editorial-profile",
+      "goal": "Identify the advertiser from a pet-ad card, understand their public identity, and open another public pet advertisement.",
+      "steps": [
+        {
+          "id": "e",
+          "title": "Open the pet-ad card",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "not-needed",
+          "nextId": "c"
+        },
+        {
+          "id": "c",
+          "title": "Recognize the advertiser identity",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "not-needed",
+          "nextId": "d"
+        },
+        {
+          "id": "d",
+          "title": "detail",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "not-needed",
+          "nextId": "t"
+        },
+        {
+          "id": "t",
+          "title": "Review the public profile",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "not-needed",
+          "nextId": "a1"
+        },
+        {
+          "id": "a1",
+          "title": "Open another public pet ad",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "available",
+          "nextId": "z"
+        },
+        {
+          "id": "z",
+          "title": "Reach the selected pet-ad detail",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "not-needed",
+          "nextId": null
+        }
+      ]
+    },
+    {
+      "id": "public-profile/chronological-stream",
+      "goal": "Identify the advertiser from a pet-ad card, understand their public identity, and open another public pet advertisement.",
+      "steps": [
+        {
+          "id": "e",
+          "title": "Open the pet-ad card",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "not-needed",
+          "nextId": "t1"
+        },
+        {
+          "id": "t1",
+          "title": "Review the public profile",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "not-needed",
+          "nextId": "t2"
+        },
+        {
+          "id": "t2",
+          "title": "Review the public profile",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "not-needed",
+          "nextId": "a"
+        },
+        {
+          "id": "a",
+          "title": "Open another public pet ad",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "available",
+          "nextId": "z"
+        },
+        {
+          "id": "z",
+          "title": "Reach the selected pet-ad detail",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "not-needed",
+          "nextId": null
+        }
+      ]
+    },
+    {
+      "id": "public-profile/category-sliced",
+      "goal": "Identify the advertiser from a pet-ad card, understand their public identity, and open another public pet advertisement.",
+      "steps": [
+        {
+          "id": "e",
+          "title": "Open the pet-ad card",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "not-needed",
+          "nextId": "t"
+        },
+        {
+          "id": "t",
+          "title": "Review the public profile",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "not-needed",
+          "nextId": "a1"
+        },
+        {
+          "id": "a1",
+          "title": "Open another public pet ad",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "available",
+          "nextId": "z"
+        },
+        {
+          "id": "z",
+          "title": "Reach the selected pet-ad detail",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "not-needed",
+          "nextId": null
+        }
+      ]
+    },
+    {
+      "id": "public-profile/featured-listing",
+      "goal": "Identify the advertiser from a pet-ad card, understand their public identity, and open another public pet advertisement.",
+      "steps": [
+        {
+          "id": "e",
+          "title": "Open the pet-ad card",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "not-needed",
+          "nextId": "t1"
+        },
+        {
+          "id": "t1",
+          "title": "Review the public profile",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "not-needed",
+          "nextId": "t2"
+        },
+        {
+          "id": "t2",
+          "title": "Review the public profile",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "not-needed",
+          "nextId": "t3"
+        },
+        {
+          "id": "t3",
+          "title": "Review the public profile",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "not-needed",
+          "nextId": "a"
+        },
+        {
+          "id": "a",
+          "title": "Open another public pet ad",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "available",
+          "nextId": "z"
+        },
+        {
+          "id": "z",
+          "title": "Reach the selected pet-ad detail",
+          "primaryActionVisible": true,
+          "accessible": true,
+          "recovery": "not-needed",
+          "nextId": null
+        }
+      ]
+    }
+  ],
+  "experience": [
+    {
+      "isError": false,
+      "result": {
+        "valid": true,
+        "status": "NEEDS_USER_OBSERVATIONS",
+        "journeyId": "public-profile/identity-first",
+        "stepsAnalyzed": 5,
+        "hazards": [],
+        "sampleSize": 0,
+        "observedCompletionRate": null,
+        "medianCompletionSeconds": null,
+        "averageErrors": null,
+        "observationProvenanceVerified": false,
+        "targetCertified": false,
+        "limitations": [
+          "Observations are caller supplied; participant identity, device environment, independence and representativeness have not been verified.",
+          "Static step flags are assertions, not usability test results."
+        ],
+        "errors": [],
+        "readOnly": true
+      }
+    },
+    {
+      "isError": false,
+      "result": {
+        "valid": true,
+        "status": "NEEDS_USER_OBSERVATIONS",
+        "journeyId": "public-profile/catalog-first",
+        "stepsAnalyzed": 5,
+        "hazards": [],
+        "sampleSize": 0,
+        "observedCompletionRate": null,
+        "medianCompletionSeconds": null,
+        "averageErrors": null,
+        "observationProvenanceVerified": false,
+        "targetCertified": false,
+        "limitations": [
+          "Observations are caller supplied; participant identity, device environment, independence and representativeness have not been verified.",
+          "Static step flags are assertions, not usability test results."
+        ],
+        "errors": [],
+        "readOnly": true
+      }
+    },
+    {
+      "isError": false,
+      "result": {
+        "valid": true,
+        "status": "NEEDS_USER_OBSERVATIONS",
+        "journeyId": "public-profile/editorial-profile",
+        "stepsAnalyzed": 6,
+        "hazards": [],
+        "sampleSize": 0,
+        "observedCompletionRate": null,
+        "medianCompletionSeconds": null,
+        "averageErrors": null,
+        "observationProvenanceVerified": false,
+        "targetCertified": false,
+        "limitations": [
+          "Observations are caller supplied; participant identity, device environment, independence and representativeness have not been verified.",
+          "Static step flags are assertions, not usability test results."
+        ],
+        "errors": [],
+        "readOnly": true
+      }
+    },
+    {
+      "isError": false,
+      "result": {
+        "valid": true,
+        "status": "NEEDS_USER_OBSERVATIONS",
+        "journeyId": "public-profile/chronological-stream",
+        "stepsAnalyzed": 5,
+        "hazards": [],
+        "sampleSize": 0,
+        "observedCompletionRate": null,
+        "medianCompletionSeconds": null,
+        "averageErrors": null,
+        "observationProvenanceVerified": false,
+        "targetCertified": false,
+        "limitations": [
+          "Observations are caller supplied; participant identity, device environment, independence and representativeness have not been verified.",
+          "Static step flags are assertions, not usability test results."
+        ],
+        "errors": [],
+        "readOnly": true
+      }
+    },
+    {
+      "isError": false,
+      "result": {
+        "valid": true,
+        "status": "NEEDS_USER_OBSERVATIONS",
+        "journeyId": "public-profile/category-sliced",
+        "stepsAnalyzed": 4,
+        "hazards": [],
+        "sampleSize": 0,
+        "observedCompletionRate": null,
+        "medianCompletionSeconds": null,
+        "averageErrors": null,
+        "observationProvenanceVerified": false,
+        "targetCertified": false,
+        "limitations": [
+          "Observations are caller supplied; participant identity, device environment, independence and representativeness have not been verified.",
+          "Static step flags are assertions, not usability test results."
+        ],
+        "errors": [],
+        "readOnly": true
+      }
+    },
+    {
+      "isError": false,
+      "result": {
+        "valid": true,
+        "status": "NEEDS_USER_OBSERVATIONS",
+        "journeyId": "public-profile/featured-listing",
+        "stepsAnalyzed": 6,
+        "hazards": [],
+        "sampleSize": 0,
+        "observedCompletionRate": null,
+        "medianCompletionSeconds": null,
+        "averageErrors": null,
+        "observationProvenanceVerified": false,
+        "targetCertified": false,
+        "limitations": [
+          "Observations are caller supplied; participant identity, device environment, independence and representativeness have not been verified.",
+          "Static step flags are assertions, not usability test results."
+        ],
+        "errors": [],
+        "readOnly": true
+      }
+    }
+  ],
+  "visual": {
+    "isError": false,
+    "result": {
+      "validInput": true,
+      "mode": "redesign",
+      "defaultMode": "redesign",
+      "status": "BLOCKED/UNVERIFIED",
+      "platform": "ios",
+      "capabilities": {
+        "browserCapture": false,
+        "browserDomInspection": false,
+        "responsiveViewportControl": false,
+        "localRenderer": false,
+        "imageInspection": true,
+        "physicalDeviceCapture": true,
+        "accessibilityRuntime": false,
+        "motionCapture": false,
+        "performanceProfiler": false,
+        "brandAssetAccess": true
+      },
+      "recommendedTools": [
+        "Xcode device workflow: physical-device build, capture, accessibility, motion, and performance evidence"
+      ],
+      "blockers": [
+        "No runtime assistive-technology path is available for this native Apple target",
+        "No motion/interruption capture path is available for this native Apple target",
+        "No required-device performance measurement path is available for this native Apple target"
+      ],
+      "plan": [
+        "Freeze the current surface, behavior ledger, content states, brand sources, and intended viewport matrix.",
+        "Capture the baseline before implementation when the mode is redesign; mark a missing baseline rather than recreating one from memory.",
+        "Render the candidate in named states, inspect the actual pixels, then record the visual-review bundle before proof.",
+        "Use the connected physical iPhone or iPad only; a simulator or web preview cannot close native evidence gates.",
+        "Capture authored Arabic RTL and English LTR compositions with mixed-script content at compact and regular widths.",
+        "Capture start, interruption, completion, and Reduce Motion equivalents; static screenshots cannot prove motion behavior."
+      ],
+      "errors": [],
+      "nativeProofBoundary": "Requires current physical-device evidence; browser evidence remains supplementary",
+      "readOnly": true
+    }
+  },
+  "stderr": ""
+}

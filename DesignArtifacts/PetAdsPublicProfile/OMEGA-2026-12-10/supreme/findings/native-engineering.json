@@ -1,0 +1,11 @@
+{
+  "kind": "division",
+  "subject": "native-engineering",
+  "observation": "The owner UID is sourced from PetAd.ownerID, public identity from PublicUserProfiles, public listing eligibility from PetAdManager, and ad detail navigation from PPPetAdViewerLegacyBridge.",
+  "sourceEvidenceIds": [
+    "universal-cell-renderer",
+    "universal-cell-provider-header",
+    "universal-cell-owner-fetch",
+    "pet-ad-model-and-owner-id"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "kind": "division",
+  "subject": "art",
+  "observation": "The selected composition uses one identity anchor, a single reading path and a two-column public listing gallery; Beiruti typography and PP semantic tokens carry hierarchy without gradients, glass or decorative chrome.",
+  "sourceEvidenceIds": [
+    "universal-cell-renderer",
+    "universal-cell-provider-header",
+    "universal-cell-owner-fetch",
+    "pet-ad-model-and-owner-id"
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "kind": "mechanism-comparison",
+  "subject": "catalog-first vs category-sliced",
+  "observation": "Catalog-first compact identity makes the advertiser identity and its public listings the primary sequence, whereas Category-sliced pet portfolio changes the visitor's first decision by using a different content topology and discovery mechanism; this is a behavioral difference, not a surface styling variant.",
+  "sourceEvidenceIds": [
+    "universal-cell-renderer",
+    "universal-cell-provider-header",
+    "universal-cell-owner-fetch",
+    "pet-ad-model-and-owner-id"
+  ],
+  "conceptIds": [
+    "catalog-first",
+    "category-sliced"
+  ],
+  "sameMechanism": false,
+  "taskDifference": "Catalog-first compact identity makes the advertiser identity and its public listings the primary sequence, whereas Category-sliced pet portfolio changes the visitor's first decision by using a different content topology and discovery mechanism; this is a behavioral difference, not a surface styling variant.",
+  "falsifier": "If a same-viewport task test shows that Category-sliced pet portfolio lets shoppers identify the owner and open another eligible pet ad faster without reducing identity comprehension or accessibility, the identity-first selection must be reconsidered."
+}

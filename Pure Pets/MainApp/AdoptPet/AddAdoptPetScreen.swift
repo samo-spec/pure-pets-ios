@@ -280,6 +280,7 @@ final class AddAdoptPetStore: ObservableObject {
             migrateDraft(from: draftOwnerUID, to: currentUID)
         }
         draftPersistenceEnabled = true
+        checkCommunityConfiguration()
         if errorMessage == PPAdoptLang("community_error_sign_in_required") {
             errorMessage = nil
         }
@@ -904,6 +905,7 @@ final class AddAdoptPetStore: ObservableObject {
     // MARK: - Submit / Publish Flow
 
     func submitForm(completion: @escaping (Bool) -> Void) {
+        guard !isSubmitting, isCommunityAdoptionActive else { return }
         guard isFormReadyToSubmit else {
             AdoptHaptics.error()
             withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) {
@@ -1370,6 +1372,15 @@ private struct AdoptFormPickerRow: View {
                 action()
             } label: {
                 HStack(spacing: 10) {
+                    if let icon {
+                        Image(systemName: icon)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(iconTint)
+                            .frame(width: 30, height: 30)
+                            .background(Circle().fill(iconTint.opacity(0.10)))
+                            .accessibilityHidden(true)
+                    }
+
                     Text(value ?? placeholder)
                         .font(AdoptFont.medium(14.5, relativeTo: .body))
                         .foregroundColor(value == nil ? AdoptFormChrome.secondaryText : AdoptFormChrome.primaryText)
@@ -1383,7 +1394,7 @@ private struct AdoptFormPickerRow: View {
                         .accessibilityHidden(true)
                 }
                 .padding(.horizontal, 14)
-                .frame(maxWidth: .infinity, minHeight: 48, maxHeight: 48)
+                .frame(maxWidth: .infinity, minHeight: 48)
                 .background(
                     RoundedRectangle(cornerRadius: 13, style: .continuous)
                         .fill(AdoptFormChrome.field)
@@ -1420,6 +1431,7 @@ private struct iPhoneAddAdoptPetDeck: View {
     @State private var showMediaPickerSheet: Bool = false
     @State private var showPhotoLibrary: Bool = false
     @State private var showCamera: Bool = false
+    @State private var keyboardVisible = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -1433,6 +1445,13 @@ private struct iPhoneAddAdoptPetDeck: View {
     }
 
     private var formProgressAdvice: String {
+        if store.isFormReadyToSubmit {
+            return String(
+                format: PPAdoptLang("adopt_form_progress_format"),
+                store.completedCheckpointsCount,
+                store.totalCheckpointsCount
+            )
+        }
         if !store.hasMedia {
             return PPAdoptLang("community_readiness_needs_media")
         }
@@ -1462,9 +1481,7 @@ private struct iPhoneAddAdoptPetDeck: View {
 
                     adoptComposerWorkspace
 
-                    // The fixed action dock (including its optional error and
-                    // draft affordances) must never cover the final editor field.
-                    Spacer().frame(height: 180)
+                    // The safe-area dock reserves its own height.
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 8)
@@ -1473,8 +1490,14 @@ private struct iPhoneAddAdoptPetDeck: View {
             .accessibilityIdentifier("adoptPet.formScroll")
             .scrollDismissesKeyboardCompat()
         }
-        .overlay(alignment: .bottom) {
-            floatingActionDock
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !keyboardVisible { floatingActionDock }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardVisible = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardVisible = false
         }
         .background(
             AdoptFormChrome.canvas
@@ -1872,6 +1895,8 @@ private struct iPhoneAddAdoptPetDeck: View {
 
                 HStack(spacing: 10) {
                     TextField(PPAdoptLang("adopt_form_pet_name_placeholder"), text: $store.name)
+                        .accessibilityLabel(PPAdoptLang("adopt_form_pet_name_label"))
+                        .accessibilityHint(PPAdoptLang("adopt_form_pet_name_placeholder"))
                         .font(AdoptFont.medium(14.5, relativeTo: .body))
                         .foregroundColor(AdoptFormChrome.primaryText)
                         .textInputAutocapitalization(.words)
@@ -1885,7 +1910,7 @@ private struct iPhoneAddAdoptPetDeck: View {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.system(size: 16, weight: .medium))
                                 .foregroundColor(AdoptFormChrome.secondaryText)
-                                .frame(width: 36, height: 44)
+                                .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(AdoptPressStyle())
@@ -2004,6 +2029,8 @@ private struct iPhoneAddAdoptPetDeck: View {
                         )
                 )
                 .accessibilityElement(children: .contain)
+                .accessibilityLabel(PPAdoptLang("adopt_form_age_label"))
+                .accessibilityValue(formattedAge(months: store.ageMonths))
                 .accessibilityIdentifier("adoptPet.ageField")
 
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -2074,7 +2101,7 @@ private struct iPhoneAddAdoptPetDeck: View {
                 .font(isSelected ? AdoptFont.bold(12, relativeTo: .caption) : AdoptFont.medium(12, relativeTo: .caption))
                 .foregroundColor(isSelected ? .white : AdoptFormChrome.primaryText)
                 .padding(.horizontal, 11)
-                .frame(minHeight: 32)
+                .frame(minHeight: 44)
                 .background(
                     Capsule()
                         .fill(isSelected ? AdoptFormChrome.accent : AdoptFormChrome.field)
@@ -2184,13 +2211,15 @@ private struct iPhoneAddAdoptPetDeck: View {
 
     private var floatingActionDock: some View {
         VStack(spacing: 8) {
-            if let err = store.errorMessage {
+            if let err = store.errorMessage ?? store.communityNotice {
                 Button {
                     AdoptHaptics.selection()
                     if err == PPAdoptLang("community_error_sign_in_required")
                         || !AddAdoptPetStore.isUserLoggedIn
                         || !AddAdoptPetStore.isFirebaseAuthActive {
                         store.requestSignIn()
+                    } else {
+                        store.checkCommunityConfiguration()
                     }
                 } label: {
                     HStack(spacing: 8) {
@@ -2238,7 +2267,7 @@ private struct iPhoneAddAdoptPetDeck: View {
                             .font(AdoptFont.medium(12, relativeTo: .caption))
                     }
                     .foregroundColor(AdoptFormChrome.secondaryText)
-                    .frame(minHeight: 36)
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(AdoptPressStyle())
@@ -2246,6 +2275,7 @@ private struct iPhoneAddAdoptPetDeck: View {
             }
 
             Button {
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 store.submitForm { success in
                     if success {
                         onSuccess()
@@ -2275,7 +2305,7 @@ private struct iPhoneAddAdoptPetDeck: View {
                 .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
             .buttonStyle(AdoptPressStyle())
-            .disabled(store.isSubmitting)
+            .disabled(store.isSubmitting || !store.isCommunityAdoptionActive)
             .accessibilityLabel(store.isEditing ? PPAdoptLang("adopt_form_save_changes") : PPAdoptLang("adopt_form_publish_action"))
             .accessibilityHint(PPAdoptLang("ad_publish_accessibility_hint"))
             .accessibilityIdentifier("adoptPet.publishButton")
@@ -2571,6 +2601,7 @@ private struct iPadAddAdoptPetCockpit: View {
                 .keyboardShortcut("d", modifiers: .command)
 
                 Button(action: {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                     store.submitForm { success in
                         if success { onSuccess() }
                     }
@@ -2598,7 +2629,7 @@ private struct iPadAddAdoptPetCockpit: View {
                 .buttonStyle(AdoptPressStyle())
                 .hoverEffect(.lift)
                 .keyboardShortcut("s", modifiers: .command)
-                .disabled(store.isSubmitting)
+                .disabled(store.isSubmitting || !store.isCommunityAdoptionActive)
             }
         }
         .padding(.horizontal, 28)

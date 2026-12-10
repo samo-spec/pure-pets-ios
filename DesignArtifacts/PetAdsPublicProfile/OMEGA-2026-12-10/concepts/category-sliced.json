@@ -1,0 +1,65 @@
+{
+  "id": "category-sliced",
+  "name": "Category-sliced pet portfolio",
+  "composition": "A compact identity masthead is followed by a horizontal species/category selector that filters the owner's public pet listings in place.",
+  "artDirection": "A simple identity surface, a low-noise segmented filter and a responsive two-column listing gallery.",
+  "interaction": "Selecting a category filters locally; the selected state is visible and can be cleared by returning to All; post taps open ad detail.",
+  "colorMaterial": "Neutral PP surfaces, a small brand selection marker and no decorative category chips when there are no matching listings.",
+  "antiGenericity": {
+    "productSpecificSignals": [
+      "Filters use PetAd.category and subcategory already stored in each public ad.",
+      "Category options are derived from the owner's public listing set rather than a static taxonomy.",
+      "The All state preserves every public listing and empty categories are not shown."
+    ]
+  },
+  "structuralSignature": {
+    "informationTopology": "Identity leads to a category-filter control, then a two-column gallery whose contents change with the selected pet category.",
+    "dominantRegion": "The filtered public listing gallery remains dominant, while the category control acts as the main organizing axis.",
+    "navigationFocusModel": "The visitor can move between category scopes without leaving the profile; post taps enter the existing ad viewer.",
+    "disclosureStrategy": "Only categories present in the owner's loaded public ads are disclosed; the full identity remains visible above.",
+    "signatureInteraction": "The category selector changes the visible portfolio locally without starting another network request.",
+    "motionModel": "A short crossfade replaces filtered results while preserving the selector's fixed position; Reduce Motion swaps instantly.",
+    "stateRecoveryModel": "An empty category offers a clear return-to-All action; query errors remain separate from a valid empty filter.",
+    "adaptationModel": "The selector scrolls horizontally and mirrors its order for RTL; at accessibility sizes it becomes a vertically wrapped control row."
+  },
+  "invention": {
+    "hypothesis": "Category slicing helps advertisers with mixed pet types make a relevant subset discoverable without forcing visitors to scan unrelated listings.",
+    "counterfactual": "A single unfiltered gallery removes filter complexity but may bury the relevant animal among unrelated species.",
+    "crossDomainTransfer": "Borrow faceted discovery from product search, but derive the facets from the owner's actual public inventory rather than a global filter catalogue.",
+    "falsificationTest": "Test owners with one category and several categories; reject if the selector consumes more space than the discovery benefit or confuses users who only have one pet type.",
+    "mechanisms": [
+      {
+        "id": "local-category-slice",
+        "stateOwner": "PPPublicUserProfileStore owns the UID-scoped public identity and public-post loading state, including stale-request cancellation.",
+        "navigationOwner": "PPPublicUserProfileHostingController owns profile push/present/back; PPPetAdViewerLegacyBridge owns pet-ad detail navigation.",
+        "userBenefit": "A local filter makes mixed pet inventories easier to scan without adding a backend query or changing listing privacy.",
+        "nativePrimitive": "SwiftUI ScrollView horizontal selector and LazyVGrid filtered in memory.",
+        "integrationSeam": "Uses category fields already present on PetAd after public visibility filtering.",
+        "availability": "Uses SwiftUI and UIKit primitives already present in the iOS app, existing Beiruti fonts, PP semantic color tokens and AppRemoteImage cache.",
+        "fallback": "If the owner-filtered public query lacks an index, reuse the existing public catalogue query and filter by ownerID after public eligibility; show a retryable error if both paths fail.",
+        "validation": "Test single-category and multi-category users, RTL selection order, empty categories and Dynamic Type.",
+        "sourceEvidenceIds": [
+          "universal-cell-renderer",
+          "universal-cell-provider-header",
+          "universal-cell-owner-fetch",
+          "pet-ad-model-and-owner-id",
+          "pet-ad-manager-public-query",
+          "pet-ad-public-read-firestore-rules",
+          "public-user-profiles-schema-and-rules",
+          "pet-ad-viewer-navigation",
+          "pp-design-system-and-localization"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      }
+    ],
+    "feasibility": {
+      "status": "feasible",
+      "deploymentCompatibility": "The architecture uses existing iOS app targets, existing PublicUserProfiles documents and existing pet-ad navigation; no deployment or data migration is required.",
+      "performance": "Lazy media and existing image cache keep visible image work bounded; the owner-filtered public query should be preferred with the existing public catalogue fallback documented as a potentially heavier path.",
+      "stateAndConcurrency": "A UID-generation token prevents late profile/post callbacks from replacing a newer owner; profile and post errors remain separate.",
+      "accessibilityAndRtl": "Native buttons expose 44pt targets, Beiruti Dynamic Type, logical leading/trailing layout, VoiceOver labels and a Reduce Motion alternative.",
+      "rollback": "The feature is isolated behind both provider preference gates; removing the public-profile route and its view leaves disabled pet-ad cells on their original owner-row path."
+    }
+  }
+}

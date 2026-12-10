@@ -1,0 +1,65 @@
+{
+  "id": "featured-listing",
+  "name": "Featured latest listing",
+  "composition": "The identity masthead is followed by one large latest-ad feature, then a compact gallery of the remaining active public ads.",
+  "artDirection": "One large photographic lead with a quiet identity header and a lighter secondary listing gallery.",
+  "interaction": "The latest public ad is the first detail-entry action; remaining listings are browsed below; no manual pinning is introduced.",
+  "colorMaterial": "A single PP surface around the featured listing, neutral background for the rest and brand accent only for subtle recency context.",
+  "antiGenericity": {
+    "productSpecificSignals": [
+      "The featured pet is deterministically the newest active public PetAd.",
+      "The featured item is removed from the subsequent listing set to avoid duplicate content.",
+      "No unsupported manual pinning or promoted-ad claim is added."
+    ]
+  },
+  "structuralSignature": {
+    "informationTopology": "A single newest public ad is promoted to a large feature region before the rest of the owner's listings.",
+    "dominantRegion": "The newest pet photograph and its primary details occupy the largest region of the profile.",
+    "navigationFocusModel": "The first post is a deliberate featured entry; all remaining posts follow in a separate gallery.",
+    "disclosureStrategy": "Identity is compact, latest listing essentials are expanded, and older listings are progressively disclosed below.",
+    "signatureInteraction": "The latest public ad is surfaced once as a featured entry and is excluded from the secondary gallery.",
+    "motionModel": "The featured image resolves with a restrained opacity transition while the remaining gallery loads independently.",
+    "stateRecoveryModel": "If the latest ad is unavailable the feature region collapses and the remaining public gallery becomes the first content.",
+    "adaptationModel": "The feature remains full-width across device sizes; secondary listings become one column at accessibility text sizes."
+  },
+  "invention": {
+    "hypothesis": "Promoting the newest public ad gives visitors a fast entry into the advertiser's current activity while keeping older listings discoverable below.",
+    "counterfactual": "An equal-weight gallery avoids ranking one listing above others but removes a clear first item and recency cue.",
+    "crossDomainTransfer": "Borrow a featured-item lead from editorial commerce, but derive the lead deterministically from the latest public PetAd instead of manual curation.",
+    "falsificationTest": "Compare first-listing open rate and total profile browsing; reject if the featured region duplicates content, feels like paid promotion or hides other pets.",
+    "mechanisms": [
+      {
+        "id": "latest-ad-feature",
+        "stateOwner": "PPPublicUserProfileStore owns the UID-scoped public identity and public-post loading state, including stale-request cancellation.",
+        "navigationOwner": "PPPublicUserProfileHostingController owns profile push/present/back; PPPetAdViewerLegacyBridge owns pet-ad detail navigation.",
+        "userBenefit": "A deterministic latest-ad lead makes current inventory immediately visible without inventing a manual pin feature.",
+        "nativePrimitive": "SwiftUI featured media section plus LazyVGrid for remaining PetAd models.",
+        "integrationSeam": "Sorts with the existing PetAdManager public policy and excludes the featured ad from the remainder.",
+        "availability": "Uses SwiftUI and UIKit primitives already present in the iOS app, existing Beiruti fonts, PP semantic color tokens and AppRemoteImage cache.",
+        "fallback": "If the owner-filtered public query lacks an index, reuse the existing public catalogue query and filter by ownerID after public eligibility; show a retryable error if both paths fail.",
+        "validation": "Verify no duplicate adID, correct newest ordering, fallback when the newest ad is removed and balanced first-viewport content.",
+        "sourceEvidenceIds": [
+          "universal-cell-renderer",
+          "universal-cell-provider-header",
+          "universal-cell-owner-fetch",
+          "pet-ad-model-and-owner-id",
+          "pet-ad-manager-public-query",
+          "pet-ad-public-read-firestore-rules",
+          "public-user-profiles-schema-and-rules",
+          "pet-ad-viewer-navigation",
+          "pp-design-system-and-localization"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      }
+    ],
+    "feasibility": {
+      "status": "feasible",
+      "deploymentCompatibility": "The architecture uses existing iOS app targets, existing PublicUserProfiles documents and existing pet-ad navigation; no deployment or data migration is required.",
+      "performance": "Lazy media and existing image cache keep visible image work bounded; the owner-filtered public query should be preferred with the existing public catalogue fallback documented as a potentially heavier path.",
+      "stateAndConcurrency": "A UID-generation token prevents late profile/post callbacks from replacing a newer owner; profile and post errors remain separate.",
+      "accessibilityAndRtl": "Native buttons expose 44pt targets, Beiruti Dynamic Type, logical leading/trailing layout, VoiceOver labels and a Reduce Motion alternative.",
+      "rollback": "The feature is isolated behind both provider preference gates; removing the public-profile route and its view leaves disabled pet-ad cells on their original owner-row path."
+    }
+  }
+}

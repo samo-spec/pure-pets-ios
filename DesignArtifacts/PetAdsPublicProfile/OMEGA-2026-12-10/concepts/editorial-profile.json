@@ -1,0 +1,65 @@
+{
+  "id": "editorial-profile",
+  "name": "Editorial identity narrative",
+  "composition": "A text-led profile introduces the advertiser with name, country and a full biography block before presenting the public listings as a distinct second chapter.",
+  "artDirection": "Typography-led, generous line spacing, quiet section dividers and a minimal portrait; no cover image is fabricated from unavailable data.",
+  "interaction": "The visitor reads the public introduction, then enters the listings section; each listing retains a direct tap target.",
+  "colorMaterial": "PP background with surface only for the biography region; accent used for section focus, never for decorative blocks.",
+  "antiGenericity": {
+    "productSpecificSignals": [
+      "The biography is sourced from the public UserAbout field only.",
+      "No shop-story media, social handles or team data are assumed.",
+      "The second chapter is composed of active PetAd records, not generic user posts."
+    ]
+  },
+  "structuralSignature": {
+    "informationTopology": "A long-form identity introduction occupies the first reading chapter; public pet ads begin only after the biography boundary.",
+    "dominantRegion": "The biography typography and name lead the viewport, with the listing gallery as a later destination.",
+    "navigationFocusModel": "The visitor scrolls through the identity narrative before reaching the public listings; post opening remains a detail route.",
+    "disclosureStrategy": "The entire public biography is expanded by default and listings are separated by a clear section heading.",
+    "signatureInteraction": "The transition from personal introduction to public inventory acts as the profile's main editorial boundary.",
+    "motionModel": "Only the section boundary uses a short reveal as it enters view; content remains static while reading.",
+    "stateRecoveryModel": "A missing biography collapses its chapter; profile identity and listing load failures each expose separate retry states.",
+    "adaptationModel": "The biography reflows to the full text width at every type size; listings follow as a single-column feed at accessibility sizes."
+  },
+  "invention": {
+    "hypothesis": "A narrative-first profile may strengthen human trust for advertisers whose biography meaningfully explains animal care, ownership and context.",
+    "counterfactual": "A compact masthead would remove the long introduction and place more inventory above the fold, sacrificing narrative context.",
+    "crossDomainTransfer": "Borrow the About-page storytelling model from independent marketplaces, but restrict it to the fields Pure Pets actually publishes.",
+    "falsificationTest": "Test profiles with empty, short and long UserAbout values; reject if the listing destination becomes hard to discover or a missing biography creates a blank first screen.",
+    "mechanisms": [
+      {
+        "id": "editorial-about-chapter",
+        "stateOwner": "PPPublicUserProfileStore owns the UID-scoped public identity and public-post loading state, including stale-request cancellation.",
+        "navigationOwner": "PPPublicUserProfileHostingController owns profile push/present/back; PPPetAdViewerLegacyBridge owns pet-ad detail navigation.",
+        "userBenefit": "A longer public introduction can explain the advertiser's context before shoppers browse their pets.",
+        "nativePrimitive": "SwiftUI Text with Dynamic Type and a sectioned ScrollView.",
+        "integrationSeam": "Uses PublicUserProfiles.UserAbout without adding fields or requiring an about-media upload.",
+        "availability": "Uses SwiftUI and UIKit primitives already present in the iOS app, existing Beiruti fonts, PP semantic color tokens and AppRemoteImage cache.",
+        "fallback": "If the owner-filtered public query lacks an index, reuse the existing public catalogue query and filter by ownerID after public eligibility; show a retryable error if both paths fail.",
+        "validation": "Test empty and long biography cases in Arabic and English, then measure listing discovery and scroll depth.",
+        "sourceEvidenceIds": [
+          "universal-cell-renderer",
+          "universal-cell-provider-header",
+          "universal-cell-owner-fetch",
+          "pet-ad-model-and-owner-id",
+          "pet-ad-manager-public-query",
+          "pet-ad-public-read-firestore-rules",
+          "public-user-profiles-schema-and-rules",
+          "pet-ad-viewer-navigation",
+          "pp-design-system-and-localization"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      }
+    ],
+    "feasibility": {
+      "status": "risky",
+      "deploymentCompatibility": "The architecture uses existing iOS app targets, existing PublicUserProfiles documents and existing pet-ad navigation; no deployment or data migration is required.",
+      "performance": "Long biographies increase initial scroll and can push listings below the first viewport; text must be bounded and no remote story media is loaded.",
+      "stateAndConcurrency": "A UID-generation token prevents late profile/post callbacks from replacing a newer owner; profile and post errors remain separate.",
+      "accessibilityAndRtl": "Native buttons expose 44pt targets, Beiruti Dynamic Type, logical leading/trailing layout, VoiceOver labels and a Reduce Motion alternative.",
+      "rollback": "The feature is isolated behind both provider preference gates; removing the public-profile route and its view leaves disabled pet-ad cells on their original owner-row path."
+    }
+  }
+}

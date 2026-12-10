@@ -1,0 +1,705 @@
+{
+  "evaluation": {
+    "isError": false,
+    "result": {
+      "valid": true,
+      "strategy": {
+        "id": "9beeda3708925a09a6e2e9399e2d71a5a5bb17e5011f0efde387d46f74205063",
+        "tier": "SOVEREIGN",
+        "budgetStatus": "WITHIN_DECLARED_BUDGET",
+        "creativeLenses": [
+          "first-principles",
+          "category-invention",
+          "cross-domain-transfer",
+          "art-direction",
+          "optical-composition",
+          "typography",
+          "signature-interaction",
+          "native-craft",
+          "accessibility",
+          "adversarial-critique"
+        ],
+        "profile": "adaptive-invention",
+        "minimumConcepts": 6,
+        "maximumConcepts": 12,
+        "maximumRounds": 6,
+        "minimumRounds": 3,
+        "supremeRequired": true,
+        "maximumCorrectionPasses": 4,
+        "batchSize": 2,
+        "structuralDifferenceMinimum": 2,
+        "operators": [
+          "first-principles",
+          "counterfactual",
+          "cross-domain",
+          "spatial-behavioral",
+          "adversarial",
+          "synthesis"
+        ],
+        "hardGates": [
+          "usefulness",
+          "productSpecificity",
+          "discoverability",
+          "accessibilityAndRtl",
+          "implementationFeasibility",
+          "preservedContracts",
+          "recovery",
+          "meaningfulMotion"
+        ],
+        "stopPolicy": "Challenge the first viable direction against distinct task mechanisms and the creative lenses. Converge only with substantive comparative tradeoffs and diminished value; report unresolved gates at budget bounds."
+      },
+      "portfolioSha256": "4b75562382dc4390bd81dc126881f365845d1c27ed8b1038065ca7326f7191c3",
+      "eligibleConceptIds": [
+        "identity-first",
+        "catalog-first"
+      ],
+      "selectedConceptId": "identity-first",
+      "readyForImplementation": true,
+      "nextAction": "IMPLEMENT_SELECTED_DIRECTION",
+      "creativeQuality": {
+        "status": "ADVISORY_QUALITY_PACKET_COMPLETE",
+        "readyForPrototype": true,
+        "metrics": {
+          "controls": 2,
+          "contrastPairs": 4,
+          "lensCoverage": 10,
+          "distinctJourneys": 6
+        },
+        "issues": [],
+        "sourceEvidenceResolved": false,
+        "reviewerProvenanceVerified": false,
+        "renderedQualityVerified": false,
+        "targetCertified": false,
+        "limitations": "Declared journey topology, design geometry, colors and findings only; not observed pixels, independent review, actual native layout or artistic excellence."
+      },
+      "supremeAssessment": {
+        "valid": true,
+        "status": "ADVISORY_REVIEW_READY",
+        "errors": [],
+        "readyForReview": true,
+        "reviewerProvenanceVerified": false,
+        "artifactHashesVerified": false,
+        "marketNoveltyVerified": false,
+        "targetCertified": false
+      },
+      "convergence": {
+        "diminished": true,
+        "atBudget": false,
+        "unresolvedQuestions": []
+      },
+      "conventionalPatternHints": [],
+      "selectionBasis": "Independent comparative judgment plus non-negotiable product/native gates; no numeric artistic ranking.",
+      "executionGate": "ADVISORY_ONLY",
+      "judgmentProvenanceVerified": false,
+      "sourceEvidenceResolved": false,
+      "implementationAuthorized": false,
+      "proofBoundary": "ADVISORY_MODEL_OR_HUMAN_DECISIONS_AND_STRUCTURAL_FEASIBILITY_NOT_ARTISTIC_OR_RUNTIME_CERTIFICATION",
+      "targetCertified": false,
+      "errors": [],
+      "readOnly": true
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": "{\n  \"valid\": true,\n  \"strategy\": {\n    \"id\": \"9beeda3708925a09a6e2e9399e2d71a5a5bb17e5011f0efde387d46f74205063\",\n    \"tier\": \"SOVEREIGN\",\n    \"budgetStatus\": \"WITHIN_DECLARED_BUDGET\",\n    \"creativeLenses\": [\n      \"first-principles\",\n      \"category-invention\",\n      \"cross-domain-transfer\",\n      \"art-direction\",\n      \"optical-composition\",\n      \"typography\",\n      \"signature-interaction\",\n      \"native-craft\",\n      \"accessibility\",\n      \"adversarial-critique\"\n    ],\n    \"profile\": \"adaptive-invention\",\n    \"minimumConcepts\": 6,\n    \"maximumConcepts\": 12,\n    \"maximumRounds\": 6,\n    \"minimumRounds\": 3,\n    \"supremeRequired\": true,\n    \"maximumCorrectionPasses\": 4,\n    \"batchSize\": 2,\n    \"structuralDifferenceMinimum\": 2,\n    \"operators\": [\n      \"first-principles\",\n      \"counterfactual\",\n      \"cross-domain\",\n      \"spatial-behavioral\",\n      \"adversarial\",\n      \"synthesis\"\n    ],\n    \"hardGates\": [\n      \"usefulness\",\n      \"productSpecificity\",\n      \"discoverability\",\n      \"accessibilityAndRtl\",\n      \"implementationFeasibility\",\n      \"preservedContracts\",\n      \"recovery\",\n      \"meaningfulMotion\"\n    ],\n    \"stopPolicy\": \"Challenge the first viable direction against distinct task mechanisms and the creative lenses. Converge only with substantive comparative tradeoffs and diminished value; report unresolved gates at budget bounds.\"\n  },\n  \"portfolioSha256\": \"4b75562382dc4390bd81dc126881f365845d1c27ed8b1038065ca7326f7191c3\",\n  \"eligibleConceptIds\": [\n    \"identity-first\",\n    \"catalog-first\"\n  ],\n  \"selectedConceptId\": \"identity-first\",\n  \"readyForImplementation\": true,\n  \"nextAction\": \"IMPLEMENT_SELECTED_DIRECTION\",\n  \"creativeQuality\": {\n    \"status\": \"ADVISORY_QUALITY_PACKET_COMPLETE\",\n    \"readyForPrototype\": true,\n    \"metrics\": {\n      \"controls\": 2,\n      \"contrastPairs\": 4,\n      \"lensCoverage\": 10,\n      \"distinctJourneys\": 6\n    },\n    \"issues\": [],\n    \"sourceEvidenceResolved\": false,\n    \"reviewerProvenanceVerified\": false,\n    \"renderedQualityVerified\": false,\n    \"targetCertified\": false,\n    \"limitations\": \"Declared journey topology, design geometry, colors and findings only; not observed pixels, independent review, actual native layout or artistic excellence.\"\n  },\n  \"supremeAssessment\": {\n    \"valid\": true,\n    \"status\": \"ADVISORY_REVIEW_READY\",\n    \"errors\": [],\n    \"readyForReview\": true,\n    \"reviewerProvenanceVerified\": false,\n    \"artifactHashesVerified\": false,\n    \"marketNoveltyVerified\": false,\n    \"targetCertified\": false\n  },\n  \"convergence\": {\n    \"diminished\": true,\n    \"atBudget\": false,\n    \"unresolvedQuestions\": []\n  },\n  \"conventionalPatternHints\": [],\n  \"selectionBasis\": \"Independent comparative judgment plus non-negotiable product/native gates; no numeric artistic ranking.\",\n  \"executionGate\": \"ADVISORY_ONLY\",\n  \"judgmentProvenanceVerified\": false,\n  \"sourceEvidenceResolved\": false,\n  \"implementationAuthorized\": false,\n  \"proofBoundary\": \"ADVISORY_MODEL_OR_HUMAN_DECISIONS_AND_STRUCTURAL_FEASIBILITY_NOT_ARTISTIC_OR_RUNTIME_CERTIFICATION\",\n  \"targetCertified\": false,\n  \"errors\": [],\n  \"readOnly\": true\n}"
+      }
+    ]
+  },
+  "review": {
+    "isError": false,
+    "result": {
+      "valid": true,
+      "strategy": {
+        "id": "9beeda3708925a09a6e2e9399e2d71a5a5bb17e5011f0efde387d46f74205063",
+        "tier": "SOVEREIGN",
+        "budgetStatus": "WITHIN_DECLARED_BUDGET",
+        "creativeLenses": [
+          "first-principles",
+          "category-invention",
+          "cross-domain-transfer",
+          "art-direction",
+          "optical-composition",
+          "typography",
+          "signature-interaction",
+          "native-craft",
+          "accessibility",
+          "adversarial-critique"
+        ],
+        "profile": "adaptive-invention",
+        "minimumConcepts": 6,
+        "maximumConcepts": 12,
+        "maximumRounds": 6,
+        "minimumRounds": 3,
+        "supremeRequired": true,
+        "maximumCorrectionPasses": 4,
+        "batchSize": 2,
+        "structuralDifferenceMinimum": 2,
+        "operators": [
+          "first-principles",
+          "counterfactual",
+          "cross-domain",
+          "spatial-behavioral",
+          "adversarial",
+          "synthesis"
+        ],
+        "hardGates": [
+          "usefulness",
+          "productSpecificity",
+          "discoverability",
+          "accessibilityAndRtl",
+          "implementationFeasibility",
+          "preservedContracts",
+          "recovery",
+          "meaningfulMotion"
+        ],
+        "stopPolicy": "Challenge the first viable direction against distinct task mechanisms and the creative lenses. Converge only with substantive comparative tradeoffs and diminished value; report unresolved gates at budget bounds."
+      },
+      "portfolioSha256": "4b75562382dc4390bd81dc126881f365845d1c27ed8b1038065ca7326f7191c3",
+      "eligibleConceptIds": [
+        "identity-first",
+        "catalog-first"
+      ],
+      "selectedConceptId": "identity-first",
+      "readyForImplementation": true,
+      "nextAction": "IMPLEMENT_SELECTED_DIRECTION",
+      "creativeQuality": {
+        "status": "ADVISORY_QUALITY_PACKET_COMPLETE",
+        "readyForPrototype": true,
+        "metrics": {
+          "controls": 2,
+          "contrastPairs": 4,
+          "lensCoverage": 10,
+          "distinctJourneys": 6
+        },
+        "issues": [],
+        "sourceEvidenceResolved": false,
+        "reviewerProvenanceVerified": false,
+        "renderedQualityVerified": false,
+        "targetCertified": false,
+        "limitations": "Declared journey topology, design geometry, colors and findings only; not observed pixels, independent review, actual native layout or artistic excellence."
+      },
+      "supremeAssessment": {
+        "valid": true,
+        "status": "ADVISORY_REVIEW_READY",
+        "errors": [],
+        "readyForReview": true,
+        "reviewerProvenanceVerified": false,
+        "artifactHashesVerified": false,
+        "marketNoveltyVerified": false,
+        "targetCertified": false
+      },
+      "convergence": {
+        "diminished": true,
+        "atBudget": false,
+        "unresolvedQuestions": []
+      },
+      "conventionalPatternHints": [],
+      "selectionBasis": "Independent comparative judgment plus non-negotiable product/native gates; no numeric artistic ranking.",
+      "executionGate": "ADVISORY_ONLY",
+      "judgmentProvenanceVerified": false,
+      "sourceEvidenceResolved": false,
+      "implementationAuthorized": false,
+      "proofBoundary": "ADVISORY_MODEL_OR_HUMAN_DECISIONS_AND_STRUCTURAL_FEASIBILITY_NOT_ARTISTIC_OR_RUNTIME_CERTIFICATION",
+      "targetCertified": false,
+      "errors": [],
+      "craftAssessment": {
+        "valid": true,
+        "errors": [],
+        "metrics": [
+          {
+            "id": "ltr-light-1",
+            "contentFraction": 0.9603841536614646,
+            "inlineControls": 2,
+            "declaredActions": 2
+          },
+          {
+            "id": "ltr-light-2",
+            "contentFraction": 0.9603841536614646,
+            "inlineControls": 2,
+            "declaredActions": 2
+          },
+          {
+            "id": "ltr-dark-1",
+            "contentFraction": 0.9603841536614646,
+            "inlineControls": 2,
+            "declaredActions": 2
+          },
+          {
+            "id": "ltr-dark-2",
+            "contentFraction": 0.9603841536614646,
+            "inlineControls": 2,
+            "declaredActions": 2
+          },
+          {
+            "id": "rtl-light-1",
+            "contentFraction": 0.9603841536614646,
+            "inlineControls": 2,
+            "declaredActions": 2
+          },
+          {
+            "id": "rtl-light-2",
+            "contentFraction": 0.9603841536614646,
+            "inlineControls": 2,
+            "declaredActions": 2
+          },
+          {
+            "id": "rtl-dark-1",
+            "contentFraction": 0.9603841536614646,
+            "inlineControls": 2,
+            "declaredActions": 2
+          },
+          {
+            "id": "rtl-dark-2",
+            "contentFraction": 0.9603841536614646,
+            "inlineControls": 2,
+            "declaredActions": 2
+          }
+        ],
+        "targetCertified": false,
+        "renderedQualityVerified": false,
+        "sourceEvidenceResolved": false,
+        "status": "DECLARED_CRAFT_READY"
+      },
+      "readyForEvidence": true,
+      "status": "ADVISORY_EVIDENCE_READY",
+      "readOnly": true
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": "{\n  \"valid\": true,\n  \"strategy\": {\n    \"id\": \"9beeda3708925a09a6e2e9399e2d71a5a5bb17e5011f0efde387d46f74205063\",\n    \"tier\": \"SOVEREIGN\",\n    \"budgetStatus\": \"WITHIN_DECLARED_BUDGET\",\n    \"creativeLenses\": [\n      \"first-principles\",\n      \"category-invention\",\n      \"cross-domain-transfer\",\n      \"art-direction\",\n      \"optical-composition\",\n      \"typography\",\n      \"signature-interaction\",\n      \"native-craft\",\n      \"accessibility\",\n      \"adversarial-critique\"\n    ],\n    \"profile\": \"adaptive-invention\",\n    \"minimumConcepts\": 6,\n    \"maximumConcepts\": 12,\n    \"maximumRounds\": 6,\n    \"minimumRounds\": 3,\n    \"supremeRequired\": true,\n    \"maximumCorrectionPasses\": 4,\n    \"batchSize\": 2,\n    \"structuralDifferenceMinimum\": 2,\n    \"operators\": [\n      \"first-principles\",\n      \"counterfactual\",\n      \"cross-domain\",\n      \"spatial-behavioral\",\n      \"adversarial\",\n      \"synthesis\"\n    ],\n    \"hardGates\": [\n      \"usefulness\",\n      \"productSpecificity\",\n      \"discoverability\",\n      \"accessibilityAndRtl\",\n      \"implementationFeasibility\",\n      \"preservedContracts\",\n      \"recovery\",\n      \"meaningfulMotion\"\n    ],\n    \"stopPolicy\": \"Challenge the first viable direction against distinct task mechanisms and the creative lenses. Converge only with substantive comparative tradeoffs and diminished value; report unresolved gates at budget bounds.\"\n  },\n  \"portfolioSha256\": \"4b75562382dc4390bd81dc126881f365845d1c27ed8b1038065ca7326f7191c3\",\n  \"eligibleConceptIds\": [\n    \"identity-first\",\n    \"catalog-first\"\n  ],\n  \"selectedConceptId\": \"identity-first\",\n  \"readyForImplementation\": true,\n  \"nextAction\": \"IMPLEMENT_SELECTED_DIRECTION\",\n  \"creativeQuality\": {\n    \"status\": \"ADVISORY_QUALITY_PACKET_COMPLETE\",\n    \"readyForPrototype\": true,\n    \"metrics\": {\n      \"controls\": 2,\n      \"contrastPairs\": 4,\n      \"lensCoverage\": 10,\n      \"distinctJourneys\": 6\n    },\n    \"issues\": [],\n    \"sourceEvidenceResolved\": false,\n    \"reviewerProvenanceVerified\": false,\n    \"renderedQualityVerified\": false,\n    \"targetCertified\": false,\n    \"limitations\": \"Declared journey topology, design geometry, colors and findings only; not observed pixels, independent review, actual native layout or artistic excellence.\"\n  },\n  \"supremeAssessment\": {\n    \"valid\": true,\n    \"status\": \"ADVISORY_REVIEW_READY\",\n    \"errors\": [],\n    \"readyForReview\": true,\n    \"reviewerProvenanceVerified\": false,\n    \"artifactHashesVerified\": false,\n    \"marketNoveltyVerified\": false,\n    \"targetCertified\": false\n  },\n  \"convergence\": {\n    \"diminished\": true,\n    \"atBudget\": false,\n    \"unresolvedQuestions\": []\n  },\n  \"conventionalPatternHints\": [],\n  \"selectionBasis\": \"Independent comparative judgment plus non-negotiable product/native gates; no numeric artistic ranking.\",\n  \"executionGate\": \"ADVISORY_ONLY\",\n  \"judgmentProvenanceVerified\": false,\n  \"sourceEvidenceResolved\": false,\n  \"implementationAuthorized\": false,\n  \"proofBoundary\": \"ADVISORY_MODEL_OR_HUMAN_DECISIONS_AND_STRUCTURAL_FEASIBILITY_NOT_ARTISTIC_OR_RUNTIME_CERTIFICATION\",\n  \"targetCertified\": false,\n  \"errors\": [],\n  \"craftAssessment\": {\n    \"valid\": true,\n    \"errors\": [],\n    \"metrics\": [\n      {\n        \"id\": \"ltr-light-1\",\n        \"contentFraction\": 0.9603841536614646,\n        \"inlineControls\": 2,\n        \"declaredActions\": 2\n      },\n      {\n        \"id\": \"ltr-light-2\",\n        \"contentFraction\": 0.9603841536614646,\n        \"inlineControls\": 2,\n        \"declaredActions\": 2\n      },\n      {\n        \"id\": \"ltr-dark-1\",\n        \"contentFraction\": 0.9603841536614646,\n        \"inlineControls\": 2,\n        \"declaredActions\": 2\n      },\n      {\n        \"id\": \"ltr-dark-2\",\n        \"contentFraction\": 0.9603841536614646,\n        \"inlineControls\": 2,\n        \"declaredActions\": 2\n      },\n      {\n        \"id\": \"rtl-light-1\",\n        \"contentFraction\": 0.9603841536614646,\n        \"inlineControls\": 2,\n        \"declaredActions\": 2\n      },\n      {\n        \"id\": \"rtl-light-2\",\n        \"contentFraction\": 0.9603841536614646,\n        \"inlineControls\": 2,\n        \"declaredActions\": 2\n      },\n      {\n        \"id\": \"rtl-dark-1\",\n        \"contentFraction\": 0.9603841536614646,\n        \"inlineControls\": 2,\n        \"declaredActions\": 2\n      },\n      {\n        \"id\": \"rtl-dark-2\",\n        \"contentFraction\": 0.9603841536614646,\n        \"inlineControls\": 2,\n        \"declaredActions\": 2\n      }\n    ],\n    \"targetCertified\": false,\n    \"renderedQualityVerified\": false,\n    \"sourceEvidenceResolved\": false,\n    \"status\": \"DECLARED_CRAFT_READY\"\n  },\n  \"readyForEvidence\": true,\n  \"status\": \"ADVISORY_EVIDENCE_READY\",\n  \"readOnly\": true\n}"
+      }
+    ]
+  },
+  "synthesisResult": {
+    "isError": false,
+    "result": {
+      "valid": true,
+      "readyForImplementation": true,
+      "portfolioSha256": "4b75562382dc4390bd81dc126881f365845d1c27ed8b1038065ca7326f7191c3",
+      "baseConceptId": "identity-first",
+      "mechanisms": [
+        {
+          "id": "identity-masthead",
+          "stateOwner": "PPPublicUserProfileStore owns the UID-scoped public identity and public-post loading state, including stale-request cancellation.",
+          "navigationOwner": "PPPublicUserProfileHostingController owns profile push/present/back; PPPetAdViewerLegacyBridge owns pet-ad detail navigation.",
+          "userBenefit": "Shoppers can verify the person behind the ad before browsing their other public pet listings.",
+          "nativePrimitive": "SwiftUI VStack, AsyncImage-backed AppRemoteImage and LazyVGrid inside a UIKit UIHostingController.",
+          "integrationSeam": "New public profile view reads PublicUserProfiles and PetAdManager; Universal Cell only adds a conditional identity row.",
+          "availability": "Uses SwiftUI and UIKit primitives already present in the iOS app, existing Beiruti fonts, PP semantic color tokens and AppRemoteImage cache.",
+          "fallback": "If the owner-filtered public query lacks an index, reuse the existing public catalogue query and filter by ownerID after public eligibility; show a retryable error if both paths fail.",
+          "validation": "Capture on iPhone in RTL/LTR and light/dark; verify first listing visibility, profile owner ID and VoiceOver order.",
+          "sourceEvidenceIds": [
+            "universal-cell-renderer",
+            "universal-cell-provider-header",
+            "universal-cell-owner-fetch",
+            "pet-ad-model-and-owner-id",
+            "pet-ad-manager-public-query",
+            "pet-ad-public-read-firestore-rules",
+            "public-user-profiles-schema-and-rules",
+            "pet-ad-viewer-navigation",
+            "pp-design-system-and-localization"
+          ],
+          "requiresNewBackend": false,
+          "incompatibleWith": [],
+          "conceptId": "identity-first",
+          "key": "identity-first/identity-masthead"
+        }
+      ],
+      "creativeQuality": {
+        "status": "ADVISORY_QUALITY_PACKET_COMPLETE",
+        "readyForPrototype": true,
+        "metrics": {
+          "controls": 2,
+          "contrastPairs": 4,
+          "lensCoverage": 10,
+          "distinctJourneys": 6
+        },
+        "issues": [],
+        "sourceEvidenceResolved": false,
+        "reviewerProvenanceVerified": false,
+        "renderedQualityVerified": false,
+        "targetCertified": false,
+        "limitations": "Declared journey topology, design geometry, colors and findings only; not observed pixels, independent review, actual native layout or artistic excellence."
+      },
+      "supremeAssessment": {
+        "valid": true,
+        "status": "ADVISORY_REVIEW_READY",
+        "errors": [],
+        "readyForReview": true,
+        "reviewerProvenanceVerified": false,
+        "artifactHashesVerified": false,
+        "marketNoveltyVerified": false,
+        "targetCertified": false
+      },
+      "nextAction": "IMPLEMENT_SELECTED_DIRECTION",
+      "judgmentProvenanceVerified": false,
+      "sourceEvidenceResolved": false,
+      "implementationAuthorized": false,
+      "targetCertified": false,
+      "proofBoundary": "ADVISORY_COHERENCE_AND_OWNER_COMPATIBILITY_ONLY",
+      "errors": [],
+      "readOnly": true
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": "{\n  \"valid\": true,\n  \"readyForImplementation\": true,\n  \"portfolioSha256\": \"4b75562382dc4390bd81dc126881f365845d1c27ed8b1038065ca7326f7191c3\",\n  \"baseConceptId\": \"identity-first\",\n  \"mechanisms\": [\n    {\n      \"id\": \"identity-masthead\",\n      \"stateOwner\": \"PPPublicUserProfileStore owns the UID-scoped public identity and public-post loading state, including stale-request cancellation.\",\n      \"navigationOwner\": \"PPPublicUserProfileHostingController owns profile push/present/back; PPPetAdViewerLegacyBridge owns pet-ad detail navigation.\",\n      \"userBenefit\": \"Shoppers can verify the person behind the ad before browsing their other public pet listings.\",\n      \"nativePrimitive\": \"SwiftUI VStack, AsyncImage-backed AppRemoteImage and LazyVGrid inside a UIKit UIHostingController.\",\n      \"integrationSeam\": \"New public profile view reads PublicUserProfiles and PetAdManager; Universal Cell only adds a conditional identity row.\",\n      \"availability\": \"Uses SwiftUI and UIKit primitives already present in the iOS app, existing Beiruti fonts, PP semantic color tokens and AppRemoteImage cache.\",\n      \"fallback\": \"If the owner-filtered public query lacks an index, reuse the existing public catalogue query and filter by ownerID after public eligibility; show a retryable error if both paths fail.\",\n      \"validation\": \"Capture on iPhone in RTL/LTR and light/dark; verify first listing visibility, profile owner ID and VoiceOver order.\",\n      \"sourceEvidenceIds\": [\n        \"universal-cell-renderer\",\n        \"universal-cell-provider-header\",\n        \"universal-cell-owner-fetch\",\n        \"pet-ad-model-and-owner-id\",\n        \"pet-ad-manager-public-query\",\n        \"pet-ad-public-read-firestore-rules\",\n        \"public-user-profiles-schema-and-rules\",\n        \"pet-ad-viewer-navigation\",\n        \"pp-design-system-and-localization\"\n      ],\n      \"requiresNewBackend\": false,\n      \"incompatibleWith\": [],\n      \"conceptId\": \"identity-first\",\n      \"key\": \"identity-first/identity-masthead\"\n    }\n  ],\n  \"creativeQuality\": {\n    \"status\": \"ADVISORY_QUALITY_PACKET_COMPLETE\",\n    \"readyForPrototype\": true,\n    \"metrics\": {\n      \"controls\": 2,\n      \"contrastPairs\": 4,\n      \"lensCoverage\": 10,\n      \"distinctJourneys\": 6\n    },\n    \"issues\": [],\n    \"sourceEvidenceResolved\": false,\n    \"reviewerProvenanceVerified\": false,\n    \"renderedQualityVerified\": false,\n    \"targetCertified\": false,\n    \"limitations\": \"Declared journey topology, design geometry, colors and findings only; not observed pixels, independent review, actual native layout or artistic excellence.\"\n  },\n  \"supremeAssessment\": {\n    \"valid\": true,\n    \"status\": \"ADVISORY_REVIEW_READY\",\n    \"errors\": [],\n    \"readyForReview\": true,\n    \"reviewerProvenanceVerified\": false,\n    \"artifactHashesVerified\": false,\n    \"marketNoveltyVerified\": false,\n    \"targetCertified\": false\n  },\n  \"nextAction\": \"IMPLEMENT_SELECTED_DIRECTION\",\n  \"judgmentProvenanceVerified\": false,\n  \"sourceEvidenceResolved\": false,\n  \"implementationAuthorized\": false,\n  \"targetCertified\": false,\n  \"proofBoundary\": \"ADVISORY_COHERENCE_AND_OWNER_COMPATIBILITY_ONLY\",\n  \"errors\": [],\n  \"readOnly\": true\n}"
+      }
+    ]
+  },
+  "implementationPlan": {
+    "isError": false,
+    "result": {
+      "valid": true,
+      "readyForImplementation": true,
+      "portfolioSha256": "4b75562382dc4390bd81dc126881f365845d1c27ed8b1038065ca7326f7191c3",
+      "baseConceptId": "identity-first",
+      "mechanisms": [
+        {
+          "id": "identity-masthead",
+          "stateOwner": "PPPublicUserProfileStore owns the UID-scoped public identity and public-post loading state, including stale-request cancellation.",
+          "navigationOwner": "PPPublicUserProfileHostingController owns profile push/present/back; PPPetAdViewerLegacyBridge owns pet-ad detail navigation.",
+          "userBenefit": "Shoppers can verify the person behind the ad before browsing their other public pet listings.",
+          "nativePrimitive": "SwiftUI VStack, AsyncImage-backed AppRemoteImage and LazyVGrid inside a UIKit UIHostingController.",
+          "integrationSeam": "New public profile view reads PublicUserProfiles and PetAdManager; Universal Cell only adds a conditional identity row.",
+          "availability": "Uses SwiftUI and UIKit primitives already present in the iOS app, existing Beiruti fonts, PP semantic color tokens and AppRemoteImage cache.",
+          "fallback": "If the owner-filtered public query lacks an index, reuse the existing public catalogue query and filter by ownerID after public eligibility; show a retryable error if both paths fail.",
+          "validation": "Capture on iPhone in RTL/LTR and light/dark; verify first listing visibility, profile owner ID and VoiceOver order.",
+          "sourceEvidenceIds": [
+            "universal-cell-renderer",
+            "universal-cell-provider-header",
+            "universal-cell-owner-fetch",
+            "pet-ad-model-and-owner-id",
+            "pet-ad-manager-public-query",
+            "pet-ad-public-read-firestore-rules",
+            "public-user-profiles-schema-and-rules",
+            "pet-ad-viewer-navigation",
+            "pp-design-system-and-localization"
+          ],
+          "requiresNewBackend": false,
+          "incompatibleWith": [],
+          "conceptId": "identity-first",
+          "key": "identity-first/identity-masthead"
+        }
+      ],
+      "creativeQuality": {
+        "status": "ADVISORY_QUALITY_PACKET_COMPLETE",
+        "readyForPrototype": true,
+        "metrics": {
+          "controls": 2,
+          "contrastPairs": 4,
+          "lensCoverage": 10,
+          "distinctJourneys": 6
+        },
+        "issues": [],
+        "sourceEvidenceResolved": false,
+        "reviewerProvenanceVerified": false,
+        "renderedQualityVerified": false,
+        "targetCertified": false,
+        "limitations": "Declared journey topology, design geometry, colors and findings only; not observed pixels, independent review, actual native layout or artistic excellence."
+      },
+      "supremeAssessment": {
+        "valid": true,
+        "status": "ADVISORY_REVIEW_READY",
+        "errors": [],
+        "readyForReview": true,
+        "reviewerProvenanceVerified": false,
+        "artifactHashesVerified": false,
+        "marketNoveltyVerified": false,
+        "targetCertified": false
+      },
+      "nextAction": "IMPLEMENT_SELECTED_DIRECTION",
+      "judgmentProvenanceVerified": false,
+      "sourceEvidenceResolved": false,
+      "implementationAuthorized": false,
+      "targetCertified": false,
+      "proofBoundary": "ADVISORY_COHERENCE_AND_OWNER_COMPATIBILITY_ONLY",
+      "errors": [],
+      "executionPolicy": {
+        "inspection": "Read the smallest source/brand/behavior owner chain; reuse current observations until a dependency changes.",
+        "maximumConcepts": 12,
+        "maximumRounds": 6,
+        "maximumCorrectionPasses": 4,
+        "correctionPolicy": "Repair concrete defects within the active task budget; stop with exact unresolved gates when the budget is exhausted.",
+        "directImplementation": true,
+        "supremeArtifactVerificationRequired": true,
+        "modelJudgmentRequired": true,
+        "renderedJudgmentRequired": true,
+        "renderStatus": "HOST_CAPABILITY_DECLARED",
+        "nativeRuntimeStatus": "HOST_CAPABILITY_DECLARED",
+        "skippedChecksMayPass": false,
+        "nativeExecutionAuthority": "Existing repository/user authorization and physical-device/default-DerivedData restrictions remain authoritative."
+      },
+      "nativeUXObligations": [
+        {
+          "mechanismId": "identity-first/identity-masthead",
+          "stateOwner": "PPPublicUserProfileStore owns the UID-scoped public identity and public-post loading state, including stale-request cancellation.",
+          "navigationOwner": "PPPublicUserProfileHostingController owns profile push/present/back; PPPetAdViewerLegacyBridge owns pet-ad detail navigation.",
+          "integrationSeam": "New public profile view reads PublicUserProfiles and PetAdManager; Universal Cell only adds a conditional identity row.",
+          "discoverability": "Expose the primary action through a visible native control; any novel gesture has an equivalent VoiceOver and keyboard action.",
+          "adaptation": "Author Arabic RTL and English LTR ordering, mixed scripts, compact and regular reflow, and Dynamic Type through AX5.",
+          "asynchronousWork": "Preserve the source owner, cancel work on lifecycle exit, reject stale results, and make retries idempotent.",
+          "fallback": "If the owner-filtered public query lacks an index, reuse the existing public catalogue query and filter by ownerID after public eligibility; show a retryable error if both paths fail.",
+          "requiredEvidence": [
+            "navigation-owner",
+            "focus-and-keyboard",
+            "accessible-actions",
+            "rtl-ltr",
+            "recovery",
+            "availability"
+          ],
+          "runtimeVerified": false
+        }
+      ],
+      "motionObligations": [
+        {
+          "mechanismId": "identity-first/identity-masthead",
+          "decision": "DECIDE_NONE_DELETE_REDUCE_OR_CAUSAL_MOTION",
+          "meaning": "Shoppers can verify the person behind the ad before browsing their other public pet listings.",
+          "owner": "PPPublicUserProfileStore owns the UID-scoped public identity and public-post loading state, including stale-request cancellation.",
+          "primitive": "SwiftUI VStack, AsyncImage-backed AppRemoteImage and LazyVGrid inside a UIKit UIHostingController.",
+          "requiredDecisions": [
+            "trigger",
+            "causal-phases",
+            "stable-identity",
+            "interruption",
+            "reversal",
+            "cancellation",
+            "completion",
+            "lifecycle-stop",
+            "reduce-motion-equivalence"
+          ],
+          "springPolicy": "Choose native timing or spring parameters from the interaction's physical hypothesis; measure and retarget from current state instead of prescribing a universal recipe.",
+          "performancePolicy": "Avoid animation-owned networking, broad implicit transitions, expensive offscreen effects, and input-blocking sequences.",
+          "fallback": "If the owner-filtered public query lacks an index, reuse the existing public catalogue query and filter by ownerID after public eligibility; show a retryable error if both paths fail.",
+          "runtimeVerified": false
+        }
+      ],
+      "executionOrder": [
+        "minimal-inspection",
+        "maximum-invention",
+        "intelligent-synthesis",
+        "direct-implementation",
+        "real-verification"
+      ],
+      "steps": [
+        {
+          "mechanismId": "identity-first/identity-masthead",
+          "nativePrimitive": "SwiftUI VStack, AsyncImage-backed AppRemoteImage and LazyVGrid inside a UIKit UIHostingController.",
+          "integrationSeam": "New public profile view reads PublicUserProfiles and PetAdManager; Universal Cell only adds a conditional identity row.",
+          "stateOwner": "PPPublicUserProfileStore owns the UID-scoped public identity and public-post loading state, including stale-request cancellation.",
+          "navigationOwner": "PPPublicUserProfileHostingController owns profile push/present/back; PPPetAdViewerLegacyBridge owns pet-ad detail navigation.",
+          "availability": "Uses SwiftUI and UIKit primitives already present in the iOS app, existing Beiruti fonts, PP semantic color tokens and AppRemoteImage cache.",
+          "fallback": "If the owner-filtered public query lacks an index, reuse the existing public catalogue query and filter by ownerID after public eligibility; show a retryable error if both paths fail.",
+          "validation": "Capture on iPhone in RTL/LTR and light/dark; verify first listing visibility, profile owner ID and VoiceOver order.",
+          "sourceEvidenceIds": [
+            "universal-cell-renderer",
+            "universal-cell-provider-header",
+            "universal-cell-owner-fetch",
+            "pet-ad-model-and-owner-id",
+            "pet-ad-manager-public-query",
+            "pet-ad-public-read-firestore-rules",
+            "public-user-profiles-schema-and-rules",
+            "pet-ad-viewer-navigation",
+            "pp-design-system-and-localization"
+          ]
+        }
+      ],
+      "preservedContracts": [
+        "PPUniversalCellRenderer owns Universal Cell composition and existing PPUniversalCardStore state.",
+        "PPShowProductProviders and PPUserShowProductProviders remain independent gates.",
+        "Product cards continue using productProviderEntryRow and openProductProviderProfile.",
+        "PetAd.ownerID is the canonical advertiser identity.",
+        "PublicUserProfiles is the canonical public identity projection and has public read rules.",
+        "UsersCol remains private and is never queried by the new public profile viewer.",
+        "PetAdManager owns public pet-ad reads and PPPublicPetAdsQuery/PPPubliclyVisibleNonExpiredAds define public eligibility.",
+        "PPPetAdViewerLegacyBridge.openPetAd is the canonical pet-ad detail route.",
+        "ProfileVC remains the current-user editable profile and is not reused for viewing another user.",
+        "No backend changes or deployments are in scope."
+      ],
+      "requiredHandoffs": [
+        "source-bound-brand",
+        "native-ux-contract",
+        "motion-contract",
+        "behavior-ledger",
+        "studio-delivery",
+        "visual-review",
+        "independent-proof"
+      ],
+      "validation": {
+        "source": "Check current owners, availability guards, localization, lifecycle cancellation, and source/distribution parity.",
+        "behavior": "Exercise reachable loading, empty, partial, disabled, denied, offline, error, recovery, and success paths.",
+        "native": "Verify VoiceOver, Dynamic Type through AX5, Arabic RTL/English LTR, touch targets, Reduce Motion, and performance on an authorized native path.",
+        "rendered": "Inspect actual capture pixels against the selected hypothesis and implementation details; correct concrete defects."
+      },
+      "unavailableValidation": [
+        "independentAgents"
+      ],
+      "apexReview": {
+        "valid": true,
+        "strategy": {
+          "id": "9beeda3708925a09a6e2e9399e2d71a5a5bb17e5011f0efde387d46f74205063",
+          "tier": "SOVEREIGN",
+          "budgetStatus": "WITHIN_DECLARED_BUDGET",
+          "creativeLenses": [
+            "first-principles",
+            "category-invention",
+            "cross-domain-transfer",
+            "art-direction",
+            "optical-composition",
+            "typography",
+            "signature-interaction",
+            "native-craft",
+            "accessibility",
+            "adversarial-critique"
+          ],
+          "profile": "adaptive-invention",
+          "minimumConcepts": 6,
+          "maximumConcepts": 12,
+          "maximumRounds": 6,
+          "minimumRounds": 3,
+          "supremeRequired": true,
+          "maximumCorrectionPasses": 4,
+          "batchSize": 2,
+          "structuralDifferenceMinimum": 2,
+          "operators": [
+            "first-principles",
+            "counterfactual",
+            "cross-domain",
+            "spatial-behavioral",
+            "adversarial",
+            "synthesis"
+          ],
+          "hardGates": [
+            "usefulness",
+            "productSpecificity",
+            "discoverability",
+            "accessibilityAndRtl",
+            "implementationFeasibility",
+            "preservedContracts",
+            "recovery",
+            "meaningfulMotion"
+          ],
+          "stopPolicy": "Challenge the first viable direction against distinct task mechanisms and the creative lenses. Converge only with substantive comparative tradeoffs and diminished value; report unresolved gates at budget bounds."
+        },
+        "portfolioSha256": "4b75562382dc4390bd81dc126881f365845d1c27ed8b1038065ca7326f7191c3",
+        "eligibleConceptIds": [
+          "identity-first",
+          "catalog-first"
+        ],
+        "selectedConceptId": "identity-first",
+        "readyForImplementation": true,
+        "nextAction": "IMPLEMENT_SELECTED_DIRECTION",
+        "creativeQuality": {
+          "status": "ADVISORY_QUALITY_PACKET_COMPLETE",
+          "readyForPrototype": true,
+          "metrics": {
+            "controls": 2,
+            "contrastPairs": 4,
+            "lensCoverage": 10,
+            "distinctJourneys": 6
+          },
+          "issues": [],
+          "sourceEvidenceResolved": false,
+          "reviewerProvenanceVerified": false,
+          "renderedQualityVerified": false,
+          "targetCertified": false,
+          "limitations": "Declared journey topology, design geometry, colors and findings only; not observed pixels, independent review, actual native layout or artistic excellence."
+        },
+        "supremeAssessment": {
+          "valid": true,
+          "status": "ADVISORY_REVIEW_READY",
+          "errors": [],
+          "readyForReview": true,
+          "reviewerProvenanceVerified": false,
+          "artifactHashesVerified": false,
+          "marketNoveltyVerified": false,
+          "targetCertified": false
+        },
+        "convergence": {
+          "diminished": true,
+          "atBudget": false,
+          "unresolvedQuestions": []
+        },
+        "conventionalPatternHints": [],
+        "selectionBasis": "Independent comparative judgment plus non-negotiable product/native gates; no numeric artistic ranking.",
+        "executionGate": "ADVISORY_ONLY",
+        "judgmentProvenanceVerified": false,
+        "sourceEvidenceResolved": false,
+        "implementationAuthorized": false,
+        "proofBoundary": "ADVISORY_MODEL_OR_HUMAN_DECISIONS_AND_STRUCTURAL_FEASIBILITY_NOT_ARTISTIC_OR_RUNTIME_CERTIFICATION",
+        "targetCertified": false,
+        "errors": [],
+        "craftAssessment": {
+          "valid": true,
+          "errors": [],
+          "metrics": [
+            {
+              "id": "ltr-light-1",
+              "contentFraction": 0.9603841536614646,
+              "inlineControls": 2,
+              "declaredActions": 2
+            },
+            {
+              "id": "ltr-light-2",
+              "contentFraction": 0.9603841536614646,
+              "inlineControls": 2,
+              "declaredActions": 2
+            },
+            {
+              "id": "ltr-dark-1",
+              "contentFraction": 0.9603841536614646,
+              "inlineControls": 2,
+              "declaredActions": 2
+            },
+            {
+              "id": "ltr-dark-2",
+              "contentFraction": 0.9603841536614646,
+              "inlineControls": 2,
+              "declaredActions": 2
+            },
+            {
+              "id": "rtl-light-1",
+              "contentFraction": 0.9603841536614646,
+              "inlineControls": 2,
+              "declaredActions": 2
+            },
+            {
+              "id": "rtl-light-2",
+              "contentFraction": 0.9603841536614646,
+              "inlineControls": 2,
+              "declaredActions": 2
+            },
+            {
+              "id": "rtl-dark-1",
+              "contentFraction": 0.9603841536614646,
+              "inlineControls": 2,
+              "declaredActions": 2
+            },
+            {
+              "id": "rtl-dark-2",
+              "contentFraction": 0.9603841536614646,
+              "inlineControls": 2,
+              "declaredActions": 2
+            }
+          ],
+          "targetCertified": false,
+          "renderedQualityVerified": false,
+          "sourceEvidenceResolved": false,
+          "status": "DECLARED_CRAFT_READY"
+        },
+        "readyForEvidence": true,
+        "status": "ADVISORY_EVIDENCE_READY"
+      },
+      "readOnly": true
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": "{\n  \"valid\": true,\n  \"readyForImplementation\": true,\n  \"portfolioSha256\": \"4b75562382dc4390bd81dc126881f365845d1c27ed8b1038065ca7326f7191c3\",\n  \"baseConceptId\": \"identity-first\",\n  \"mechanisms\": [\n    {\n      \"id\": \"identity-masthead\",\n      \"stateOwner\": \"PPPublicUserProfileStore owns the UID-scoped public identity and public-post loading state, including stale-request cancellation.\",\n      \"navigationOwner\": \"PPPublicUserProfileHostingController owns profile push/present/back; PPPetAdViewerLegacyBridge owns pet-ad detail navigation.\",\n      \"userBenefit\": \"Shoppers can verify the person behind the ad before browsing their other public pet listings.\",\n      \"nativePrimitive\": \"SwiftUI VStack, AsyncImage-backed AppRemoteImage and LazyVGrid inside a UIKit UIHostingController.\",\n      \"integrationSeam\": \"New public profile view reads PublicUserProfiles and PetAdManager; Universal Cell only adds a conditional identity row.\",\n      \"availability\": \"Uses SwiftUI and UIKit primitives already present in the iOS app, existing Beiruti fonts, PP semantic color tokens and AppRemoteImage cache.\",\n      \"fallback\": \"If the owner-filtered public query lacks an index, reuse the existing public catalogue query and filter by ownerID after public eligibility; show a retryable error if both paths fail.\",\n      \"validation\": \"Capture on iPhone in RTL/LTR and light/dark; verify first listing visibility, profile owner ID and VoiceOver order.\",\n      \"sourceEvidenceIds\": [\n        \"universal-cell-renderer\",\n        \"universal-cell-provider-header\",\n        \"universal-cell-owner-fetch\",\n        \"pet-ad-model-and-owner-id\",\n        \"pet-ad-manager-public-query\",\n        \"pet-ad-public-read-firestore-rules\",\n        \"public-user-profiles-schema-and-rules\",\n        \"pet-ad-viewer-navigation\",\n        \"pp-design-system-and-localization\"\n      ],\n      \"requiresNewBackend\": false,\n      \"incompatibleWith\": [],\n      \"conceptId\": \"identity-first\",\n      \"key\": \"identity-first/identity-masthead\"\n    }\n  ],\n  \"creativeQuality\": {\n    \"status\": \"ADVISORY_QUALITY_PACKET_COMPLETE\",\n    \"readyForPrototype\": true,\n    \"metrics\": {\n      \"controls\": 2,\n      \"contrastPairs\": 4,\n      \"lensCoverage\": 10,\n      \"distinctJourneys\": 6\n    },\n    \"issues\": [],\n    \"sourceEvidenceResolved\": false,\n    \"reviewerProvenanceVerified\": false,\n    \"renderedQualityVerified\": false,\n    \"targetCertified\": false,\n    \"limitations\": \"Declared journey topology, design geometry, colors and findings only; not observed pixels, independent review, actual native layout or artistic excellence.\"\n  },\n  \"supremeAssessment\": {\n    \"valid\": true,\n    \"status\": \"ADVISORY_REVIEW_READY\",\n    \"errors\": [],\n    \"readyForReview\": true,\n    \"reviewerProvenanceVerified\": false,\n    \"artifactHashesVerified\": false,\n    \"marketNoveltyVerified\": false,\n    \"targetCertified\": false\n  },\n  \"nextAction\": \"IMPLEMENT_SELECTED_DIRECTION\",\n  \"judgmentProvenanceVerified\": false,\n  \"sourceEvidenceResolved\": false,\n  \"implementationAuthorized\": false,\n  \"targetCertified\": false,\n  \"proofBoundary\": \"ADVISORY_COHERENCE_AND_OWNER_COMPATIBILITY_ONLY\",\n  \"errors\": [],\n  \"executionPolicy\": {\n    \"inspection\": \"Read the smallest source/brand/behavior owner chain; reuse current observations until a dependency changes.\",\n    \"maximumConcepts\": 12,\n    \"maximumRounds\": 6,\n    \"maximumCorrectionPasses\": 4,\n    \"correctionPolicy\": \"Repair concrete defects within the active task budget; stop with exact unresolved gates when the budget is exhausted.\",\n    \"directImplementation\": true,\n    \"supremeArtifactVerificationRequired\": true,\n    \"modelJudgmentRequired\": true,\n    \"renderedJudgmentRequired\": true,\n    \"renderStatus\": \"HOST_CAPABILITY_DECLARED\",\n    \"nativeRuntimeStatus\": \"HOST_CAPABILITY_DECLARED\",\n    \"skippedChecksMayPass\": false,\n    \"nativeExecutionAuthority\": \"Existing repository/user authorization and physical-device/default-DerivedData restrictions remain authoritative.\"\n  },\n  \"nativeUXObligations\": [\n    {\n      \"mechanismId\": \"identity-first/identity-masthead\",\n      \"stateOwner\": \"PPPublicUserProfileStore owns the UID-scoped public identity and public-post loading state, including stale-request cancellation.\",\n      \"navigationOwner\": \"PPPublicUserProfileHostingController owns profile push/present/back; PPPetAdViewerLegacyBridge owns pet-ad detail navigation.\",\n      \"integrationSeam\": \"New public profile view reads PublicUserProfiles and PetAdManager; Universal Cell only adds a conditional identity row.\",\n      \"discoverability\": \"Expose the primary action through a visible native control; any novel gesture has an equivalent VoiceOver and keyboard action.\",\n      \"adaptation\": \"Author Arabic RTL and English LTR ordering, mixed scripts, compact and regular reflow, and Dynamic Type through AX5.\",\n      \"asynchronousWork\": \"Preserve the source owner, cancel work on lifecycle exit, reject stale results, and make retries idempotent.\",\n      \"fallback\": \"If the owner-filtered public query lacks an index, reuse the existing public catalogue query and filter by ownerID after public eligibility; show a retryable error if both paths fail.\",\n      \"requiredEvidence\": [\n        \"navigation-owner\",\n        \"focus-and-keyboard\",\n        \"accessible-actions\",\n        \"rtl-ltr\",\n        \"recovery\",\n        \"availability\"\n      ],\n      \"runtimeVerified\": false\n    }\n  ],\n  \"motionObligations\": [\n    {\n      \"mechanismId\": \"identity-first/identity-masthead\",\n      \"decision\": \"DECIDE_NONE_DELETE_REDUCE_OR_CAUSAL_MOTION\",\n      \"meaning\": \"Shoppers can verify the person behind the ad before browsing their other public pet listings.\",\n      \"owner\": \"PPPublicUserProfileStore owns the UID-scoped public identity and public-post loading state, including stale-request cancellation.\",\n      \"primitive\": \"SwiftUI VStack, AsyncImage-backed AppRemoteImage and LazyVGrid inside a UIKit UIHostingController.\",\n      \"requiredDecisions\": [\n        \"trigger\",\n        \"causal-phases\",\n        \"stable-identity\",\n        \"interruption\",\n        \"reversal\",\n        \"cancellation\",\n        \"completion\",\n        \"lifecycle-stop\",\n        \"reduce-motion-equivalence\"\n      ],\n      \"springPolicy\": \"Choose native timing or spring parameters from the interaction's physical hypothesis; measure and retarget from current state instead of prescribing a universal recipe.\",\n      \"performancePolicy\": \"Avoid animation-owned networking, broad implicit transitions, expensive offscreen effects, and input-blocking sequences.\",\n      \"fallback\": \"If the owner-filtered public query lacks an index, reuse the existing public catalogue query and filter by ownerID after public eligibility; show a retryable error if both paths fail.\",\n      \"runtimeVerified\": false\n    }\n  ],\n  \"executionOrder\": [\n    \"minimal-inspection\",\n    \"maximum-invention\",\n    \"intelligent-synthesis\",\n    \"direct-implementation\",\n    \"real-verification\"\n  ],\n  \"steps\": [\n    {\n      \"mechanismId\": \"identity-first/identity-masthead\",\n      \"nativePrimitive\": \"SwiftUI VStack, AsyncImage-backed AppRemoteImage and LazyVGrid inside a UIKit UIHostingController.\",\n      \"integrationSeam\": \"New public profile view reads PublicUserProfiles and PetAdManager; Universal Cell only adds a conditional identity row.\",\n      \"stateOwner\": \"PPPublicUserProfileStore owns the UID-scoped public identity and public-post loading state, including stale-request cancellation.\",\n      \"navigationOwner\": \"PPPublicUserProfileHostingController owns profile push/present/back; PPPetAdViewerLegacyBridge owns pet-ad detail navigation.\",\n      \"availability\": \"Uses SwiftUI and UIKit primitives already present in the iOS app, existing Beiruti fonts, PP semantic color tokens and AppRemoteImage cache.\",\n      \"fallback\": \"If the owner-filtered public query lacks an index, reuse the existing public catalogue query and filter by ownerID after public eligibility; show a retryable error if both paths fail.\",\n      \"validation\": \"Capture on iPhone in RTL/LTR and light/dark; verify first listing visibility, profile owner ID and VoiceOver order.\",\n      \"sourceEvidenceIds\": [\n        \"universal-cell-renderer\",\n        \"universal-cell-provider-header\",\n        \"universal-cell-owner-fetch\",\n        \"pet-ad-model-and-owner-id\",\n        \"pet-ad-manager-public-query\",\n        \"pet-ad-public-read-firestore-rules\",\n        \"public-user-profiles-schema-and-rules\",\n        \"pet-ad-viewer-navigation\",\n        \"pp-design-system-and-localization\"\n      ]\n    }\n  ],\n  \"preservedContracts\": [\n    \"PPUniversalCellRenderer owns Universal Cell composition and existing PPUniversalCardStore state.\",\n    \"PPShowProductProviders and PPUserShowProductProviders remain independent gates.\",\n    \"Product cards continue using productProviderEntryRow and openProductProviderProfile.\",\n    \"PetAd.ownerID is the canonical advertiser identity.\",\n    \"PublicUserProfiles is the canonical public identity projection and has public read rules.\",\n    \"UsersCol remains private and is never queried by the new public profile viewer.\",\n    \"PetAdManager owns public pet-ad reads and PPPublicPetAdsQuery/PPPubliclyVisibleNonExpiredAds define public eligibility.\",\n    \"PPPetAdViewerLegacyBridge.openPetAd is the canonical pet-ad detail route.\",\n    \"ProfileVC remains the current-user editable profile and is not reused for viewing another user.\",\n    \"No backend changes or deployments are in scope.\"\n  ],\n  \"requiredHandoffs\": [\n    \"source-bound-brand\",\n    \"native-ux-contract\",\n    \"motion-contract\",\n    \"behavior-ledger\",\n    \"studio-delivery\",\n    \"visual-review\",\n    \"independent-proof\"\n  ],\n  \"validation\": {\n    \"source\": \"Check current owners, availability guards, localization, lifecycle cancellation, and source/distribution parity.\",\n    \"behavior\": \"Exercise reachable loading, empty, partial, disabled, denied, offline, error, recovery, and success paths.\",\n    \"native\": \"Verify VoiceOver, Dynamic Type through AX5, Arabic RTL/English LTR, touch targets, Reduce Motion, and performance on an authorized native path.\",\n    \"rendered\": \"Inspect actual capture pixels against the selected hypothesis and implementation details; correct concrete defects.\"\n  },\n  \"unavailableValidation\": [\n    \"independentAgents\"\n  ],\n  \"apexReview\": {\n    \"valid\": true,\n    \"strategy\": {\n      \"id\": \"9beeda3708925a09a6e2e9399e2d71a5a5bb17e5011f0efde387d46f74205063\",\n      \"tier\": \"SOVEREIGN\",\n      \"budgetStatus\": \"WITHIN_DECLARED_BUDGET\",\n      \"creativeLenses\": [\n        \"first-principles\",\n        \"category-invention\",\n        \"cross-domain-transfer\",\n        \"art-direction\",\n        \"optical-composition\",\n        \"typography\",\n        \"signature-interaction\",\n        \"native-craft\",\n        \"accessibility\",\n        \"adversarial-critique\"\n      ],\n      \"profile\": \"adaptive-invention\",\n      \"minimumConcepts\": 6,\n      \"maximumConcepts\": 12,\n      \"maximumRounds\": 6,\n      \"minimumRounds\": 3,\n      \"supremeRequired\": true,\n      \"maximumCorrectionPasses\": 4,\n      \"batchSize\": 2,\n      \"structuralDifferenceMinimum\": 2,\n      \"operators\": [\n        \"first-principles\",\n        \"counterfactual\",\n        \"cross-domain\",\n        \"spatial-behavioral\",\n        \"adversarial\",\n        \"synthesis\"\n      ],\n      \"hardGates\": [\n        \"usefulness\",\n        \"productSpecificity\",\n        \"discoverability\",\n        \"accessibilityAndRtl\",\n        \"implementationFeasibility\",\n        \"preservedContracts\",\n        \"recovery\",\n        \"meaningfulMotion\"\n      ],\n      \"stopPolicy\": \"Challenge the first viable direction against distinct task mechanisms and the creative lenses. Converge only with substantive comparative tradeoffs and diminished value; report unresolved gates at budget bounds.\"\n    },\n    \"portfolioSha256\": \"4b75562382dc4390bd81dc126881f365845d1c27ed8b1038065ca7326f7191c3\",\n    \"eligibleConceptIds\": [\n      \"identity-first\",\n      \"catalog-first\"\n    ],\n    \"selectedConceptId\": \"identity-first\",\n    \"readyForImplementation\": true,\n    \"nextAction\": \"IMPLEMENT_SELECTED_DIRECTION\",\n    \"creativeQuality\": {\n      \"status\": \"ADVISORY_QUALITY_PACKET_COMPLETE\",\n      \"readyForPrototype\": true,\n      \"metrics\": {\n        \"controls\": 2,\n        \"contrastPairs\": 4,\n        \"lensCoverage\": 10,\n        \"distinctJourneys\": 6\n      },\n      \"issues\": [],\n      \"sourceEvidenceResolved\": false,\n      \"reviewerProvenanceVerified\": false,\n      \"renderedQualityVerified\": false,\n      \"targetCertified\": false,\n      \"limitations\": \"Declared journey topology, design geometry, colors and findings only; not observed pixels, independent review, actual native layout or artistic excellence.\"\n    },\n    \"supremeAssessment\": {\n      \"valid\": true,\n      \"status\": \"ADVISORY_REVIEW_READY\",\n      \"errors\": [],\n      \"readyForReview\": true,\n      \"reviewerProvenanceVerified\": false,\n      \"artifactHashesVerified\": false,\n      \"marketNoveltyVerified\": false,\n      \"targetCertified\": false\n    },\n    \"convergence\": {\n      \"diminished\": true,\n      \"atBudget\": false,\n      \"unresolvedQuestions\": []\n    },\n    \"conventionalPatternHints\": [],\n    \"selectionBasis\": \"Independent comparative judgment plus non-negotiable product/native gates; no numeric artistic ranking.\",\n    \"executionGate\": \"ADVISORY_ONLY\",\n    \"judgmentProvenanceVerified\": false,\n    \"sourceEvidenceResolved\": false,\n    \"implementationAuthorized\": false,\n    \"proofBoundary\": \"ADVISORY_MODEL_OR_HUMAN_DECISIONS_AND_STRUCTURAL_FEASIBILITY_NOT_ARTISTIC_OR_RUNTIME_CERTIFICATION\",\n    \"targetCertified\": false,\n    \"errors\": [],\n    \"craftAssessment\": {\n      \"valid\": true,\n      \"errors\": [],\n      \"metrics\": [\n        {\n          \"id\": \"ltr-light-1\",\n          \"contentFraction\": 0.9603841536614646,\n          \"inlineControls\": 2,\n          \"declaredActions\": 2\n        },\n        {\n          \"id\": \"ltr-light-2\",\n          \"contentFraction\": 0.9603841536614646,\n          \"inlineControls\": 2,\n          \"declaredActions\": 2\n        },\n        {\n          \"id\": \"ltr-dark-1\",\n          \"contentFraction\": 0.9603841536614646,\n          \"inlineControls\": 2,\n          \"declaredActions\": 2\n        },\n        {\n          \"id\": \"ltr-dark-2\",\n          \"contentFraction\": 0.9603841536614646,\n          \"inlineControls\": 2,\n          \"declaredActions\": 2\n        },\n        {\n          \"id\": \"rtl-light-1\",\n          \"contentFraction\": 0.9603841536614646,\n          \"inlineControls\": 2,\n          \"declaredActions\": 2\n        },\n        {\n          \"id\": \"rtl-light-2\",\n          \"contentFraction\": 0.9603841536614646,\n          \"inlineControls\": 2,\n          \"declaredActions\": 2\n        },\n        {\n          \"id\": \"rtl-dark-1\",\n          \"contentFraction\": 0.9603841536614646,\n          \"inlineControls\": 2,\n          \"declaredActions\": 2\n        },\n        {\n          \"id\": \"rtl-dark-2\",\n          \"contentFraction\": 0.9603841536614646,\n          \"inlineControls\": 2,\n          \"declaredActions\": 2\n        }\n      ],\n      \"targetCertified\": false,\n      \"renderedQualityVerified\": false,\n      \"sourceEvidenceResolved\": false,\n      \"status\": \"DECLARED_CRAFT_READY\"\n    },\n    \"readyForEvidence\": true,\n    \"status\": \"ADVISORY_EVIDENCE_READY\"\n  },\n  \"readOnly\": true\n}"
+      }
+    ]
+  },
+  "stderr": ""
+}

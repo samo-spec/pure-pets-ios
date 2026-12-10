@@ -1,0 +1,11 @@
+{
+  "kind": "division",
+  "subject": "correction",
+  "observation": "The implementation is isolated behind both provider flags, keeps the disabled owner row unchanged, and will be verified with source diffs, contract tests, physical-device builds and captures.",
+  "sourceEvidenceIds": [
+    "universal-cell-renderer",
+    "universal-cell-provider-header",
+    "universal-cell-owner-fetch",
+    "pet-ad-model-and-owner-id"
+  ]
+}

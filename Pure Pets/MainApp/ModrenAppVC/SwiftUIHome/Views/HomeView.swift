@@ -2627,6 +2627,49 @@ private struct HomeSelectedCarousel<Content: View>: View {
 
 // MARK: - ORION Living Companion
 
+/// Asymmetric rail silhouette: the upper edge is half the hero radius while
+/// the lower edge shares the hero's exact corner geometry. Kept custom so the
+/// same shape is available on every supported iOS version (including iOS 15).
+private struct HomeQuickActionRailShape: Shape {
+    let topRadius: CGFloat
+    let bottomRadius: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let top = min(max(0, topRadius), min(rect.width, rect.height) / 2)
+        let bottom = min(max(0, bottomRadius), min(rect.width, rect.height) / 2)
+        let curve: CGFloat = 0.55228475
+        var path = Path()
+
+        path.move(to: CGPoint(x: rect.minX + top, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - top, y: rect.minY))
+        path.addCurve(
+            to: CGPoint(x: rect.maxX, y: rect.minY + top),
+            control1: CGPoint(x: rect.maxX - top + top * curve, y: rect.minY),
+            control2: CGPoint(x: rect.maxX, y: rect.minY + top - top * curve)
+        )
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - bottom))
+        path.addCurve(
+            to: CGPoint(x: rect.maxX - bottom, y: rect.maxY),
+            control1: CGPoint(x: rect.maxX, y: rect.maxY - bottom + bottom * curve),
+            control2: CGPoint(x: rect.maxX - bottom + bottom * curve, y: rect.maxY)
+        )
+        path.addLine(to: CGPoint(x: rect.minX + bottom, y: rect.maxY))
+        path.addCurve(
+            to: CGPoint(x: rect.minX, y: rect.maxY - bottom),
+            control1: CGPoint(x: rect.minX + bottom - bottom * curve, y: rect.maxY),
+            control2: CGPoint(x: rect.minX, y: rect.maxY - bottom + bottom * curve)
+        )
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + top))
+        path.addCurve(
+            to: CGPoint(x: rect.minX + top, y: rect.minY),
+            control1: CGPoint(x: rect.minX, y: rect.minY + top - top * curve),
+            control2: CGPoint(x: rect.minX + top - top * curve, y: rect.minY)
+        )
+        path.closeSubpath()
+        return path
+    }
+}
+
 /// The existing Home hero's configured position and identity remain unchanged.
 /// One stable, non-rotating decision surface presents real, source-owned facts.
 @available(iOS 15.0, *)
@@ -2736,7 +2779,9 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
             }
 
             discoveryDeck
-                .padding(.horizontal, PPSpace.base)
+                // Keep the discovery rail's leading/trailing inset equal to
+                // its bottom inset for a deliberate, even edge relationship.
+                .padding(.horizontal, PPSpace.sm)
                 .padding(.vertical, PPSpace.sm)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -3112,7 +3157,9 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                 if hasCompanionPass {
                     discoveryLink(.pets, stacked: true, featured: true)
                 }
-                if !marketplace.isEmpty {
+                if marketplace.count == 3, typeSize < .xxLarge {
+                    discoveryQuickActionRail(marketplace)
+                } else if !marketplace.isEmpty {
                     HStack(alignment: .top, spacing: PPSpace.sm) {
                         ForEach(marketplace) { action in
                             discoveryLink(action, stacked: false)
@@ -3121,6 +3168,83 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                 }
             }
         }
+    }
+
+    /// One shared action instrument, not three separate mini-cards.
+    /// Equal columns, quiet separators and category-colored icon plates make
+    /// the destinations legible without competing with the hero's primary task.
+    private func discoveryQuickActionRail(_ actions: [HomeLivingCompanionAction]) -> some View {
+        let heroRadius = HomeVisualTokens.cardCorner
+        let railShape = HomeQuickActionRailShape(
+            topRadius: heroRadius / 2,
+            bottomRadius: heroRadius
+        )
+
+        return HStack(spacing: 0) {
+            ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
+                if index > 0 {
+                    Rectangle()
+                        .fill(Color.ppSeparator.opacity(contrast == .increased ? 1 : 0.72))
+                        .frame(width: 1, height: 38)
+                        .padding(.horizontal, PPSpace.xxs)
+                        .accessibilityHidden(true)
+                }
+
+                discoveryRailLink(action)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .padding(.horizontal, PPSpace.xs)
+        .padding(.vertical, PPSpace.xs)
+        .background {
+            railShape.fill(Color.ppSecondarySurface.opacity(scheme == .dark ? 0.72 : 0.46))
+        }
+        .clipShape(railShape)
+        .overlay {
+            railShape
+                .stroke(
+                    contrast == .increased ? Color.ppTextPrimary.opacity(0.72) : Color.ppBorder.opacity(0.62),
+                    lineWidth: contrast == .increased ? 1.2 : 0.7
+                )
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("home.livingCompanion.quickActionRail")
+    }
+
+    private func discoveryRailLink(_ action: HomeLivingCompanionAction) -> some View {
+        let accent = destinationAccent(action)
+        return Button {
+            onSelect(action)
+        } label: {
+            VStack(spacing: PPSpace.xs) {
+                Image(systemName: symbol(action))
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : accent)
+                    .frame(width: 42, height: 42)
+                    .background {
+                        RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
+                            .fill(contrast == .increased ? Color.ppSurface : accent.opacity(0.085))
+                    }
+                    .accessibilityHidden(true)
+
+                Text(verbatim: destinationName(action))
+                    .font(HomeFont.semiBold(15))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+            }
+            .frame(maxWidth: .infinity, minHeight: 76)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HomeCardPressStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: cta(action)))
+        .accessibilityHint(Text(verbatim: detail(action)))
+        .accessibilityIdentifier("home.livingCompanion.explore.\(action.rawValue)")
     }
 
     private func discoveryLink(_ action: HomeLivingCompanionAction, stacked: Bool, featured: Bool = false) -> some View {

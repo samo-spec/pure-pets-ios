@@ -1,0 +1,10 @@
+{
+  "kind": "comparison",
+  "subject": "Etsy shop About section — seller narrative",
+  "observation": "Etsy supports a deeper shop story with optional media and team context; Pure Pets has only a concise public biography and country, so an About tab or story-media module would invent content and delay pet discovery.",
+  "sourceEvidenceIds": [
+    "public-user-profiles-schema-and-rules",
+    "pet-ad-model-and-owner-id",
+    "pp-design-system-and-localization"
+  ]
+}

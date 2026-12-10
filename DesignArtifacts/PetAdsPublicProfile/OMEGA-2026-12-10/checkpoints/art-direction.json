@@ -1,0 +1,215 @@
+{
+  "checkpoint": {
+    "request": {
+      "target": "Pure Pets iOS — Universal Cell pet-ad advertiser identity mode and dedicated public other-user profile viewer",
+      "domain": "Pet marketplace advertiser identity, public owner profiles, and public pet-ad discovery",
+      "purpose": "Give a pet-ad card the same provider identity affordance as product cards when both provider preferences are enabled, and create a native public profile where people can understand the advertiser and browse only their public active pet advertisements.",
+      "primaryOutcome": "A shopper can identify the pet-ad advertiser and open a dedicated public profile showing public identity information and public pet ads, while every existing Universal Cell behavior remains unchanged when the feature is disabled or on other card modes.",
+      "mode": "redesign",
+      "kind": "redesign",
+      "profile": "OMEGA",
+      "platform": "ios",
+      "risk": "high",
+      "uncertainty": "high",
+      "budgetMinutes": 120,
+      "sourceEvidenceIds": [
+        "universal-cell-renderer",
+        "universal-cell-provider-header",
+        "universal-cell-owner-fetch",
+        "pet-ad-model-and-owner-id",
+        "pet-ad-manager-public-query",
+        "pet-ad-public-read-firestore-rules",
+        "public-user-profiles-schema-and-rules",
+        "pet-ad-viewer-navigation",
+        "pp-design-system-and-localization",
+        "connected-iphone-xcode-build-path"
+      ],
+      "constraints": [
+        "Change Universal Cell only when context is a real PetAd advertisement AND PPShowProductProviders is true AND PPUserShowProductProviders is true.",
+        "When either provider preference is false, preserve the current pet-ad Universal Cell layout, behavior, media, actions, sizing, radii, owner-row behavior and spacing.",
+        "Keep every non-pet-ad Universal Cell mode unchanged; preserve existing product provider header behavior and routing.",
+        "For enabled pet ads, use the same product-provider header geometry, avatar scale, typography, spacing, separator, accessibility semantics and entrance behavior, but show the pet-ad owner/advertiser.",
+        "The advertiser header opens a dedicated public other-user profile viewer for the ad ownerID; never route to ProfileVC or PPSellerProfile/storefront.",
+        "Read identity only from PublicUserProfiles; do not fetch or render UsersCol private fields for the public profile screen.",
+        "Render only public identity fields that are part of the existing PublicUserProfiles projection: displayName/UserName, UserAbout, UserImageUrl/photoURL and CountryName. Never render email, phone, address, permissions, claims, admin state, or private fields.",
+        "Render only public, active, approved, visible, non-deleted, non-blocked, non-sold, non-expired pet ads; use existing public read query/policy and surface failures separately from an empty profile.",
+        "No Firestore schema, security rules, composite indexes, remote services, admin controls, backend functions, or deployments may change.",
+        "Use native SwiftUI/UIKit, existing PP design tokens, Beiruti typography, image caching, existing PetAd model/manager, and canonical pet-ad viewer navigation.",
+        "Preserve Arabic RTL and English LTR, Dynamic Type, VoiceOver, Reduce Motion, light/dark appearance, loading/empty/error/retry states, and stable reusable-cell identity.",
+        "Preserve all pre-existing uncommitted changes; do not reset, revert, commit, or push."
+      ],
+      "preservedContracts": [
+        "PPUniversalCellRenderer owns Universal Cell composition and existing PPUniversalCardStore state.",
+        "PPShowProductProviders and PPUserShowProductProviders remain independent gates.",
+        "Product cards continue using productProviderEntryRow and openProductProviderProfile.",
+        "PetAd.ownerID is the canonical advertiser identity.",
+        "PublicUserProfiles is the canonical public identity projection and has public read rules.",
+        "UsersCol remains private and is never queried by the new public profile viewer.",
+        "PetAdManager owns public pet-ad reads and PPPublicPetAdsQuery/PPPubliclyVisibleNonExpiredAds define public eligibility.",
+        "PPPetAdViewerLegacyBridge.openPetAd is the canonical pet-ad detail route.",
+        "ProfileVC remains the current-user editable profile and is not reused for viewing another user.",
+        "No backend changes or deployments are in scope."
+      ],
+      "capabilities": {
+        "modelReasoning": true,
+        "imageInspection": true,
+        "renderer": true,
+        "nativeBuild": true,
+        "deviceRuntime": true,
+        "independentAgents": false
+      }
+    },
+    "host": {
+      "independentAgents": false
+    },
+    "planDigest": "35fd72cb47a6ffe7b30ce7602beee3cf9004cbb08ac57734a4425eadb38052a0",
+    "evidenceRoot": "/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/Pure Pets Users IOS/DesignArtifacts/PetAdsPublicProfile/OMEGA-2026-12-10",
+    "records": [
+      {
+        "phase": "inspect",
+        "planDigest": "35fd72cb47a6ffe7b30ce7602beee3cf9004cbb08ac57734a4425eadb38052a0",
+        "modelTier": "inspection",
+        "modelConfirmedByUser": true,
+        "artifacts": [
+          {
+            "role": "source-snapshot",
+            "path": "source-snapshot.md",
+            "sha256": "e8d01b1d44af1afdcf3fe19fd2ec020b004320a112187eb504806a47fcfb9b69"
+          },
+          {
+            "role": "behavior-ledger",
+            "path": "behavior-ledger.md",
+            "sha256": "d75ed2d1563714a0c274d46624a4c634993f7ca43daa2d146e671abf21209f9e"
+          }
+        ]
+      },
+      {
+        "phase": "context",
+        "planDigest": "35fd72cb47a6ffe7b30ce7602beee3cf9004cbb08ac57734a4425eadb38052a0",
+        "modelTier": "highest",
+        "modelConfirmedByUser": true,
+        "artifacts": [
+          {
+            "role": "context-validation",
+            "path": "context-validation.md",
+            "sha256": "52e5a824dfd2de4732a3eab141033e143007a108c334c531384585192d6c7343"
+          },
+          {
+            "role": "acceptance-criteria",
+            "path": "acceptance-criteria.md",
+            "sha256": "f2f437f59bd6ce6ea2467be6cbde436d3bc237781eec3d77f8d176deeb90df8f"
+          }
+        ]
+      },
+      {
+        "phase": "explore",
+        "planDigest": "35fd72cb47a6ffe7b30ce7602beee3cf9004cbb08ac57734a4425eadb38052a0",
+        "modelTier": "highest",
+        "modelConfirmedByUser": true,
+        "agentMode": "sequential",
+        "fallbackReason": "The connected host exposes no independent-agent dispatch. Six distinct concepts were generated and reviewed sequentially; no claim of independent author or reviewer execution is made.",
+        "artifacts": [
+          {
+            "role": "concept",
+            "candidateId": "identity-first",
+            "path": "concepts/identity-first.json",
+            "sha256": "320ec68afcb73244819ff39d2bdfc82e6f02901e2b0d15b516f943d521d58072"
+          },
+          {
+            "role": "concept",
+            "candidateId": "catalog-first",
+            "path": "concepts/catalog-first.json",
+            "sha256": "40a98e967f98e8708cc9ed9859ce2941021f5c88fc20060324905db46072b908"
+          },
+          {
+            "role": "concept",
+            "candidateId": "editorial-profile",
+            "path": "concepts/editorial-profile.json",
+            "sha256": "809021bcad2b343970514c8f7b2e4dd17e1ebafef7e7b9688a5ca31881a3c0f1"
+          },
+          {
+            "role": "concept",
+            "candidateId": "chronological-stream",
+            "path": "concepts/chronological-stream.json",
+            "sha256": "f7361e8052f25476c1677eb9dcd50849d375921f67d6fc29e3b27794e4c39872"
+          },
+          {
+            "role": "concept",
+            "candidateId": "category-sliced",
+            "path": "concepts/category-sliced.json",
+            "sha256": "2c3a352217871934fc4705ba7295d3ba82dc620846878935c467f84abad08f20"
+          },
+          {
+            "role": "concept",
+            "candidateId": "featured-listing",
+            "path": "concepts/featured-listing.json",
+            "sha256": "87c81053d5ca828e2ff209a2adb2d60071e02994a499a43e185afc658bf32755"
+          }
+        ]
+      },
+      {
+        "phase": "art-direction",
+        "planDigest": "35fd72cb47a6ffe7b30ce7602beee3cf9004cbb08ac57734a4425eadb38052a0",
+        "modelTier": "highest",
+        "modelConfirmedByUser": true,
+        "artifacts": [
+          {
+            "role": "art-direction",
+            "path": "art-direction.md",
+            "sha256": "b9c6bfca9dc050613236dfc1f182fc18e48e7c50ca4458aeebc812632705506d"
+          }
+        ]
+      }
+    ],
+    "currentModelTier": "highest",
+    "modelConfirmedByUser": true
+  },
+  "result": {
+    "result": {
+      "valid": true,
+      "status": "NEXT_PHASE_READY",
+      "planDigest": "35fd72cb47a6ffe7b30ce7602beee3cf9004cbb08ac57734a4425eadb38052a0",
+      "requestDigest": "9beeda3708925a09a6e2e9399e2d71a5a5bb17e5011f0efde387d46f74205063",
+      "verifiedRecords": 4,
+      "verifiedArtifacts": 11,
+      "candidateIds": [
+        "catalog-first",
+        "category-sliced",
+        "chronological-stream",
+        "editorial-profile",
+        "featured-listing",
+        "identity-first"
+      ],
+      "conceptDigests": {
+        "identity-first": "dad9ecbf4c054fc9fe989ccd5b776b64270d1c527f34e7f9f54261625a0b47e1",
+        "catalog-first": "a3a7e8391470fc794c7498822d1b9c773768269820da8456da42b3776188b7b5",
+        "editorial-profile": "4e5e89269db5e0700f926f38b0795c6b81e60da24afef3ed730e4565accec7f4",
+        "chronological-stream": "548da78d93121f9efa95fb4040d9e0de819f1fdebfa4c44d6c45539cfb6a2f2f",
+        "category-sliced": "e28dd61e923b8ee7fff1f2856b8367e5c54eac6d5c5e162be011fb94392fc54a",
+        "featured-listing": "98f915a10cc0a9f1d3f3924eee6360d0c28329a18561b6efcbc270226297307b"
+      },
+      "material": true,
+      "nextPhase": {
+        "id": "prototype",
+        "tier": "highest",
+        "purpose": "Render every competing concept at a common viewport; compare actual images before writing production source.",
+        "required": {
+          "prototype": 6
+        },
+        "agent": false
+      },
+      "modelSwitchRequired": false,
+      "readyForImplementationReview": false,
+      "declaredAgentMode": "sequential",
+      "agentIndependenceVerified": false,
+      "modelIdentityVerified": false,
+      "targetCertified": false,
+      "implementationAuthorized": false,
+      "readOnly": true,
+      "errors": [],
+      "proofBoundary": "Current artifact hashes and structural workflow records only. Independent signed native proof and authorization remain separate."
+    },
+    "isError": false
+  },
+  "stderr": ""
+}

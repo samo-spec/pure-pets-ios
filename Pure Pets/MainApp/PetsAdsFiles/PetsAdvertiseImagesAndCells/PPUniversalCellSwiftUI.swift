@@ -17,7 +17,7 @@ enum PPUniversalCardMetrics {
     // Service-only media geometry. The image and its canvas share one shape.
     static let serviceMediaCornerRadius: CGFloat = PPCorner.small
     static let serviceMediaHorizontalInset: CGFloat = PPSpace.sm
-    static let productProviderMediaHorizontalInset: CGFloat = PPSpace.sm
+    static let productProviderMediaHorizontalInset: CGFloat = PPSpace.sm / 2
     static let actionCornerRadius: CGFloat = 14
     static let utilityCornerRadius: CGFloat = 10
     static let utilityVisualSize: CGFloat = 32
@@ -3373,11 +3373,13 @@ private struct PPUniversalCardRenderer: View {
         // The media starts inside the card by mediaOuterInset. Subtracting
         // that inset from the card radius preserves the same outer top curve
         // instead of giving the image a visibly tighter, independent radius.
-        max(0, cardRadius - mediaOuterInset)
+        let radius = max(0, cardRadius - mediaOuterInset)
+        return showsProductProviderEntry ? radius / 2 : radius
     }
 
     private var imageTopRadius: CGFloat {
-        max(0, mediaTopRadius - mediaContentInset)
+        let radius = max(0, cardRadius - mediaOuterInset - mediaContentInset)
+        return showsProductProviderEntry ? radius / 2 : radius
     }
 
     private var imageBottomRadius: CGFloat {

@@ -1,0 +1,65 @@
+{
+  "id": "catalog-first",
+  "name": "Catalog-first compact identity",
+  "composition": "A thin advertiser strip anchors the page; the listing gallery starts immediately, while the biography and country are disclosed below the first listing rows.",
+  "artDirection": "Dense but calm editorial rhythm with a compact identity line, large media thumbnails and restrained separators.",
+  "interaction": "The owner identity remains tappable in the compact strip; post tiles are the primary browse targets; biography disclosure expands inline.",
+  "colorMaterial": "Neutral PP surfaces with brand color reserved for selected disclosure and action feedback; no hero backdrop.",
+  "antiGenericity": {
+    "productSpecificSignals": [
+      "The first content is the owner's public pet inventory, not a generic social feed.",
+      "Each tile uses the PetAd model and canonical ad viewer route.",
+      "Identity remains bound to the originating PetAd.ownerID."
+    ]
+  },
+  "structuralSignature": {
+    "informationTopology": "A compact identity strip is followed immediately by public listings, with secondary biography and country placed after the first inventory section.",
+    "dominantRegion": "The pet-ad media gallery dominates the viewport; identity occupies a shallow persistent masthead.",
+    "navigationFocusModel": "Navigation focuses on opening a listing from the first visible row; identity tap remains a secondary route back to advertiser context.",
+    "disclosureStrategy": "Biography and country remain behind a visible About disclosure after the listing gallery begins.",
+    "signatureInteraction": "A compact identity strip stays pinned at the top while the visitor scans multiple listings.",
+    "motionModel": "The masthead settles into place and the About disclosure expands its content height without moving the visible listing target unexpectedly.",
+    "stateRecoveryModel": "Listings can remain browsable while About loads; a failed identity read replaces the strip with a retry affordance.",
+    "adaptationModel": "At larger text sizes the strip stacks portrait and name above the gallery, with the About disclosure remaining in reading order."
+  },
+  "invention": {
+    "hypothesis": "Visitors arriving to inspect an advertiser's other pets may value immediate listing access more than a full biography, so a compact identity strip reduces initial scroll.",
+    "counterfactual": "A full-height identity masthead would strengthen context but delay the inventory that prompted the visit from the advertisement.",
+    "crossDomainTransfer": "Borrow the compact seller identity rail from commerce catalogues, but retain a public-person identity rather than a store logo or seller badge.",
+    "falsificationTest": "Measure whether visitors can correctly identify the advertiser and open a second listing without needing the deferred About disclosure; reject if the compact strip is mistaken for a store.",
+    "mechanisms": [
+      {
+        "id": "catalog-first-strip",
+        "stateOwner": "PPPublicUserProfileStore owns the UID-scoped public identity and public-post loading state, including stale-request cancellation.",
+        "navigationOwner": "PPPublicUserProfileHostingController owns profile push/present/back; PPPetAdViewerLegacyBridge owns pet-ad detail navigation.",
+        "userBenefit": "The first visible content is another active pet listing, reducing time-to-browse for inventory-led visits.",
+        "nativePrimitive": "SwiftUI safeAreaInset and LazyVGrid with a compact identity header.",
+        "integrationSeam": "PPPublicUserProfileStore supplies the same public projection; a local disclosure state owns About expansion.",
+        "availability": "Uses SwiftUI and UIKit primitives already present in the iOS app, existing Beiruti fonts, PP semantic color tokens and AppRemoteImage cache.",
+        "fallback": "If the owner-filtered public query lacks an index, reuse the existing public catalogue query and filter by ownerID after public eligibility; show a retryable error if both paths fail.",
+        "validation": "Compare first-listing visibility and owner recognition against identity-first at the same device viewport.",
+        "sourceEvidenceIds": [
+          "universal-cell-renderer",
+          "universal-cell-provider-header",
+          "universal-cell-owner-fetch",
+          "pet-ad-model-and-owner-id",
+          "pet-ad-manager-public-query",
+          "pet-ad-public-read-firestore-rules",
+          "public-user-profiles-schema-and-rules",
+          "pet-ad-viewer-navigation",
+          "pp-design-system-and-localization"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      }
+    ],
+    "feasibility": {
+      "status": "feasible",
+      "deploymentCompatibility": "The architecture uses existing iOS app targets, existing PublicUserProfiles documents and existing pet-ad navigation; no deployment or data migration is required.",
+      "performance": "Lazy media and existing image cache keep visible image work bounded; the owner-filtered public query should be preferred with the existing public catalogue fallback documented as a potentially heavier path.",
+      "stateAndConcurrency": "A UID-generation token prevents late profile/post callbacks from replacing a newer owner; profile and post errors remain separate.",
+      "accessibilityAndRtl": "Native buttons expose 44pt targets, Beiruti Dynamic Type, logical leading/trailing layout, VoiceOver labels and a Reduce Motion alternative.",
+      "rollback": "The feature is isolated behind both provider preference gates; removing the public-profile route and its view leaves disabled pet-ad cells on their original owner-row path."
+    }
+  }
+}

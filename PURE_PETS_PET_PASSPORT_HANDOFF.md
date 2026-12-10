@@ -6,14 +6,14 @@
 Deliver the approved P01 R2 Pure Pets Digital Pet Passport experience with the confirmed OMEGA foundation and hybrid personality, preserving the existing owner data and editing flows. Validate the implementation through Xcode on the connected physical iPhone. Steps 1–11 retain the historical design and approval record.
 
 ## Current status
-- Overall: P01 R2 APPROVED AND IMPLEMENTED; Xcode physical-device build/install/launch passed; native Arabic light-mode review performed; navigation correction awaiting final rebuild
+- Overall: P01 R2 APPROVED AND IMPLEMENTED; final Xcode physical-device build/install/launch passed; native Arabic light-mode flows and the scroll-return correction verified
 - Repository discovery: COMPLETED
 - Initial repository inspection: COMPLETED
 - Detailed product/architecture inspection: COMPLETED for the recorded owner chain
 - Creative exploration: Six concepts recorded; original rendered competition remains imperfect/unverified
 - Concept evaluation: P01 R2 explicitly approved by the user (`approve P01 R2`)
 - Winning mockup: R2 editable Figma mockup and reviewed PNG board created
-- Final review: Pixel review and separate-context model review completed for the listed mockups; native proof remains UNVERIFIED
+- Final review: Pixel/model review completed for the listed mockups; current physical-iPhone observations verify the named Arabic light-mode flows only; the remaining acceptance matrix is UNVERIFIED
 - Implementation: source implemented; existing UIKit/SwiftUI hosting and manager ownership preserved
 - Device validation: Xcode successfully built, installed and launched on the connected iPhone 13 Pro Max; the observed native route and remaining limits are recorded in Step 13
 
@@ -62,11 +62,11 @@ Standalone sharing-review images: `share-concept-ar-reviewed.png` and `share-con
 ## Open questions / blockers
 - The existing private passport and separate owner/clinical record owners are established in Steps 2–5 and reused by the implementation.
 - Native Arabic light-mode identity, loaded owner records, clinical empty state, share-sheet opening/cancellation and existing editor opening/return were observed on the connected phone.
-- A concrete local-page scroll-position defect was found during the native review and corrected in source; the final Xcode rebuild and device recheck remain pending.
+- The local-page scroll-position defect found during native review was corrected, rebuilt and verified on the connected iPhone: Back from scrolled care returns to the top of the identity cover.
 - English, dark appearance, AX5, VoiceOver, network/error injection, account switching, actual recipient export and performance measurements remain UNVERIFIED.
 
 ## Next action
-Continue the authorized Xcode workflow from Step 13: rebuild the small navigation correction, verify the care-to-identity scroll return on the same connected iPhone, and update this record. Do not restart design discovery or request P01 approval again.
+The requested Xcode-only connected-iPhone run is finished, and the app is left on the Passport identity screen. Continue only from the remaining acceptance matrix when requested: English, dark, AX5/VoiceOver, failure recovery, account-switch privacy and measured performance. Do not repeat the design phase or ask for P01/build approval again for this already authorized task.
 
 ## Step 2 — Detailed product and architecture inspection
 - Status: COMPLETED for the current iOS owner chain; canonical Infra rule review remains a separate pending check.
@@ -234,12 +234,34 @@ How to continue next:
 ## Step 13 — Authorized connected-iPhone verification through Xcode (2026-12-10)
 - User instruction: `update the handoff and use conneted iphone throw xcode pnly`. This authorizes the physical-device build/install/launch verification through the Xcode application. The previous pending-build-approval boundary is superseded for this task.
 - Execution scope: consumer `Pure Pets Users IOS` workspace; connected physical iPhone only; Xcode application only for build/install/launch; Xcode default DerivedData. No simulator, Catalyst, custom build directory or command-line device launch fallback.
-- Status: BUILD / INSTALL / LAUNCH VERIFIED; native Arabic light-mode route review performed; one navigation correction is in source and awaits the final rebuild/recheck.
+- Status: COMPLETED for the requested Xcode-only physical-device build/install/launch and named native Arabic light-mode checks, including the rebuilt scroll-return correction. This is not full release certification.
 - Evidence boundary: earlier Swift parsing and localization checks remain static evidence. The following Xcode and Device Hub observations are current physical-device evidence for the named paths only.
 - Live Xcode preflight: `Pure Pets.xcworkspace` from the Users iOS checkout; active scheme `Pure Pets`; selected run destination `SAM iPhone`, OS `27.2.1`, identifier `00008110-00046D640EB8401E`. Workspace Settings displays `Default Location` at `/Users/mohammedahmed/Library/Developer/Xcode/DerivedData`.
-- First observed build: already in progress when Xcode was opened, then `Build Failed` at 18:23:46. Issue Navigator showed two `PPPetProfileEditorSwiftUI` errors: `'sharedManager()' has been renamed to 'shared()'`. Both new Passport calls were corrected to the actual Swift-imported singleton name; rebuild remains pending. This confirms why prior parse-only checks were not build proof.
+- First observed build: already in progress when Xcode was opened, then `Build Failed` at 18:23:46. Issue Navigator showed two `PPPetProfileEditorSwiftUI` errors: `'sharedManager()' has been renamed to 'shared()'`. Both new Passport calls were corrected to the actual Swift-imported singleton name; the subsequent successful builds below verify that correction. This confirms why prior parse-only checks were not build proof.
 - Corrected build/run started through the Xcode Run button at 18:24:38. Xcode's build report confirms `Configuration Debug | Destination SAM iPhone | SDK iOS 27.2`, followed by `Build succeeded` at 18:30:07 in 328.2 seconds, with 776 warnings. The earlier two Passport errors were resolved.
-- Xcode's `Manage Devices…` opens its bundled `Device Hub` (`com.apple.dt.Devices`). Its connected-device row explicitly identifies `SAM iPhone / iOS 27.2.1 / iPhone 13 Pro Max`. `View Screen` exposes the real device screen and Screenshot control; the observed phone screen is locked/in use by iPhone Mirroring. No unrelated notification/lock-screen screenshot is saved to the task artifacts. Native Passport rendering is still UNVERIFIED.
+- Xcode's `Manage Devices…` opens its bundled `Device Hub` (`com.apple.dt.Devices`). Its connected-device row explicitly identifies `SAM iPhone / iOS 27.2.1 / iPhone 13 Pro Max`. `View Screen` exposes the real device screen and Screenshot control. The phone was initially locked/in use by iPhone Mirroring, then became available after the user's `Unlocked` reply. No unrelated notification, call-list or lock-screen screenshot was saved to the task artifacts.
 - Launch report readback: `Model: iPhone 13 Pro Max (iPhone14,3)`, `Target Architecture: arm64`, `Success in Installing built products duration 18.7 seconds`, `Successfully installed`, `Launching com.PB.Pure-Bird`, `Process with pid 29746 launched`, `Resumed target process`, `Successfully launched Pure Pets`. Toolbar reports `Running Pure Pets on SAM iPhone`.
 - The user subsequently replied `Unlocked`. Device Hub then displayed the running native app. Navigated Home → My Pets → Open pet passport; observed saved identity/portrait/private date/sex, text provenance, and the bottom action clearing the persistent tab bar. Care loaded real owner entries and a separate clinical empty state. Share preview showed the minimal rendered card and exclusions; the system share sheet opened and cancelled back to preview without a success claim. No recipient was selected or data sent. The existing editor opened and returned without saving.
-- Native correction: after scrolling the care page, returning to identity retained the shared ScrollView offset and clipped the identity cover above the viewport. The ScrollView now has stable page identity (`.id(page)`, with a Hashable local Page), resetting its scroll container on local-page navigation while the private data stores remain above that identity boundary. Final Xcode run and same-route recheck are pending.
+- Native correction: after scrolling the care page, returning to identity retained the shared ScrollView offset and clipped the identity cover above the viewport. The ScrollView now has stable page identity (`.id(page)`, with a Hashable local Page), resetting its scroll container on local-page navigation while the private data stores remain above that identity boundary. Final Xcode run and same-route recheck passed as recorded below.
+- Final run: initiated through Xcode at 18:38:13; `Build succeeded` at 18:38:47 in 33.8 seconds, with 776 reported warnings. The final launch report records `Successfully installed` in 10.0 seconds, bundle `com.PB.Pure-Bird`, PID `29822`, `Resumed target process`, and `Successfully launched Pure Pets` on the same physical iPhone. No simulator, command-line build/launch, XCTest, custom DerivedData or deployment was used.
+- Final native recheck at approximately 18:45: reopened the installed app through Xcode Device Hub, navigated My Pets → Passport → Care, scrolled to the clinical empty section, then used Back. The full portrait/name/provenance cover returned at the top with the main action above the persistent tabs. This directly verifies the observed scroll-return regression. The app was left on the Passport identity page.
+- Evidence: `DesignArtifacts/PetPassport/OMEGA-2026-12-10/device-review/` contains three initial native Arabic light-mode PNGs (identity, care/clinical empty, share preview), `passport-identity-return-ar-light-final.png` from the final build, and the Xcode-exported `xcode-final-build.txt` / `xcode-final-launch.txt`. `captures.json` records byte counts, SHA-256 hashes, actual device origin, build timing and the final source hash. All four PNG hashes were checked against the saved bytes. The final capture is 1284 × 2778. These observations do not represent signed independent certification or performance measurement.
+- Remaining limits: English, dark mode, AX5, VoiceOver, real network/error recovery, account switching, a completed recipient export, save/conflict mutations, and motion/performance measurements remain UNVERIFIED. No user record was changed and no recipient was selected. The Xcode console also contains startup/network notices and transient unsatisfiable-width constraints in the existing PPFormEngine editor; the editor opened visibly but is not claimed warning-free. Those diagnostics are outside the corrected folio scroll-return path and require a separately scoped measurement pass before claiming full editor/layout acceptance.
+- Changes in this verification phase: two singleton-call corrections and the local ScrollView page identity in `PPPetProfileEditorSwiftUI.swift`; this handoff and device-review evidence. Backend permissions, security rules and localization contracts were not changed by this verification phase. Existing unrelated checkout work was preserved.
+
+=== CHECKPOINT START ===
+Checkpoint Name: Passport Xcode iPhone verification
+Status: completed
+What was finished:
+- Final Debug build, install and launch through Xcode on the connected iPhone 13 Pro Max.
+- Observed Arabic identity, owner care records, clinical empty state, share opening/cancellation and editor opening/return.
+- Corrected and physically rechecked care-to-identity scroll reset.
+Files created/updated:
+- PPPetProfileEditorSwiftUI.swift, this handoff, device-review PNGs/manifest and Xcode report exports.
+Routes / models / APIs added:
+- None during verification; existing folio/manager/editor routes retained.
+Known remaining work:
+- Remaining acceptance matrix and existing PPFormEngine measurement warnings listed above; no full release or performance certification.
+How to continue next:
+- Continue from the named remaining checks using Xcode and the same connected phone; do not restart design or repeat the verified scroll-return correction.
+=== CHECKPOINT END ===

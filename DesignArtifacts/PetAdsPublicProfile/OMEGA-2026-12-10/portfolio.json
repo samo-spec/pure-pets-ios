@@ -1,0 +1,3222 @@
+{
+  "request": {
+    "target": "Pure Pets iOS — Universal Cell pet-ad advertiser identity mode and dedicated public other-user profile viewer",
+    "domain": "Pet marketplace advertiser identity, public owner profiles, and public pet-ad discovery",
+    "purpose": "Give a pet-ad card the same provider identity affordance as product cards when both provider preferences are enabled, and create a native public profile where people can understand the advertiser and browse only their public active pet advertisements.",
+    "primaryOutcome": "A shopper can identify the pet-ad advertiser and open a dedicated public profile showing public identity information and public pet ads, while every existing Universal Cell behavior remains unchanged when the feature is disabled or on other card modes.",
+    "mode": "redesign",
+    "kind": "redesign",
+    "profile": "OMEGA",
+    "platform": "ios",
+    "risk": "high",
+    "uncertainty": "high",
+    "budgetMinutes": 120,
+    "sourceEvidenceIds": [
+      "universal-cell-renderer",
+      "universal-cell-provider-header",
+      "universal-cell-owner-fetch",
+      "pet-ad-model-and-owner-id",
+      "pet-ad-manager-public-query",
+      "pet-ad-public-read-firestore-rules",
+      "public-user-profiles-schema-and-rules",
+      "pet-ad-viewer-navigation",
+      "pp-design-system-and-localization",
+      "connected-iphone-xcode-build-path"
+    ],
+    "constraints": [
+      "Change Universal Cell only when context is a real PetAd advertisement AND PPShowProductProviders is true AND PPUserShowProductProviders is true.",
+      "When either provider preference is false, preserve the current pet-ad Universal Cell layout, behavior, media, actions, sizing, radii, owner-row behavior and spacing.",
+      "Keep every non-pet-ad Universal Cell mode unchanged; preserve existing product provider header behavior and routing.",
+      "For enabled pet ads, use the same product-provider header geometry, avatar scale, typography, spacing, separator, accessibility semantics and entrance behavior, but show the pet-ad owner/advertiser.",
+      "The advertiser header opens a dedicated public other-user profile viewer for the ad ownerID; never route to ProfileVC or PPSellerProfile/storefront.",
+      "Read identity only from PublicUserProfiles; do not fetch or render UsersCol private fields for the public profile screen.",
+      "Render only public identity fields that are part of the existing PublicUserProfiles projection: displayName/UserName, UserAbout, UserImageUrl/photoURL and CountryName. Never render email, phone, address, permissions, claims, admin state, or private fields.",
+      "Render only public, active, approved, visible, non-deleted, non-blocked, non-sold, non-expired pet ads; use existing public read query/policy and surface failures separately from an empty profile.",
+      "No Firestore schema, security rules, composite indexes, remote services, admin controls, backend functions, or deployments may change.",
+      "Use native SwiftUI/UIKit, existing PP design tokens, Beiruti typography, image caching, existing PetAd model/manager, and canonical pet-ad viewer navigation.",
+      "Preserve Arabic RTL and English LTR, Dynamic Type, VoiceOver, Reduce Motion, light/dark appearance, loading/empty/error/retry states, and stable reusable-cell identity.",
+      "Preserve all pre-existing uncommitted changes; do not reset, revert, commit, or push."
+    ],
+    "preservedContracts": [
+      "PPUniversalCellRenderer owns Universal Cell composition and existing PPUniversalCardStore state.",
+      "PPShowProductProviders and PPUserShowProductProviders remain independent gates.",
+      "Product cards continue using productProviderEntryRow and openProductProviderProfile.",
+      "PetAd.ownerID is the canonical advertiser identity.",
+      "PublicUserProfiles is the canonical public identity projection and has public read rules.",
+      "UsersCol remains private and is never queried by the new public profile viewer.",
+      "PetAdManager owns public pet-ad reads and PPPublicPetAdsQuery/PPPubliclyVisibleNonExpiredAds define public eligibility.",
+      "PPPetAdViewerLegacyBridge.openPetAd is the canonical pet-ad detail route.",
+      "ProfileVC remains the current-user editable profile and is not reused for viewing another user.",
+      "No backend changes or deployments are in scope."
+    ],
+    "capabilities": {
+      "modelReasoning": true,
+      "imageInspection": true,
+      "renderer": true,
+      "nativeBuild": true,
+      "deviceRuntime": true,
+      "independentAgents": false
+    }
+  },
+  "concepts": [
+    {
+      "id": "identity-first",
+      "name": "Identity-first trust profile",
+      "composition": "A restrained navigation row leads to one compact identity masthead with portrait, name, country and a short biography; active public pet ads follow in a two-column gallery.",
+      "artDirection": "Warm PP background, one strong portrait anchor, Beiruti name hierarchy, quiet secondary text and a single small brand accent.",
+      "interaction": "The advertiser row opens this public profile; each listing tile opens the existing pet-ad viewer. No follow, message or editing actions are invented.",
+      "colorMaterial": "PP semantic background and surface tokens, hairline separators, solid surfaces and no decorative glass or gradient.",
+      "antiGenericity": {
+        "productSpecificSignals": [
+          "The profile owner is resolved from PetAd.ownerID rather than a generic account lookup.",
+          "Only PublicUserProfiles projection fields are visible; private UsersCol fields never enter the screen.",
+          "The listing gallery contains only public, active, approved, visible and unexpired pet ads."
+        ]
+      },
+      "structuralSignature": {
+        "informationTopology": "A single identity masthead precedes a continuously browsable two-column collection of the owner's active public pet advertisements.",
+        "dominantRegion": "The portrait and display name form one compact trust anchor; the public listings remain the largest region on the screen.",
+        "navigationFocusModel": "One screen-level back action returns to the previous surface; tapping a listing opens the canonical ad detail route.",
+        "disclosureStrategy": "Display name and country are always visible, biography is capped to a short readable preview, and absent fields collapse without empty placeholders.",
+        "signatureInteraction": "The advertiser header in the originating ad becomes the direct entry point to this public identity and its active listings.",
+        "motionModel": "A short opacity and low-distance rise reveals identity first, then listing tiles without staggered spectacle; Reduce Motion removes movement.",
+        "stateRecoveryModel": "Profile identity and listing requests resolve independently; each can retry without replacing the other or losing the UID context.",
+        "adaptationModel": "The gallery changes to one column at accessibility text sizes; logical alignment and back affordance mirror automatically for Arabic RTL."
+      },
+      "invention": {
+        "hypothesis": "A concise identity-first masthead establishes who owns the advertisement before shoppers inspect the owner's public pet listings, improving trust without adding unsupported controls.",
+        "counterfactual": "Removing the identity anchor and showing listings first would accelerate scanning but make the advertiser relationship less legible after a tap from a single ad.",
+        "crossDomainTransfer": "Borrow the identity-before-inventory sequence from trusted host profiles, while omitting ratings, tenure and verification claims that Pure Pets does not publicly project.",
+        "falsificationTest": "Compare task completion and backtracking when shoppers must identify the advertiser and open a second public listing; reject the masthead if it pushes the first listing below the useful viewport.",
+        "mechanisms": [
+          {
+            "id": "identity-masthead",
+            "stateOwner": "PPPublicUserProfileStore owns the UID-scoped public identity and public-post loading state, including stale-request cancellation.",
+            "navigationOwner": "PPPublicUserProfileHostingController owns profile push/present/back; PPPetAdViewerLegacyBridge owns pet-ad detail navigation.",
+            "userBenefit": "Shoppers can verify the person behind the ad before browsing their other public pet listings.",
+            "nativePrimitive": "SwiftUI VStack, AsyncImage-backed AppRemoteImage and LazyVGrid inside a UIKit UIHostingController.",
+            "integrationSeam": "New public profile view reads PublicUserProfiles and PetAdManager; Universal Cell only adds a conditional identity row.",
+            "availability": "Uses SwiftUI and UIKit primitives already present in the iOS app, existing Beiruti fonts, PP semantic color tokens and AppRemoteImage cache.",
+            "fallback": "If the owner-filtered public query lacks an index, reuse the existing public catalogue query and filter by ownerID after public eligibility; show a retryable error if both paths fail.",
+            "validation": "Capture on iPhone in RTL/LTR and light/dark; verify first listing visibility, profile owner ID and VoiceOver order.",
+            "sourceEvidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch",
+              "pet-ad-model-and-owner-id",
+              "pet-ad-manager-public-query",
+              "pet-ad-public-read-firestore-rules",
+              "public-user-profiles-schema-and-rules",
+              "pet-ad-viewer-navigation",
+              "pp-design-system-and-localization"
+            ],
+            "requiresNewBackend": false,
+            "incompatibleWith": []
+          }
+        ],
+        "feasibility": {
+          "status": "feasible",
+          "deploymentCompatibility": "The architecture uses existing iOS app targets, existing PublicUserProfiles documents and existing pet-ad navigation; no deployment or data migration is required.",
+          "performance": "Lazy media and existing image cache keep visible image work bounded; the owner-filtered public query should be preferred with the existing public catalogue fallback documented as a potentially heavier path.",
+          "stateAndConcurrency": "A UID-generation token prevents late profile/post callbacks from replacing a newer owner; profile and post errors remain separate.",
+          "accessibilityAndRtl": "Native buttons expose 44pt targets, Beiruti Dynamic Type, logical leading/trailing layout, VoiceOver labels and a Reduce Motion alternative.",
+          "rollback": "The feature is isolated behind both provider preference gates; removing the public-profile route and its view leaves disabled pet-ad cells on their original owner-row path."
+        }
+      }
+    },
+    {
+      "id": "catalog-first",
+      "name": "Catalog-first compact identity",
+      "composition": "A thin advertiser strip anchors the page; the listing gallery starts immediately, while the biography and country are disclosed below the first listing rows.",
+      "artDirection": "Dense but calm editorial rhythm with a compact identity line, large media thumbnails and restrained separators.",
+      "interaction": "The owner identity remains tappable in the compact strip; post tiles are the primary browse targets; biography disclosure expands inline.",
+      "colorMaterial": "Neutral PP surfaces with brand color reserved for selected disclosure and action feedback; no hero backdrop.",
+      "antiGenericity": {
+        "productSpecificSignals": [
+          "The first content is the owner's public pet inventory, not a generic social feed.",
+          "Each tile uses the PetAd model and canonical ad viewer route.",
+          "Identity remains bound to the originating PetAd.ownerID."
+        ]
+      },
+      "structuralSignature": {
+        "informationTopology": "A compact identity strip is followed immediately by public listings, with secondary biography and country placed after the first inventory section.",
+        "dominantRegion": "The pet-ad media gallery dominates the viewport; identity occupies a shallow persistent masthead.",
+        "navigationFocusModel": "Navigation focuses on opening a listing from the first visible row; identity tap remains a secondary route back to advertiser context.",
+        "disclosureStrategy": "Biography and country remain behind a visible About disclosure after the listing gallery begins.",
+        "signatureInteraction": "A compact identity strip stays pinned at the top while the visitor scans multiple listings.",
+        "motionModel": "The masthead settles into place and the About disclosure expands its content height without moving the visible listing target unexpectedly.",
+        "stateRecoveryModel": "Listings can remain browsable while About loads; a failed identity read replaces the strip with a retry affordance.",
+        "adaptationModel": "At larger text sizes the strip stacks portrait and name above the gallery, with the About disclosure remaining in reading order."
+      },
+      "invention": {
+        "hypothesis": "Visitors arriving to inspect an advertiser's other pets may value immediate listing access more than a full biography, so a compact identity strip reduces initial scroll.",
+        "counterfactual": "A full-height identity masthead would strengthen context but delay the inventory that prompted the visit from the advertisement.",
+        "crossDomainTransfer": "Borrow the compact seller identity rail from commerce catalogues, but retain a public-person identity rather than a store logo or seller badge.",
+        "falsificationTest": "Measure whether visitors can correctly identify the advertiser and open a second listing without needing the deferred About disclosure; reject if the compact strip is mistaken for a store.",
+        "mechanisms": [
+          {
+            "id": "catalog-first-strip",
+            "stateOwner": "PPPublicUserProfileStore owns the UID-scoped public identity and public-post loading state, including stale-request cancellation.",
+            "navigationOwner": "PPPublicUserProfileHostingController owns profile push/present/back; PPPetAdViewerLegacyBridge owns pet-ad detail navigation.",
+            "userBenefit": "The first visible content is another active pet listing, reducing time-to-browse for inventory-led visits.",
+            "nativePrimitive": "SwiftUI safeAreaInset and LazyVGrid with a compact identity header.",
+            "integrationSeam": "PPPublicUserProfileStore supplies the same public projection; a local disclosure state owns About expansion.",
+            "availability": "Uses SwiftUI and UIKit primitives already present in the iOS app, existing Beiruti fonts, PP semantic color tokens and AppRemoteImage cache.",
+            "fallback": "If the owner-filtered public query lacks an index, reuse the existing public catalogue query and filter by ownerID after public eligibility; show a retryable error if both paths fail.",
+            "validation": "Compare first-listing visibility and owner recognition against identity-first at the same device viewport.",
+            "sourceEvidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch",
+              "pet-ad-model-and-owner-id",
+              "pet-ad-manager-public-query",
+              "pet-ad-public-read-firestore-rules",
+              "public-user-profiles-schema-and-rules",
+              "pet-ad-viewer-navigation",
+              "pp-design-system-and-localization"
+            ],
+            "requiresNewBackend": false,
+            "incompatibleWith": []
+          }
+        ],
+        "feasibility": {
+          "status": "feasible",
+          "deploymentCompatibility": "The architecture uses existing iOS app targets, existing PublicUserProfiles documents and existing pet-ad navigation; no deployment or data migration is required.",
+          "performance": "Lazy media and existing image cache keep visible image work bounded; the owner-filtered public query should be preferred with the existing public catalogue fallback documented as a potentially heavier path.",
+          "stateAndConcurrency": "A UID-generation token prevents late profile/post callbacks from replacing a newer owner; profile and post errors remain separate.",
+          "accessibilityAndRtl": "Native buttons expose 44pt targets, Beiruti Dynamic Type, logical leading/trailing layout, VoiceOver labels and a Reduce Motion alternative.",
+          "rollback": "The feature is isolated behind both provider preference gates; removing the public-profile route and its view leaves disabled pet-ad cells on their original owner-row path."
+        }
+      }
+    },
+    {
+      "id": "editorial-profile",
+      "name": "Editorial identity narrative",
+      "composition": "A text-led profile introduces the advertiser with name, country and a full biography block before presenting the public listings as a distinct second chapter.",
+      "artDirection": "Typography-led, generous line spacing, quiet section dividers and a minimal portrait; no cover image is fabricated from unavailable data.",
+      "interaction": "The visitor reads the public introduction, then enters the listings section; each listing retains a direct tap target.",
+      "colorMaterial": "PP background with surface only for the biography region; accent used for section focus, never for decorative blocks.",
+      "antiGenericity": {
+        "productSpecificSignals": [
+          "The biography is sourced from the public UserAbout field only.",
+          "No shop-story media, social handles or team data are assumed.",
+          "The second chapter is composed of active PetAd records, not generic user posts."
+        ]
+      },
+      "structuralSignature": {
+        "informationTopology": "A long-form identity introduction occupies the first reading chapter; public pet ads begin only after the biography boundary.",
+        "dominantRegion": "The biography typography and name lead the viewport, with the listing gallery as a later destination.",
+        "navigationFocusModel": "The visitor scrolls through the identity narrative before reaching the public listings; post opening remains a detail route.",
+        "disclosureStrategy": "The entire public biography is expanded by default and listings are separated by a clear section heading.",
+        "signatureInteraction": "The transition from personal introduction to public inventory acts as the profile's main editorial boundary.",
+        "motionModel": "Only the section boundary uses a short reveal as it enters view; content remains static while reading.",
+        "stateRecoveryModel": "A missing biography collapses its chapter; profile identity and listing load failures each expose separate retry states.",
+        "adaptationModel": "The biography reflows to the full text width at every type size; listings follow as a single-column feed at accessibility sizes."
+      },
+      "invention": {
+        "hypothesis": "A narrative-first profile may strengthen human trust for advertisers whose biography meaningfully explains animal care, ownership and context.",
+        "counterfactual": "A compact masthead would remove the long introduction and place more inventory above the fold, sacrificing narrative context.",
+        "crossDomainTransfer": "Borrow the About-page storytelling model from independent marketplaces, but restrict it to the fields Pure Pets actually publishes.",
+        "falsificationTest": "Test profiles with empty, short and long UserAbout values; reject if the listing destination becomes hard to discover or a missing biography creates a blank first screen.",
+        "mechanisms": [
+          {
+            "id": "editorial-about-chapter",
+            "stateOwner": "PPPublicUserProfileStore owns the UID-scoped public identity and public-post loading state, including stale-request cancellation.",
+            "navigationOwner": "PPPublicUserProfileHostingController owns profile push/present/back; PPPetAdViewerLegacyBridge owns pet-ad detail navigation.",
+            "userBenefit": "A longer public introduction can explain the advertiser's context before shoppers browse their pets.",
+            "nativePrimitive": "SwiftUI Text with Dynamic Type and a sectioned ScrollView.",
+            "integrationSeam": "Uses PublicUserProfiles.UserAbout without adding fields or requiring an about-media upload.",
+            "availability": "Uses SwiftUI and UIKit primitives already present in the iOS app, existing Beiruti fonts, PP semantic color tokens and AppRemoteImage cache.",
+            "fallback": "If the owner-filtered public query lacks an index, reuse the existing public catalogue query and filter by ownerID after public eligibility; show a retryable error if both paths fail.",
+            "validation": "Test empty and long biography cases in Arabic and English, then measure listing discovery and scroll depth.",
+            "sourceEvidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch",
+              "pet-ad-model-and-owner-id",
+              "pet-ad-manager-public-query",
+              "pet-ad-public-read-firestore-rules",
+              "public-user-profiles-schema-and-rules",
+              "pet-ad-viewer-navigation",
+              "pp-design-system-and-localization"
+            ],
+            "requiresNewBackend": false,
+            "incompatibleWith": []
+          }
+        ],
+        "feasibility": {
+          "status": "risky",
+          "deploymentCompatibility": "The architecture uses existing iOS app targets, existing PublicUserProfiles documents and existing pet-ad navigation; no deployment or data migration is required.",
+          "performance": "Long biographies increase initial scroll and can push listings below the first viewport; text must be bounded and no remote story media is loaded.",
+          "stateAndConcurrency": "A UID-generation token prevents late profile/post callbacks from replacing a newer owner; profile and post errors remain separate.",
+          "accessibilityAndRtl": "Native buttons expose 44pt targets, Beiruti Dynamic Type, logical leading/trailing layout, VoiceOver labels and a Reduce Motion alternative.",
+          "rollback": "The feature is isolated behind both provider preference gates; removing the public-profile route and its view leaves disabled pet-ad cells on their original owner-row path."
+        }
+      }
+    },
+    {
+      "id": "chronological-stream",
+      "name": "Chronological activity stream",
+      "composition": "The advertiser appears in a compact top identity row, followed by a vertical sequence of wide listing entries sorted newest first with larger image and readable detail.",
+      "artDirection": "A clean reading column, larger image crops, generous vertical separation and strong title-price alignment.",
+      "interaction": "Each full-width listing entry opens its ad detail; scrolling is the only content navigation beyond the profile back action.",
+      "colorMaterial": "Solid PP surfaces and a quiet separator between entries; no repeated nested cards or floating controls.",
+      "antiGenericity": {
+        "productSpecificSignals": [
+          "The stream is ordered by PetAd.postedDate/createdAt rather than social engagement.",
+          "Each row preserves pet-ad-specific title, species and price semantics.",
+          "Only active public ads belonging to the owner are eligible."
+        ]
+      },
+      "structuralSignature": {
+        "informationTopology": "A single vertical chronology replaces the two-column inventory gallery; each public ad receives a full-width row.",
+        "dominantRegion": "One listing's large photograph and its title-price pair dominate each viewport segment.",
+        "navigationFocusModel": "Vertical reading order is primary; each row is a large detail-entry target and back returns to the same profile position.",
+        "disclosureStrategy": "All listing essentials are visible inline; secondary profile information remains compact above the stream.",
+        "signatureInteraction": "The stream orders the advertiser's active pets by newest publication, making recency explicit.",
+        "motionModel": "Rows enter only as native scroll content; no stagger or scale animation competes with the photograph.",
+        "stateRecoveryModel": "The stream preserves the loaded prefix if a later page fails and offers an inline retry at the failed boundary.",
+        "adaptationModel": "The one-column structure is stable across text scales and both directions; image and text order mirror logically for RTL."
+      },
+      "invention": {
+        "hypothesis": "A chronological full-width stream can make each pet's details easier to read than a dense gallery, especially when users compare age, location and price.",
+        "counterfactual": "A two-column gallery exposes more pets at once but compresses title and metadata, increasing truncation and repeated taps.",
+        "crossDomainTransfer": "Borrow the timeline's temporal ordering from activity feeds, but use publication date rather than engagement or social ranking.",
+        "falsificationTest": "Compare time to identify a specific pet and open the next listing on the same viewport; reject if the vertical stream doubles scrolling without improving detail comprehension.",
+        "mechanisms": [
+          {
+            "id": "chronological-listing-stream",
+            "stateOwner": "PPPublicUserProfileStore owns the UID-scoped public identity and public-post loading state, including stale-request cancellation.",
+            "navigationOwner": "PPPublicUserProfileHostingController owns profile push/present/back; PPPetAdViewerLegacyBridge owns pet-ad detail navigation.",
+            "userBenefit": "Larger listing rows improve pet detail legibility and expose publication order without engagement ranking.",
+            "nativePrimitive": "SwiftUI LazyVStack with full-width AppRemoteImage rows.",
+            "integrationSeam": "Reuses PetAdManager public visibility filtering and PPPetAdViewerLegacyBridge for every row.",
+            "availability": "Uses SwiftUI and UIKit primitives already present in the iOS app, existing Beiruti fonts, PP semantic color tokens and AppRemoteImage cache.",
+            "fallback": "If the owner-filtered public query lacks an index, reuse the existing public catalogue query and filter by ownerID after public eligibility; show a retryable error if both paths fail.",
+            "validation": "Measure scroll distance, image memory and listing-selection accuracy on the connected iPhone.",
+            "sourceEvidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch",
+              "pet-ad-model-and-owner-id",
+              "pet-ad-manager-public-query",
+              "pet-ad-public-read-firestore-rules",
+              "public-user-profiles-schema-and-rules",
+              "pet-ad-viewer-navigation",
+              "pp-design-system-and-localization"
+            ],
+            "requiresNewBackend": false,
+            "incompatibleWith": []
+          }
+        ],
+        "feasibility": {
+          "status": "feasible",
+          "deploymentCompatibility": "The architecture uses existing iOS app targets, existing PublicUserProfiles documents and existing pet-ad navigation; no deployment or data migration is required.",
+          "performance": "Lazy media and existing image cache keep visible image work bounded; the owner-filtered public query should be preferred with the existing public catalogue fallback documented as a potentially heavier path.",
+          "stateAndConcurrency": "A UID-generation token prevents late profile/post callbacks from replacing a newer owner; profile and post errors remain separate.",
+          "accessibilityAndRtl": "Native buttons expose 44pt targets, Beiruti Dynamic Type, logical leading/trailing layout, VoiceOver labels and a Reduce Motion alternative.",
+          "rollback": "The feature is isolated behind both provider preference gates; removing the public-profile route and its view leaves disabled pet-ad cells on their original owner-row path."
+        }
+      }
+    },
+    {
+      "id": "category-sliced",
+      "name": "Category-sliced pet portfolio",
+      "composition": "A compact identity masthead is followed by a horizontal species/category selector that filters the owner's public pet listings in place.",
+      "artDirection": "A simple identity surface, a low-noise segmented filter and a responsive two-column listing gallery.",
+      "interaction": "Selecting a category filters locally; the selected state is visible and can be cleared by returning to All; post taps open ad detail.",
+      "colorMaterial": "Neutral PP surfaces, a small brand selection marker and no decorative category chips when there are no matching listings.",
+      "antiGenericity": {
+        "productSpecificSignals": [
+          "Filters use PetAd.category and subcategory already stored in each public ad.",
+          "Category options are derived from the owner's public listing set rather than a static taxonomy.",
+          "The All state preserves every public listing and empty categories are not shown."
+        ]
+      },
+      "structuralSignature": {
+        "informationTopology": "Identity leads to a category-filter control, then a two-column gallery whose contents change with the selected pet category.",
+        "dominantRegion": "The filtered public listing gallery remains dominant, while the category control acts as the main organizing axis.",
+        "navigationFocusModel": "The visitor can move between category scopes without leaving the profile; post taps enter the existing ad viewer.",
+        "disclosureStrategy": "Only categories present in the owner's loaded public ads are disclosed; the full identity remains visible above.",
+        "signatureInteraction": "The category selector changes the visible portfolio locally without starting another network request.",
+        "motionModel": "A short crossfade replaces filtered results while preserving the selector's fixed position; Reduce Motion swaps instantly.",
+        "stateRecoveryModel": "An empty category offers a clear return-to-All action; query errors remain separate from a valid empty filter.",
+        "adaptationModel": "The selector scrolls horizontally and mirrors its order for RTL; at accessibility sizes it becomes a vertically wrapped control row."
+      },
+      "invention": {
+        "hypothesis": "Category slicing helps advertisers with mixed pet types make a relevant subset discoverable without forcing visitors to scan unrelated listings.",
+        "counterfactual": "A single unfiltered gallery removes filter complexity but may bury the relevant animal among unrelated species.",
+        "crossDomainTransfer": "Borrow faceted discovery from product search, but derive the facets from the owner's actual public inventory rather than a global filter catalogue.",
+        "falsificationTest": "Test owners with one category and several categories; reject if the selector consumes more space than the discovery benefit or confuses users who only have one pet type.",
+        "mechanisms": [
+          {
+            "id": "local-category-slice",
+            "stateOwner": "PPPublicUserProfileStore owns the UID-scoped public identity and public-post loading state, including stale-request cancellation.",
+            "navigationOwner": "PPPublicUserProfileHostingController owns profile push/present/back; PPPetAdViewerLegacyBridge owns pet-ad detail navigation.",
+            "userBenefit": "A local filter makes mixed pet inventories easier to scan without adding a backend query or changing listing privacy.",
+            "nativePrimitive": "SwiftUI ScrollView horizontal selector and LazyVGrid filtered in memory.",
+            "integrationSeam": "Uses category fields already present on PetAd after public visibility filtering.",
+            "availability": "Uses SwiftUI and UIKit primitives already present in the iOS app, existing Beiruti fonts, PP semantic color tokens and AppRemoteImage cache.",
+            "fallback": "If the owner-filtered public query lacks an index, reuse the existing public catalogue query and filter by ownerID after public eligibility; show a retryable error if both paths fail.",
+            "validation": "Test single-category and multi-category users, RTL selection order, empty categories and Dynamic Type.",
+            "sourceEvidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch",
+              "pet-ad-model-and-owner-id",
+              "pet-ad-manager-public-query",
+              "pet-ad-public-read-firestore-rules",
+              "public-user-profiles-schema-and-rules",
+              "pet-ad-viewer-navigation",
+              "pp-design-system-and-localization"
+            ],
+            "requiresNewBackend": false,
+            "incompatibleWith": []
+          }
+        ],
+        "feasibility": {
+          "status": "feasible",
+          "deploymentCompatibility": "The architecture uses existing iOS app targets, existing PublicUserProfiles documents and existing pet-ad navigation; no deployment or data migration is required.",
+          "performance": "Lazy media and existing image cache keep visible image work bounded; the owner-filtered public query should be preferred with the existing public catalogue fallback documented as a potentially heavier path.",
+          "stateAndConcurrency": "A UID-generation token prevents late profile/post callbacks from replacing a newer owner; profile and post errors remain separate.",
+          "accessibilityAndRtl": "Native buttons expose 44pt targets, Beiruti Dynamic Type, logical leading/trailing layout, VoiceOver labels and a Reduce Motion alternative.",
+          "rollback": "The feature is isolated behind both provider preference gates; removing the public-profile route and its view leaves disabled pet-ad cells on their original owner-row path."
+        }
+      }
+    },
+    {
+      "id": "featured-listing",
+      "name": "Featured latest listing",
+      "composition": "The identity masthead is followed by one large latest-ad feature, then a compact gallery of the remaining active public ads.",
+      "artDirection": "One large photographic lead with a quiet identity header and a lighter secondary listing gallery.",
+      "interaction": "The latest public ad is the first detail-entry action; remaining listings are browsed below; no manual pinning is introduced.",
+      "colorMaterial": "A single PP surface around the featured listing, neutral background for the rest and brand accent only for subtle recency context.",
+      "antiGenericity": {
+        "productSpecificSignals": [
+          "The featured pet is deterministically the newest active public PetAd.",
+          "The featured item is removed from the subsequent listing set to avoid duplicate content.",
+          "No unsupported manual pinning or promoted-ad claim is added."
+        ]
+      },
+      "structuralSignature": {
+        "informationTopology": "A single newest public ad is promoted to a large feature region before the rest of the owner's listings.",
+        "dominantRegion": "The newest pet photograph and its primary details occupy the largest region of the profile.",
+        "navigationFocusModel": "The first post is a deliberate featured entry; all remaining posts follow in a separate gallery.",
+        "disclosureStrategy": "Identity is compact, latest listing essentials are expanded, and older listings are progressively disclosed below.",
+        "signatureInteraction": "The latest public ad is surfaced once as a featured entry and is excluded from the secondary gallery.",
+        "motionModel": "The featured image resolves with a restrained opacity transition while the remaining gallery loads independently.",
+        "stateRecoveryModel": "If the latest ad is unavailable the feature region collapses and the remaining public gallery becomes the first content.",
+        "adaptationModel": "The feature remains full-width across device sizes; secondary listings become one column at accessibility text sizes."
+      },
+      "invention": {
+        "hypothesis": "Promoting the newest public ad gives visitors a fast entry into the advertiser's current activity while keeping older listings discoverable below.",
+        "counterfactual": "An equal-weight gallery avoids ranking one listing above others but removes a clear first item and recency cue.",
+        "crossDomainTransfer": "Borrow a featured-item lead from editorial commerce, but derive the lead deterministically from the latest public PetAd instead of manual curation.",
+        "falsificationTest": "Compare first-listing open rate and total profile browsing; reject if the featured region duplicates content, feels like paid promotion or hides other pets.",
+        "mechanisms": [
+          {
+            "id": "latest-ad-feature",
+            "stateOwner": "PPPublicUserProfileStore owns the UID-scoped public identity and public-post loading state, including stale-request cancellation.",
+            "navigationOwner": "PPPublicUserProfileHostingController owns profile push/present/back; PPPetAdViewerLegacyBridge owns pet-ad detail navigation.",
+            "userBenefit": "A deterministic latest-ad lead makes current inventory immediately visible without inventing a manual pin feature.",
+            "nativePrimitive": "SwiftUI featured media section plus LazyVGrid for remaining PetAd models.",
+            "integrationSeam": "Sorts with the existing PetAdManager public policy and excludes the featured ad from the remainder.",
+            "availability": "Uses SwiftUI and UIKit primitives already present in the iOS app, existing Beiruti fonts, PP semantic color tokens and AppRemoteImage cache.",
+            "fallback": "If the owner-filtered public query lacks an index, reuse the existing public catalogue query and filter by ownerID after public eligibility; show a retryable error if both paths fail.",
+            "validation": "Verify no duplicate adID, correct newest ordering, fallback when the newest ad is removed and balanced first-viewport content.",
+            "sourceEvidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch",
+              "pet-ad-model-and-owner-id",
+              "pet-ad-manager-public-query",
+              "pet-ad-public-read-firestore-rules",
+              "public-user-profiles-schema-and-rules",
+              "pet-ad-viewer-navigation",
+              "pp-design-system-and-localization"
+            ],
+            "requiresNewBackend": false,
+            "incompatibleWith": []
+          }
+        ],
+        "feasibility": {
+          "status": "feasible",
+          "deploymentCompatibility": "The architecture uses existing iOS app targets, existing PublicUserProfiles documents and existing pet-ad navigation; no deployment or data migration is required.",
+          "performance": "Lazy media and existing image cache keep visible image work bounded; the owner-filtered public query should be preferred with the existing public catalogue fallback documented as a potentially heavier path.",
+          "stateAndConcurrency": "A UID-generation token prevents late profile/post callbacks from replacing a newer owner; profile and post errors remain separate.",
+          "accessibilityAndRtl": "Native buttons expose 44pt targets, Beiruti Dynamic Type, logical leading/trailing layout, VoiceOver labels and a Reduce Motion alternative.",
+          "rollback": "The feature is isolated behind both provider preference gates; removing the public-profile route and its view leaves disabled pet-ad cells on their original owner-row path."
+        }
+      }
+    }
+  ],
+  "selection": {
+    "creativeAuthorId": "GPT-6.2 creative author",
+    "assessmentReviewerId": "APEX sequential critic role",
+    "implementationOwnerId": "GPT-6.2 implementation owner",
+    "criteriaFrozenBeforeConcepts": true,
+    "assessments": [
+      {
+        "conceptId": "identity-first",
+        "dimensions": {
+          "taskClarity": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Identity-first trust profile direction addresses taskClarity because it keeps identity and inventory balanced; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "productDnaFit": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Identity-first trust profile direction addresses productDnaFit because it keeps identity and inventory balanced; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "informationArchitecture": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Identity-first trust profile direction addresses informationArchitecture because it keeps identity and inventory balanced; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "visualHierarchy": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Identity-first trust profile direction addresses visualHierarchy because it keeps identity and inventory balanced; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "typographyCraft": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Identity-first trust profile direction addresses typographyCraft because it keeps identity and inventory balanced; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "colorMaterialIconography": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Identity-first trust profile direction addresses colorMaterialIconography because it keeps identity and inventory balanced; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "nativeAppleBehavior": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Identity-first trust profile direction addresses nativeAppleBehavior because it keeps identity and inventory balanced; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "interactionDelight": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Identity-first trust profile direction addresses interactionDelight because it keeps identity and inventory balanced; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "accessibilityRtlResilience": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Identity-first trust profile direction addresses accessibilityRtlResilience because it keeps identity and inventory balanced; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "reachableStateCompleteness": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Identity-first trust profile direction addresses reachableStateCompleteness because it keeps identity and inventory balanced; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "motionMeaning": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Identity-first trust profile direction addresses motionMeaning because it keeps identity and inventory balanced; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "animationCraft": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Identity-first trust profile direction addresses animationCraft because it keeps identity and inventory balanced; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "performanceFeasibility": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Identity-first trust profile direction addresses performanceFeasibility because it keeps identity and inventory balanced; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "migrationSafety": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Identity-first trust profile direction addresses migrationSafety because it keeps identity and inventory balanced; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "antiGenericity": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Identity-first trust profile direction addresses antiGenericity because it keeps identity and inventory balanced; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "longTermProductLeverage": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Identity-first trust profile direction addresses longTermProductLeverage because it keeps identity and inventory balanced; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          }
+        }
+      },
+      {
+        "conceptId": "catalog-first",
+        "dimensions": {
+          "taskClarity": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Catalog-first compact identity direction addresses taskClarity because it trades some biography prominence for faster listing access; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "productDnaFit": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Catalog-first compact identity direction addresses productDnaFit because it trades some biography prominence for faster listing access; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "informationArchitecture": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Catalog-first compact identity direction addresses informationArchitecture because it trades some biography prominence for faster listing access; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "visualHierarchy": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Catalog-first compact identity direction addresses visualHierarchy because it trades some biography prominence for faster listing access; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "typographyCraft": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Catalog-first compact identity direction addresses typographyCraft because it trades some biography prominence for faster listing access; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "colorMaterialIconography": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Catalog-first compact identity direction addresses colorMaterialIconography because it trades some biography prominence for faster listing access; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "nativeAppleBehavior": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Catalog-first compact identity direction addresses nativeAppleBehavior because it trades some biography prominence for faster listing access; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "interactionDelight": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Catalog-first compact identity direction addresses interactionDelight because it trades some biography prominence for faster listing access; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "accessibilityRtlResilience": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Catalog-first compact identity direction addresses accessibilityRtlResilience because it trades some biography prominence for faster listing access; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "reachableStateCompleteness": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Catalog-first compact identity direction addresses reachableStateCompleteness because it trades some biography prominence for faster listing access; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "motionMeaning": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Catalog-first compact identity direction addresses motionMeaning because it trades some biography prominence for faster listing access; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "animationCraft": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Catalog-first compact identity direction addresses animationCraft because it trades some biography prominence for faster listing access; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "performanceFeasibility": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Catalog-first compact identity direction addresses performanceFeasibility because it trades some biography prominence for faster listing access; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "migrationSafety": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Catalog-first compact identity direction addresses migrationSafety because it trades some biography prominence for faster listing access; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "antiGenericity": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Catalog-first compact identity direction addresses antiGenericity because it trades some biography prominence for faster listing access; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "longTermProductLeverage": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Catalog-first compact identity direction addresses longTermProductLeverage because it trades some biography prominence for faster listing access; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          }
+        }
+      },
+      {
+        "conceptId": "editorial-profile",
+        "dimensions": {
+          "taskClarity": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Editorial identity narrative direction addresses taskClarity because it places long-form copy before the primary inventory task; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "productDnaFit": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Editorial identity narrative direction addresses productDnaFit because it places long-form copy before the primary inventory task; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "informationArchitecture": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Editorial identity narrative direction addresses informationArchitecture because it places long-form copy before the primary inventory task; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "visualHierarchy": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Editorial identity narrative direction addresses visualHierarchy because it places long-form copy before the primary inventory task; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "typographyCraft": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Editorial identity narrative direction addresses typographyCraft because it places long-form copy before the primary inventory task; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "colorMaterialIconography": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Editorial identity narrative direction addresses colorMaterialIconography because it places long-form copy before the primary inventory task; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "nativeAppleBehavior": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Editorial identity narrative direction addresses nativeAppleBehavior because it places long-form copy before the primary inventory task; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "interactionDelight": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Editorial identity narrative direction addresses interactionDelight because it places long-form copy before the primary inventory task; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "accessibilityRtlResilience": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Editorial identity narrative direction addresses accessibilityRtlResilience because it places long-form copy before the primary inventory task; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "reachableStateCompleteness": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Editorial identity narrative direction addresses reachableStateCompleteness because it places long-form copy before the primary inventory task; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "motionMeaning": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Editorial identity narrative direction addresses motionMeaning because it places long-form copy before the primary inventory task; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "animationCraft": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Editorial identity narrative direction addresses animationCraft because it places long-form copy before the primary inventory task; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "performanceFeasibility": {
+            "status": "fail",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Editorial identity narrative direction addresses performanceFeasibility because it places long-form copy before the primary inventory task; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "migrationSafety": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Editorial identity narrative direction addresses migrationSafety because it places long-form copy before the primary inventory task; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "antiGenericity": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Editorial identity narrative direction addresses antiGenericity because it places long-form copy before the primary inventory task; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "longTermProductLeverage": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Editorial identity narrative direction addresses longTermProductLeverage because it places long-form copy before the primary inventory task; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          }
+        }
+      },
+      {
+        "conceptId": "chronological-stream",
+        "dimensions": {
+          "taskClarity": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Chronological activity stream direction addresses taskClarity because it uses more vertical space for larger listing details; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "productDnaFit": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Chronological activity stream direction addresses productDnaFit because it uses more vertical space for larger listing details; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "informationArchitecture": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Chronological activity stream direction addresses informationArchitecture because it uses more vertical space for larger listing details; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "visualHierarchy": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Chronological activity stream direction addresses visualHierarchy because it uses more vertical space for larger listing details; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "typographyCraft": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Chronological activity stream direction addresses typographyCraft because it uses more vertical space for larger listing details; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "colorMaterialIconography": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Chronological activity stream direction addresses colorMaterialIconography because it uses more vertical space for larger listing details; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "nativeAppleBehavior": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Chronological activity stream direction addresses nativeAppleBehavior because it uses more vertical space for larger listing details; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "interactionDelight": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Chronological activity stream direction addresses interactionDelight because it uses more vertical space for larger listing details; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "accessibilityRtlResilience": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Chronological activity stream direction addresses accessibilityRtlResilience because it uses more vertical space for larger listing details; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "reachableStateCompleteness": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Chronological activity stream direction addresses reachableStateCompleteness because it uses more vertical space for larger listing details; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "motionMeaning": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Chronological activity stream direction addresses motionMeaning because it uses more vertical space for larger listing details; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "animationCraft": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Chronological activity stream direction addresses animationCraft because it uses more vertical space for larger listing details; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "performanceFeasibility": {
+            "status": "fail",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Chronological activity stream direction addresses performanceFeasibility because it uses more vertical space for larger listing details; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "migrationSafety": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Chronological activity stream direction addresses migrationSafety because it uses more vertical space for larger listing details; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "antiGenericity": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Chronological activity stream direction addresses antiGenericity because it uses more vertical space for larger listing details; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "longTermProductLeverage": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Chronological activity stream direction addresses longTermProductLeverage because it uses more vertical space for larger listing details; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          }
+        }
+      },
+      {
+        "conceptId": "category-sliced",
+        "dimensions": {
+          "taskClarity": {
+            "status": "fail",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Category-sliced pet portfolio direction addresses taskClarity because it adds local filter state for mixed inventories; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "productDnaFit": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Category-sliced pet portfolio direction addresses productDnaFit because it adds local filter state for mixed inventories; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "informationArchitecture": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Category-sliced pet portfolio direction addresses informationArchitecture because it adds local filter state for mixed inventories; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "visualHierarchy": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Category-sliced pet portfolio direction addresses visualHierarchy because it adds local filter state for mixed inventories; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "typographyCraft": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Category-sliced pet portfolio direction addresses typographyCraft because it adds local filter state for mixed inventories; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "colorMaterialIconography": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Category-sliced pet portfolio direction addresses colorMaterialIconography because it adds local filter state for mixed inventories; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "nativeAppleBehavior": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Category-sliced pet portfolio direction addresses nativeAppleBehavior because it adds local filter state for mixed inventories; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "interactionDelight": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Category-sliced pet portfolio direction addresses interactionDelight because it adds local filter state for mixed inventories; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "accessibilityRtlResilience": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Category-sliced pet portfolio direction addresses accessibilityRtlResilience because it adds local filter state for mixed inventories; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "reachableStateCompleteness": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Category-sliced pet portfolio direction addresses reachableStateCompleteness because it adds local filter state for mixed inventories; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "motionMeaning": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Category-sliced pet portfolio direction addresses motionMeaning because it adds local filter state for mixed inventories; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "animationCraft": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Category-sliced pet portfolio direction addresses animationCraft because it adds local filter state for mixed inventories; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "performanceFeasibility": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Category-sliced pet portfolio direction addresses performanceFeasibility because it adds local filter state for mixed inventories; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "migrationSafety": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Category-sliced pet portfolio direction addresses migrationSafety because it adds local filter state for mixed inventories; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "antiGenericity": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Category-sliced pet portfolio direction addresses antiGenericity because it adds local filter state for mixed inventories; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "longTermProductLeverage": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Category-sliced pet portfolio direction addresses longTermProductLeverage because it adds local filter state for mixed inventories; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          }
+        }
+      },
+      {
+        "conceptId": "featured-listing",
+        "dimensions": {
+          "taskClarity": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Featured latest listing direction addresses taskClarity because it promotes the newest item without a pinning contract; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "productDnaFit": {
+            "status": "fail",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Featured latest listing direction addresses productDnaFit because it promotes the newest item without a pinning contract; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "informationArchitecture": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Featured latest listing direction addresses informationArchitecture because it promotes the newest item without a pinning contract; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "visualHierarchy": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Featured latest listing direction addresses visualHierarchy because it promotes the newest item without a pinning contract; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "typographyCraft": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Featured latest listing direction addresses typographyCraft because it promotes the newest item without a pinning contract; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "colorMaterialIconography": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Featured latest listing direction addresses colorMaterialIconography because it promotes the newest item without a pinning contract; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "nativeAppleBehavior": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Featured latest listing direction addresses nativeAppleBehavior because it promotes the newest item without a pinning contract; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "interactionDelight": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Featured latest listing direction addresses interactionDelight because it promotes the newest item without a pinning contract; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "accessibilityRtlResilience": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Featured latest listing direction addresses accessibilityRtlResilience because it promotes the newest item without a pinning contract; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "reachableStateCompleteness": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Featured latest listing direction addresses reachableStateCompleteness because it promotes the newest item without a pinning contract; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "motionMeaning": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Featured latest listing direction addresses motionMeaning because it promotes the newest item without a pinning contract; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "animationCraft": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Featured latest listing direction addresses animationCraft because it promotes the newest item without a pinning contract; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "performanceFeasibility": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Featured latest listing direction addresses performanceFeasibility because it promotes the newest item without a pinning contract; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "migrationSafety": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Featured latest listing direction addresses migrationSafety because it promotes the newest item without a pinning contract; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "antiGenericity": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Featured latest listing direction addresses antiGenericity because it promotes the newest item without a pinning contract; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          },
+          "longTermProductLeverage": {
+            "status": "pass",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header",
+              "universal-cell-owner-fetch"
+            ],
+            "observation": "The Featured latest listing direction addresses longTermProductLeverage because it promotes the newest item without a pinning contract; this tradeoff was compared against the public advertiser identity, current PetAd data and the preserved Universal Cell contract."
+          }
+        }
+      }
+    ],
+    "selectedConceptId": "identity-first",
+    "rejectedConcepts": [
+      {
+        "conceptId": "catalog-first",
+        "rationale": "The compact strip accelerates inventory access but hides the biography after the first listing rows; the identity-first masthead gives stronger advertiser context without a large height penalty."
+      },
+      {
+        "conceptId": "editorial-profile",
+        "rationale": "The full narrative front-loads optional biography and delays listings; the current public schema and typical marketplace visit do not justify that reading cost."
+      },
+      {
+        "conceptId": "chronological-stream",
+        "rationale": "Full-width rows improve detail legibility but reduce the number of visible pets and increase vertical scanning for a portfolio task."
+      },
+      {
+        "conceptId": "category-sliced",
+        "rationale": "A category selector adds a new interaction and empty-filter state that is not justified for users with one or two public pet ads."
+      },
+      {
+        "conceptId": "featured-listing",
+        "rationale": "A promoted latest listing introduces unequal emphasis and a featured-item concept where chronological inventory is more transparent."
+      }
+    ],
+    "rationale": "Identity-first wins the trust-versus-discovery tradeoff: the advertiser is immediately recognizable, the biography stays concise, the first public listing follows without a tab or extra filter, and the implementation uses only existing public data and navigation owners."
+  },
+  "explorationLog": [
+    {
+      "round": 1,
+      "conceptIds": [
+        "identity-first",
+        "catalog-first"
+      ],
+      "marginalValue": "high",
+      "unresolvedQuestions": [
+        "Does the identity masthead delay the first listing on the physical device?",
+        "Does deferring About reduce trust for new advertisers?"
+      ],
+      "rationale": "The first round separated identity-led trust from inventory-led speed, exposing the main tradeoff between recognizing the advertiser and reaching another pet listing."
+    },
+    {
+      "round": 2,
+      "conceptIds": [
+        "editorial-profile",
+        "chronological-stream"
+      ],
+      "marginalValue": "high",
+      "unresolvedQuestions": [
+        "Will long biographies bury listings?",
+        "Does a one-column stream improve listing detail comprehension enough to justify extra scrolling?"
+      ],
+      "rationale": "The second round changed the reading topology rather than styling: narrative-first and chronological stream create different scanning behavior from a compact identity-plus-gallery structure."
+    },
+    {
+      "round": 3,
+      "conceptIds": [
+        "category-sliced",
+        "featured-listing"
+      ],
+      "marginalValue": "low",
+      "unresolvedQuestions": [],
+      "rationale": "The third round tested two additional inventory mechanisms. Local filters add state and viewport cost for users with few listings; a featured latest ad adds hierarchy without a user-controlled pin contract. Their marginal value is lower than the simpler identity-first gallery."
+    }
+  ],
+  "qualityPacket": {
+    "conceptId": "identity-first",
+    "evidenceIds": [
+      "universal-cell-renderer",
+      "universal-cell-provider-header",
+      "universal-cell-owner-fetch",
+      "pet-ad-model-and-owner-id",
+      "pet-ad-manager-public-query",
+      "pet-ad-public-read-firestore-rules",
+      "public-user-profiles-schema-and-rules",
+      "pet-ad-viewer-navigation",
+      "pp-design-system-and-localization"
+    ],
+    "lensFindings": {
+      "first-principles": {
+        "status": "pass",
+        "observation": "The profile is a public advertiser identity and inventory viewer, not an editable account screen or a generic social feed.",
+        "evidenceIds": [
+          "universal-cell-renderer",
+          "universal-cell-provider-header",
+          "universal-cell-owner-fetch",
+          "pet-ad-model-and-owner-id"
+        ]
+      },
+      "category-invention": {
+        "status": "pass",
+        "observation": "PetAd.ownerID connects the source advertisement to one public owner profile and its eligible active pet inventory.",
+        "evidenceIds": [
+          "universal-cell-renderer",
+          "universal-cell-provider-header",
+          "universal-cell-owner-fetch",
+          "pet-ad-model-and-owner-id"
+        ]
+      },
+      "cross-domain-transfer": {
+        "status": "pass",
+        "observation": "Host identity continuity is adapted without ratings or tenure, while seller storytelling is reduced to fields the public projection actually supplies.",
+        "evidenceIds": [
+          "universal-cell-renderer",
+          "universal-cell-provider-header",
+          "universal-cell-owner-fetch",
+          "pet-ad-model-and-owner-id"
+        ]
+      },
+      "art-direction": {
+        "status": "pass",
+        "observation": "A compact portrait masthead and calm listing gallery establish one dominant anchor without decorative gradients, glass or redundant badges.",
+        "evidenceIds": [
+          "universal-cell-renderer",
+          "universal-cell-provider-header",
+          "universal-cell-owner-fetch",
+          "pet-ad-model-and-owner-id"
+        ]
+      },
+      "optical-composition": {
+        "status": "pass",
+        "observation": "The back control, identity masthead, section heading and first listing follow a single vertical reading path with controlled spacing.",
+        "evidenceIds": [
+          "universal-cell-renderer",
+          "universal-cell-provider-header",
+          "universal-cell-owner-fetch",
+          "pet-ad-model-and-owner-id"
+        ]
+      },
+      "typography": {
+        "status": "pass",
+        "observation": "Beiruti relative text styles preserve a clear display-name, biography, listing-title and price hierarchy across accessibility sizes.",
+        "evidenceIds": [
+          "universal-cell-renderer",
+          "universal-cell-provider-header",
+          "universal-cell-owner-fetch",
+          "pet-ad-model-and-owner-id"
+        ]
+      },
+      "signature-interaction": {
+        "status": "pass",
+        "observation": "The advertiser entry row is the direct source-owned route from a PetAd to the advertiser's public profile.",
+        "evidenceIds": [
+          "universal-cell-renderer",
+          "universal-cell-provider-header",
+          "universal-cell-owner-fetch",
+          "pet-ad-model-and-owner-id"
+        ]
+      },
+      "native-craft": {
+        "status": "pass",
+        "observation": "SwiftUI lazy media and UIKit hosting preserve the existing app navigation and image cache ownership.",
+        "evidenceIds": [
+          "universal-cell-renderer",
+          "universal-cell-provider-header",
+          "universal-cell-owner-fetch",
+          "pet-ad-model-and-owner-id"
+        ]
+      },
+      "accessibility": {
+        "status": "pass",
+        "observation": "Logical alignment, 44pt controls, meaningful labels, one-column large-text reflow and Reduce Motion preserve task access.",
+        "evidenceIds": [
+          "universal-cell-renderer",
+          "universal-cell-provider-header",
+          "universal-cell-owner-fetch",
+          "pet-ad-model-and-owner-id"
+        ]
+      },
+      "adversarial-critique": {
+        "status": "pass",
+        "observation": "Private UsersCol fields, unverified ratings, contact actions, manual pins and unsupported profile metrics are explicitly rejected.",
+        "evidenceIds": [
+          "universal-cell-renderer",
+          "universal-cell-provider-header",
+          "universal-cell-owner-fetch",
+          "pet-ad-model-and-owner-id"
+        ]
+      }
+    },
+    "journeys": [
+      {
+        "conceptId": "identity-first",
+        "nodes": [
+          {
+            "id": "e",
+            "role": "entry",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "c",
+            "role": "context",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "t",
+            "role": "task",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "a",
+            "role": "action",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "r",
+            "role": "recovery",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "z",
+            "role": "completion",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "e",
+            "to": "c",
+            "type": "progress"
+          },
+          {
+            "from": "c",
+            "to": "t",
+            "type": "progress"
+          },
+          {
+            "from": "t",
+            "to": "a",
+            "type": "progress"
+          },
+          {
+            "from": "a",
+            "to": "r",
+            "type": "failure"
+          },
+          {
+            "from": "r",
+            "to": "a",
+            "type": "retry"
+          },
+          {
+            "from": "a",
+            "to": "z",
+            "type": "success"
+          }
+        ]
+      },
+      {
+        "conceptId": "catalog-first",
+        "nodes": [
+          {
+            "id": "e",
+            "role": "entry",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "t1",
+            "role": "task",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "t2",
+            "role": "task",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "a",
+            "role": "action",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "r",
+            "role": "recovery",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "z",
+            "role": "completion",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "e",
+            "to": "t1",
+            "type": "progress"
+          },
+          {
+            "from": "t1",
+            "to": "t2",
+            "type": "progress"
+          },
+          {
+            "from": "t2",
+            "to": "a",
+            "type": "progress"
+          },
+          {
+            "from": "a",
+            "to": "r",
+            "type": "failure"
+          },
+          {
+            "from": "r",
+            "to": "a",
+            "type": "retry"
+          },
+          {
+            "from": "a",
+            "to": "z",
+            "type": "success"
+          }
+        ]
+      },
+      {
+        "conceptId": "editorial-profile",
+        "nodes": [
+          {
+            "id": "e",
+            "role": "entry",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "c",
+            "role": "context",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "d",
+            "role": "detail",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "t",
+            "role": "task",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "a1",
+            "role": "action",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "a2",
+            "role": "action",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "r",
+            "role": "recovery",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "z",
+            "role": "completion",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "e",
+            "to": "c",
+            "type": "progress"
+          },
+          {
+            "from": "c",
+            "to": "d",
+            "type": "progress"
+          },
+          {
+            "from": "d",
+            "to": "t",
+            "type": "progress"
+          },
+          {
+            "from": "t",
+            "to": "a1",
+            "type": "progress"
+          },
+          {
+            "from": "t",
+            "to": "a2",
+            "type": "progress"
+          },
+          {
+            "from": "a1",
+            "to": "r",
+            "type": "failure"
+          },
+          {
+            "from": "a2",
+            "to": "r",
+            "type": "failure"
+          },
+          {
+            "from": "r",
+            "to": "a1",
+            "type": "retry"
+          },
+          {
+            "from": "r",
+            "to": "a2",
+            "type": "retry"
+          },
+          {
+            "from": "a1",
+            "to": "z",
+            "type": "success"
+          },
+          {
+            "from": "a2",
+            "to": "z",
+            "type": "success"
+          }
+        ]
+      },
+      {
+        "conceptId": "chronological-stream",
+        "nodes": [
+          {
+            "id": "e",
+            "role": "entry",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "t1",
+            "role": "task",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "t2",
+            "role": "task",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "a",
+            "role": "action",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "r",
+            "role": "recovery",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "z",
+            "role": "completion",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "e",
+            "to": "t1",
+            "type": "progress"
+          },
+          {
+            "from": "t1",
+            "to": "t2",
+            "type": "progress"
+          },
+          {
+            "from": "t1",
+            "to": "a",
+            "type": "progress"
+          },
+          {
+            "from": "t2",
+            "to": "a",
+            "type": "progress"
+          },
+          {
+            "from": "a",
+            "to": "r",
+            "type": "failure"
+          },
+          {
+            "from": "r",
+            "to": "a",
+            "type": "retry"
+          },
+          {
+            "from": "a",
+            "to": "z",
+            "type": "success"
+          }
+        ]
+      },
+      {
+        "conceptId": "category-sliced",
+        "nodes": [
+          {
+            "id": "e",
+            "role": "entry",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "t",
+            "role": "task",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "a1",
+            "role": "action",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "a2",
+            "role": "action",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "r1",
+            "role": "recovery",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "r2",
+            "role": "recovery",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "z",
+            "role": "completion",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "e",
+            "to": "t",
+            "type": "progress"
+          },
+          {
+            "from": "t",
+            "to": "a1",
+            "type": "progress"
+          },
+          {
+            "from": "t",
+            "to": "a2",
+            "type": "progress"
+          },
+          {
+            "from": "a1",
+            "to": "r1",
+            "type": "failure"
+          },
+          {
+            "from": "r1",
+            "to": "a1",
+            "type": "retry"
+          },
+          {
+            "from": "a2",
+            "to": "r2",
+            "type": "failure"
+          },
+          {
+            "from": "r2",
+            "to": "a2",
+            "type": "retry"
+          },
+          {
+            "from": "a1",
+            "to": "z",
+            "type": "success"
+          },
+          {
+            "from": "a2",
+            "to": "z",
+            "type": "success"
+          }
+        ]
+      },
+      {
+        "conceptId": "featured-listing",
+        "nodes": [
+          {
+            "id": "e",
+            "role": "entry",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "t1",
+            "role": "task",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "t2",
+            "role": "task",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "t3",
+            "role": "task",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "a",
+            "role": "action",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "r",
+            "role": "recovery",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          },
+          {
+            "id": "z",
+            "role": "completion",
+            "evidenceIds": [
+              "universal-cell-renderer",
+              "universal-cell-provider-header"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "e",
+            "to": "t1",
+            "type": "progress"
+          },
+          {
+            "from": "t1",
+            "to": "t2",
+            "type": "progress"
+          },
+          {
+            "from": "t2",
+            "to": "t3",
+            "type": "progress"
+          },
+          {
+            "from": "t3",
+            "to": "a",
+            "type": "progress"
+          },
+          {
+            "from": "a",
+            "to": "r",
+            "type": "failure"
+          },
+          {
+            "from": "r",
+            "to": "a",
+            "type": "retry"
+          },
+          {
+            "from": "a",
+            "to": "z",
+            "type": "success"
+          }
+        ]
+      }
+    ],
+    "composition": {
+      "viewport": {
+        "width": 428,
+        "height": 926
+      },
+      "controls": [
+        {
+          "id": "profile-back",
+          "role": "secondary",
+          "x": 16,
+          "y": 64,
+          "width": 44,
+          "height": 44
+        },
+        {
+          "id": "open-first-public-listing",
+          "role": "primary",
+          "x": 16,
+          "y": 510,
+          "width": 188,
+          "height": 180
+        }
+      ],
+      "textPairs": [
+        {
+          "id": "light-primary",
+          "foreground": "#222222",
+          "background": "#FFFFFF",
+          "large": false
+        },
+        {
+          "id": "light-secondary",
+          "foreground": "#626262",
+          "background": "#FFFFFF",
+          "large": false
+        },
+        {
+          "id": "dark-primary",
+          "foreground": "#F5F5F5",
+          "background": "#121212",
+          "large": false
+        },
+        {
+          "id": "dark-secondary",
+          "foreground": "#B8B8B8",
+          "background": "#121212",
+          "large": false
+        }
+      ]
+    }
+  },
+  "apexCraft": {
+    "screenType": "detail",
+    "signature": {
+      "mechanism": "A source-bound identity masthead establishes the advertiser, then hands attention directly to a browsable gallery of eligible public pet advertisements.",
+      "benefit": "Visitors can recognize who owns the original ad, understand the limited public identity information and discover other active pets without switching to a seller storefront or editing profile.",
+      "falsifier": "If catalog-first provides equal advertiser recognition while opening a second public pet listing faster and without losing accessibility or identity context, the masthead should be shortened or rejected.",
+      "sourceEvidenceIds": [
+        "universal-cell-renderer",
+        "universal-cell-provider-header",
+        "universal-cell-owner-fetch",
+        "pet-ad-model-and-owner-id",
+        "pet-ad-manager-public-query",
+        "pet-ad-public-read-firestore-rules",
+        "public-user-profiles-schema-and-rules",
+        "pet-ad-viewer-navigation",
+        "pp-design-system-and-localization"
+      ]
+    },
+    "actions": [
+      {
+        "id": "back",
+        "semanticKey": "profile.back",
+        "primary": false,
+        "sourceEvidenceIds": [
+          "universal-cell-renderer",
+          "pet-ad-viewer-navigation"
+        ]
+      },
+      {
+        "id": "open-listing",
+        "semanticKey": "profile.open-public-listing",
+        "primary": true,
+        "sourceEvidenceIds": [
+          "pet-ad-model-and-owner-id",
+          "pet-ad-viewer-navigation"
+        ]
+      }
+    ],
+    "variants": [
+      {
+        "id": "ltr-light-1",
+        "direction": "ltr",
+        "theme": "light",
+        "fontScale": 1,
+        "viewport": {
+          "width": 428,
+          "height": 926
+        },
+        "safeArea": {
+          "x": 0,
+          "y": 59,
+          "width": 428,
+          "height": 833
+        },
+        "content": {
+          "x": 16,
+          "y": 75,
+          "width": 396,
+          "height": 800
+        },
+        "controls": [
+          {
+            "id": "back-control",
+            "actionId": "back",
+            "x": 16,
+            "y": 64,
+            "width": 44,
+            "height": 44
+          },
+          {
+            "id": "listing-control",
+            "actionId": "open-listing",
+            "x": 16,
+            "y": 510,
+            "width": 188,
+            "height": 180
+          }
+        ],
+        "data": [
+          {
+            "id": "identity",
+            "semanticKey": "public.identity",
+            "sourceEvidenceIds": [
+              "public-user-profiles-schema-and-rules"
+            ]
+          },
+          {
+            "id": "listing",
+            "semanticKey": "public.pet-ad",
+            "sourceEvidenceIds": [
+              "pet-ad-model-and-owner-id",
+              "pet-ad-manager-public-query"
+            ]
+          }
+        ],
+        "text": [
+          {
+            "id": "primary",
+            "fontSize": 24,
+            "lineHeight": 30,
+            "foreground": "#222222",
+            "background": "#FFFFFF"
+          },
+          {
+            "id": "secondary",
+            "fontSize": 15,
+            "lineHeight": 22,
+            "foreground": "#626262",
+            "background": "#FFFFFF"
+          }
+        ]
+      },
+      {
+        "id": "ltr-light-2",
+        "direction": "ltr",
+        "theme": "light",
+        "fontScale": 2,
+        "viewport": {
+          "width": 428,
+          "height": 926
+        },
+        "safeArea": {
+          "x": 0,
+          "y": 59,
+          "width": 428,
+          "height": 833
+        },
+        "content": {
+          "x": 16,
+          "y": 75,
+          "width": 396,
+          "height": 800
+        },
+        "controls": [
+          {
+            "id": "back-control",
+            "actionId": "back",
+            "x": 16,
+            "y": 64,
+            "width": 44,
+            "height": 44
+          },
+          {
+            "id": "listing-control",
+            "actionId": "open-listing",
+            "x": 16,
+            "y": 510,
+            "width": 188,
+            "height": 180
+          }
+        ],
+        "data": [
+          {
+            "id": "identity",
+            "semanticKey": "public.identity",
+            "sourceEvidenceIds": [
+              "public-user-profiles-schema-and-rules"
+            ]
+          },
+          {
+            "id": "listing",
+            "semanticKey": "public.pet-ad",
+            "sourceEvidenceIds": [
+              "pet-ad-model-and-owner-id",
+              "pet-ad-manager-public-query"
+            ]
+          }
+        ],
+        "text": [
+          {
+            "id": "primary",
+            "fontSize": 31,
+            "lineHeight": 40,
+            "foreground": "#222222",
+            "background": "#FFFFFF"
+          },
+          {
+            "id": "secondary",
+            "fontSize": 20,
+            "lineHeight": 28,
+            "foreground": "#626262",
+            "background": "#FFFFFF"
+          }
+        ]
+      },
+      {
+        "id": "ltr-dark-1",
+        "direction": "ltr",
+        "theme": "dark",
+        "fontScale": 1,
+        "viewport": {
+          "width": 428,
+          "height": 926
+        },
+        "safeArea": {
+          "x": 0,
+          "y": 59,
+          "width": 428,
+          "height": 833
+        },
+        "content": {
+          "x": 16,
+          "y": 75,
+          "width": 396,
+          "height": 800
+        },
+        "controls": [
+          {
+            "id": "back-control",
+            "actionId": "back",
+            "x": 16,
+            "y": 64,
+            "width": 44,
+            "height": 44
+          },
+          {
+            "id": "listing-control",
+            "actionId": "open-listing",
+            "x": 16,
+            "y": 510,
+            "width": 188,
+            "height": 180
+          }
+        ],
+        "data": [
+          {
+            "id": "identity",
+            "semanticKey": "public.identity",
+            "sourceEvidenceIds": [
+              "public-user-profiles-schema-and-rules"
+            ]
+          },
+          {
+            "id": "listing",
+            "semanticKey": "public.pet-ad",
+            "sourceEvidenceIds": [
+              "pet-ad-model-and-owner-id",
+              "pet-ad-manager-public-query"
+            ]
+          }
+        ],
+        "text": [
+          {
+            "id": "primary",
+            "fontSize": 24,
+            "lineHeight": 30,
+            "foreground": "#F5F5F5",
+            "background": "#121212"
+          },
+          {
+            "id": "secondary",
+            "fontSize": 15,
+            "lineHeight": 22,
+            "foreground": "#B8B8B8",
+            "background": "#121212"
+          }
+        ]
+      },
+      {
+        "id": "ltr-dark-2",
+        "direction": "ltr",
+        "theme": "dark",
+        "fontScale": 2,
+        "viewport": {
+          "width": 428,
+          "height": 926
+        },
+        "safeArea": {
+          "x": 0,
+          "y": 59,
+          "width": 428,
+          "height": 833
+        },
+        "content": {
+          "x": 16,
+          "y": 75,
+          "width": 396,
+          "height": 800
+        },
+        "controls": [
+          {
+            "id": "back-control",
+            "actionId": "back",
+            "x": 16,
+            "y": 64,
+            "width": 44,
+            "height": 44
+          },
+          {
+            "id": "listing-control",
+            "actionId": "open-listing",
+            "x": 16,
+            "y": 510,
+            "width": 188,
+            "height": 180
+          }
+        ],
+        "data": [
+          {
+            "id": "identity",
+            "semanticKey": "public.identity",
+            "sourceEvidenceIds": [
+              "public-user-profiles-schema-and-rules"
+            ]
+          },
+          {
+            "id": "listing",
+            "semanticKey": "public.pet-ad",
+            "sourceEvidenceIds": [
+              "pet-ad-model-and-owner-id",
+              "pet-ad-manager-public-query"
+            ]
+          }
+        ],
+        "text": [
+          {
+            "id": "primary",
+            "fontSize": 31,
+            "lineHeight": 40,
+            "foreground": "#F5F5F5",
+            "background": "#121212"
+          },
+          {
+            "id": "secondary",
+            "fontSize": 20,
+            "lineHeight": 28,
+            "foreground": "#B8B8B8",
+            "background": "#121212"
+          }
+        ]
+      },
+      {
+        "id": "rtl-light-1",
+        "direction": "rtl",
+        "theme": "light",
+        "fontScale": 1,
+        "viewport": {
+          "width": 428,
+          "height": 926
+        },
+        "safeArea": {
+          "x": 0,
+          "y": 59,
+          "width": 428,
+          "height": 833
+        },
+        "content": {
+          "x": 16,
+          "y": 75,
+          "width": 396,
+          "height": 800
+        },
+        "controls": [
+          {
+            "id": "back-control",
+            "actionId": "back",
+            "x": 368,
+            "y": 64,
+            "width": 44,
+            "height": 44
+          },
+          {
+            "id": "listing-control",
+            "actionId": "open-listing",
+            "x": 224,
+            "y": 510,
+            "width": 188,
+            "height": 180
+          }
+        ],
+        "data": [
+          {
+            "id": "identity",
+            "semanticKey": "public.identity",
+            "sourceEvidenceIds": [
+              "public-user-profiles-schema-and-rules"
+            ]
+          },
+          {
+            "id": "listing",
+            "semanticKey": "public.pet-ad",
+            "sourceEvidenceIds": [
+              "pet-ad-model-and-owner-id",
+              "pet-ad-manager-public-query"
+            ]
+          }
+        ],
+        "text": [
+          {
+            "id": "primary",
+            "fontSize": 24,
+            "lineHeight": 30,
+            "foreground": "#222222",
+            "background": "#FFFFFF"
+          },
+          {
+            "id": "secondary",
+            "fontSize": 15,
+            "lineHeight": 22,
+            "foreground": "#626262",
+            "background": "#FFFFFF"
+          }
+        ]
+      },
+      {
+        "id": "rtl-light-2",
+        "direction": "rtl",
+        "theme": "light",
+        "fontScale": 2,
+        "viewport": {
+          "width": 428,
+          "height": 926
+        },
+        "safeArea": {
+          "x": 0,
+          "y": 59,
+          "width": 428,
+          "height": 833
+        },
+        "content": {
+          "x": 16,
+          "y": 75,
+          "width": 396,
+          "height": 800
+        },
+        "controls": [
+          {
+            "id": "back-control",
+            "actionId": "back",
+            "x": 368,
+            "y": 64,
+            "width": 44,
+            "height": 44
+          },
+          {
+            "id": "listing-control",
+            "actionId": "open-listing",
+            "x": 224,
+            "y": 510,
+            "width": 188,
+            "height": 180
+          }
+        ],
+        "data": [
+          {
+            "id": "identity",
+            "semanticKey": "public.identity",
+            "sourceEvidenceIds": [
+              "public-user-profiles-schema-and-rules"
+            ]
+          },
+          {
+            "id": "listing",
+            "semanticKey": "public.pet-ad",
+            "sourceEvidenceIds": [
+              "pet-ad-model-and-owner-id",
+              "pet-ad-manager-public-query"
+            ]
+          }
+        ],
+        "text": [
+          {
+            "id": "primary",
+            "fontSize": 31,
+            "lineHeight": 40,
+            "foreground": "#222222",
+            "background": "#FFFFFF"
+          },
+          {
+            "id": "secondary",
+            "fontSize": 20,
+            "lineHeight": 28,
+            "foreground": "#626262",
+            "background": "#FFFFFF"
+          }
+        ]
+      },
+      {
+        "id": "rtl-dark-1",
+        "direction": "rtl",
+        "theme": "dark",
+        "fontScale": 1,
+        "viewport": {
+          "width": 428,
+          "height": 926
+        },
+        "safeArea": {
+          "x": 0,
+          "y": 59,
+          "width": 428,
+          "height": 833
+        },
+        "content": {
+          "x": 16,
+          "y": 75,
+          "width": 396,
+          "height": 800
+        },
+        "controls": [
+          {
+            "id": "back-control",
+            "actionId": "back",
+            "x": 368,
+            "y": 64,
+            "width": 44,
+            "height": 44
+          },
+          {
+            "id": "listing-control",
+            "actionId": "open-listing",
+            "x": 224,
+            "y": 510,
+            "width": 188,
+            "height": 180
+          }
+        ],
+        "data": [
+          {
+            "id": "identity",
+            "semanticKey": "public.identity",
+            "sourceEvidenceIds": [
+              "public-user-profiles-schema-and-rules"
+            ]
+          },
+          {
+            "id": "listing",
+            "semanticKey": "public.pet-ad",
+            "sourceEvidenceIds": [
+              "pet-ad-model-and-owner-id",
+              "pet-ad-manager-public-query"
+            ]
+          }
+        ],
+        "text": [
+          {
+            "id": "primary",
+            "fontSize": 24,
+            "lineHeight": 30,
+            "foreground": "#F5F5F5",
+            "background": "#121212"
+          },
+          {
+            "id": "secondary",
+            "fontSize": 15,
+            "lineHeight": 22,
+            "foreground": "#B8B8B8",
+            "background": "#121212"
+          }
+        ]
+      },
+      {
+        "id": "rtl-dark-2",
+        "direction": "rtl",
+        "theme": "dark",
+        "fontScale": 2,
+        "viewport": {
+          "width": 428,
+          "height": 926
+        },
+        "safeArea": {
+          "x": 0,
+          "y": 59,
+          "width": 428,
+          "height": 833
+        },
+        "content": {
+          "x": 16,
+          "y": 75,
+          "width": 396,
+          "height": 800
+        },
+        "controls": [
+          {
+            "id": "back-control",
+            "actionId": "back",
+            "x": 368,
+            "y": 64,
+            "width": 44,
+            "height": 44
+          },
+          {
+            "id": "listing-control",
+            "actionId": "open-listing",
+            "x": 224,
+            "y": 510,
+            "width": 188,
+            "height": 180
+          }
+        ],
+        "data": [
+          {
+            "id": "identity",
+            "semanticKey": "public.identity",
+            "sourceEvidenceIds": [
+              "public-user-profiles-schema-and-rules"
+            ]
+          },
+          {
+            "id": "listing",
+            "semanticKey": "public.pet-ad",
+            "sourceEvidenceIds": [
+              "pet-ad-model-and-owner-id",
+              "pet-ad-manager-public-query"
+            ]
+          }
+        ],
+        "text": [
+          {
+            "id": "primary",
+            "fontSize": 31,
+            "lineHeight": 40,
+            "foreground": "#F5F5F5",
+            "background": "#121212"
+          },
+          {
+            "id": "secondary",
+            "fontSize": 20,
+            "lineHeight": 28,
+            "foreground": "#B8B8B8",
+            "background": "#121212"
+          }
+        ]
+      }
+    ]
+  },
+  "apexComparisons": [
+    {
+      "conceptIds": [
+        "catalog-first",
+        "identity-first"
+      ],
+      "sameMechanism": false,
+      "taskDifference": "Identity-first trust profile makes the advertiser identity and its public listings the primary sequence, whereas Catalog-first compact identity changes the visitor's first decision by using a different content topology and discovery mechanism; this is a behavioral difference, not a surface styling variant.",
+      "falsifier": "If a same-viewport task test shows that Catalog-first compact identity lets shoppers identify the owner and open another eligible pet ad faster without reducing identity comprehension or accessibility, the identity-first selection must be reconsidered.",
+      "artifactPath": "pairwise/catalog-first--identity-first.json",
+      "artifactSha256": "fe2e9a66a13fcc172afd477c6e22987cb51b4f649a3c127fc679211a0270f9b1"
+    },
+    {
+      "conceptIds": [
+        "editorial-profile",
+        "identity-first"
+      ],
+      "sameMechanism": false,
+      "taskDifference": "Identity-first trust profile makes the advertiser identity and its public listings the primary sequence, whereas Editorial identity narrative changes the visitor's first decision by using a different content topology and discovery mechanism; this is a behavioral difference, not a surface styling variant.",
+      "falsifier": "If a same-viewport task test shows that Editorial identity narrative lets shoppers identify the owner and open another eligible pet ad faster without reducing identity comprehension or accessibility, the identity-first selection must be reconsidered.",
+      "artifactPath": "pairwise/editorial-profile--identity-first.json",
+      "artifactSha256": "e79b52e08acd7d2f6bfc212cb3de3a001443181066b1c77fe6dbba177781b6d5"
+    },
+    {
+      "conceptIds": [
+        "chronological-stream",
+        "identity-first"
+      ],
+      "sameMechanism": false,
+      "taskDifference": "Identity-first trust profile makes the advertiser identity and its public listings the primary sequence, whereas Chronological activity stream changes the visitor's first decision by using a different content topology and discovery mechanism; this is a behavioral difference, not a surface styling variant.",
+      "falsifier": "If a same-viewport task test shows that Chronological activity stream lets shoppers identify the owner and open another eligible pet ad faster without reducing identity comprehension or accessibility, the identity-first selection must be reconsidered.",
+      "artifactPath": "pairwise/chronological-stream--identity-first.json",
+      "artifactSha256": "e1ee1c5f500b43f03c224467e946689d4888ea77744d8603eb809dddbe269459"
+    },
+    {
+      "conceptIds": [
+        "category-sliced",
+        "identity-first"
+      ],
+      "sameMechanism": false,
+      "taskDifference": "Identity-first trust profile makes the advertiser identity and its public listings the primary sequence, whereas Category-sliced pet portfolio changes the visitor's first decision by using a different content topology and discovery mechanism; this is a behavioral difference, not a surface styling variant.",
+      "falsifier": "If a same-viewport task test shows that Category-sliced pet portfolio lets shoppers identify the owner and open another eligible pet ad faster without reducing identity comprehension or accessibility, the identity-first selection must be reconsidered.",
+      "artifactPath": "pairwise/category-sliced--identity-first.json",
+      "artifactSha256": "d43f8a90bbf28f380f26c0843c038535dc9b3172f3c9529bf3eeedbcf2e65835"
+    },
+    {
+      "conceptIds": [
+        "featured-listing",
+        "identity-first"
+      ],
+      "sameMechanism": false,
+      "taskDifference": "Identity-first trust profile makes the advertiser identity and its public listings the primary sequence, whereas Featured latest listing changes the visitor's first decision by using a different content topology and discovery mechanism; this is a behavioral difference, not a surface styling variant.",
+      "falsifier": "If a same-viewport task test shows that Featured latest listing lets shoppers identify the owner and open another eligible pet ad faster without reducing identity comprehension or accessibility, the identity-first selection must be reconsidered.",
+      "artifactPath": "pairwise/featured-listing--identity-first.json",
+      "artifactSha256": "e330084918a496f8e4fedae9e0f380aef69f693992cb5fcd33a1a446a2e07e3b"
+    },
+    {
+      "conceptIds": [
+        "catalog-first",
+        "editorial-profile"
+      ],
+      "sameMechanism": false,
+      "taskDifference": "Catalog-first compact identity makes the advertiser identity and its public listings the primary sequence, whereas Editorial identity narrative changes the visitor's first decision by using a different content topology and discovery mechanism; this is a behavioral difference, not a surface styling variant.",
+      "falsifier": "If a same-viewport task test shows that Editorial identity narrative lets shoppers identify the owner and open another eligible pet ad faster without reducing identity comprehension or accessibility, the identity-first selection must be reconsidered.",
+      "artifactPath": "pairwise/catalog-first--editorial-profile.json",
+      "artifactSha256": "74ff005e321b16e6f907979ef239c85e549a087a95b3be060dc75fce244c17f3"
+    },
+    {
+      "conceptIds": [
+        "catalog-first",
+        "chronological-stream"
+      ],
+      "sameMechanism": false,
+      "taskDifference": "Catalog-first compact identity makes the advertiser identity and its public listings the primary sequence, whereas Chronological activity stream changes the visitor's first decision by using a different content topology and discovery mechanism; this is a behavioral difference, not a surface styling variant.",
+      "falsifier": "If a same-viewport task test shows that Chronological activity stream lets shoppers identify the owner and open another eligible pet ad faster without reducing identity comprehension or accessibility, the identity-first selection must be reconsidered.",
+      "artifactPath": "pairwise/catalog-first--chronological-stream.json",
+      "artifactSha256": "b9006f1cc0ce3e0b33f242a33255d0f2a811f4f739c4bc46af1366e15ea82f69"
+    },
+    {
+      "conceptIds": [
+        "catalog-first",
+        "category-sliced"
+      ],
+      "sameMechanism": false,
+      "taskDifference": "Catalog-first compact identity makes the advertiser identity and its public listings the primary sequence, whereas Category-sliced pet portfolio changes the visitor's first decision by using a different content topology and discovery mechanism; this is a behavioral difference, not a surface styling variant.",
+      "falsifier": "If a same-viewport task test shows that Category-sliced pet portfolio lets shoppers identify the owner and open another eligible pet ad faster without reducing identity comprehension or accessibility, the identity-first selection must be reconsidered.",
+      "artifactPath": "pairwise/catalog-first--category-sliced.json",
+      "artifactSha256": "488c64f5b79a92e76a86c47b0b04adca24a2fc61f10d5843dd7177db09b4ddc5"
+    },
+    {
+      "conceptIds": [
+        "catalog-first",
+        "featured-listing"
+      ],
+      "sameMechanism": false,
+      "taskDifference": "Catalog-first compact identity makes the advertiser identity and its public listings the primary sequence, whereas Featured latest listing changes the visitor's first decision by using a different content topology and discovery mechanism; this is a behavioral difference, not a surface styling variant.",
+      "falsifier": "If a same-viewport task test shows that Featured latest listing lets shoppers identify the owner and open another eligible pet ad faster without reducing identity comprehension or accessibility, the identity-first selection must be reconsidered.",
+      "artifactPath": "pairwise/catalog-first--featured-listing.json",
+      "artifactSha256": "c665460132f730c4de86f04dced6bf917c13e8964340ae5a42c796a422a8be5c"
+    },
+    {
+      "conceptIds": [
+        "chronological-stream",
+        "editorial-profile"
+      ],
+      "sameMechanism": false,
+      "taskDifference": "Editorial identity narrative makes the advertiser identity and its public listings the primary sequence, whereas Chronological activity stream changes the visitor's first decision by using a different content topology and discovery mechanism; this is a behavioral difference, not a surface styling variant.",
+      "falsifier": "If a same-viewport task test shows that Chronological activity stream lets shoppers identify the owner and open another eligible pet ad faster without reducing identity comprehension or accessibility, the identity-first selection must be reconsidered.",
+      "artifactPath": "pairwise/chronological-stream--editorial-profile.json",
+      "artifactSha256": "a9eaf9bf901568c88617ec4a92db85a61f4d4755b4775c431750594f36e30df7"
+    },
+    {
+      "conceptIds": [
+        "category-sliced",
+        "editorial-profile"
+      ],
+      "sameMechanism": false,
+      "taskDifference": "Editorial identity narrative makes the advertiser identity and its public listings the primary sequence, whereas Category-sliced pet portfolio changes the visitor's first decision by using a different content topology and discovery mechanism; this is a behavioral difference, not a surface styling variant.",
+      "falsifier": "If a same-viewport task test shows that Category-sliced pet portfolio lets shoppers identify the owner and open another eligible pet ad faster without reducing identity comprehension or accessibility, the identity-first selection must be reconsidered.",
+      "artifactPath": "pairwise/category-sliced--editorial-profile.json",
+      "artifactSha256": "db388b4c5ffc17d4b6694bdd786c359399e45da48b3a55243b766a603c8ce875"
+    },
+    {
+      "conceptIds": [
+        "editorial-profile",
+        "featured-listing"
+      ],
+      "sameMechanism": false,
+      "taskDifference": "Editorial identity narrative makes the advertiser identity and its public listings the primary sequence, whereas Featured latest listing changes the visitor's first decision by using a different content topology and discovery mechanism; this is a behavioral difference, not a surface styling variant.",
+      "falsifier": "If a same-viewport task test shows that Featured latest listing lets shoppers identify the owner and open another eligible pet ad faster without reducing identity comprehension or accessibility, the identity-first selection must be reconsidered.",
+      "artifactPath": "pairwise/editorial-profile--featured-listing.json",
+      "artifactSha256": "5c30387fd37740e492cb62413e88bd51ac17f896b210be87a9e8e045aba96525"
+    },
+    {
+      "conceptIds": [
+        "category-sliced",
+        "chronological-stream"
+      ],
+      "sameMechanism": false,
+      "taskDifference": "Chronological activity stream makes the advertiser identity and its public listings the primary sequence, whereas Category-sliced pet portfolio changes the visitor's first decision by using a different content topology and discovery mechanism; this is a behavioral difference, not a surface styling variant.",
+      "falsifier": "If a same-viewport task test shows that Category-sliced pet portfolio lets shoppers identify the owner and open another eligible pet ad faster without reducing identity comprehension or accessibility, the identity-first selection must be reconsidered.",
+      "artifactPath": "pairwise/category-sliced--chronological-stream.json",
+      "artifactSha256": "1b90f904e6d2c0054031f2c7ffbc8329d85ed75e7c9d469bd1c4b87256482397"
+    },
+    {
+      "conceptIds": [
+        "chronological-stream",
+        "featured-listing"
+      ],
+      "sameMechanism": false,
+      "taskDifference": "Chronological activity stream makes the advertiser identity and its public listings the primary sequence, whereas Featured latest listing changes the visitor's first decision by using a different content topology and discovery mechanism; this is a behavioral difference, not a surface styling variant.",
+      "falsifier": "If a same-viewport task test shows that Featured latest listing lets shoppers identify the owner and open another eligible pet ad faster without reducing identity comprehension or accessibility, the identity-first selection must be reconsidered.",
+      "artifactPath": "pairwise/chronological-stream--featured-listing.json",
+      "artifactSha256": "bb6c7f45bc9f2b9c230c12bde776b76c8c8a835e304ce8e5c3f31ef587f55657"
+    },
+    {
+      "conceptIds": [
+        "category-sliced",
+        "featured-listing"
+      ],
+      "sameMechanism": false,
+      "taskDifference": "Category-sliced pet portfolio makes the advertiser identity and its public listings the primary sequence, whereas Featured latest listing changes the visitor's first decision by using a different content topology and discovery mechanism; this is a behavioral difference, not a surface styling variant.",
+      "falsifier": "If a same-viewport task test shows that Featured latest listing lets shoppers identify the owner and open another eligible pet ad faster without reducing identity comprehension or accessibility, the identity-first selection must be reconsidered.",
+      "artifactPath": "pairwise/category-sliced--featured-listing.json",
+      "artifactSha256": "eec37a26d7c002e1b4845214028331441615ec58cda24279f6772a7ac80f663d"
+    }
+  ],
+  "supremePacket": {
+    "request": {
+      "target": "Pure Pets iOS — Universal Cell pet-ad advertiser identity mode and dedicated public other-user profile viewer",
+      "mode": "redesign",
+      "risk": "high",
+      "budgetMinutes": 120,
+      "profile": "OMEGA"
+    },
+    "concepts": [
+      {
+        "id": "identity-first",
+        "hypothesis": "A concise identity-first masthead establishes who owns the advertisement before shoppers inspect the owner's public pet listings, improving trust without adding unsupported controls.",
+        "falsifier": "Compare task completion and backtracking when shoppers must identify the advertiser and open a second public listing; reject the masthead if it pushes the first listing below the useful viewport.",
+        "signature": {
+          "taskModel": "One screen-level back action returns to the previous surface; tapping a listing opens the canonical ad detail route.",
+          "topology": "A single identity masthead precedes a continuously browsable two-column collection of the owner's active public pet advertisements.",
+          "interaction": "The advertiser header in the originating ad becomes the direct entry point to this public identity and its active listings.",
+          "recovery": "Profile identity and listing requests resolve independently; each can retry without replacing the other or losing the UID context."
+        }
+      },
+      {
+        "id": "catalog-first",
+        "hypothesis": "Visitors arriving to inspect an advertiser's other pets may value immediate listing access more than a full biography, so a compact identity strip reduces initial scroll.",
+        "falsifier": "Measure whether visitors can correctly identify the advertiser and open a second listing without needing the deferred About disclosure; reject if the compact strip is mistaken for a store.",
+        "signature": {
+          "taskModel": "Navigation focuses on opening a listing from the first visible row; identity tap remains a secondary route back to advertiser context.",
+          "topology": "A compact identity strip is followed immediately by public listings, with secondary biography and country placed after the first inventory section.",
+          "interaction": "A compact identity strip stays pinned at the top while the visitor scans multiple listings.",
+          "recovery": "Listings can remain browsable while About loads; a failed identity read replaces the strip with a retry affordance."
+        }
+      },
+      {
+        "id": "editorial-profile",
+        "hypothesis": "A narrative-first profile may strengthen human trust for advertisers whose biography meaningfully explains animal care, ownership and context.",
+        "falsifier": "Test profiles with empty, short and long UserAbout values; reject if the listing destination becomes hard to discover or a missing biography creates a blank first screen.",
+        "signature": {
+          "taskModel": "The visitor scrolls through the identity narrative before reaching the public listings; post opening remains a detail route.",
+          "topology": "A long-form identity introduction occupies the first reading chapter; public pet ads begin only after the biography boundary.",
+          "interaction": "The transition from personal introduction to public inventory acts as the profile's main editorial boundary.",
+          "recovery": "A missing biography collapses its chapter; profile identity and listing load failures each expose separate retry states."
+        }
+      },
+      {
+        "id": "chronological-stream",
+        "hypothesis": "A chronological full-width stream can make each pet's details easier to read than a dense gallery, especially when users compare age, location and price.",
+        "falsifier": "Compare time to identify a specific pet and open the next listing on the same viewport; reject if the vertical stream doubles scrolling without improving detail comprehension.",
+        "signature": {
+          "taskModel": "Vertical reading order is primary; each row is a large detail-entry target and back returns to the same profile position.",
+          "topology": "A single vertical chronology replaces the two-column inventory gallery; each public ad receives a full-width row.",
+          "interaction": "The stream orders the advertiser's active pets by newest publication, making recency explicit.",
+          "recovery": "The stream preserves the loaded prefix if a later page fails and offers an inline retry at the failed boundary."
+        }
+      },
+      {
+        "id": "category-sliced",
+        "hypothesis": "Category slicing helps advertisers with mixed pet types make a relevant subset discoverable without forcing visitors to scan unrelated listings.",
+        "falsifier": "Test owners with one category and several categories; reject if the selector consumes more space than the discovery benefit or confuses users who only have one pet type.",
+        "signature": {
+          "taskModel": "The visitor can move between category scopes without leaving the profile; post taps enter the existing ad viewer.",
+          "topology": "Identity leads to a category-filter control, then a two-column gallery whose contents change with the selected pet category.",
+          "interaction": "The category selector changes the visible portfolio locally without starting another network request.",
+          "recovery": "An empty category offers a clear return-to-All action; query errors remain separate from a valid empty filter."
+        }
+      },
+      {
+        "id": "featured-listing",
+        "hypothesis": "Promoting the newest public ad gives visitors a fast entry into the advertiser's current activity while keeping older listings discoverable below.",
+        "falsifier": "Compare first-listing open rate and total profile browsing; reject if the featured region duplicates content, feels like paid promotion or hides other pets.",
+        "signature": {
+          "taskModel": "The first post is a deliberate featured entry; all remaining posts follow in a separate gallery.",
+          "topology": "A single newest public ad is promoted to a large feature region before the rest of the owner's listings.",
+          "interaction": "The latest public ad is surfaced once as a featured entry and is excluded from the secondary gallery.",
+          "recovery": "If the latest ad is unavailable the feature region collapses and the remaining public gallery becomes the first content."
+        }
+      }
+    ],
+    "rounds": [
+      {
+        "number": 1,
+        "conceptIds": [
+          "identity-first",
+          "catalog-first"
+        ],
+        "discovery": "The first round separated identity-led trust from inventory-led speed, exposing the main tradeoff between recognizing the advertiser and reaching another pet listing.",
+        "challenge": "Challenge identity recognition against the first-listing visibility and inventory-speed hypothesis."
+      },
+      {
+        "number": 2,
+        "conceptIds": [
+          "editorial-profile",
+          "chronological-stream"
+        ],
+        "discovery": "The second round changed the reading topology rather than styling: narrative-first and chronological stream create different scanning behavior from a compact identity-plus-gallery structure.",
+        "challenge": "Challenge narrative and chronology against scroll cost and optional public biography availability."
+      },
+      {
+        "number": 3,
+        "conceptIds": [
+          "category-sliced",
+          "featured-listing"
+        ],
+        "discovery": "The third round tested two additional inventory mechanisms. Local filters add state and viewport cost for users with few listings; a featured latest ad adds hierarchy without a user-controlled pin contract. Their marginal value is lower than the simpler identity-first gallery.",
+        "challenge": "Challenge filters and featured-item hierarchy against the simplest public-inventory reading path."
+      }
+    ],
+    "selectedId": "identity-first",
+    "rejections": [
+      {
+        "id": "catalog-first",
+        "reason": "The compact strip accelerates inventory access but hides the biography after the first listing rows; the identity-first masthead gives stronger advertiser context without a large height penalty."
+      },
+      {
+        "id": "editorial-profile",
+        "reason": "The full narrative front-loads optional biography and delays listings; the current public schema and typical marketplace visit do not justify that reading cost."
+      },
+      {
+        "id": "chronological-stream",
+        "reason": "Full-width rows improve detail legibility but reduce the number of visible pets and increase vertical scanning for a portfolio task."
+      },
+      {
+        "id": "category-sliced",
+        "reason": "A category selector adds a new interaction and empty-filter state that is not justified for users with one or two public pet ads."
+      },
+      {
+        "id": "featured-listing",
+        "reason": "A promoted latest listing introduces unequal emphasis and a featured-item concept where chronological inventory is more transparent."
+      }
+    ],
+    "findings": [
+      {
+        "division": "invention",
+        "status": "pass",
+        "observation": "Six distinct task mechanisms were compared across identity trust, inventory speed, biography disclosure, chronology, local facets and latest-listing promotion; identity-first best preserves the requested public owner relationship without adding unsupported capabilities.",
+        "artifactPath": "supreme/findings/invention.json",
+        "artifactSha256": "0cbe7eb5dbec13332d3c667b9326a63e76bba4b566c37b39c5c17b3d76b18218"
+      },
+      {
+        "division": "art",
+        "status": "pass",
+        "observation": "The selected composition uses one identity anchor, a single reading path and a two-column public listing gallery; Beiruti typography and PP semantic tokens carry hierarchy without gradients, glass or decorative chrome.",
+        "artifactPath": "supreme/findings/art.json",
+        "artifactSha256": "c2f7a904893e8e429db518e832449b2cbb428d3d78a1686c7987c73ce4542ba2"
+      },
+      {
+        "division": "human-experience",
+        "status": "pass",
+        "observation": "The advertiser header is a direct continuation from the source ad; profile and posts recover independently, and the first public listing remains immediately discoverable after identity context.",
+        "artifactPath": "supreme/findings/human-experience.json",
+        "artifactSha256": "ea0090e46efe835cab95cd76c033ab303d4419bd6c794140161a28a0e7eb2d67"
+      },
+      {
+        "division": "native-engineering",
+        "status": "pass",
+        "observation": "The owner UID is sourced from PetAd.ownerID, public identity from PublicUserProfiles, public listing eligibility from PetAdManager, and ad detail navigation from PPPetAdViewerLegacyBridge.",
+        "artifactPath": "supreme/findings/native-engineering.json",
+        "artifactSha256": "a9ca392ed2555e99624b9366401a83462e2de1e688aeb24ab304f8c02172b8c3"
+      },
+      {
+        "division": "correction",
+        "status": "pass",
+        "observation": "The implementation is isolated behind both provider flags, keeps the disabled owner row unchanged, and will be verified with source diffs, contract tests, physical-device builds and captures.",
+        "artifactPath": "supreme/findings/correction.json",
+        "artifactSha256": "53722c4748bfe87bf9b47f7d50cc45191507e90da899e1a036b50b4c9f70012b"
+      },
+      {
+        "division": "independent-proof",
+        "status": "pass",
+        "observation": "The host has no independent-agent dispatch; evidence is recorded with a sequential review fallback and no claim of independent attestation, target certification or runtime proof before device verification.",
+        "artifactPath": "supreme/findings/independent-proof.json",
+        "artifactSha256": "9e0d8a423dda26ec816eaca254008b0e03ec6b614512c27a4fef98531ba77f0f"
+      }
+    ],
+    "comparisons": [
+      {
+        "reference": "Airbnb host profile — host identity and listing context",
+        "differentiator": "Trust identity before inventory is relevant, but the Pure Pets public profile must remain grounded in PublicUserProfiles and cannot fabricate social proof.",
+        "artifactPath": "supreme/comparisons/airbnb-host-profile-host-identity-and-listing-context.json",
+        "artifactSha256": "70b7c37c182d9cba8f2ab42a35ef6725900aeb286269168f09ac5b92e6304df2"
+      },
+      {
+        "reference": "Etsy shop About section — seller narrative",
+        "differentiator": "Use a short biography inside the identity masthead rather than a separate seller-story destination that the current public schema cannot support.",
+        "artifactPath": "supreme/comparisons/etsy-shop-about-section-seller-narrative.json",
+        "artifactSha256": "21dded75e1ed7a119f7e351da751a856a337c19bf981fa653d04a2be8e61037e"
+      },
+      {
+        "reference": "Instagram profile grid reordering — curated social portfolio",
+        "differentiator": "Keep existing public ad ordering and availability semantics instead of adding an unsupported pin or manual curation state.",
+        "artifactPath": "supreme/comparisons/instagram-profile-grid-reordering-curated-social-portfolio.json",
+        "artifactSha256": "f942e08cf45eb0d10677135798b34ba0a14937b0b61454e472cf7faf29f13f3b"
+      }
+    ],
+    "sourceSnapshot": [
+      {
+        "evidenceId": "universal-cell-renderer",
+        "artifactPath": "supreme/source-snapshots/universal-cell-renderer.md",
+        "artifactSha256": "787bfca90a575ea4b47bd9f3110281454b47783852d5d006c7fb03b399084b63"
+      },
+      {
+        "evidenceId": "universal-cell-provider-header",
+        "artifactPath": "supreme/source-snapshots/universal-cell-provider-header.md",
+        "artifactSha256": "9d6df1c07e99975bfe114227837cbead19028d2a59b22c3f50114676bfd64890"
+      },
+      {
+        "evidenceId": "universal-cell-owner-fetch",
+        "artifactPath": "supreme/source-snapshots/universal-cell-owner-fetch.md",
+        "artifactSha256": "f261219867f1a9bbb7d18f1be37ab50d4d362d15112b30f7df2d4621ad3991da"
+      },
+      {
+        "evidenceId": "pet-ad-model-and-owner-id",
+        "artifactPath": "supreme/source-snapshots/pet-ad-model-and-owner-id.md",
+        "artifactSha256": "5487ae7d6826f37f9f09c84f5fbd1114ee6bd30758d487393f790b1630aa3695"
+      },
+      {
+        "evidenceId": "pet-ad-manager-public-query",
+        "artifactPath": "supreme/source-snapshots/pet-ad-manager-public-query.md",
+        "artifactSha256": "b274167ee5ab78804ed917c63bf9d977fa5c2bb2b9db15e06583b74130804bfd"
+      },
+      {
+        "evidenceId": "pet-ad-public-read-firestore-rules",
+        "artifactPath": "supreme/source-snapshots/pet-ad-public-read-firestore-rules.md",
+        "artifactSha256": "4b26cd7b4a65f62b5bac08f225f65d66f6316bbe3d4954436e8f4c557372e06d"
+      },
+      {
+        "evidenceId": "public-user-profiles-schema-and-rules",
+        "artifactPath": "supreme/source-snapshots/public-user-profiles-schema-and-rules.md",
+        "artifactSha256": "785f5d9b1c9f03259a9dfe2b8956152ef8d1dd10ac92cf861571f9787a71d576"
+      },
+      {
+        "evidenceId": "pet-ad-viewer-navigation",
+        "artifactPath": "supreme/source-snapshots/pet-ad-viewer-navigation.md",
+        "artifactSha256": "f145f6625c27de634460cff995574d869eee9155e66f8b90463ccebc6c85198d"
+      },
+      {
+        "evidenceId": "pp-design-system-and-localization",
+        "artifactPath": "supreme/source-snapshots/pp-design-system-and-localization.md",
+        "artifactSha256": "df5e4e6965862fd3d209372f87b24d5924c32308ff4cf8a4278bce8a8a60f96e"
+      },
+      {
+        "evidenceId": "connected-iphone-xcode-build-path",
+        "artifactPath": "supreme/source-snapshots/connected-iphone-xcode-build-path.md",
+        "artifactSha256": "36465939c1ceae74afe96addaec091a2b1b4f39b2282db9e1da801a7ef1e0e2a"
+      }
+    ],
+    "authorId": "GPT-6.2 creative author",
+    "reviewerId": "APEX sequential critic role",
+    "openDefects": [],
+    "binding": {
+      "scopeSha256": "b41f98ba2fb304e0492b55394e4f07332e44b0fc2e0f5731a438c2b9e8af6d5f",
+      "targetScopeSha256": "c0566a8b72ab476701ff899fcae3ae4acfed4449517113d6f51f3dd064f4142f",
+      "portfolioSha256": "8c25496bbca48516475126934af10343a01e4ecf74bd7bd8db0cabca79663830"
+    }
+  }
+}

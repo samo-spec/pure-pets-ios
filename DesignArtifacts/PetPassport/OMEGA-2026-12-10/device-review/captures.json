@@ -36,6 +36,19 @@
       "stage": "first successful build before scroll-navigation correction",
       "bytes": 713898,
       "sha256": "33f6bd88214ed9216f69db4b5b385431afacdde31f165eaf3048cb88d978b3b8"
+    },
+    {
+      "file": "passport-identity-return-ar-light-final.png",
+      "state": "identity-cover-after-scrolled-care-back",
+      "language": "ar",
+      "direction": "rtl",
+      "appearance": "light",
+      "origin": "Xcode Device Hub Screenshot control, connected physical iPhone 13 Pro Max",
+      "stage": "final successful build with page scroll correction",
+      "width": 1284,
+      "height": 2778,
+      "bytes": 716510,
+      "sha256": "a95caf54c7504837ded6dda72826713a1e7541c7ed19a50531eaa3d56779bf6d"
     }
   ],
   "unverified": [
@@ -47,5 +60,33 @@
     "performance",
     "failure injection",
     "recipient export"
+  ],
+  "finalBuild": {
+    "scheme": "Pure Pets",
+    "configuration": "Debug",
+    "destination": "SAM iPhone / iPhone 13 Pro Max",
+    "buildStartedAtLocal": "2026-12-10 18:38:13",
+    "buildSucceededAtLocal": "2026-12-10 18:38:47",
+    "durationSeconds": 33.8,
+    "warningCountReportedByXcode": 776,
+    "installSeconds": 10.0,
+    "launchPID": 29822,
+    "bundleID": "com.PB.Pure-Bird",
+    "sourceFile": "Pure Pets/MainApp/UserFiles/PetsProfiles/PPPetProfileEditorSwiftUI.swift",
+    "sourceSHA256AtFinalRead": "d03e92a4879278eef434166d69b2bb5fad60899a9cfaf104de4f68521ee6cef4"
+  },
+  "reports": [
+    {
+      "file": "xcode-final-build.txt",
+      "bytes": 2618167,
+      "sha256": "2e77a65ab8f7601d3b482249eaff65e77d1cd458d8d1b376697f232029a05d73",
+      "origin": "Xcode Report Navigator Export Text File"
+    },
+    {
+      "file": "xcode-final-launch.txt",
+      "bytes": 1624,
+      "sha256": "6d60606e2ac2c8145584cd8bf68dc05e29da89d5819b56e68da86629f97ea91c",
+      "origin": "Xcode Report Navigator Export Text File"
+    }
   ]
 }

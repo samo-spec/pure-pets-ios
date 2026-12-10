@@ -1,0 +1,11 @@
+{
+  "kind": "division",
+  "subject": "human-experience",
+  "observation": "The advertiser header is a direct continuation from the source ad; profile and posts recover independently, and the first public listing remains immediately discoverable after identity context.",
+  "sourceEvidenceIds": [
+    "universal-cell-renderer",
+    "universal-cell-provider-header",
+    "universal-cell-owner-fetch",
+    "pet-ad-model-and-owner-id"
+  ]
+}

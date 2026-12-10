@@ -25,6 +25,7 @@
 @property (nonatomic, copy) NSString *activeUserScopedListenersUID;
 @property (nonatomic, copy) NSString *pendingUserScopedListenersUID;
 @property (nonatomic, assign) BOOL didPresentNotificationBannerUITest;
+@property (nonatomic, assign) BOOL didPresentPublicProfileConceptPreview;
 
 @end
 
@@ -727,6 +728,42 @@ willConnectToSession:(UISceneSession *)session
                 NSLog(@"[NotificationUITest] Scene foreground banner fixture | presented=%@",
                       didPresent ? @"yes" : @"no");
             }];
+        });
+    }
+
+    // Temporary APEX OMEGA concept renderer. Debug-only and removed after the
+    // six same-device prototype captures are complete.
+    NSArray<NSString *> *profilePreviewArguments = NSProcessInfo.processInfo.arguments;
+    NSString *profileConceptArgument = nil;
+    for (NSString *argument in profilePreviewArguments) {
+        if ([argument hasPrefix:@"-pp-public-profile-concept-"]) {
+            profileConceptArgument = argument;
+            break;
+        }
+    }
+    NSInteger profileConceptIndex = [[profileConceptArgument componentsSeparatedByString:@"-"].lastObject integerValue];
+    if (!self.didPresentPublicProfileConceptPreview &&
+        profileConceptIndex >= 1 && profileConceptIndex <= 6) {
+        self.didPresentPublicProfileConceptPreview = YES;
+        BOOL previewRTL = ![profilePreviewArguments containsObject:@"-pp-profile-preview-ltr"];
+        BOOL previewDark = [profilePreviewArguments containsObject:@"-pp-profile-preview-dark"];
+        BOOL previewLargeText = [profilePreviewArguments containsObject:@"-pp-profile-preview-large"];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            if (!self.window ||
+                self.window.windowScene.activationState != UISceneActivationStateForegroundActive) return;
+            UIViewController *presenter = self.window.rootViewController;
+            while (presenter.presentedViewController) presenter = presenter.presentedViewController;
+            if (!presenter) return;
+            PPPublicProfileOmegaPreviewHostingController *preview =
+                [[PPPublicProfileOmegaPreviewHostingController alloc] initWithNibName:nil bundle:nil];
+            preview.conceptIndex = profileConceptIndex;
+            preview.previewRTL = previewRTL;
+            preview.previewDark = previewDark;
+            preview.previewLargeText = previewLargeText;
+            UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:preview];
+            navigation.modalPresentationStyle = UIModalPresentationFullScreen;
+            [presenter presentViewController:navigation animated:NO completion:nil];
         });
     }
 #endif

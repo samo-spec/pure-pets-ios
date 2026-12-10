@@ -44,7 +44,9 @@ check(
     "The progress meter is dynamically localized and respects Reduce Motion",
     "NumberFormatter()" in iphone
     and 'formatter.locale = Locale(identifier: Language.isRTL() ? "ar" : "en")' in iphone
-    and "reduceMotion ? nil" in header,
+    and "reduceMotion ? nil" in header
+    and 'adopt_form_progress_format' in iphone
+    and "store.totalCheckpointsCount" in iphone,
 )
 check(
     "The form is one continuous PP surface with section separators",
@@ -82,17 +84,19 @@ check(
 )
 check(
     "Picker fields use the shared 48pt PP muted surface and border treatment",
-    ".frame(maxWidth: .infinity, minHeight: 48, maxHeight: 48)" in picker
+    ".frame(maxWidth: .infinity, minHeight: 48)" in picker
     and "AdoptFormChrome.field" in picker
     and "AdoptFormChrome.border" in picker
-    and "Language.isRTL() ? \"chevron.left\" : \"chevron.right\"" in picker,
+    and "Language.isRTL() ? \"chevron.left\" : \"chevron.right\"" in picker
+    and "maxHeight: 48" not in picker,
 )
 check(
     "Save draft remains available beside the single full-width primary dock action",
     "store.saveDraft()" in dock
     and 'accessibilityIdentifier("adoptPet.saveDraftButton")' in dock
     and 'accessibilityIdentifier("adoptPet.publishButton")' in dock
-    and "minHeight: 54, maxHeight: 54" in dock,
+    and "minHeight: 54, maxHeight: 54" in dock
+    and "frame(minHeight: 44)" in dock,
 )
 check(
     "Submission still completes through the existing store callback",

@@ -1,0 +1,65 @@
+{
+  "id": "chronological-stream",
+  "name": "Chronological activity stream",
+  "composition": "The advertiser appears in a compact top identity row, followed by a vertical sequence of wide listing entries sorted newest first with larger image and readable detail.",
+  "artDirection": "A clean reading column, larger image crops, generous vertical separation and strong title-price alignment.",
+  "interaction": "Each full-width listing entry opens its ad detail; scrolling is the only content navigation beyond the profile back action.",
+  "colorMaterial": "Solid PP surfaces and a quiet separator between entries; no repeated nested cards or floating controls.",
+  "antiGenericity": {
+    "productSpecificSignals": [
+      "The stream is ordered by PetAd.postedDate/createdAt rather than social engagement.",
+      "Each row preserves pet-ad-specific title, species and price semantics.",
+      "Only active public ads belonging to the owner are eligible."
+    ]
+  },
+  "structuralSignature": {
+    "informationTopology": "A single vertical chronology replaces the two-column inventory gallery; each public ad receives a full-width row.",
+    "dominantRegion": "One listing's large photograph and its title-price pair dominate each viewport segment.",
+    "navigationFocusModel": "Vertical reading order is primary; each row is a large detail-entry target and back returns to the same profile position.",
+    "disclosureStrategy": "All listing essentials are visible inline; secondary profile information remains compact above the stream.",
+    "signatureInteraction": "The stream orders the advertiser's active pets by newest publication, making recency explicit.",
+    "motionModel": "Rows enter only as native scroll content; no stagger or scale animation competes with the photograph.",
+    "stateRecoveryModel": "The stream preserves the loaded prefix if a later page fails and offers an inline retry at the failed boundary.",
+    "adaptationModel": "The one-column structure is stable across text scales and both directions; image and text order mirror logically for RTL."
+  },
+  "invention": {
+    "hypothesis": "A chronological full-width stream can make each pet's details easier to read than a dense gallery, especially when users compare age, location and price.",
+    "counterfactual": "A two-column gallery exposes more pets at once but compresses title and metadata, increasing truncation and repeated taps.",
+    "crossDomainTransfer": "Borrow the timeline's temporal ordering from activity feeds, but use publication date rather than engagement or social ranking.",
+    "falsificationTest": "Compare time to identify a specific pet and open the next listing on the same viewport; reject if the vertical stream doubles scrolling without improving detail comprehension.",
+    "mechanisms": [
+      {
+        "id": "chronological-listing-stream",
+        "stateOwner": "PPPublicUserProfileStore owns the UID-scoped public identity and public-post loading state, including stale-request cancellation.",
+        "navigationOwner": "PPPublicUserProfileHostingController owns profile push/present/back; PPPetAdViewerLegacyBridge owns pet-ad detail navigation.",
+        "userBenefit": "Larger listing rows improve pet detail legibility and expose publication order without engagement ranking.",
+        "nativePrimitive": "SwiftUI LazyVStack with full-width AppRemoteImage rows.",
+        "integrationSeam": "Reuses PetAdManager public visibility filtering and PPPetAdViewerLegacyBridge for every row.",
+        "availability": "Uses SwiftUI and UIKit primitives already present in the iOS app, existing Beiruti fonts, PP semantic color tokens and AppRemoteImage cache.",
+        "fallback": "If the owner-filtered public query lacks an index, reuse the existing public catalogue query and filter by ownerID after public eligibility; show a retryable error if both paths fail.",
+        "validation": "Measure scroll distance, image memory and listing-selection accuracy on the connected iPhone.",
+        "sourceEvidenceIds": [
+          "universal-cell-renderer",
+          "universal-cell-provider-header",
+          "universal-cell-owner-fetch",
+          "pet-ad-model-and-owner-id",
+          "pet-ad-manager-public-query",
+          "pet-ad-public-read-firestore-rules",
+          "public-user-profiles-schema-and-rules",
+          "pet-ad-viewer-navigation",
+          "pp-design-system-and-localization"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      }
+    ],
+    "feasibility": {
+      "status": "feasible",
+      "deploymentCompatibility": "The architecture uses existing iOS app targets, existing PublicUserProfiles documents and existing pet-ad navigation; no deployment or data migration is required.",
+      "performance": "Lazy media and existing image cache keep visible image work bounded; the owner-filtered public query should be preferred with the existing public catalogue fallback documented as a potentially heavier path.",
+      "stateAndConcurrency": "A UID-generation token prevents late profile/post callbacks from replacing a newer owner; profile and post errors remain separate.",
+      "accessibilityAndRtl": "Native buttons expose 44pt targets, Beiruti Dynamic Type, logical leading/trailing layout, VoiceOver labels and a Reduce Motion alternative.",
+      "rollback": "The feature is isolated behind both provider preference gates; removing the public-profile route and its view leaves disabled pet-ad cells on their original owner-row path."
+    }
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "id": "identity-first",
+  "name": "Identity-first trust profile",
+  "composition": "A restrained navigation row leads to one compact identity masthead with portrait, name, country and a short biography; active public pet ads follow in a two-column gallery.",
+  "artDirection": "Warm PP background, one strong portrait anchor, Beiruti name hierarchy, quiet secondary text and a single small brand accent.",
+  "interaction": "The advertiser row opens this public profile; each listing tile opens the existing pet-ad viewer. No follow, message or editing actions are invented.",
+  "colorMaterial": "PP semantic background and surface tokens, hairline separators, solid surfaces and no decorative glass or gradient.",
+  "antiGenericity": {
+    "productSpecificSignals": [
+      "The profile owner is resolved from PetAd.ownerID rather than a generic account lookup.",
+      "Only PublicUserProfiles projection fields are visible; private UsersCol fields never enter the screen.",
+      "The listing gallery contains only public, active, approved, visible and unexpired pet ads."
+    ]
+  },
+  "structuralSignature": {
+    "informationTopology": "A single identity masthead precedes a continuously browsable two-column collection of the owner's active public pet advertisements.",
+    "dominantRegion": "The portrait and display name form one compact trust anchor; the public listings remain the largest region on the screen.",
+    "navigationFocusModel": "One screen-level back action returns to the previous surface; tapping a listing opens the canonical ad detail route.",
+    "disclosureStrategy": "Display name and country are always visible, biography is capped to a short readable preview, and absent fields collapse without empty placeholders.",
+    "signatureInteraction": "The advertiser header in the originating ad becomes the direct entry point to this public identity and its active listings.",
+    "motionModel": "A short opacity and low-distance rise reveals identity first, then listing tiles without staggered spectacle; Reduce Motion removes movement.",
+    "stateRecoveryModel": "Profile identity and listing requests resolve independently; each can retry without replacing the other or losing the UID context.",
+    "adaptationModel": "The gallery changes to one column at accessibility text sizes; logical alignment and back affordance mirror automatically for Arabic RTL."
+  },
+  "invention": {
+    "hypothesis": "A concise identity-first masthead establishes who owns the advertisement before shoppers inspect the owner's public pet listings, improving trust without adding unsupported controls.",
+    "counterfactual": "Removing the identity anchor and showing listings first would accelerate scanning but make the advertiser relationship less legible after a tap from a single ad.",
+    "crossDomainTransfer": "Borrow the identity-before-inventory sequence from trusted host profiles, while omitting ratings, tenure and verification claims that Pure Pets does not publicly project.",
+    "falsificationTest": "Compare task completion and backtracking when shoppers must identify the advertiser and open a second public listing; reject the masthead if it pushes the first listing below the useful viewport.",
+    "mechanisms": [
+      {
+        "id": "identity-masthead",
+        "stateOwner": "PPPublicUserProfileStore owns the UID-scoped public identity and public-post loading state, including stale-request cancellation.",
+        "navigationOwner": "PPPublicUserProfileHostingController owns profile push/present/back; PPPetAdViewerLegacyBridge owns pet-ad detail navigation.",
+        "userBenefit": "Shoppers can verify the person behind the ad before browsing their other public pet listings.",
+        "nativePrimitive": "SwiftUI VStack, AsyncImage-backed AppRemoteImage and LazyVGrid inside a UIKit UIHostingController.",
+        "integrationSeam": "New public profile view reads PublicUserProfiles and PetAdManager; Universal Cell only adds a conditional identity row.",
+        "availability": "Uses SwiftUI and UIKit primitives already present in the iOS app, existing Beiruti fonts, PP semantic color tokens and AppRemoteImage cache.",
+        "fallback": "If the owner-filtered public query lacks an index, reuse the existing public catalogue query and filter by ownerID after public eligibility; show a retryable error if both paths fail.",
+        "validation": "Capture on iPhone in RTL/LTR and light/dark; verify first listing visibility, profile owner ID and VoiceOver order.",
+        "sourceEvidenceIds": [
+          "universal-cell-renderer",
+          "universal-cell-provider-header",
+          "universal-cell-owner-fetch",
+          "pet-ad-model-and-owner-id",
+          "pet-ad-manager-public-query",
+          "pet-ad-public-read-firestore-rules",
+          "public-user-profiles-schema-and-rules",
+          "pet-ad-viewer-navigation",
+          "pp-design-system-and-localization"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      }
+    ],
+    "feasibility": {
+      "status": "feasible",
+      "deploymentCompatibility": "The architecture uses existing iOS app targets, existing PublicUserProfiles documents and existing pet-ad navigation; no deployment or data migration is required.",
+      "performance": "Lazy media and existing image cache keep visible image work bounded; the owner-filtered public query should be preferred with the existing public catalogue fallback documented as a potentially heavier path.",
+      "stateAndConcurrency": "A UID-generation token prevents late profile/post callbacks from replacing a newer owner; profile and post errors remain separate.",
+      "accessibilityAndRtl": "Native buttons expose 44pt targets, Beiruti Dynamic Type, logical leading/trailing layout, VoiceOver labels and a Reduce Motion alternative.",
+      "rollback": "The feature is isolated behind both provider preference gates; removing the public-profile route and its view leaves disabled pet-ad cells on their original owner-row path."
+    }
+  }
+}

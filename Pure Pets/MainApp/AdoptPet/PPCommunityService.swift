@@ -68,6 +68,15 @@ enum PPCommunityError: LocalizedError {
            message.localizedCaseInsensitiveContains("not available for this account or region") {
             return PPAdoptLang("community_unavailable_message")
         }
+        if message.localizedCaseInsensitiveContains("media processing or moderation is not complete") {
+            return PPAdoptLang("community_error_media_processing")
+        }
+        if message.localizedCaseInsensitiveContains("media intake is unavailable until moderation is enabled") {
+            return PPAdoptLang("community_error_media_service")
+        }
+        if message.localizedCaseInsensitiveContains("user profile was not found") {
+            return PPAdoptLang("community_error_profile_missing")
+        }
         if message.localizedCaseInsensitiveContains("processed pet image is required") ||
            message.localizedCaseInsensitiveContains("image is required") ||
            message.localizedCaseInsensitiveContains("media required") {
@@ -94,9 +103,9 @@ enum PPCommunityError: LocalizedError {
                 case .permissionDenied:
                     return PPAdoptLang("community_unavailable_message")
                 case .unavailable:
-                    return PPAdoptLang("community_error_feature_unavailable")
+                    return PPAdoptLang("community_error_service_retry")
                 case .failedPrecondition:
-                    return PPAdoptLang("community_error_feature_unavailable")
+                    return PPAdoptLang("community_error_precondition")
                 default:
                     break
                 }
@@ -416,7 +425,12 @@ final class PPCommunityService {
 
     func configuration() async throws -> PPCommunityConfiguration {
         let result = try await call("communityBrowse", payload: ["action": "configuration"])
-        return PPCommunityConfiguration(dictionary: result["configuration"] as? [String: Any] ?? [:])
+        guard let configuration = result["configuration"] as? [String: Any],
+              configuration["communityEnabled"] is Bool,
+              configuration["adoptionEnabled"] is Bool else {
+            throw PPCommunityError.invalidResponse
+        }
+        return PPCommunityConfiguration(dictionary: configuration)
     }
 
     func browseAdoption(

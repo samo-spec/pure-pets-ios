@@ -1,0 +1,17 @@
+import fs from "node:fs/promises";
+import { supremePortfolioDigest } from "/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/.codex/plugins/apex/src/core/supreme-intelligence.mjs";
+const root="/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/Pure Pets Users IOS/DesignArtifacts/PetAdsPublicProfile/OMEGA-2026-12-10";
+const p=JSON.parse(await fs.readFile(root+"/portfolio.json","utf8"));
+const evidence=p.request.sourceEvidenceIds;
+const node=(id,role)=>({id,role,evidenceIds:evidence.slice(0,2)});
+p.qualityPacket.journeys=[
+ {conceptId:"identity-first",nodes:[node("e","entry"),node("c","context"),node("t","task"),node("a","action"),node("r","recovery"),node("z","completion")],edges:[{from:"e",to:"c",type:"progress"},{from:"c",to:"t",type:"progress"},{from:"t",to:"a",type:"progress"},{from:"a",to:"r",type:"failure"},{from:"r",to:"a",type:"retry"},{from:"a",to:"z",type:"success"}]},
+ {conceptId:"catalog-first",nodes:[node("e","entry"),node("t1","task"),node("t2","task"),node("a","action"),node("r","recovery"),node("z","completion")],edges:[{from:"e",to:"t1",type:"progress"},{from:"t1",to:"t2",type:"progress"},{from:"t2",to:"a",type:"progress"},{from:"a",to:"r",type:"failure"},{from:"r",to:"a",type:"retry"},{from:"a",to:"z",type:"success"}]},
+ {conceptId:"editorial-profile",nodes:[node("e","entry"),node("c","context"),node("d","detail"),node("t","task"),node("a1","action"),node("a2","action"),node("r","recovery"),node("z","completion")],edges:[{from:"e",to:"c",type:"progress"},{from:"c",to:"d",type:"progress"},{from:"d",to:"t",type:"progress"},{from:"t",to:"a1",type:"progress"},{from:"t",to:"a2",type:"progress"},{from:"a1",to:"r",type:"failure"},{from:"a2",to:"r",type:"failure"},{from:"r",to:"a1",type:"retry"},{from:"r",to:"a2",type:"retry"},{from:"a1",to:"z",type:"success"},{from:"a2",to:"z",type:"success"}]},
+ {conceptId:"chronological-stream",nodes:[node("e","entry"),node("t1","task"),node("t2","task"),node("a","action"),node("r","recovery"),node("z","completion")],edges:[{from:"e",to:"t1",type:"progress"},{from:"t1",to:"t2",type:"progress"},{from:"t1",to:"a",type:"progress"},{from:"t2",to:"a",type:"progress"},{from:"a",to:"r",type:"failure"},{from:"r",to:"a",type:"retry"},{from:"a",to:"z",type:"success"}]},
+ {conceptId:"category-sliced",nodes:[node("e","entry"),node("t","task"),node("a1","action"),node("a2","action"),node("r1","recovery"),node("r2","recovery"),node("z","completion")],edges:[{from:"e",to:"t",type:"progress"},{from:"t",to:"a1",type:"progress"},{from:"t",to:"a2",type:"progress"},{from:"a1",to:"r1",type:"failure"},{from:"r1",to:"a1",type:"retry"},{from:"a2",to:"r2",type:"failure"},{from:"r2",to:"a2",type:"retry"},{from:"a1",to:"z",type:"success"},{from:"a2",to:"z",type:"success"}]},
+ {conceptId:"featured-listing",nodes:[node("e","entry"),node("t1","task"),node("t2","task"),node("t3","task"),node("a","action"),node("r","recovery"),node("z","completion")],edges:[{from:"e",to:"t1",type:"progress"},{from:"t1",to:"t2",type:"progress"},{from:"t2",to:"t3",type:"progress"},{from:"t3",to:"a",type:"progress"},{from:"a",to:"r",type:"failure"},{from:"r",to:"a",type:"retry"},{from:"a",to:"z",type:"success"}]}
+];
+p.supremePacket.binding.portfolioSha256=supremePortfolioDigest(p);
+await fs.writeFile(root+"/portfolio.json",JSON.stringify(p,null,2)+"\n");
+process.stdout.write(JSON.stringify({updated:true,journeys:p.qualityPacket.journeys.map(j=>({conceptId:j.conceptId,nodes:j.nodes.length,edges:j.edges.length})),portfolioSha256:p.supremePacket.binding.portfolioSha256},null,2)+"\n");

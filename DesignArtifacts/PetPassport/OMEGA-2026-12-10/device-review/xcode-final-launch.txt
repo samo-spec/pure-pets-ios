@@ -1,0 +1,72 @@
+
+Showing All Messages
+
+Launch Pure Pets
+
+Platform: iOS
+
+Device Identifier: 00008110-00046D640EB8401E
+
+Operating System Version: 27.2.1 (24B156)
+
+Model: iPhone 13 Pro Max (iPhone14,3)
+
+Target Architecture: arm64
+
+Installing built products
+Installing on SAM iPhone
+
+Successfully installed
+
+Configuring Observers for Extensions and XPC Services
+Starting XPC Service Debugging
+
+Starting XPC Post Launch Actions for: (null) extensionInfos: (null)
+
+Launch arguments:
+-FIRDebugDisabled
+FIRAAppCheckDebugToken
+-AppleLocale
+en_QA
+
+Environment variables:
+OS_LOG_DT_HOOK_MODE=0x07
+IDE_DISABLED_OS_ACTIVITY_DT_MODE=1
+OS_ACTIVITY_TOOLS_OVERSIZE=YES
+IDE_CHOSEN_LOGGING_METHOD=2
+LLVM_PROFILE_FILE=/dev/null
+__XPC_LLVM_PROFILE_FILE=/dev/null
+CFLOG_FORCE_DISABLE_STDERR=1
+TERM=dumb
+SQLITE_ENABLE_THREAD_ASSERTIONS=1
+COREAI_CAPTURE_ENABLED=1
+OS_ACTIVITY_TOOLS_PRIVACY=YES
+NSUnbufferedIO=YES
+CA_ASSERT_MAIN_THREAD_TRANSACTIONS=0
+FIRAAppCheckDebugToken=
+SWIFT_BACKTRACE=enable=no
+DYLD_INSERT_LIBRARIES=/usr/lib/libLogRedirect.dylib
+OS_LOG_DT_HOOK_PREFIX=OSLOG-EE02FD8A-DC21-4E9A-8A4C-43F3B67F2E34
+CA_DEBUG_TRANSACTIONS=0
+OS_LOG_TRANSLATE_PRINT_MODE=0x80
+
+Launching com.PB.Pure-Bird
+
+Launching suspended and the launcher is responsible for resuming.
+
+Configure with Install Result
+
+Launching bundle with identifier com.PB.Pure-Bird
+
+Process with pid 29822 launched
+
+Requested the device's screen to stay on for the duration of the launch session
+
+Console logging policy: Synchronously obtain os_logs via libLogRedirect, and read stdio from File Descriptors
+
+Resumed target process.
+
+Successfully launched Pure Pets
+
+StoreKit Configuration sync
+
