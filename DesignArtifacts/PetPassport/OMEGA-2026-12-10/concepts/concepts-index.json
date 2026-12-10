@@ -1,0 +1,120 @@
+{
+  "mission": "Pure Pets Pet Passport OMEGA",
+  "requestPath": "../request.json",
+  "concepts": [
+    {
+      "id": "P01-FOLIO-SPINE",
+      "name": "The Provenance Folio",
+      "hypothesis": "A passport becomes trustworthy when identity is presented as a calm personal folio and every care fact carries an unmistakable source, without pretending the app issues official travel credentials.",
+      "signature": {
+        "taskModel": "Identity-first personal pet folio with source provenance as a first-class reading dimension.",
+        "topology": "Single shell, persistent vertical source spine, three explicit pages.",
+        "interaction": "Tap-to-navigate folio rail and inline provenance disclosure; explicit share preview.",
+        "recovery": "Inline completion, independent record empty states, retry preserving identity, recoverable owner-edit conflict."
+      },
+      "falsifier": "If owners cannot identify which records are owner-entered versus veterinarian-issued within a brief glance, or if the vertical spine competes with pet identity, the concept fails.",
+      "mechanisms": [
+        "Portrait-led identity window",
+        "Persistent provenance spine",
+        "Three-page folio navigation",
+        "Explicit private-to-share projection"
+      ],
+      "feasibility": "High for design presentation using existing identity, ownerPassport and care-record contracts; no new backend capability required for the core experience. Share/export behavior remains a design proposal until its existing app contract is confirmed."
+    },
+    {
+      "id": "P02-SPECIES-ATLAS",
+      "name": "The Species Atlas",
+      "hypothesis": "A passport feels made for every pet when its information architecture adapts to species instead of forcing every animal into a dog-shaped profile.",
+      "signature": {
+        "taskModel": "Species-first orientation and context-specific care discovery.",
+        "topology": "Adaptive atlas index with species-dependent module set.",
+        "interaction": "Choose a module from an atlas map, then return to the index.",
+        "recovery": "General fallback for unknown species and optional modules for sparse data."
+      },
+      "falsifier": "If owners of dogs and cats need extra navigation to find common identity or vaccination details, or if uncommon species see empty modules, the concept fails.",
+      "mechanisms": [
+        "Species-aware module map",
+        "Adaptive field visibility",
+        "Habitat and care as contextual pages",
+        "Shared identity header"
+      ],
+      "feasibility": "Medium. Existing categoryId/categoryName and habitat/lifestyle fields provide some basis, but a fully species-specific schema would need validation before implementation."
+    },
+    {
+      "id": "P03-CARE-LEDGER",
+      "name": "The Care Ledger",
+      "hypothesis": "The most useful passport is a chronological care record where source provenance is encoded as separate lanes, making the history easy to scan without conflating owner notes and clinical records.",
+      "signature": {
+        "taskModel": "History-first care retrieval by event and source.",
+        "topology": "Two parallel chronological lanes beneath a compact identity strip.",
+        "interaction": "Filter and expand records by source/type/date; select entries for sharing.",
+        "recovery": "Independent lane states, no cross-lane blocking, undated fallback."
+      },
+      "falsifier": "If owners cannot quickly retrieve basic identity information or the two lanes imply clinical endorsement of owner entries, the concept fails.",
+      "mechanisms": [
+        "Dual-source timeline lanes",
+        "Chronological retrieval",
+        "Date and type filters",
+        "Record-level share selection"
+      ],
+      "feasibility": "High for the existing ownerCareRecords and verifiedCareRecords listeners; date and type fields already structure the care record path. It is less distinctive as a passport cover."
+    },
+    {
+      "id": "P04-IDENTITY-ORBIT",
+      "name": "The Identity Orbit",
+      "hypothesis": "A pet's portrait can act as the visual center of a memorable identity map, with nearby facts grouped by meaning and source instead of stacked as generic form rows.",
+      "signature": {
+        "taskModel": "Portrait-centered identity exploration.",
+        "topology": "Radial/cluster layout with a list fallback.",
+        "interaction": "Tap semantic clusters to open focused detail sheets.",
+        "recovery": "Responsive vertical fallback, no missing-field gaps, accessible linear reading order."
+      },
+      "falsifier": "If the orbit causes scan paths to become unpredictable or requires repeated tapping to read core details, the concept fails.",
+      "mechanisms": [
+        "Central pet portrait",
+        "Three semantic identity clusters",
+        "Expandable detail sheets",
+        "List fallback for accessibility"
+      ],
+      "feasibility": "Medium. It is mostly a presentation layer, but responsive reflow and screen-reader ordering require careful native implementation."
+    },
+    {
+      "id": "P05-POCKET-FOLD",
+      "name": "The Pocket Fold",
+      "hypothesis": "A compact two-page passport spread can make identity and care feel like one coherent document while reducing the vertical scroll burden.",
+      "signature": {
+        "taskModel": "Document-first identity and care presentation.",
+        "topology": "Two-page spread with a separate documents drawer.",
+        "interaction": "Explicit page controls plus optional horizontal swipe.",
+        "recovery": "Crossfade for Reduce Motion, single-page narrow layout, deterministic interrupted transitions."
+      },
+      "falsifier": "If users mistake the two-page layout for a static image or cannot discover page navigation without swiping, the concept fails.",
+      "mechanisms": [
+        "Two-page spread",
+        "Cover-to-open transition",
+        "Explicit page controls",
+        "Separate document drawer"
+      ],
+      "feasibility": "Medium. A responsive native implementation is possible, but the fold metaphor must remain lightweight and avoid heavy 3D rendering."
+    },
+    {
+      "id": "P06-SHARE-LENS",
+      "name": "The Share Lens",
+      "hypothesis": "The passport's signature value is a safe, deliberate way to present a pet to another person, with a live preview that makes private exclusions obvious before anything is shared.",
+      "signature": {
+        "taskModel": "Owner-controlled sharing and presentation.",
+        "topology": "Private state, preview state, selection state, confirmation state.",
+        "interaction": "Field-level selection and exact preview before share/export.",
+        "recovery": "Safe empty projection, cancel preserves state, failed export retains selection."
+      },
+      "falsifier": "If owners cannot predict what will be shared, or if share setup becomes the main task for users who only want to view identity, the concept fails.",
+      "mechanisms": [
+        "Private/share mode boundary",
+        "Field-level inclusion controls",
+        "Exact preview before release",
+        "Safe default projection"
+      ],
+      "feasibility": "Medium-low until existing share/export behavior and permitted fields are confirmed; useful as a secondary flow, not the primary passport architecture."
+    }
+  ]
+}

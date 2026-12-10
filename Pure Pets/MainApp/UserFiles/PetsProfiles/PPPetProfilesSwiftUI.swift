@@ -433,6 +433,7 @@ private struct PPPetFolioRecord: View {
     let image: UIImage?
     let availableWidth: CGFloat
     let onEdit: () -> Void
+    let onOpenPassport: () -> Void
     let onMakeDefault: () -> Void
     let onDelete: () -> Void
 
@@ -524,27 +525,27 @@ private struct PPPetFolioRecord: View {
     }
 
     private var editButton: some View {
-        Button(action: onEdit) {
+        Button(action: onOpenPassport) {
             HStack(spacing: 10) {
-                Text(PPPetLang("passport_profile_edit"))
+                Text(PPPetLang("passport_folio_open"))
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                Image(systemName: "pencil")
+                Image(systemName: "book.closed")
                     .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(PPPetProfilePrimaryButtonStyle())
-        .accessibilityHint(PPPetLang("pet_folio_edit_hint"))
+        .accessibilityHint(PPPetLang("passport_folio_open_hint"))
     }
 
     private var portrait: some View {
-        Button(action: onEdit) {
+        Button(action: onOpenPassport) {
             PPPetFolioPortrait(image: image, size: portraitSize)
         }
         .buttonStyle(PPPetProfilePressStyle())
         .accessibilityLabel(String(format: PPPetLang("pet_profiles_image_accessibility_format"), pet.ppDisplayName))
-        .accessibilityHint(PPPetLang("pet_folio_edit_hint"))
+        .accessibilityHint(PPPetLang("passport_folio_open_hint"))
     }
 
     private var identity: some View {
@@ -1030,6 +1031,7 @@ struct PPPetProfilesListScreen: View {
     let onReminders: () -> Void
     let onRefresh: () async -> Void
     let onSelect: (PPPetProfile) -> Void
+    let onOpenPassport: (PPPetProfile) -> Void
     let onMakeDefault: (PPPetProfile) -> Void
     let onDelete: (PPPetProfile) -> Void
 
@@ -1239,7 +1241,8 @@ struct PPPetProfilesListScreen: View {
     private func folio(for pet: PPPetProfile, width: CGFloat) -> some View {
         PPPetFolioRecord(
             pet: pet, image: store.images[pet.ppStableIdentifier], availableWidth: width,
-            onEdit: { onSelect(pet) }, onMakeDefault: { onMakeDefault(pet) }, onDelete: { onDelete(pet) }
+            onEdit: { onSelect(pet) }, onOpenPassport: { onOpenPassport(pet) },
+            onMakeDefault: { onMakeDefault(pet) }, onDelete: { onDelete(pet) }
         )
     }
 

@@ -2,14 +2,17 @@
 //  PPNotificationsInboxView.swift
 //  Pure Pets
 //
-//  SwiftUI replacement for the presentation half of the legacy
-//  `PPNotificationsInboxViewController` (table view, inbox cell, state view).
-//
-//  Card metrics, corner radii, insets and copy are ported unchanged; only the
-//  rendering technology differs.
+//  Consumer notification timeline. The store remains the sole data/routing
+//  owner; this view only changes grouping, hierarchy and interaction feedback.
 //
 
 import SwiftUI
+
+private struct PPNotificationInboxSection: Identifiable {
+    let id: String
+    let titleKey: String
+    let items: [PPNotificationInboxItem]
+}
 
 // MARK: - Inbox
 
@@ -17,29 +20,44 @@ struct PPNotificationsInboxView: View {
     @ObservedObject var store: PPNotificationsInboxStore
 
     /// Bottom clearance measured by the hosting controller from the root tab
-    /// bar's Command Deck. Mirrors the legacy `contentInset.bottom` that
-    /// `PPRootTabBarController` used to raise on the table view directly.
+    /// bar's Command Deck. The timeline stays clear of the persistent deck.
     let bottomClearance: CGFloat
+
+    private var sections: [PPNotificationInboxSection] {
+        var today: [PPNotificationInboxItem] = []
+        var yesterday: [PPNotificationInboxItem] = []
+        var earlier: [PPNotificationInboxItem] = []
+        let calendar = Calendar.current
+
+        for item in store.items {
+            guard let timestamp = item.timestamp else {
+                earlier.append(item)
+                continue
+            }
+            if calendar.isDateInToday(timestamp) {
+                today.append(item)
+            } else if calendar.isDateInYesterday(timestamp) {
+                yesterday.append(item)
+            } else {
+                earlier.append(item)
+            }
+        }
+
+        return [
+            PPNotificationInboxSection(id: "today", titleKey: "notifications_inbox_section_today", items: today),
+            PPNotificationInboxSection(id: "yesterday", titleKey: "notifications_inbox_section_yesterday", items: yesterday),
+            PPNotificationInboxSection(id: "earlier", titleKey: "notifications_inbox_section_earlier", items: earlier)
+        ].filter { !$0.items.isEmpty }
+    }
 
     var body: some View {
         ScrollView(.vertical) {
-            LazyVStack(spacing: PPSpace.sm) {
-                ForEach(store.items) { item in
-                    Button {
-                        store.select(item)
-                    } label: {
-                        PPNotificationInboxRow(item: item, metaText: store.metaText(for: item))
-                    }
-                    .buttonStyle(PPNotificationInboxRowStyle())
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityLabel(accessibilityLabel(for: item))
-                    .accessibilityValue(
-                        item.isRead ? "" : PPHubText("notifications_inbox_accessibility_new")
-                    )
+            LazyVStack(alignment: .leading, spacing: PPSpace.lg) {
+                ForEach(sections) { section in
+                    sectionView(section)
                 }
             }
-            .padding(.top, PPSpace.sm)
+            .padding(.top, PPSpace.md)
             .padding(.horizontal, PPSpace.screenMargin)
             .padding(.bottom, max(PPHubMetrics.listBaseBottomInset, bottomClearance))
         }
@@ -58,6 +76,56 @@ struct PPNotificationsInboxView: View {
         .accessibilityIdentifier("notificationsHub.inbox")
     }
 
+    private func sectionView(_ section: PPNotificationInboxSection) -> some View {
+        VStack(alignment: .leading, spacing: PPSpace.xs) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(PPHubText(section.titleKey))
+                    .font(.custom("Beiruti-Bold", size: 17, relativeTo: .headline))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .accessibilityAddTraits(.isHeader)
+
+                Spacer(minLength: PPSpace.sm)
+
+                let unreadCount = section.items.filter { !$0.isRead }.count
+                if unreadCount > 0 {
+                    Text(PPHubFormat("notifications_inbox_unread_count_format", "\(unreadCount)"))
+                        .font(PPHubTypography.rowMeta())
+                        .foregroundStyle(Color.ppAccentText)
+                        .accessibilityLabel(PPHubFormat("notifications_inbox_unread_count_format", "\(unreadCount)"))
+                }
+            }
+            .padding(.horizontal, PPSpace.xs)
+            .padding(.bottom, PPSpace.xxs)
+            .accessibilityIdentifier("notificationsHub.section.\(section.id)")
+
+            VStack(spacing: 0) {
+                ForEach(section.items) { item in
+                    Button {
+                        store.select(item)
+                    } label: {
+                        PPNotificationInboxRow(item: item, metaText: store.metaText(for: item))
+                    }
+                    .buttonStyle(PPNotificationInboxRowStyle())
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityLabel(accessibilityLabel(for: item))
+                    .accessibilityValue(
+                        item.isRead ? "" : PPHubText("notifications_inbox_accessibility_new")
+                    )
+                    .accessibilityIdentifier("notificationsHub.notification.\(item.id)")
+
+                    if item.id != section.items.last?.id {
+                        Rectangle()
+                            .fill(Color.ppBorder.opacity(0.62))
+                            .frame(height: 0.75)
+                            .padding(.leading, 62)
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
+        }
+    }
+
     private func accessibilityLabel(for item: PPNotificationInboxItem) -> String {
         var parts: [String] = []
         if !item.title.isEmpty { parts.append(item.title) }
@@ -68,21 +136,22 @@ struct PPNotificationsInboxView: View {
     }
 }
 
-// MARK: - Row
+// MARK: - Timeline row
 
 private struct PPNotificationInboxRow: View {
     let item: PPNotificationInboxItem
     let metaText: String
 
     var body: some View {
-        HStack(alignment: .center, spacing: PPSpace.md) {
+        HStack(alignment: .top, spacing: PPSpace.md) {
             iconContainer
 
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: PPSpace.xxs) {
                 Text(item.title)
                     .font(PPHubTypography.rowTitle(isRead: item.isRead))
                     .foregroundStyle(Color.ppTextPrimary)
                     .multilineTextAlignment(.leading)
+                    .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
 
                 if !item.subtitle.isEmpty {
@@ -90,71 +159,79 @@ private struct PPNotificationInboxRow: View {
                         .font(PPHubTypography.rowSubtitle())
                         .foregroundStyle(Color.ppTextSecondary)
                         .multilineTextAlignment(.leading)
+                        .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, PPSpace.xs)
                 }
 
                 if !metaText.isEmpty {
                     Text(metaText)
                         .font(PPHubTypography.rowMeta())
-                        .foregroundStyle(Color.ppTextSecondary)
+                        .foregroundStyle(item.isRead ? Color.ppTextSecondary : Color.ppAccentText)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
-                        .padding(.top, PPSpace.sm)
+                        .padding(.top, PPSpace.xxs)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+
+            VStack(spacing: PPSpace.sm) {
+                if !item.isRead {
+                    Circle()
+                        .fill(Color.ppPrimary)
+                        .frame(width: 8, height: 8)
+                        .accessibilityHidden(true)
+                }
+
+                Image(systemName: "chevron.forward")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.ppTextSecondary.opacity(0.58))
+                    .accessibilityHidden(true)
+            }
+            .padding(.top, PPSpace.xs)
         }
-        .padding(PPSpace.base)
-        .background(cardSurface)
+        .padding(.horizontal, PPSpace.sm)
+        .padding(.vertical, PPSpace.md)
+        .background {
+            if !item.isRead {
+                RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
+                    .fill(Color.ppPrimary.opacity(0.045))
+            }
+        }
         .overlay(alignment: .leading) {
             if !item.isRead {
-                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                Capsule()
                     .fill(Color.ppPrimary)
-                    .frame(width: 3, height: 32)
-                    .padding(.leading, PPSpace.xs)
+                    .frame(width: 3, height: 34)
+                    .padding(.leading, 2)
                     .accessibilityHidden(true)
             }
         }
         .contentShape(Rectangle())
     }
 
-    private var cardSurface: some View {
-        RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
-            .fill(item.isRead ? Color.ppSurface : Color.ppElevatedSurface)
-            .overlay {
-                RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
-                    .strokeBorder(Color.ppBorder, lineWidth: 0.75)
-            }
-    }
-
     private var iconContainer: some View {
         Image(systemName: item.symbolName)
-            .font(.system(size: 16, weight: .semibold))
+            .font(.system(size: 17, weight: .semibold))
             .foregroundStyle(item.accentColor)
-            .frame(width: 46, height: 46)
+            .frame(width: 44, height: 44)
             .background {
-                RoundedRectangle(
-                    cornerRadius: PPHubMetrics.iconContainerCorner,
-                    style: .continuous
-                )
-                .fill(item.accentColor.opacity(0.14))
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(item.accentColor.opacity(0.13))
             }
             .accessibilityHidden(true)
     }
 }
 
-/// Reproduces the legacy `setHighlighted:` card feedback (0.985 scale, 0.92
-/// alpha) and honours Reduce Motion the same way.
+/// Quiet press feedback keeps the timeline responsive without card-scale motion.
 private struct PPNotificationInboxRowStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.985 : 1.0)
-            .opacity(configuration.isPressed ? 0.92 : 1.0)
+            .scaleEffect(configuration.isPressed ? 0.992 : 1.0)
+            .opacity(configuration.isPressed ? 0.88 : 1.0)
             .animation(
-                reduceMotion ? nil : .easeOut(duration: configuration.isPressed ? 0.12 : 0.24),
+                reduceMotion ? nil : .easeOut(duration: configuration.isPressed ? 0.10 : 0.18),
                 value: configuration.isPressed
             )
     }

@@ -39,7 +39,8 @@ typedef NS_ENUM(NSInteger, PPImageTransitionStyle) {
 - (void)setImageOnImageView:(UIImageView *)imageView
                         url:(nullable NSString *)urlString complation:(nullable PPImageLoaderManagerComplation)complation;
 - (void)fetchImageWithURL:(nullable NSString *)urlString
-               completion:(void (^)(UIImage * _Nullable image))completion;
+               completion:(void (^)(UIImage * _Nullable image))completion
+    NS_SWIFT_NAME(fetchImage(withURL:completion:));
 /// Main image loader (recommended)
 - (void)setImageOnImageView:(UIImageView *)imageView
                         url:(nullable NSString *)urlString

@@ -1,0 +1,51 @@
+{
+  "observationsOnly": true,
+  "device": "iPhone 13 Pro Max",
+  "os": "27.2.1",
+  "buildStartedAt": "2026-12-10 18:24:38 local",
+  "captures": [
+    {
+      "file": "passport-identity-ar-light.png",
+      "state": "identity",
+      "language": "ar",
+      "direction": "rtl",
+      "appearance": "light",
+      "origin": "Xcode Device Hub Screenshot control, connected physical iPhone 13 Pro Max",
+      "stage": "first successful build before scroll-navigation correction",
+      "bytes": 566639,
+      "sha256": "fa4fac08351bb86b6d3970c35bd05e0ece18a5cb3f96d2b82e2ca137efa279a5"
+    },
+    {
+      "file": "passport-care-ar-light.png",
+      "state": "care-clinical-empty",
+      "language": "ar",
+      "direction": "rtl",
+      "appearance": "light",
+      "origin": "Xcode Device Hub Screenshot control, connected physical iPhone 13 Pro Max",
+      "stage": "first successful build before scroll-navigation correction",
+      "bytes": 600803,
+      "sha256": "4fd20c24604a19fb3b21dd3ca83f2e8b0b377673c529da5ebd496eb01a6c6411"
+    },
+    {
+      "file": "passport-share-ar-light.png",
+      "state": "share-preview",
+      "language": "ar",
+      "direction": "rtl",
+      "appearance": "light",
+      "origin": "Xcode Device Hub Screenshot control, connected physical iPhone 13 Pro Max",
+      "stage": "first successful build before scroll-navigation correction",
+      "bytes": 713898,
+      "sha256": "33f6bd88214ed9216f69db4b5b385431afacdde31f165eaf3048cb88d978b3b8"
+    }
+  ],
+  "unverified": [
+    "English",
+    "dark",
+    "AX5",
+    "VoiceOver",
+    "interruption motion",
+    "performance",
+    "failure injection",
+    "recipient export"
+  ]
+}

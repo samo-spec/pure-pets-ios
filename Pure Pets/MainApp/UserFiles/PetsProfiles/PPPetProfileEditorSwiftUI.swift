@@ -3117,6 +3117,7 @@ private final class PPCompanionCareJournalStore: ObservableObject {
     @Published private(set) var records: [PPCompanionCareRecord] = []
     @Published private(set) var verified: [PPCompanionCareRecord] = []
     @Published private(set) var loading = false
+    @Published private(set) var verifiedLoading = false
     @Published private(set) var busy = false
     @Published private(set) var failed = false
     @Published private(set) var verifiedFailed = false
@@ -3139,6 +3140,7 @@ private final class PPCompanionCareJournalStore: ObservableObject {
                     self.records = []
                     self.verified = []
                     self.loading = false
+                    self.verifiedLoading = false
                     self.busy = false
                 }
             }
@@ -3157,9 +3159,9 @@ private final class PPCompanionCareJournalStore: ObservableObject {
         Firestore.firestore().collection("UsersCol").document(ownerUID).collection("petProfiles").document(petID)
     }
 
-    func reload() {
-        guard canAccess, !loading, !busy else { return }
-        loading = true; failed = false; verifiedFailed = false
+    func reload(force: Bool = false) {
+        guard canAccess, (!loading || force), !busy else { return }
+        loading = true; verifiedLoading = true; failed = false; verifiedFailed = false
         generation += 1
         let request = generation
         profileRef.collection("ownerCareRecords").order(by: "occurredAt", descending: true).limit(to: 100)
@@ -3177,6 +3179,7 @@ private final class PPCompanionCareJournalStore: ObservableObject {
             .getDocuments(source: .server) { [weak self] snapshot, error in
                 DispatchQueue.main.async {
                     guard let self, self.canAccess, self.generation == request else { return }
+                    self.verifiedLoading = false
                     self.verifiedFailed = error != nil
                     if let snapshot {
                         self.verified = snapshot.documents.compactMap { PPCompanionCareRecord(document: $0, verified: true) }
@@ -3357,7 +3360,7 @@ private struct PPCompanionCareJournalView: View {
                         Divider()
                         sectionTitle("passport_verified_records", symbol: "checkmark.shield")
                         Text(PPPetLang("passport_verified_hint")).font(PPPetProfileFont.footnote()).foregroundStyle(Color.ppTextSecondary)
-                        if journal.loading && journal.verified.isEmpty && !journal.verifiedFailed {
+                        if journal.verifiedLoading && journal.verified.isEmpty && !journal.verifiedFailed {
                             ProgressView().frame(maxWidth: .infinity)
                         } else if journal.verifiedFailed {
                             VStack(alignment: .leading, spacing: 10) {
@@ -3859,5 +3862,706 @@ private struct PPCompanionCareRecordEditor: View {
         journal.save(record: record, kind: kind, title: cleanTitle, date: date, value: cleanValue, notes: cleanNotes) { success in
             if success { onClose() } else { error = true }
         }
+    }
+}
+
+// MARK: - Pet Passport folio
+
+/// The folio reads the same private owner document as the editor. It never
+/// persists a second copy, and its care pages reuse the existing journal.
+@MainActor
+private final class PPPetPassportFolioStore: ObservableObject {
+    @Published private(set) var fields: [String: String] = [:]
+    @Published private(set) var loading = false
+    @Published private(set) var failed = false
+    @Published private(set) var sessionValid: Bool
+
+    private let ownerUID: String
+    private let petID: String
+    private var generation = 0
+    private var authHandle: AuthStateDidChangeListenerHandle?
+
+    init(ownerUID: String, petID: String) {
+        self.ownerUID = ownerUID
+        self.petID = petID
+        sessionValid = !ownerUID.isEmpty && Auth.auth().currentUser?.uid == ownerUID
+        authHandle = Auth.auth().addStateDidChangeListener { [weak self] _, user in
+            DispatchQueue.main.async {
+                guard let self, user?.uid != self.ownerUID else { return }
+                self.sessionValid = false
+                self.generation += 1
+                self.fields = [:]
+                self.loading = false
+                self.failed = false
+            }
+        }
+    }
+
+    deinit {
+        if let authHandle { Auth.auth().removeStateDidChangeListener(authHandle) }
+    }
+
+    func reload(force: Bool = false) {
+        guard sessionValid, (!loading || force), !petID.isEmpty,
+              Auth.auth().currentUser?.uid == ownerUID else { return }
+        guard PPPetProfileManager.shared().resolvedUID == ownerUID else {
+            failed = true
+            return
+        }
+        generation += 1
+        let request = generation
+        loading = true
+        failed = false
+        PPPetProfileManager.shared().fetchOwnerPassport(forPetID: petID) { [weak self] fields, error in
+            DispatchQueue.main.async {
+                guard let self, self.sessionValid, self.generation == request,
+                      Auth.auth().currentUser?.uid == self.ownerUID else { return }
+                self.loading = false
+                self.failed = error != nil
+                if let fields, error == nil { self.fields = fields }
+            }
+        }
+    }
+}
+
+private struct PPPetPassportActivitySheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+/// One rendered item keeps the preview and the activity payload identical.
+/// Inputs are deliberately limited to the share allowlist and its provenance.
+private enum PPPetPassportShareCardRenderer {
+    static func render(name: String, species: String?, breed: String?, portrait: UIImage?) -> UIImage {
+        let width: CGFloat = 960
+        let inset: CGFloat = 72
+        let textWidth = width - inset * 2
+        let portraitSide: CGFloat = 300
+        let rtl = Language.isRTL()
+        let alignment: NSTextAlignment = rtl ? .right : .left
+        let nameFont = UIFont(name: "Beiruti-Bold", size: 76) ?? .boldSystemFont(ofSize: 76)
+        let bodyFont = UIFont(name: "Beiruti-Regular", size: 48) ?? .systemFont(ofSize: 48)
+        let sourceFont = UIFont(name: "Beiruti-Medium", size: 38) ?? .systemFont(ofSize: 38)
+
+        let nameText = NSAttributedString(string: name, attributes: attributes(font: nameFont, color: .ppTextPrimary, alignment: alignment))
+        var details: [NSAttributedString] = []
+        if let species, !species.isEmpty {
+            details.append(NSAttributedString(string: PPPetLang("passport_species") + ": " + species,
+                                               attributes: attributes(font: bodyFont, color: .ppTextPrimary, alignment: alignment)))
+        }
+        if let breed, !breed.isEmpty {
+            details.append(NSAttributedString(string: PPPetLang("pet_folio_breed") + ": " + breed,
+                                               attributes: attributes(font: bodyFont, color: .ppTextPrimary, alignment: alignment)))
+        }
+        let sourceText = NSAttributedString(string: PPPetLang("passport_owner_reported"),
+                                            attributes: attributes(font: sourceFont, color: .ppTextSecondary, alignment: alignment))
+        let nameHeight = height(nameText, width: textWidth)
+        let detailHeights = details.map { height($0, width: textWidth) }
+        let sourceHeight = height(sourceText, width: textWidth)
+        let cardHeight = inset + portraitSide + 54 + nameHeight +
+            detailHeights.reduce(0, +) + CGFloat(details.count) * 18 + 48 + sourceHeight + inset
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: CGSize(width: width, height: cardHeight), format: format).image { context in
+            UIColor.ppWarmPorcelain.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: width, height: cardHeight))
+
+            let portraitRect = CGRect(x: rtl ? width - inset - portraitSide : inset,
+                                      y: inset, width: portraitSide, height: portraitSide)
+            let portraitPath = UIBezierPath(roundedRect: portraitRect, cornerRadius: 54)
+            UIColor.ppSecondarySurface.setFill()
+            portraitPath.fill()
+            if let portrait, portrait.size.width > 0, portrait.size.height > 0 {
+                context.cgContext.saveGState()
+                portraitPath.addClip()
+                let scale = max(portraitSide / portrait.size.width, portraitSide / portrait.size.height)
+                let drawn = CGSize(width: portrait.size.width * scale, height: portrait.size.height * scale)
+                portrait.draw(in: CGRect(x: portraitRect.midX - drawn.width / 2,
+                                         y: portraitRect.midY - drawn.height / 2,
+                                         width: drawn.width, height: drawn.height))
+                context.cgContext.restoreGState()
+            } else {
+                let symbol = UIImage(systemName: "pawprint.fill")?
+                    .withTintColor(.ppPrimary, renderingMode: .alwaysOriginal)
+                symbol?.draw(in: portraitRect.insetBy(dx: 96, dy: 96))
+            }
+
+            var y = inset + portraitSide + 54
+            nameText.draw(in: CGRect(x: inset, y: y, width: textWidth, height: nameHeight))
+            y += nameHeight + 18
+            for (index, line) in details.enumerated() {
+                line.draw(in: CGRect(x: inset, y: y, width: textWidth, height: detailHeights[index]))
+                y += detailHeights[index] + 18
+            }
+            y += 30
+            sourceText.draw(in: CGRect(x: inset, y: y, width: textWidth, height: sourceHeight))
+        }
+    }
+
+    private static func attributes(font: UIFont, color: UIColor, alignment: NSTextAlignment) -> [NSAttributedString.Key: Any] {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = alignment
+        paragraph.lineBreakMode = .byWordWrapping
+        return [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
+    }
+
+    private static func height(_ text: NSAttributedString, width: CGFloat) -> CGFloat {
+        ceil(text.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                               options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil).height) + 8
+    }
+}
+
+final class PPPetPassportPresentationStore: ObservableObject {
+    @Published var image: UIImage?
+    @Published var refreshEpoch = 0
+
+    init(image: UIImage?) { self.image = image }
+}
+
+struct PPPetPassportFolioScreen: View {
+    let pet: PPPetProfile
+    let ownerUID: String
+    @ObservedObject var presentation: PPPetPassportPresentationStore
+    let onBack: () -> Void
+    let onEdit: () -> Void
+
+    @StateObject private var passport: PPPetPassportFolioStore
+    @StateObject private var journal: PPCompanionCareJournalStore
+    @State private var page: Page = .identity
+    @State private var journalPresented = false
+    @State private var sharePresented = false
+    @State private var shareItems: [Any] = []
+    @State private var shareCard: UIImage?
+    @AccessibilityFocusState private var titleFocused: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private enum Page: Hashable { case identity, care, share }
+
+    init(pet: PPPetProfile, ownerUID: String, presentation: PPPetPassportPresentationStore,
+         onBack: @escaping () -> Void, onEdit: @escaping () -> Void) {
+        self.pet = pet
+        self.ownerUID = ownerUID
+        self.presentation = presentation
+        self.onBack = onBack
+        self.onEdit = onEdit
+        _passport = StateObject(wrappedValue: PPPetPassportFolioStore(ownerUID: ownerUID, petID: pet.petID))
+        _journal = StateObject(wrappedValue: PPCompanionCareJournalStore(ownerUID: ownerUID, petID: pet.petID))
+    }
+
+    private var petName: String {
+        let name = pet.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? PPPetLang("passport_no_data") : name
+    }
+
+    private var hasName: Bool {
+        !pet.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var species: String? {
+        let value = (pet.categoryName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : value
+    }
+
+    private var breed: String? {
+        let value = (pet.breed ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty || value == species ? nil : value
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 18) {
+                    switch page {
+                    case .identity: identityPage
+                    case .care: carePage
+                    case .share: sharePage
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 20)
+                .frame(maxWidth: 680)
+                .frame(maxWidth: .infinity)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) { bottomAction }
+            .id(page)
+        }
+        .background(Color.ppBackground.ignoresSafeArea())
+        .sheet(isPresented: $journalPresented, onDismiss: { journal.reload(force: true) }) {
+            PPCompanionCareJournalView(ownerUID: passportOwnerUID, petID: pet.petID)
+                .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
+                .environment(\.locale, Locale(identifier: Language.isRTL() ? "ar_QA" : "en_QA"))
+        }
+        .sheet(isPresented: $sharePresented, onDismiss: { shareItems = [] }) {
+            PPPetPassportActivitySheet(items: shareItems)
+        }
+        .onAppear {
+            guard passport.sessionValid, journal.sessionValid else { onBack(); return }
+            passport.reload()
+            journal.reload()
+            titleFocused = true
+        }
+        .onChange(of: page) { _ in titleFocused = true }
+        .onChange(of: presentation.refreshEpoch) { _ in
+            passport.reload(force: true)
+            journal.reload(force: true)
+            if page == .share { refreshShareCard() }
+        }
+        .onReceive(presentation.$image) { _ in
+            if page == .share { refreshShareCard() }
+        }
+        .onChange(of: passport.sessionValid) { valid in
+            if !valid {
+                journalPresented = false
+                sharePresented = false
+                shareItems = []
+                shareCard = nil
+                onBack()
+            }
+        }
+    }
+
+    // The UIKit host supplies the UID captured when this route opened. The
+    // journal never reads another account's private collection after a switch.
+    private var passportOwnerUID: String { ownerUID }
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            Button {
+                if page == .identity { onBack() } else { page = .identity }
+            } label: {
+                Image(systemName: "chevron.backward")
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(width: 44, height: 44)
+                    .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 13))
+            }
+            .accessibilityLabel(PPPetLang("Back"))
+            Spacer(minLength: 0)
+            Text(pageTitle)
+                .font(PPPetProfileFont.headline())
+                .foregroundStyle(Color.ppTextPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityFocused($titleFocused)
+            Spacer(minLength: 0)
+            Color.clear.frame(width: 44, height: 44)
+        }
+        .foregroundStyle(Color.ppTextPrimary)
+        .buttonStyle(PPPetProfilePressStyle())
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+        .background(Color.ppBackground)
+    }
+
+    private var pageTitle: String {
+        switch page {
+        case .identity: return PPPetLang("passportTitle")
+        case .care: return PPPetLang("passport_journal_title")
+        case .share: return PPPetLang("passport_folio_share_title")
+        }
+    }
+
+    private var identityPage: some View {
+        Group {
+            VStack(alignment: .leading, spacing: 18) {
+                if typeSize.isAccessibilitySize {
+                    portrait
+                    identityText
+                } else {
+                    HStack(alignment: .center, spacing: 18) {
+                        portrait
+                        identityText
+                    }
+                }
+                Divider()
+                Label(PPPetLang("passport_owner_reported"), systemImage: "person.crop.circle")
+                    .font(PPPetProfileFont.medium())
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .ppPetSurface(radius: 22, tint: .ppWarmPorcelain, elevation: false)
+
+            VStack(alignment: .leading, spacing: 12) {
+                sectionTitle("passport_folio_details", symbol: "pawprint")
+                fact("passport_species", value: species)
+                fact("pet_folio_breed", value: breed)
+                fact("pet_folio_age", value: pet.displayAgeText())
+                if passport.loading {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text(PPPetLang("passport_loading"))
+                    }
+                    .font(PPPetProfileFont.body())
+                    .frame(minHeight: 52)
+                } else if passport.failed {
+                    recovery("passport_load_error") { passport.reload(force: true) }
+                } else {
+                    fact("passport_field_birthDate", value: PPCompanionPassportDate.date(passport.fields["birthDate"]).map(PPPetDateText))
+                    fact("passport_field_sex", value: passport.fields["sex"].flatMap {
+                        ["male", "female", "unknown"].contains($0) ? PPPetLang("passport_choice_" + $0) : nil
+                    })
+                }
+            }
+            .padding(18)
+            .ppPetSurface(radius: 18, tint: .ppSurface, elevation: false)
+
+            Button { onEdit() } label: {
+                Label(PPPetLang("passport_profile_edit"), systemImage: "pencil")
+                    .font(PPPetProfileFont.headline())
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(PPPetProfilePressStyle())
+            .disabled(!passport.sessionValid)
+
+            Button { refreshShareCard(); page = .share } label: {
+                Label(PPPetLang("passport_folio_share_preview"), systemImage: "square.and.arrow.up")
+                    .font(PPPetProfileFont.headline())
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(PPPetProfilePressStyle())
+            .disabled(!passport.sessionValid || !hasName)
+        }
+    }
+
+    private var portrait: some View {
+        ZStack {
+            Color.ppSecondarySurface
+            if let image = presentation.image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Image(systemName: "pawprint.fill")
+                    .font(.system(size: 34, weight: .medium))
+                    .foregroundStyle(Color.ppPrimary)
+            }
+        }
+        .frame(width: 112, height: 112)
+        .clipShape(RoundedRectangle(cornerRadius: 25, style: .continuous))
+        .accessibilityLabel(PPPetLang("passport_folio_portrait"))
+    }
+
+    private var identityText: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(petName)
+                .font(PPPetProfileFont.largeTitle())
+                .foregroundStyle(Color.ppTextPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Text([species, breed].compactMap { $0 }.joined(separator: " · "))
+                .font(PPPetProfileFont.body())
+                .foregroundStyle(Color.ppTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var carePage: some View {
+        Group {
+            Text(PPPetLang("passport_journal_hint"))
+                .font(PPPetProfileFont.body())
+                .foregroundStyle(Color.ppTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            sectionTitle("passport_owner_records", symbol: "person.crop.circle")
+            if journal.loading && journal.records.isEmpty {
+                loadingRecords
+            } else if journal.failed {
+                recovery("passport_folio_care_error") { journal.reload(force: true) }
+            } else if journal.records.isEmpty {
+                emptyRecords("passport_folio_owner_empty")
+            }
+            ForEach(journal.records) { record in recordRow(record) }
+
+            Button { journalPresented = true } label: {
+                Label(PPPetLang("passport_add_record"), systemImage: "plus.circle")
+                    .font(PPPetProfileFont.headline())
+                    .frame(maxWidth: .infinity, minHeight: 48)
+            }
+            .buttonStyle(PPPetProfilePressStyle())
+            .disabled(!journal.sessionValid || journal.loading || journal.busy)
+
+            sectionTitle("passport_verified_records", symbol: "checkmark.shield")
+            Text(PPPetLang("passport_verified_hint"))
+                .font(PPPetProfileFont.footnote())
+                .foregroundStyle(Color.ppTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if journal.verifiedLoading && journal.verified.isEmpty {
+                loadingRecords
+            } else if journal.verifiedFailed {
+                recovery("passport_folio_care_error") { journal.reload(force: true) }
+            } else if journal.verified.isEmpty {
+                emptyRecords("passport_no_verified_records")
+            }
+            ForEach(journal.verified) { record in recordRow(record) }
+        }
+    }
+
+    private var loadingRecords: some View {
+        HStack(spacing: 10) { ProgressView(); Text(PPPetLang("passport_loading")) }
+            .font(PPPetProfileFont.body())
+            .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+            .padding(.horizontal, 18)
+            .ppPetSurface(radius: 18, tint: .ppSurface, elevation: false)
+    }
+
+    private func recordRow(_ record: PPCompanionCareRecord) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: record.kind.symbol)
+                    .foregroundStyle(Color.ppCareAccent)
+                    .frame(width: 32)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(record.title)
+                        .font(PPPetProfileFont.headline())
+                        .foregroundStyle(Color.ppTextPrimary)
+                    Text(record.kind.title + " · " + PPPetDateText(record.date))
+                        .font(PPPetProfileFont.footnote())
+                        .foregroundStyle(Color.ppTextSecondary)
+                }
+                Spacer(minLength: 0)
+            }
+            if !record.value.isEmpty {
+                Text(record.value).font(PPPetProfileFont.body()).foregroundStyle(Color.ppTextPrimary)
+            }
+            if let issuer = record.verifiedIssuer {
+                Label(String(format: PPPetLang("passport_folio_issued_by_format"), issuer), systemImage: "checkmark.shield")
+                    .font(PPPetProfileFont.medium())
+                    .foregroundStyle(Color.ppCareAccent)
+            } else {
+                Label(PPPetLang("passport_owner_reported"), systemImage: "person.crop.circle")
+                    .font(PPPetProfileFont.medium())
+                    .foregroundStyle(Color.ppTextSecondary)
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .ppPetSurface(radius: 18, tint: .ppSurface, elevation: false)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var sharePage: some View {
+        Group {
+            Text(PPPetLang("passport_folio_share_intro"))
+                .font(PPPetProfileFont.body())
+                .foregroundStyle(Color.ppTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let shareCard {
+                Image(uiImage: shareCard)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel(shareAccessibilityText)
+                    .ppPetSurface(radius: 22, tint: .ppWarmPorcelain, elevation: false)
+            }
+            Label(PPPetLang("passport_folio_share_exclusions"), systemImage: "lock.shield")
+                .font(PPPetProfileFont.body())
+                .foregroundStyle(Color.ppTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilitySortPriority(1)
+        }
+    }
+
+    private var bottomAction: some View {
+        Button {
+            switch page {
+            case .identity: page = .care
+            case .care: journalPresented = true
+            case .share: presentShareSheet()
+            }
+        } label: {
+            Text(bottomTitle)
+                .font(PPPetProfileFont.headline())
+                .frame(maxWidth: .infinity, minHeight: 52)
+        }
+        .buttonStyle(PPPetProfilePrimaryButtonStyle())
+        .disabled(!passport.sessionValid || (page == .care && (journal.loading || journal.busy)) || (page == .share && !hasName))
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .frame(maxWidth: 680)
+        .frame(maxWidth: .infinity)
+        .background(Color.ppBackground)
+    }
+
+    private var bottomTitle: String {
+        switch page {
+        case .identity: return PPPetLang("passport_folio_view_care")
+        case .care: return PPPetLang("passport_add_record")
+        case .share: return PPPetLang("passport_folio_share_action")
+        }
+    }
+
+    private func sectionTitle(_ key: String, symbol: String) -> some View {
+        Label(PPPetLang(key), systemImage: symbol)
+            .font(PPPetProfileFont.title())
+            .foregroundStyle(Color.ppTextPrimary)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func fact(_ key: String, value: String?) -> some View {
+        let display = value.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+            ?? PPPetLang("passport_no_data")
+        return Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(PPPetLang(key)).foregroundStyle(Color.ppTextSecondary)
+                    Text(display).foregroundStyle(Color.ppTextPrimary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(PPPetLang(key)).foregroundStyle(Color.ppTextSecondary)
+                    Spacer(minLength: 0)
+                    Text(display)
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .multilineTextAlignment(.trailing)
+                }
+            }
+        }
+        .font(PPPetProfileFont.body())
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func recovery(_ key: String, action: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(PPPetLang(key)).font(PPPetProfileFont.body())
+            Button(PPPetLang("passport_retry"), action: action)
+                .font(PPPetProfileFont.headline())
+                .frame(minHeight: 44)
+        }
+        .foregroundStyle(Color.ppTextPrimary)
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .ppPetSurface(radius: 18, tint: .ppSurface, elevation: false)
+    }
+
+    private func emptyRecords(_ key: String) -> some View {
+        Text(PPPetLang(key))
+            .font(PPPetProfileFont.body())
+            .foregroundStyle(Color.ppTextSecondary)
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .ppPetSurface(radius: 18, tint: .ppSurface, elevation: false)
+    }
+
+    private func presentShareSheet() {
+        guard passport.sessionValid, hasName,
+              Auth.auth().currentUser?.uid == passportOwnerUID else { return }
+        refreshShareCard()
+        guard let shareCard else { return }
+        shareItems = [shareCard]
+        sharePresented = true
+    }
+
+    private var shareAccessibilityText: String {
+        var lines = [petName]
+        if presentation.image == nil { lines.append(PPPetLang("passport_folio_no_photo")) }
+        if let species { lines.append(PPPetLang("passport_species") + ": " + species) }
+        if let breed { lines.append(PPPetLang("pet_folio_breed") + ": " + breed) }
+        lines.append(PPPetLang("passport_owner_reported"))
+        return lines.joined(separator: ", ")
+    }
+
+    private func refreshShareCard() {
+        guard hasName, passport.sessionValid else { shareCard = nil; return }
+        shareCard = PPPetPassportShareCardRenderer.render(name: petName, species: species,
+                                                          breed: breed, portrait: presentation.image)
+    }
+}
+
+/// UIKit keeps the navigation stack. The hosted folio owns only local pages
+/// and never presents an independent NavigationStack.
+@objc(PPPetPassportFolioHostingController)
+public final class PPPetPassportFolioHostingController: UIViewController {
+    private let pet: PPPetProfile
+    private let ownerUID: String
+    private let onBack: () -> Void
+    private let onEdit: () -> Void
+    private let presentation: PPPetPassportPresentationStore
+    private var representedImageURL: String
+    private var host: UIHostingController<AnyView>?
+    private var previousNavigationBarHidden = false
+
+    @objc(initWithPet:image:ownerUID:onBack:onEdit:)
+    public init(pet: PPPetProfile, image: UIImage?, ownerUID: String,
+                onBack: @escaping () -> Void, onEdit: @escaping () -> Void) {
+        self.pet = pet
+        self.presentation = PPPetPassportPresentationStore(image: image)
+        self.representedImageURL = pet.imageURL ?? ""
+        self.ownerUID = ownerUID
+        self.onBack = onBack
+        self.onEdit = onEdit
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    public override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .ppBackground
+        let host = UIHostingController(rootView: makeScreen())
+        self.host = host
+        addChild(host)
+        host.view.translatesAutoresizingMaskIntoConstraints = false
+        host.view.backgroundColor = .clear
+        view.addSubview(host.view)
+        NSLayoutConstraint.activate([
+            host.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            host.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            host.view.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
+        ])
+        host.didMove(toParent: self)
+    }
+
+    public override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        view.semanticContentAttribute = Language.isRTL() ? .forceRightToLeft : .forceLeftToRight
+        previousNavigationBarHidden = navigationController?.isNavigationBarHidden ?? false
+        navigationController?.setNavigationBarHidden(true, animated: animated)
+        presentation.refreshEpoch += 1
+        let currentURL = pet.imageURL ?? ""
+        if currentURL != representedImageURL {
+            representedImageURL = currentURL
+            presentation.image = nil
+            if !currentURL.isEmpty {
+                PPImageLoaderManager.shared().fetchImage(withURL: currentURL) { [weak self] loaded in
+                    DispatchQueue.main.async {
+                        guard let self, self.representedImageURL == currentURL,
+                              Auth.auth().currentUser?.uid == self.ownerUID,
+                              let loaded else { return }
+                        self.updatePortrait(loaded)
+                    }
+                }
+            }
+        }
+    }
+
+    public override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if !previousNavigationBarHidden {
+            navigationController?.setNavigationBarHidden(false, animated: animated)
+        }
+    }
+
+    @objc(updatePortrait:)
+    public func updatePortrait(_ image: UIImage) {
+        presentation.image = image
+    }
+
+    private func makeScreen() -> AnyView {
+        AnyView(PPPetPassportFolioScreen(pet: pet, ownerUID: ownerUID, presentation: presentation,
+                                 onBack: onBack, onEdit: onEdit)
+            .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
+            .environment(\.locale, Locale(identifier: Language.isRTL() ? "ar_QA" : "en_QA")))
     }
 }

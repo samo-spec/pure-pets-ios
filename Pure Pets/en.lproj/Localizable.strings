@@ -6823,3 +6823,38 @@
 "cart_branch_orion_checkout_detail" = "Unavailable items: %ld at %@. Save them for later or remove them to continue.";
 "cart_branch_orion_signin" = "Sign in to save items for later.";
 "cart_branch_orion_remaining" = "Some unavailable items remain in your cart. Please try again.";
+
+/* In-app notification presentation and timeline */
+"notifications_inbox_section_today" = "Today";
+"notifications_inbox_section_yesterday" = "Yesterday";
+"notifications_inbox_section_earlier" = "Earlier";
+"notifications_inbox_unread_count_format" = "%@ new";
+"notifications_in_app_fallback_title" = "Pure Pets update";
+"notifications_in_app_fallback_body" = "You have a new notification.";
+"notifications_in_app_open_hint" = "Open the related update.";
+"notifications_in_app_dismiss" = "Dismiss notification";
+
+/* Adoption application feedback */
+"community_application_submit_failed_title" = "Couldn't complete your application";
+"community_application_already_submitted_title" = "You've already applied";
+"community_application_already_submitted_message" = "You already have an application for this pet. You can follow its status in Community → My Community Activity → Adoption applications.";
+
+"saved_stock_check_action" = "Check stock";
+"saved_stock_checking" = "Checking…";
+"saved_stock_alert_not_available_here" = "Unavailable at this store. A restock alert cannot be saved right now.";
+
+/* Pet Passport folio */
+"passport_folio_open" = "Open pet passport";
+"passport_folio_open_hint" = "View identity, care records, and sharing preview";
+"passport_folio_details" = "Identity details";
+"passport_folio_portrait" = "Pet portrait";
+"passport_folio_no_photo" = "No portrait to share";
+"passport_folio_view_care" = "View care records";
+"passport_folio_owner_empty" = "No owner care entries yet. Add the first record when you have one.";
+"passport_folio_care_error" = "Couldn’t load these care records. Try again.";
+"passport_folio_issued_by_format" = "Issued by %@";
+"passport_folio_share_title" = "Share preview";
+"passport_folio_share_preview" = "Preview what you’ll share";
+"passport_folio_share_intro" = "Review these pet details before opening the share sheet.";
+"passport_folio_share_exclusions" = "Private notes, care history, identification numbers and account details are excluded.";
+"passport_folio_share_action" = "Open share sheet";

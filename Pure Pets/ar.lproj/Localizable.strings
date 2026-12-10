@@ -6808,3 +6808,38 @@
 "cart_branch_orion_checkout_detail" = "الأصناف غير المتوفرة: %ld في %@. احفظها لوقت لاحق أو أزلها للمتابعة.";
 "cart_branch_orion_signin" = "سجّل الدخول لحفظ الأصناف لوقت لاحق.";
 "cart_branch_orion_remaining" = "لا تزال بعض الأصناف غير المتوفرة في سلتك. يرجى المحاولة مرة أخرى.";
+
+/* In-app notification presentation and timeline */
+"notifications_inbox_section_today" = "اليوم";
+"notifications_inbox_section_yesterday" = "أمس";
+"notifications_inbox_section_earlier" = "سابقًا";
+"notifications_inbox_unread_count_format" = "%@ جديد";
+"notifications_in_app_fallback_title" = "تحديث من بيور بتس";
+"notifications_in_app_fallback_body" = "لديك إشعار جديد.";
+"notifications_in_app_open_hint" = "افتح تفاصيل هذا التحديث.";
+"notifications_in_app_dismiss" = "إغلاق الإشعار";
+
+/* رسائل طلب التبنّي */
+"community_application_submit_failed_title" = "تعذّر إكمال طلب التبنّي";
+"community_application_already_submitted_title" = "سبق أن تقدّمت بطلب";
+"community_application_already_submitted_message" = "لديك بالفعل طلب تبنٍ لهذا الحيوان. يمكنك متابعة حالته من المجتمع ← نشاطي في المجتمع ← طلبات التبنّي.";
+
+"saved_stock_check_action" = "تحقق من التوفر";
+"saved_stock_checking" = "جارٍ التحقق…";
+"saved_stock_alert_not_available_here" = "غير متوفر في هذا المتجر. لا يمكن حفظ تنبيه التوفر الآن.";
+
+/* سجل الحيوان الأليف */
+"passport_folio_open" = "فتح سجل الحيوان";
+"passport_folio_open_hint" = "عرض الهوية وسجلات الرعاية ومعاينة المشاركة";
+"passport_folio_details" = "بيانات الهوية";
+"passport_folio_portrait" = "صورة الحيوان";
+"passport_folio_no_photo" = "لا توجد صورة للمشاركة";
+"passport_folio_view_care" = "عرض سجلات الرعاية";
+"passport_folio_owner_empty" = "لا توجد سجلات رعاية أضافها المالك بعد. أضف أول سجل عند توفره.";
+"passport_folio_care_error" = "تعذّر تحميل سجلات الرعاية هذه. حاول مجددًا.";
+"passport_folio_issued_by_format" = "صادر عن %@";
+"passport_folio_share_title" = "معاينة المشاركة";
+"passport_folio_share_preview" = "معاينة ما ستشاركه";
+"passport_folio_share_intro" = "راجع هذه البيانات قبل فتح خيارات المشاركة.";
+"passport_folio_share_exclusions" = "تُستبعد الملاحظات الخاصة وسجل الرعاية وأرقام التعريف وبيانات الحساب.";
+"passport_folio_share_action" = "فتح خيارات المشاركة";

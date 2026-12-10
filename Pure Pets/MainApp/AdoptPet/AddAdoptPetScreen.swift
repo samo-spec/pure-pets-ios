@@ -91,6 +91,19 @@ private enum AdoptFont {
     }
 }
 
+// The Add New Ad composer and adoption composer share one native form surface
+// language: brand primary, PP surface, muted field surface and PP border tokens.
+private enum AdoptFormChrome {
+    static let accent = Color(uiColor: UIColor.ppPrimary)
+    static let surface = Color(uiColor: UIColor.ppSurface)
+    static let canvas = Color(uiColor: UIColor.ppBackground)
+    static let field = Color(uiColor: UIColor.ppBackground)
+    static let border = Color(uiColor: UIColor.ppSurfaceBorder)
+    static let primaryText = Color(uiColor: UIColor.ppTextPrimary)
+    static let secondaryText = Color(uiColor: UIColor.ppTextSecondary)
+    static let success = Color(uiColor: UIColor.ppSuccess)
+}
+
 // MARK: - Tactile Haptics Engine
 
 private enum AdoptHaptics {
@@ -1154,40 +1167,7 @@ struct AddAdoptPetScreen: View {
     // MARK: - Studio Atmosphere
 
     private var studioAtmosphere: some View {
-        ZStack {
-            Color(UIColor.systemGroupedBackground)
-
-            // Dynamic Accent Ambient Glow
-            GeometryReader { proxy in
-                let w = proxy.size.width
-                Circle()
-                    .fill(speciesAmbientColor.opacity(0.12))
-                    .frame(width: w * 0.9, height: w * 0.9)
-                    .blur(radius: 70)
-                    .offset(x: -w * 0.2, y: -100)
-
-                Circle()
-                    .fill(Color.ppAdoptionPrimary.opacity(0.06))
-                    .frame(width: w * 0.75, height: w * 0.75)
-                    .blur(radius: 80)
-                    .offset(x: w * 0.4, y: 250)
-            }
-        }
-    }
-
-    private var speciesAmbientColor: Color {
-        guard let kind = store.selectedKind else {
-            return Color.ppAdoptionPrimary
-        }
-        let kName = (kind.kindNameAr ?? "").lowercased()
-        if kName.contains("قطط") || kName.contains("cat") {
-            return Color(hex: 0xF59E0B) // Warm Amber
-        } else if kName.contains("كلاب") || kName.contains("dog") {
-            return Color(hex: 0x3B82F6) // Cobalt Blue
-        } else if kName.contains("طيور") || kName.contains("bird") {
-            return Color(hex: 0x10B981) // Emerald Mint
-        }
-        return Color(hex: 0x8B5CF6) // Violet
+        AdoptFormChrome.canvas
     }
 
     // MARK: - Submitting State Veil
@@ -1357,8 +1337,10 @@ private struct AdoptFormPickerRow: View {
     let title: String
     let value: String?
     let placeholder: String
-    let icon: String
-    var iconTint: Color = Color.ppAdoptionPrimary
+    // Kept as compatibility inputs for the dedicated iPad cockpit call sites;
+    // the shared field row intentionally uses the Add New Ad field grammar.
+    var icon: String? = nil
+    var iconTint: Color = AdoptFormChrome.accent
     var isEnabled: Bool = true
     var isRequired: Bool = true
     let action: () -> Void
@@ -1367,63 +1349,58 @@ private struct AdoptFormPickerRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
                 Text(title)
-                    .font(AdoptFont.medium(13))
-                    .foregroundColor(.secondary)
+                    .font(AdoptFont.bold(13, relativeTo: .footnote))
+                    .foregroundColor(AdoptFormChrome.primaryText)
 
                 if isRequired {
                     Text("*")
-                        .font(AdoptFont.bold(13))
-                        .foregroundColor(Color.ppAdoptionInk)
+                        .font(AdoptFont.bold(13, relativeTo: .footnote))
+                        .foregroundColor(AdoptFormChrome.accent)
+                        .accessibilityHidden(true)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-            Button(action: {
-                if isEnabled {
-                    AdoptHaptics.selection()
-                    action()
-                } else {
+            Button {
+                guard isEnabled else {
                     AdoptHaptics.error()
+                    return
                 }
-            }) {
-                HStack(spacing: 12) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(iconTint.opacity(0.12))
-                            .frame(width: 32, height: 32)
-
-                        Image(systemName: icon)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(iconTint)
-                    }
-
+                AdoptHaptics.selection()
+                action()
+            } label: {
+                HStack(spacing: 10) {
                     Text(value ?? placeholder)
-                        .font(value != nil ? AdoptFont.bold(15) : AdoptFont.medium(15))
-                        .foregroundColor(value != nil ? .primary : .secondary)
+                        .font(AdoptFont.medium(14.5, relativeTo: .body))
+                        .foregroundColor(value == nil ? AdoptFormChrome.secondaryText : AdoptFormChrome.primaryText)
                         .lineLimit(1)
-                        .multilineTextAlignment(.leading)
+                        .minimumScaleFactor(0.85)
+                        .frame(maxWidth: .infinity, alignment: .leading)
 
-                    Spacer()
-
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(.secondary.opacity(0.8))
+                    Image(systemName: Language.isRTL() ? "chevron.left" : "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(AdoptFormChrome.secondaryText)
+                        .accessibilityHidden(true)
                 }
                 .padding(.horizontal, 14)
-                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, minHeight: 48, maxHeight: 48)
                 .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color(UIColor.tertiarySystemGroupedBackground))
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .fill(AdoptFormChrome.field)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(value != nil ? iconTint.opacity(0.2) : Color.clear, lineWidth: 1)
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .stroke(AdoptFormChrome.border, lineWidth: 1)
                         )
                 )
+                .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
             }
             .buttonStyle(AdoptPressStyle())
             .opacity(isEnabled ? 1.0 : 0.55)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(title): \(value ?? placeholder)")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityValue(value ?? placeholder)
             .accessibilityHint(isEnabled ? PPAdoptLang("Tap to change selection") : placeholder)
+            .accessibilityAddTraits(.isButton)
         }
     }
 }
@@ -1444,92 +1421,69 @@ private struct iPhoneAddAdoptPetDeck: View {
     @State private var showPhotoLibrary: Bool = false
     @State private var showCamera: Bool = false
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var formProgressPercentText: String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .percent
+        formatter.maximumFractionDigits = 0
+        formatter.locale = Locale(identifier: Language.isRTL() ? "ar" : "en")
+        return formatter.string(from: NSNumber(value: store.readinessFraction))
+            ?? "\(Int((store.readinessFraction * 100).rounded()))%"
+    }
+
+    private var formProgressAdvice: String {
+        if !store.hasMedia {
+            return PPAdoptLang("community_readiness_needs_media")
+        }
+        if !store.hasName || !store.hasKind || !store.hasBreed || !store.hasAge {
+            return PPAdoptLang("adopt_form_pet_info_hint")
+        }
+        if !store.hasGender || !store.hasCity || !store.hasArea {
+            return PPAdoptLang("adopt_form_additional_info_hint")
+        }
+        if !store.hasDetails || !store.hasAdoptionReason {
+            return PPAdoptLang("adopt_form_additional_info_hint")
+        }
+        return PPAdoptLang("adopt_form_create_subtitle")
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            // Apex Navigation Header
-            apexHeader
+            // Fixed screen chrome: title, close, subtitle and completeness stay
+            // visible while the adoption form itself scrolls independently.
+            adoptHeader
 
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 20) {
+                VStack(spacing: 12) {
                     if let notice = store.communityNotice {
                         communityUnavailableNoticeCard(notice)
                     }
 
-                    if let err = store.errorMessage {
-                        Button(action: {
-                            AdoptHaptics.selection()
-                            if err == PPAdoptLang("community_error_sign_in_required") || !AddAdoptPetStore.isUserLoggedIn || !AddAdoptPetStore.isFirebaseAuthActive {
-                                store.requestSignIn()
-                            }
-                        }) {
-                            HStack(spacing: 10) {
-                                Image(systemName: "exclamationmark.circle.fill")
-                                    .foregroundColor(Color.ppError)
-                                    .font(.system(size: 16, weight: .bold))
-                                Text(err)
-                                    .font(AdoptFont.bold(14))
-                                    .foregroundColor(Color.ppError)
-                                    .multilineTextAlignment(.leading)
-                                Spacer()
+                    adoptComposerWorkspace
 
-                                if err == PPAdoptLang("community_error_sign_in_required") || !AddAdoptPetStore.isUserLoggedIn || !AddAdoptPetStore.isFirebaseAuthActive {
-                                    HStack(spacing: 4) {
-                                        Text(PPAdoptLang("user_menu_login_action"))
-                                            .font(AdoptFont.bold(12))
-                                        Image(systemName: Language.isRTL() ? "chevron.left" : "chevron.right")
-                                            .font(.system(size: 10, weight: .bold))
-                                    }
-                                    .foregroundColor(Color.ppError)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 4)
-                                    .background(
-                                        Capsule()
-                                            .fill(Color.ppError.opacity(0.12))
-                                    )
-                                }
-                            }
-                            .padding(14)
-                            .background(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .fill(Color.ppError.opacity(0.09))
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    // Mission Hero Card
-                    missionHeroCard
-
-                    // 1. Media Studio Tray
-                    mediaStudioSection
-
-                    // 2. Identity & Lineage (Name, Species, Breed)
-                    identitySection
-
-                    // 3. Demographics & Location (Age, Gender, City, Area)
-                    demographicsSection
-
-                    // 4. Adoption Story & Notes
-                    storySection
-
-                    // Spacer for Floating Action Bar
-                    Spacer().frame(height: 130)
+                    // The fixed action dock (including its optional error and
+                    // draft affordances) must never cover the final editor field.
+                    Spacer().frame(height: 180)
                 }
                 .padding(.horizontal, 18)
-                .padding(.top, 12)
+                .padding(.top, 8)
+                .padding(.bottom, 12)
             }
+            .accessibilityIdentifier("adoptPet.formScroll")
             .scrollDismissesKeyboardCompat()
         }
         .overlay(alignment: .bottom) {
             floatingActionDock
         }
         .background(
-            Color.clear
+            AdoptFormChrome.canvas
                 .contentShape(Rectangle())
                 .onTapGesture {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 }
         )
+        .tint(AdoptFormChrome.accent)
         .sheet(isPresented: $showSpeciesPicker) {
             AdoptSpeciesPickerSheet(
                 kinds: store.availableKinds,
@@ -1624,187 +1578,255 @@ private struct iPhoneAddAdoptPetDeck: View {
         )
     }
 
-    // MARK: - Apex Header
+    // MARK: - Add New Ad Matched Header & Workspace
 
-    private var apexHeader: some View {
-        HStack {
-            // Dismiss / Back Button
-            Button(action: onDismiss) {
-                Image(systemName: Language.isRTL() ? "chevron.right" : "chevron.left")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundColor(.primary)
-                    .frame(width: 40, height: 40)
-                    .background(
-                        Circle()
-                            .fill(Color(UIColor.secondarySystemGroupedBackground))
-                            .shadow(color: .black.opacity(0.05), radius: 6, y: 2)
-                    )
+    private var adoptHeader: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 12) {
+                Text(store.isEditing ? PPAdoptLang("adopt_form_edit_title") : PPAdoptLang("adopt_form_create_title"))
+                    .font(AdoptFont.bold(24, relativeTo: .title2))
+                    .foregroundColor(AdoptFormChrome.primaryText)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.84)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(AdoptFormChrome.secondaryText)
+                        .frame(width: 44, height: 44)
+                        .background(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(AdoptFormChrome.surface)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .stroke(AdoptFormChrome.border, lineWidth: 1)
+                                )
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(AdoptPressStyle())
+                .accessibilityLabel(PPAdoptLang("Cancel"))
+                .accessibilityHint(PPAdoptLang("Close the adoption form"))
+                .accessibilityIdentifier("adoptPet.closeButton")
             }
-            .buttonStyle(AdoptPressStyle())
 
-            Spacer()
+            Text(store.isEditing ? PPAdoptLang("adopt_form_edit_subtitle") : PPAdoptLang("adopt_form_create_subtitle"))
+                .font(AdoptFont.regular(13, relativeTo: .subheadline))
+                .foregroundColor(AdoptFormChrome.secondaryText)
+                .multilineTextAlignment(.leading)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
 
-            // Title
-            Text(store.isEditing ? PPAdoptLang("adopt_form_edit_title") : PPAdoptLang("addPetForAdoption"))
-                .font(AdoptFont.bold(18))
-                .foregroundColor(.primary)
+            HStack(spacing: 8) {
+                Text(PPAdoptLang("ad_progress_title"))
+                    .font(AdoptFont.regular(11.5, relativeTo: .caption))
+                    .foregroundColor(AdoptFormChrome.secondaryText)
 
-            Spacer()
+                Spacer(minLength: 8)
 
-            // Readiness Badge Capsule
-            HStack(spacing: 5) {
-                Image(systemName: store.isFormReadyToSubmit ? "checkmark.circle.fill" : "circle.dashed")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(readinessBadgeTint)
-
-                Text(String(format: PPAdoptLang("adopt_form_progress_format"), store.completedCheckpointsCount, store.totalCheckpointsCount))
-                    .font(AdoptFont.bold(13))
-                    .foregroundColor(readinessBadgeTint)
+                Text(formProgressPercentText)
+                    .font(AdoptFont.bold(12, relativeTo: .caption))
+                    .foregroundColor(store.isFormReadyToSubmit ? AdoptFormChrome.success : AdoptFormChrome.accent)
+                    .monospacedDigit()
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(
-                Capsule()
-                    .fill(readinessBadgeBackground)
-            )
+
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(AdoptFormChrome.border)
+                    Capsule()
+                        .fill(store.isFormReadyToSubmit ? AdoptFormChrome.success : AdoptFormChrome.accent)
+                        .frame(width: proxy.size.width * min(max(store.readinessFraction, 0), 1))
+                }
+            }
+            .frame(height: 4)
+            .accessibilityElement()
+            .accessibilityLabel(PPAdoptLang("ad_progress_title"))
+            .accessibilityValue(formProgressPercentText)
+            .accessibilityIdentifier("adoptPet.completenessProgress")
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: store.readinessFraction)
+
+            Text(formProgressAdvice)
+                .font(AdoptFont.regular(12, relativeTo: .footnote))
+                .foregroundColor(AdoptFormChrome.secondaryText)
+                .multilineTextAlignment(.leading)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 18)
-        .padding(.top, 10)
-        .padding(.bottom, 12)
-        .background(
-            Color(UIColor.systemBackground).opacity(0.92)
-                .background(.ultraThinMaterial)
-                .overlay(
-                    VStack {
-                        Spacer()
-                        Divider().opacity(0.5)
-                    }
+        .padding(.top, 8)
+        .padding(.bottom, 10)
+        .background(AdoptFormChrome.canvas)
+        .accessibilityIdentifier("adoptPet.header")
+    }
+
+    private func adoptSectionHeader<Trailing: View>(
+        symbol: String,
+        title: String,
+        subtitle: String?,
+        @ViewBuilder trailing: () -> Trailing
+    ) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(AdoptFormChrome.accent)
+                .frame(width: 36, height: 36)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(AdoptFormChrome.accent.opacity(0.10))
                 )
-                .shadow(color: .black.opacity(0.04), radius: 8, y: 2)
-                .ignoresSafeArea(edges: .top)
-        )
-    }
+                .accessibilityHidden(true)
 
-    private var readinessBadgeTint: Color {
-        if store.isFormReadyToSubmit {
-            return Color(hex: 0x059669) // Emerald
-        } else if store.completedCheckpointsCount >= 4 {
-            return Color(hex: 0xD97706) // Amber
-        }
-        return Color.ppAdoptionInk
-    }
-
-    private var readinessBadgeBackground: Color {
-        if store.isFormReadyToSubmit {
-            return Color(hex: 0xECFDF5)
-        } else if store.completedCheckpointsCount >= 4 {
-            return Color(hex: 0xFEF3C7)
-        }
-        return Color.ppAdoptionSoftSurface
-    }
-
-    // MARK: - Mission Hero Card
-
-    private var missionHeroCard: some View {
-        HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(PPAdoptLang("adopt_form_eyebrow"))
-                    .font(AdoptFont.bold(12))
-                    .foregroundColor(Color.ppAdoptionInk)
-                    .textCase(.uppercase)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(AdoptFont.bold(16, relativeTo: .headline))
+                    .foregroundColor(AdoptFormChrome.primaryText)
                     .multilineTextAlignment(.leading)
 
-                Text(store.isEditing ? PPAdoptLang("adopt_form_edit_title") : PPAdoptLang("adopt_form_create_title"))
-                    .font(AdoptFont.bold(18))
-                    .foregroundColor(.primary)
-                    .multilineTextAlignment(.leading)
-
-                Text(store.isEditing ? PPAdoptLang("adopt_form_edit_subtitle") : PPAdoptLang("adopt_form_create_subtitle"))
-                    .font(AdoptFont.regular(13))
-                    .foregroundColor(.secondary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .multilineTextAlignment(.leading)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(AdoptFont.regular(12, relativeTo: .subheadline))
+                        .foregroundColor(AdoptFormChrome.secondaryText)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            Spacer(minLength: 8)
+            trailing()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
 
-            ZStack {
-                Circle()
-                    .fill(Color.ppAdoptionPrimary.opacity(0.12))
-                    .frame(width: 52, height: 52)
+    private func adoptFieldLabel(_ title: String, required: Bool = false) -> some View {
+        HStack(spacing: 4) {
+            Text(title)
+                .font(AdoptFont.bold(13, relativeTo: .footnote))
+                .foregroundColor(AdoptFormChrome.primaryText)
 
-                Image(systemName: "heart.text.square.fill")
-                    .font(.system(size: 24))
-                    .foregroundColor(Color.ppAdoptionInk)
+            if required {
+                Text("*")
+                    .font(AdoptFont.bold(13, relativeTo: .footnote))
+                    .foregroundColor(AdoptFormChrome.accent)
+                    .accessibilityHidden(true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(18)
+    }
+
+    private var adoptComposerWorkspace: some View {
+        VStack(spacing: 0) {
+            mediaStudioSection
+                .padding(16)
+
+            Rectangle()
+                .fill(AdoptFormChrome.border)
+                .frame(height: 1)
+                .padding(.horizontal, 16)
+                .accessibilityHidden(true)
+
+            identitySection
+                .padding(16)
+
+            Rectangle()
+                .fill(AdoptFormChrome.border)
+                .frame(height: 1)
+                .padding(.horizontal, 16)
+                .accessibilityHidden(true)
+
+            demographicsSection
+                .padding(16)
+
+            Rectangle()
+                .fill(AdoptFormChrome.border)
+                .frame(height: 1)
+                .padding(.horizontal, 16)
+                .accessibilityHidden(true)
+
+            storySection
+                .padding(16)
+        }
         .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Color(UIColor.secondarySystemGroupedBackground))
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(AdoptFormChrome.surface)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .stroke(Color.ppAdoptionPrimary.opacity(0.15), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .stroke(AdoptFormChrome.border, lineWidth: 1)
                 )
-                .shadow(color: .black.opacity(0.04), radius: 10, y: 3)
         )
+        .accessibilityIdentifier("adoptPet.composerWorkspace")
     }
 
     // MARK: - Media Studio Section
 
     private var mediaStudioSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label {
-                    Text(PPAdoptLang("adopt_form_media_studio_title"))
-                        .font(AdoptFont.bold(16))
-                } icon: {
-                    Image(systemName: "photo.stack.fill")
-                        .foregroundColor(Color.ppAdoptionInk)
-                }
-
-                Spacer()
-
+            adoptSectionHeader(
+                symbol: "photo.stack.fill",
+                title: PPAdoptLang("adopt_form_media_studio_title"),
+                subtitle: PPAdoptLang("adopt_form_media_studio_subtitle")
+            ) {
                 Text("\(store.mediaItems.count)/8")
-                    .font(AdoptFont.bold(13))
-                    .foregroundColor(.secondary)
+                    .font(AdoptFont.bold(12, relativeTo: .caption))
+                    .foregroundColor(AdoptFormChrome.secondaryText)
+                    .padding(.horizontal, 10)
+                    .frame(height: 24)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(AdoptFormChrome.field)
+                    )
+                    .accessibilityLabel(PPAdoptLang("adopt_form_media_studio_title"))
+                    .accessibilityValue("\(store.mediaItems.count) of 8")
             }
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    // Add Media Button
+                HStack(spacing: 10) {
                     if store.mediaItems.count < 8 {
-                        Button(action: {
+                        Button {
                             AdoptHaptics.impactLight()
                             showMediaPickerSheet = true
-                        }) {
+                        } label: {
                             VStack(spacing: 8) {
-                                Image(systemName: "plus.circle.fill")
-                                    .font(.system(size: 28))
-                                    .foregroundColor(Color.ppAdoptionInk)
+                                Image(systemName: "camera.fill")
+                                    .font(.system(size: 22, weight: .semibold))
+                                    .foregroundColor(AdoptFormChrome.accent)
+                                    .frame(width: 52, height: 52)
+                                    .background(
+                                        Circle()
+                                            .fill(AdoptFormChrome.accent.opacity(0.10))
+                                    )
 
                                 Text(PPAdoptLang("adopt_form_media_add_button"))
-                                    .font(AdoptFont.bold(13))
-                                    .foregroundColor(.primary)
+                                    .font(AdoptFont.bold(12, relativeTo: .footnote))
+                                    .foregroundColor(AdoptFormChrome.accent)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.center)
                             }
-                            .frame(width: 105, height: 120)
+                            .frame(width: 112, height: 120)
                             .background(
-                                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                    .fill(Color(UIColor.tertiarySystemGroupedBackground))
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .fill(AdoptFormChrome.field)
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                            .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [5]))
-                                            .foregroundColor(Color.ppAdoptionInk.opacity(0.4))
+                                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                            .strokeBorder(
+                                                AdoptFormChrome.border,
+                                                style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])
+                                            )
                                     )
                             )
+                            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         }
                         .buttonStyle(AdoptPressStyle())
+                        .accessibilityLabel(PPAdoptLang("adopt_form_media_add_button"))
+                        .accessibilityHint(PPAdoptLang("adopt_form_media_studio_subtitle"))
+                        .accessibilityIdentifier("adoptPet.addMedia")
                     }
 
-                    // Uploaded Media Thumbnails
                     ForEach(Array(store.mediaItems.enumerated()), id: \.element.id) { idx, item in
                         AdoptMediaThumbnailCard(
                             item: item,
@@ -1814,140 +1836,176 @@ private struct iPhoneAddAdoptPetDeck: View {
                         )
                     }
                 }
+                .padding(.vertical, 2)
+            }
+
+            HStack(alignment: .top, spacing: 6) {
+                Image(systemName: "lock.shield.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(AdoptFormChrome.success)
+                    .accessibilityHidden(true)
+
+                Text(PPAdoptLang("community_media_safe_inspection"))
+                    .font(AdoptFont.regular(11.5, relativeTo: .footnote))
+                    .foregroundColor(AdoptFormChrome.secondaryText)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(18)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Color(UIColor.secondarySystemGroupedBackground))
-                .shadow(color: .black.opacity(0.04), radius: 8, y: 2)
-        )
+        .accessibilityIdentifier("adoptPet.mediaSection")
     }
 
     // MARK: - Identity & Breed Section
 
     private var identitySection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label {
-                Text(PPAdoptLang("adopt_form_identity_title"))
-                    .font(AdoptFont.bold(16))
-            } icon: {
-                Image(systemName: "tag.fill")
-                    .foregroundColor(Color.ppAdoptionInk)
+            adoptSectionHeader(
+                symbol: "pawprint.fill",
+                title: PPAdoptLang("adopt_form_identity_title"),
+                subtitle: PPAdoptLang("adopt_form_pet_info_hint")
+            ) {
+                EmptyView()
             }
 
-            // Pet Name Field
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 4) {
-                    Text(PPAdoptLang("adopt_form_pet_name_label"))
-                        .font(AdoptFont.medium(13))
-                        .foregroundColor(.secondary)
-                    Text("*")
-                        .font(AdoptFont.bold(13))
-                        .foregroundColor(Color.ppAdoptionInk)
-                }
+                adoptFieldLabel(PPAdoptLang("adopt_form_pet_name_label"), required: true)
 
-                HStack {
+                HStack(spacing: 10) {
                     TextField(PPAdoptLang("adopt_form_pet_name_placeholder"), text: $store.name)
-                        .font(AdoptFont.bold(15))
+                        .font(AdoptFont.medium(14.5, relativeTo: .body))
+                        .foregroundColor(AdoptFormChrome.primaryText)
                         .textInputAutocapitalization(.words)
                         .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, minHeight: 48)
 
                     if !store.name.isEmpty {
-                        Button(action: { store.name = "" }) {
+                        Button {
+                            store.name = ""
+                        } label: {
                             Image(systemName: "xmark.circle.fill")
-                                .foregroundColor(.secondary)
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundColor(AdoptFormChrome.secondaryText)
+                                .frame(width: 36, height: 44)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(AdoptPressStyle())
+                        .accessibilityLabel(PPAdoptLang("Clear"))
                     }
                 }
-                .padding(14)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 48)
                 .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color(UIColor.tertiarySystemGroupedBackground))
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .fill(AdoptFormChrome.field)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .stroke(AdoptFormChrome.border, lineWidth: 1)
+                        )
                 )
+                .accessibilityIdentifier("adoptPet.nameField")
             }
 
-            // Species Picker Row
             AdoptFormPickerRow(
                 title: PPAdoptLang("adopt_form_species_label"),
                 value: store.selectedKind?.localizedName,
                 placeholder: PPAdoptLang("adopt_form_select_species"),
-                icon: PPKindIcon(for: store.selectedKind?.localizedName ?? ""),
-                iconTint: speciesPickerTint,
                 isEnabled: true,
                 isRequired: true
             ) {
                 showSpeciesPicker = true
             }
+            .accessibilityIdentifier("adoptPet.speciesField")
 
-            // Breed Picker Row
             AdoptFormPickerRow(
                 title: PPAdoptLang("adopt_form_breed_label"),
                 value: store.selectedBreed?.localizedName,
-                placeholder: store.selectedKind == nil ? PPAdoptLang("adopt_form_select_species_first") : PPAdoptLang("adopt_form_select_breed"),
-                icon: "tag.fill",
-                iconTint: Color.ppAdoptionPrimary,
+                placeholder: store.selectedKind == nil
+                    ? PPAdoptLang("adopt_form_select_species_first")
+                    : PPAdoptLang("adopt_form_select_breed"),
                 isEnabled: store.selectedKind != nil,
                 isRequired: true
             ) {
                 showBreedPicker = true
             }
+            .accessibilityIdentifier("adoptPet.breedField")
         }
-        .padding(18)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Color(UIColor.secondarySystemGroupedBackground))
-                .shadow(color: .black.opacity(0.04), radius: 8, y: 2)
-        )
-    }
-
-    private var speciesPickerTint: Color {
-        guard let kind = store.selectedKind else {
-            return Color.ppAdoptionPrimary
-        }
-        let kName = (kind.kindNameAr ?? "").lowercased()
-        if kName.contains("قطط") || kName.contains("cat") {
-            return Color(hex: 0xF59E0B)
-        } else if kName.contains("كلاب") || kName.contains("dog") {
-            return Color(hex: 0x3B82F6)
-        } else if kName.contains("طيور") || kName.contains("bird") {
-            return Color(hex: 0x10B981)
-        }
-        return Color(hex: 0x8B5CF6)
+        .accessibilityIdentifier("adoptPet.identitySection")
     }
 
     // MARK: - Demographics Section (Age, Gender, City, Area)
 
     private var demographicsSection: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Label {
-                Text(PPAdoptLang("adopt_form_physical_title"))
-                    .font(AdoptFont.bold(16))
-            } icon: {
-                Image(systemName: "slider.horizontal.3")
-                    .foregroundColor(Color.ppAdoptionInk)
+        VStack(alignment: .leading, spacing: 14) {
+            adoptSectionHeader(
+                symbol: "slider.horizontal.3",
+                title: PPAdoptLang("adopt_form_physical_title"),
+                subtitle: PPAdoptLang("adopt_form_additional_info_hint")
+            ) {
+                EmptyView()
             }
 
-            // Age Stepper & Presets
             VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    HStack(spacing: 4) {
-                        Text(PPAdoptLang("adopt_form_age_label"))
-                            .font(AdoptFont.medium(13))
-                            .foregroundColor(.secondary)
-                        Text("*")
-                            .font(AdoptFont.bold(13))
-                            .foregroundColor(Color.ppAdoptionInk)
-                    }
-
-                    Spacer()
-
+                HStack(spacing: 4) {
+                    Text(PPAdoptLang("adopt_form_age_label"))
+                        .font(AdoptFont.bold(13, relativeTo: .footnote))
+                        .foregroundColor(AdoptFormChrome.primaryText)
+                    Text("*")
+                        .font(AdoptFont.bold(13, relativeTo: .footnote))
+                        .foregroundColor(AdoptFormChrome.accent)
+                        .accessibilityHidden(true)
+                    Spacer(minLength: 8)
                     Text(formattedAge(months: store.ageMonths))
-                        .font(AdoptFont.bold(15))
-                        .foregroundColor(Color.ppAdoptionInk)
+                        .font(AdoptFont.bold(13, relativeTo: .footnote))
+                        .foregroundColor(AdoptFormChrome.primaryText)
                 }
 
-                // Age Presets
+                HStack(spacing: 0) {
+                    Button {
+                        guard store.ageMonths > 1 else { return }
+                        AdoptHaptics.impactLight()
+                        store.ageMonths -= 1
+                    } label: {
+                        Image(systemName: "minus")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(AdoptFormChrome.primaryText)
+                            .frame(width: 44, height: 48)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(AdoptPressStyle())
+                    .accessibilityLabel(PPAdoptLang("Decrease age"))
+
+                    Text(formattedAge(months: store.ageMonths))
+                        .font(AdoptFont.medium(14.5, relativeTo: .body))
+                        .foregroundColor(AdoptFormChrome.primaryText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity)
+
+                    Button {
+                        guard store.ageMonths < 240 else { return }
+                        AdoptHaptics.impactLight()
+                        store.ageMonths += 1
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(AdoptFormChrome.primaryText)
+                            .frame(width: 44, height: 48)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(AdoptPressStyle())
+                    .accessibilityLabel(PPAdoptLang("Increase age"))
+                }
+                .background(
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .fill(AdoptFormChrome.field)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .stroke(AdoptFormChrome.border, lineWidth: 1)
+                        )
+                )
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("adoptPet.ageField")
+
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         agePresetChip(label: PPAdoptLang("adopt_form_age_preset_3m"), months: 3)
@@ -1956,160 +2014,108 @@ private struct iPhoneAddAdoptPetDeck: View {
                         agePresetChip(label: PPAdoptLang("adopt_form_age_preset_2y"), months: 24)
                         agePresetChip(label: PPAdoptLang("adopt_form_age_preset_3y"), months: 36)
                     }
-                    .padding(.horizontal, 2)
                     .padding(.vertical, 2)
-                }
-
-                // Stepper Buttons
-                HStack {
-                    Button(action: {
-                        if store.ageMonths > 1 {
-                            AdoptHaptics.impactLight()
-                            store.ageMonths -= 1
-                        }
-                    }) {
-                        Image(systemName: "minus")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundColor(.primary)
-                            .frame(maxWidth: .infinity, minHeight: 40)
-                            .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(Color(UIColor.tertiarySystemGroupedBackground))
-                            )
-                    }
-                    .buttonStyle(AdoptPressStyle())
-
-                    Text(formattedAge(months: store.ageMonths))
-                        .font(AdoptFont.bold(15))
-                        .multilineTextAlignment(.center)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .frame(minWidth: 100)
-                        .padding(.horizontal, 8)
-
-                    Button(action: {
-                        if store.ageMonths < 240 {
-                            AdoptHaptics.impactLight()
-                            store.ageMonths += 1
-                        }
-                    }) {
-                        Image(systemName: "plus")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundColor(.primary)
-                            .frame(maxWidth: .infinity, minHeight: 40)
-                            .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(Color(UIColor.tertiarySystemGroupedBackground))
-                            )
-                    }
-                    .buttonStyle(AdoptPressStyle())
                 }
             }
 
-            Divider()
-
-            // Gender Picker Row
             AdoptFormPickerRow(
                 title: PPAdoptLang("adopt_form_gender_label"),
-                value: store.selectedGender.isEmpty ? nil : (store.selectedGender.lowercased() == "male" ? PPAdoptLang("adopt_form_gender_male") : PPAdoptLang("adopt_form_gender_female")),
+                value: store.selectedGender.isEmpty
+                    ? nil
+                    : (store.selectedGender.lowercased() == "male"
+                        ? PPAdoptLang("adopt_form_gender_male")
+                        : PPAdoptLang("adopt_form_gender_female")),
                 placeholder: PPAdoptLang("adopt_form_select_gender"),
-                icon: store.selectedGender.isEmpty ? "pawprint.circle" : (store.selectedGender.lowercased() == "female" ? "figure.stand.dress" : "figure.stand"),
-                iconTint: store.selectedGender.isEmpty ? Color(hex: 0x6B7280) : (store.selectedGender.lowercased() == "female" ? Color(hex: 0xEC4899) : Color(hex: 0x3B82F6)),
                 isEnabled: true,
                 isRequired: true
             ) {
                 showGenderPicker = true
             }
+            .accessibilityIdentifier("adoptPet.genderField")
 
-            Divider()
-
-            // City Picker Row
             AdoptFormPickerRow(
                 title: PPAdoptLang("adopt_form_city_label"),
                 value: store.selectedCity?.localizedName,
                 placeholder: PPAdoptLang("adopt_form_select_city"),
-                icon: "mappin.circle.fill",
-                iconTint: Color.ppAdoptionPrimary,
                 isEnabled: true,
                 isRequired: true
             ) {
                 showCityPicker = true
             }
+            .accessibilityIdentifier("adoptPet.cityField")
 
-            // Area / District Picker Row
             AdoptFormPickerRow(
                 title: PPAdoptLang("adopt_form_area_label"),
                 value: store.selectedArea?.localizedName,
-                placeholder: store.selectedCity == nil ? PPAdoptLang("adopt_form_select_city_first") : (store.availableAreas.isEmpty ? PPAdoptLang("adopt_form_no_areas_available") : PPAdoptLang("adopt_form_select_area")),
-                icon: "building.2.crop.circle.fill",
-                iconTint: Color(hex: 0x10B981),
+                placeholder: store.selectedCity == nil
+                    ? PPAdoptLang("adopt_form_select_city_first")
+                    : (store.availableAreas.isEmpty
+                        ? PPAdoptLang("adopt_form_no_areas_available")
+                        : PPAdoptLang("adopt_form_select_area")),
                 isEnabled: store.selectedCity != nil && !store.availableAreas.isEmpty,
                 isRequired: !store.availableAreas.isEmpty
             ) {
                 showAreaPicker = true
             }
+            .accessibilityIdentifier("adoptPet.areaField")
         }
-        .padding(18)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Color(UIColor.secondarySystemGroupedBackground))
-                .shadow(color: .black.opacity(0.04), radius: 8, y: 2)
-        )
+        .accessibilityIdentifier("adoptPet.demographicsSection")
     }
 
     private func agePresetChip(label: String, months: Int) -> some View {
         let isSelected = store.ageMonths == months
-        return Button(action: {
+        return Button {
             AdoptHaptics.selection()
-            withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+            withAnimation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.82)) {
                 store.ageMonths = months
             }
-        }) {
+        } label: {
             Text(label)
-                .font(isSelected ? AdoptFont.bold(12) : AdoptFont.medium(12))
-                .foregroundColor(isSelected ? .white : .primary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
+                .font(isSelected ? AdoptFont.bold(12, relativeTo: .caption) : AdoptFont.medium(12, relativeTo: .caption))
+                .foregroundColor(isSelected ? .white : AdoptFormChrome.primaryText)
+                .padding(.horizontal, 11)
+                .frame(minHeight: 32)
                 .background(
                     Capsule()
-                        .fill(isSelected ? Color.ppAdoptionPrimary : Color(UIColor.tertiarySystemGroupedBackground))
+                        .fill(isSelected ? AdoptFormChrome.accent : AdoptFormChrome.field)
+                        .overlay(
+                            Capsule()
+                                .stroke(isSelected ? Color.clear : AdoptFormChrome.border, lineWidth: 1)
+                        )
                 )
         }
         .buttonStyle(AdoptPressStyle())
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     // MARK: - Adoption Story & Notes Section
 
     private var storySection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label {
-                    Text(PPAdoptLang("adopt_form_story_title"))
-                        .font(AdoptFont.bold(16))
-                } icon: {
-                    Image(systemName: "quote.bubble.fill")
-                        .foregroundColor(Color.ppAdoptionInk)
-                }
-
-                Spacer()
-
-                Text("\(store.details.count) " + PPAdoptLang("characters"))
-                    .font(AdoptFont.regular(12))
-                    .foregroundColor(.secondary)
+            adoptSectionHeader(
+                symbol: "text.alignleft",
+                title: PPAdoptLang("adopt_form_story_title"),
+                subtitle: nil
+            ) {
+                Text("\(store.details.count)")
+                    .font(AdoptFont.regular(12, relativeTo: .caption))
+                    .foregroundColor(AdoptFormChrome.secondaryText)
+                    .monospacedDigit()
             }
 
             ZStack(alignment: .topLeading) {
                 if store.details.isEmpty {
                     Text(PPAdoptLang("adopt_form_story_placeholder"))
-                        .font(AdoptFont.regular(15))
-                        .foregroundColor(.secondary.opacity(0.65))
+                        .font(AdoptFont.regular(14, relativeTo: .body))
+                        .foregroundColor(AdoptFormChrome.secondaryText.opacity(0.78))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 12)
                         .allowsHitTesting(false)
                 }
 
                 TextEditor(text: $store.details)
-                    .font(AdoptFont.regular(15))
+                    .font(AdoptFont.regular(14.5, relativeTo: .body))
+                    .foregroundColor(AdoptFormChrome.primaryText)
                     .multilineTextAlignment(.leading)
                     .hideScrollContentBackgroundCompat()
                     .padding(.horizontal, 8)
@@ -2117,31 +2123,32 @@ private struct iPhoneAddAdoptPetDeck: View {
             }
             .frame(minHeight: 110)
             .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color(UIColor.tertiarySystemGroupedBackground))
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .fill(AdoptFormChrome.field)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(Color.primary.opacity(0.06), lineWidth: 1)
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .stroke(AdoptFormChrome.border, lineWidth: 1)
                     )
             )
+            .accessibilityLabel(PPAdoptLang("adopt_form_story_title"))
+            .accessibilityIdentifier("adoptPet.storyField")
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(PPAdoptLang("community_adoption_reason_title"))
-                    .font(AdoptFont.medium(13))
-                    .foregroundColor(.secondary)
+                adoptFieldLabel(PPAdoptLang("community_adoption_reason_title"))
 
                 ZStack(alignment: .topLeading) {
                     if store.adoptionReason.isEmpty {
                         Text(PPAdoptLang("community_adoption_reason_placeholder"))
-                            .font(AdoptFont.regular(14))
-                            .foregroundColor(.secondary.opacity(0.65))
+                            .font(AdoptFont.regular(14, relativeTo: .body))
+                            .foregroundColor(AdoptFormChrome.secondaryText.opacity(0.78))
                             .padding(.horizontal, 14)
                             .padding(.vertical, 12)
                             .allowsHitTesting(false)
                     }
 
                     TextEditor(text: $store.adoptionReason)
-                        .font(AdoptFont.regular(15))
+                        .font(AdoptFont.regular(14.5, relativeTo: .body))
+                        .foregroundColor(AdoptFormChrome.primaryText)
                         .multilineTextAlignment(.leading)
                         .hideScrollContentBackgroundCompat()
                         .padding(.horizontal, 8)
@@ -2149,22 +2156,17 @@ private struct iPhoneAddAdoptPetDeck: View {
                 }
                 .frame(minHeight: 82)
                 .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color(UIColor.tertiarySystemGroupedBackground))
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .fill(AdoptFormChrome.field)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(Color.primary.opacity(0.06), lineWidth: 1)
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .stroke(AdoptFormChrome.border, lineWidth: 1)
                         )
                 )
                 .accessibilityLabel(PPAdoptLang("community_adoption_reason_title"))
+                .accessibilityIdentifier("adoptPet.adoptionReasonField")
             }
         }
-        .padding(18)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Color(UIColor.secondarySystemGroupedBackground))
-                .shadow(color: .black.opacity(0.04), radius: 8, y: 2)
-        )
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -2172,131 +2174,123 @@ private struct iPhoneAddAdoptPetDeck: View {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 }
                 .font(AdoptFont.bold(14))
-                .foregroundColor(Color.ppAdoptionInk)
+                .foregroundColor(AdoptFormChrome.accent)
             }
         }
+        .accessibilityIdentifier("adoptPet.storySection")
     }
 
     // MARK: - Floating Action Dock
 
     private var floatingActionDock: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             if let err = store.errorMessage {
-                Button(action: {
+                Button {
                     AdoptHaptics.selection()
-                    if err == PPAdoptLang("community_error_sign_in_required") || !AddAdoptPetStore.isUserLoggedIn || !AddAdoptPetStore.isFirebaseAuthActive {
+                    if err == PPAdoptLang("community_error_sign_in_required")
+                        || !AddAdoptPetStore.isUserLoggedIn
+                        || !AddAdoptPetStore.isFirebaseAuthActive {
                         store.requestSignIn()
                     }
-                }) {
+                } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.circle.fill")
                             .font(.system(size: 14, weight: .bold))
-
                         Text(err)
-                            .font(AdoptFont.bold(13))
+                            .font(AdoptFont.bold(13, relativeTo: .footnote))
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
+                        Spacer(minLength: 4)
 
-                        Spacer()
-
-                        if err == PPAdoptLang("community_error_sign_in_required") || !AddAdoptPetStore.isUserLoggedIn || !AddAdoptPetStore.isFirebaseAuthActive {
-                            HStack(spacing: 4) {
-                                Text(PPAdoptLang("user_menu_login_action"))
-                                    .font(AdoptFont.bold(12))
-                                Image(systemName: Language.isRTL() ? "chevron.left" : "chevron.right")
-                                    .font(.system(size: 10, weight: .bold))
-                            }
-                            .foregroundColor(Color.ppError)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(
-                                Capsule()
-                                    .fill(Color.ppError.opacity(0.12))
-                            )
+                        if err == PPAdoptLang("community_error_sign_in_required")
+                            || !AddAdoptPetStore.isUserLoggedIn
+                            || !AddAdoptPetStore.isFirebaseAuthActive {
+                            Text(PPAdoptLang("user_menu_login_action"))
+                                .font(AdoptFont.bold(12, relativeTo: .caption))
                         }
                     }
                     .foregroundColor(Color.ppError)
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .background(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(Color.ppError.opacity(0.09))
+                            .fill(Color.ppError.opacity(0.08))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(Color.ppError.opacity(0.4), lineWidth: 1)
+                                    .stroke(Color.ppError.opacity(0.24), lineWidth: 1)
                             )
                     )
                 }
-                .buttonStyle(AdoptPressStyle())
-                .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("adoptPet.submitError")
+                .transition(.opacity)
             }
 
-            HStack(spacing: 12) {
-                // Draft Save Button
-                Button(action: {
+            HStack {
+                Spacer()
+                Button {
                     store.saveDraft()
-                }) {
-                    Image(systemName: "square.and.arrow.down.fill")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(.primary)
-                        .frame(width: 52, height: 52)
-                        .background(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .fill(Color(UIColor.secondarySystemGroupedBackground))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                        .stroke(Color.primary.opacity(0.06), lineWidth: 1)
-                                )
-                                .shadow(color: .black.opacity(0.04), radius: 8, y: 2)
-                        )
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "square.and.arrow.down")
+                            .font(.system(size: 12, weight: .semibold))
+                        Text(PPAdoptLang("adopt_form_save_draft"))
+                            .font(AdoptFont.medium(12, relativeTo: .caption))
+                    }
+                    .foregroundColor(AdoptFormChrome.secondaryText)
+                    .frame(minHeight: 36)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(AdoptPressStyle())
-
-                // Primary CTA
-                Button(action: {
-                    store.submitForm { success in
-                        if success {
-                            onSuccess()
-                        }
-                    }
-                }) {
-                    HStack(spacing: 8) {
-                        if store.isSubmitting {
-                            ProgressView()
-                                .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                        } else {
-                            Image(systemName: store.isEditing ? "checkmark.circle.fill" : "paperplane.fill")
-                                .font(.system(size: 16, weight: .bold))
-                        }
-
-                        Text(store.isEditing ? PPAdoptLang("adopt_form_save_changes") : PPAdoptLang("adopt_form_publish_action"))
-                            .font(AdoptFont.bold(16))
-                    }
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(store.isFormReadyToSubmit ? Color.ppAdoptionPrimary : Color.ppAdoptionPrimary.opacity(0.6))
-                            .shadow(color: Color.ppAdoptionPrimary.opacity(0.35), radius: 12, y: 4)
-                    )
-                }
-                .buttonStyle(AdoptPressStyle())
-                .disabled(store.isSubmitting)
+                .accessibilityIdentifier("adoptPet.saveDraftButton")
             }
+
+            Button {
+                store.submitForm { success in
+                    if success {
+                        onSuccess()
+                    }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    if store.isSubmitting {
+                        ProgressView()
+                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                    } else {
+                        Image(systemName: store.isEditing ? "checkmark" : "paperplane.fill")
+                            .font(.system(size: 16, weight: .semibold))
+                    }
+
+                    Text(store.isEditing ? PPAdoptLang("adopt_form_save_changes") : PPAdoptLang("adopt_form_publish_action"))
+                        .font(AdoptFont.bold(16, relativeTo: .headline))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity, minHeight: 54, maxHeight: 54)
+                .background(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(AdoptFormChrome.accent)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            .buttonStyle(AdoptPressStyle())
+            .disabled(store.isSubmitting)
+            .accessibilityLabel(store.isEditing ? PPAdoptLang("adopt_form_save_changes") : PPAdoptLang("adopt_form_publish_action"))
+            .accessibilityHint(PPAdoptLang("ad_publish_accessibility_hint"))
+            .accessibilityIdentifier("adoptPet.publishButton")
         }
         .padding(.horizontal, 18)
-        .padding(.top, 12)
-        .padding(.bottom, 10)
+        .padding(.top, 10)
+        .padding(.bottom, 12)
         .background(
-            Color(UIColor.systemBackground).opacity(0.92)
-                .background(.ultraThinMaterial)
-                .overlay(
-                    VStack {
-                        Divider().opacity(0.6)
-                        Spacer()
-                    }
-                )
-                .shadow(color: .black.opacity(0.06), radius: 16, y: -4)
+            AdoptFormChrome.surface
+                .overlay(alignment: .top) {
+                    Rectangle()
+                        .fill(AdoptFormChrome.border)
+                        .frame(height: 1)
+                        .accessibilityHidden(true)
+                }
                 .ignoresSafeArea(edges: .bottom)
         )
     }

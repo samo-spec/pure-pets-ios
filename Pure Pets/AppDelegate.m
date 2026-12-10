@@ -9,6 +9,7 @@
 #import "InstallationManager.h"
 #import "SceneDelegate.h"
 #import "PPAlertHelper.h"
+#import "PPInAppChatNotificationPresenter.h"
 #import <Pure_Pets-Swift.h>
 #if __has_include(<FirebaseAppCheck/FirebaseAppCheck.h>)
 @import FirebaseAppCheck;
@@ -39,6 +40,8 @@
 @property (nonatomic, assign) BOOL notificationV2LogoutBarrierActive;
 @property (nonatomic, assign) NSUInteger notificationV2LifecycleEpoch;
 @property (nonatomic, strong) NSMutableArray *notificationV2LogoutBarrierWaiters;
+#if DEBUG
+#endif
 
 - (void)pp_flushPendingNotificationV2Registration;
 - (BOOL)pp_hasCurrentNotificationV2BindingForUID:(NSString *)uid;
@@ -164,31 +167,35 @@ static BOOL PPAppDelegateChatAlertsAllowed(void) {
 }
 
 static BOOL PPAppDelegateIsChatNotificationPayload(NSDictionary *userInfo) {
-    if (![userInfo isKindOfClass:NSDictionary.class]) {
-        return NO;
-    }
-    NSString *type = [userInfo[@"type"] isKindOfClass:NSString.class] ? userInfo[@"type"] : @"";
-    NSString *notificationType = [userInfo[@"notificationType"] isKindOfClass:NSString.class] ? userInfo[@"notificationType"] : @"";
-    NSString *route = [userInfo[@"route"] isKindOfClass:NSString.class] ? userInfo[@"route"] : @"";
-    NSString *threadID = [userInfo[@"threadID"] isKindOfClass:NSString.class] ? userInfo[@"threadID"] : @"";
-    if (threadID.length == 0 && [userInfo[@"threadId"] isKindOfClass:NSString.class]) {
-        threadID = userInfo[@"threadId"];
-    }
-    if (threadID.length == 0 && [userInfo[@"conversationId"] isKindOfClass:NSString.class]) {
-        threadID = userInfo[@"conversationId"];
-    }
-    return [type isEqualToString:@"chat"] ||
-           [notificationType isEqualToString:@"chat"] ||
-           [route isEqualToString:@"chat"] ||
+    NSDictionary *safePayload = PPAppDelegateSafeDictionary(userInfo);
+    NSDictionary *meta = PPAppDelegateSafeDictionary(safePayload[@"meta"]);
+    NSDictionary *data = PPAppDelegateSafeDictionary(safePayload[@"data"]);
+    NSString *type = PPAppDelegateFirstScalarForKeys(safePayload, @[@"type"]);
+    NSString *notificationType = PPAppDelegateFirstScalarForKeys(safePayload, @[@"notificationType"]);
+    NSString *route = PPAppDelegateFirstScalarForKeys(safePayload, @[@"route"]);
+    NSString *threadID = PPAppDelegateFirstScalarForKeys(safePayload, @[@"threadID", @"threadId", @"conversationId"]);
+    if (type.length == 0) type = PPAppDelegateFirstScalarForKeys(meta, @[@"type"]);
+    if (type.length == 0) type = PPAppDelegateFirstScalarForKeys(data, @[@"type"]);
+    if (notificationType.length == 0) notificationType = PPAppDelegateFirstScalarForKeys(meta, @[@"notificationType"]);
+    if (notificationType.length == 0) notificationType = PPAppDelegateFirstScalarForKeys(data, @[@"notificationType"]);
+    if (route.length == 0) route = PPAppDelegateFirstScalarForKeys(meta, @[@"route"]);
+    if (route.length == 0) route = PPAppDelegateFirstScalarForKeys(data, @[@"route"]);
+    if (threadID.length == 0) threadID = PPAppDelegateFirstScalarForKeys(meta, @[@"threadID", @"threadId", @"conversationId"]);
+    if (threadID.length == 0) threadID = PPAppDelegateFirstScalarForKeys(data, @[@"threadID", @"threadId", @"conversationId"]);
+    return [type.lowercaseString isEqualToString:@"chat"] ||
+           [notificationType.lowercaseString isEqualToString:@"chat"] ||
+           [route.lowercaseString isEqualToString:@"chat"] ||
            threadID.length > 0;
 }
 
 static NSString *PPAppDelegateChatThreadIDFromPayload(NSDictionary *userInfo) {
     NSDictionary *safePayload = PPAppDelegateSafeDictionary(userInfo);
     NSDictionary *meta = PPAppDelegateSafeDictionary(safePayload[@"meta"]);
+    NSDictionary *data = PPAppDelegateSafeDictionary(safePayload[@"data"]);
     NSArray<NSString *> *keys = @[@"conversationId", @"conversationID", @"threadID", @"threadId", @"chatId", @"chatID"];
     NSString *threadID = PPAppDelegateFirstScalarForKeys(safePayload, keys);
-    return threadID.length > 0 ? threadID : PPAppDelegateFirstScalarForKeys(meta, keys);
+    if (threadID.length == 0) threadID = PPAppDelegateFirstScalarForKeys(meta, keys);
+    return threadID.length > 0 ? threadID : PPAppDelegateFirstScalarForKeys(data, keys);
 }
 
 static NSString *PPAppDelegateNotificationIDFromPayload(NSDictionary *userInfo) {
@@ -639,6 +646,10 @@ static BOOL PPAppCheckErrorLooksLikeAppAttestFailure(NSError *error) {
     // ✅ Push notifications
     UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
     center.delegate = self;
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(pp_handleInAppNotificationTapped:)
+                                                 name:@"PPInAppNotificationTapped"
+                                               object:nil];
 
     [center requestAuthorizationWithOptions:
      (UNAuthorizationOptionAlert |
@@ -1572,6 +1583,10 @@ fetchCompletionHandler:(void (^)(UIBackgroundFetchResult))completionHandler
              type ?: @"", status ?: @"", paymentStatus ?: @"", orderId.length > 0);
     }
     if (!completionHandler) return;
+
+    // Chat already has a specialized sender-aware in-app banner driven by
+    // ChManager's incoming-message listener. Suppress its duplicate native
+    // foreground banner while preserving the system sound and badge.
     if (PPAppDelegateIsChatNotificationPayload(userInfo)) {
         NSString *threadID = PPAppDelegateChatThreadIDFromPayload(userInfo);
         BOOL isActiveConversation = threadID.length > 0 &&
@@ -1580,17 +1595,55 @@ fetchCompletionHandler:(void (^)(UIBackgroundFetchResult))completionHandler
             completionHandler(0);
             return;
         }
+        NSString *expectedThreadID = threadID.copy;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.55 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            BOOL customChatBannerVisible = [[PPInAppChatNotificationPresenter sharedPresenter]
+                isShowingChatNotificationForThreadID:expectedThreadID];
+            if (customChatBannerVisible) {
+                completionHandler(UNNotificationPresentationOptionSound |
+                                  UNNotificationPresentationOptionBadge);
+            } else if (@available(iOS 14.0, *)) {
+                completionHandler(UNNotificationPresentationOptionBanner |
+                                  UNNotificationPresentationOptionList |
+                                  UNNotificationPresentationOptionSound |
+                                  UNNotificationPresentationOptionBadge);
+            } else {
+                completionHandler(UNNotificationPresentationOptionAlert |
+                                  UNNotificationPresentationOptionSound |
+                                  UNNotificationPresentationOptionBadge);
+            }
+        });
+        return;
     }
-    if (@available(iOS 14.0, *)) {
-        completionHandler(UNNotificationPresentationOptionBanner |
-                          UNNotificationPresentationOptionList |
-                          UNNotificationPresentationOptionSound |
-                          UNNotificationPresentationOptionBadge);
-    } else {
-        completionHandler(UNNotificationPresentationOptionAlert |
-                          UNNotificationPresentationOptionSound |
-                          UNNotificationPresentationOptionBadge);
-    }
+
+    [[PPInAppChatNotificationPresenter sharedPresenter]
+        presentSystemNotificationWithTitle:notification.request.content.title
+                                       body:notification.request.content.body
+                           requestIdentifier:notification.request.identifier
+                                    userInfo:userInfo
+                                  completion:^(BOOL didPresentInApp) {
+        if (didPresentInApp) {
+            // Foreground visuals belong to the custom overlay. Background and
+            // terminated delivery remain native APNs/FCM system notifications.
+            completionHandler(UNNotificationPresentationOptionSound |
+                              UNNotificationPresentationOptionBadge);
+            return;
+        }
+
+        // Never swallow a push if an active scene/window cannot host the overlay.
+        if (@available(iOS 14.0, *)) {
+            completionHandler(UNNotificationPresentationOptionBanner |
+                              UNNotificationPresentationOptionList |
+                              UNNotificationPresentationOptionSound |
+                              UNNotificationPresentationOptionBadge);
+        } else {
+            completionHandler(UNNotificationPresentationOptionAlert |
+                              UNNotificationPresentationOptionSound |
+                              UNNotificationPresentationOptionBadge);
+        }
+    }];
+    return;
 }
 
 - (void)userNotificationCenter:(UNUserNotificationCenter *)center
@@ -1708,6 +1761,17 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
     [self pp_storeFCMTokenLocally:fcmToken];
 
     [self pp_attemptNotificationV2RegistrationForReason:kPPNotificationV2ReasonFCMRefresh];
+}
+
+- (void)pp_handleInAppNotificationTapped:(NSNotification *)notification
+{
+    NSDictionary *userInfo = PPAppDelegateSafeDictionary(notification.userInfo);
+    if (![AppDelegate pp_isNotificationPayloadRoutable:userInfo]) return;
+
+    [self pp_forwardNotificationTapToActiveScene:userInfo];
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"PPRemoteNotificationTapped"
+                                                        object:nil
+                                                      userInfo:userInfo];
 }
 
 - (void)applicationDidBecomeActive:(UIApplication *)application

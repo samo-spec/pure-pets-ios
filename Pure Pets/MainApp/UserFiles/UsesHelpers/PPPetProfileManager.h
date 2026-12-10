@@ -39,7 +39,8 @@ FOUNDATION_EXPORT NSNotificationName const PPPetProfileManagerDidChangeNotificat
 
 /// Fetch the separate owner-only passport document.
 - (void)fetchOwnerPassportForPetID:(NSString *)petID
-                        completion:(void (^)(NSDictionary<NSString *, NSString *> * _Nullable fields, NSError * _Nullable error))completion;
+                        completion:(void (^)(NSDictionary<NSString *, NSString *> * _Nullable fields, NSError * _Nullable error))completion
+    NS_SWIFT_NAME(fetchOwnerPassport(forPetID:completion:));
 
 /// Save (create or update) a pet profile. If petID is nil/empty a new UUID is generated.
 /// When `isDefaultPet == YES`, the previous default pet is demoted inside a transaction.

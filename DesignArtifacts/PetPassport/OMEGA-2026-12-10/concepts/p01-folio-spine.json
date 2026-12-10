@@ -1,0 +1,29 @@
+{
+  "id": "P01-FOLIO-SPINE",
+  "name": "The Provenance Folio",
+  "rounds": [
+    1,
+    2,
+    3
+  ],
+  "hypothesis": "A passport becomes trustworthy when identity is presented as a calm personal folio and every care fact carries an unmistakable source, without pretending the app issues official travel credentials.",
+  "taskModel": "Identity-first recognition; owners open the passport to understand and present who their pet is, then inspect care history with source provenance.",
+  "topology": "One continuous folio shell with a portrait-led cover, a persistent vertical provenance spine, and three explicit pages: Identity, Care, Documents. Source labels remain attached to each record rather than hidden in a separate settings screen.",
+  "interaction": "Tap the page rail to move between pages; tap a provenance label to understand who supplied the record; Share opens a field-by-field preview with private notes excluded by default.",
+  "recovery": "Missing identity fields render as gentle completion prompts; no verified records renders an explicit empty state; failed care loading preserves the identity cover and offers retry; conflict keeps unsaved owner edits recoverable.",
+  "falsifier": "If owners cannot identify which records are owner-entered versus veterinarian-issued within a brief glance, or if the vertical spine competes with pet identity, the concept fails.",
+  "crossDomainTransfer": "Borrow the provenance margin from archival folios and museum object labels: the source travels with the fact, not with a global trust badge. The analogy stops at legal authenticity; Pure Pets is not an issuing authority.",
+  "mechanisms": [
+    "Portrait-led identity window",
+    "Persistent provenance spine",
+    "Three-page folio navigation",
+    "Explicit private-to-share projection"
+  ],
+  "feasibility": "High for design presentation using existing identity, ownerPassport and care-record contracts; no new backend capability required for the core experience. Share/export behavior remains a design proposal until its existing app contract is confirmed.",
+  "signature": {
+    "taskModel": "Identity-first personal pet folio with source provenance as a first-class reading dimension.",
+    "topology": "Single shell, persistent vertical source spine, three explicit pages.",
+    "interaction": "Tap-to-navigate folio rail and inline provenance disclosure; explicit share preview.",
+    "recovery": "Inline completion, independent record empty states, retry preserving identity, recoverable owner-edit conflict."
+  }
+}

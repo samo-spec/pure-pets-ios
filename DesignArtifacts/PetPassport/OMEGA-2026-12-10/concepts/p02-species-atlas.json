@@ -1,0 +1,29 @@
+{
+  "id": "P02-SPECIES-ATLAS",
+  "name": "The Species Atlas",
+  "rounds": [
+    1,
+    2,
+    3
+  ],
+  "hypothesis": "A passport feels made for every pet when its information architecture adapts to species instead of forcing every animal into a dog-shaped profile.",
+  "taskModel": "Species-first orientation; owners navigate identity and care through modules appropriate to the pet's species and habitat.",
+  "topology": "A compact identity header anchors an adaptive atlas of species-specific modules: traits, habitat, nutrition, preventive care and records. The module map changes with species and only shows applicable sections.",
+  "interaction": "Select an atlas module from a visual index; each module opens a focused native page with a visible return to the atlas.",
+  "recovery": "Unknown or unsupported species uses a safe general identity set; missing species-specific fields remain optional; long labels wrap without truncation.",
+  "falsifier": "If owners of dogs and cats need extra navigation to find common identity or vaccination details, or if uncommon species see empty modules, the concept fails.",
+  "crossDomainTransfer": "Borrow the taxonomic index from natural-history atlases: classification shapes the information map. The analogy stops where taxonomy does not determine an individual animal's medical needs.",
+  "mechanisms": [
+    "Species-aware module map",
+    "Adaptive field visibility",
+    "Habitat and care as contextual pages",
+    "Shared identity header"
+  ],
+  "feasibility": "Medium. Existing categoryId/categoryName and habitat/lifestyle fields provide some basis, but a fully species-specific schema would need validation before implementation.",
+  "signature": {
+    "taskModel": "Species-first orientation and context-specific care discovery.",
+    "topology": "Adaptive atlas index with species-dependent module set.",
+    "interaction": "Choose a module from an atlas map, then return to the index.",
+    "recovery": "General fallback for unknown species and optional modules for sparse data."
+  }
+}

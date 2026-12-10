@@ -80,6 +80,7 @@ typedef NS_ENUM(NSInteger, PPOrderSuccessAction) {
     label.textColor = color ?: UIColor.labelColor;
     label.text = text;
     label.numberOfLines = 0;
+    label.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     label.textAlignment = Language.alignmentForCurrentLanguage;
     [label setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
     return label;
@@ -89,6 +90,7 @@ typedef NS_ENUM(NSInteger, PPOrderSuccessAction) {
 {
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:items];
     stack.axis = UILayoutConstraintAxisVertical;
+    stack.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     stack.alignment = UIStackViewAlignmentFill;
     stack.spacing = spacing;
     return stack;
@@ -97,6 +99,7 @@ typedef NS_ENUM(NSInteger, PPOrderSuccessAction) {
 - (UIView *)pp_card:(UIStackView *)content
 {
     UIView *card = [[UIView alloc] init];
+    card.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     card.backgroundColor = AppCardColor ?: UIColor.secondarySystemBackgroundColor;
     card.layer.cornerRadius = PPCornerCard;
     card.layer.cornerCurve = kCACornerCurveContinuous;
@@ -351,6 +354,7 @@ typedef NS_ENUM(NSInteger, PPOrderSuccessAction) {
 - (UIView *)pp_makeHeroSurface
 {
     UIView *surface = [[UIView alloc] init];
+    surface.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     surface.backgroundColor = [[UIColor ppSoftRose] colorWithAlphaComponent:0.24];
     surface.layer.cornerRadius = PPCornerHero;
     surface.layer.cornerCurve = kCACornerCurveContinuous;
@@ -403,6 +407,7 @@ typedef NS_ENUM(NSInteger, PPOrderSuccessAction) {
 
     UIScrollView *scroll = [[UIScrollView alloc] init];
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    scroll.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     scroll.alwaysBounceVertical = YES;
     scroll.showsVerticalScrollIndicator = NO;
     [self.view addSubview:scroll];

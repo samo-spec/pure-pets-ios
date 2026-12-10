@@ -22,11 +22,12 @@ public final class PPPetProfilesSwiftUIHostingController: UIViewController {
     private let onReminders: () -> Void
     private let onRefresh: (@escaping () -> Void) -> Void
     private let onSelect: (PPPetProfile) -> Void
+    private let onOpenPassport: (PPPetProfile) -> Void
     private let onMakeDefault: (PPPetProfile) -> Void
     private let onDelete: (PPPetProfile) -> Void
 
     @objc(
-        initWithPets:isLoading:hasError:images:onBack:onAdd:onReminders:onRefresh:onSelect:onMakeDefault:onDelete:
+        initWithPets:isLoading:hasError:images:onBack:onAdd:onReminders:onRefresh:onSelect:onOpenPassport:onMakeDefault:onDelete:
     )
     public init(
         pets: NSArray,
@@ -38,6 +39,7 @@ public final class PPPetProfilesSwiftUIHostingController: UIViewController {
         onReminders: @escaping () -> Void,
         onRefresh: @escaping (@escaping () -> Void) -> Void,
         onSelect: @escaping (PPPetProfile) -> Void,
+        onOpenPassport: @escaping (PPPetProfile) -> Void,
         onMakeDefault: @escaping (PPPetProfile) -> Void,
         onDelete: @escaping (PPPetProfile) -> Void
     ) {
@@ -46,6 +48,7 @@ public final class PPPetProfilesSwiftUIHostingController: UIViewController {
         self.onReminders = onReminders
         self.onRefresh = onRefresh
         self.onSelect = onSelect
+        self.onOpenPassport = onOpenPassport
         self.onMakeDefault = onMakeDefault
         self.onDelete = onDelete
         super.init(nibName: nil, bundle: nil)
@@ -74,6 +77,7 @@ public final class PPPetProfilesSwiftUIHostingController: UIViewController {
                 }
             },
             onSelect: onSelect,
+            onOpenPassport: onOpenPassport,
             onMakeDefault: onMakeDefault,
             onDelete: onDelete
         )

@@ -25,12 +25,33 @@
 #import <Pure_Pets-Swift.h>
 #import "PPBackgroundView.h"
 #import "PPStoreBranchManager.h"
+#import "PPStoreBranchInventoryManager.h"
+@import FirebaseFirestore;
+@import FirebaseAuth;
 #import "PPCartBranchBannerView.h"
 #import "PPUniversalCell.h"
 #import "PPUniversalCellViewModel.h"
 #import <QuartzCore/QuartzCore.h>
 #import <os/signpost.h>
 @import FirebaseFunctions;
+
+static BOOL PPSavedStockFlag(NSDictionary *data, NSString *key)
+{
+    id value = data[key];
+    return [value respondsToSelector:@selector(boolValue)] && [value boolValue];
+}
+
+// Keep unavailable (0) separate from unverified (NSNotFound), including
+// disagreement between the fresh product and active branch projection.
+static NSInteger PPSavedEffectiveStock(NSInteger rawStock, BOOL noStock, BOOL branchManaged,
+                                       BOOL branchMatches, BOOL projectionReady, NSInteger projected)
+{
+    NSInteger available = noStock ? 0 : rawStock;
+    if (!branchManaged) return available;
+    if (!branchMatches) return 0;
+    if (!projectionReady || projected != available) return NSNotFound;
+    return available;
+}
 
 static NSString *const kCartSupportPhoneNumber = @"+97459997720";
 static NSString *const kPPCartTableCellIdentifier = @"PPCartTableCell";
@@ -132,6 +153,7 @@ static UIFont *PPCartScaledFont(NSString *fontName,
 
 - (void)pp_setupDockCell
 {
+    self.accessibilityIdentifier = @"cart.savedForLater.header";
     self.selectionStyle = UITableViewCellSelectionStyleNone;
     self.backgroundColor = UIColor.clearColor;
     self.contentView.backgroundColor = UIColor.clearColor;
@@ -511,8 +533,8 @@ static PPUniversalCellViewModel *PPSavedForLaterViewModelForItem(CartItem *item,
     viewModel.finalPrice = @(item.price);
     viewModel.priceText = [PPChatsFunc formattedCurrency:item.price] ?: @"";
     viewModel.currencyCode = @"QAR";
-    viewModel.itemQuantitiy = MAX(1, item.quantity);
-    viewModel.availabilityText = item.stockQuantity == NSNotFound ? @"" :
+    viewModel.itemQuantitiy = item.stockQuantity;
+    viewModel.availabilityText = item.stockQuantity == NSNotFound ? kLang(@"cart_quantity_availability_unknown") :
         (item.stockQuantity <= 0 ? kLang(@"Out of stock") : kLang(@"Available"));
     viewModel.placeholder = [UIImage imageNamed:@"placeholder"];
     viewModel.indexPath = indexPath;
@@ -602,6 +624,7 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 
     _collectionView = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:layout];
     _collectionView.translatesAutoresizingMaskIntoConstraints = NO;
+    _collectionView.accessibilityIdentifier = @"cart.savedForLater.grid";
     _collectionView.backgroundColor = UIColor.clearColor;
     _collectionView.scrollEnabled = NO;
     _collectionView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
@@ -661,7 +684,7 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
         NSString *itemID = item.itemID ?: @"";
         [previousIDs addObject:itemID];
         [previousIDSet addObject:itemID];
-        previousSignatures[itemID] = [self pp_signatureForItem:item];
+        previousSignatures[itemID] = self.itemSignatures[itemID] ?: [self pp_signatureForItem:item];
     }
     for (CartItem *item in nextItems) {
         NSString *itemID = item.itemID ?: @"";
@@ -697,8 +720,6 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     }
 
     BOOL stableCommonOrder = [previousCommonOrder isEqualToArray:nextCommonOrder];
-    self.items = nextItems;
-    self.itemSignatures = nextSignatures;
 
     void (^finish)(void) = ^{
         [self.collectionView.collectionViewLayout invalidateLayout];
@@ -709,6 +730,9 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 
     if ((deletedPaths.count > 0 || insertedPaths.count > 0) && stableCommonOrder) {
         [self.collectionView performBatchUpdates:^{
+            // UIKit must capture the old item count before this data-source snapshot changes.
+            self.items = nextItems;
+            self.itemSignatures = nextSignatures;
             if (deletedPaths.count > 0) [self.collectionView deleteItemsAtIndexPaths:deletedPaths];
             if (insertedPaths.count > 0) [self.collectionView insertItemsAtIndexPaths:insertedPaths];
         } completion:^(__unused BOOL finished) {
@@ -725,6 +749,10 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
         }];
         return;
     }
+
+    // Non-batched paths still replace the snapshot before reloadData/reloadItems.
+    self.items = nextItems;
+    self.itemSignatures = nextSignatures;
 
     if (deletedPaths.count > 0 || insertedPaths.count > 0) {
         [self.collectionView reloadData];
@@ -994,6 +1022,10 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 @property (nonatomic, assign) CGFloat lastCartTableLayoutWidth;
 @property (nonatomic, assign) CGFloat headerCollapseProgress;
 @property (nonatomic, assign) BOOL savedForLaterExpanded;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *savedAvailability;
+@property (nonatomic, strong) NSMutableSet<NSString *> *savedAvailabilityRequests;
+@property (nonatomic, copy) NSString *savedAvailabilityBranch;
+@property (nonatomic, assign) NSUInteger savedAvailabilityGeneration;
 @property (nonatomic, copy, nullable) NSString *pendingSavedForLaterItemID;
 @property (nonatomic, copy, nullable) NSString *pendingSavedForLaterOperation;
 @property (nonatomic, copy, nullable) NSString *completedSavedForLaterItemID;
@@ -1004,6 +1036,13 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 @property (nonatomic, strong, nullable) UINotificationFeedbackGenerator *savedMoveFeedbackGenerator;
 
 - (void)pp_updateSavedForLaterFooter;
+- (void)pp_refreshSavedAvailability;
+- (void)pp_remeasureCartRows;
+- (void)pp_savedInventoryDidUpdate:(NSNotification *)notification;
+- (void)pp_fetchSavedAccessory:(CartItem *)item completion:(void (^)(PetAccessory * _Nullable, NSInteger, NSInteger))completion;
+- (void)pp_handleSavedPrimaryAction:(CartItem *)item;
+- (void)pp_submitSavedStockNotification:(CartItem *)item;
+- (CartItem *)pp_copySavedCartItem:(CartItem *)item;
 - (NSArray<CartItem *> *)pp_savedForLaterItems;
 - (BOOL)pp_savedForLaterGridMode;
 - (NSInteger)pp_savedForLaterInlineRowCount;
@@ -1130,6 +1169,10 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(pp_updateSavedForLaterFooter)
                                                  name:@"PPSaveForLaterUpdatedNotification"
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(pp_savedInventoryDidUpdate:)
+                                                 name:PPStoreBranchInventoryDidUpdateNotification
                                                object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(pp_cartContentSizeCategoryDidChange:)
@@ -1359,6 +1402,8 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 -(void)viewWillAppear:(BOOL)animated
 {
     self.didPrimeInitialCartLayout = NO;
+    self.savedAvailabilityBranch = nil;
+    self.savedAvailabilityGeneration++;
     self.isPerformingTableMutation = NO;
     self.savedForLaterRevealInProgress = NO;
     self.cartTableView.userInteractionEnabled = YES;
@@ -2965,7 +3010,20 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 
 - (NSArray<CartItem *> *)pp_savedForLaterItems
 {
-    return [[PPSaveForLaterManager sharedManager] savedItems] ?: @[];
+    NSArray<CartItem *> *saved = [[PPSaveForLaterManager sharedManager] savedItems] ?: @[];
+    NSString *branch = [PPStoreBranchManager sharedManager].currentBranchId ?: @"";
+    BOOL sameBranch = [self.savedAvailabilityBranch isEqualToString:branch];
+    NSMutableArray<CartItem *> *displayItems = [NSMutableArray arrayWithCapacity:saved.count];
+    for (CartItem *item in saved) {
+        CartItem *display = [self pp_copySavedCartItem:item];
+        NSNumber *confirmed = sameBranch ? self.savedAvailability[item.itemID] : nil;
+        PPStoreBranchInventoryRecord *record = [[PPStoreBranchInventoryManager sharedManager] inventoryRecordForProductId:item.itemID];
+        // Never present a quantity saved days ago as current availability.
+        display.stockQuantity = confirmed ? confirmed.integerValue :
+            (record ? (record.noStock ? 0 : MAX(0, record.availableQuantity)) : NSNotFound);
+        [displayItems addObject:display];
+    }
+    return displayItems;
 }
 
 - (NSInteger)pp_cartItemsCount
@@ -3322,6 +3380,8 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     self.isPerformingTableMutation = YES;
     self.cartTableView.userInteractionEnabled = NO;
     if (expanded) {
+        self.savedAvailabilityBranch = nil;
+        self.savedAvailabilityGeneration++;
         self.savedForLaterExpanded = YES;
         self.savedForLaterRevealInProgress = animated && !UIAccessibilityIsReduceMotionEnabled();
         self.savedForLaterRetainsEmptyDockDuringTransition = NO;
@@ -3348,6 +3408,7 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
             self.cartTableView.userInteractionEnabled = YES;
             [self pp_scrollToSavedForLaterDockAnimated:animated];
             [self pp_applyEmptyStateIfNeeded];
+            [self pp_refreshSavedAvailability];
         }];
         return;
     }
@@ -3443,49 +3504,134 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     return resolvedItem;
 }
 
-- (void)pp_resolveCartItemForMoveToCart:(CartItem *)savedItem
-                              completion:(void (^)(CartItem * _Nullable resolvedItem,
-                                                   BOOL isOutOfStock))completion
+// The public product document is the same quantity/noStock projection consumed
+// by the existing catalogue and cart. Server-only reads never accept offline cache.
+- (void)pp_fetchSavedAccessory:(CartItem *)item completion:(void (^)(PetAccessory *, NSInteger, NSInteger))completion
 {
-    if (!savedItem || savedItem.itemID.length == 0) {
-        if (completion) completion(nil, NO);
+    NSString *itemID = item.itemID;
+    NSString *branch = [PPStoreBranchManager sharedManager].currentBranchId ?: @"";
+    NSString *uid = FIRAuth.auth.currentUser.uid ?: @"";
+    if (!uid.length || !itemID.length || [itemID containsString:@"/"] || [itemID isEqualToString:@"."] || [itemID isEqualToString:@".."]) {
+        completion(nil, NSNotFound, NSNotFound);
         return;
     }
-
-    if (savedItem.stockQuantity != NSNotFound) {
-        if (savedItem.stockQuantity <= 0) {
-            if (completion) completion(nil, YES);
-            return;
-        }
-        if (savedItem.price >= 0.01) {
-            if (completion) completion([self pp_copySavedCartItem:savedItem], NO);
-            return;
-        }
-    }
-
-    PetAccessory *cachedAccessory = [[PetAccessoryManager sharedManager] getAccessoryID:savedItem.itemID];
-    if (cachedAccessory) {
-        if (cachedAccessory.quantity <= 0) {
-            if (completion) completion(nil, YES);
-            return;
-        }
-        if (completion) completion([self pp_cartItemFromSavedItem:savedItem accessory:cachedAccessory], NO);
-        return;
-    }
-
-    [PetAccessoryManager fetchAccessoriesWithIDs:@[savedItem.itemID ?: @""]
-                                      completion:^(NSArray<PetAccessory *> *accessories) {
-        PetAccessory *freshAccessory = accessories.firstObject;
-        if (!freshAccessory) {
-            if (completion) completion(nil, NO);
-            return;
-        }
-        if (freshAccessory.quantity <= 0) {
-            if (completion) completion(nil, YES);
-            return;
-        }
-        if (completion) completion([self pp_cartItemFromSavedItem:savedItem accessory:freshAccessory], NO);
+    [[[FIRFirestore.firestore collectionWithPath:@"petAccessories"] documentWithPath:itemID]
+     getDocumentWithSource:FIRFirestoreSourceServer completion:^(FIRDocumentSnapshot *doc, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (error || !doc.exists || !doc.data || doc.metadata.isFromCache || doc.metadata.hasPendingWrites ||
+                ![uid isEqualToString:(FIRAuth.auth.currentUser.uid ?: @"")] ||
+                ![branch isEqualToString:([PPStoreBranchManager sharedManager].currentBranchId ?: @"")]) {
+                completion(nil, NSNotFound, NSNotFound);
+                return;
+            }
+            NSDictionary *data = doc.data;
+            id raw = data[@"quantity"];
+            double quantity = [raw isKindOfClass:NSNumber.class] ? [raw doubleValue] : -1.0;
+            if (!isfinite(quantity) || quantity < 0 || quantity > 9007199254740991.0 || floor(quantity) != quantity ||
+                PPSavedStockFlag(data, @"isDeleted") || PPSavedStockFlag(data, @"isBlocked") ||
+                PPSavedStockFlag(data, @"isDisabled") || PPSavedStockFlag(data, @"isArchived") ||
+                PPSavedStockFlag(data, @"variantIsArchived")) {
+                completion(nil, NSNotFound, NSNotFound);
+                return;
+            }
+            PetAccessory *accessory = [[PetAccessory alloc] initWithDictionary:data documentID:doc.documentID];
+            accessory.accessoryID = doc.documentID;
+            NSInteger rawStock = (NSInteger)quantity;
+            PPStoreBranchInventoryManager *inventory = [PPStoreBranchInventoryManager sharedManager];
+            PPStoreBranchInventoryRecord *record = [inventory inventoryRecordForProductId:itemID];
+            BOOL projectionReady = inventory.isListening && inventory.isServerConfirmed &&
+                [inventory.activeBranchId isEqualToString:branch];
+            NSInteger projected = record ? (record.noStock ? 0 : record.availableQuantity) : 0;
+            NSInteger available = PPSavedEffectiveStock(rawStock, accessory.serverMarkedNoStock,
+                accessory.storeBranchId.length > 0, [accessory.storeBranchId isEqualToString:branch],
+                projectionReady, projected);
+            [[PetAccessoryManager sharedManager] cacheAccessory:accessory];
+            completion(accessory, available, rawStock);
+        });
     }];
+}
+
+- (void)pp_refreshSavedAvailability
+{
+    if (!self.savedForLaterExpanded || self.isPerformingTableMutation || self.pendingSavedForLaterItemID.length > 0) return;
+    NSString *branch = [PPStoreBranchManager sharedManager].currentBranchId ?: @"";
+    if (![self.savedAvailabilityBranch isEqualToString:branch]) {
+        self.savedAvailabilityBranch = branch;
+        self.savedAvailability = [NSMutableDictionary dictionary];
+        self.savedAvailabilityRequests = [NSMutableSet set];
+        self.savedAvailabilityGeneration++;
+    }
+    NSUInteger generation = self.savedAvailabilityGeneration;
+    for (CartItem *item in [[PPSaveForLaterManager sharedManager] savedItems]) {
+        NSString *itemID = item.itemID;
+        if (!itemID.length || self.savedAvailability[itemID] ||
+            [self.savedAvailabilityRequests containsObject:itemID] ||
+            [[PPStoreBranchInventoryManager sharedManager] inventoryRecordForProductId:itemID]) continue;
+        [self.savedAvailabilityRequests addObject:itemID];
+        __weak typeof(self) weakSelf = self;
+        [self pp_fetchSavedAccessory:item completion:^(PetAccessory *accessory, NSInteger available, NSInteger rawStock) {
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self || generation != self.savedAvailabilityGeneration) return;
+            [self.savedAvailabilityRequests removeObject:itemID];
+            self.savedAvailability[itemID] = @(available);
+            if (self.savedForLaterExpanded && !self.isPerformingTableMutation && !self.pendingSavedForLaterItemID.length) {
+                [self pp_configureSavedForLaterGridCell:[self pp_savedForLaterGridCell] completion:^{
+                    if (!self.isPerformingTableMutation) [self pp_remeasureCartRows];
+                }];
+            }
+        }];
+    }
+}
+
+- (void)pp_savedInventoryDidUpdate:(NSNotification *)notification
+{
+    if (!self.isViewLoaded || !self.savedForLaterExpanded) return;
+    // Invalidate only presentation snapshots; the persistent saved list is untouched.
+    self.savedAvailabilityBranch = nil;
+    self.savedAvailabilityGeneration++;
+    if (!self.isPerformingTableMutation && !self.pendingSavedForLaterItemID.length) {
+        [self pp_updateSavedForLaterFooter];
+        [self pp_refreshSavedAvailability];
+    }
+}
+
+- (void)pp_resolveCartItemForMoveToCart:(CartItem *)savedItem
+                              completion:(void (^)(CartItem * _Nullable resolvedItem, BOOL isOutOfStock))completion
+{
+    [self pp_fetchSavedAccessory:savedItem completion:^(PetAccessory *accessory, NSInteger available, NSInteger rawStock) {
+        NSString *branch = [PPStoreBranchManager sharedManager].currentBranchId ?: @"";
+        if (![self.savedAvailabilityBranch isEqualToString:branch]) {
+            self.savedAvailabilityBranch = branch;
+            self.savedAvailability = [NSMutableDictionary dictionary];
+            self.savedAvailabilityRequests = [NSMutableSet set];
+            self.savedAvailabilityGeneration++;
+        }
+        self.savedAvailability[savedItem.itemID] = @(available);
+        if (!accessory || available == NSNotFound || available <= 0) {
+            if (completion) completion(nil, available == 0);
+            return;
+        }
+        CartItem *resolved = [self pp_cartItemFromSavedItem:savedItem accessory:accessory];
+        resolved.stockQuantity = available;
+        if (completion) completion(resolved, NO);
+    }];
+}
+
+- (void)pp_handleSavedPrimaryAction:(CartItem *)item
+{
+    if (self.isPerformingTableMutation || self.pendingSavedForLaterItemID.length > 0) return;
+    if (item.stockQuantity == 0) {
+        [self pp_registerStockNotificationForSavedItem:item];
+    } else if (item.stockQuantity == NSNotFound) {
+        [self pp_setSavedForLaterPendingItemID:item.itemID operation:@"check"];
+        [self pp_resolveCartItemForMoveToCart:item completion:^(CartItem *resolved, BOOL unavailable) {
+            [self pp_clearSavedForLaterPendingStateAndReload];
+            [self pp_updateSavedForLaterFooter];
+            if (!resolved && !unavailable) [PPHUD showError:kLang(@"checkout_store_stock_refresh_required")];
+        }];
+    } else {
+        [self pp_moveSavedForLaterItemToCart:item];
+    }
 }
 
 - (void)pp_setSavedForLaterPendingItemID:(NSString *)itemID operation:(NSString *)operation
@@ -3494,6 +3640,10 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     self.pendingSavedForLaterOperation = self.pendingSavedForLaterItemID ? operation : nil;
     if (self.pendingSavedForLaterItemID) {
         self.completedSavedForLaterItemID = nil;
+        // An earlier background read must never overwrite the explicit action's
+        // freshly resolved availability after the user taps a card.
+        self.savedAvailabilityGeneration++;
+        [self.savedAvailabilityRequests removeAllObjects];
     }
     [self pp_refreshVisibleSavedItemID:self.pendingSavedForLaterItemID];
 }
@@ -3638,7 +3788,7 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
     __weak typeof(self) weakSelf = self;
     cell.onMoveToCart = ^(CartItem *item) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (strongSelf) [strongSelf pp_moveSavedForLaterItemToCart:item];
+        if (strongSelf) [strongSelf pp_handleSavedPrimaryAction:item];
     };
     cell.onRemove = ^(CartItem *item) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
@@ -4532,12 +4682,9 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 
             if (!resolvedItem) {
                 strongSelf.savedMoveFeedbackGenerator = nil;
-                if (isOutOfStock) {
-                    [strongSelf pp_registerStockNotificationForSavedItem:item];
-                    return;
-                }
                 [strongSelf pp_clearSavedForLaterPendingStateAndReload];
-                [PPHUD showError:kLang(@"SomethingWentWrong")];
+                [strongSelf pp_updateSavedForLaterFooter];
+                [PPHUD showError:kLang(isOutOfStock ? @"Out of stock" : @"checkout_store_stock_refresh_required")];
                 [[PPCommerceFeedbackManager shared] playEvent:PPCommerceFeedbackEventPaymentFailure];
                 return;
             }
@@ -4559,6 +4706,7 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
                         operationSelf.pendingQuantitySyncReloadSkips = previousSkipCount;
                         operationSelf.savedMoveFeedbackGenerator = nil;
                         [operationSelf pp_clearSavedForLaterPendingStateAndReload];
+                        [operationSelf pp_updateSavedForLaterFooter];
                         if (!didCancel) {
                             [PPHUD showError:kLang(@"SomethingWentWrong")];
                             [[PPCommerceFeedbackManager shared] playEvent:PPCommerceFeedbackEventPaymentFailure];
@@ -4700,8 +4848,25 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
         return;
     }
 
+    if (self.pendingSavedForLaterItemID.length > 0) return;
     [self pp_setSavedForLaterPendingItemID:item.itemID operation:@"notify"];
+    __weak typeof(self) weakSelf = self;
+    [self pp_resolveCartItemForMoveToCart:item completion:^(CartItem *resolved, BOOL unavailable) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        if (!unavailable) {
+            [self pp_clearSavedForLaterPendingStateAndReload];
+            [self pp_updateSavedForLaterFooter];
+            if (resolved) [PPHUD showSuccess:kLang(@"stock_notify_already_available")];
+            else [PPHUD showError:kLang(@"checkout_store_stock_refresh_required")];
+            return;
+        }
+        [self pp_submitSavedStockNotification:item];
+    }];
+}
 
+- (void)pp_submitSavedStockNotification:(CartItem *)item
+{
     FIRHTTPSCallable *callable = [[FIRFunctions functionsForRegion:@"us-central1"]
                                   HTTPSCallableWithName:@"registerStockNotificationRequest"];
     callable.timeoutInterval = 30.0;
@@ -4718,8 +4883,9 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
             __strong typeof(weakSelf) strongSelf = weakSelf;
             if (!strongSelf) { return; }
 
-            [strongSelf pp_clearSavedForLaterPendingStateAndReload];
             if (error) {
+                [strongSelf pp_clearSavedForLaterPendingStateAndReload];
+                [strongSelf pp_updateSavedForLaterFooter];
                 [PPHUD showError:kLang(@"stock_notify_failed")];
                 [[PPCommerceFeedbackManager shared] playEvent:PPCommerceFeedbackEventPaymentFailure];
                 UINotificationFeedbackGenerator *notification = [[UINotificationFeedbackGenerator alloc] init];
@@ -4729,10 +4895,24 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 
             NSDictionary *response = [result.data isKindOfClass:NSDictionary.class] ? result.data : @{};
             NSString *status = [response[@"status"] isKindOfClass:NSString.class] ? response[@"status"] : @"";
-            NSString *message = [status isEqualToString:@"already_available"]
-                ? kLang(@"stock_notify_already_available")
-                : kLang(@"stock_notify_success");
-            [PPHUD showSuccess:message];
+            if ([status isEqualToString:@"already_available"]) {
+                // The notification endpoint checks raw catalogue quantity, not the
+                // selected store's effective availability. Reconcile before feedback.
+                [strongSelf pp_resolveCartItemForMoveToCart:item completion:^(CartItem *resolved, BOOL unavailable) {
+                    [strongSelf pp_clearSavedForLaterPendingStateAndReload];
+                    [strongSelf pp_updateSavedForLaterFooter];
+                    if (resolved) [PPHUD showSuccess:kLang(@"stock_notify_already_available")];
+                    else [PPHUD showError:kLang(unavailable ? @"saved_stock_alert_not_available_here" : @"checkout_store_stock_refresh_required")];
+                }];
+                return;
+            }
+            [strongSelf pp_clearSavedForLaterPendingStateAndReload];
+            if (![status isEqualToString:@"registered"] && ![status isEqualToString:@"already_registered"]) {
+                [PPHUD showError:kLang(@"stock_notify_failed")];
+                return;
+            }
+            [strongSelf pp_updateSavedForLaterFooter];
+            [PPHUD showSuccess:kLang(@"stock_notify_success")];
             UINotificationFeedbackGenerator *notification = [[UINotificationFeedbackGenerator alloc] init];
             [notification notificationOccurred:UINotificationFeedbackTypeSuccess];
         });
@@ -5050,6 +5230,7 @@ forRowAtIndexPath:(NSIndexPath *)indexPath {
                 if ([self pp_savedForLaterGridMode]) {
                     [self pp_configureSavedForLaterGridCell:[self pp_savedForLaterGridCell]];
                 }
+                [self pp_refreshSavedAvailability];
             }
         }
         return;

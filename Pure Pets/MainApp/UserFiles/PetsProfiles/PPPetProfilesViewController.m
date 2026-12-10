@@ -10,6 +10,7 @@
 #import "PPPetProfileEditorViewController.h"
 #import "PPPetRemindersViewController.h"
 #import "PPPetProfile.h"
+#import "PPPetProfileManager.h"
 #import "PPPetProfilesUIStyle.h"
 #import "PPModernAvatarRenderer.h"
 #import "UserManager.h"
@@ -1109,6 +1110,9 @@ typedef NS_ENUM(NSInteger, PPPetProfilesStateKind) {
         onSelect:^(PPPetProfile *pet) {
             [weakSelf pp_editPet:pet];
         }
+        onOpenPassport:^(PPPetProfile *pet) {
+            [weakSelf pp_openPassport:pet];
+        }
         onMakeDefault:^(PPPetProfile *pet) {
             [weakSelf pp_makeDefaultPet:pet];
         }
@@ -1873,6 +1877,44 @@ typedef NS_ENUM(NSInteger, PPPetProfilesStateKind) {
     [self.navigationController pushViewController:editor animated:YES];
 }
 
+- (void)pp_openPassport:(PPPetProfile *)pet
+{
+    NSString *ownerUID = [PPPetProfileManager sharedManager].resolvedUID;
+    if (pet.petID.length == 0 || ownerUID.length == 0 || self.navigationController.topViewController != self) return;
+
+    NSString *key = [self pp_swiftImageKeyForPet:pet];
+    UIImage *image = self.swiftUIImageMap[key];
+    __weak typeof(self) weakSelf = self;
+    PPPetPassportFolioHostingController *folio = [[PPPetPassportFolioHostingController alloc]
+        initWithPet:pet
+        image:image
+        ownerUID:ownerUID
+        onBack:^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if ([self.navigationController.topViewController isKindOfClass:PPPetPassportFolioHostingController.class]) {
+                [self.navigationController popViewControllerAnimated:YES];
+            }
+        }
+        onEdit:^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (![ownerUID isEqualToString:[PPPetProfileManager sharedManager].resolvedUID]) return;
+            [self pp_editPet:pet];
+        }];
+    __weak PPPetPassportFolioHostingController *weakFolio = folio;
+    [self.navigationController pushViewController:folio animated:YES];
+
+    // The list may still be loading this portrait. Its existing bounded image
+    // cache and loader provide the folio image without changing image URLs.
+    if (!image && pet.imageURL.length > 0) {
+        NSString *requestedURL = [pet.imageURL copy];
+        PPPetProfilesLoadImage(requestedURL, ^(UIImage *loadedImage) {
+            if (![ownerUID isEqualToString:[PPPetProfileManager sharedManager].resolvedUID]) return;
+            if (![pet.imageURL isEqualToString:requestedURL]) return;
+            [weakFolio updatePortrait:loadedImage];
+        });
+    }
+}
+
 - (void)pp_deletePet:(PPPetProfile *)pet
 {
     if (pet.petID.length == 0) return;
@@ -1991,7 +2033,7 @@ typedef NS_ENUM(NSInteger, PPPetProfilesStateKind) {
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath
 {
     if (self.isLoading || self.loadError || indexPath.row >= (NSInteger)self.pets.count) return;
-    [self pp_editPet:self.pets[indexPath.row]];
+    [self pp_openPassport:self.pets[indexPath.row]];
 }
 
 - (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView

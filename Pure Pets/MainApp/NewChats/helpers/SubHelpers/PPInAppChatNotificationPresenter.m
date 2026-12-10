@@ -11,6 +11,7 @@
 #import "ChNotificationRouter.h"
 #import "PPModernAvatarRenderer.h"
 #import "UserModel.h"
+#import <os/signpost.h>
 
 static CGFloat const kPPChatNoticeHorizontalInset = 14.0;
 static CGFloat const kPPChatNoticeTopInset = 8.0;
@@ -22,6 +23,18 @@ static CGFloat const kPPChatNoticeAvatarSize = 40.0;
 static CGFloat const kPPChatNoticeActionSize = 36.0;
 static NSTimeInterval const kPPChatNoticeVisibleDuration = 5.2;
 static NSString * const kPPChatNoticeSupportAvatarToken = @"purepets://support-logo";
+
+#if DEBUG
+static os_log_t PPNotificationBannerSignpostLog(void)
+{
+    static os_log_t log;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        log = os_log_create("com.purepets.notifications", "InAppBanner");
+    });
+    return log;
+}
+#endif
 
 static NSString *PPChatNoticeTrimmedString(id value)
 {
@@ -62,6 +75,67 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
         default:
             return PPChatNoticeLocalizedValue(@"Message", @"");
     }
+}
+
+static NSString *PPSystemNotificationValue(NSDictionary<NSString *, id> *payload, NSArray<NSString *> *keys)
+{
+    NSDictionary *meta = [payload[@"meta"] isKindOfClass:NSDictionary.class] ? payload[@"meta"] : @{};
+    NSDictionary *data = [payload[@"data"] isKindOfClass:NSDictionary.class] ? payload[@"data"] : @{};
+    for (NSDictionary *candidate in @[payload ?: @{}, meta, data]) {
+        for (NSString *key in keys) {
+            id rawValue = candidate[key];
+            NSString *value = PPChatNoticeTrimmedString(rawValue);
+            if (value.length == 0 && [rawValue isKindOfClass:NSNumber.class]) {
+                value = [(NSNumber *)rawValue stringValue];
+            }
+            if (value.length > 0) return value;
+        }
+    }
+    return @"";
+}
+
+static NSString *PPSystemNotificationCategory(NSDictionary<NSString *, id> *payload)
+{
+    NSString *type = PPSystemNotificationValue(payload, @[@"type", @"notificationType"]).lowercaseString;
+    NSString *route = PPSystemNotificationValue(payload, @[@"route", @"target"]).lowercaseString;
+    NSString *threadID = PPSystemNotificationValue(payload, @[@"threadID", @"threadId", @"conversationId"]);
+    NSString *orderID = PPSystemNotificationValue(payload, @[@"orderID", @"orderId", @"order_id"]);
+
+    if ([type containsString:@"chat"] || [route containsString:@"chat"] || threadID.length > 0) {
+        return PPChatNoticeLocalizedValue(@"notifications_inbox_category_chat", @"Chats");
+    }
+    if ([type containsString:@"order"] || orderID.length > 0) {
+        return PPChatNoticeLocalizedValue(@"notifications_inbox_category_orders", @"Orders");
+    }
+    return PPChatNoticeLocalizedValue(@"notifications_inbox_category_updates", @"Updates");
+}
+
+static NSString *PPSystemNotificationSymbol(NSDictionary<NSString *, id> *payload)
+{
+    NSString *type = PPSystemNotificationValue(payload, @[@"type", @"notificationType"]).lowercaseString;
+    NSString *route = PPSystemNotificationValue(payload, @[@"route", @"target"]).lowercaseString;
+    NSString *threadID = PPSystemNotificationValue(payload, @[@"threadID", @"threadId", @"conversationId"]);
+    NSString *orderID = PPSystemNotificationValue(payload, @[@"orderID", @"orderId", @"order_id"]);
+
+    if ([type containsString:@"chat"] || [route containsString:@"chat"] || threadID.length > 0) return @"message.fill";
+    if ([type containsString:@"order"] || orderID.length > 0) return @"shippingbox.fill";
+    if ([type containsString:@"community"] || [route containsString:@"community"]) return @"pawprint.fill";
+    return @"bell.badge.fill";
+}
+
+static UIColor *PPSystemNotificationAccent(NSDictionary<NSString *, id> *payload)
+{
+    NSString *status = PPSystemNotificationValue(payload, @[@"status", @"paymentStatus"]).lowercaseString;
+    if ([status containsString:@"cancel"] || [status containsString:@"fail"] || [status containsString:@"reject"]) {
+        return UIColor.systemRedColor;
+    }
+    if ([status containsString:@"deliver"] || [status containsString:@"complete"] || [status containsString:@"paid"]) {
+        return UIColor.systemGreenColor;
+    }
+    if ([status containsString:@"ship"] || [status containsString:@"process"]) {
+        return UIColor.systemTealColor;
+    }
+    return AppPrimaryClr ?: UIColor.systemPinkColor;
 }
 
 @interface PPChatNoticePassthroughWindow : UIWindow
@@ -107,10 +181,18 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
 @property (nonatomic, strong) CAGradientLayer *identityGradientLayer;
 @property (nonatomic, strong) UIImageView *avatarView;
 @property (nonatomic, strong) UIView *textContainerView;
+@property (nonatomic, strong) UILabel *categoryLabel;
 @property (nonatomic, strong) UILabel *titleLabel;
+@property (nonatomic, strong) NSLayoutConstraint *titleTopToContainerConstraint;
+@property (nonatomic, strong) NSLayoutConstraint *titleTopToCategoryConstraint;
+@property (nonatomic, strong) UIColor *presentationAccentColor;
+@property (nonatomic, copy, nullable) dispatch_block_t dismissHandler;
+@property (nonatomic, assign) BOOL systemNotificationMode;
 @property (nonatomic, strong) UILabel *messageLabel;
 @property (nonatomic, strong) UIView *actionFieldView;
 @property (nonatomic, strong) UIImageView *chevronView;
+@property (nonatomic, strong) UIButton *openButton;
+@property (nonatomic, strong) UIButton *dismissButton;
 @property (nonatomic, strong) CAGradientLayer *liveLineLayer;
 @property (nonatomic, strong) CAShapeLayer *progressLayer;
 @property (nonatomic, strong) UserModel *displayUser;
@@ -118,6 +200,12 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
 - (void)configureWithThread:(nullable ChatThreadModel *)thread
                     message:(ChatMessageModel *)message
                    animated:(BOOL)animated;
+- (void)configureWithSystemNotificationTitle:(NSString *)title
+                                        body:(NSString *)body
+                                    category:(NSString *)category
+                                  symbolName:(NSString *)symbolName
+                                 accentColor:(UIColor *)accentColor
+                              dismissHandler:(dispatch_block_t)dismissHandler;
 - (void)prepareForEntrance;
 - (void)animateEntranceDetails;
 - (void)resetEntranceDetails;
@@ -203,6 +291,20 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
     self.textContainerView = textContainer;
     [surface addSubview:textContainer];
 
+    UILabel *category = [[UILabel alloc] init];
+    category.translatesAutoresizingMaskIntoConstraints = NO;
+    UIFont *categoryFont = [GM boldFontWithSize:PPFontCaption1]
+        ?: [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
+    category.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleCaption1]
+        scaledFontForFont:categoryFont];
+    category.adjustsFontForContentSizeCategory = YES;
+    category.numberOfLines = 1;
+    category.lineBreakMode = NSLineBreakByTruncatingTail;
+    category.textAlignment = [Language alignmentForCurrentLanguage];
+    category.hidden = YES;
+    self.categoryLabel = category;
+    [textContainer addSubview:category];
+
     UILabel *title = [[UILabel alloc] init];
     title.translatesAutoresizingMaskIntoConstraints = NO;
     UIFont *titleFont = [GM boldFontWithSize:PPFontHeadline]
@@ -241,6 +343,17 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
     self.actionFieldView = actionField;
     [surface addSubview:actionField];
 
+    UIButton *openButton = [UIButton buttonWithType:UIButtonTypeCustom];
+    openButton.translatesAutoresizingMaskIntoConstraints = NO;
+    openButton.backgroundColor = UIColor.clearColor;
+    openButton.hidden = YES;
+    openButton.isAccessibilityElement = YES;
+    openButton.accessibilityTraits = UIAccessibilityTraitButton;
+    openButton.accessibilityIdentifier = @"pp.notification.foregroundBanner";
+    [openButton addTarget:self action:@selector(pp_openButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
+    self.openButton = openButton;
+    [surface insertSubview:openButton belowSubview:actionField];
+
     UIImageView *chevron = [[UIImageView alloc] init];
     chevron.translatesAutoresizingMaskIntoConstraints = NO;
     chevron.contentMode = UIViewContentModeScaleAspectFit;
@@ -254,6 +367,19 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
     }
     self.chevronView = chevron;
     [actionField addSubview:chevron];
+
+    UIButton *dismissButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    dismissButton.translatesAutoresizingMaskIntoConstraints = NO;
+    dismissButton.hidden = YES;
+    dismissButton.isAccessibilityElement = YES;
+    dismissButton.accessibilityTraits = UIAccessibilityTraitButton;
+    dismissButton.accessibilityLabel = kLang(@"notifications_in_app_dismiss");
+    dismissButton.accessibilityIdentifier = @"pp.notification.foregroundBanner.dismiss";
+    [dismissButton setImage:[UIImage systemImageNamed:@"xmark"] forState:UIControlStateNormal];
+    [dismissButton addTarget:self action:@selector(pp_dismissButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
+    PPApplyContinuousCorners(dismissButton, (kPPChatNoticeActionSize - 4.0) / 2.0);
+    self.dismissButton = dismissButton;
+    [surface addSubview:dismissButton];
 
     CAGradientLayer *line = [CAGradientLayer layer];
     line.startPoint = CGPointMake(0.5, 0.0);
@@ -270,6 +396,11 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
     progress.opacity = 0.62;
     self.progressLayer = progress;
     [surface.layer addSublayer:progress];
+
+    self.titleTopToContainerConstraint = [title.topAnchor constraintEqualToAnchor:textContainer.topAnchor];
+    self.titleTopToCategoryConstraint = [title.topAnchor constraintEqualToAnchor:category.bottomAnchor constant:1.0];
+    self.titleTopToContainerConstraint.active = YES;
+    self.titleTopToCategoryConstraint.active = NO;
 
     [NSLayoutConstraint activateConstraints:@[
         [surface.topAnchor constraintEqualToAnchor:self.topAnchor],
@@ -302,10 +433,20 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
         [actionField.widthAnchor constraintEqualToConstant:kPPChatNoticeActionSize],
         [actionField.heightAnchor constraintEqualToConstant:kPPChatNoticeActionSize],
 
+        [openButton.leadingAnchor constraintEqualToAnchor:surface.leadingAnchor],
+        [openButton.trailingAnchor constraintEqualToAnchor:actionField.leadingAnchor],
+        [openButton.topAnchor constraintEqualToAnchor:surface.topAnchor],
+        [openButton.bottomAnchor constraintEqualToAnchor:surface.bottomAnchor],
+
         [chevron.centerXAnchor constraintEqualToAnchor:actionField.centerXAnchor],
         [chevron.centerYAnchor constraintEqualToAnchor:actionField.centerYAnchor],
         [chevron.widthAnchor constraintEqualToConstant:12.0],
         [chevron.heightAnchor constraintEqualToConstant:16.0],
+
+        [dismissButton.centerXAnchor constraintEqualToAnchor:actionField.centerXAnchor],
+        [dismissButton.centerYAnchor constraintEqualToAnchor:actionField.centerYAnchor],
+        [dismissButton.widthAnchor constraintEqualToConstant:44.0],
+        [dismissButton.heightAnchor constraintEqualToConstant:44.0],
 
         [textContainer.leadingAnchor constraintEqualToAnchor:identityField.trailingAnchor constant:PPSpaceMD],
         [textContainer.trailingAnchor constraintEqualToAnchor:actionField.leadingAnchor constant:-PPSpaceSM],
@@ -313,7 +454,10 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
         [textContainer.topAnchor constraintGreaterThanOrEqualToAnchor:surface.topAnchor constant:PPSpaceSM],
         [textContainer.bottomAnchor constraintLessThanOrEqualToAnchor:surface.bottomAnchor constant:-PPSpaceSM],
 
-        [title.topAnchor constraintEqualToAnchor:textContainer.topAnchor],
+        [category.topAnchor constraintEqualToAnchor:textContainer.topAnchor],
+        [category.leadingAnchor constraintEqualToAnchor:textContainer.leadingAnchor],
+        [category.trailingAnchor constraintEqualToAnchor:textContainer.trailingAnchor],
+
         [title.leadingAnchor constraintEqualToAnchor:textContainer.leadingAnchor],
         [title.trailingAnchor constraintEqualToAnchor:textContainer.trailingAnchor],
 
@@ -335,12 +479,10 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
     BOOL accessibilitySize = UIContentSizeCategoryIsAccessibilityCategory(
         self.traitCollection.preferredContentSizeCategory
     );
-    return CGSizeMake(
-        UIViewNoIntrinsicMetric,
-        accessibilitySize
-            ? kPPChatNoticeAccessibilityHeight
-            : kPPChatNoticeMinHeight
-    );
+    CGFloat height = self.systemNotificationMode
+        ? (accessibilitySize ? 144.0 : 100.0)
+        : (accessibilitySize ? kPPChatNoticeAccessibilityHeight : kPPChatNoticeMinHeight);
+    return CGSizeMake(UIViewNoIntrinsicMetric, height);
 }
 
 - (void)pp_updateContentAdaptation
@@ -402,6 +544,8 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
 {
     self.titleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
     self.messageLabel.textColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
+    self.categoryLabel.textColor = self.presentationAccentColor ?: AppPrimaryClr ?: UIColor.systemPinkColor;
+    self.avatarView.tintColor = self.presentationAccentColor ?: AppPrimaryClr ?: UIColor.systemPinkColor;
     self.chevronView.tintColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
 
     UIColor *surfaceColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *trait) {
@@ -422,7 +566,7 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
             ? [UIColor colorWithWhite:1.0 alpha:0.085]
             : [UIColor colorWithWhite:0.12 alpha:0.045];
     }];
-    UIColor *accent = AppPrimaryClr ?: [UIColor systemPinkColor];
+    UIColor *accent = self.presentationAccentColor ?: AppPrimaryClr ?: [UIColor systemPinkColor];
     UIColor *resolvedAccent = [accent resolvedColorWithTraitCollection:self.traitCollection];
     UIColor *resolvedBorder = [borderColor resolvedColorWithTraitCollection:self.traitCollection];
     BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
@@ -445,6 +589,8 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
         [resolvedAccent colorWithAlphaComponent:dark ? 0.28 : 0.18].CGColor;
     self.identityFieldView.layer.borderWidth = increasedContrast ? 1.25 : 0.75;
     self.actionFieldView.backgroundColor = actionColor;
+    self.dismissButton.tintColor = AppSecondaryTextClr ?: UIColor.secondaryLabelColor;
+    self.dismissButton.backgroundColor = UIColor.clearColor;
     self.actionFieldView.layer.borderColor = resolvedBorder.CGColor;
     self.actionFieldView.layer.borderWidth = increasedContrast ? 1.0 : 0.6;
     self.liveLineLayer.colors = @[
@@ -455,6 +601,65 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
     self.progressLayer.strokeColor = [resolvedAccent colorWithAlphaComponent:0.62].CGColor;
     self.layer.shadowOpacity = dark ? 0.22 : 0.12;
 }
+
+- (void)configureWithSystemNotificationTitle:(NSString *)title
+                                        body:(NSString *)body
+                                    category:(NSString *)category
+                                  symbolName:(NSString *)symbolName
+                                 accentColor:(UIColor *)accentColor
+                              dismissHandler:(dispatch_block_t)dismissHandler
+{
+    self.systemNotificationMode = YES;
+    self.presentationAccentColor = accentColor ?: AppPrimaryClr ?: UIColor.systemPinkColor;
+    self.dismissHandler = dismissHandler;
+    self.isAccessibilityElement = NO;
+    self.categoryLabel.isAccessibilityElement = NO;
+    self.titleLabel.isAccessibilityElement = NO;
+    self.messageLabel.isAccessibilityElement = NO;
+    self.openButton.hidden = NO;
+    self.openButton.accessibilityLabel = [NSString stringWithFormat:@"%@. %@. %@",
+        category ?: @"", title ?: @"", body ?: @""];
+    self.openButton.accessibilityHint = kLang(@"notifications_in_app_open_hint");
+    self.dismissButton.hidden = NO;
+    self.chevronView.hidden = YES;
+    self.actionFieldView.userInteractionEnabled = YES;
+    self.categoryLabel.hidden = NO;
+    self.titleTopToContainerConstraint.active = NO;
+    self.titleTopToCategoryConstraint.active = YES;
+    self.categoryLabel.text = category.length > 0 ? category : kLang(@"notifications_inbox_category_updates");
+    self.titleLabel.text = title.length > 0 ? title : kLang(@"notifications_in_app_fallback_title");
+    self.messageLabel.text = body.length > 0 ? body : kLang(@"notifications_in_app_fallback_body");
+    self.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    self.categoryLabel.textAlignment = [Language alignmentForCurrentLanguage];
+    self.titleLabel.textAlignment = [Language alignmentForCurrentLanguage];
+    self.messageLabel.textAlignment = [Language alignmentForCurrentLanguage];
+    self.displayUser = nil;
+    self.avatarURLString = nil;
+    self.avatarView.contentMode = UIViewContentModeScaleAspectFit;
+    self.avatarView.layer.cornerRadius = kPPChatNoticeAvatarSize / 2.0;
+    self.avatarView.image = [UIImage systemImageNamed:symbolName.length > 0 ? symbolName : @"bell.badge.fill"];
+    self.accessibilityLabel = nil;
+    self.accessibilityHint = nil;
+    self.accessibilityIdentifier = nil;
+    self.accessibilityCustomActions = nil;
+    [self pp_updateContentAdaptation];
+    [self pp_applyTheme];
+    [self setNeedsLayout];
+    [self layoutIfNeeded];
+}
+
+- (void)pp_openButtonTapped:(UIButton *)sender
+{
+    (void)sender;
+    [self sendActionsForControlEvents:UIControlEventTouchUpInside];
+}
+
+- (void)pp_dismissButtonTapped:(UIButton *)sender
+{
+    (void)sender;
+    if (self.dismissHandler) self.dismissHandler();
+}
+
 
 - (void)configureWithThread:(nullable ChatThreadModel *)thread
                     message:(ChatMessageModel *)message
@@ -469,6 +674,19 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
         [self.surfaceView addSubview:previousCopy];
     }
 
+    self.systemNotificationMode = NO;
+    self.categoryLabel.hidden = YES;
+    self.titleTopToContainerConstraint.active = YES;
+    self.titleTopToCategoryConstraint.active = NO;
+    self.presentationAccentColor = nil;
+    self.dismissHandler = nil;
+    self.isAccessibilityElement = YES;
+    self.openButton.hidden = YES;
+    self.dismissButton.hidden = YES;
+    self.chevronView.hidden = NO;
+    self.actionFieldView.userInteractionEnabled = NO;
+    self.accessibilityCustomActions = nil;
+    self.accessibilityIdentifier = nil;
     self.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     self.titleLabel.textAlignment = [Language alignmentForCurrentLanguage];
     self.messageLabel.textAlignment = [Language alignmentForCurrentLanguage];
@@ -618,7 +836,7 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
     CABasicAnimation *pulse = [CABasicAnimation animationWithKeyPath:@"opacity"];
     pulse.fromValue = @0.40;
     pulse.toValue = @0.92;
-    pulse.duration = 0.34;
+    pulse.duration = 0.28;
     pulse.autoreverses = YES;
     pulse.repeatCount = 1.0;
     pulse.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
@@ -655,12 +873,38 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
 @property (nonatomic, strong) PPInAppChatNotificationBannerView *bannerView;
 @property (nonatomic, copy) dispatch_block_t dismissWork;
 @property (nonatomic, copy) NSDictionary<NSString *, id> *currentUserInfo;
+@property (nonatomic, strong) NSMutableOrderedSet<NSString *> *recentSystemNotificationIDs;
 @property (nonatomic, assign) BOOL isVisible;
+@property (nonatomic, assign) BOOL isShowingSystemNotification;
+@property (nonatomic, assign) NSTimeInterval currentVisibleDuration;
 - (nullable UIViewController *)pp_fallbackTopViewController;
 - (nullable UIViewController *)pp_topViewControllerFromRoot:(nullable UIViewController *)rootViewController;
 @end
 
 @implementation PPInAppChatNotificationPresenter
+
+- (instancetype)init
+{
+    self = [super init];
+    if (self) {
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(pp_applicationWillResignActive:)
+                                                     name:UIApplicationWillResignActiveNotification
+                                                   object:nil];
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (void)pp_applicationWillResignActive:(NSNotification *)notification
+{
+    (void)notification;
+    [self dismissCurrentNotificationAnimated:NO];
+}
 
 + (instancetype)sharedPresenter
 {
@@ -686,6 +930,8 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
         }
 
         self.currentUserInfo = userInfo.copy;
+        self.isShowingSystemNotification = NO;
+        self.currentVisibleDuration = UIAccessibilityIsVoiceOverRunning() ? 8.0 : kPPChatNoticeVisibleDuration;
         [self pp_prepareOverlayIfNeeded];
         if (!self.overlayWindow || !self.bannerView) {
             [self pp_cancelDismissWork];
@@ -700,6 +946,105 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
         [self pp_showBanner];
         [self pp_scheduleDismiss];
     });
+}
+
+- (void)presentSystemNotificationWithTitle:(NSString *)title
+                                      body:(NSString *)body
+                          requestIdentifier:(NSString *)requestIdentifier
+                                   userInfo:(NSDictionary<NSString *, id> *)userInfo
+                                 completion:(void (^)(BOOL didPresent))completion
+{
+    void (^presentOnMain)(void) = ^{
+        BOOL didPresent = NO;
+        if (userInfo.count > 0 && UIApplication.sharedApplication.applicationState == UIApplicationStateActive) {
+            NSDictionary *payload = userInfo.copy ?: @{};
+            NSString *payloadIdentifier = PPSystemNotificationValue(payload, @[@"notificationId", @"notificationID"]);
+            NSString *stableIdentifier = payloadIdentifier.length > 0
+                ? payloadIdentifier
+                : PPChatNoticeTrimmedString(requestIdentifier);
+
+            if (stableIdentifier.length > 0) {
+                if (!self.recentSystemNotificationIDs) {
+                    self.recentSystemNotificationIDs = [NSMutableOrderedSet orderedSet];
+                }
+                if ([self.recentSystemNotificationIDs containsObject:stableIdentifier]) {
+                    didPresent = YES;
+                    if (completion) completion(didPresent);
+                    return;
+                }
+            }
+
+            [self pp_prepareOverlayIfNeeded];
+            if (self.overlayWindow && self.bannerView) {
+                if (stableIdentifier.length > 0) {
+                    [self.recentSystemNotificationIDs addObject:stableIdentifier];
+                    while (self.recentSystemNotificationIDs.count > 64) {
+                        [self.recentSystemNotificationIDs removeObjectAtIndex:0];
+                    }
+                }
+
+                NSString *resolvedTitle = PPChatNoticeTrimmedString(title);
+                NSString *resolvedBody = PPChatNoticeTrimmedString(body);
+                if (resolvedTitle.length == 0) resolvedTitle = kLang(@"notifications_in_app_fallback_title");
+                if (resolvedBody.length == 0) resolvedBody = kLang(@"notifications_in_app_fallback_body");
+
+                self.currentUserInfo = payload;
+                self.isShowingSystemNotification = YES;
+                self.currentVisibleDuration = UIAccessibilityIsVoiceOverRunning() ? 8.0 : kPPChatNoticeVisibleDuration;
+#if DEBUG
+                if ([requestIdentifier hasPrefix:@"pp-ui-test-"]) self.currentVisibleDuration = 30.0;
+#endif
+                __weak typeof(self) weakSelf = self;
+                [self.bannerView configureWithSystemNotificationTitle:resolvedTitle
+                                                                  body:resolvedBody
+                                                              category:PPSystemNotificationCategory(payload)
+                                                            symbolName:PPSystemNotificationSymbol(payload)
+                                                           accentColor:PPSystemNotificationAccent(payload)
+                                                        dismissHandler:^{
+                    __strong typeof(weakSelf) self = weakSelf;
+                    [self dismissCurrentNotificationAnimated:YES];
+                }];
+
+                [self pp_cancelDismissWork];
+                [self pp_showBanner];
+                [self pp_scheduleDismiss];
+                if (UIAccessibilityIsVoiceOverRunning()) {
+                    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,
+                                                    self.bannerView.accessibilityLabel ?: resolvedTitle);
+                }
+                didPresent = YES;
+            }
+        }
+        if (completion) completion(didPresent);
+    };
+
+    if (NSThread.isMainThread) presentOnMain();
+    else dispatch_async(dispatch_get_main_queue(), presentOnMain);
+}
+
+- (BOOL)isShowingChatNotificationForThreadID:(NSString *)threadID
+{
+    NSString *expectedThreadID = PPChatNoticeTrimmedString(threadID);
+    if (expectedThreadID.length == 0) return NO;
+
+    __block BOOL isShowing = NO;
+    void (^checkOnMain)(void) = ^{
+        NSDictionary *meta = [self.currentUserInfo[@"meta"] isKindOfClass:NSDictionary.class]
+            ? self.currentUserInfo[@"meta"] : @{};
+        NSDictionary *data = [self.currentUserInfo[@"data"] isKindOfClass:NSDictionary.class]
+            ? self.currentUserInfo[@"data"] : @{};
+        NSString *currentThreadID = PPChatNoticeTrimmedString(
+            self.currentUserInfo[@"threadID"] ?: self.currentUserInfo[@"threadId"] ?: self.currentUserInfo[@"conversationId"]
+                ?: meta[@"threadID"] ?: meta[@"threadId"] ?: meta[@"conversationId"]
+                ?: data[@"threadID"] ?: data[@"threadId"] ?: data[@"conversationId"]
+        );
+        isShowing = self.isVisible && !self.isShowingSystemNotification
+            && [currentThreadID isEqualToString:expectedThreadID];
+    };
+
+    if (!NSThread.isMainThread) return NO;
+    checkOnMain();
+    return isShowing;
 }
 
 - (void)dismissCurrentNotificationAnimated:(BOOL)animated
@@ -798,7 +1143,7 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
     self.bannerView.hidden = NO;
 
     if (self.isVisible) {
-        [self.bannerView startLiveEffectsWithDuration:kPPChatNoticeVisibleDuration];
+        [self.bannerView startLiveEffectsWithDuration:(self.currentVisibleDuration > 0 ? self.currentVisibleDuration : kPPChatNoticeVisibleDuration)];
         [self pp_refreshVisibleBannerMotion];
         return;
     }
@@ -809,8 +1154,17 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
     if (UIAccessibilityIsReduceMotionEnabled()) {
         self.bannerView.alpha = 0.0;
         self.bannerView.transform = CGAffineTransformIdentity;
+#if DEBUG
+        os_log_t signpostLog = PPNotificationBannerSignpostLog();
+        os_signpost_id_t signpostID = os_signpost_id_generate(signpostLog);
+        os_signpost_interval_begin(signpostLog, signpostID, "NotificationBannerEntrance");
+#endif
         [UIView animateWithDuration:0.14 animations:^{
             self.bannerView.alpha = 1.0;
+        } completion:^(__unused BOOL finished) {
+#if DEBUG
+            os_signpost_interval_end(signpostLog, signpostID, "NotificationBannerEntrance");
+#endif
         }];
         [self.bannerView resetEntranceDetails];
         return;
@@ -822,7 +1176,12 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
         CGAffineTransformMakeScale(0.985, 0.985)
     );
 
-    [UIView animateWithDuration:0.34
+#if DEBUG
+    os_log_t signpostLog = PPNotificationBannerSignpostLog();
+    os_signpost_id_t signpostID = os_signpost_id_generate(signpostLog);
+    os_signpost_interval_begin(signpostLog, signpostID, "NotificationBannerEntrance");
+#endif
+    [UIView animateWithDuration:0.30
                           delay:0.0
          usingSpringWithDamping:1.0
           initialSpringVelocity:0.42
@@ -830,10 +1189,14 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
                      animations:^{
         self.bannerView.alpha = 1.0;
         self.bannerView.transform = CGAffineTransformIdentity;
-    } completion:nil];
+    } completion:^(__unused BOOL finished) {
+#if DEBUG
+        os_signpost_interval_end(signpostLog, signpostID, "NotificationBannerEntrance");
+#endif
+    }];
 
     [self.bannerView animateEntranceDetails];
-    [self.bannerView startLiveEffectsWithDuration:kPPChatNoticeVisibleDuration];
+    [self.bannerView startLiveEffectsWithDuration:(self.currentVisibleDuration > 0 ? self.currentVisibleDuration : kPPChatNoticeVisibleDuration)];
 }
 
 - (void)pp_refreshVisibleBannerMotion
@@ -868,6 +1231,9 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
         [self.bannerView resetEntranceDetails];
         self.overlayWindow.hidden = YES;
         self.currentUserInfo = nil;
+        self.isShowingSystemNotification = NO;
+        self.currentVisibleDuration = 0;
+        self.bannerView.dismissHandler = nil;
         if (completion) completion();
     };
 
@@ -876,6 +1242,11 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
         return;
     }
 
+#if DEBUG
+    os_log_t signpostLog = PPNotificationBannerSignpostLog();
+    os_signpost_id_t signpostID = os_signpost_id_generate(signpostLog);
+    os_signpost_interval_begin(signpostLog, signpostID, "NotificationBannerDismissal");
+#endif
     [UIView animateWithDuration:0.20
                           delay:0.0
                         options:UIViewAnimationOptionCurveEaseIn | UIViewAnimationOptionBeginFromCurrentState
@@ -886,6 +1257,9 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
             CGAffineTransformMakeScale(0.99, 0.99)
         );
     } completion:^(__unused BOOL finished) {
+#if DEBUG
+        os_signpost_interval_end(signpostLog, signpostID, "NotificationBannerDismissal");
+#endif
         finish();
     }];
 }
@@ -899,7 +1273,9 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
         [self pp_hideBannerAnimated:YES completion:nil];
     });
     self.dismissWork = work;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kPPChatNoticeVisibleDuration * NSEC_PER_SEC)),
+    NSTimeInterval visibleDuration = self.currentVisibleDuration > 0
+        ? self.currentVisibleDuration : kPPChatNoticeVisibleDuration;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(visibleDuration * NSEC_PER_SEC)),
                    dispatch_get_main_queue(),
                    work);
 }
@@ -947,6 +1323,19 @@ static NSString *PPChatNoticePreviewForMessage(ChatMessageModel *message)
 {
     (void)sender;
     NSDictionary<NSString *, id> *userInfo = self.currentUserInfo.copy;
+    if (self.isShowingSystemNotification) {
+        if (userInfo.count == 0) {
+            [self dismissCurrentNotificationAnimated:YES];
+            return;
+        }
+        [self pp_cancelDismissWork];
+        [self pp_hideBannerAnimated:YES completion:^{
+            [[NSNotificationCenter defaultCenter] postNotificationName:@"PPInAppNotificationTapped"
+                                                                object:nil
+                                                              userInfo:userInfo];
+        }];
+        return;
+    }
     if (userInfo.count == 0) {
         [self dismissCurrentNotificationAnimated:YES];
         return;

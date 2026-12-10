@@ -1,0 +1,29 @@
+{
+  "id": "P04-IDENTITY-ORBIT",
+  "name": "The Identity Orbit",
+  "rounds": [
+    1,
+    2,
+    3
+  ],
+  "hypothesis": "A pet's portrait can act as the visual center of a memorable identity map, with nearby facts grouped by meaning and source instead of stacked as generic form rows.",
+  "taskModel": "Portrait-led identity exploration; owners orient around the pet and discover identity facts in small semantic clusters.",
+  "topology": "A central portrait anchors three spatial clusters: identity, identification and care. Each cluster expands into a conventional detail sheet for precise reading.",
+  "interaction": "Tap a cluster to open a sheet; no essential information depends on a radial swipe or gesture; an always-visible list alternative exposes all fields.",
+  "recovery": "Small screens collapse the orbit into a vertical list; large text switches to stacked clusters; missing fields do not leave visual holes.",
+  "falsifier": "If the orbit causes scan paths to become unpredictable or requires repeated tapping to read core details, the concept fails.",
+  "crossDomainTransfer": "Borrow the constellation map from scientific field guides to show relationships around one subject. The analogy stops where spatial proximity might imply a relationship or authority that the data does not establish.",
+  "mechanisms": [
+    "Central pet portrait",
+    "Three semantic identity clusters",
+    "Expandable detail sheets",
+    "List fallback for accessibility"
+  ],
+  "feasibility": "Medium. It is mostly a presentation layer, but responsive reflow and screen-reader ordering require careful native implementation.",
+  "signature": {
+    "taskModel": "Portrait-centered identity exploration.",
+    "topology": "Radial/cluster layout with a list fallback.",
+    "interaction": "Tap semantic clusters to open focused detail sheets.",
+    "recovery": "Responsive vertical fallback, no missing-field gaps, accessible linear reading order."
+  }
+}

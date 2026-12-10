@@ -161,10 +161,6 @@ struct PPNotificationsHubView: View {
         Language.isRTL() ? .rightToLeft : .leftToRight
     }
 
-    private var contentTransitionAnimation: Animation? {
-        reduceMotion ? nil : .easeInOut(duration: 0.26)
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             communicationHeader
@@ -205,8 +201,12 @@ struct PPNotificationsHubView: View {
                 selectedIndex: model.selectedTab.rawValue,
                 onSelect: { index in
                     guard let tab = PPNotificationsHubTab(rawValue: index) else { return }
-                    withAnimation(contentTransitionAnimation) {
+                    if reduceMotion {
                         model.select(tab)
+                    } else {
+                        withAnimation(.easeInOut(duration: 0.26)) {
+                            model.select(tab)
+                        }
                     }
                 }
             )
@@ -227,9 +227,10 @@ struct PPNotificationsHubView: View {
             model.performPrimaryAction()
         } label: {
             Image(systemName: model.selectedTab.actionSymbol)
+                .accessibilityLabel(PPHubText(model.selectedTab.actionAccessibilityKey))
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Color.ppTextPrimary)
-                .frame(width: 44, height: 44)
+                .frame(width: PPHubMetrics.touchTargetMin, height: PPHubMetrics.touchTargetMin)
                 .background(Color.ppSurfaceElevated, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: 13, style: .continuous)

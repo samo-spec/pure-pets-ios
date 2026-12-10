@@ -5973,6 +5973,8 @@ final class PPAdoptionApplicationStore: ObservableObject {
     @Published var version = 0
     @Published var submitting = false
     @Published var errorMessage: String?
+    @Published private(set) var errorTitle = PPAdoptLang("community_application_submit_failed_title")
+    @Published private(set) var isDuplicateApplicationError = false
     @Published var success = false
     init(listing: AdoptPetModel) { self.listing = listing }
     var answers: [String: String] { ["householdType": householdType, "householdMembers": householdMembers, "children": children, "existingPets": existingPets, "petExperience": petExperience, "housingPermission": housingPermission, "dailyRoutine": dailyRoutine, "carePlan": carePlan, "preferredContact": "in_app"] }
@@ -6036,7 +6038,31 @@ final class PPAdoptionApplicationStore: ObservableObject {
         }
         if errorMessage == nil { success = true }
     }
-    private func perform(_ operation: () async throws -> [String: Any]) async { submitting = true; errorMessage = nil; do { let result = try await operation(); version = communityInt(result["version"], fallback: version) } catch { errorMessage = error.localizedDescription }; submitting = false }
+    private func perform(_ operation: () async throws -> [String: Any]) async {
+        submitting = true
+        errorMessage = nil
+        isDuplicateApplicationError = false
+        errorTitle = PPAdoptLang("community_application_submit_failed_title")
+
+        do {
+            let result = try await operation()
+            version = communityInt(result["version"], fallback: version)
+        } catch {
+            let serverMessage = (error as NSError).localizedDescription
+            let alreadyApplied = serverMessage.localizedCaseInsensitiveContains("already have an application")
+                || serverMessage.localizedCaseInsensitiveContains("already submitted an application")
+
+            isDuplicateApplicationError = alreadyApplied
+            if alreadyApplied {
+                errorTitle = PPAdoptLang("community_application_already_submitted_title")
+                errorMessage = PPAdoptLang("community_application_already_submitted_message")
+            } else {
+                errorMessage = PPCommunityError.userFacingErrorMessage(for: error)
+            }
+        }
+
+        submitting = false
+    }
 }
 
 struct PPAdoptionApplicationScreen: View {
@@ -6058,11 +6084,6 @@ struct PPAdoptionApplicationScreen: View {
                     applicationIntro
                     applicationFields
                     configuredQuestions
-                    if let error = store.errorMessage {
-                        Text(error).font(CommunityFont.medium(14)).foregroundStyle(.red)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(14).background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
-                    }
                 }
                 .frame(maxWidth: 760)
                 .padding(18)
@@ -6085,6 +6106,30 @@ struct PPAdoptionApplicationScreen: View {
         .navigationViewStyle(StackNavigationViewStyle())
         .tint(CommunityPalette.adoption)
         .task { await store.loadQuestions() }
+        .onChange(of: store.errorMessage) { message in
+            guard let message, !message.isEmpty else { return }
+            let title = store.errorTitle
+            let isDuplicate = store.isDuplicateApplicationError
+
+            // Present after SwiftUI commits the state update so the custom
+            // alert is attached to the currently visible application sheet.
+            DispatchQueue.main.async {
+                let presenter = AppManager.sharedInstance().topViewController()
+                if isDuplicate {
+                    PPAlertHelper.showInfo(
+                        in: presenter,
+                        title: title,
+                        subtitle: message
+                    )
+                } else {
+                    PPAlertHelper.showError(
+                        in: presenter,
+                        title: title,
+                        subtitle: message
+                    )
+                }
+            }
+        }
         .onChange(of: store.success) { if $0 { onFinished() } }
     }
 

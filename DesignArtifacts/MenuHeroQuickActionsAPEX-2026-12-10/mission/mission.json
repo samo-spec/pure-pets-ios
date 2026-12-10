@@ -1,0 +1,83 @@
+{
+  "schemaVersion": "1.0",
+  "planDigest": "326b683a74bb8741f226d2ebc730f936189b183bee7c3caeee265e14e1d643d3",
+  "request": {
+    "platform": "ios",
+    "target": "Pure Pets Users iOS — Menu screen hero quick actions: My Pets, Saved Addresses, Edit Profile",
+    "domain": "Pure Pets consumer iOS account/menu navigation",
+    "purpose": "Present the three existing high-frequency account destinations as one coherent, instantly scannable action view inside the Menu Hero.",
+    "primaryOutcome": "Let users reach My Pets, Saved Addresses, or Edit Profile quickly and predictably from one unified hero action surface.",
+    "mode": "redesign",
+    "kind": "redesign",
+    "risk": "medium",
+    "uncertainty": "medium",
+    "budgetMinutes": 120,
+    "profile": "OMEGA",
+    "constraints": [
+      "Redesign only the three supplied quick actions as one unified actions view inside the existing Menu Hero.",
+      "Use the uploaded screenshot as a visual reference; it is a user-supplied crop, not a host-captured native render.",
+      "Preserve the existing UIKit/Objective-C architecture and the existing SwiftUI-hosted target; do not migrate frameworks.",
+      "Use source-verified Pure Pets design tokens and Beiruti typography.",
+      "Use kLang localization for Arabic RTL and English LTR; use semantic leading/trailing layout.",
+      "Preserve the existing My Pets, Saved Addresses, and Edit Profile destinations, callbacks, identifiers, haptic feedback, and navigation ownership.",
+      "Keep the existing Menu Hero identity/completion behavior and previously established hero content unchanged; do not unhide the personal-information card.",
+      "Do not change the iPad menu layout.",
+      "Do not modify backend contracts, data, permissions, analytics, or unrelated screens.",
+      "Do not build or launch the app unless separately authorized for this task."
+    ],
+    "preservedContracts": [
+      "All three actions remain available exactly once and continue to open their existing destination flows.",
+      "Existing navigation/state owners and callback ordering remain unchanged.",
+      "Existing Arabic RTL and English LTR localization behavior remains intact.",
+      "Existing menu hero composition outside the quick-actions region remains unchanged.",
+      "Existing guest-to-login fallback and PPUserCheck guards remain unchanged.",
+      "No backend, Firebase, API, permissions, analytics, or user-data mutations."
+    ],
+    "sourceEvidenceIds": [
+      "menu-hero-source",
+      "menu-navigation-owner",
+      "profile-editor-sections",
+      "profile-editor-header",
+      "menu-design-system",
+      "menu-token-header",
+      "menu-localization-en",
+      "menu-localization-ar",
+      "menu-regression-contract",
+      "menu-font-bold",
+      "menu-font-medium"
+    ],
+    "capabilities": {
+      "modelReasoning": true,
+      "imageInspection": true,
+      "renderer": true,
+      "nativeBuild": true,
+      "deviceRuntime": true
+    }
+  },
+  "host": {
+    "independentAgents": false
+  },
+  "bounds": {
+    "minimumConcepts": 6,
+    "maximumConcepts": 12,
+    "minimumRounds": 3,
+    "maximumRounds": 6,
+    "maximumCorrectionPasses": 4
+  },
+  "visualValidation": {
+    "status": "BLOCKED/UNVERIFIED",
+    "baseline": "User-supplied crop available; native device capture returned black while display was asleep.",
+    "available": [
+      "Puppeteer Chromium local renderer",
+      "CoreDevice physical-device capture path",
+      "Xcode physical-device build toolchain",
+      "source-bound Beiruti and design tokens"
+    ],
+    "missing": [
+      "runtime assistive-technology path",
+      "motion/interruption capture path",
+      "required-device performance profiler"
+    ],
+    "note": "No app build or launch has been authorized or performed."
+  }
+}

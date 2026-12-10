@@ -1,0 +1,29 @@
+{
+  "id": "P05-POCKET-FOLD",
+  "name": "The Pocket Fold",
+  "rounds": [
+    1,
+    2,
+    3
+  ],
+  "hypothesis": "A compact two-page passport spread can make identity and care feel like one coherent document while reducing the vertical scroll burden.",
+  "taskModel": "Document-first presentation; owners open a cover and move between a stable identity page and a care page.",
+  "topology": "A cover unfolds into a two-page spread: left identity and identification, right care provenance and timeline. Documents are a separate drawer rather than a third tab.",
+  "interaction": "Horizontal page movement is paired with explicit previous/next and page-index controls; motion suggests unfolding but never requires a gesture.",
+  "recovery": "Reduced Motion uses a direct crossfade; narrow screens show one page at a time; interrupted transitions settle to a deterministic page.",
+  "falsifier": "If users mistake the two-page layout for a static image or cannot discover page navigation without swiping, the concept fails.",
+  "crossDomainTransfer": "Borrow the physical fold from pocket notebooks and field manuals: two related views are visible together. The analogy stops at paper physics; native content must still support dynamic type, zoom and assistive technology.",
+  "mechanisms": [
+    "Two-page spread",
+    "Cover-to-open transition",
+    "Explicit page controls",
+    "Separate document drawer"
+  ],
+  "feasibility": "Medium. A responsive native implementation is possible, but the fold metaphor must remain lightweight and avoid heavy 3D rendering.",
+  "signature": {
+    "taskModel": "Document-first identity and care presentation.",
+    "topology": "Two-page spread with a separate documents drawer.",
+    "interaction": "Explicit page controls plus optional horizontal swipe.",
+    "recovery": "Crossfade for Reduce Motion, single-page narrow layout, deterministic interrupted transitions."
+  }
+}

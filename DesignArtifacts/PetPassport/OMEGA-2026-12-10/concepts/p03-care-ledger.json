@@ -1,0 +1,29 @@
+{
+  "id": "P03-CARE-LEDGER",
+  "name": "The Care Ledger",
+  "rounds": [
+    1,
+    2,
+    3
+  ],
+  "hypothesis": "The most useful passport is a chronological care record where source provenance is encoded as separate lanes, making the history easy to scan without conflating owner notes and clinical records.",
+  "taskModel": "History-first retrieval; owners open the passport to answer what happened, when, and who recorded it.",
+  "topology": "A compact identity strip sits above a two-lane timeline: Owner journal and Veterinarian records. Date grouping and record type provide the primary navigation.",
+  "interaction": "Filter by source or record type, jump by date, expand a record for details, and choose specific entries for a share packet.",
+  "recovery": "Each lane has its own empty/loading/error state; a missing clinical connection never blocks owner history; malformed dates fall back to an undated group with a clear label.",
+  "falsifier": "If owners cannot quickly retrieve basic identity information or the two lanes imply clinical endorsement of owner entries, the concept fails.",
+  "crossDomainTransfer": "Borrow the audit ledger from accounting and clinical charting: chronology and authorship are inseparable. The analogy stops at financial/medical authority; user notes are not professional records.",
+  "mechanisms": [
+    "Dual-source timeline lanes",
+    "Chronological retrieval",
+    "Date and type filters",
+    "Record-level share selection"
+  ],
+  "feasibility": "High for the existing ownerCareRecords and verifiedCareRecords listeners; date and type fields already structure the care record path. It is less distinctive as a passport cover.",
+  "signature": {
+    "taskModel": "History-first care retrieval by event and source.",
+    "topology": "Two parallel chronological lanes beneath a compact identity strip.",
+    "interaction": "Filter and expand records by source/type/date; select entries for sharing.",
+    "recovery": "Independent lane states, no cross-lane blocking, undated fallback."
+  }
+}

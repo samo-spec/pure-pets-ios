@@ -1,0 +1,29 @@
+{
+  "id": "P06-SHARE-LENS",
+  "name": "The Share Lens",
+  "rounds": [
+    1,
+    2,
+    3
+  ],
+  "hypothesis": "The passport's signature value is a safe, deliberate way to present a pet to another person, with a live preview that makes private exclusions obvious before anything is shared.",
+  "taskModel": "Share-first presentation; owners prepare a minimal identity snapshot for a vet, caregiver or another recipient.",
+  "topology": "Private passport view → share preview → included fields → confirm/export. A permanent indicator distinguishes private owner notes from shareable identity data.",
+  "interaction": "Toggle only eligible fields, inspect the exact preview, and confirm sharing; no private journal or clinical data is included without an explicit supported contract.",
+  "recovery": "An empty safe projection explains which public identity fields are missing; cancel returns to the private passport unchanged; share/export failure preserves the selection.",
+  "falsifier": "If owners cannot predict what will be shared, or if share setup becomes the main task for users who only want to view identity, the concept fails.",
+  "crossDomainTransfer": "Borrow the privacy preview from secure document-sharing tools: the user sees the exact payload before release. The analogy stops where the app lacks a signed public link or export service.",
+  "mechanisms": [
+    "Private/share mode boundary",
+    "Field-level inclusion controls",
+    "Exact preview before release",
+    "Safe default projection"
+  ],
+  "feasibility": "Medium-low until existing share/export behavior and permitted fields are confirmed; useful as a secondary flow, not the primary passport architecture.",
+  "signature": {
+    "taskModel": "Owner-controlled sharing and presentation.",
+    "topology": "Private state, preview state, selection state, confirmation state.",
+    "interaction": "Field-level selection and exact preview before share/export.",
+    "recovery": "Safe empty projection, cancel preserves state, failed export retains selection."
+  }
+}

@@ -973,6 +973,13 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 
 // Studio Redesign Properties
 @property (nonatomic, strong) UIView *studioApexHeaderView;
+@property (nonatomic, strong) UILabel *studioHeaderTitleLabel;
+@property (nonatomic, strong) UILabel *studioHeaderSubtitleLabel;
+@property (nonatomic, strong) UILabel *studioHeaderProgressTitleLabel;
+@property (nonatomic, strong) UIButton *studioHeaderCloseButton;
+@property (nonatomic, strong) UIStackView *studioHeaderStackView;
+@property (nonatomic, strong) UIStackView *studioHeaderTitleRow;
+@property (nonatomic, strong) UIStackView *studioHeaderProgressMetaStack;
 @property (nonatomic, strong) UIView *studioComposerWorkspaceView;
 @property (nonatomic, strong) UIProgressView *studioReadinessProgressView;
 @property (nonatomic, strong) UILabel *studioReadinessPercentLabel;
@@ -982,7 +989,9 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 @property (nonatomic, strong) UIScrollView *studioMediaScrollView;
 @property (nonatomic, strong) UIStackView *studioMediaThumbnailsStack;
 @property (nonatomic, strong) UIView *studioCategoryCardView;
+@property (nonatomic, strong) UIScrollView *studioSpeciesChipsScrollView;
 @property (nonatomic, strong) UIStackView *studioSpeciesChipsStack;
+@property (nonatomic, assign) BOOL studioDidSetInitialSpeciesRailPosition;
 @property (nonatomic, strong) UIView *studioAppearanceCardView;
 @property (nonatomic, strong) UIButton *studioGenderMaleButton;
 @property (nonatomic, strong) UIButton *studioGenderFemaleButton;
@@ -993,6 +1002,9 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 @property (nonatomic, strong) UIActivityIndicatorView *studioDockSpinner;
 
 - (void)initBase;
+- (UIView *)pp_buildApexHeaderView;
+- (void)pp_refreshStudioHeaderLocalization;
+- (void)pp_scrollSpeciesPickerToLeadingIfNeeded;
 - (NSArray<PPAdGenderOption *> *)pp_genderSelectorOptions;
 - (nullable PPAdGenderOption *)pp_genderOptionFromValue:(id _Nullable)value;
 - (nullable PPAdGenderOption *)pp_genderOptionForAdModel;
@@ -1290,10 +1302,12 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     self.scrollView.semanticContentAttribute = PPAdCurrentSemanticAttribute();
     self.contentStack.semanticContentAttribute = PPAdCurrentSemanticAttribute();
     self.imageCollectionFooterContainerView.semanticContentAttribute = PPAdCurrentSemanticAttribute();
+    [self pp_refreshStudioHeaderLocalization];
     [self pp_refreshMediaLocalizedText];
     self.uploadProgressTitleLabel.text = [self pp_localizedStringForKey:@"uploading_images" fallback:@"Uploading images..."];
     [self pp_refreshFormHeroContent];
     [self pp_rebuildFormFields];
+    self.studioDidSetInitialSpeciesRailPosition = NO;
     [self pp_rebuildSpeciesChips];
     [self pp_updateImageCollectionFooterLayoutIfNeeded];
 }
@@ -3346,12 +3360,17 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     self.view.backgroundColor = [self pp_adCanvasColor];
     self.view.clipsToBounds = YES;
 
+    // The title and completeness meter are persistent screen chrome, not form content.
+    UIView *header = [self pp_buildApexHeaderView];
+    [self.view addSubview:header];
+
     UIScrollView *scroll = [[UIScrollView alloc] init];
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
     scroll.backgroundColor = UIColor.clearColor;
     scroll.showsVerticalScrollIndicator = NO;
     scroll.showsHorizontalScrollIndicator = NO;
     scroll.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
+    scroll.accessibilityIdentifier = @"addNewAd.formScroll";
     // The solid dock is 112pt above the home indicator; keep an extra 20pt
     // of scroll clearance so the final field can never sit beneath the CTA.
     scroll.contentInset = UIEdgeInsetsMake(6, 0, 132, 0);
@@ -3371,7 +3390,10 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     self.contentStack = stack;
 
     [NSLayoutConstraint activateConstraints:@[
-        [scroll.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+        [header.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:8.0],
+        [header.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:18.0],
+        [header.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-18.0],
+        [scroll.topAnchor constraintEqualToAnchor:header.bottomAnchor constant:12.0],
         [scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [scroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [scroll.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
@@ -3521,6 +3543,8 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     titleLabel.text = (self.mode == AdEditorModeEdit)
         ? [self pp_localizedStringForKey:@"EditAdTitle" fallback:@"تعديل الإعلان"]
         : [self pp_localizedStringForKey:@"addNewAd" fallback:@"إنشاء إعلان حيوان"];
+    titleLabel.textAlignment = PPAdCurrentTextAlignment();
+    self.studioHeaderTitleLabel = titleLabel;
 
     UIButton *closeButton = [UIButton buttonWithType:UIButtonTypeSystem];
     closeButton.translatesAutoresizingMaskIntoConstraints = NO;
@@ -3536,6 +3560,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     closeButton.accessibilityHint = [self pp_localizedStringForKey:@"ad_close_accessibility_hint" fallback:@"Close the pet ad editor"];
     closeButton.accessibilityIdentifier = @"addNewAd.closeButton";
     [closeButton addTarget:self action:@selector(pp_handleBackNavigation) forControlEvents:UIControlEventTouchUpInside];
+    self.studioHeaderCloseButton = closeButton;
 
     UIStackView *titleRow = [[UIStackView alloc] initWithArrangedSubviews:@[titleLabel, closeButton]];
     titleRow.translatesAutoresizingMaskIntoConstraints = NO;
@@ -3543,6 +3568,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     titleRow.alignment = UIStackViewAlignmentCenter;
     titleRow.spacing = 12.0;
     titleRow.semanticContentAttribute = PPAdCurrentSemanticAttribute();
+    self.studioHeaderTitleRow = titleRow;
     [titleLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     [closeButton setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
 
@@ -3554,6 +3580,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     subtitleLabel.numberOfLines = 2;
     subtitleLabel.textAlignment = PPAdCurrentTextAlignment();
     subtitleLabel.text = [self pp_localizedStringForKey:@"ad_create_subtitle" fallback:@"Help the right person discover your pet."];
+    self.studioHeaderSubtitleLabel = subtitleLabel;
 
     UILabel *progressTitle = [[UILabel alloc] init];
     progressTitle.translatesAutoresizingMaskIntoConstraints = NO;
@@ -3561,6 +3588,8 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     progressTitle.adjustsFontForContentSizeCategory = YES;
     progressTitle.textColor = UIColor.ppTextSecondary ?: UIColor.secondaryLabelColor;
     progressTitle.text = [self pp_localizedStringForKey:@"ad_progress_title" fallback:@"Listing completeness"];
+    progressTitle.textAlignment = PPAdCurrentTextAlignment();
+    self.studioHeaderProgressTitleLabel = progressTitle;
 
     self.studioReadinessPercentLabel = [[UILabel alloc] init];
     self.studioReadinessPercentLabel.translatesAutoresizingMaskIntoConstraints = NO;
@@ -3576,6 +3605,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     progressMeta.alignment = UIStackViewAlignmentCenter;
     progressMeta.distribution = UIStackViewDistributionFill;
     progressMeta.semanticContentAttribute = PPAdCurrentSemanticAttribute();
+    self.studioHeaderProgressMetaStack = progressMeta;
 
     self.studioReadinessProgressView = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
     self.studioReadinessProgressView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -3605,6 +3635,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     headerStack.alignment = UIStackViewAlignmentFill;
     headerStack.spacing = 7.0;
     headerStack.semanticContentAttribute = PPAdCurrentSemanticAttribute();
+    self.studioHeaderStackView = headerStack;
     [header addSubview:headerStack];
 
     [NSLayoutConstraint activateConstraints:@[
@@ -3617,6 +3648,40 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
         [headerStack.bottomAnchor constraintEqualToAnchor:header.bottomAnchor]
     ]];
     return header;
+}
+
+- (void)pp_refreshStudioHeaderLocalization
+{
+    if (!self.studioApexHeaderView) return;
+
+    UISemanticContentAttribute semantic = PPAdCurrentSemanticAttribute();
+    self.studioApexHeaderView.semanticContentAttribute = semantic;
+    self.studioHeaderStackView.semanticContentAttribute = semantic;
+    self.studioHeaderTitleRow.semanticContentAttribute = semantic;
+    self.studioHeaderProgressMetaStack.semanticContentAttribute = semantic;
+    self.studioHeaderCloseButton.semanticContentAttribute = semantic;
+    self.studioReadinessProgressView.semanticContentAttribute = semantic;
+
+    self.studioHeaderTitleLabel.text = (self.mode == AdEditorModeEdit)
+        ? [self pp_localizedStringForKey:@"EditAdTitle" fallback:@"تعديل الإعلان"]
+        : [self pp_localizedStringForKey:@"addNewAd" fallback:@"إنشاء إعلان حيوان"];
+    self.studioHeaderSubtitleLabel.text =
+        [self pp_localizedStringForKey:@"ad_create_subtitle" fallback:@"Help the right person discover your pet."];
+    self.studioHeaderProgressTitleLabel.text =
+        [self pp_localizedStringForKey:@"ad_progress_title" fallback:@"Listing completeness"];
+    self.studioHeaderCloseButton.accessibilityLabel =
+        [self pp_localizedStringForKey:@"Cancel" fallback:@"إلغاء"];
+    self.studioHeaderCloseButton.accessibilityHint =
+        [self pp_localizedStringForKey:@"ad_close_accessibility_hint" fallback:@"Close the pet ad editor"];
+    self.studioReadinessProgressView.accessibilityLabel =
+        [self pp_localizedStringForKey:@"ad_progress_title" fallback:@"Listing completeness"];
+
+    self.studioHeaderTitleLabel.textAlignment = PPAdCurrentTextAlignment();
+    self.studioHeaderSubtitleLabel.textAlignment = PPAdCurrentTextAlignment();
+    self.studioHeaderProgressTitleLabel.textAlignment = PPAdCurrentTextAlignment();
+    self.studioReadinessPercentLabel.textAlignment = PPAdCurrentTextAlignment();
+    self.studioRadarAdviceLabel.textAlignment = PPAdCurrentTextAlignment();
+    [self.studioApexHeaderView setNeedsLayout];
 }
 
 - (UIView *)pp_buildMediaStudioCardView {
@@ -3951,6 +4016,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     chipsScroll.showsHorizontalScrollIndicator = NO;
     chipsScroll.alwaysBounceHorizontal = YES;
     chipsScroll.semanticContentAttribute = PPAdCurrentSemanticAttribute();
+    self.studioSpeciesChipsScrollView = chipsScroll;
 
     UIStackView *chipsStack = [[UIStackView alloc] init];
     chipsStack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -4058,6 +4124,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
                 : [UIColor colorWithWhite:0.0 alpha:0.08];
         }].CGColor;
         btn.tag = kind.ID;
+        btn.accessibilityIdentifier = [NSString stringWithFormat:@"addNewAd.speciesChip.%ld", (long)kind.ID];
 
         NSString *title = kind.KindName ?: (Language.isRTL ? kind.KindNameAr : kind.KindNameEn);
         [btn setTitle:title forState:UIControlStateNormal];
@@ -4092,6 +4159,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
             : [UIColor colorWithWhite:0.0 alpha:0.08];
     }].CGColor;
     otherBtn.tag = -999;
+    otherBtn.accessibilityIdentifier = @"addNewAd.speciesChip.other";
 
     NSString *otherTitle = [self pp_localizedStringForKey:@"community_species_other" fallback:@"أخرى"];
     [otherBtn setTitle:otherTitle forState:UIControlStateNormal];
@@ -4113,6 +4181,39 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     ]];
 
     [self pp_syncSpeciesChipsState];
+    [self.studioSpeciesChipsScrollView setNeedsLayout];
+    [self.view setNeedsLayout];
+}
+
+- (void)pp_scrollSpeciesPickerToLeadingIfNeeded
+{
+    if (self.studioDidSetInitialSpeciesRailPosition) return;
+
+    UIScrollView *scroll = self.studioSpeciesChipsScrollView;
+    UIStackView *stack = self.studioSpeciesChipsStack;
+    if (!scroll || !stack || CGRectGetWidth(scroll.bounds) <= 0.0) return;
+
+    NSArray<MainKindsModel *> *availableKinds = [MKM visibleMainKindsSnapshot];
+    if (availableKinds.count == 0) {
+        availableKinds = [MKM.MainKindsArray copy];
+    }
+    // Wait for taxonomy to arrive; otherwise the temporary "Other" chip can
+    // mark the initial position as settled before the real rail is populated.
+    if (availableKinds.count == 0) return;
+
+    [scroll layoutIfNeeded];
+    [stack layoutIfNeeded];
+
+    CGFloat minimumOffsetX = -scroll.adjustedContentInset.left;
+    CGFloat maximumOffsetX = MAX(
+        minimumOffsetX,
+        scroll.contentSize.width - CGRectGetWidth(scroll.bounds) + scroll.adjustedContentInset.right
+    );
+    BOOL isRTL = (scroll.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft);
+    CGFloat leadingOffsetX = isRTL ? maximumOffsetX : minimumOffsetX;
+
+    [scroll setContentOffset:CGPointMake(leadingOffsetX, scroll.contentOffset.y) animated:NO];
+    self.studioDidSetInitialSpeciesRailPosition = YES;
 }
 
 - (void)pp_syncSpeciesChipsState {
@@ -4409,6 +4510,8 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 
     UIButton *publishButton = [UIButton buttonWithType:UIButtonTypeCustom];
     publishButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [dock addSubview:publishButton];
+    publishButton.accessibilityIdentifier = @"addNewAd.publishButton";
     publishButton.backgroundColor = PPAdFormAccentColor();
     publishButton.layer.cornerRadius = 16.0;
     publishButton.layer.cornerCurve = kCACornerCurveContinuous;
@@ -4560,6 +4663,9 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
                                                             placeholder:[self pp_localizedStringForKey:@"ad_select_category" fallback:@"اختر الفئة"]
                                                               inputType:PPFormInputTypePicker];
     catField.required = YES;
+    // Keep the model-backed category field for state and validation routing, but
+    // let the species chips be the single visible main-category picker.
+    catField.hidden = YES;
     catField.pickerTapBlock = ^(PPFormFieldConfig *config, PPFormFieldRowView *row) {
         [weakSelf pp_presentMainCategoryPickerForConfig:config];
     };
@@ -4681,7 +4787,6 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
     UIView *detailsSection = [self pp_buildAppearanceCardView];
     UIView *listingSection = [self pp_buildListingCardView];
 
-    [self.contentStack addArrangedSubview:[self pp_buildApexHeaderView]];
     [self.contentStack addArrangedSubview:[self pp_buildComposerWorkspaceWithSections:@[
         mediaSection, identitySection, detailsSection, listingSection
     ]]];
@@ -4798,6 +4903,7 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
 {
     [super viewDidLayoutSubviews];
 
+    [self pp_scrollSpeciesPickerToLeadingIfNeeded];
     self.scrollView.alpha = 1;
 
     if (self.backgroundGlowViewTop.layer.sublayers.firstObject) {
@@ -4882,6 +4988,16 @@ typedef NS_ENUM(NSInteger, PPAdFieldType) {
         NSString *title = [self pp_localizedStringForKey:@"loading_images" fallback:@"Loading images..."];
         NSString *subtitle = [self pp_localizedStringForKey:@"please_wait_prefill"
                                                     fallback:@"Please wait until images finish loading."];
+        [PPAlertHelper showErrorIn:self title:title subtitle:subtitle];
+        return;
+    }
+
+    // The visible category chips own this required value now that its duplicate
+    // form row is hidden by design.
+    if (self.adModel.category <= 0) {
+        NSString *title = [self pp_localizedStringForKey:@"error" fallback:@"خطأ"];
+        NSString *subtitle = [self pp_localizedStringForKey:@"ad_advice_select_category"
+                                                    fallback:@"Choose the pet category."];
         [PPAlertHelper showErrorIn:self title:title subtitle:subtitle];
         return;
     }

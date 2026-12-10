@@ -53,6 +53,31 @@
     [self attachScreen:app name:@"Search opened from Home"];
 }
 
+- (void)testCompanionSwitcherUsesHalfHeightAndCompactRows {
+    XCUIApplication *app = [self launchHomeWithArguments:@[]];
+    XCUIElement *switchButton = app.buttons[@"home.hero.switchPet"];
+    XCTAssertTrue([switchButton waitForExistenceWithTimeout:20],
+                  @"The Home hero must expose the companion switcher.");
+    [switchButton tap];
+
+    XCUIElement *closeButton = app.buttons[@"home.hero.switchPet.close"];
+    XCUIElement *manageButton = app.buttons[@"home.hero.switchPet.manageCompanions"];
+    XCTAssertTrue([closeButton waitForExistenceWithTimeout:10],
+                  @"The compact companion sheet must open.");
+    XCTAssertTrue(manageButton.exists,
+                  @"The manage-companions action must remain anchored in the sheet.");
+
+    NSPredicate *petIdentifier = [NSPredicate predicateWithFormat:
+        @"identifier BEGINSWITH %@", @"home.hero.switchPet.pet."];
+    XCUIElement *firstPet = [app.buttons matchingPredicate:petIdentifier].firstMatch;
+    XCTAssertTrue([firstPet waitForExistenceWithTimeout:15],
+                  @"At least one companion row must be visible.");
+    XCTAssertLessThanOrEqual(firstPet.frame.size.height, 84.0,
+                             @"Companion rows must use the compact visual treatment.");
+
+    [self attachScreen:app name:@"Compact half-height companion switcher"];
+}
+
 - (void)testNotificationsInboxBaseline {
     XCUIApplication *app = [self launchHomeWithArguments:@[]];
     XCUIElement *bell = app.buttons[@"home.notifications.open"];
@@ -67,6 +92,68 @@
         matchingIdentifier:@"notificationsHub.inbox"].firstMatch;
     XCTAssertTrue([inbox waitForExistenceWithTimeout:20], @"The durable notification inbox must render");
     [self attachScreen:app name:@"Notifications inbox baseline — Arabic device locale"];
+}
+
+- (void)testForegroundNotificationBannerPresentationAndDismissal {
+    XCUIApplication *app = [self launchHomeWithArguments:@[@"-pp-notification-banner-ui-test"]];
+    XCUIElement *banner = app.buttons[@"pp.notification.foregroundBanner"];
+    XCTAssertTrue([banner waitForExistenceWithTimeout:15], @"Foreground pushes must render the custom in-app banner.");
+    XCTAssertTrue(banner.hittable, @"The notification banner must remain interactive above the current screen.");
+    [self attachScreen:app name:@"Foreground custom notification banner"];
+
+    XCUIElement *dismissButton = app.buttons[@"pp.notification.foregroundBanner.dismiss"];
+    XCTAssertTrue([dismissButton waitForExistenceWithTimeout:3], @"The custom banner must expose a direct, accessible dismiss action.");
+    [dismissButton tap];
+    NSPredicate *dismissed = [NSPredicate predicateWithFormat:@"exists == false"];
+    XCTNSPredicateExpectation *expectation = [[XCTNSPredicateExpectation alloc] initWithPredicate:dismissed object:banner];
+    XCTAssertEqual([XCTWaiter waitForExpectations:@[expectation] timeout:4.0], XCTWaiterResultCompleted,
+                   @"The explicit close control must dismiss the custom banner without dismissing the current screen.");
+    XCUIElement *homeTab = app.buttons[@"pp.commandDeck.home"];
+    XCTAssertTrue([homeTab waitForExistenceWithTimeout:5] && homeTab.hittable,
+                  @"The underlying app navigation must remain interactive after dismissal.");
+    [homeTab tap];
+    XCTAssertTrue([app.buttons[@"home.search.open"] waitForExistenceWithTimeout:10],
+                  @"The Home screen must remain reachable after dismissing the banner.");
+}
+
+- (void)testForegroundNotificationBannerTapRoutesToInbox {
+    XCUIApplication *app = [self launchHomeWithArguments:@[@"-pp-notification-banner-ui-test"]];
+    XCUIElement *openButton = app.buttons[@"pp.notification.foregroundBanner"];
+    XCTAssertTrue([openButton waitForExistenceWithTimeout:15], @"The foreground notification must expose an accessible open action.");
+    [openButton tap];
+
+    XCUIElement *inbox = [[app descendantsMatchingType:XCUIElementTypeAny]
+        matchingIdentifier:@"notificationsHub.inbox"].firstMatch;
+    XCTAssertTrue([inbox waitForExistenceWithTimeout:20], @"Tapping the custom banner must use the existing notification inbox route.");
+    [self attachScreen:app name:@"Custom notification tap routed to inbox"];
+}
+
+- (void)testForegroundNotificationBannerAnimationPerformance {
+    XCUIApplication *app = [[XCUIApplication alloc] init];
+    app.launchArguments = @[@"-pp-notification-banner-ui-test"];
+    XCTMeasureOptions *options = [[XCTMeasureOptions alloc] init];
+    options.iterationCount = 2;
+    id<XCTMetric> entranceMetric = [[XCTOSSignpostMetric alloc]
+        initWithSubsystem:@"com.purepets.notifications"
+                 category:@"InAppBanner"
+                     name:@"NotificationBannerEntrance"];
+    id<XCTMetric> dismissalMetric = [[XCTOSSignpostMetric alloc]
+        initWithSubsystem:@"com.purepets.notifications"
+                 category:@"InAppBanner"
+                     name:@"NotificationBannerDismissal"];
+    [self measureWithMetrics:@[entranceMetric, dismissalMetric]
+                     options:options block:^{
+        if (app.state == XCUIApplicationStateRunningForeground) [app terminate];
+        [app launch];
+        XCUIElement *home = app.buttons[@"pp.commandDeck.home"];
+        XCTAssertTrue([home waitForExistenceWithTimeout:30]);
+        [home tap];
+        XCTAssertTrue([app.buttons[@"home.search.open"] waitForExistenceWithTimeout:20]);
+        XCUIElement *banner = app.buttons[@"pp.notification.foregroundBanner"];
+        XCTAssertTrue([banner waitForExistenceWithTimeout:15]);
+        [app.buttons[@"pp.notification.foregroundBanner.dismiss"] tap];
+        [app terminate];
+    }];
 }
 
 - (void)testAccessibilitySizeKeepsSearchAndNavigationReachable {
@@ -148,6 +235,161 @@
             [[[XCUIApplication alloc] init] launch];
         }];
     }
+}
+
+
+- (void)testPetCareNavigationAndCategoryTabsStayPinnedWhileResultsScroll {
+    XCUIApplication *app = [self launchHomeWithArguments:@[]];
+    XCUIElement *careCard = app.buttons[@"home.petCare"];
+    for (NSUInteger attempt = 0; attempt < 6 && (!careCard.exists || !careCard.isHittable); attempt++) {
+        [app swipeUp];
+    }
+    XCTAssertTrue([careCard waitForExistenceWithTimeout:15], @"The Home Pet Care entry must remain reachable.");
+    XCTAssertTrue(careCard.hittable, @"The Pet Care entry must be reachable before opening the directory.");
+    [careCard tap];
+
+    XCUIElementQuery *elements = [app descendantsMatchingType:XCUIElementTypeAny];
+    XCUIElement *pinnedHeader = [elements matchingIdentifier:@"petCare.pinnedHeader"].firstMatch;
+    XCUIElement *navigationRow = [elements matchingIdentifier:@"petCare.navigationRow"].firstMatch;
+    XCUIElement *sectionRail = [elements matchingIdentifier:@"petCare.sectionRail"].firstMatch;
+    XCUIElement *results = app.collectionViews[@"petCare.results"];
+    XCTAssertTrue([pinnedHeader waitForExistenceWithTimeout:20], @"The safe-area-backed header must be a persistent sibling of the scrolling results.");
+    XCTAssertTrue(navigationRow.exists, @"The cart/title/back navigation row must remain in the pinned header.");
+    XCTAssertTrue(sectionRail.exists, @"Medicines, Doctors and Medical Centers must remain in the pinned header.");
+    XCTAssertTrue([results waitForExistenceWithTimeout:20], @"The results collection must remain independently scrollable.");
+
+    CGRect navigationBefore = navigationRow.frame;
+    CGRect sectionBefore = sectionRail.frame;
+    CGRect headerBefore = pinnedHeader.frame;
+    XCTAssertEqualWithAccuracy(CGRectGetMinY(headerBefore), 0.0, 1.0,
+                               @"The deck surface must extend behind the status-bar safe area.");
+    XCTAssertGreaterThanOrEqual(CGRectGetMinY(navigationBefore), CGRectGetMaxY(app.statusBars.firstMatch.frame) - 1.0,
+                                @"Navigation content must begin below the status bar safe area.");
+    XCTAssertGreaterThanOrEqual(CGRectGetMinY(results.frame), CGRectGetMaxY(headerBefore) - 1.0,
+                                @"Scrollable content must begin below the pinned navigation and category tabs.");
+
+    XCUIElement *firstResult = results.cells.firstMatch;
+    XCTAssertTrue([firstResult waitForExistenceWithTimeout:20], @"Pet Care results must render below the pinned header.");
+    CGFloat firstResultY = CGRectGetMinY(firstResult.frame);
+    [results swipeUp];
+    XCTAssertLessThan(CGRectGetMinY(firstResult.frame), firstResultY - 20.0,
+                      @"The search/filter/results region must continue to scroll independently.");
+    XCTAssertEqualWithAccuracy(CGRectGetMinY(navigationRow.frame), CGRectGetMinY(navigationBefore), 1.0,
+                               @"The navigation row must not move with the collection view.");
+    XCTAssertEqualWithAccuracy(CGRectGetMinY(sectionRail.frame), CGRectGetMinY(sectionBefore), 1.0,
+                               @"All three care categories must remain fixed while results scroll.");
+    [self attachScreen:app name:@"Pet Care — pinned navigation and category tabs while scrolling"];
+}
+
+- (void)testSavedForLaterHeaderExpandsAndDisplaysSavedProducts {
+    XCUIApplication *app = [self launchHomeWithArguments:@[]];
+    XCUIElement *cartButton = app.buttons[@"pp.root.floatingCart"];
+    if (![cartButton waitForExistenceWithTimeout:8]) {
+        NSPredicate *cartLabel = [NSPredicate predicateWithFormat:@"label CONTAINS[c] %@ OR label CONTAINS[c] %@", @"Cart", @"السلة"];
+        cartButton = [app.tabBars.buttons matchingPredicate:cartLabel].firstMatch;
+    }
+    XCTAssertTrue([cartButton waitForExistenceWithTimeout:15], @"The Cart entry must be reachable from Home.");
+    [cartButton tap];
+
+    XCUIElementQuery *savedHeaderQuery = [[app descendantsMatchingType:XCUIElementTypeAny]
+                                           matchingIdentifier:@"cart.savedForLater.header"];
+    XCUIElement *savedHeader = savedHeaderQuery.firstMatch;
+    for (NSUInteger attempt = 0; attempt < 5 && (!savedHeader.exists || !savedHeader.isHittable); attempt++) {
+        [app swipeUp];
+    }
+    if (![savedHeader waitForExistenceWithTimeout:15]) {
+        XCTSkip(@"The active test account has no Saved for Later products to expand.");
+    }
+    XCTAssertTrue(savedHeader.hittable, @"The Saved for Later section header must be tappable.");
+    [savedHeader tap];
+
+    XCUIElement *savedGrid = app.collectionViews[@"cart.savedForLater.grid"];
+    XCTAssertTrue([savedGrid waitForExistenceWithTimeout:20],
+                  @"Tapping Saved for Later must reveal its products grid without crashing.");
+    for (NSUInteger attempt = 0; attempt < 5 && !savedGrid.isHittable; attempt++) {
+        [app swipeUp];
+    }
+    XCTAssertTrue(savedGrid.hittable, @"The expanded Saved for Later products grid must be visible.");
+    XCTAssertGreaterThan(savedGrid.cells.count, 0,
+                         @"The expanded grid must contain the account's saved products.");
+    [self attachScreen:app name:@"Cart — Saved for Later expanded products grid"];
+}
+
+- (void)testAddNewPetAdEditorOpensWithoutCrashing {
+    XCUIApplication *app = [self launchHomeWithArguments:@[]];
+    XCUIElement *createAction = app.buttons[@"pp.commandDeck.create"];
+    XCTAssertTrue([createAction waitForExistenceWithTimeout:15], @"The Create action must be available on the command deck.");
+    XCTAssertTrue(createAction.hittable, @"The Create action must be tappable.");
+    [createAction tap];
+
+    XCUIElement *addMenu = app.tables.firstMatch;
+    XCTAssertTrue([addMenu waitForExistenceWithTimeout:15], @"The add menu must appear after tapping Create.");
+    XCUIElement *newAdOption = addMenu.cells.firstMatch;
+    XCTAssertTrue([newAdOption waitForExistenceWithTimeout:15], @"The first add-menu action (new pet ad) must appear.");
+    XCTAssertTrue(newAdOption.hittable, @"The new pet-ad action must be tappable.");
+    [newAdOption tap];
+
+    XCUIElement *publishButton = app.buttons[@"addNewAd.publishButton"];
+    XCTAssertTrue([publishButton waitForExistenceWithTimeout:20], @"The Add New Pet Ad editor must open and expose its publish action without crashing.");
+    XCTAssertTrue(publishButton.hittable, @"The publish action must be reachable after the editor opens.");
+    [self attachScreen:app name:@"Add New Pet Ad editor — launch regression"];
+}
+
+
+- (void)testAddNewPetAdEditorKeepsProgressPinnedAndUsesSingleCategoryPicker {
+    XCUIApplication *app = [self launchHomeWithArguments:@[]];
+    XCUIElement *createAction = app.buttons[@"pp.commandDeck.create"];
+    XCTAssertTrue([createAction waitForExistenceWithTimeout:15]);
+    [createAction tap];
+
+    XCUIElement *addMenu = app.tables.firstMatch;
+    XCTAssertTrue([addMenu waitForExistenceWithTimeout:15]);
+    XCUIElement *newAdOption = addMenu.cells.firstMatch;
+    XCTAssertTrue([newAdOption waitForExistenceWithTimeout:15]);
+    [newAdOption tap];
+
+    XCUIElementQuery *elements = [app descendantsMatchingType:XCUIElementTypeAny];
+    XCUIElement *progress = [elements matchingIdentifier:@"addNewAd.completenessProgress"].firstMatch;
+    XCUIElement *scroll = app.scrollViews[@"addNewAd.formScroll"];
+    XCTAssertTrue([progress waitForExistenceWithTimeout:20],
+                  @"The completeness progress must be visible in the fixed header.");
+    XCTAssertTrue([scroll waitForExistenceWithTimeout:20],
+                  @"The ad form must expose its independently scrollable content.");
+
+    XCUIElement *breedTitle = app.staticTexts[@"السلالة"];
+    if (!breedTitle.exists) breedTitle = app.staticTexts[@"Breed"];
+    XCTAssertTrue(breedTitle.exists,
+                  @"The breed selector must remain visible after removing the duplicate category row.");
+    XCTAssertFalse(app.staticTexts[@"الفئة"].exists,
+                   @"The redundant main-category form row must not be displayed.");
+    XCTAssertFalse(app.staticTexts[@"Species"].exists,
+                   @"The redundant main-category form row must not be displayed in English either.");
+
+    NSPredicate *speciesChipPredicate = [NSPredicate predicateWithFormat:
+        @"identifier BEGINSWITH %@", @"addNewAd.speciesChip."];
+    XCUIElement *firstSpeciesChip = [app.buttons matchingPredicate:speciesChipPredicate].firstMatch;
+    XCTAssertTrue([firstSpeciesChip waitForExistenceWithTimeout:20],
+                  @"The horizontal species chips must remain the single visible main-category picker.");
+
+    CGRect progressBefore = progress.frame;
+    for (NSUInteger attempt = 0; attempt < 4 && !firstSpeciesChip.hittable; attempt++) {
+        [scroll swipeUp];
+        XCTAssertEqualWithAccuracy(CGRectGetMinY(progress.frame), CGRectGetMinY(progressBefore), 1.0,
+                                   @"The completeness progress must remain pinned while revealing the category section.");
+    }
+    XCTAssertTrue(firstSpeciesChip.hittable,
+                  @"The category chips must remain reachable inside the scrolling form.");
+
+    CGRect chipBefore = firstSpeciesChip.frame;
+    [scroll swipeUp];
+    XCTAssertLessThan(CGRectGetMinY(firstSpeciesChip.frame), CGRectGetMinY(chipBefore) - 10.0,
+                      @"The form content must move when the user scrolls.");
+    XCTAssertEqualWithAccuracy(CGRectGetMinY(progress.frame), CGRectGetMinY(progressBefore), 1.0,
+                               @"The completeness progress must remain pinned while the form scrolls.");
+    [scroll swipeDown];
+    XCTAssertEqualWithAccuracy(CGRectGetMinY(progress.frame), CGRectGetMinY(progressBefore), 1.0,
+                               @"The progress indicator must remain fixed when returning to the top.");
+    [self attachScreen:app name:@"Add New Pet Ad — single species picker and pinned completeness header"];
 }
 
 @end

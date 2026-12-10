@@ -1,0 +1,61 @@
+{
+  "request": {
+    "platform": "ios",
+    "profile": "OMEGA",
+    "mode": "redesign",
+    "kind": "invent",
+    "risk": "high",
+    "uncertainty": "high",
+    "target": "Invent a new standalone Pure Pets consumer iOS Pet Passport experience, separate from the existing Add/Edit Pet Profile editor and Home Living Companion hero.",
+    "domain": "A privacy-aware pet identity and care folio grounded in the existing Pure Pets pet profile, owner-reported private passport fields, owner care records and separately veterinarian-issued verified care records.",
+    "purpose": "Create a distinctive signature digital pet identity experience through provenance-first information architecture, species-aware identity and care presentation, and deliberate owner-controlled sharing.",
+    "primaryOutcome": "Help a pet owner understand and present their pet's identity and care history with confidence, while clearly distinguishing owner-reported information from veterinarian-issued records and protecting private data.",
+    "budgetMinutes": 90,
+    "constraints": [
+      "This is design discovery and mockup only; do not edit production app source, backend, Firestore rules, Firebase configuration, indexes, functions or deployments.",
+      "Create six structurally distinct concepts and explore at least three rounds; compare task mechanisms, not cosmetic color or styling variations.",
+      "Use existing Pure Pets data contracts only; do not invent an app-issued passport ID, QR verification service, emergency contact, travel eligibility engine or government-document capability.",
+      "Never portray owner-reported fields or ownerCareRecords as veterinarian-verified; keep verifiedCareRecords as a separate clinical issuer source.",
+      "Use a clearly fictional sample pet and visibly mark sample content; do not imply sample medical records belong to a real animal.",
+      "Do not share private ownerPassport data by default; any share concept must show an explicit owner-controlled preview and a minimal safe public projection.",
+      "Use Pure Pets semantic design tokens, Beiruti typography, 8pt spacing, existing corner conventions and current asset authority.",
+      "Support Arabic-first RTL and English LTR without mirrored icons or hardcoded directional assumptions.",
+      "Include accessibility, Dynamic Type, VoiceOver, contrast, 44pt touch targets, Reduce Motion and loading/empty/error/success states in the design specification.",
+      "Stop before implementation and request explicit approval of the selected design."
+    ],
+    "preservedContracts": [
+      "UIKit/Objective-C app shell and existing SwiftUI-in-UIKit ownership; no architecture migration.",
+      "PPPetProfile public serialization excludes ownerPassport and ownerPassportBaseline.",
+      "privatePassport/owner is owner-only and stores allowlisted ownerReportedFields with schemaVersion and updatedAt.",
+      "ownerCareRecords are owner-created records; verifiedCareRecords are read-only to the client and reserved for a separate clinical issuer service.",
+      "Owner-reported and veterinarian-verified record provenance must remain visually and semantically distinct.",
+      "Arabic RTL and English LTR localization; Beiruti font family and PP semantic tokens.",
+      "No automatic sharing of private care journal information with Marketplace, Pure Lens or Nova.",
+      "No production source changes or backend changes before the selected mockup is approved."
+    ],
+    "sourceEvidenceIds": [
+      "ios-pet-profile-model",
+      "ios-owner-passport-manager",
+      "ios-companion-passport-editor",
+      "ios-care-record-listeners",
+      "infra-pet-profile-firestore-rules",
+      "infra-pet-profile-rule-tests",
+      "pp-design-tokens-and-fonts",
+      "pp-ar-en-passport-localization",
+      "prior-apex-living-passport-handoff",
+      "external-petdesk-care-workflow",
+      "external-11pets-care-records",
+      "external-pawprint-health-record-timeline",
+      "eu-authorised-pet-passport-requirements"
+    ],
+    "capabilities": {
+      "modelReasoning": true,
+      "imageInspection": true,
+      "renderer": true,
+      "nativeBuild": false,
+      "deviceRuntime": false
+    }
+  },
+  "round": 1,
+  "priorDiscoveries": []
+}

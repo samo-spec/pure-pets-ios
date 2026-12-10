@@ -1,0 +1,119 @@
+{
+  "domain": "Pure Pets consumer iOS pet identity and care presentation",
+  "concepts": [
+    {
+      "id": "P01-FOLIO-SPINE",
+      "signature": {
+        "informationTopology": "Continuous folio with a persistent vertical source spine and three explicit pages",
+        "dominantRegion": "Portrait-led identity cover with source provenance rail",
+        "navigationFocusModel": "Identity first, then Identity Care Documents page rail",
+        "disclosureStrategy": "Inline source labels attached to every owner or clinical record",
+        "signatureInteraction": "Tap a provenance marker to inspect source and tap page rail to navigate",
+        "motionModel": "Quiet cover reveal and short horizontal folio transitions",
+        "stateRecoveryModel": "Independent empty/error states for owner and clinical lanes with identity cover preserved",
+        "adaptationModel": "Species-aware field groups within the same folio shell"
+      },
+      "mechanisms": [
+        "persistent provenance spine",
+        "portrait identity window",
+        "explicit three-page folio",
+        "privacy preview"
+      ]
+    },
+    {
+      "id": "P02-SPECIES-ATLAS",
+      "signature": {
+        "informationTopology": "Adaptive atlas index branching into species-specific modules",
+        "dominantRegion": "Species identity header and modular habitat/care map",
+        "navigationFocusModel": "Species and module selection first",
+        "disclosureStrategy": "Field groups appear only when relevant to the pet species",
+        "signatureInteraction": "Choose a species module from an atlas index",
+        "motionModel": "Module expansion and return-to-atlas transition",
+        "stateRecoveryModel": "General fallback when species is unknown or modules are sparse",
+        "adaptationModel": "Species-specific content topology and responsive module count"
+      },
+      "mechanisms": [
+        "species-aware module map",
+        "adaptive field visibility",
+        "contextual habitat and care",
+        "general fallback"
+      ]
+    },
+    {
+      "id": "P03-CARE-LEDGER",
+      "signature": {
+        "informationTopology": "Two parallel chronological record lanes under a compact identity strip",
+        "dominantRegion": "Care timeline and date-grouped event rows",
+        "navigationFocusModel": "History and record-source filters first",
+        "disclosureStrategy": "Separate owner journal and veterinarian record lanes",
+        "signatureInteraction": "Filter by source/type/date and expand records",
+        "motionModel": "Timeline expand/collapse and date-jump transitions",
+        "stateRecoveryModel": "Independent lane loading/empty/error states and undated fallback",
+        "adaptationModel": "Chronology density adapts to available record volume"
+      },
+      "mechanisms": [
+        "dual-source timeline lanes",
+        "date and type filters",
+        "record-level expansion",
+        "selective record sharing"
+      ]
+    },
+    {
+      "id": "P04-IDENTITY-ORBIT",
+      "signature": {
+        "informationTopology": "Portrait-centered radial map with three semantic clusters and linear fallback",
+        "dominantRegion": "Central pet portrait with surrounding identity clusters",
+        "navigationFocusModel": "Portrait-first spatial exploration",
+        "disclosureStrategy": "Tap clusters to disclose grouped details and source labels",
+        "signatureInteraction": "Open semantic clusters as focused detail sheets",
+        "motionModel": "Subtle cluster focus and sheet expansion",
+        "stateRecoveryModel": "Responsive vertical list replaces orbit on compact or large text",
+        "adaptationModel": "Radial layout reflows into accessible linear order"
+      },
+      "mechanisms": [
+        "central portrait hub",
+        "semantic identity clusters",
+        "expandable detail sheets",
+        "linear accessibility fallback"
+      ]
+    },
+    {
+      "id": "P05-POCKET-FOLD",
+      "signature": {
+        "informationTopology": "Two-page spread with separate document drawer",
+        "dominantRegion": "Open identity-and-care spread",
+        "navigationFocusModel": "Stable two-page document view",
+        "disclosureStrategy": "Identity and care remain simultaneously visible on wide screens",
+        "signatureInteraction": "Explicit page controls plus optional horizontal page swipe",
+        "motionModel": "Lightweight unfold and crossfade under Reduce Motion",
+        "stateRecoveryModel": "Single-page narrow layout and deterministic interrupted transition",
+        "adaptationModel": "Spread collapses to sequential pages on narrow devices and large text"
+      },
+      "mechanisms": [
+        "two-page spread",
+        "cover-to-open transition",
+        "explicit page controls",
+        "separate document drawer"
+      ]
+    },
+    {
+      "id": "P06-SHARE-LENS",
+      "signature": {
+        "informationTopology": "Private passport to preview to field selection to confirmation state machine",
+        "dominantRegion": "Exact share preview and privacy boundary",
+        "navigationFocusModel": "Share task first",
+        "disclosureStrategy": "Field-level allowlist with private owner journal excluded by default",
+        "signatureInteraction": "Toggle eligible fields and inspect exact preview before release",
+        "motionModel": "Preview morphs from private view without losing current selection",
+        "stateRecoveryModel": "Cancel preserves private view and failed export preserves selection",
+        "adaptationModel": "Share projection adapts to recipient and available safe fields"
+      },
+      "mechanisms": [
+        "private/share mode boundary",
+        "field-level inclusion",
+        "exact preview",
+        "safe empty projection"
+      ]
+    }
+  ]
+}

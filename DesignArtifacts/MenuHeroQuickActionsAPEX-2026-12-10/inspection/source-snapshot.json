@@ -1,0 +1,94 @@
+{
+  "schemaVersion": "1.0",
+  "records": [
+    {
+      "evidenceId": "menu-hero-source",
+      "sourcePath": "Pure Pets/MainApp/UserFiles/PPUserMenuScreen.swift",
+      "artifactPath": "inspection/source/Pure Pets/MainApp/UserFiles/PPUserMenuScreen.swift",
+      "byteCount": 148858,
+      "artifactSha256": "07d6a82d5993c40af9a3799e94c05fe7cdf764833e8c4dd6fe79bd0997560026",
+      "locator": "PPUserMenuPhoneView.profileHeroCard/profileQuickActionsContent/profileShortcutButton; PPUserMenuState; UIKit host bridge"
+    },
+    {
+      "evidenceId": "menu-navigation-owner",
+      "sourcePath": "Pure Pets/MainApp/UserFiles/PPUserMenuViewController.m",
+      "artifactPath": "inspection/source/Pure Pets/MainApp/UserFiles/PPUserMenuViewController.m",
+      "byteCount": 18056,
+      "artifactSha256": "d4f2a1538cca8b6aedee12d242fe93a8a50b2c84745a8240c64a39094d300ad9",
+      "locator": "PPUserMenuHostingDelegate.userMenuDidSelectAction:; profile/address/pet routes"
+    },
+    {
+      "evidenceId": "profile-editor-sections",
+      "sourcePath": "Pure Pets/MainApp/UserFiles/ProfileVC.m",
+      "artifactPath": "inspection/source/Pure Pets/MainApp/UserFiles/ProfileVC.m",
+      "byteCount": 151175,
+      "artifactSha256": "dd7eec493cd5a79d9aa829b952bd1b1e6ac8029804d5edf223d26edef2cef7a6",
+      "locator": "saved-address focus, profile section navigation, pet section destination"
+    },
+    {
+      "evidenceId": "profile-editor-header",
+      "sourcePath": "Pure Pets/MainApp/UserFiles/ProfileVC.h",
+      "artifactPath": "inspection/source/Pure Pets/MainApp/UserFiles/ProfileVC.h",
+      "byteCount": 637,
+      "artifactSha256": "f789341086c0d219e7db38963d34804b6eefcc82e058fe704dbba22bd8b6c41d",
+      "locator": "public focus flag and profile editor interface"
+    },
+    {
+      "evidenceId": "menu-design-system",
+      "sourcePath": "Pure Pets/DesignFiles/PP/PPStyles/PurePets-DesignSystem.swift",
+      "artifactPath": "inspection/source/Pure Pets/DesignFiles/PP/PPStyles/PurePets-DesignSystem.swift",
+      "byteCount": 62277,
+      "artifactSha256": "c3f9056dc2f3694b99c579a8642cdb07e429d62506ef53b04ac63be38e84d4fa",
+      "locator": "PPSpace/PPCorner and dynamic semantic colors"
+    },
+    {
+      "evidenceId": "menu-token-header",
+      "sourcePath": "Pure Pets/DesignFiles/PP/PPStyles/PPDesignTokens.h",
+      "artifactPath": "inspection/source/Pure Pets/DesignFiles/PP/PPStyles/PPDesignTokens.h",
+      "byteCount": 6565,
+      "artifactSha256": "ea00f3c96a225f46e834f2c269abb6d9ec701e15d8606b90b41e27487a2effe9",
+      "locator": "canonical UIKit spacing/radius/color token bridge"
+    },
+    {
+      "evidenceId": "menu-localization-en",
+      "sourcePath": "Pure Pets/en.lproj/Localizable.strings",
+      "artifactPath": "inspection/source/Pure Pets/en.lproj/Localizable.strings",
+      "byteCount": 366243,
+      "artifactSha256": "165da3c85d0d215bb62c8f62c9922de4cdf3fa05eccef60aa29289a83dc60df1",
+      "locator": "English quick-action labels and VoiceOver hint"
+    },
+    {
+      "evidenceId": "menu-localization-ar",
+      "sourcePath": "Pure Pets/ar.lproj/Localizable.strings",
+      "artifactPath": "inspection/source/Pure Pets/ar.lproj/Localizable.strings",
+      "byteCount": 457906,
+      "artifactSha256": "e78b09f612dc24bf283ae02074c274bac1ae14c6ad26e0a3ff083aa3762348f0",
+      "locator": "Arabic quick-action labels and VoiceOver hint"
+    },
+    {
+      "evidenceId": "menu-regression-contract",
+      "sourcePath": "scripts/user_menu_sov12_contract_test.py",
+      "artifactPath": "inspection/source/scripts/user_menu_sov12_contract_test.py",
+      "byteCount": 20131,
+      "artifactSha256": "98f8032d938278730dc2401b10c3502c07db4a8e0ac0087903b1918ffbedeeed",
+      "locator": "existing menu behavior and layout regression assertions"
+    },
+    {
+      "evidenceId": "menu-font-bold",
+      "sourcePath": "Pure Pets/Resources/Beiruti-Bold.ttf",
+      "artifactPath": "inspection/source/Pure Pets/Resources/Beiruti-Bold.ttf",
+      "byteCount": 290620,
+      "artifactSha256": "dad3f33bb902f45abdbd62ae3ed8322d67eb21d756adf4d60e330931ea7dd027",
+      "locator": "existing Beiruti bold typeface asset"
+    },
+    {
+      "evidenceId": "menu-font-medium",
+      "sourcePath": "Pure Pets/Resources/Beiruti-Medium.ttf",
+      "artifactPath": "inspection/source/Pure Pets/Resources/Beiruti-Medium.ttf",
+      "byteCount": 290856,
+      "artifactSha256": "7a6fa5c02cd54ea8f3a4c1a0c4cac8c7eb024152877f4ca5d9ea7b37028cb912",
+      "locator": "existing Beiruti medium typeface asset"
+    }
+  ],
+  "missing": []
+}

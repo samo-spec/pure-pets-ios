@@ -257,6 +257,7 @@ static NSInteger PPUniversalFamilyCartQuantity(PetAccessory *accessory)
 
 + (NSInteger)stockLimitForViewModel:(PPUniversalCellViewModel *)viewModel
 {
+    if (viewModel.modelContext == PPCellForSavedForLater) return viewModel.itemQuantitiy;
     if ([self isAccessoryViewModel:viewModel]) {
         PetAccessory *accessory = (PetAccessory *)viewModel.ModelObject;
         // F-22: this ceiling governs every card stepper in the app. Reading
@@ -520,6 +521,7 @@ static NSInteger PPUniversalFamilyCartQuantity(PetAccessory *accessory)
                           horizontalLayout:(BOOL)horizontalLayout
                           dataViewPresenter:(BOOL)dataViewPresenter
 {
+    if (context == PPCellForSavedForLater) return PPUniversalSwiftUISafeString(viewModel.availabilityText);
     if ([self isUsedAccessoryViewModel:viewModel]) {
         return [self localizedStringForKey:@"used_accessory_badge"
                                   fallback:[self localizedStringForKey:@"Used" fallback:@"Used"]];
@@ -574,6 +576,11 @@ static NSInteger PPUniversalFamilyCartQuantity(PetAccessory *accessory)
 + (PPUniversalAvailabilityTone)availabilityToneForViewModel:(PPUniversalCellViewModel *)viewModel
                                                     context:(PPCellContext)context
 {
+    if (context == PPCellForSavedForLater) {
+        NSInteger stock = viewModel.itemQuantitiy;
+        if (stock == NSNotFound) return PPUniversalAvailabilityToneNeutral;
+        return stock <= 0 ? PPUniversalAvailabilityToneUnavailable : PPUniversalAvailabilityToneAvailable;
+    }
     if ([self isUsedAccessoryViewModel:viewModel]) {
         return PPUniversalAvailabilityToneUsed;
     }

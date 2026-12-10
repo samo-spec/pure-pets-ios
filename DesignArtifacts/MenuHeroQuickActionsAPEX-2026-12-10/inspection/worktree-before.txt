@@ -1,0 +1,249 @@
+HEAD: 098b0b32bd97c8c0808ae824632092423f0c0fd5
+Branch: main
+
+STATUS
+## main...origin/main
+ M .trigger-tree/history.jsonl
+ M "Pure Pets.xcodeproj/project.pbxproj"
+ M "Pure Pets.xcodeproj/xcuserdata/mohammedahmed.xcuserdatad/xcschemes/xcschememanagement.plist"
+ M "Pure Pets/AppDelegate.m"
+ M "Pure Pets/MainApp/AdoptPet/PPCommunityScreens.swift"
+ M "Pure Pets/MainApp/ModrenAppVC/Helpers/NotificationsHub/PPNotificationsHubViewController.swift"
+ M "Pure Pets/MainApp/ModrenAppVC/Helpers/NotificationsHub/PPNotificationsInboxView.swift"
+ M "Pure Pets/MainApp/ModrenAppVC/Helpers/PPImageLoaderManager.h"
+ M "Pure Pets/MainApp/ModrenAppVC/SwiftUIHome/Views/HomeComponents.swift"
+ M "Pure Pets/MainApp/NewChats/ChManager.m"
+ M "Pure Pets/MainApp/NewChats/helpers/SubHelpers/PPInAppChatNotificationPresenter.h"
+ M "Pure Pets/MainApp/NewChats/helpers/SubHelpers/PPInAppChatNotificationPresenter.m"
+ M "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/CartViewController.m"
+ M "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderDetailsRouter.m"
+ M "Pure Pets/MainApp/PetsAdsFiles/New Ad/AddNewAd.m"
+ M "Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellHelper.m"
+ M "Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellSwiftUI.swift"
+ M "Pure Pets/MainApp/UserFiles/PetsProfiles/PPPetProfileEditorSwiftUI.swift"
+ M "Pure Pets/MainApp/UserFiles/PetsProfiles/PPPetProfilesHostingControllers.swift"
+ M "Pure Pets/MainApp/UserFiles/PetsProfiles/PPPetProfilesSwiftUI.swift"
+ M "Pure Pets/MainApp/UserFiles/PetsProfiles/PPPetProfilesViewController.m"
+ M "Pure Pets/MainApp/UserFiles/UsesHelpers/PPPetProfileManager.h"
+ M "Pure Pets/SceneDelegate.m"
+ M "Pure Pets/ar.lproj/Localizable.strings"
+ M "Pure Pets/en.lproj/Localizable.strings"
+ M "Pure PetsUITests/Pure_PetsUITests.m"
+ D scripts/__pycache__/cart_branch_orion_static_test.cpython-314.pyc
+ D scripts/__pycache__/cart_saved_compact_card_test.cpython-314.pyc
+ D scripts/__pycache__/cart_saved_row_geometry_test.cpython-314.pyc
+ D scripts/__pycache__/cart_saved_sov12_static_test.cpython-314.pyc
+ D scripts/__pycache__/home_care_gateway_static_test.cpython-314.pyc
+ D scripts/__pycache__/home_companion_index_spacing_test.cpython-314.pyc
+ D scripts/__pycache__/home_companion_intelligence_static_test.cpython-314.pyc
+ D scripts/__pycache__/home_pet_category_mismatch_artwork_test.cpython-314.pyc
+ D scripts/__pycache__/home_pure_lens_static_test.cpython-314.pyc
+ D scripts/__pycache__/home_section_surface_static_test.cpython-314.pyc
+ D scripts/__pycache__/profile_avatar_actions_contract_test.cpython-314.pyc
+ D scripts/__pycache__/profile_identity_editor_static_test.cpython-314.pyc
+ D scripts/__pycache__/profile_save_completion_contract_test.cpython-314.pyc
+ D scripts/__pycache__/profile_sov11_identity_passport_test.cpython-314.pyc
+ D scripts/__pycache__/profile_sov11_surface_contract_test.cpython-314.pyc
+ D scripts/__pycache__/reminder_editor_form_engine_static_test.cpython-314.pyc
+ D scripts/__pycache__/saved_for_later_omega_regression_test.cpython-313.pyc
+ D scripts/__pycache__/saved_for_later_omega_regression_test.cpython-314.pyc
+ D scripts/__pycache__/user_menu_sov12_contract_test.cpython-314.pyc
+?? .trigger-tree/sessions/60e68bddf9a231df41673255cff039d9.json
+?? BuildArtifacts/
+?? DesignArtifacts/
+?? PURE_PETS_PET_PASSPORT_HANDOFF.md
+?? "Pure Pets.xcodeproj/xcshareddata/xcschemes/Pure Pets UI Only.xcscheme"
+?? "Run Pure Pets_2026-12-10T18-24-38.txt"
+?? scripts/add_new_ad_pinned_header_regression_test.py
+?? scripts/chat_unread_ack_regression_test.py
+?? scripts/home_companion_switcher_glass_navigation_regression_test.py
+?? scripts/notifications_in_app_lifecycle_contract_test.py
+?? scripts/saved_for_later_grid_batch_regression_test.py
+?? scripts/saved_for_later_stock_regression_test.py
+
+DIFF STAT
+ .trigger-tree/history.jsonl                        |   3 +
+ Pure Pets.xcodeproj/project.pbxproj                |  12 +-
+ .../xcschemes/xcschememanagement.plist             |   5 +
+ Pure Pets/AppDelegate.m                            | 118 +++-
+ .../MainApp/AdoptPet/PPCommunityScreens.swift      |  57 +-
+ .../PPNotificationsHubViewController.swift         |  13 +-
+ .../PPNotificationsInboxView.swift                 | 185 ++++--
+ .../ModrenAppVC/Helpers/PPImageLoaderManager.h     |   3 +-
+ .../SwiftUIHome/Views/HomeComponents.swift         | 160 ++---
+ Pure Pets/MainApp/NewChats/ChManager.m             |  13 +-
+ .../SubHelpers/PPInAppChatNotificationPresenter.h  |  12 +
+ .../SubHelpers/PPInAppChatNotificationPresenter.m  | 417 +++++++++++-
+ .../CartAndOrdersFiles/CartViewController.m        | 277 ++++++--
+ .../CartAndOrdersFiles/PPOrderDetailsRouter.m      |   5 +
+ Pure Pets/MainApp/PetsAdsFiles/New Ad/AddNewAd.m   | 120 +++-
+ .../PPUniversalCellHelper.m                        |   7 +
+ .../PPUniversalCellSwiftUI.swift                   |  62 +-
+ .../PetsProfiles/PPPetProfileEditorSwiftUI.swift   | 711 ++++++++++++++++++++-
+ .../PPPetProfilesHostingControllers.swift          |   6 +-
+ .../PetsProfiles/PPPetProfilesSwiftUI.swift        |  17 +-
+ .../PetsProfiles/PPPetProfilesViewController.m     |  44 +-
+ .../UserFiles/UsesHelpers/PPPetProfileManager.h    |   3 +-
+ Pure Pets/SceneDelegate.m                          |  95 ++-
+ Pure Pets/ar.lproj/Localizable.strings             |  35 +
+ Pure Pets/en.lproj/Localizable.strings             |  35 +
+ Pure PetsUITests/Pure_PetsUITests.m                | 242 +++++++
+ .../cart_branch_orion_static_test.cpython-314.pyc  | Bin 2891 -> 0 bytes
+ .../cart_saved_compact_card_test.cpython-314.pyc   | Bin 4089 -> 0 bytes
+ .../cart_saved_row_geometry_test.cpython-314.pyc   | Bin 3510 -> 0 bytes
+ .../cart_saved_sov12_static_test.cpython-314.pyc   | Bin 3501 -> 0 bytes
+ .../home_care_gateway_static_test.cpython-314.pyc  | Bin 4121 -> 0 bytes
+ ...me_companion_index_spacing_test.cpython-314.pyc | Bin 8614 -> 0 bytes
+ ...panion_intelligence_static_test.cpython-314.pyc | Bin 7263 -> 0 bytes
+ ..._category_mismatch_artwork_test.cpython-314.pyc | Bin 5948 -> 0 bytes
+ .../home_pure_lens_static_test.cpython-314.pyc     | Bin 5624 -> 0 bytes
+ ...ome_section_surface_static_test.cpython-314.pyc | Bin 4501 -> 0 bytes
+ ...le_avatar_actions_contract_test.cpython-314.pyc | Bin 9025 -> 0 bytes
+ ...ile_identity_editor_static_test.cpython-314.pyc | Bin 3727 -> 0 bytes
+ ...e_save_completion_contract_test.cpython-314.pyc | Bin 5468 -> 0 bytes
+ ...le_sov11_identity_passport_test.cpython-314.pyc | Bin 1651 -> 0 bytes
+ ...ile_sov11_surface_contract_test.cpython-314.pyc | Bin 1728 -> 0 bytes
+ ..._editor_form_engine_static_test.cpython-314.pyc | Bin 2039 -> 0 bytes
+ ...for_later_omega_regression_test.cpython-313.pyc | Bin 7207 -> 0 bytes
+ ...for_later_omega_regression_test.cpython-314.pyc | Bin 17997 -> 0 bytes
+ .../user_menu_sov12_contract_test.cpython-314.pyc  | Bin 30542 -> 0 bytes
+ 45 files changed, 2339 insertions(+), 318 deletions(-)
+
+DIFF NAMES
+.trigger-tree/history.jsonl
+Pure Pets.xcodeproj/project.pbxproj
+Pure Pets.xcodeproj/xcuserdata/mohammedahmed.xcuserdatad/xcschemes/xcschememanagement.plist
+Pure Pets/AppDelegate.m
+Pure Pets/MainApp/AdoptPet/PPCommunityScreens.swift
+Pure Pets/MainApp/ModrenAppVC/Helpers/NotificationsHub/PPNotificationsHubViewController.swift
+Pure Pets/MainApp/ModrenAppVC/Helpers/NotificationsHub/PPNotificationsInboxView.swift
+Pure Pets/MainApp/ModrenAppVC/Helpers/PPImageLoaderManager.h
+Pure Pets/MainApp/ModrenAppVC/SwiftUIHome/Views/HomeComponents.swift
+Pure Pets/MainApp/NewChats/ChManager.m
+Pure Pets/MainApp/NewChats/helpers/SubHelpers/PPInAppChatNotificationPresenter.h
+Pure Pets/MainApp/NewChats/helpers/SubHelpers/PPInAppChatNotificationPresenter.m
+Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/CartViewController.m
+Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderDetailsRouter.m
+Pure Pets/MainApp/PetsAdsFiles/New Ad/AddNewAd.m
+Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellHelper.m
+Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellSwiftUI.swift
+Pure Pets/MainApp/UserFiles/PetsProfiles/PPPetProfileEditorSwiftUI.swift
+Pure Pets/MainApp/UserFiles/PetsProfiles/PPPetProfilesHostingControllers.swift
+Pure Pets/MainApp/UserFiles/PetsProfiles/PPPetProfilesSwiftUI.swift
+Pure Pets/MainApp/UserFiles/PetsProfiles/PPPetProfilesViewController.m
+Pure Pets/MainApp/UserFiles/UsesHelpers/PPPetProfileManager.h
+Pure Pets/SceneDelegate.m
+Pure Pets/ar.lproj/Localizable.strings
+Pure Pets/en.lproj/Localizable.strings
+Pure PetsUITests/Pure_PetsUITests.m
+scripts/__pycache__/cart_branch_orion_static_test.cpython-314.pyc
+scripts/__pycache__/cart_saved_compact_card_test.cpython-314.pyc
+scripts/__pycache__/cart_saved_row_geometry_test.cpython-314.pyc
+scripts/__pycache__/cart_saved_sov12_static_test.cpython-314.pyc
+scripts/__pycache__/home_care_gateway_static_test.cpython-314.pyc
+scripts/__pycache__/home_companion_index_spacing_test.cpython-314.pyc
+scripts/__pycache__/home_companion_intelligence_static_test.cpython-314.pyc
+scripts/__pycache__/home_pet_category_mismatch_artwork_test.cpython-314.pyc
+scripts/__pycache__/home_pure_lens_static_test.cpython-314.pyc
+scripts/__pycache__/home_section_surface_static_test.cpython-314.pyc
+scripts/__pycache__/profile_avatar_actions_contract_test.cpython-314.pyc
+scripts/__pycache__/profile_identity_editor_static_test.cpython-314.pyc
+scripts/__pycache__/profile_save_completion_contract_test.cpython-314.pyc
+scripts/__pycache__/profile_sov11_identity_passport_test.cpython-314.pyc
+scripts/__pycache__/profile_sov11_surface_contract_test.cpython-314.pyc
+scripts/__pycache__/reminder_editor_form_engine_static_test.cpython-314.pyc
+scripts/__pycache__/saved_for_later_omega_regression_test.cpython-313.pyc
+scripts/__pycache__/saved_for_later_omega_regression_test.cpython-314.pyc
+scripts/__pycache__/user_menu_sov12_contract_test.cpython-314.pyc
+
+UNTRACKED
+.trigger-tree/sessions/60e68bddf9a231df41673255cff039d9.json
+BuildArtifacts/ExportOptions-Debugging.plist
+BuildArtifacts/IPA/DistributionSummary.plist
+BuildArtifacts/IPA/ExportOptions.plist
+BuildArtifacts/IPA/Packaging.log
+DesignArtifacts/MenuHeroQuickActionsAPEX-2026-12-10/captures/baseline-device.png
+DesignArtifacts/MenuHeroQuickActionsAPEX-2026-12-10/inspection/source-snapshot.json
+DesignArtifacts/MenuHeroQuickActionsAPEX-2026-12-10/inspection/source/Pure Pets/DesignFiles/PP/PPStyles/PPDesignTokens.h
+DesignArtifacts/MenuHeroQuickActionsAPEX-2026-12-10/inspection/source/Pure Pets/DesignFiles/PP/PPStyles/PurePets-DesignSystem.swift
+DesignArtifacts/MenuHeroQuickActionsAPEX-2026-12-10/inspection/source/Pure Pets/MainApp/UserFiles/PPUserMenuScreen.swift
+DesignArtifacts/MenuHeroQuickActionsAPEX-2026-12-10/inspection/source/Pure Pets/MainApp/UserFiles/PPUserMenuViewController.m
+DesignArtifacts/MenuHeroQuickActionsAPEX-2026-12-10/inspection/source/Pure Pets/MainApp/UserFiles/ProfileVC.h
+DesignArtifacts/MenuHeroQuickActionsAPEX-2026-12-10/inspection/source/Pure Pets/MainApp/UserFiles/ProfileVC.m
+DesignArtifacts/MenuHeroQuickActionsAPEX-2026-12-10/inspection/source/Pure Pets/Resources/Beiruti-Bold.ttf
+DesignArtifacts/MenuHeroQuickActionsAPEX-2026-12-10/inspection/source/Pure Pets/Resources/Beiruti-Medium.ttf
+DesignArtifacts/MenuHeroQuickActionsAPEX-2026-12-10/inspection/source/Pure Pets/ar.lproj/Localizable.strings
+DesignArtifacts/MenuHeroQuickActionsAPEX-2026-12-10/inspection/source/Pure Pets/en.lproj/Localizable.strings
+DesignArtifacts/MenuHeroQuickActionsAPEX-2026-12-10/inspection/source/scripts/user_menu_sov12_contract_test.py
+DesignArtifacts/PetAdsPublicProfile/OMEGA-2026-12-10/captures/device-baseline.png
+DesignArtifacts/PetAdsPublicProfile/OMEGA-2026-12-10/mission-plans.json
+DesignArtifacts/PetAdsPublicProfile/OMEGA-2026-12-10/mission-request.json
+DesignArtifacts/PetAdsPublicProfile/OMEGA-2026-12-10/run-apex-plans.mjs
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/apex-plan.json
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/concepts/concepts-index.json
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/concepts/p01-folio-spine.json
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/concepts/p02-species-atlas.json
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/concepts/p03-care-ledger.json
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/concepts/p04-identity-orbit.json
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/concepts/p05-pocket-fold.json
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/concepts/p06-share-lens.json
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/genome-review.json
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/genome.json
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/invention-strategy.json
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/orchestration-plan.json
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/request.json
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/round-1-input.json
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/round-1-packet.json
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/round-2-input.json
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/round-2-packet.json
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/round-3-input.json
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/round-3-packet.json
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/specialist-plan.json
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/supreme-plan.json
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/REVIEWER_FINDINGS.md
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/REVIEW_R2.md
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/artifact-manifest.json
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/baseline-care-en.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/baseline-identity-en.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/baseline-share-en.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/concept-lab-original.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/concept-p01.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/concept-p02.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/concept-p03.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/concept-p04.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/concept-p05.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/concept-p06.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/correct-figma-r2.js
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/passport-r2-approval-board.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/passport-r2-reviewed-board.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/r2-board.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/r2-care-ar-final.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/r2-care-ar.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/r2-care-en-final.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/r2-care-en.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/r2-identity-ar-dark-final.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/r2-identity-ar-dark.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/r2-identity-ar-final.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/r2-identity-ar.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/r2-identity-en-final.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/r2-identity-en.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/r2-recovery-ar-final.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/r2-recovery-ar.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/r2-share-ar-final.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/r2-share-ar.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/r2-share-en-final.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/r2-share-en.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/refine-figma-r2.js
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/reviewer-corrections.js
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/share-concept-ar-reviewed.png
+DesignArtifacts/PetPassport/OMEGA-2026-12-10/visual-review/share-concept-en-reviewed.png
+PURE_PETS_PET_PASSPORT_HANDOFF.md
+Pure Pets.xcodeproj/xcshareddata/xcschemes/Pure Pets UI Only.xcscheme
+Run Pure Pets_2026-12-10T18-24-38.txt
+scripts/add_new_ad_pinned_header_regression_test.py
+scripts/chat_unread_ack_regression_test.py
+scripts/home_companion_switcher_glass_navigation_regression_test.py
+scripts/notifications_in_app_lifecycle_contract_test.py
+scripts/saved_for_later_grid_batch_regression_test.py
+scripts/saved_for_later_stock_regression_test.py
+

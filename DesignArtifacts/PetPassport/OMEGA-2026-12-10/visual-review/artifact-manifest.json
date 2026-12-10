@@ -1,0 +1,339 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-10",
+  "scope": "Figma design mockup evidence only",
+  "fileKey": "ictG1UIagw5PwV4h3743qD",
+  "boardNode": "16:2",
+  "baselineNode": "9:144",
+  "hostModel": "gpt-6.1-sol",
+  "modelSwitchConfirmedByUser": "ready",
+  "requestedEffort": "max",
+  "modelEffortIndependentlyAttested": false,
+  "productionImplementation": false,
+  "nativeRuntimeVerified": false,
+  "artifacts": [
+    {
+      "path": "REVIEWER_FINDINGS.md",
+      "bytes": 1465,
+      "sha256": "070f5820abc5cb09af7d3ff1f4e4f8ad49196ac81aafe2699e13cd53d24782f6"
+    },
+    {
+      "path": "REVIEW_R2.md",
+      "bytes": 10863,
+      "sha256": "6f44b72a04bab9a1d9906ec1206817aa66af0f8ce9505748a021cb026cacfb15"
+    },
+    {
+      "path": "baseline-care-en.png",
+      "bytes": 29370,
+      "sha256": "f2321acac8bc89fdf4f69e44b8a49cc1cb022e1f8a115f5b83bc89163c332a47",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "path": "baseline-identity-en.png",
+      "bytes": 33086,
+      "sha256": "5bf826916aa4daa6a26438e354081fbdc5475b4ce4fbea911236188ee57eaac7",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "path": "baseline-share-en.png",
+      "bytes": 26639,
+      "sha256": "03947d14abe11ff41f93c632ef170ea0c8af090b9d353e1fd5b96f659ed07152",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "path": "concept-lab-original.png",
+      "bytes": 126465,
+      "sha256": "f4c918ae4fc605a1719a3d1527533ffc7a26ce138334a116221a756ca0408159",
+      "width": 2240,
+      "height": 1160
+    },
+    {
+      "path": "concept-p01.png",
+      "bytes": 18372,
+      "sha256": "9f21248c3226c5bb63729cf6b5eb1454cfb785a99180f30af48ae7abc57c1512",
+      "width": 320,
+      "height": 500
+    },
+    {
+      "path": "concept-p02.png",
+      "bytes": 15522,
+      "sha256": "75b8e268c193844a010a0fa158145e3b390ec9136fd5cca091e2d075ede70bad",
+      "width": 320,
+      "height": 500
+    },
+    {
+      "path": "concept-p03.png",
+      "bytes": 16252,
+      "sha256": "181649bc10c7eab8ed66212482e28b3c518ed6a621bb0b6827ef18b47c306112",
+      "width": 320,
+      "height": 500
+    },
+    {
+      "path": "concept-p04.png",
+      "bytes": 11563,
+      "sha256": "a6542c01d6c59e1f9384a46939cb9faf577ee2e44c065c7d5eb0e8436ed33f80",
+      "width": 320,
+      "height": 447
+    },
+    {
+      "path": "concept-p05.png",
+      "bytes": 13940,
+      "sha256": "50964e7082fdab2e03fab3b1a1f2b4073897d3a910f245a2dea9a18e35175a29",
+      "width": 320,
+      "height": 447
+    },
+    {
+      "path": "concept-p06.png",
+      "bytes": 18382,
+      "sha256": "9c66ffe1841d8ce35495bf9026d1d62a6f7506cd93a103d748c45b03fd6bfb4b",
+      "width": 320,
+      "height": 447
+    },
+    {
+      "path": "correct-figma-r2.js",
+      "bytes": 2032,
+      "sha256": "1cc86dae2bffd602601ffe97ba1e1dde897186090c3964d79ab773c9f75d50f1"
+    },
+    {
+      "path": "passport-r2-approval-board.png",
+      "bytes": 297961,
+      "sha256": "2175a6a25468ce0a2549d69a4ce1cddd4c29cb7f3238bae00a321ecc1b4dbe2e",
+      "width": 1830,
+      "height": 2220
+    },
+    {
+      "path": "passport-r2-reviewed-board.png",
+      "bytes": 314064,
+      "sha256": "ca3ab9abc551a96d598d3849ec9bf26521ee95a3f7e61196383b6d45994452c5",
+      "width": 1830,
+      "height": 2220
+    },
+    {
+      "path": "r2-board.png",
+      "bytes": 297365,
+      "sha256": "712a7a8f04ab9434f4c7b0312831d4f263925a52534b453e8459be8fd26a5c97",
+      "width": 1830,
+      "height": 2220
+    },
+    {
+      "path": "r2-care-ar-final.png",
+      "bytes": 30440,
+      "sha256": "0e2d02ce4254d0719850e916cc37eb4595d5bd2253a3d137c1550a49cfd587af",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "path": "r2-care-ar.png",
+      "bytes": 30526,
+      "sha256": "d2efb2a39cf0c9ea540d06b967997db0d3321f45c007c3645b85a84901cdb465",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "path": "r2-care-en-final.png",
+      "bytes": 37027,
+      "sha256": "a86746932db9bc4a098f992055fd02ed4ebdeb0b399277f0d578be1dd5ac11a0",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "path": "r2-care-en.png",
+      "bytes": 38166,
+      "sha256": "aef330c37a7bfdc5c58bbea72eb113067379e8c41c4f893c1fb1c2608d8981a1",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "path": "r2-identity-ar-dark-final.png",
+      "bytes": 31271,
+      "sha256": "71fa629d48bfd554728889da2d5bb1f3b0d05979718436df7f5b97c00e755e1c",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "path": "r2-identity-ar-dark.png",
+      "bytes": 31309,
+      "sha256": "8e4ff9bacda780abcf858640d789aa3884ad692e89c38df5a54ca7bf77012c48",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "path": "r2-identity-ar-final.png",
+      "bytes": 30144,
+      "sha256": "9977b53fa1a8bd7b3822de7bfdfa548eb23123e572195196b6871495ddca4519",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "path": "r2-identity-ar.png",
+      "bytes": 30118,
+      "sha256": "aa879de97733a1d1167432c0598584957b6772ff98a765bf95ef4edc4ba01cdb",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "path": "r2-identity-en-final.png",
+      "bytes": 34994,
+      "sha256": "5e613ed01f5264396d98e8e04ed1c1902608b371d16c3e0545cdec342db074b6",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "path": "r2-identity-en.png",
+      "bytes": 34987,
+      "sha256": "b6ddba526455740f247aae54463f54afa1e4d123f98ee629712e80c5725a84c4",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "path": "r2-recovery-ar-final.png",
+      "bytes": 25623,
+      "sha256": "53918d7b12f5ef77fe84355391f5d9ea236450099fd86aedc9a252e1eeea2d0d",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "path": "r2-recovery-ar.png",
+      "bytes": 25623,
+      "sha256": "2966abc4de7405a1bcaec1b29d6944da9390a2c8138ed1faa17216facb48de74",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "path": "r2-share-ar-final.png",
+      "bytes": 34501,
+      "sha256": "6ba06d4b48712594bad29c124085335591f96c8b09812a9e9776045dc6a9101f",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "path": "r2-share-ar.png",
+      "bytes": 33725,
+      "sha256": "98ddce410c41e9b87c1cb6bce84ce29824e4ca8b577e600d53cbd1809c1da5d6",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "path": "r2-share-en-final.png",
+      "bytes": 39449,
+      "sha256": "103d44203274c908993cfa27054a8dd01ad88490d5cd2de2d369e066f1257acc",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "path": "r2-share-en.png",
+      "bytes": 38677,
+      "sha256": "a7be130c548ceff232e7af171a0052f17542b7a514f38d640b43131fcb40d5b5",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "path": "refine-figma-r2.js",
+      "bytes": 15275,
+      "sha256": "85d7233790bafa093b6760a0d35b367e10c2340c03412cf0bc0634167ad0e859"
+    },
+    {
+      "path": "reviewer-corrections.js",
+      "bytes": 3353,
+      "sha256": "66ef205367dddccddbfb8f4e40798e9642fe9a9715c7da9137aeafaec520b239"
+    },
+    {
+      "path": "share-concept-ar-reviewed.png",
+      "bytes": 42196,
+      "sha256": "1d7c54324e5d46a77d552bdcbeddcf863dbf254da76b900c9b05e00cd55388f6",
+      "width": 430,
+      "height": 940
+    },
+    {
+      "path": "share-concept-en-reviewed.png",
+      "bytes": 49461,
+      "sha256": "546164848066170891fd8c6af8fe1547bc6ff5faf26f7c1ab234b246ae795485",
+      "width": 430,
+      "height": 940
+    }
+  ],
+  "limitations": [
+    "Figma stills, not native app captures",
+    "Original concept P04-P06 exports are clipped to 320x447; not a fair same-viewport competition",
+    "Fictional vector portrait placeholder remains; no generated photo embedded",
+    "No interactive prototype wiring, device, VoiceOver, AX5, compact-size or runtime motion proof",
+    "Historical orchestration phase records were not byte-bound; checkpoint does not unlock implementation"
+  ],
+  "initialScreenExports": [
+    {
+      "nodeId": "16:23",
+      "path": "r2-identity-ar-final.png",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "nodeId": "16:66",
+      "path": "r2-care-ar-final.png",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "nodeId": "16:131",
+      "path": "r2-identity-ar-dark-final.png",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "nodeId": "16:174",
+      "path": "r2-identity-en-final.png",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "nodeId": "16:217",
+      "path": "r2-care-en-final.png",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "nodeId": "16:244",
+      "path": "r2-share-en-final.png",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "nodeId": "16:282",
+      "path": "r2-recovery-ar-final.png",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "nodeId": "16:93",
+      "path": "r2-share-ar-final.png",
+      "width": 390,
+      "height": 844
+    }
+  ],
+  "currentReviewArtifacts": [
+    {
+      "nodeId": "16:2",
+      "path": "passport-r2-reviewed-board.png"
+    },
+    {
+      "nodeId": "18:74",
+      "path": "share-concept-ar-reviewed.png"
+    },
+    {
+      "nodeId": "18:116",
+      "path": "share-concept-en-reviewed.png"
+    }
+  ],
+  "previousFinalScreenExportsSuperseded": true,
+  "reviewer": {
+    "context": "01a260a2-1f69-7471-a19b-1f995dce3cca",
+    "model": "gpt-6.1-sol",
+    "requestedEffort": "max",
+    "findings": 4,
+    "corrected": 4,
+    "followUp": "Suitable for concept review with proposal annotations attached",
+    "signedProof": false
+  }
+}

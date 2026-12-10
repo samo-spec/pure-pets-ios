@@ -1652,16 +1652,17 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
             ?: [NSMutableDictionary dictionary];
         NSMutableDictionary *latest = [strongSelf.latestUnreadMessages mutableCopy]
             ?: [NSMutableDictionary dictionary];
-        BOOL changed = counts[threadID] != nil || latest[threadID] != nil;
         [counts removeObjectForKey:threadID];
         [latest removeObjectForKey:threadID];
         strongSelf.liveUnreadCounts = counts;
         strongSelf.latestUnreadMessages = latest;
-        if (changed) {
-            [[NSNotificationCenter defaultCenter]
-             postNotificationName:@"UnreadCountsUpdated"
-             object:nil];
-        }
+
+        // The inbox row can outlive or become detached from the in-memory unread
+        // cache. Always publish the successful server acknowledgement so every
+        // visible consumer recomputes its badge from the now-cleared cache.
+        [[NSNotificationCenter defaultCenter]
+         postNotificationName:@"UnreadCountsUpdated"
+         object:nil];
 
         if ([data[@"hasMore"] boolValue] && [data[@"acknowledgedMessageCount"] integerValue] > 0) {
             [strongSelf markMessagesAsReadInThread:threadID fromUser:@""];

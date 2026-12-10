@@ -1,0 +1,270 @@
+{
+  "valid": true,
+  "domain": "Pure Pets consumer iOS pet identity and care presentation",
+  "pairs": [
+    {
+      "conceptA": "P01-FOLIO-SPINE",
+      "conceptB": "P02-SPECIES-ATLAS",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "P01-FOLIO-SPINE",
+      "conceptB": "P03-CARE-LEDGER",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "P01-FOLIO-SPINE",
+      "conceptB": "P04-IDENTITY-ORBIT",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "P01-FOLIO-SPINE",
+      "conceptB": "P05-POCKET-FOLD",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "P01-FOLIO-SPINE",
+      "conceptB": "P06-SHARE-LENS",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "P02-SPECIES-ATLAS",
+      "conceptB": "P03-CARE-LEDGER",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "P02-SPECIES-ATLAS",
+      "conceptB": "P04-IDENTITY-ORBIT",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "P02-SPECIES-ATLAS",
+      "conceptB": "P05-POCKET-FOLD",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "P02-SPECIES-ATLAS",
+      "conceptB": "P06-SHARE-LENS",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "P03-CARE-LEDGER",
+      "conceptB": "P04-IDENTITY-ORBIT",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "P03-CARE-LEDGER",
+      "conceptB": "P05-POCKET-FOLD",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "P03-CARE-LEDGER",
+      "conceptB": "P06-SHARE-LENS",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "P04-IDENTITY-ORBIT",
+      "conceptB": "P05-POCKET-FOLD",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "P04-IDENTITY-ORBIT",
+      "conceptB": "P06-SHARE-LENS",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "P05-POCKET-FOLD",
+      "conceptB": "P06-SHARE-LENS",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    }
+  ],
+  "structuralDiversitySatisfied": true,
+  "marketNoveltyVerified": false,
+  "limitations": [
+    "Comparisons are between supplied concepts, not against market products or art history.",
+    "Synonymic or paraphrased descriptions can evade textual matching; independent semantic and rendered review is required."
+  ],
+  "targetCertified": false,
+  "errors": [],
+  "readOnly": true
+}

@@ -1213,7 +1213,7 @@ private final class PPUniversalCardStore: ObservableObject {
     @Published var isSavedForLaterActionBlocked = false
 
     var isSavedForLaterMoveInFlight: Bool {
-        savedForLaterPendingOperation == "move" || savedForLaterPendingOperation == "notify"
+        savedForLaterPendingOperation == "move" || savedForLaterPendingOperation == "notify" || savedForLaterPendingOperation == "check"
     }
     @Published var isVideoPlaying = false
     @Published var player: AVPlayer?
@@ -3343,7 +3343,17 @@ private struct PPUniversalCardRenderer: View {
     }
 
     private var usesProductCardActionStyle: Bool {
-        store.model.usesQuantityControl
+        store.model.usesQuantityControl || store.context == .savedForLater
+    }
+
+    // Saved products use the exact marketplace action surface, with semantic
+    // state tints instead of a separate solid checkout-style button.
+    private var savedActionTint: Color {
+        switch store.model.availability?.tone ?? .neutral {
+        case .unavailable: return Color(uiColor: .secondaryLabel)
+        case .neutral: return store.palette.secondaryInk
+        default: return primaryActionAccent
+        }
     }
 
     init(store: PPUniversalCardStore, usesIntrinsicDiscoveryHeight: Bool = false, isMeasuring: Bool = false) {
@@ -3563,11 +3573,6 @@ private struct PPUniversalCardRenderer: View {
     }
 
     private var discoveryMediaRatio: CGFloat {
-        if store.context == .savedForLater {
-            // Keep saved products photographic, but give the details and
-            // return-to-cart action a more balanced share of the compact card.
-            return 0.84
-        }
         if isFoodPresentation {
             return 0.90
         }
@@ -3742,8 +3747,8 @@ private struct PPUniversalCardRenderer: View {
                     // visual treatment and action routing share one implementation.
                     foodPrimaryAction
                         .frame(height: homeCartActionHeight)
-                        .padding(.horizontal, 8)
-                        .padding(.bottom, 8)
+                        .padding(.horizontal, 9)
+                        .padding(.bottom, 9)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -3812,10 +3817,9 @@ private struct PPUniversalCardRenderer: View {
     }
 
     private func foodInformation(showsAction: Bool) -> some View {
-        let isSavedForLaterCell = store.context == .savedForLater
-        return VStack(alignment: .leading, spacing: isSavedForLaterCell ? 6 : 8) {
+        return VStack(alignment: .leading, spacing: 8) {
             scopedCardNavigationTarget(
-                VStack(alignment: .leading, spacing: isSavedForLaterCell ? 4 : 6) {
+                VStack(alignment: .leading, spacing: 6) {
                     commerceIdentity
                     foodPurchaseInformation
                 }
@@ -3828,12 +3832,12 @@ private struct PPUniversalCardRenderer: View {
             if showsAction && showsBottomCTA && !store.isContextFocused {
                 foodPrimaryAction
                     .frame(maxWidth: .infinity)
-                    .padding(.top, isSavedForLaterCell ? 2 : 0)
+                    .padding(.top, 0)
             }
         }
         .padding(.horizontal, store.isHomePresentation ? 7 : 9)
-        .padding(.top, isSavedForLaterCell ? 6 : 8)
-        .padding(.bottom, isSavedForLaterCell ? 8 : (store.isHomePresentation ? 7 : 9))
+        .padding(.top, 8)
+        .padding(.bottom, store.isHomePresentation ? 7 : 9)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -3847,7 +3851,7 @@ private struct PPUniversalCardRenderer: View {
                         symbol: store.requiresVariantSelection && store.quantity == 0
                             ? "cart.badge.plus" : primaryActionIcon,
                         height: homeCartActionHeight,
-                        tint: primaryActionAccent,
+                        tint: store.context == .savedForLater ? savedActionTint : primaryActionAccent,
                         prominent: store.quantity > 0 && !store.isOutOfStock && store.context != .savedForLater
                     )
                 } else {
@@ -5364,9 +5368,10 @@ private struct PPUniversalCardRenderer: View {
                     symbol: store.requiresVariantSelection && store.quantity == 0
                         ? "cart.badge.plus" : primaryActionIcon,
                     height: homeCartActionHeight,
-                    tint: store.isOutOfStock && !store.requiresVariantSelection
+                    tint: store.context == .savedForLater ? savedActionTint :
+                        (store.isOutOfStock && !store.requiresVariantSelection
                         ? (store.notifySucceeded ? store.palette.success : store.palette.secondaryInk)
-                        : primaryActionAccent,
+                        : primaryActionAccent),
                     isProcessing: store.isNotifyInFlight || store.isSavedForLaterMoveInFlight,
                     prominent: store.quantity > 0 && !store.isOutOfStock && store.context != .savedForLater
                 )
@@ -6221,9 +6226,14 @@ private struct PPUniversalCardRenderer: View {
     private var primaryActionTitle: String {
         if store.context == .savedForLater {
             if store.isSavedForLaterMoveInFlight {
-                return store.model.availability?.tone == .unavailable
-                    ? PPUniversalCardStore.localized("notify_me_loading", fallback: "Saving alert")
-                    : PPUniversalCardStore.localized("moving_to_cart", fallback: "Moving to cart…")
+                switch store.savedForLaterPendingOperation {
+                case "notify": return PPUniversalCardStore.localized("notify_me_loading", fallback: "Saving alert")
+                case "check": return PPUniversalCardStore.localized("saved_stock_checking", fallback: "Checking…")
+                default: return PPUniversalCardStore.localized("moving_to_cart", fallback: "Moving to cart…")
+                }
+            }
+            if (store.model.availability?.tone ?? .neutral) == .neutral {
+                return PPUniversalCardStore.localized("saved_stock_check_action", fallback: "Check stock")
             }
             if store.model.availability?.tone == .unavailable {
                 return PPUniversalCardStore.localized(
@@ -6279,9 +6289,11 @@ private struct PPUniversalCardRenderer: View {
     private var primaryActionIcon: String {
         if store.context == .savedForLater {
             if store.isSavedForLaterMoveInFlight { return "hourglass" }
-            return store.model.availability?.tone == .unavailable
-                ? "bell.badge.fill"
-                : "cart.badge.plus"
+            switch store.model.availability?.tone ?? .neutral {
+            case .unavailable: return "bell.badge.fill"
+            case .neutral: return "arrow.clockwise"
+            default: return "cart.badge.plus"
+            }
         }
         guard store.model.usesQuantityControl else {
             if isAdAction {
@@ -6406,7 +6418,7 @@ private struct PPUniversalCardRenderer: View {
         if store.isHomePresentation {
             return dynamicTypeSize.isAccessibilitySize ? 50 : 38
         }
-        return usesProductCardActionStyle && store.model.usesQuantityControl
+        return usesProductCardActionStyle
             ? PPProductCardActionMetrics.height(for: dynamicTypeSize)
             : (dynamicTypeSize.isAccessibilitySize ? 52 : 44)
     }

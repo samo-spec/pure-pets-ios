@@ -7,10 +7,12 @@
 #import "DeepLinkRouter.h"
 #import "PPOverlayCoordinator.h"
 @import FirebaseAuth;
+@import FirebaseFunctions;
 @import GoogleSignIn;
 #import "ChNotificationRouter.h"
 #import "PPOrder.h"
 #import "PPOrderDetailsRouter.h"
+#import "PPInAppChatNotificationPresenter.h"
 #import <Pure_Pets-Swift.h>
 
 
@@ -22,6 +24,7 @@
 @property (nonatomic, strong) NSMutableOrderedSet<NSString *> *handledNotificationIDs;
 @property (nonatomic, copy) NSString *activeUserScopedListenersUID;
 @property (nonatomic, copy) NSString *pendingUserScopedListenersUID;
+@property (nonatomic, assign) BOOL didPresentNotificationBannerUITest;
 
 @end
 
@@ -362,6 +365,25 @@ willConnectToSession:(UISceneSession *)session
     if (![AppDelegate pp_isNotificationPayloadRoutable:safeUserInfo]) return;
 
     NSDictionary *meta = [safeUserInfo[@"meta"] isKindOfClass:NSDictionary.class] ? safeUserInfo[@"meta"] : @{};
+    NSDictionary *data = [safeUserInfo[@"data"] isKindOfClass:NSDictionary.class] ? safeUserInfo[@"data"] : @{};
+    NSString *notificationID = PPSceneFirstScalarForKeys(safeUserInfo, @[@"notificationId", @"notificationID"]);
+    if (notificationID.length == 0) {
+        notificationID = PPSceneFirstScalarForKeys(meta, @[@"notificationId", @"notificationID"]);
+    }
+    if (notificationID.length == 0) {
+        notificationID = PPSceneFirstScalarForKeys(data, @[@"notificationId", @"notificationID"]);
+    }
+    if (notificationID.length > 0 && [FIRAuth auth].currentUser.uid.length > 0) {
+        FIRFunctions *functions = [FIRFunctions functionsForRegion:@"us-central1"];
+        FIRHTTPSCallable *readAck = [functions HTTPSCallableWithName:@"userNotificationInboxReadAck"];
+        [readAck callWithObject:@{@"notificationId": notificationID}
+                     completion:^(FIRHTTPSCallableResult * _Nullable result, NSError * _Nullable error) {
+            if (error) {
+                NSLog(@"[NotificationsInbox] Tap read acknowledgement failed: %@", error.localizedDescription);
+            }
+        }];
+    }
+
     NSString *type = [[PPSceneFirstScalarForKeys(safeUserInfo, @[@"notificationType", @"eventType", @"type"]) lowercaseString] copy];
     if (type.length == 0) {
         type = [[PPSceneFirstScalarForKeys(meta, @[@"notificationType", @"eventType", @"type"]) lowercaseString] copy];
@@ -637,20 +659,31 @@ willConnectToSession:(UISceneSession *)session
         UIViewController *newRootViewController = [self pp_buildRootViewControllerForLanguageReloadFrom:currentRootViewController];
         [self pp_applyCurrentLanguageSemanticToWindow:window];
 
-        [UIView transitionWithView:window
-                          duration:0.35
-                           options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowAnimatedContent
-                        animations:^{
+        void (^applyNewRoot)(void) = ^{
             BOOL wereAnimationsEnabled = [UIView areAnimationsEnabled];
             [UIView setAnimationsEnabled:NO];
             window.rootViewController = newRootViewController;
             [self pp_applyCurrentLanguageSemanticToWindow:window];
             [window makeKeyAndVisible];
             [UIView setAnimationsEnabled:wereAnimationsEnabled];
-        } completion:^(BOOL finished) {
+        };
+        void (^finishLanguageReload)(void) = ^{
             [[NSNotificationCenter defaultCenter] postNotificationName:@"LanguageDidChangeNotification" object:nil];
             [[NSNotificationCenter defaultCenter] postNotificationName:PPLanguageDidChangeNotification object:nil];
-        }];
+        };
+
+        if (UIAccessibilityIsReduceMotionEnabled()) {
+            applyNewRoot();
+            finishLanguageReload();
+        } else {
+            [UIView transitionWithView:window
+                              duration:0.28
+                               options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowAnimatedContent
+                            animations:applyNewRoot
+                            completion:^(__unused BOOL finished) {
+                finishLanguageReload();
+            }];
+        }
     });
 
  }
@@ -658,16 +691,48 @@ willConnectToSession:(UISceneSession *)session
  
 
 #pragma mark - Lifecycle
-- (void)sceneDidBecomeActive:(UIScene *)scene { [self updateUserOnlineStatus:YES];    [UIApplication sharedApplication].applicationIconBadgeNumber = 0;
-[self tryHandlePendingChatNotification];
-[self pp_startUserScopedListenersIfPossible];
-id<UIApplicationDelegate> appDelegate = UIApplication.sharedApplication.delegate;
-if ([appDelegate isKindOfClass:AppDelegate.class]) {
-    [(AppDelegate *)appDelegate pp_refreshNotificationRegistrationIfNeeded];
-}
+- (void)sceneDidBecomeActive:(UIScene *)scene
+{
+    [self updateUserOnlineStatus:YES];
+    UIApplication.sharedApplication.applicationIconBadgeNumber = 0;
+    [self tryHandlePendingChatNotification];
+    [self pp_startUserScopedListenersIfPossible];
 
-// H-08: Notify in-flight payment flows to re-check order status after app resume.
-[[NSNotificationCenter defaultCenter] postNotificationName:PPAppDidBecomeActiveNotification object:nil];
+    id<UIApplicationDelegate> appDelegate = UIApplication.sharedApplication.delegate;
+    if ([appDelegate isKindOfClass:AppDelegate.class]) {
+        [(AppDelegate *)appDelegate pp_refreshNotificationRegistrationIfNeeded];
+    }
+
+#if DEBUG
+    // Scene lifecycle is the authoritative foreground signal in this app.
+    // Keep the banner fixture deterministic and independent of notification
+    // permission so the physical-device UI test exercises the real overlay.
+    if (!self.didPresentNotificationBannerUITest &&
+        [NSProcessInfo.processInfo.arguments containsObject:@"-pp-notification-banner-ui-test"]) {
+        self.didPresentNotificationBannerUITest = YES;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            if (self.window.windowScene.activationState != UISceneActivationStateForegroundActive) return;
+            NSDictionary *payload = @{
+                @"type": @"general",
+                @"title": kLang(@"notifications_in_app_fallback_title"),
+                @"body": kLang(@"notifications_in_app_fallback_body")
+            };
+            [[PPInAppChatNotificationPresenter sharedPresenter]
+                presentSystemNotificationWithTitle:kLang(@"notifications_in_app_fallback_title")
+                                               body:kLang(@"notifications_in_app_fallback_body")
+                                   requestIdentifier:@"pp-ui-test-notification"
+                                            userInfo:payload
+                                          completion:^(BOOL didPresent) {
+                NSLog(@"[NotificationUITest] Scene foreground banner fixture | presented=%@",
+                      didPresent ? @"yes" : @"no");
+            }];
+        });
+    }
+#endif
+
+    // H-08: Notify in-flight payment flows to re-check order status after app resume.
+    [[NSNotificationCenter defaultCenter] postNotificationName:PPAppDidBecomeActiveNotification object:nil];
 }
 - (void)sceneWillResignActive:(UIScene *)scene { [self updateUserOnlineStatus:NO]; }
 - (void)sceneDidEnterBackground:(UIScene *)scene { [self updateUserOnlineStatus:NO]; }

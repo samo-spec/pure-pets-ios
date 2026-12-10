@@ -1,0 +1,111 @@
+{
+  "schemaVersion": "1.0",
+  "scope": "Menu Hero quick actions only; phone menu layout; iPad layout excluded",
+  "rows": [
+    {
+      "id": "quick-action-profile",
+      "category": "navigation/authentication",
+      "sourceEvidenceIds": [
+        "menu-hero-source",
+        "menu-navigation-owner"
+      ],
+      "preservedBehavior": "The Edit Profile action keeps the existing profile/login decision. Authenticated users receive PPUserMenuActionTypeProfile; guests receive PPUserMenuActionTypeLogin. The UIKit delegate pushes ProfileVC for authenticated users.",
+      "targetOwner": "PPUserMenuPhoneView.profileShortcutButton -> PPUserMenuHostingController -> PPUserMenuViewController.userMenuDidSelectAction:",
+      "verification": "Source route review + existing menu contract test",
+      "status": "observed"
+    },
+    {
+      "id": "quick-action-addresses",
+      "category": "navigation/focus-restoration",
+      "sourceEvidenceIds": [
+        "menu-hero-source",
+        "menu-navigation-owner",
+        "profile-editor-sections"
+      ],
+      "preservedBehavior": "Saved Addresses keeps the existing savedAddresses/login decision. The UIKit delegate pushes ProfileVC with shouldFocusSavedAddressesSection=YES; ProfileVC scrolls to PPProfileSectionAddresses after appearance.",
+      "targetOwner": "PPUserMenuViewController.userMenuDidSelectAction: -> ProfileVC",
+      "verification": "Source route review + profile workspace contract test",
+      "status": "observed"
+    },
+    {
+      "id": "quick-action-pets",
+      "category": "navigation",
+      "sourceEvidenceIds": [
+        "menu-hero-source",
+        "menu-navigation-owner"
+      ],
+      "preservedBehavior": "My Pets keeps the existing pets/login decision. The UIKit delegate pushes PPPetProfilesViewController.",
+      "targetOwner": "PPUserMenuViewController.userMenuDidSelectAction:",
+      "verification": "Source route review + existing menu contract test",
+      "status": "observed"
+    },
+    {
+      "id": "quick-action-identity",
+      "category": "accessibility/automation",
+      "sourceEvidenceIds": [
+        "menu-hero-source"
+      ],
+      "preservedBehavior": "Preserve accessibility identifiers menu.hero.shortcut.profile, menu.hero.shortcut.addresses, menu.hero.shortcut.pets; preserve each visible localized label and profile_overview_open_hint.",
+      "targetOwner": "Three existing SwiftUI Buttons",
+      "verification": "Source contract test + accessibility identifier source check",
+      "status": "observed"
+    },
+    {
+      "id": "quick-action-language",
+      "category": "localization/rtl",
+      "sourceEvidenceIds": [
+        "menu-hero-source",
+        "menu-localization-en",
+        "menu-localization-ar"
+      ],
+      "preservedBehavior": "Keep kLang-backed English and Arabic labels. Root view sets semantic layoutDirection from state.isArabic; use semantic leading/trailing and direction-aware symbols.",
+      "targetOwner": "PPUserMenuRootView environment + localization resources",
+      "verification": "Bilingual source checks; runtime RTL remains unverified",
+      "status": "observed"
+    },
+    {
+      "id": "quick-action-adaptation",
+      "category": "adaptive-layout",
+      "sourceEvidenceIds": [
+        "menu-hero-source"
+      ],
+      "preservedBehavior": "Preserve the phone-only horizontal layout with vertical reflow for accessibility Dynamic Type / non-fitting widths; do not alter the iPad view.",
+      "targetOwner": "PPUserMenuPhoneView.usesStackedLayout / profileQuickActionsContent",
+      "verification": "Source inspection + regression test",
+      "status": "observed"
+    },
+    {
+      "id": "quick-action-motion",
+      "category": "interaction-feedback",
+      "sourceEvidenceIds": [
+        "menu-hero-source"
+      ],
+      "preservedBehavior": "Preserve one light haptic per activation and the existing interruptible press feedback; honor accessibilityReduceMotion. No entrance or ambient animation is required.",
+      "targetOwner": "profileShortcutButton + PPMenuCardButtonStyle",
+      "verification": "Source inspection; device haptic/motion runtime unverified",
+      "status": "observed"
+    },
+    {
+      "id": "quick-action-state-owner",
+      "category": "state/lifecycle",
+      "sourceEvidenceIds": [
+        "menu-hero-source"
+      ],
+      "preservedBehavior": "Keep PPUserMenuState owned by PPUserMenuHostingController and pass actions through the existing weak delegate. Add no duplicate state or asynchronous work.",
+      "targetOwner": "PPUserMenuHostingController",
+      "verification": "Source inspection",
+      "status": "observed"
+    },
+    {
+      "id": "quick-action-data-boundary",
+      "category": "data/security",
+      "sourceEvidenceIds": [
+        "menu-navigation-owner"
+      ],
+      "preservedBehavior": "No backend/API/Firebase/data/permission/analytics changes; existing PPUserCheck guard remains authoritative before protected destinations.",
+      "targetOwner": "PPUserMenuViewController.userMenuDidSelectAction:",
+      "verification": "Changed-file scope review",
+      "status": "observed"
+    }
+  ]
+}
