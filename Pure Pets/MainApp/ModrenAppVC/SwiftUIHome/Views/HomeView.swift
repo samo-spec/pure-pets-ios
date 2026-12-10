@@ -2627,16 +2627,16 @@ private struct HomeSelectedCarousel<Content: View>: View {
 
 // MARK: - ORION Living Companion
 
-/// Asymmetric rail silhouette: the upper edge is half the hero radius while
-/// the lower edge shares the hero's exact corner geometry. Kept custom so the
-/// same shape is available on every supported iOS version (including iOS 15).
+/// The action rail joins the hero with a tighter upper edge and the hero's
+/// exact lower corner radius. Custom geometry keeps this available on iOS 15.
 private struct HomeQuickActionRailShape: Shape {
     let topRadius: CGFloat
     let bottomRadius: CGFloat
 
     func path(in rect: CGRect) -> Path {
-        let top = min(max(0, topRadius), min(rect.width, rect.height) / 2)
-        let bottom = min(max(0, bottomRadius), min(rect.width, rect.height) / 2)
+        let limit = min(rect.width, rect.height) / 2
+        let top = min(max(0, topRadius), limit)
+        let bottom = min(max(0, bottomRadius), limit)
         let curve: CGFloat = 0.55228475
         var path = Path()
 
@@ -2782,7 +2782,8 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                 // Keep the discovery rail's leading/trailing inset equal to
                 // its bottom inset for a deliberate, even edge relationship.
                 .padding(.horizontal, PPSpace.sm)
-                .padding(.vertical, PPSpace.sm)
+                .padding(.top, PPSpace.xs)
+                .padding(.bottom, PPSpace.sm)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.ppSurface)
@@ -3119,7 +3120,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
     // The order panel remains the main task. A full-width companion pass and
     // a single marketplace tile rail give each available destination one tap.
     private var discoveryDeck: some View {
-        VStack(alignment: .leading, spacing: PPSpace.sm) {
+        VStack(alignment: .leading, spacing: PPSpace.xs) {
             scopeLine()
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -3172,10 +3173,9 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
     /// Equal columns, quiet separators and category-colored icon plates make
     /// the destinations legible without competing with the hero's primary task.
     private func discoveryQuickActionRail(_ actions: [HomeLivingCompanionAction]) -> some View {
-        let heroRadius = HomeVisualTokens.cardCorner
         let railShape = HomeQuickActionRailShape(
-            topRadius: heroRadius / 2,
-            bottomRadius: heroRadius
+            topRadius: 8,
+            bottomRadius: HomeVisualTokens.cardCorner
         )
 
         return HStack(spacing: 0) {
@@ -3198,15 +3198,6 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
             railShape.fill(Color.ppSecondarySurface.opacity(scheme == .dark ? 0.72 : 0.46))
         }
         .clipShape(railShape)
-        .overlay {
-            railShape
-                .stroke(
-                    contrast == .increased ? Color.ppTextPrimary.opacity(0.72) : Color.ppBorder.opacity(0.62),
-                    lineWidth: contrast == .increased ? 1.2 : 0.7
-                )
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("home.livingCompanion.quickActionRail")
     }

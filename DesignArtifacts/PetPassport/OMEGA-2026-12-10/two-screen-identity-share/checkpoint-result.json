@@ -1,0 +1,44 @@
+{
+  "valid": true,
+  "status": "NEXT_PHASE_READY",
+  "planDigest": "80229583c7113175c42b37b8c5b96ee55a3d51d1271f12c668140a2a01bf92c9",
+  "requestDigest": "caaeab67b9fed7864948a1e64ba0e96712da3149f72461bd4028c261bbe623d1",
+  "verifiedRecords": 8,
+  "verifiedArtifacts": 21,
+  "candidateIds": [
+    "C01-PROVENANCE-PLATE-R3",
+    "C02-PORTRAIT-COVER",
+    "C03-IDENTITY-LEDGER",
+    "C04-PASSPORT-DOSSIER",
+    "C05-SOURCE-LAYERS",
+    "C06-SHARE-STUDIO"
+  ],
+  "conceptDigests": {
+    "C01-PROVENANCE-PLATE-R3": "1131e42e930988bf2f649c974ff0b3be0fcba974cdd4091faab9d2011afdd8e4",
+    "C02-PORTRAIT-COVER": "cfba2aba754b6236cc5d90caec0f6cd20725dcfac375d0c7498d7a45bb702826",
+    "C03-IDENTITY-LEDGER": "e63b6d5560547dbd2f2f15edaa0de1d04b3e97ddbdd24b79ca74c44e131919ad",
+    "C04-PASSPORT-DOSSIER": "ad8ab3c8492d120927762d4272fbe14b12105f7f9a1c3483c2d94910bc936c6f",
+    "C05-SOURCE-LAYERS": "073d5a99cf33f341b935b13752b1cf232542cd79da64671f9f364551a279ce10",
+    "C06-SHARE-STUDIO": "efc57193dba86aae8f49c8d8414cf0f3cdf2ae92efa12887eb5e6fe1b91fd6e7"
+  },
+  "material": true,
+  "nextPhase": {
+    "id": "implementation",
+    "tier": "highest",
+    "purpose": "Implement only the selected authorized scope and preserve source/backend contracts.",
+    "required": {
+      "source-diff": 1
+    },
+    "agent": false
+  },
+  "modelSwitchRequired": false,
+  "readyForImplementationReview": true,
+  "declaredAgentMode": "sequential",
+  "agentIndependenceVerified": false,
+  "modelIdentityVerified": false,
+  "targetCertified": false,
+  "implementationAuthorized": false,
+  "readOnly": true,
+  "errors": [],
+  "proofBoundary": "Current artifact hashes and structural workflow records only. Independent signed native proof and authorization remain separate."
+}

@@ -1,0 +1,65 @@
+{
+  "id": "C03-IDENTITY-LEDGER",
+  "name": "Identity Ledger",
+  "composition": "A compact portrait/name header leads into an unboxed, ruled identity ledger with one fact per row; share page is a tidy document sheet followed by an included-fields ledger.",
+  "artDirection": "Quiet editorial typography, measured rules, precise alignment and minimal surfaces.",
+  "interaction": "All data is scannable in a single vertical reading path; no tabs or gestures are introduced.",
+  "colorMaterial": "Neutral light/dark surfaces and PP ink; raspberry only for the main action and a small active rule.",
+  "antiGenericity": {
+    "productSpecificSignals": [
+      "Identity facts keep owner-reported source labels next to the relevant fields.",
+      "The share ledger describes only the fixed safe fields that the renderer actually includes.",
+      "No generic metrics or pet-health dashboard cards are introduced."
+    ]
+  },
+  "structuralSignature": {
+    "informationTopology": "A continuous row-based ledger replaces cards; each fact is label/value pair with a shared vertical rhythm.",
+    "dominantRegion": "Compact portrait/name header; repeated ruled rows become the main content region.",
+    "navigationFocusModel": "Single vertical scroll with stable bottom action; secondary actions follow the ledger.",
+    "disclosureStrategy": "Each owner-reported field carries a source label; share screen repeats a compact list of included and excluded data.",
+    "signatureInteraction": "The user scans a consistent label/value ledger and opens the exact document preview from one explicit action.",
+    "motionModel": "No custom motion beyond native page transition and pressed states.",
+    "stateRecoveryModel": "Each row independently renders loading, not-added or retry states without collapsing the ledger.",
+    "adaptationModel": "Rows stack label above value at AX sizes and maintain natural Arabic line wrapping."
+  },
+  "invention": {
+    "hypothesis": "A ledger is faster to scan than stacked cards and makes the passport feel like a record rather than another social profile.",
+    "counterfactual": "Remove card containers entirely; use typographic rhythm and rules to group facts.",
+    "crossDomainTransfer": "Borrow a ledger's repeatable label/value structure from a registry book; stop before using official registry numbering or status.",
+    "falsificationTest": "If a first-time user cannot distinguish public profile data from owner-entered fields, or the rows feel like a dense form, the ledger has lost its benefit.",
+    "mechanisms": [
+      {
+        "id": "ruled-identity-ledger",
+        "stateOwner": "Existing PPPetPassportFolioScreen local Page state, PPPetPassportFolioStore, and PPPetPassportPresentationStore; no new state owner.",
+        "navigationOwner": "Existing UIKit PPPetPassportFolioHostingController and PPPetProfilesViewController navigation stack.",
+        "userBenefit": "Improves scanning and reduces card-wall visual noise without adding new navigation.",
+        "nativePrimitive": "SwiftUI VStack/HStack/ScrollView, semantic Button, safeAreaInset, and the existing UIKit UIActivityViewController.",
+        "integrationSeam": "Replace the identity facts card with source-aware row components; share page uses the same row grammar for scope only.",
+        "availability": "All required SwiftUI/UIKit primitives, PP semantic colors, Beiruti font roles, and source models already exist in the consumer iOS target.",
+        "fallback": "At AX sizes, reflow the portrait, title, fact rows and action rail into a single column; retain native scrolling and the pinned primary action.",
+        "validation": "Test Arabic shaping, row wrapping, VoiceOver order and dynamic type; confirm no private field enters the share renderer.",
+        "sourceEvidenceIds": [
+          "passport-folio-view",
+          "passport-share-card-renderer",
+          "passport-session-and-private-read",
+          "pet-profile-model",
+          "pp-design-system-and-fonts",
+          "passport-ar-en-localization",
+          "baseline-identity-screenshot",
+          "baseline-share-preview-screenshot",
+          "previous-native-device-review"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      }
+    ],
+    "feasibility": {
+      "status": "feasible",
+      "deploymentCompatibility": "Simple SwiftUI rows and Divider; no backend or navigation changes.",
+      "performance": "Low-cost text and rule composition; existing portrait and share renderer remain.",
+      "stateAndConcurrency": "Rows derive from existing stores and preserve independent loading/error states.",
+      "accessibilityAndRtl": "High text clarity and linear VoiceOver order; RTL values align to logical edges.",
+      "rollback": "Restore card-based facts section without changing the state model."
+    }
+  }
+}

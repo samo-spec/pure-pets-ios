@@ -1,0 +1,27 @@
+{
+  "schema": "pp-public-advertiser-runtime-capture-v1",
+  "device": "SAM iPhone / iPhone 13 Pro Max / 00008110-00046D640EB8401E",
+  "installation": {
+    "status": "SUCCEEDED",
+    "bundleID": "com.PB.Pure-Bird",
+    "path": "/private/var/containers/Bundle/Application/765351B3-12AB-470A-A7E2-8FD209168BBA/Pure Pets.app"
+  },
+  "launch": {
+    "status": "SUCCEEDED",
+    "processPID": 31575
+  },
+  "capture": {
+    "status": "CAPTURED",
+    "path": "/tmp/pp-public-advertiser-after-launch.png",
+    "dimensions": "1284x2778",
+    "observed": "Existing Arabic home screen rendered."
+  },
+  "unverified": [
+    "Ads listing card header rendering",
+    "Advertiser avatar/name data on an actual PetAd",
+    "Tap-through to public profile viewer",
+    "Public profile ads gallery populated with real records",
+    "RTL/LTR feature-screen screenshots"
+  ],
+  "reason": "No specific ad owner record was selected/opened in the connected-device session. The app launch proves the installed build runs, not that the new flow has been exercised."
+}

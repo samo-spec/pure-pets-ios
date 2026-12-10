@@ -2,7 +2,7 @@
 
 **Mission:** Add advertiser identity to Universal Cell pet ads only when both provider settings are enabled, and create a dedicated public other-user profile viewer with public pet-ad posts.
 
-**Current phase:** Six concept architectures reviewed; identity-first selected as the leading direction; native prototype captures are pending.
+**Current phase:** Identity-first direction implemented in the production Universal Cell and public profile viewer; Debug build installed and launched on the connected iPhone. Feature-path visual QA remains pending.
 
 ## User-approved execution
 
@@ -80,13 +80,10 @@ Xcode 27.2; connected iPhone 13 Pro Max (`00008110-00046D640EB8401E`); installed
 
 ## Next steps
 
-1. Render six native concepts on the connected iPhone at the same viewport and inspect the actual pixels.
-2. Record comparative review and synthesis.
-3. Complete APEX architecture checkpoint.
-4. Implement the narrow Universal Cell gate and dedicated public profile viewer.
-5. Build, run static/behavior tests and verify on the connected iPhone.
-6. Review source diff and device captures; correct and retest defects.
-7. Update this handoff after each phase; report any proof gates that remain unverified.
+1. Open the Ads listing on the connected iPhone and inspect the advertiser header on a real PetAd.
+2. Tap the advertiser header and verify the public profile viewer loads the public identity and public-only ad gallery.
+3. Verify both settings ON/OFF behavior, Arabic RTL and English LTR on-device.
+4. Review Firestore query behavior against the deployed public visibility rules; no rules, index or deployment changes were made in this task.
 
 ## Execution update — 2026-12-10, native preview build
 
@@ -102,3 +99,18 @@ Xcode 27.2; connected iPhone 13 Pro Max (`00008110-00046D640EB8401E`); installed
 ### Immediate next action
 
 Unlock the connected iPhone, then capture all six concepts at one identical viewport, inspect the images, and record the comparative selection before production implementation.
+
+
+## Production implementation update — 2026-12-10
+
+- Implemented the advertiser identity row inside the existing Universal Cell, above the media, for real PetAd models in advertisement contexts only when both PPShowProductProviders and PPUserShowProductProviders are enabled.
+- The new header reuses the product-provider row's spacing, type, avatar size, media inset and card geometry. The product-provider storefront route is unchanged.
+- When either setting is OFF, the new header is absent and the original outer owner-row/media layout remains the fallback.
+- PetAd owner identity is fetched through the allowlisted PublicUserProfiles/{uid} projection only. The public profile fetch does not fall back to UsersCol and returns only UID, display name, public bio, avatar URL and country fields.
+- Added PPPublicUserProfileHostingController: compact identity masthead plus two-column public pet-ad gallery. It has independent loading/error/retry/empty states, Dynamic Type support, RTL/LTR layout and navigation-bar state restoration.
+- Profile posts query pet_ads using PPPublicPetAdsQuery plus ownerID and reapply PPPubliclyVisibleNonExpiredAds. No Firestore rules, indexes, backend, deployment or project-file changes were made.
+- Added Arabic and English profile strings and a source contract regression test: 17/17 passed; git diff --check passed.
+- Final Debug build succeeded for iPhoneOS arm64 / iOS 27.2. Build log: /tmp/purepets-public-advertiser-build-final.log.
+- Installed com.PB.Pure-Bird on the connected iPhone 13 Pro Max and launched it successfully. The device process was observed running. Screenshot: /tmp/pp-public-advertiser-after-launch.png (1284x2778), showing the existing Arabic home screen.
+- Important proof boundary: the app launch is verified, but the Ads listing and advertiser-profile tap were not manually exercised in this device session. Do not claim feature-path visual verification. The next step is to open a real PetAd, inspect its header, tap through, and verify the public gallery in Arabic and English.
+- The pre-existing native concept preview route and build-only Command Deck workaround described above remain preserved; no unrelated worktree changes were reset or overwritten.

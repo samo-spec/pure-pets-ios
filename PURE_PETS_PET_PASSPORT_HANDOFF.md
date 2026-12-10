@@ -265,3 +265,18 @@ Known remaining work:
 How to continue next:
 - Continue from the named remaining checks using Xcode and the same connected phone; do not restart design or repeat the verified scroll-return correction.
 === CHECKPOINT END ===
+
+## Step 14 — Identity + Share Preview OMEGA R3 exploration (2026-12-10)
+- User request: redesign only the Pet Passport identity/overview screen and Share Preview screen using maximum APEX OMEGA creativity; supplied two current Arabic RTL screenshots.
+- Scope locked: identity/overview + share-preview + existing share-card renderer only. Care page, Add/Edit Pet Profile editor, pet list, tab bar, UIKit navigation, data stores, Firestore rules and unrelated screens are preserved.
+- Source inspection: read the current SwiftUI folio page builders, share-card renderer, owner-only passport read, pet profile model, PP semantic design system, Beiruti fonts and Arabic/English localization. Reused the prior physical-iPhone identity/share captures as baseline evidence. No source changes in this design step.
+- Six structurally different concept pairs were created as editable Figma frames on the existing `01 — OMEGA Concept Lab` page: Provenance Plate, Portrait Cover, Identity Ledger, Passport Dossier, Source Layers, and Share Studio. Each pair contains both 390×844 Arabic RTL screens.
+- Figma board: https://www.figma.com/design/ictG1UIagw5PwV4h3743qD?node-id=26-16
+- Board node IDs: C01 `26:16`; C02 `26:97`; C03 `26:167`; C04 `26:250`; C05 `26:326`; C06 `26:402`. Rendered PNGs and full-screen crops are stored under `DesignArtifacts/PetPassport/OMEGA-2026-12-10/two-screen-identity-share/renders/`.
+- Comparative selection: C01 — Provenance Plate R3. It keeps one portrait-led identity plate, moves species/breed/age into that plate, presents owner-entered birth date/sex as a compact private index, groups Edit and Preview Sharing into one action rail, and makes the Share Preview explain the exact included projection and excluded private data.
+- Compatible mechanisms borrowed: C05's explicit source boundary and C06's exact-preview/share-scope explanation. Rejected the oversized C02 photo cover, form-like C03 ledger, width-consuming C04 spine, and C05's duplicate stacked provenance panels.
+- APEX results: six concepts and three rounds recorded; paradigm genome structural-diversity check passed across all 15 pairs. Market novelty remains unverified. Portfolio comparison selects C01 and identifies C01/C03/C05/C06 as structurally feasible candidates.
+- Governance boundary: the full Supreme/independent-review gate is NOT passed. No independent specialist dispatch or signed independent target certification is available; portfolio evaluation remains advisory and targetCertified=false. Do not claim complete APEX certification. This does not alter the user's explicit authorization to redesign the two screens; runtime proof remains required.
+- Artifacts: `DesignArtifacts/PetPassport/OMEGA-2026-12-10/two-screen-identity-share/` contains the request, source snapshot, behavior ledger, six concepts, portfolio, quality packet, genome review, visual validation plan, and rendered prototype boards.
+- Next: implement the selected C01 synthesis only in `PPPetProfileEditorSwiftUI.swift` and the Arabic/English localization files; preserve the exact share allowlist and same-UIImage preview/activity payload. Then build/install/run through Xcode on the connected physical iPhone and inspect the two target screens only.
+

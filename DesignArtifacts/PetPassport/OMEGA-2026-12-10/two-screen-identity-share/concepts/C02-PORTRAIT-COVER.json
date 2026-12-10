@@ -1,0 +1,65 @@
+{
+  "id": "C02-PORTRAIT-COVER",
+  "name": "Portrait Cover",
+  "composition": "A large image-led cover occupies the upper half of identity; name and taxonomy sit in a clean lower band, followed by a short fact strip. Share preview is a large portrait document with a compact identity footer.",
+  "artDirection": "Photographic warmth and strong crop; restrained typography; little surface chrome; the image is the main emotional signal.",
+  "interaction": "Portrait opens no hidden gesture; all actions stay in a visible row below the identity band. Share is a direct document preview.",
+  "colorMaterial": "Warm background and white document surface; brand color reserved for the bottom action.",
+  "antiGenericity": {
+    "productSpecificSignals": [
+      "The portrait is the dominant recognition cue for a pet, not a generic avatar.",
+      "Species and breed are presented as taxonomy rather than profile badges.",
+      "Share card preserves the owner-reported source label."
+    ]
+  },
+  "structuralSignature": {
+    "informationTopology": "Portrait hero first, identity metadata second, personal facts third; share card is image-first with an identity footer.",
+    "dominantRegion": "Large photographic crop occupying roughly two-fifths of the identity viewport.",
+    "navigationFocusModel": "Scroll-led vertical cover; actions form a visible horizontal rail beneath the cover.",
+    "disclosureStrategy": "Owner-reported fields remain in a compact facts area; the shared document omits those private facts.",
+    "signatureInteraction": "The pet portrait acts as the visual cover and anchors the share card crop.",
+    "motionModel": "Native image appearance and page navigation; no animated cover opening.",
+    "stateRecoveryModel": "Stable portrait placeholder preserves image geometry when missing; private fields keep independent loading/error states.",
+    "adaptationModel": "At AX sizes the cover image moves above all text; image height reduces only within an accessible minimum and text never overlays the photo."
+  },
+  "invention": {
+    "hypothesis": "A large portrait makes the passport emotionally recognizable in one glance and creates a memorable shared identity card.",
+    "counterfactual": "Invert the conventional profile: show the animal before the data, and make taxonomy a supporting caption rather than a title.",
+    "crossDomainTransfer": "Borrow the cover image hierarchy of a field guide or specimen atlas; the analogy stops at identity because this is not a species encyclopedia.",
+    "falsificationTest": "If users need to scroll before they can locate edit/share or if large text pushes the main task below the fold, the image-led cover is too dominant.",
+    "mechanisms": [
+      {
+        "id": "portrait-cover",
+        "stateOwner": "Existing PPPetPassportFolioScreen local Page state, PPPetPassportFolioStore, and PPPetPassportPresentationStore; no new state owner.",
+        "navigationOwner": "Existing UIKit PPPetPassportFolioHostingController and PPPetProfilesViewController navigation stack.",
+        "userBenefit": "Makes the pet rather than the form fields the first recognition anchor.",
+        "nativePrimitive": "SwiftUI VStack/HStack/ScrollView, semantic Button, safeAreaInset, and the existing UIKit UIActivityViewController.",
+        "integrationSeam": "Recompose the existing portrait view and the share renderer only; keep portrait source and session refresh unchanged.",
+        "availability": "All required SwiftUI/UIKit primitives, PP semantic colors, Beiruti font roles, and source models already exist in the consumer iOS target.",
+        "fallback": "At AX sizes, reflow the portrait, title, fact rows and action rail into a single column; retain native scrolling and the pinned primary action.",
+        "validation": "Compare first-glance recognition and task reachability on iPhone; inspect AX5 and image-missing state; measure share render time.",
+        "sourceEvidenceIds": [
+          "passport-folio-view",
+          "passport-share-card-renderer",
+          "passport-session-and-private-read",
+          "pet-profile-model",
+          "pp-design-system-and-fonts",
+          "passport-ar-en-localization",
+          "baseline-identity-screenshot",
+          "baseline-share-preview-screenshot",
+          "previous-native-device-review"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      }
+    ],
+    "feasibility": {
+      "status": "risky",
+      "deploymentCompatibility": "Can be implemented with the existing Image(uiImage:) and SwiftUI layout; no backend changes.",
+      "performance": "Large photo crop may increase visible image area but reuses the existing UIImage; no new download.",
+      "stateAndConcurrency": "Existing presentation store handles late portrait refresh; avoid root replacement.",
+      "accessibilityAndRtl": "Large image consumes vertical space; AX layouts may push actions down and need more scrolling.",
+      "rollback": "Restore compact 112pt portrait while keeping the same data and action flow."
+    }
+  }
+}

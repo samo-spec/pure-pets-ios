@@ -6856,6 +6856,9 @@
 "passport_folio_share_title" = "Share preview";
 "passport_folio_share_preview" = "Preview what you’ll share";
 "passport_folio_share_intro" = "Review these pet details before opening the share sheet.";
+"passport_folio_owner_details" = "Owner-reported details";
+"passport_folio_share_includes" = "Included in this share";
+"passport_folio_share_private_title" = "Stays private";
 "passport_folio_share_exclusions" = "Private notes, care history, identification numbers and account details are excluded.";
 "passport_folio_share_action" = "Open share sheet";
 

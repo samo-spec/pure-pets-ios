@@ -113,5 +113,10 @@ check(
     "PPCommunityService.shared.submitAdoptionListing(payload: payload)" in SOURCE
     and "PPCommunityService.shared.updateAdoptionListing(payload: payload)" in SOURCE,
 )
+check(
+    "Adoption composer uses only the scoped adoption accent instead of global brand primary",
+    "static let accent = Color(uiColor: UIColor.ppAdoptionAccent)" in SOURCE
+    and "static let accent = Color(uiColor: UIColor.ppPrimary)" not in SOURCE,
+)
 
-print("13/13 Add Adopt Pet form parity source-contract checks passed")
+print("14/14 Add Adopt Pet form parity source-contract checks passed")

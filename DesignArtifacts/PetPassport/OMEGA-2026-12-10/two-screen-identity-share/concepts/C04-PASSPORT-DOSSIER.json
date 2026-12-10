@@ -1,0 +1,65 @@
+{
+  "id": "C04-PASSPORT-DOSSIER",
+  "name": "Passport Dossier",
+  "composition": "A document-like vertical index rail organizes identity and source labels; the share preview becomes a detachable dossier sheet with a narrow index edge.",
+  "artDirection": "Strong ruled geometry, page-edge motif and small document annotations; restrained warm paper material.",
+  "interaction": "The side rail is informational, not interactive; all controls remain explicit and text-labeled.",
+  "colorMaterial": "Warm paper and hairline dividers; one brand edge marker, no metallic gradients or pseudo-security seals.",
+  "antiGenericity": {
+    "productSpecificSignals": [
+      "The edge index identifies the pet identity folio and its owner-reported provenance.",
+      "No fabricated passport serial, QR or government-style seal is displayed.",
+      "The share sheet remains a fixed local document, not an official credential."
+    ]
+  },
+  "structuralSignature": {
+    "informationTopology": "Vertical document spine separates identity labels from values; share preview repeats the same dossier edge.",
+    "dominantRegion": "A narrow vertical spine plus a document sheet occupying the remaining width.",
+    "navigationFocusModel": "Existing header and bottom CTA; spine is a static index and never becomes hidden navigation.",
+    "disclosureStrategy": "Provenance sits in the page-edge rail and share preview lists excluded private fields.",
+    "signatureInteraction": "The document edge creates a persistent visual reference between identity and share pages.",
+    "motionModel": "No 3D page turn; only a subtle native transition between local pages.",
+    "stateRecoveryModel": "The spine remains stable while content rows show loading, retry or not-added states.",
+    "adaptationModel": "At narrow/AX sizes the spine collapses into a top label; all content becomes one column."
+  },
+  "invention": {
+    "hypothesis": "A restrained document spine can make the passport recognizable as a folio without pretending it is an official travel document.",
+    "counterfactual": "Replace a conventional header-and-card stack with a document edge that groups the page and gives the eye a stable reading axis.",
+    "crossDomainTransfer": "Borrow the index edge of a bound notebook; stop before physical page-turn gestures or official-looking security decoration.",
+    "falsificationTest": "If the spine consumes too much width in Arabic or becomes mistaken for navigation/status, it is a decorative tax and must be removed.",
+    "mechanisms": [
+      {
+        "id": "static-dossier-spine",
+        "stateOwner": "Existing PPPetPassportFolioScreen local Page state, PPPetPassportFolioStore, and PPPetPassportPresentationStore; no new state owner.",
+        "navigationOwner": "Existing UIKit PPPetPassportFolioHostingController and PPPetProfilesViewController navigation stack.",
+        "userBenefit": "Creates a shared document grammar across identity and share pages without adding interactive controls.",
+        "nativePrimitive": "SwiftUI VStack/HStack/ScrollView, semantic Button, safeAreaInset, and the existing UIKit UIActivityViewController.",
+        "integrationSeam": "Add a non-interactive decorative/semantic edge region inside the two page compositions; preserve UIKit header and all existing buttons.",
+        "availability": "All required SwiftUI/UIKit primitives, PP semantic colors, Beiruti font roles, and source models already exist in the consumer iOS target.",
+        "fallback": "At AX sizes, reflow the portrait, title, fact rows and action rail into a single column; retain native scrolling and the pinned primary action.",
+        "validation": "Compare 390pt and compact widths, Arabic RTL and AX reflow; verify no fake serial or verification mark appears.",
+        "sourceEvidenceIds": [
+          "passport-folio-view",
+          "passport-share-card-renderer",
+          "passport-session-and-private-read",
+          "pet-profile-model",
+          "pp-design-system-and-fonts",
+          "passport-ar-en-localization",
+          "baseline-identity-screenshot",
+          "baseline-share-preview-screenshot",
+          "previous-native-device-review"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      }
+    ],
+    "feasibility": {
+      "status": "risky",
+      "deploymentCompatibility": "Possible with SwiftUI overlays and layout guides, but adds bespoke geometry.",
+      "performance": "Negligible rendering cost, but more custom layout and testing.",
+      "stateAndConcurrency": "No state changes; edge is static.",
+      "accessibilityAndRtl": "Risk of confusing static rail with navigation and consuming narrow RTL width.",
+      "rollback": "Remove the edge rail and retain the document surface and content."
+    }
+  }
+}

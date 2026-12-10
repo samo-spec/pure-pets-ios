@@ -47,7 +47,9 @@
   "sourceContractTests": {
     "passed": 17,
     "failed": 0,
-    "result": "PASS"
+    "result": "PASS",
+    "script": "scripts/pp_public_advertiser_profile_contract_test.py",
+    "output": "DesignArtifacts/PetAdsPublicProfile/OMEGA-2026-12-10/implementation/source-contract-tests.txt"
   },
   "build": {
     "schema": "pp-public-advertiser-build-v1",
@@ -63,10 +65,16 @@
     "errorCount": 0
   },
   "runtime": {
-    "install": "PENDING_DEVICE_RESPONSE",
-    "launch": "NOT_ATTEMPTED",
-    "visualCapture": "NOT_CAPTURED",
-    "note": "Connected device reports available/connected, but devicectl install process is still waiting without output; do not claim installed or runtime verified."
+    "install": "SUCCEEDED",
+    "bundleID": "com.PB.Pure-Bird",
+    "device": "SAM iPhone / iPhone 13 Pro Max / 00008110-00046D640EB8401E",
+    "launch": "SUCCEEDED",
+    "process": "PID 31575 observed in devicectl device info processes after launch",
+    "visualCapture": "CAPTURED_APP_HOME_ONLY",
+    "screenshotPath": "/tmp/pp-public-advertiser-after-launch.png",
+    "screenshotDimensions": "1284x2778",
+    "featurePathVerification": "NOT_COMPLETED",
+    "note": "The app launched and rendered the existing Arabic home screen. The Ads listing and advertiser-profile tap were not manually exercised in this device session; therefore the new header and profile viewer have build/static proof but not feature-path visual/runtime proof."
   },
   "worktreeStatus": [
     "## main...origin/main",

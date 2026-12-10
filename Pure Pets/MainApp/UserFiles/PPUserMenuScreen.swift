@@ -1935,6 +1935,7 @@ struct PPUserMenuPhoneView: View {
                         glyph
                         label.multilineTextAlignment(.center)
                             .frame(minHeight: 34, alignment: .top)
+                            .offset(y: PPSpace.xs)
                     }
                     .frame(minWidth: 66, maxWidth: .infinity, minHeight: 76)
                 }

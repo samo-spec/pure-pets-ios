@@ -1,0 +1,65 @@
+{
+  "id": "C05-SOURCE-LAYERS",
+  "name": "Source Layers",
+  "composition": "Identity is divided into two explicitly titled layers: public pet identity and owner-reported private details; share preview contrasts the exact outward projection with a separate kept-private zone.",
+  "artDirection": "Two calm material zones with source hierarchy; clear typographic labels and no color-only trust cues.",
+  "interaction": "The source labels explain why some details are private; no selection toggles are offered because the share contract is fixed.",
+  "colorMaterial": "Warm identity surface, neutral private-data surface, and minimal brand accent.",
+  "antiGenericity": {
+    "productSpecificSignals": [
+      "Public pet profile fields and private ownerPassport fields are explicitly distinguished.",
+      "The share page's shared/kept-private comparison mirrors the actual allowlist.",
+      "Owner-reported is text, not a green verified badge."
+    ]
+  },
+  "structuralSignature": {
+    "informationTopology": "Two provenance layers: public identity data and owner-reported private data; share page maps to shared and excluded data.",
+    "dominantRegion": "Two vertically stacked zones with different source semantics rather than a single document card.",
+    "navigationFocusModel": "Existing vertical scroll and pinned primary action; edit/share are secondary actions below the layers.",
+    "disclosureStrategy": "Strong explicit split between public profile and owner-only fields; share page visualizes the boundary.",
+    "signatureInteraction": "A paired source-boundary comparison teaches what is and is not shared.",
+    "motionModel": "No motion needed; provenance is understood through stable layout and text.",
+    "stateRecoveryModel": "Each layer preserves independent loading and failure; one source failure never appears as empty data.",
+    "adaptationModel": "Both layers stack and expand naturally for Arabic and AX sizes; no side-by-side columns."
+  },
+  "invention": {
+    "hypothesis": "Making data provenance structural can increase trust and reduce accidental disclosure without adding new sharing controls.",
+    "counterfactual": "Instead of a single list of identity facts, organize the page by who supplied the information and who can see it.",
+    "crossDomainTransfer": "Borrow a privacy label's boundary from information security; stop before introducing a settings matrix or consent toggles.",
+    "falsificationTest": "If users infer that all owner-reported fields are shared or confuse owner-reported with vet-verified, the source layers fail.",
+    "mechanisms": [
+      {
+        "id": "provenance-layering",
+        "stateOwner": "Existing PPPetPassportFolioScreen local Page state, PPPetPassportFolioStore, and PPPetPassportPresentationStore; no new state owner.",
+        "navigationOwner": "Existing UIKit PPPetPassportFolioHostingController and PPPetProfilesViewController navigation stack.",
+        "userBenefit": "Makes the public/private boundary understandable before a user shares.",
+        "nativePrimitive": "SwiftUI VStack/HStack/ScrollView, semantic Button, safeAreaInset, and the existing UIKit UIActivityViewController.",
+        "integrationSeam": "Group existing pet profile and private passport fields into visually distinct sections while keeping current store ownership and fixed share allowlist.",
+        "availability": "All required SwiftUI/UIKit primitives, PP semantic colors, Beiruti font roles, and source models already exist in the consumer iOS target.",
+        "fallback": "At AX sizes, reflow the portrait, title, fact rows and action rail into a single column; retain native scrolling and the pinned primary action.",
+        "validation": "Run comprehension test on included/excluded data; inspect owner-only access behavior and VoiceOver labels.",
+        "sourceEvidenceIds": [
+          "passport-folio-view",
+          "passport-share-card-renderer",
+          "passport-session-and-private-read",
+          "pet-profile-model",
+          "pp-design-system-and-fonts",
+          "passport-ar-en-localization",
+          "baseline-identity-screenshot",
+          "baseline-share-preview-screenshot",
+          "previous-native-device-review"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      }
+    ],
+    "feasibility": {
+      "status": "feasible",
+      "deploymentCompatibility": "Uses existing pet profile and owner passport data sources; no rules or serialization changes.",
+      "performance": "Two small sections using already loaded state.",
+      "stateAndConcurrency": "Retains separate source stores and independent loading/error behavior.",
+      "accessibilityAndRtl": "Strong semantic labels, but two sections increase vertical height and must scroll at AX sizes.",
+      "rollback": "Merge sections back into one identity plate without touching data ownership."
+    }
+  }
+}

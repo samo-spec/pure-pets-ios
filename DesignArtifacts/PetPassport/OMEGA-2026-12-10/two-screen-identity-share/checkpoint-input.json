@@ -1,0 +1,255 @@
+{
+  "request": {
+    "platform": "ios",
+    "profile": "OMEGA",
+    "mode": "redesign",
+    "kind": "redesign",
+    "risk": "high",
+    "uncertainty": "high",
+    "target": "Redesign exactly two existing Pure Pets consumer iOS Pet Passport screens: the identity/overview page and the share-preview page, including the existing share-card renderer. Preserve the existing care page and every unrelated screen.",
+    "domain": "Pure Pets pet identity folio and owner-controlled share projection, implemented in the current UIKit-hosted SwiftUI passport route.",
+    "purpose": "Make pet identity instantly recognizable and emotionally meaningful, then let an owner present a precise, privacy-safe identity snapshot with confidence.",
+    "primaryOutcome": "On the identity page, understand whose passport is open and reach care, edit or preview-sharing without scanning generic cards. On the share page, understand the exact safe document that will be shared and deliberately open the native share sheet.",
+    "budgetMinutes": 90,
+    "constraints": [
+      "The user explicitly requests a redesign of only the two supplied screens: Pet Passport identity/overview and Share Preview. Do not redesign the Care page, Add/Edit Pet Profile editor, pet list, app tab bar, or unrelated screens.",
+      "Implement in the existing Pure Pets consumer iOS repository and current UIKit-owned navigation / SwiftUI-hosted passport route; do not migrate architecture.",
+      "Preserve all existing source-owned actions: Back, Edit passport, Preview what you will share, View care records, and Open share sheet. Consolidation or restyling is allowed only if every action remains discoverable and reachable.",
+      "Preserve existing pet profile and private passport reads, care journal ownership, authentication/session checks, account-switch invalidation, stale-result rejection, and UIKit navigation ownership.",
+      "Preserve the exact current share projection and activity payload: pet name, species/category, breed when present, portrait or neutral placeholder, and owner-reported provenance. The preview bitmap and UIActivityViewController payload must remain the same artifact.",
+      "Never include ownerPassport fields, owner notes, care history, ownerCareRecords, veterinarian records, microchip/tag/registration/passport reference, account identifiers, or private metadata in the shared image.",
+      "Do not add field-selection toggles, public links, QR codes, app-issued passport numbers, travel-ready claims, official credential language, or new backend/export capabilities. The current share selection contract is fixed.",
+      "Keep owner-reported data explicitly distinct from veterinarian-issued records; do not label owner data as verified.",
+      "Preserve Arabic RTL and English LTR, Beiruti typography, current semantic PP design tokens, light/dark appearances, native navigation and the persistent app tab bar.",
+      "Use logical leading/trailing alignment, locale-aware date formatting, and bidirectional isolation for mixed Arabic/Latin values.",
+      "Support Dynamic Type through AX5 by reflowing and scrolling rather than shrinking; keep all actions reachable above the persistent tab bar and safe areas.",
+      "Use semantic controls with VoiceOver labels, deliberate reading order, minimum 44pt secondary hit regions and the existing 52pt primary action treatment.",
+      "Motion must be causal, interruptible, lifecycle-bound, and have a Reduce Motion equivalent; no decorative loops, parallax, or heavy 3D page flips.",
+      "No new dependencies, Firebase schema/rule/function/config/index changes, deployments, production mutations, or unrelated file edits.",
+      "Preserve all pre-existing unrelated worktree changes; do not reset, stash, or overwrite them.",
+      "Use the connected physical iPhone 13 Pro Max and Xcode only for any native build/install/run validation; no simulator or alternate build system."
+    ],
+    "preservedContracts": [
+      "PPPetProfile public serialization continues to exclude ownerPassport and ownerPassportBaseline.",
+      "privatePassport/owner remains owner-only and accessed only through PPPetProfileManager.",
+      "ownerCareRecords remain owner-created and veterinarian-issued verifiedCareRecords remain a separate read-only client source.",
+      "UIActivityViewController remains the native sharing boundary; opening or cancelling the sheet is not reported as successful delivery.",
+      "UIKit owns the navigation stack; PPPetPassportFolioScreen owns only local page presentation state.",
+      "Existing passport data loading, auth/session lifecycle, account-switch privacy, stale request generation checks, and editor/journal refresh behavior remain unchanged.",
+      "Existing Arabic/English localization and Beiruti/PP semantic token authority remain canonical."
+    ],
+    "sourceEvidenceIds": [
+      "passport-folio-view",
+      "passport-share-card-renderer",
+      "passport-session-and-private-read",
+      "pet-profile-model",
+      "pp-design-system-and-fonts",
+      "passport-ar-en-localization",
+      "baseline-identity-screenshot",
+      "baseline-share-preview-screenshot",
+      "previous-native-device-review"
+    ],
+    "capabilities": {
+      "modelReasoning": true,
+      "imageInspection": true,
+      "renderer": true,
+      "nativeBuild": true,
+      "deviceRuntime": true,
+      "independentAgents": false
+    }
+  },
+  "host": {
+    "independentAgents": false
+  },
+  "planDigest": "80229583c7113175c42b37b8c5b96ee55a3d51d1271f12c668140a2a01bf92c9",
+  "evidenceRoot": "/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/Pure Pets Users IOS/DesignArtifacts/PetPassport/OMEGA-2026-12-10/two-screen-identity-share",
+  "records": [
+    {
+      "phase": "inspect",
+      "planDigest": "80229583c7113175c42b37b8c5b96ee55a3d51d1271f12c668140a2a01bf92c9",
+      "modelTier": "inspection",
+      "modelConfirmedByUser": true,
+      "artifacts": [
+        {
+          "role": "source-snapshot",
+          "path": "inspection/source-snapshot.json",
+          "sha256": "fa561d324da819ce2045d0222f288e33ce1e3886c1272f672a91616873325803"
+        },
+        {
+          "role": "behavior-ledger",
+          "path": "inspection/behavior-ledger.json",
+          "sha256": "ae1c4172fb41b576707bd6832ee33d3bac547dc186782d0a59052b85894ba568"
+        }
+      ]
+    },
+    {
+      "phase": "context",
+      "planDigest": "80229583c7113175c42b37b8c5b96ee55a3d51d1271f12c668140a2a01bf92c9",
+      "modelTier": "highest",
+      "modelConfirmedByUser": true,
+      "artifacts": [
+        {
+          "role": "context-validation",
+          "path": "context-validation.md",
+          "sha256": "66b5e2f4cb4286807d9949c9c3b2f109dcfde278ec5fee3dda8a2d640c81250b"
+        },
+        {
+          "role": "acceptance-criteria",
+          "path": "acceptance-criteria.md",
+          "sha256": "12ce96a188f99f8b601e7ff6db66b218404ca5ef2249afa499e067b61b860475"
+        }
+      ]
+    },
+    {
+      "phase": "explore",
+      "planDigest": "80229583c7113175c42b37b8c5b96ee55a3d51d1271f12c668140a2a01bf92c9",
+      "modelTier": "highest",
+      "modelConfirmedByUser": true,
+      "artifacts": [
+        {
+          "role": "concept",
+          "path": "concepts/C01-PROVENANCE-PLATE-R3.json",
+          "sha256": "0751dde3a8dd834d40c988b9037dad88f858f92019d6f8dd5e7665348dee86b9",
+          "candidateId": "C01-PROVENANCE-PLATE-R3"
+        },
+        {
+          "role": "concept",
+          "path": "concepts/C02-PORTRAIT-COVER.json",
+          "sha256": "587464b8245617eb890f6f5120bbbbb30c420e8c2c7cd9a2faf56d093b9faa93",
+          "candidateId": "C02-PORTRAIT-COVER"
+        },
+        {
+          "role": "concept",
+          "path": "concepts/C03-IDENTITY-LEDGER.json",
+          "sha256": "60f3cb30d7864a0f07dbcc31e65ce4a33062e9c59c1fc042df60d1c34dcc749f",
+          "candidateId": "C03-IDENTITY-LEDGER"
+        },
+        {
+          "role": "concept",
+          "path": "concepts/C04-PASSPORT-DOSSIER.json",
+          "sha256": "ecd5b997e94e2ab3791e153f819e5d8443f5fbabf55eee6d8c8eb44e24afd39c",
+          "candidateId": "C04-PASSPORT-DOSSIER"
+        },
+        {
+          "role": "concept",
+          "path": "concepts/C05-SOURCE-LAYERS.json",
+          "sha256": "ba6d65909c874d3e7209249037e3118e019019c786726e4f88bbeb2e8f35450b",
+          "candidateId": "C05-SOURCE-LAYERS"
+        },
+        {
+          "role": "concept",
+          "path": "concepts/C06-SHARE-STUDIO.json",
+          "sha256": "c698492e787e02cafcb1b75fb462a2053b29e22402cb40573cfa7fece3301ba1",
+          "candidateId": "C06-SHARE-STUDIO"
+        }
+      ],
+      "agentMode": "sequential",
+      "fallbackReason": "Independent agent dispatch is unavailable in the connected host; this phase used a sequential role-separated model critique and is not independent proof."
+    },
+    {
+      "phase": "art-direction",
+      "planDigest": "80229583c7113175c42b37b8c5b96ee55a3d51d1271f12c668140a2a01bf92c9",
+      "modelTier": "highest",
+      "modelConfirmedByUser": true,
+      "artifacts": [
+        {
+          "role": "art-direction",
+          "path": "art-direction.md",
+          "sha256": "8a3e0d0ebb5617d4d19618e0724b2ed9d34e1a08ec9a9db36ecb3d0fca12474a"
+        }
+      ]
+    },
+    {
+      "phase": "prototype",
+      "planDigest": "80229583c7113175c42b37b8c5b96ee55a3d51d1271f12c668140a2a01bf92c9",
+      "modelTier": "highest",
+      "modelConfirmedByUser": true,
+      "artifacts": [
+        {
+          "role": "prototype",
+          "path": "renders/C01-PROVENANCE-PLATE-R3.png",
+          "sha256": "e559d05a057ef0135cf252d1701e45f7e3bab8eb3ea2d49c4c9a8f49fbbe207b",
+          "candidateId": "C01-PROVENANCE-PLATE-R3"
+        },
+        {
+          "role": "prototype",
+          "path": "renders/C02-PORTRAIT-COVER.png",
+          "sha256": "0f453350b4c2b294b9961e7d546fd2cadffec8e620b07a7487c8536ed8150585",
+          "candidateId": "C02-PORTRAIT-COVER"
+        },
+        {
+          "role": "prototype",
+          "path": "renders/C03-IDENTITY-LEDGER.png",
+          "sha256": "89749d2e18f2e193c57025c3d8e47e2b82aaa7e824bfe3cd5732cd3c2d51b86d",
+          "candidateId": "C03-IDENTITY-LEDGER"
+        },
+        {
+          "role": "prototype",
+          "path": "renders/C04-PASSPORT-DOSSIER.png",
+          "sha256": "7ca463a21c99b3bb4cd95b7135894ce369ab2acc24cb1347cdd16816c434758a",
+          "candidateId": "C04-PASSPORT-DOSSIER"
+        },
+        {
+          "role": "prototype",
+          "path": "renders/C05-SOURCE-LAYERS.png",
+          "sha256": "adc0750c998c2fef7bd7e5bdf260d23970ea85135a0c536a2b3a7213e85e6472",
+          "candidateId": "C05-SOURCE-LAYERS"
+        },
+        {
+          "role": "prototype",
+          "path": "renders/C06-SHARE-STUDIO.png",
+          "sha256": "12a689d97462261b14b621f5d2e75b8b8f02996f9580b7114971a757bd23b83e",
+          "candidateId": "C06-SHARE-STUDIO"
+        }
+      ]
+    },
+    {
+      "phase": "competition",
+      "planDigest": "80229583c7113175c42b37b8c5b96ee55a3d51d1271f12c668140a2a01bf92c9",
+      "modelTier": "highest",
+      "modelConfirmedByUser": true,
+      "artifacts": [
+        {
+          "role": "comparative-review",
+          "path": "comparative-review.md",
+          "sha256": "17d2cfda8b77a717a1ad330403df2c82ee5d5e67c60669ebdbda55abca8f086e"
+        }
+      ],
+      "agentMode": "sequential",
+      "fallbackReason": "Independent agent dispatch is unavailable in the connected host; this phase used a sequential role-separated model critique and is not independent proof."
+    },
+    {
+      "phase": "synthesis",
+      "planDigest": "80229583c7113175c42b37b8c5b96ee55a3d51d1271f12c668140a2a01bf92c9",
+      "modelTier": "highest",
+      "modelConfirmedByUser": true,
+      "artifacts": [
+        {
+          "role": "design-spec",
+          "path": "design-spec.md",
+          "sha256": "c0f05692bbe221d0b74e8727e7cc1e98d115e7ee5c5b2efa10a92079e5903c39"
+        },
+        {
+          "role": "selection-record",
+          "path": "selection-record.md",
+          "sha256": "b6613d0141e4a80907fcf347826f11e87ab255b6b3114235f7768473e956e6cc"
+        }
+      ]
+    },
+    {
+      "phase": "architecture",
+      "planDigest": "80229583c7113175c42b37b8c5b96ee55a3d51d1271f12c668140a2a01bf92c9",
+      "modelTier": "highest",
+      "modelConfirmedByUser": true,
+      "artifacts": [
+        {
+          "role": "implementation-contract",
+          "path": "implementation-contract.md",
+          "sha256": "8b7b92bb9128f0afedce3cec096b8b5c24e41ccec7ebe086a6c025ea468497ba"
+        }
+      ]
+    }
+  ],
+  "currentModelTier": "highest",
+  "modelConfirmedByUser": true
+}

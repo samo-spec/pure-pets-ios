@@ -1,0 +1,758 @@
+{
+  "conceptId": "C01-PROVENANCE-PLATE-R3",
+  "evidenceIds": [
+    "passport-folio-view",
+    "passport-share-card-renderer",
+    "pp-design-system-and-fonts",
+    "passport-ar-en-localization",
+    "baseline-identity-screenshot",
+    "baseline-share-preview-screenshot"
+  ],
+  "lensFindings": {
+    "first-principles": {
+      "status": "pass",
+      "observation": "The identity task is pet recognition first, followed by owner-only details and two secondary actions; the care action remains the only primary action.",
+      "evidenceIds": [
+        "passport-folio-view",
+        "baseline-identity-screenshot"
+      ]
+    },
+    "category-invention": {
+      "status": "pass",
+      "observation": "A personal pet folio combines a recognizable identity cover with a fixed safe projection rather than copying a medical dashboard or social profile.",
+      "evidenceIds": [
+        "pet-profile-model",
+        "passport-share-card-renderer"
+      ]
+    },
+    "cross-domain-transfer": {
+      "status": "pass",
+      "observation": "The visual language borrows an editorial document index and source footnote, while avoiding official passport numbering or travel credentials.",
+      "evidenceIds": [
+        "passport-folio-view",
+        "pp-design-system-and-fonts"
+      ]
+    },
+    "art-direction": {
+      "status": "pass",
+      "observation": "One warm identity plate, a quiet fact index and a single privacy surface create hierarchy without gradients, glass, badges or card stacking.",
+      "evidenceIds": [
+        "pp-design-system-and-fonts",
+        "baseline-identity-screenshot"
+      ]
+    },
+    "optical-composition": {
+      "status": "pass",
+      "observation": "Portrait and name anchor the upper third; private facts and paired actions create a measured vertical path above the persistent bottom action.",
+      "evidenceIds": [
+        "baseline-identity-screenshot",
+        "baseline-share-preview-screenshot"
+      ]
+    },
+    "typography": {
+      "status": "pass",
+      "observation": "Beiruti display, body and caption roles preserve Arabic shaping and a clear size ladder; values remain separate from their labels.",
+      "evidenceIds": [
+        "pp-design-system-and-fonts",
+        "passport-ar-en-localization"
+      ]
+    },
+    "signature-interaction": {
+      "status": "pass",
+      "observation": "The share page presents the exact rendered image and a fixed inclusion/exclusion boundary; opening the system sheet passes that same image.",
+      "evidenceIds": [
+        "passport-share-card-renderer",
+        "passport-folio-view"
+      ]
+    },
+    "native-craft": {
+      "status": "pass",
+      "observation": "UIKit continues to own navigation while SwiftUI owns local page state; native buttons, safe-area action placement and UIActivityViewController remain.",
+      "evidenceIds": [
+        "passport-folio-view",
+        "previous-native-device-review"
+      ]
+    },
+    "accessibility": {
+      "status": "pass",
+      "observation": "Logical RTL/LTR alignment, explicit source text, 44pt secondary targets, 52pt primary action and stacked AX layouts are specified in the composition.",
+      "evidenceIds": [
+        "passport-ar-en-localization",
+        "pp-design-system-and-fonts"
+      ]
+    },
+    "adversarial-critique": {
+      "status": "pass",
+      "observation": "The giant portrait cover, dense ledger, document spine, duplicate provenance panels and share-only identity were rejected for concrete reachability or clarity costs.",
+      "evidenceIds": [
+        "baseline-identity-screenshot",
+        "baseline-share-preview-screenshot",
+        "passport-folio-view"
+      ]
+    }
+  },
+  "journeys": [
+    {
+      "conceptId": "C01-PROVENANCE-PLATE-R3",
+      "nodes": [
+        {
+          "id": "C01-PROVENANCE-PLATE-R3-entry",
+          "role": "entry",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C01-PROVENANCE-PLATE-R3-context",
+          "role": "context",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C01-PROVENANCE-PLATE-R3-task",
+          "role": "task",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C01-PROVENANCE-PLATE-R3-detail",
+          "role": "detail",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C01-PROVENANCE-PLATE-R3-action",
+          "role": "action",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C01-PROVENANCE-PLATE-R3-recovery",
+          "role": "recovery",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C01-PROVENANCE-PLATE-R3-completion",
+          "role": "completion",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        }
+      ],
+      "edges": [
+        {
+          "from": "C01-PROVENANCE-PLATE-R3-entry",
+          "to": "C01-PROVENANCE-PLATE-R3-context",
+          "type": "progress"
+        },
+        {
+          "from": "C01-PROVENANCE-PLATE-R3-context",
+          "to": "C01-PROVENANCE-PLATE-R3-task",
+          "type": "progress"
+        },
+        {
+          "from": "C01-PROVENANCE-PLATE-R3-task",
+          "to": "C01-PROVENANCE-PLATE-R3-detail",
+          "type": "progress"
+        },
+        {
+          "from": "C01-PROVENANCE-PLATE-R3-detail",
+          "to": "C01-PROVENANCE-PLATE-R3-action",
+          "type": "progress"
+        },
+        {
+          "from": "C01-PROVENANCE-PLATE-R3-action",
+          "to": "C01-PROVENANCE-PLATE-R3-completion",
+          "type": "success"
+        },
+        {
+          "from": "C01-PROVENANCE-PLATE-R3-action",
+          "to": "C01-PROVENANCE-PLATE-R3-recovery",
+          "type": "failure"
+        },
+        {
+          "from": "C01-PROVENANCE-PLATE-R3-recovery",
+          "to": "C01-PROVENANCE-PLATE-R3-action",
+          "type": "retry"
+        }
+      ]
+    },
+    {
+      "conceptId": "C02-PORTRAIT-COVER",
+      "nodes": [
+        {
+          "id": "C02-PORTRAIT-COVER-entry",
+          "role": "entry",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C02-PORTRAIT-COVER-context",
+          "role": "context",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C02-PORTRAIT-COVER-task",
+          "role": "task",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C02-PORTRAIT-COVER-detail",
+          "role": "detail",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C02-PORTRAIT-COVER-action",
+          "role": "action",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C02-PORTRAIT-COVER-recovery",
+          "role": "recovery",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C02-PORTRAIT-COVER-completion",
+          "role": "completion",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        }
+      ],
+      "edges": [
+        {
+          "from": "C02-PORTRAIT-COVER-entry",
+          "to": "C02-PORTRAIT-COVER-task",
+          "type": "progress"
+        },
+        {
+          "from": "C02-PORTRAIT-COVER-task",
+          "to": "C02-PORTRAIT-COVER-context",
+          "type": "progress"
+        },
+        {
+          "from": "C02-PORTRAIT-COVER-context",
+          "to": "C02-PORTRAIT-COVER-detail",
+          "type": "progress"
+        },
+        {
+          "from": "C02-PORTRAIT-COVER-detail",
+          "to": "C02-PORTRAIT-COVER-action",
+          "type": "progress"
+        },
+        {
+          "from": "C02-PORTRAIT-COVER-action",
+          "to": "C02-PORTRAIT-COVER-completion",
+          "type": "success"
+        },
+        {
+          "from": "C02-PORTRAIT-COVER-action",
+          "to": "C02-PORTRAIT-COVER-recovery",
+          "type": "failure"
+        },
+        {
+          "from": "C02-PORTRAIT-COVER-recovery",
+          "to": "C02-PORTRAIT-COVER-action",
+          "type": "retry"
+        }
+      ]
+    },
+    {
+      "conceptId": "C03-IDENTITY-LEDGER",
+      "nodes": [
+        {
+          "id": "C03-IDENTITY-LEDGER-entry",
+          "role": "entry",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C03-IDENTITY-LEDGER-context",
+          "role": "context",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C03-IDENTITY-LEDGER-task",
+          "role": "task",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C03-IDENTITY-LEDGER-detail",
+          "role": "detail",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C03-IDENTITY-LEDGER-action",
+          "role": "action",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C03-IDENTITY-LEDGER-recovery",
+          "role": "recovery",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C03-IDENTITY-LEDGER-completion",
+          "role": "completion",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        }
+      ],
+      "edges": [
+        {
+          "from": "C03-IDENTITY-LEDGER-entry",
+          "to": "C03-IDENTITY-LEDGER-context",
+          "type": "progress"
+        },
+        {
+          "from": "C03-IDENTITY-LEDGER-context",
+          "to": "C03-IDENTITY-LEDGER-detail",
+          "type": "progress"
+        },
+        {
+          "from": "C03-IDENTITY-LEDGER-detail",
+          "to": "C03-IDENTITY-LEDGER-task",
+          "type": "progress"
+        },
+        {
+          "from": "C03-IDENTITY-LEDGER-task",
+          "to": "C03-IDENTITY-LEDGER-action",
+          "type": "progress"
+        },
+        {
+          "from": "C03-IDENTITY-LEDGER-action",
+          "to": "C03-IDENTITY-LEDGER-completion",
+          "type": "success"
+        },
+        {
+          "from": "C03-IDENTITY-LEDGER-action",
+          "to": "C03-IDENTITY-LEDGER-recovery",
+          "type": "failure"
+        },
+        {
+          "from": "C03-IDENTITY-LEDGER-recovery",
+          "to": "C03-IDENTITY-LEDGER-action",
+          "type": "retry"
+        }
+      ]
+    },
+    {
+      "conceptId": "C04-PASSPORT-DOSSIER",
+      "nodes": [
+        {
+          "id": "C04-PASSPORT-DOSSIER-entry",
+          "role": "entry",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C04-PASSPORT-DOSSIER-context",
+          "role": "context",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C04-PASSPORT-DOSSIER-task",
+          "role": "task",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C04-PASSPORT-DOSSIER-detail",
+          "role": "detail",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C04-PASSPORT-DOSSIER-action",
+          "role": "action",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C04-PASSPORT-DOSSIER-recovery",
+          "role": "recovery",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C04-PASSPORT-DOSSIER-completion",
+          "role": "completion",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        }
+      ],
+      "edges": [
+        {
+          "from": "C04-PASSPORT-DOSSIER-entry",
+          "to": "C04-PASSPORT-DOSSIER-task",
+          "type": "progress"
+        },
+        {
+          "from": "C04-PASSPORT-DOSSIER-task",
+          "to": "C04-PASSPORT-DOSSIER-detail",
+          "type": "progress"
+        },
+        {
+          "from": "C04-PASSPORT-DOSSIER-detail",
+          "to": "C04-PASSPORT-DOSSIER-context",
+          "type": "progress"
+        },
+        {
+          "from": "C04-PASSPORT-DOSSIER-context",
+          "to": "C04-PASSPORT-DOSSIER-action",
+          "type": "progress"
+        },
+        {
+          "from": "C04-PASSPORT-DOSSIER-action",
+          "to": "C04-PASSPORT-DOSSIER-completion",
+          "type": "success"
+        },
+        {
+          "from": "C04-PASSPORT-DOSSIER-action",
+          "to": "C04-PASSPORT-DOSSIER-recovery",
+          "type": "failure"
+        },
+        {
+          "from": "C04-PASSPORT-DOSSIER-recovery",
+          "to": "C04-PASSPORT-DOSSIER-action",
+          "type": "retry"
+        }
+      ]
+    },
+    {
+      "conceptId": "C05-SOURCE-LAYERS",
+      "nodes": [
+        {
+          "id": "C05-SOURCE-LAYERS-entry",
+          "role": "entry",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C05-SOURCE-LAYERS-context",
+          "role": "context",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C05-SOURCE-LAYERS-task",
+          "role": "task",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C05-SOURCE-LAYERS-detail",
+          "role": "detail",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C05-SOURCE-LAYERS-action",
+          "role": "action",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C05-SOURCE-LAYERS-recovery",
+          "role": "recovery",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C05-SOURCE-LAYERS-completion",
+          "role": "completion",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        }
+      ],
+      "edges": [
+        {
+          "from": "C05-SOURCE-LAYERS-entry",
+          "to": "C05-SOURCE-LAYERS-context",
+          "type": "progress"
+        },
+        {
+          "from": "C05-SOURCE-LAYERS-context",
+          "to": "C05-SOURCE-LAYERS-task",
+          "type": "progress"
+        },
+        {
+          "from": "C05-SOURCE-LAYERS-task",
+          "to": "C05-SOURCE-LAYERS-action",
+          "type": "progress"
+        },
+        {
+          "from": "C05-SOURCE-LAYERS-action",
+          "to": "C05-SOURCE-LAYERS-detail",
+          "type": "success"
+        },
+        {
+          "from": "C05-SOURCE-LAYERS-detail",
+          "to": "C05-SOURCE-LAYERS-completion",
+          "type": "progress"
+        },
+        {
+          "from": "C05-SOURCE-LAYERS-action",
+          "to": "C05-SOURCE-LAYERS-recovery",
+          "type": "failure"
+        },
+        {
+          "from": "C05-SOURCE-LAYERS-recovery",
+          "to": "C05-SOURCE-LAYERS-action",
+          "type": "retry"
+        }
+      ]
+    },
+    {
+      "conceptId": "C06-SHARE-STUDIO",
+      "nodes": [
+        {
+          "id": "C06-SHARE-STUDIO-entry",
+          "role": "entry",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C06-SHARE-STUDIO-context",
+          "role": "context",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C06-SHARE-STUDIO-task",
+          "role": "task",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C06-SHARE-STUDIO-detail",
+          "role": "detail",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C06-SHARE-STUDIO-action",
+          "role": "action",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C06-SHARE-STUDIO-recovery",
+          "role": "recovery",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        },
+        {
+          "id": "C06-SHARE-STUDIO-completion",
+          "role": "completion",
+          "evidenceIds": [
+            "passport-folio-view",
+            "passport-share-card-renderer"
+          ]
+        }
+      ],
+      "edges": [
+        {
+          "from": "C06-SHARE-STUDIO-entry",
+          "to": "C06-SHARE-STUDIO-task",
+          "type": "progress"
+        },
+        {
+          "from": "C06-SHARE-STUDIO-task",
+          "to": "C06-SHARE-STUDIO-action",
+          "type": "progress"
+        },
+        {
+          "from": "C06-SHARE-STUDIO-action",
+          "to": "C06-SHARE-STUDIO-context",
+          "type": "success"
+        },
+        {
+          "from": "C06-SHARE-STUDIO-context",
+          "to": "C06-SHARE-STUDIO-detail",
+          "type": "progress"
+        },
+        {
+          "from": "C06-SHARE-STUDIO-detail",
+          "to": "C06-SHARE-STUDIO-completion",
+          "type": "progress"
+        },
+        {
+          "from": "C06-SHARE-STUDIO-action",
+          "to": "C06-SHARE-STUDIO-recovery",
+          "type": "failure"
+        },
+        {
+          "from": "C06-SHARE-STUDIO-recovery",
+          "to": "C06-SHARE-STUDIO-action",
+          "type": "retry"
+        }
+      ]
+    }
+  ],
+  "composition": {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "controls": [
+      {
+        "id": "edit-passport",
+        "role": "secondary",
+        "x": 20,
+        "y": 560,
+        "width": 165,
+        "height": 48
+      },
+      {
+        "id": "preview-sharing",
+        "role": "secondary",
+        "x": 205,
+        "y": 560,
+        "width": 165,
+        "height": 48
+      },
+      {
+        "id": "view-care-records",
+        "role": "primary",
+        "x": 20,
+        "y": 706,
+        "width": 350,
+        "height": 52
+      }
+    ],
+    "textPairs": [
+      {
+        "id": "primary-button",
+        "foreground": "#FFFFFF",
+        "background": "#CB2654",
+        "large": false,
+        "fontSize": 16,
+        "bold": true
+      },
+      {
+        "id": "primary-text",
+        "foreground": "#2A1D21",
+        "background": "#F8F8F9",
+        "large": false,
+        "fontSize": 16,
+        "bold": false
+      },
+      {
+        "id": "secondary-text",
+        "foreground": "#75666B",
+        "background": "#F8F8F9",
+        "large": false,
+        "fontSize": 14,
+        "bold": false
+      },
+      {
+        "id": "warm-surface-ink",
+        "foreground": "#2A1D21",
+        "background": "#F7F1ED",
+        "large": false,
+        "fontSize": 16,
+        "bold": false
+      },
+      {
+        "id": "warm-surface-secondary",
+        "foreground": "#75666B",
+        "background": "#F7F1ED",
+        "large": false,
+        "fontSize": 13,
+        "bold": false
+      }
+    ]
+  }
+}

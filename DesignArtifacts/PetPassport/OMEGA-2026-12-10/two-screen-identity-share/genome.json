@@ -1,0 +1,101 @@
+{
+  "domain": "Pure Pets Pet Passport identity and owner-controlled safe sharing.",
+  "concepts": [
+    {
+      "id": "C01-PROVENANCE-PLATE-R3",
+      "signature": {
+        "informationTopology": "One continuous identity plate followed by a compact owner-only fact index; share page pairs one exact document preview with a scope boundary.",
+        "dominantRegion": "Pet portrait and name form a single horizontal editorial anchor with provenance integrated at the lower edge.",
+        "navigationFocusModel": "Existing header back plus local page navigation; care remains the single primary bottom action and edit/share remain visible secondary actions.",
+        "disclosureStrategy": "Profile identity is visually distinct from owner-reported birth/sex; share page explicitly separates included public projection from excluded private data.",
+        "signatureInteraction": "The same document image is previewed and then handed unchanged to UIActivityViewController.",
+        "motionModel": "Native page transition only; no custom flip, parallax or perpetual motion.",
+        "stateRecoveryModel": "Existing private load/error/retry remains in place; a missing portrait uses the current neutral paw placeholder; invalid session exits the folio.",
+        "adaptationModel": "The horizontal portrait/title plate collapses to a vertical stack at AX sizes; fact index and actions reflow and scroll."
+      },
+      "mechanisms": [
+        "single-provenance-plate — Reduces duplicated card boundaries while making pet recognition and owner-reported provenance visible in one reading path."
+      ]
+    },
+    {
+      "id": "C02-PORTRAIT-COVER",
+      "signature": {
+        "informationTopology": "Portrait hero first, identity metadata second, personal facts third; share card is image-first with an identity footer.",
+        "dominantRegion": "Large photographic crop occupying roughly two-fifths of the identity viewport.",
+        "navigationFocusModel": "Scroll-led vertical cover; actions form a visible horizontal rail beneath the cover.",
+        "disclosureStrategy": "Owner-reported fields remain in a compact facts area; the shared document omits those private facts.",
+        "signatureInteraction": "The pet portrait acts as the visual cover and anchors the share card crop.",
+        "motionModel": "Native image appearance and page navigation; no animated cover opening.",
+        "stateRecoveryModel": "Stable portrait placeholder preserves image geometry when missing; private fields keep independent loading/error states.",
+        "adaptationModel": "At AX sizes the cover image moves above all text; image height reduces only within an accessible minimum and text never overlays the photo."
+      },
+      "mechanisms": [
+        "portrait-cover — Makes the pet rather than the form fields the first recognition anchor."
+      ]
+    },
+    {
+      "id": "C03-IDENTITY-LEDGER",
+      "signature": {
+        "informationTopology": "A continuous row-based ledger replaces cards; each fact is label/value pair with a shared vertical rhythm.",
+        "dominantRegion": "Compact portrait/name header; repeated ruled rows become the main content region.",
+        "navigationFocusModel": "Single vertical scroll with stable bottom action; secondary actions follow the ledger.",
+        "disclosureStrategy": "Each owner-reported field carries a source label; share screen repeats a compact list of included and excluded data.",
+        "signatureInteraction": "The user scans a consistent label/value ledger and opens the exact document preview from one explicit action.",
+        "motionModel": "No custom motion beyond native page transition and pressed states.",
+        "stateRecoveryModel": "Each row independently renders loading, not-added or retry states without collapsing the ledger.",
+        "adaptationModel": "Rows stack label above value at AX sizes and maintain natural Arabic line wrapping."
+      },
+      "mechanisms": [
+        "ruled-identity-ledger — Improves scanning and reduces card-wall visual noise without adding new navigation."
+      ]
+    },
+    {
+      "id": "C04-PASSPORT-DOSSIER",
+      "signature": {
+        "informationTopology": "Vertical document spine separates identity labels from values; share preview repeats the same dossier edge.",
+        "dominantRegion": "A narrow vertical spine plus a document sheet occupying the remaining width.",
+        "navigationFocusModel": "Existing header and bottom CTA; spine is a static index and never becomes hidden navigation.",
+        "disclosureStrategy": "Provenance sits in the page-edge rail and share preview lists excluded private fields.",
+        "signatureInteraction": "The document edge creates a persistent visual reference between identity and share pages.",
+        "motionModel": "No 3D page turn; only a subtle native transition between local pages.",
+        "stateRecoveryModel": "The spine remains stable while content rows show loading, retry or not-added states.",
+        "adaptationModel": "At narrow/AX sizes the spine collapses into a top label; all content becomes one column."
+      },
+      "mechanisms": [
+        "static-dossier-spine — Creates a shared document grammar across identity and share pages without adding interactive controls."
+      ]
+    },
+    {
+      "id": "C05-SOURCE-LAYERS",
+      "signature": {
+        "informationTopology": "Two provenance layers: public identity data and owner-reported private data; share page maps to shared and excluded data.",
+        "dominantRegion": "Two vertically stacked zones with different source semantics rather than a single document card.",
+        "navigationFocusModel": "Existing vertical scroll and pinned primary action; edit/share are secondary actions below the layers.",
+        "disclosureStrategy": "Strong explicit split between public profile and owner-only fields; share page visualizes the boundary.",
+        "signatureInteraction": "A paired source-boundary comparison teaches what is and is not shared.",
+        "motionModel": "No motion needed; provenance is understood through stable layout and text.",
+        "stateRecoveryModel": "Each layer preserves independent loading and failure; one source failure never appears as empty data.",
+        "adaptationModel": "Both layers stack and expand naturally for Arabic and AX sizes; no side-by-side columns."
+      },
+      "mechanisms": [
+        "provenance-layering — Makes the public/private boundary understandable before a user shares."
+      ]
+    },
+    {
+      "id": "C06-SHARE-STUDIO",
+      "signature": {
+        "informationTopology": "Compact identity summary with a clear route to a share-first screen; share screen is organized around preview then scope then action.",
+        "dominantRegion": "Large exact share document occupies most of the share viewport.",
+        "navigationFocusModel": "Identity remains a quick index; share page has one primary action and explicit Back.",
+        "disclosureStrategy": "A fixed preview is accompanied by included/excluded scope text, never toggles.",
+        "signatureInteraction": "The user reviews the exact image then invokes the system share sheet.",
+        "motionModel": "Native push-like local page transition; no animated document transforms.",
+        "stateRecoveryModel": "If share image generation fails, show a stable retry state and do not open an empty sheet.",
+        "adaptationModel": "The preview scales to fit width; included/excluded text remains scrollable above the pinned action."
+      },
+      "mechanisms": [
+        "exact-share-proof-stage — Makes the fixed share contract visible and reduces uncertainty before opening the native sheet."
+      ]
+    }
+  ]
+}

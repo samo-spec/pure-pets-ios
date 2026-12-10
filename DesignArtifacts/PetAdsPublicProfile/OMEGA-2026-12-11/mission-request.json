@@ -1,0 +1,56 @@
+{
+  "target": "Pure Pets iOS — Public Pet Ad Owner profile hero and verified owner rating actions; Create Adoption form accent mapping",
+  "domain": "Pet marketplace owner identity, trust, direct contact, verified marketplace reviews, and adoption listing creation",
+  "purpose": "Make a pet-ad owner's public profile a clear trust and contact surface, while keeping the adoption listing composer visually identified by the existing adoption accent rather than the global brand pink.",
+  "primaryOutcome": "A visitor can identify a pet-ad owner, start a direct conversation, understand genuine verified marketplace ratings, and submit an eligible owner review; the adoption form uses only the adoption accent for its local accent treatment.",
+  "mode": "redesign",
+  "kind": "redesign",
+  "profile": "OMEGA",
+  "platform": "ios",
+  "risk": "high",
+  "uncertainty": "medium",
+  "budgetMinutes": 90,
+  "sourceEvidenceIds": [
+    "public-profile-viewer-source",
+    "public-user-profile-projection",
+    "pet-ad-owner-chat-bridge",
+    "provider-review-eligibility-and-submit-contract",
+    "provider-review-aggregate-contract",
+    "adoption-form-accent-token",
+    "adoption-form-iphone-and-ipad-layout",
+    "arabic-english-localization",
+    "connected-iphone-build-policy"
+  ],
+  "constraints": [
+    "Redesign only the top public owner profile area and top bar; preserve the public ads section, its existing Universal Cell cards, query, states, and canonical pet-ad viewer route.",
+    "Add a primary Message Owner action using the existing authenticated direct-chat bridge and owner UID; do not expose phone, email, address, or private UsersCol profile fields.",
+    "Add a Rate Owner action using only the existing getProviderReviewEligibility and submitProviderReview callables; a review may be submitted only when the backend reports a verified qualifying marketplace purchase.",
+    "Show owner rating and review count only from the existing verified provider-review aggregate; never fabricate a score, count, or eligibility.",
+    "Do not add an Add Owner, Follow Owner, or contact-list feature.",
+    "Preserve signed-out sign-in recovery, self-rating prohibition, duplicate-review update behavior, loading, failure and success feedback.",
+    "Keep all profile identity reads restricted to PublicUserProfiles; the direct-chat bridge may resolve the recipient through its existing authenticated chat path only after the user explicitly taps Message Owner.",
+    "On AddAdoptPetScreen.swift only, replace AdoptFormChrome.accent's global brand primary mapping with UIColor.ppAdoptionAccent; do not change global design tokens, other screens, the adoption primary/ink colors, semantic success/warning colors, or ad-creation backend behavior.",
+    "Preserve Arabic RTL, English LTR, Beiruti typography, Dynamic Type, VoiceOver, Reduce Motion, light/dark appearance, and all existing form workflows.",
+    "No Firestore schema, security rules, Cloud Functions, callable behavior, indexes, admin controls, deployment, commit, or push changes.",
+    "Preserve all pre-existing uncommitted work; do not reset, revert, or overwrite unrelated changes."
+  ],
+  "preservedContracts": [
+    "PPPublicUserProfileStore owns public profile and public ad loading state.",
+    "Public identity remains sourced only from PublicUserProfiles.",
+    "PetAdManager.fetchPublicVisibleAds(userID:) and the existing public eligibility policy remain authoritative for profile posts.",
+    "PPPetAdViewerLegacyBridge.fetchOwner(id:completion:) and openChat(for:from:completion:) remain the only chat route for the pet-ad owner.",
+    "getProviderReviewEligibility enforces account validity, self-review prohibition, and verified qualifying purchase eligibility.",
+    "submitProviderReview enforces an integer rating from 1 through 5 and a verified qualifying purchase; the existing providerReviews aggregate remains authoritative.",
+    "PPPublicProfileHostingController remains a dedicated public other-user profile viewer, not the editable self-profile or provider storefront.",
+    "AddAdoptPetScreen.swift remains the existing iPhone/iPad adoption form with its current store, draft, media, picker and submission contracts.",
+    "No backend or production changes are in scope."
+  ],
+  "capabilities": {
+    "modelReasoning": true,
+    "imageInspection": true,
+    "renderer": false,
+    "nativeBuild": false,
+    "deviceRuntime": false,
+    "independentAgents": false
+  }
+}

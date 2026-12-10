@@ -1,0 +1,94 @@
+[
+  {
+    "name": "apex_orchestration_checkpoint",
+    "description": "Verify ordered, byte-bound handoff records; indicate a required manual model switch. Never certify model identity or target.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "checkpoint": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "checkpoint"
+      ]
+    }
+  },
+  {
+    "name": "apex_implementation_gate",
+    "description": "Require the APEX phase checkpoint and inherited native invention gate for the same material mission. Advisory, never editing authorization.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "checkpoint": {
+          "type": "object"
+        },
+        "portfolio": {
+          "type": "object"
+        },
+        "synthesis": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "checkpoint",
+        "portfolio",
+        "synthesis"
+      ]
+    }
+  },
+  {
+    "name": "analyze_paradigm_genome",
+    "description": "V10 Paradigm Genome: compare the eight structural design signatures and causal mechanisms of proposed concepts, detect style-only duplicates and report unverified market originality.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "genome": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "genome"
+      ]
+    }
+  },
+  {
+    "name": "evaluate_invention_portfolio",
+    "description": "Read-only adaptive concept assessment: structural divergence, conventional-pattern hints, independent qualitative product judgment, feasibility, and diminishing-value convergence.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "portfolio": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "portfolio"
+      ]
+    }
+  },
+  {
+    "name": "synthesize_invention",
+    "description": "Read-only synthesis of selected, independently eligible design mechanisms. Rejects incompatible mechanisms, duplicate contributions, and competing state/navigation owners.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "portfolio": {
+          "type": "object"
+        },
+        "synthesis": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "portfolio",
+        "synthesis"
+      ]
+    }
+  }
+]

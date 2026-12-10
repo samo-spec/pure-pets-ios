@@ -65,6 +65,21 @@ class MenuContract(unittest.TestCase):
         self.assertIn(".accessibilityHint", activity_tile)
         self.assertNotIn(".background(Color.ppMenuCardSurface", activity_tile)
 
+    def test_profile_shortcut_titles_only_shift_in_horizontal_rail(self):
+        shortcut = SOURCE.split("private func profileShortcutButton(", 1)[1].split("private func profileSectionHeader", 1)[0]
+        stacked = shortcut.split("if stacked {", 1)[1].split("} else {", 1)[0]
+        horizontal = shortcut.split("} else {", 1)[1].split(".frame(minWidth: 66", 1)[0]
+        self.assertNotIn(".offset(y:", stacked)
+        self.assertIn("label.multilineTextAlignment(.center)", horizontal)
+        self.assertIn(".frame(minHeight: 34, alignment: .top)", horizontal)
+        self.assertIn(".offset(y: PPSpace.xs)", horizontal)
+        self.assertLess(
+            horizontal.index("label.multilineTextAlignment(.center)"),
+            horizontal.index(".offset(y: PPSpace.xs)"),
+        )
+        self.assertEqual(horizontal.count(".offset(y:"), 1)
+        self.assertIn(".frame(minWidth: 66, maxWidth: .infinity, minHeight: 76)", shortcut)
+
     def test_preference_rows_reflow_and_explain_next_action(self):
         row = SOURCE.split("private struct PPUserMenuPreferenceRow: View", 1)[1].split("struct PPUserMenuPhoneView:", 1)[0]
         self.assertIn("typeSize >= .xxLarge", row)

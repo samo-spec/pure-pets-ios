@@ -26,10 +26,16 @@ class ProviderAtlasContract(unittest.TestCase):
     def test_routing_and_commerce_contracts(self):
         self.assertIn("categoryIdentifier: store.categoryIdentifier", DIRECTORY)
         self.assertIn("items: record.items as NSArray", DIRECTORY)
-        for text in ("PPUniversalCardView(", "store.cartRevision", "onCart()", "onMessage()",
+        for text in ("PPUniversalCardView(", "store.legacyCartIdentity", "onCart()", "onMessage()",
                      "store.rateActionDisabled", "store.shouldShowRateAction",
                      'httpsCallable("submitProviderReview")', "store.submitRating()"):
             self.assertIn(text, SELLER)
+
+    def test_modern_grid_preserves_identity_on_cart_updates(self):
+        self.assertNotIn('.id(store.cartRevision)', SELLER)
+        self.assertIn('if cartCount != nextCount', SELLER)
+        self.assertIn('ForEach(items, id: \.accessoryID)', SELLER)
+        self.assertIn('store.refreshCartQuantity()', (APP / 'MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellSwiftUI.swift').read_text())
 
     def test_rating_form_and_accessibility(self):
         sheet = SELLER.split("private struct PPSellerProfileRatingSheet: View", 1)[1].split("@objc(SellerProfileVC)", 1)[0]

@@ -1139,7 +1139,7 @@ PHPickerViewControllerDelegate>
         [rail.trailingAnchor constraintEqualToAnchor:scroller.contentLayoutGuide.trailingAnchor],
         [rail.heightAnchor constraintEqualToAnchor:scroller.frameLayoutGuide.heightAnchor],
         [rail.widthAnchor constraintGreaterThanOrEqualToAnchor:scroller.frameLayoutGuide.widthAnchor],
-        [scroller.heightAnchor constraintGreaterThanOrEqualToConstant:56],
+        [scroller.heightAnchor constraintGreaterThanOrEqualToConstant:48],
         equalWidth
     ]];
     self.heroCardView = header; // Compatibility anchor for existing collection layout.
@@ -2318,17 +2318,17 @@ PHPickerViewControllerDelegate>
     indicator.userInteractionEnabled = NO;
     [button addSubview:labels];
     [button addSubview:indicator];
-    button.layer.cornerRadius = 15.0;
+    button.layer.cornerRadius = 14.0;
     button.layer.cornerCurve = kCACornerCurveContinuous;
-    button.layer.borderWidth = 1.0;
+    button.layer.borderWidth = 0.0;
     button.layer.masksToBounds = YES;
     button.backgroundColor = UIColor.clearColor;
     [button pp_setBorderColor:UIColor.clearColor];
     [NSLayoutConstraint activateConstraints:@[
         [button.widthAnchor constraintGreaterThanOrEqualToConstant:64],
-        [button.heightAnchor constraintGreaterThanOrEqualToConstant:48],
-        [labels.topAnchor constraintGreaterThanOrEqualToAnchor:button.topAnchor constant:7],
-        [labels.bottomAnchor constraintLessThanOrEqualToAnchor:button.bottomAnchor constant:-7],
+        [button.heightAnchor constraintGreaterThanOrEqualToConstant:44],
+        [labels.topAnchor constraintGreaterThanOrEqualToAnchor:button.topAnchor constant:5],
+        [labels.bottomAnchor constraintLessThanOrEqualToAnchor:button.bottomAnchor constant:-5],
         [labels.centerYAnchor constraintEqualToAnchor:button.centerYAnchor],
         [labels.centerXAnchor constraintEqualToAnchor:button.centerXAnchor],
         [labels.leadingAnchor constraintGreaterThanOrEqualToAnchor:button.leadingAnchor constant:12],
@@ -2336,7 +2336,7 @@ PHPickerViewControllerDelegate>
         [indicator.centerXAnchor constraintEqualToAnchor:button.centerXAnchor],
         [indicator.bottomAnchor constraintEqualToAnchor:button.bottomAnchor],
         [indicator.widthAnchor constraintEqualToAnchor:headline.widthAnchor],
-        [indicator.heightAnchor constraintEqualToConstant:3]
+        [indicator.heightAnchor constraintEqualToConstant:2]
     ]];
     button.isAccessibilityElement = YES;
     button.accessibilityLabel = title;
@@ -2421,13 +2421,12 @@ PHPickerViewControllerDelegate>
     UIImageView *icon = [self pp_segmentIconViewForButton:button];
     name.textColor = selected ? UIColor.ppAccentText : UIColor.ppTextSecondary;
     icon.tintColor = name.textColor;
-    UIColor *selectedFill = [UIColor.ppAccentText colorWithAlphaComponent:0.085];
-    UIColor *selectedBorder = [UIColor.ppAccentText colorWithAlphaComponent:0.22];
+    UIColor *selectedFill = [UIColor.ppAccentText colorWithAlphaComponent:0.10];
     void (^changes)(void) = ^{
         button.backgroundColor = selected ? selectedFill : UIColor.clearColor;
-        [button pp_setBorderColor:selected ? selectedBorder : UIColor.clearColor];
-        button.layer.borderWidth = selected ? 1.0 : 0.0;
-        rail.alpha = 0.0; // Selection is carried by the whole capsule, not an underline.
+        [button pp_setBorderColor:UIColor.clearColor];
+        button.layer.borderWidth = 0.0;
+        rail.alpha = 0.0; // Selection is carried by the borderless capsule, not an underline.
     };
     if (!animated || UIAccessibilityIsReduceMotionEnabled()) changes();
     else [UIView animateWithDuration:0.20 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction animations:changes completion:nil];

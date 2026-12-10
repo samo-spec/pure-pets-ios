@@ -1,0 +1,65 @@
+{
+  "id": "C01-PROVENANCE-PLATE-R3",
+  "name": "Provenance Plate",
+  "composition": "One continuous portrait-led passport plate, then a compact two-column identity index and one paired secondary-action rail; the share screen repeats the same paper language around the exact share artifact and a visible included/kept-private boundary.",
+  "artDirection": "Warm porcelain as a single document surface, a strong Beiruti name, restrained PP raspberry only for the primary action and small source accent, generous image scale, hairline separators rather than stacked generic cards.",
+  "interaction": "Identity actions are visible together; the share page is a fixed preview, not an editor. The preview bitmap is the exact image passed to the native share sheet.",
+  "colorMaterial": "PP warm porcelain, white surface, ink text and restrained raspberry action; no glass, gradient mesh or decorative badge.",
+  "antiGenericity": {
+    "productSpecificSignals": [
+      "Owner-reported provenance is placed inside the identity plate, not inferred from color.",
+      "The share boundary mirrors the exact current allowlist and the actual renderer output.",
+      "Pet portrait and identity fields are derived from the existing pet profile and private owner read."
+    ]
+  },
+  "structuralSignature": {
+    "informationTopology": "One continuous identity plate followed by a compact owner-only fact index; share page pairs one exact document preview with a scope boundary.",
+    "dominantRegion": "Pet portrait and name form a single horizontal editorial anchor with provenance integrated at the lower edge.",
+    "navigationFocusModel": "Existing header back plus local page navigation; care remains the single primary bottom action and edit/share remain visible secondary actions.",
+    "disclosureStrategy": "Profile identity is visually distinct from owner-reported birth/sex; share page explicitly separates included public projection from excluded private data.",
+    "signatureInteraction": "The same document image is previewed and then handed unchanged to UIActivityViewController.",
+    "motionModel": "Native page transition only; no custom flip, parallax or perpetual motion.",
+    "stateRecoveryModel": "Existing private load/error/retry remains in place; a missing portrait uses the current neutral paw placeholder; invalid session exits the folio.",
+    "adaptationModel": "The horizontal portrait/title plate collapses to a vertical stack at AX sizes; fact index and actions reflow and scroll."
+  },
+  "invention": {
+    "hypothesis": "A single passport plate can make pet recognition immediate while reducing the generic two-card feeling and making the source of private details explicit.",
+    "counterfactual": "Remove the separate identity card wall and stop treating share as a blank preview page; use one coherent document grammar across both screens.",
+    "crossDomainTransfer": "Borrow the hierarchy of an editorial identity document: portrait and name establish identity, an index carries facts, and a disclosure footer states provenance; stop before implying an official credential.",
+    "falsificationTest": "In a 5-second glance test, users should identify the pet and find care/edit/share without scanning two cards; in a share review, users should correctly state which fields leave the device.",
+    "mechanisms": [
+      {
+        "id": "single-provenance-plate",
+        "stateOwner": "Existing PPPetPassportFolioScreen local Page state, PPPetPassportFolioStore, and PPPetPassportPresentationStore; no new state owner.",
+        "navigationOwner": "Existing UIKit PPPetPassportFolioHostingController and PPPetProfilesViewController navigation stack.",
+        "userBenefit": "Reduces duplicated card boundaries while making pet recognition and owner-reported provenance visible in one reading path.",
+        "nativePrimitive": "SwiftUI VStack/HStack/ScrollView, semantic Button, safeAreaInset, and the existing UIKit UIActivityViewController.",
+        "integrationSeam": "Replace only identityPage and sharePage composition; retain existing data stores, action closures, page enum, bottomAction and share-card image ownership.",
+        "availability": "All required SwiftUI/UIKit primitives, PP semantic colors, Beiruti font roles, and source models already exist in the consumer iOS target.",
+        "fallback": "At AX sizes, reflow the portrait, title, fact rows and action rail into a single column; retain native scrolling and the pinned primary action.",
+        "validation": "Build on the connected iPhone; capture RTL/LTR and light/dark; inspect AX reflow; verify preview UIImage identity equals the activity item.",
+        "sourceEvidenceIds": [
+          "passport-folio-view",
+          "passport-share-card-renderer",
+          "passport-session-and-private-read",
+          "pet-profile-model",
+          "pp-design-system-and-fonts",
+          "passport-ar-en-localization",
+          "baseline-identity-screenshot",
+          "baseline-share-preview-screenshot",
+          "previous-native-device-review"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      }
+    ],
+    "feasibility": {
+      "status": "feasible",
+      "deploymentCompatibility": "Pure SwiftUI composition inside the existing hosting controller; no project target, dependency or backend change.",
+      "performance": "One portrait and one bounded rendered share bitmap; no continuous animation or additional network work.",
+      "stateAndConcurrency": "Existing stores and page state remain sole owners; share bitmap is regenerated from current pet/session data.",
+      "accessibilityAndRtl": "Logical leading/trailing layout, Beiruti typography, semantic controls, source text, AX reflow and no gesture-only actions.",
+      "rollback": "Revert the two page builders and renderer presentation while preserving the existing store/navigation implementation."
+    }
+  }
+}

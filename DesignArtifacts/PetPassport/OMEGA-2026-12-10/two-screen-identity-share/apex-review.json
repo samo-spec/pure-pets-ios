@@ -1,0 +1,127 @@
+{
+  "valid": false,
+  "strategy": {
+    "id": "caaeab67b9fed7864948a1e64ba0e96712da3149f72461bd4028c261bbe623d1",
+    "tier": "SOVEREIGN",
+    "budgetStatus": "WITHIN_DECLARED_BUDGET",
+    "creativeLenses": [
+      "first-principles",
+      "category-invention",
+      "cross-domain-transfer",
+      "art-direction",
+      "optical-composition",
+      "typography",
+      "signature-interaction",
+      "native-craft",
+      "accessibility",
+      "adversarial-critique"
+    ],
+    "profile": "adaptive-invention",
+    "minimumConcepts": 6,
+    "maximumConcepts": 10,
+    "maximumRounds": 4,
+    "minimumRounds": 3,
+    "supremeRequired": true,
+    "maximumCorrectionPasses": 3,
+    "batchSize": 2,
+    "structuralDifferenceMinimum": 2,
+    "operators": [
+      "first-principles",
+      "counterfactual",
+      "cross-domain",
+      "spatial-behavioral",
+      "adversarial",
+      "synthesis"
+    ],
+    "hardGates": [
+      "usefulness",
+      "productSpecificity",
+      "discoverability",
+      "accessibilityAndRtl",
+      "implementationFeasibility",
+      "preservedContracts",
+      "recovery",
+      "meaningfulMotion"
+    ],
+    "stopPolicy": "Challenge the first viable direction against distinct task mechanisms and the creative lenses. Converge only with substantive comparative tradeoffs and diminished value; report unresolved gates at budget bounds."
+  },
+  "portfolioSha256": "1cad3fd38c92743e5e8bac9355bd70364b1f6ff5735e08d092c7bf8aca124d3d",
+  "eligibleConceptIds": [
+    "C01-PROVENANCE-PLATE-R3",
+    "C03-IDENTITY-LEDGER",
+    "C05-SOURCE-LAYERS",
+    "C06-SHARE-STUDIO"
+  ],
+  "selectedConceptId": "C01-PROVENANCE-PLATE-R3",
+  "readyForImplementation": false,
+  "nextAction": "EXPLORE_REMAINING_UNCERTAINTY",
+  "creativeQuality": {
+    "status": "BLOCKED/UNVERIFIED",
+    "readyForPrototype": false,
+    "metrics": {
+      "controls": 3,
+      "contrastPairs": 5,
+      "lensCoverage": 10,
+      "distinctJourneys": 6
+    },
+    "issues": [
+      "Packet must bind the selected concept and declared source evidence"
+    ],
+    "sourceEvidenceResolved": false,
+    "reviewerProvenanceVerified": false,
+    "renderedQualityVerified": false,
+    "targetCertified": false,
+    "limitations": "Declared journey topology, design geometry, colors and findings only; not observed pixels, independent review, actual native layout or artistic excellence."
+  },
+  "supremeAssessment": {
+    "valid": false,
+    "status": "BLOCKED/UNVERIFIED",
+    "errors": [
+      "Packet required"
+    ],
+    "readyForReview": false,
+    "targetCertified": false
+  },
+  "convergence": {
+    "diminished": true,
+    "atBudget": false,
+    "unresolvedQuestions": []
+  },
+  "conventionalPatternHints": [
+    {
+      "conceptId": "C01-PROVENANCE-PLATE-R3",
+      "id": "fashion-material",
+      "severity": "review",
+      "kind": "STATIC_HINT",
+      "observation": "A conventional motif is proposed. Judge its domain benefit, discoverability, and alternatives; a familiar pattern can still be the right choice."
+    }
+  ],
+  "selectionBasis": "Independent comparative judgment plus non-negotiable product/native gates; no numeric artistic ranking.",
+  "executionGate": "ADVISORY_ONLY",
+  "judgmentProvenanceVerified": false,
+  "sourceEvidenceResolved": false,
+  "implementationAuthorized": false,
+  "proofBoundary": "ADVISORY_MODEL_OR_HUMAN_DECISIONS_AND_STRUCTURAL_FEASIBILITY_NOT_ARTISTIC_OR_RUNTIME_CERTIFICATION",
+  "targetCertified": false,
+  "errors": [
+    "Packet required",
+    "Inherited invention and composition gates must pass",
+    "Craft packet and explicit native platform required",
+    "Duplicate behavioral topology after collapsing decorative path steps",
+    "Every pair requires a structured mechanism comparison"
+  ],
+  "craftAssessment": {
+    "valid": false,
+    "errors": [
+      "Craft packet and explicit native platform required"
+    ],
+    "metrics": [],
+    "targetCertified": false,
+    "renderedQualityVerified": false,
+    "sourceEvidenceResolved": false,
+    "status": "BLOCKED/UNVERIFIED"
+  },
+  "readyForEvidence": false,
+  "status": "BLOCKED/UNVERIFIED",
+  "readOnly": true
+}

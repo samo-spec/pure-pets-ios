@@ -1,0 +1,270 @@
+{
+  "valid": true,
+  "domain": "Pure Pets Pet Passport identity and owner-controlled safe sharing.",
+  "pairs": [
+    {
+      "conceptA": "C01-PROVENANCE-PLATE-R3",
+      "conceptB": "C02-PORTRAIT-COVER",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "C01-PROVENANCE-PLATE-R3",
+      "conceptB": "C03-IDENTITY-LEDGER",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "C01-PROVENANCE-PLATE-R3",
+      "conceptB": "C04-PASSPORT-DOSSIER",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "C01-PROVENANCE-PLATE-R3",
+      "conceptB": "C05-SOURCE-LAYERS",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "C01-PROVENANCE-PLATE-R3",
+      "conceptB": "C06-SHARE-STUDIO",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "C02-PORTRAIT-COVER",
+      "conceptB": "C03-IDENTITY-LEDGER",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "C02-PORTRAIT-COVER",
+      "conceptB": "C04-PASSPORT-DOSSIER",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "C02-PORTRAIT-COVER",
+      "conceptB": "C05-SOURCE-LAYERS",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "C02-PORTRAIT-COVER",
+      "conceptB": "C06-SHARE-STUDIO",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "C03-IDENTITY-LEDGER",
+      "conceptB": "C04-PASSPORT-DOSSIER",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "C03-IDENTITY-LEDGER",
+      "conceptB": "C05-SOURCE-LAYERS",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "C03-IDENTITY-LEDGER",
+      "conceptB": "C06-SHARE-STUDIO",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "C04-PASSPORT-DOSSIER",
+      "conceptB": "C05-SOURCE-LAYERS",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "C04-PASSPORT-DOSSIER",
+      "conceptB": "C06-SHARE-STUDIO",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "C05-SOURCE-LAYERS",
+      "conceptB": "C06-SHARE-STUDIO",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    }
+  ],
+  "structuralDiversitySatisfied": true,
+  "marketNoveltyVerified": false,
+  "limitations": [
+    "Comparisons are between supplied concepts, not against market products or art history.",
+    "Synonymic or paraphrased descriptions can evade textual matching; independent semantic and rendered review is required."
+  ],
+  "targetCertified": false,
+  "errors": [],
+  "readOnly": true
+}

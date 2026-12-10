@@ -1,0 +1,25 @@
+{
+  "baseConceptId": "C01-PROVENANCE-PLATE-R3",
+  "contributions": [
+    {
+      "conceptId": "C01-PROVENANCE-PLATE-R3",
+      "mechanismId": "single-provenance-plate",
+      "compatibilityRationale": "Retains the selected pet-recognition and compact identity composition without changing UIKit navigation, the existing Page owner, or the data stores."
+    },
+    {
+      "conceptId": "C05-SOURCE-LAYERS",
+      "mechanismId": "provenance-layering",
+      "compatibilityRationale": "Separates owner-entered birth date and sex from the public pet identity surface; it reuses the existing private passport store and does not expose new fields."
+    },
+    {
+      "conceptId": "C06-SHARE-STUDIO",
+      "mechanismId": "exact-share-proof-stage",
+      "compatibilityRationale": "Clarifies the fixed allowlist and private-data boundary while reusing the existing renderer and the same UIImage for preview and native activity payload."
+    }
+  ],
+  "coherenceReview": {
+    "status": "unverified",
+    "observation": "The concept synthesis was reviewed sequentially. No independent reviewer or agent is available in the connected host, so this is not independent coherence certification.",
+    "reviewerId": "sequential-adversarial-critique-reviewer"
+  }
+}

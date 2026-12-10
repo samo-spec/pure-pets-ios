@@ -6841,6 +6841,9 @@
 "passport_folio_share_title" = "معاينة المشاركة";
 "passport_folio_share_preview" = "معاينة ما ستشاركه";
 "passport_folio_share_intro" = "راجع هذه البيانات قبل فتح خيارات المشاركة.";
+"passport_folio_owner_details" = "تفاصيل أضافها المالك";
+"passport_folio_share_includes" = "سيظهر في المشاركة";
+"passport_folio_share_private_title" = "يبقى خاصًا";
 "passport_folio_share_exclusions" = "تُستبعد الملاحظات الخاصة وسجل الرعاية وأرقام التعريف وبيانات الحساب.";
 "passport_folio_share_action" = "فتح خيارات المشاركة";
 

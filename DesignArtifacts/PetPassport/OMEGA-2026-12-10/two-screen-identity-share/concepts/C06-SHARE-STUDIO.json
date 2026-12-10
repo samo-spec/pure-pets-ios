@@ -1,0 +1,65 @@
+{
+  "id": "C06-SHARE-STUDIO",
+  "name": "Share Studio",
+  "composition": "Identity is compact and action-oriented; the share page becomes the main presentation stage with a large exact document preview, concise inclusion list and a single privacy boundary.",
+  "artDirection": "Minimal, confident document stage; one large visual object, one reading path and low-noise controls.",
+  "interaction": "The preview is the central task; the bottom action opens the native share sheet. No field editing or toggles.",
+  "colorMaterial": "Neutral canvas, warm document paper, PP raspberry action; no extra decorative surface.",
+  "antiGenericity": {
+    "productSpecificSignals": [
+      "Preview and activity payload use the same rendered UIImage.",
+      "Share scope reflects the existing allowlist and private-data exclusions.",
+      "No share customization is promised without a source-backed selection model."
+    ]
+  },
+  "structuralSignature": {
+    "informationTopology": "Compact identity summary with a clear route to a share-first screen; share screen is organized around preview then scope then action.",
+    "dominantRegion": "Large exact share document occupies most of the share viewport.",
+    "navigationFocusModel": "Identity remains a quick index; share page has one primary action and explicit Back.",
+    "disclosureStrategy": "A fixed preview is accompanied by included/excluded scope text, never toggles.",
+    "signatureInteraction": "The user reviews the exact image then invokes the system share sheet.",
+    "motionModel": "Native push-like local page transition; no animated document transforms.",
+    "stateRecoveryModel": "If share image generation fails, show a stable retry state and do not open an empty sheet.",
+    "adaptationModel": "The preview scales to fit width; included/excluded text remains scrollable above the pinned action."
+  },
+  "invention": {
+    "hypothesis": "A dedicated presentation stage can make sharing more confident by showing the exact artifact and its privacy boundary before the system sheet.",
+    "counterfactual": "Remove secondary cards and let the actual share artifact become the central content rather than a thumbnail inside a generic page.",
+    "crossDomainTransfer": "Borrow a print-proof review stage from publishing; stop before adding crop, edit or export options that the product does not support.",
+    "falsificationTest": "If users believe the preview is editable or if the actual shared bitmap differs from the displayed image, the concept fails.",
+    "mechanisms": [
+      {
+        "id": "exact-share-proof-stage",
+        "stateOwner": "Existing PPPetPassportFolioScreen local Page state, PPPetPassportFolioStore, and PPPetPassportPresentationStore; no new state owner.",
+        "navigationOwner": "Existing UIKit PPPetPassportFolioHostingController and PPPetProfilesViewController navigation stack.",
+        "userBenefit": "Makes the fixed share contract visible and reduces uncertainty before opening the native sheet.",
+        "nativePrimitive": "SwiftUI VStack/HStack/ScrollView, semantic Button, safeAreaInset, and the existing UIKit UIActivityViewController.",
+        "integrationSeam": "Recompose sharePage around the existing shareCard state and presentShareSheet; keep the exact same UIImage in preview and activityItems.",
+        "availability": "All required SwiftUI/UIKit primitives, PP semantic colors, Beiruti font roles, and source models already exist in the consumer iOS target.",
+        "fallback": "At AX sizes, reflow the portrait, title, fact rows and action rail into a single column; retain native scrolling and the pinned primary action.",
+        "validation": "Compare pixel-identical preview and activity payload source; test missing image, empty name, auth loss and cancellation.",
+        "sourceEvidenceIds": [
+          "passport-folio-view",
+          "passport-share-card-renderer",
+          "passport-session-and-private-read",
+          "pet-profile-model",
+          "pp-design-system-and-fonts",
+          "passport-ar-en-localization",
+          "baseline-identity-screenshot",
+          "baseline-share-preview-screenshot",
+          "previous-native-device-review"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      }
+    ],
+    "feasibility": {
+      "status": "feasible",
+      "deploymentCompatibility": "Existing share renderer and UIActivityViewController are reused; no new export service.",
+      "performance": "One bounded UIImage render per current pet; avoid repeated regeneration while the screen is stable.",
+      "stateAndConcurrency": "Existing shareCard state and session guard remain authoritative.",
+      "accessibilityAndRtl": "Strong single action and explicit disclosure; content scrolls for AX sizes.",
+      "rollback": "Restore the current sharePage content while preserving the share renderer and activity sheet."
+    }
+  }
+}

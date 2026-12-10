@@ -31,5 +31,33 @@ class GeometryContract(unittest.TestCase):
         self.assertIn("lineWidth: 1.0", dock)
         self.assertIn("horizonSignalGradient", dock)
         self.assertIn("separatorStrokeIncreasedContrastWidth", dock)
+
+    def test_home_hero_companion_rail_is_borderless_with_asymmetric_hero_corners(self):
+        rail = block(
+            SCREEN,
+            "private func discoveryQuickActionRail(_ actions: [HomeLivingCompanionAction]) -> some View {",
+            "private func discoveryRailLink(_ action: HomeLivingCompanionAction) -> some View {",
+        )
+        self.assertIn("HomeQuickActionRailShape(", rail)
+        self.assertIn("topRadius: 8", rail)
+        self.assertIn("bottomRadius: HomeVisualTokens.cardCorner", rail)
+        self.assertIn(".background {", rail)
+        self.assertIn("railShape.fill(Color.ppSecondarySurface", rail)
+        self.assertIn(".clipShape(railShape)", rail)
+        self.assertNotIn(".stroke(", rail)
+        self.assertNotIn(".strokeBorder(", rail)
+        self.assertNotIn(".overlay {", rail)
+        self.assertIn("home.livingCompanion.quickActionRail", rail)
+        self.assertIn("discoveryRailLink(action)", rail)
+        self.assertIn("Rectangle()", rail)
+        self.assertIn(".frame(width: 1, height: 38)", rail)
+        shape = block(
+            SCREEN,
+            "private struct HomeQuickActionRailShape: Shape {",
+            "/// The existing Home hero's configured position and identity remain unchanged.",
+        )
+        self.assertIn("let topRadius: CGFloat", shape)
+        self.assertIn("let bottomRadius: CGFloat", shape)
+        self.assertIn("func path(in rect: CGRect) -> Path", shape)
 if __name__ == "__main__":
     unittest.main()
