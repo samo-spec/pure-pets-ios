@@ -3282,7 +3282,7 @@ private struct PPUniversalCardRenderer: View {
         // Provider identity is part of this card's upper composition. When it is
         // visible, keep the media canvas optically balanced with matching corners.
         // Without the provider row, retain the established 4pt bottom treatment.
-        showsProductProviderEntry
+        showsCardIdentityEntry
             ? mediaTopRadius
             : PPUniversalCardMetrics.mediaCornerRadius
     }
@@ -3335,6 +3335,29 @@ private struct PPUniversalCardRenderer: View {
         showProductProviders && userShowProductProviders && productProviderAccessory != nil
     }
 
+    private var petAdAdvertiser: PetAd? {
+        guard store.context.isAdvertisement, !store.model.isSkeleton,
+              let ad = store.viewModel?.modelObject as? PetAd else { return nil }
+        let uid = ad.ownerID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !uid.isEmpty, uid.lowercased() != "unknown" else { return nil }
+        return ad
+    }
+
+    private var showsPetAdAdvertiserEntry: Bool {
+        showProductProviders && userShowProductProviders && petAdAdvertiser != nil
+    }
+
+    private var showsCardIdentityEntry: Bool {
+        showsProductProviderEntry || showsPetAdAdvertiserEntry
+    }
+
+    private var petAdAdvertiserDisplayName: String {
+        let resolved = ownerName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return resolved.isEmpty
+            ? PPPetAdLocalization.text("pet_ad_viewer_seller_role", fallback: Language.isRTL() ? "المعلن" : "Advertiser")
+            : resolved
+    }
+
     private var productProviderDisplayName: String {
         let resolved = ownerName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return resolved.isEmpty
@@ -3374,16 +3397,16 @@ private struct PPUniversalCardRenderer: View {
         // that inset from the card radius preserves the same outer top curve
         // instead of giving the image a visibly tighter, independent radius.
         let radius = max(0, cardRadius - mediaOuterInset)
-        return showsProductProviderEntry ? radius / 2 : radius
+        return showsCardIdentityEntry ? radius / 2 : radius
     }
 
     private var imageTopRadius: CGFloat {
         let radius = max(0, cardRadius - mediaOuterInset - mediaContentInset)
-        return showsProductProviderEntry ? radius / 2 : radius
+        return showsCardIdentityEntry ? radius / 2 : radius
     }
 
     private var imageBottomRadius: CGFloat {
-        showsProductProviderEntry
+        showsCardIdentityEntry
             ? imageTopRadius
             : max(0, mediaBottomRadius - mediaContentInset)
     }
@@ -3409,7 +3432,7 @@ private struct PPUniversalCardRenderer: View {
                 )
             } else {
                 VStack(spacing: 8) {
-                    if store.showsOwnerRow && !showsProductProviderEntry {
+                    if store.showsOwnerRow && !showsCardIdentityEntry {
                         ownerDetailsRow
                             .padding(.horizontal, 14)
                             .padding(.vertical, 6)
@@ -3454,7 +3477,7 @@ private struct PPUniversalCardRenderer: View {
                     reduceMotion
                         ? nil
                         : .spring(response: 0.34, dampingFraction: 0.86, blendDuration: 0.06),
-                    value: showsProductProviderEntry
+                    value: showsCardIdentityEntry
                 )
                 .animation(
                     reduceMotion
@@ -3505,7 +3528,7 @@ private struct PPUniversalCardRenderer: View {
         }
         .onAppear {
             if !isMeasuring { store.refreshFavorite() }
-            if !isMeasuring && (store.showsOwnerRow || showsProductProviderEntry) {
+            if !isMeasuring && (store.showsOwnerRow || showsCardIdentityEntry) {
                 fetchOwnerIfNeeded()
             }
         }
@@ -3519,11 +3542,11 @@ private struct PPUniversalCardRenderer: View {
             if !isMeasuring { store.refreshFavorite(force: true) }
         }
         .onChange(of: showProductProviders) { enabled in
-            guard !isMeasuring, enabled, showsProductProviderEntry else { return }
+            guard !isMeasuring, enabled, showsCardIdentityEntry else { return }
             fetchOwnerIfNeeded()
         }
         .onChange(of: userShowProductProviders) { enabled in
-            guard !isMeasuring, enabled, showsProductProviderEntry else { return }
+            guard !isMeasuring, enabled, showsCardIdentityEntry else { return }
             fetchOwnerIfNeeded()
         }
         .onChange(of: store.showsOwnerRow) { showsOwnerRow in
@@ -3536,7 +3559,7 @@ private struct PPUniversalCardRenderer: View {
             ownerRating = 0
             hasFetchedOwner = false
             isOpeningProviderProfile = false
-            if !isMeasuring && (store.showsOwnerRow || showsProductProviderEntry) {
+            if !isMeasuring && (store.showsOwnerRow || showsCardIdentityEntry) {
                 fetchOwnerIfNeeded()
             }
         }
@@ -3598,7 +3621,7 @@ private struct PPUniversalCardRenderer: View {
     /// returns the original media view unchanged to preserve existing geometry.
     @ViewBuilder
     private var providerInsetDiscoveryMedia: some View {
-        if showsProductProviderEntry {
+        if showsCardIdentityEntry {
             discoveryMedia
                 .padding(.horizontal, PPUniversalCardMetrics.productProviderMediaHorizontalInset)
         } else {
@@ -3623,8 +3646,8 @@ private struct PPUniversalCardRenderer: View {
         // this surface makes the profile entry travel with its product during
         // shelf measurement, reuse and horizontal scrolling.
         let card = VStack(spacing: 0) {
-            if showsProductProviderEntry {
-                productProviderEntryRow
+            if showsCardIdentityEntry {
+                cardIdentityEntryRow
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
                     .overlay(alignment: .bottom) {
@@ -3646,7 +3669,7 @@ private struct PPUniversalCardRenderer: View {
         let horizontal = store.layout.isHorizontal && !dynamicTypeSize.isAccessibilitySize
         let inset: CGFloat = store.model.prefersEdgeToEdgeMedia ? 0 : (store.isHomePresentation ? 3 : 4)
         let contentWidth = max(1, size.width - inset * 2)
-        let providerHeaderHeight: CGFloat = showsProductProviderEntry
+        let providerHeaderHeight: CGFloat = showsCardIdentityEntry
             ? (dynamicTypeSize.isAccessibilitySize ? 66 : 54)
             : 0
         let contentHeight = max(0, size.height - providerHeaderHeight)
@@ -3690,8 +3713,8 @@ private struct PPUniversalCardRenderer: View {
             }
         }
         let card = VStack(spacing: 0) {
-            if showsProductProviderEntry {
-                productProviderEntryRow
+            if showsCardIdentityEntry {
+                cardIdentityEntryRow
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
                     .overlay(alignment: .bottom) {
@@ -5875,6 +5898,127 @@ private struct PPUniversalCardRenderer: View {
                 if name == nil {
                     self.hasFetchedOwner = false
                 }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var cardIdentityEntryRow: some View {
+        if showsPetAdAdvertiserEntry {
+            petAdAdvertiserEntryRow
+        } else if showsProductProviderEntry {
+            productProviderEntryRow
+        }
+    }
+
+    @ViewBuilder
+    private var petAdAdvertiserEntryRow: some View {
+        if isMeasuring {
+            petAdAdvertiserEntryContent
+        } else {
+            Button(action: openPetAdAdvertiserProfile) {
+                petAdAdvertiserEntryContent
+            }
+            .buttonStyle(.plain)
+            .disabled(isOpeningProviderProfile)
+            .accessibilityLabel(
+                Text("\(petAdAdvertiserDisplayName), \(PPPetAdLocalization.text("pet_ad_viewer_seller_role", fallback: Language.isRTL() ? "المعلن" : "Advertiser"))")
+            )
+            .accessibilityHint(Text(PPPetAdLocalization.text("open_public_profile", fallback: Language.isRTL() ? "فتح الملف الشخصي العام" : "Open public profile")))
+            .accessibilityIdentifier("pp.petad.advertiser.open.\(store.model.id)")
+        }
+    }
+
+    private var petAdAdvertiserEntryContent: some View {
+        HStack(spacing: 9) {
+            petAdAdvertiserAvatar
+            VStack(alignment: .leading, spacing: 1) {
+                Text(petAdAdvertiserDisplayName)
+                    .font(.custom("Beiruti-Medium", size: providerNameFontSize))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                    .truncationMode(.tail)
+                Text(PPPetAdLocalization.text("pet_ad_viewer_seller_role", fallback: Language.isRTL() ? "المعلن" : "Advertiser"))
+                    .font(.custom("Beiruti-Medium", size: providerCaptionFontSize))
+                    .foregroundStyle(Color.ppTextTertiary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if isOpeningProviderProfile && !isMeasuring {
+                ProgressView().controlSize(.small).tint(store.palette.primary)
+            } else {
+                Image(systemName: store.isRightToLeft ? "chevron.left" : "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.ppTextTertiary)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityIdentifier("pp.petad.advertiser.profile.\(store.model.id)")
+    }
+
+    @ViewBuilder
+    private var petAdAdvertiserAvatar: some View {
+        Group {
+            if !isMeasuring,
+               let avatarString = ownerAvatarURL,
+               let url = URL(string: avatarString),
+               ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
+                AppRemoteImage(
+                    url: url,
+                    cacheKey: ownerID,
+                    displaySize: CGSize(width: 32, height: 32),
+                    contentMode: .fill,
+                    showsRetryAction: false
+                ) {
+                    petAdAdvertiserAvatarPlaceholder
+                } failurePlaceholder: {
+                    petAdAdvertiserAvatarPlaceholder
+                }
+            } else {
+                petAdAdvertiserAvatarPlaceholder
+            }
+        }
+        .frame(width: 32, height: 32)
+        .clipShape(Circle())
+        .accessibilityHidden(true)
+    }
+
+    private var petAdAdvertiserAvatarPlaceholder: some View {
+        ZStack {
+            Circle().fill(store.palette.primary.opacity(0.10))
+            Image(systemName: "person.crop.circle.fill")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(store.palette.primary)
+        }
+        .frame(width: 32, height: 32)
+    }
+
+    private func openPetAdAdvertiserProfile() {
+        guard !isOpeningProviderProfile,
+              let ad = petAdAdvertiser,
+              !ad.ownerID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+
+        let requestedCardID = store.model.id
+        let requestedOwnerID = ad.ownerID
+        isOpeningProviderProfile = true
+        DispatchQueue.main.async {
+            guard store.model.id == requestedCardID,
+                  petAdAdvertiser?.ownerID == requestedOwnerID else {
+                isOpeningProviderProfile = false
+                return
+            }
+            isOpeningProviderProfile = false
+            let presenter = AppManager.sharedInstance().topViewController()
+            let profile = PPPublicUserProfileHostingController(userID: requestedOwnerID)
+            if let navigationController = presenter.navigationController {
+                navigationController.pushViewController(profile, animated: true)
+            } else {
+                let navigation = UINavigationController(rootViewController: profile)
+                navigation.modalPresentationStyle = .fullScreen
+                presenter.present(navigation, animated: true)
             }
         }
     }

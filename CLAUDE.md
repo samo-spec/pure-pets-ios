@@ -125,3 +125,7 @@ Strings live in `Pure Pets/ar.lproj/Localizable.strings` and `Pure Pets/en.lproj
 - New CocoaPods dependencies require explicit approval before adding to `Podfile`.
 - Swift additions must be exposed with `@objc` and declared in the bridging header when called from ObjC.
 - `PPDesignTokens.h` tokens take precedence over hardcoded values. Avoid magic numbers for spacing, corners, or typography.
+
+## Mandatory iOS build authority — Xcode only
+
+For every iOS build, rebuild, clean build, test build, archive, signing/export, install-and-run workflow, use Apple Xcode exclusively (Xcode IDE or its official `xcodebuild` tool). Use Xcode's native project/workspace, scheme, configuration and destination. Never substitute SwiftPM CLI builds, direct `swiftc` compilation, third-party build systems, remote/cloud build services, or other build wrappers. If Xcode is unavailable or fails, stop and report the blocker; do not fall back to another build system. This rule applies to Users, Pro, Admin and all future iOS targets, all agents and delegated tasks. Android builds are unaffected.

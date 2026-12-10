@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CELL = (ROOT / "Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellSwiftUI.swift").read_text()
+HELPER = (ROOT / "Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellHelper.m").read_text()
+USER_H = (ROOT / "Pure Pets/MainApp/UserFiles/UsesHelpers/UserManager.h").read_text()
+USER_M = (ROOT / "Pure Pets/MainApp/UserFiles/UsesHelpers/UserManager.m").read_text()
+AD_H = (ROOT / "Pure Pets/MainApp/PetsAdsFiles/PetAdManager.h").read_text()
+AD_M = (ROOT / "Pure Pets/MainApp/PetsAdsFiles/PetAdManager.m").read_text()
+PROFILE = (ROOT / "Pure Pets/MainApp/UserFiles/PPPublicProfileOmegaPreview.swift").read_text()
+EN = (ROOT / "Pure Pets/en.lproj/Localizable.strings").read_text()
+AR = (ROOT / "Pure Pets/ar.lproj/Localizable.strings").read_text()
+
+checks = []
+def check(name, condition, detail):
+    checks.append((name, bool(condition), detail))
+
+check("both-provider-settings-required", "showProductProviders && userShowProductProviders && petAdAdvertiser != nil" in CELL,
+      "Advertiser header requires both the admin and user preference gates.")
+check("real-pet-ad-and-advertisement-context", "store.context.isAdvertisement" in CELL and "as? PetAd" in CELL,
+      "The new header is restricted to real PetAd models in advertisement contexts.")
+check("valid-owner-id", 'uid.lowercased() != "unknown"' in CELL,
+      "Missing/unknown owner IDs do not create an identity entry.")
+check("header-inside-universal-card", CELL.count("if showsCardIdentityEntry {\n                cardIdentityEntryRow") == 2,
+      "Both intrinsic and fixed discovery layouts insert the identity row inside the card above media.")
+check("legacy-owner-row-preserved-when-disabled", "if store.showsOwnerRow && !showsCardIdentityEntry" in CELL,
+      "When either preference is off, the original owner row branch remains active and layout geometry is not identity-adjusted.")
+check("product-provider-storefront-route-preserved", "private func openProductProviderProfile()" in CELL and "PPProviderStorefrontProductsViewController" in CELL,
+      "Product cards retain their existing storefront route.")
+check("pet-ad-profile-route", "PPPublicUserProfileHostingController(userID: requestedOwnerID)" in CELL,
+      "Pet-ad advertiser tap opens the dedicated public profile viewer.")
+check("public-only-card-owner-fetch", "fetchPublicProfileWithUID:uid" in HELPER and "isKindOfClass:PetAd.class" in HELPER,
+      "PetAd owner identity is resolved from the public projection, not the general other-user model fetch.")
+check("public-profile-collection-only", 'collectionWithPath:@"PublicUserProfiles"' in USER_M and "fetchPublicProfileWithUID" in USER_M,
+      "The dedicated profile method reads PublicUserProfiles directly.")
+method = USER_M.split("- (void)fetchPublicProfileWithUID:", 1)[1].split("- (BOOL)isUserLoggedIn", 1)[0]
+check("public-profile-no-private-fallback", 'collectionWithPath:@"UsersCol"' not in method,
+      "Public identity retrieval never falls back to UsersCol.")
+check("public-profile-allowlist-only", all(k in method for k in ['@"uid"', '@"displayName"', '@"about"', '@"avatarURL"', '@"countryName"', '@"countryID"']) and
+      all(k not in method for k in ['@"UserEmail"', '@"MobileNo"', '@"Addresses"', '@"permissions"', '@"claims"', '@"role"']),
+      "The returned profile record is restricted to public identity fields.")
+check("public-ads-use-existing-public-query", "fetchPublicVisibleAdsForUserID" in AD_M and "PPPublicPetAdsQuery" in AD_M and "PPPubliclyVisibleNonExpiredAds" in AD_M,
+      "Profile posts reuse the established public status/approval/visibility/expiry filter.")
+check("profile-posts-reuse-universal-card", "PPUniversalCardView(" in PROFILE and "PPUniversalCardModel(" in PROFILE,
+      "Public profile posts are rendered with the existing Universal Cell component.")
+check("profile-posts-use-canonical-viewer", "PPPetAdViewerLegacyBridge.openPetAd(ad, from: self)" in PROFILE,
+      "Opening a profile post uses the canonical pet-ad viewer route.")
+check("independent-profile-and-post-states", all(k in PROFILE for k in ["profileLoading", "profileError", "adsLoading", "adsError", "retryProfile", "retryAds"]),
+      "Profile and post loading/error/retry states are independent.")
+check("stale-callback-guards", "profileRequestID == requestID" in PROFILE and "adsRequestID == requestID" in PROFILE,
+      "Late async results cannot overwrite newer requests.")
+check("arabic-and-english-strings", all(k in EN and k in AR for k in ["public_profile_title", "public_profile_ads", "public_profile_ads_empty", "public_profile_ads_error", "public_profile_unavailable"]),
+      "Public profile states and headings are localized in both languages.")
+
+for name, passed, detail in checks:
+    print(f"{'PASS' if passed else 'FAIL'} | {name} | {detail}")
+print(f"RESULT: {sum(p for _,p,_ in checks)}/{len(checks)} passed")
+raise SystemExit(0 if all(p for _,p,_ in checks) else 1)

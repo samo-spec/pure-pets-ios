@@ -6864,3 +6864,13 @@
 "community_error_media_processing" = "Your media is still being processed. Please try again shortly.";
 "community_error_media_service" = "Media verification is temporarily unavailable. Please try again later.";
 "community_error_profile_missing" = "Your account profile could not be found. Refresh your account or contact support.";
+
+/* Public advertiser profile viewer */
+"public_profile_title" = "Public profile";
+"public_profile_loading" = "Loading public profile";
+"public_profile_unavailable" = "This public profile is unavailable";
+"public_profile_ads" = "Public ads";
+"public_profile_ads_empty" = "No public ads yet";
+"public_profile_ads_error" = "Could not load public ads";
+"try_again" = "Try again";
+"open_public_profile" = "Open public profile";

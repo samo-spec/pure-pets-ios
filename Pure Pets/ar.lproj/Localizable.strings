@@ -6849,3 +6849,13 @@
 "community_error_media_processing" = "لا تزال الوسائط قيد المعالجة. حاول مرة أخرى بعد قليل.";
 "community_error_media_service" = "التحقق من الوسائط غير متاح مؤقتًا. حاول لاحقًا.";
 "community_error_profile_missing" = "تعذر العثور على ملف حسابك. حدّث حسابك أو تواصل مع الدعم.";
+
+/* Public advertiser profile viewer */
+"public_profile_title" = "الملف الشخصي";
+"public_profile_loading" = "جارٍ تحميل الملف الشخصي";
+"public_profile_unavailable" = "هذا الملف الشخصي غير متاح";
+"public_profile_ads" = "الإعلانات العامة";
+"public_profile_ads_empty" = "لا توجد إعلانات عامة حتى الآن";
+"public_profile_ads_error" = "تعذر تحميل الإعلانات العامة";
+"try_again" = "حاول مرة أخرى";
+"open_public_profile" = "فتح الملف الشخصي العام";

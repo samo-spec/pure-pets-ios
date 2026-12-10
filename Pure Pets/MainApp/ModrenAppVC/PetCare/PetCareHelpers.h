@@ -109,6 +109,24 @@ PPPetCareHelperInline UIColor *PPPetCareAccentTextColor(void)
     return PPPetCareDynamicHex(43.0, 105.0, 113.0, 1.0, 122.0, 192.0, 198.0, 1.0);
 }
 
+/// Applies the shared, direction-aware Pet Care deck tint to both the visible
+/// deck and its status-bar safe-area continuation.
+PPPetCareHelperInline void PPPetCareApplyDeckTintLayer(CAGradientLayer *layer, UITraitCollection *traits)
+{
+    if (!layer) return;
+    BOOL darkAppearance = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+    BOOL highContrast = traits.accessibilityContrast == UIAccessibilityContrastHigh;
+    UIColor *deckTint = [PPPetCareAccentColor() colorWithAlphaComponent:darkAppearance ? 0.12 : 0.065];
+    UIColor *clearTint = [deckTint colorWithAlphaComponent:0.0];
+    layer.startPoint = CGPointMake(Language.isRTL ? 1.0 : 0.0, 0.5);
+    layer.endPoint = CGPointMake(Language.isRTL ? 0.0 : 1.0, 0.5);
+    layer.colors = @[(id)deckTint.CGColor,
+                     (id)[deckTint colorWithAlphaComponent:darkAppearance ? 0.045 : 0.022].CGColor,
+                     (id)clearTint.CGColor];
+    layer.hidden = highContrast || UIAccessibilityIsReduceTransparencyEnabled();
+    layer.locations = @[@0.0, @0.48, @1.0];
+}
+
 PPPetCareHelperInline UIColor *PPPetCareActiveChipBackgroundColor(void)
 {
     return PPPetCareDynamicHex(71.0, 146.0, 156.0, 0.13, 100.0, 170.0, 176.0, 0.20);

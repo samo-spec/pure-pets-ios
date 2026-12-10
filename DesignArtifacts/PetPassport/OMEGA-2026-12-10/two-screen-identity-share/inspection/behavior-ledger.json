@@ -1,0 +1,93 @@
+{
+  "target": "Exactly two screens: identity/overview and share preview.",
+  "navigationOwner": "UIKit owns the navigation stack; PPPetPassportFolioScreen owns local Page state only.",
+  "stateOwners": [
+    {
+      "owner": "PPPetPassportFolioStore",
+      "responsibility": "Private owner passport fields, load/error/session state."
+    },
+    {
+      "owner": "PPCompanionCareJournalStore",
+      "responsibility": "Owner care records and veterinarian-issued records loaded separately; out of redesign scope."
+    },
+    {
+      "owner": "PPPetPassportPresentationStore",
+      "responsibility": "Portrait image and refresh epoch."
+    },
+    {
+      "owner": "PPPetPassportFolioScreen local state",
+      "responsibility": "Current page, share sheet presentation, shareItems, shareCard."
+    }
+  ],
+  "actions": [
+    {
+      "action": "Back",
+      "entry": "Header button",
+      "transition": "Identity invokes UIKit onBack/pop; Care/Share returns local page to Identity."
+    },
+    {
+      "action": "Edit passport",
+      "entry": "Identity secondary action",
+      "transition": "UIKit onEdit opens existing pet editor; owner UID revalidated."
+    },
+    {
+      "action": "Preview sharing",
+      "entry": "Identity secondary action",
+      "transition": "refreshShareCard(); page = .share."
+    },
+    {
+      "action": "View care records",
+      "entry": "Identity primary bottom action",
+      "transition": "page = .care; care implementation unchanged."
+    },
+    {
+      "action": "Open share options",
+      "entry": "Share primary bottom action",
+      "transition": "Validates session/current auth UID; regenerates shareCard; passes same UIImage in shareItems to UIActivityViewController."
+    }
+  ],
+  "shareProjection": {
+    "renderer": "PPPetPassportShareCardRenderer.render(name:species:breed:portrait:)",
+    "allowedFields": [
+      "pet name",
+      "species/category",
+      "breed when present",
+      "portrait or neutral paw placeholder",
+      "owner-reported provenance"
+    ],
+    "excludedFields": [
+      "ownerPassport",
+      "ownerPassportBaseline",
+      "owner notes",
+      "birth date",
+      "sex",
+      "microchip",
+      "tag",
+      "registration",
+      "passport reference",
+      "ownerCareRecords",
+      "verifiedCareRecords",
+      "account identifiers",
+      "private metadata"
+    ],
+    "invariant": "The displayed shareCard and UIActivityViewController item must be the same rendered UIImage; no claim of delivery on sheet opening or cancellation."
+  },
+  "failureAndRecovery": [
+    "Private passport loading and failure remain separate from the public pet profile; errors show retry rather than empty data.",
+    "Share generation requires a valid authenticated owner session and non-empty pet name; unavailable shareCard blocks opening the sheet.",
+    "Account UID changes clear private passport and care data and dismiss share/journal presentations.",
+    "Portrait refresh uses the existing presentation store and does not replace the root view or reset the active page."
+  ],
+  "preserve": [
+    "Care page and its independent owner/verified record states.",
+    "Add/Edit Pet Profile editor and baseline conflict behavior.",
+    "UIKit navigation host, existing Firebase reads, and app tab bar.",
+    "Existing Arabic/English localization and semantic PP design system."
+  ],
+  "knownBaselineVisualIssues": [
+    "Identity screen uses a separate portrait hero and a second generic fact card, then two ungrouped secondary actions; the lower half is visually under-composed.",
+    "Share preview shows one small-to-medium static card and a single long exclusion sentence; large unused space does not explain the fixed share projection.",
+    "The visual relationship between the identity cover and the shared document is weak despite using the same pet data."
+  ],
+  "inspectionBoundary": "Facts from current source and screenshots; no design decisions or source edits."
+}

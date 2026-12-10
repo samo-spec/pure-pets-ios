@@ -1,0 +1,3 @@
+import {withMcpClient} from "/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/.codex/plugins/apex/scripts/lib/mcp-client.mjs";
+const out=await withMcpClient(async({request})=>{const r=await request("tools/list",{});return r.result?.tools?.filter(t=>/invention|portfolio|paradigm|genome|quality|context|acceptance|checkpoint|implementation_gate|visual_validation/.test(t.name)).map(t=>({name:t.name,description:t.description,inputSchema:t.inputSchema}));});
+process.stdout.write(JSON.stringify(out.value,null,2)+"\n");

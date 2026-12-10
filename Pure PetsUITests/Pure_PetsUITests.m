@@ -53,6 +53,32 @@
     [self attachScreen:app name:@"Search opened from Home"];
 }
 
+- (void)testSearchScopeRailAndImageSearchRemainReachable {
+    XCUIApplication *app = [self launchHomeWithArguments:@[]];
+    [app.buttons[@"home.search.open"] tap];
+
+    XCUIElement *query = app.textFields[@"pp.search.query"];
+    XCUIElement *photo = app.buttons[@"pp.search.photo"];
+    XCUIElement *allScope = app.buttons[@"pp.search.scope.3"];
+    XCUIElement *accessoriesScope = app.buttons[@"pp.search.scope.2"];
+
+    XCTAssertTrue([query waitForExistenceWithTimeout:15],
+                  @"The search field must remain available.");
+    XCTAssertTrue(photo.exists && photo.isHittable,
+                  @"Image search must remain a direct, reachable action.");
+    XCTAssertTrue(allScope.exists && allScope.isHittable,
+                  @"The all-categories scope must remain reachable.");
+    XCTAssertTrue(accessoriesScope.exists && accessoriesScope.isHittable,
+                  @"The accessories scope must remain reachable.");
+    XCTAssertTrue(allScope.isSelected,
+                  @"The initial search scope must remain All.");
+
+    [accessoriesScope tap];
+    XCTAssertTrue(accessoriesScope.isSelected,
+                  @"Selecting a category must update its selected accessibility state.");
+    [self attachScreen:app name:@"APEX search scope capsule rail — Accessories selected"];
+}
+
 - (void)testHomeHeroQuickActionsRenderAsOneBalancedRail {
     XCUIApplication *app = [self launchHomeWithArguments:@[]];
     XCUIElement *rail = [[app descendantsMatchingType:XCUIElementTypeAny]

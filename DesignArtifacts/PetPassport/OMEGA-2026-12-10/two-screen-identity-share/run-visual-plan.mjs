@@ -1,0 +1,6 @@
+import {readFile,writeFile} from "node:fs/promises";
+import {withMcpClient} from "/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/.codex/plugins/apex/scripts/lib/mcp-client.mjs";
+const root="/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/Pure Pets Users IOS/DesignArtifacts/PetPassport/OMEGA-2026-12-10/two-screen-identity-share";
+const req={request:{mode:"redesign",target:{platform:"ios",hasBaseline:true,requiresBrandAssets:true,requiresArabicEnglish:true,requiresMotion:true},capabilities:{browserCapture:false,browserDomInspection:false,responsiveViewportControl:false,localRenderer:true,imageInspection:true,physicalDeviceCapture:true,accessibilityRuntime:false,motionCapture:false,performanceProfiler:false,brandAssetAccess:true}}};
+const out=await withMcpClient(async({request})=>{const r=await request("tools/call",{name:"plan_visual_validation",arguments:req});const body=r.result?.structuredContent??r.result?.content??r;await writeFile(root+"/visual-validation-plan.json",JSON.stringify(body,null,2)+"\n");return body;});
+process.stdout.write(JSON.stringify(out.value,null,2)+"\n");

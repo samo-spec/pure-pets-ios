@@ -38,7 +38,7 @@
     _surfaceView = [[UIView alloc] init];
     _surfaceView.translatesAutoresizingMaskIntoConstraints = NO;
     _surfaceView.userInteractionEnabled = NO;
-    _surfaceView.layer.cornerRadius = 13.0;
+    _surfaceView.layer.cornerRadius = 16.0;
     _surfaceView.layer.cornerCurve = kCACornerCurveContinuous;
     _surfaceView.layer.borderWidth = 1.0;
     _surfaceView.clipsToBounds = YES;
@@ -49,7 +49,7 @@
     _iconChipView = [[UIView alloc] init];
     _iconChipView.translatesAutoresizingMaskIntoConstraints = NO;
     _iconChipView.userInteractionEnabled = NO;
-    _iconChipView.layer.cornerRadius = 10.0;
+    _iconChipView.layer.cornerRadius = 12.0;
     _iconChipView.layer.cornerCurve = kCACornerCurveContinuous;
     [_surfaceView addSubview:_iconChipView];
 
@@ -109,7 +109,7 @@
     row.translatesAutoresizingMaskIntoConstraints = NO;
     row.axis = UILayoutConstraintAxisHorizontal;
     row.alignment = UIStackViewAlignmentCenter;
-    row.spacing = 10.0;
+    row.spacing = 12.0;
     row.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     [_surfaceView addSubview:row];
     [_iconChipView setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -122,19 +122,19 @@
         [_surfaceView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
         [_surfaceView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
         [_surfaceView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
-        [row.leadingAnchor constraintEqualToAnchor:_surfaceView.leadingAnchor constant:12.0],
-        [row.trailingAnchor constraintEqualToAnchor:_surfaceView.trailingAnchor constant:-12.0],
-        [row.topAnchor constraintEqualToAnchor:_surfaceView.topAnchor constant:10.0],
-        [row.bottomAnchor constraintEqualToAnchor:_surfaceView.bottomAnchor constant:-10.0],
-        [_iconChipView.widthAnchor constraintEqualToConstant:36.0],
-        [_iconChipView.heightAnchor constraintEqualToConstant:36.0],
+        [row.leadingAnchor constraintEqualToAnchor:_surfaceView.leadingAnchor constant:14.0],
+        [row.trailingAnchor constraintEqualToAnchor:_surfaceView.trailingAnchor constant:-14.0],
+        [row.topAnchor constraintEqualToAnchor:_surfaceView.topAnchor constant:11.0],
+        [row.bottomAnchor constraintEqualToAnchor:_surfaceView.bottomAnchor constant:-11.0],
+        [_iconChipView.widthAnchor constraintEqualToConstant:40.0],
+        [_iconChipView.heightAnchor constraintEqualToConstant:40.0],
         [_iconView.centerXAnchor constraintEqualToAnchor:_iconChipView.centerXAnchor],
         [_iconView.centerYAnchor constraintEqualToAnchor:_iconChipView.centerYAnchor],
-        [_iconView.widthAnchor constraintEqualToConstant:18.0],
-        [_iconView.heightAnchor constraintEqualToConstant:18.0],
+        [_iconView.widthAnchor constraintEqualToConstant:19.0],
+        [_iconView.heightAnchor constraintEqualToConstant:19.0],
         chevronWidth,
         [_chevronView.heightAnchor constraintEqualToConstant:12.0],
-        [self.heightAnchor constraintGreaterThanOrEqualToConstant:56.0]
+        [self.heightAnchor constraintGreaterThanOrEqualToConstant:64.0]
     ]];
 
     [self addTarget:self action:@selector(pp_touchDown) forControlEvents:UIControlEventTouchDown];
@@ -190,9 +190,13 @@
 - (void)pp_applyVisualState
 {
     UIColor *resolvedTint = _currentTintColor ?: (AppPrimaryClr ?: UIColor.systemPinkColor);
-    _surfaceView.backgroundColor = _showsChevron ? UIColor.clearColor : [GM AppForegroundColor];
+    _surfaceView.backgroundColor = _showsChevron
+        ? UIColor.clearColor
+        : [resolvedTint colorWithAlphaComponent:0.055];
     _surfaceView.layer.borderWidth = _showsChevron ? 0.0 : 1.0;
-    [_surfaceView pp_setBorderColor:_showsChevron ? UIColor.clearColor : [resolvedTint colorWithAlphaComponent:0.25]];
+    [_surfaceView pp_setBorderColor:_showsChevron
+        ? UIColor.clearColor
+        : [resolvedTint colorWithAlphaComponent:0.20]];
     _iconChipView.backgroundColor = [resolvedTint colorWithAlphaComponent:0.10];
     _iconChipView.layer.borderWidth = 0.0;
     _titleLabel.textColor = AppPrimaryTextClr;
@@ -310,7 +314,7 @@
 {
     UIView *surface = [[UIView alloc] init];
     surface.backgroundColor = [GM AppForegroundColor];
-    surface.layer.cornerRadius = 16.0;
+    surface.layer.cornerRadius = 20.0;
     surface.layer.cornerCurve = kCACornerCurveContinuous;
     surface.layer.borderWidth = 1.0;
     [surface pp_setBorderColor:[UIColor ppSurfaceBorder]];
@@ -323,6 +327,28 @@
         [stack.bottomAnchor constraintEqualToAnchor:surface.bottomAnchor constant:-3.0]
     ]];
     return surface;
+}
+
+- (void)pp_appendDividerToStack:(UIStackView *)stack
+{
+    UIView *host = [[UIView alloc] init];
+    host.translatesAutoresizingMaskIntoConstraints = NO;
+    host.userInteractionEnabled = NO;
+    host.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    UIView *line = [[UIView alloc] init];
+    line.translatesAutoresizingMaskIntoConstraints = NO;
+    line.backgroundColor = [UIColor.ppSurfaceBorder colorWithAlphaComponent:0.82];
+    line.userInteractionEnabled = NO;
+    [host addSubview:line];
+    CGFloat pixel = 1.0 / MAX(UIScreen.mainScreen.scale, 1.0);
+    [NSLayoutConstraint activateConstraints:@[
+        [host.heightAnchor constraintEqualToConstant:pixel],
+        [line.leadingAnchor constraintEqualToAnchor:host.leadingAnchor constant:54.0],
+        [line.trailingAnchor constraintEqualToAnchor:host.trailingAnchor constant:-14.0],
+        [line.topAnchor constraintEqualToAnchor:host.topAnchor],
+        [line.bottomAnchor constraintEqualToAnchor:host.bottomAnchor]
+    ]];
+    [stack addArrangedSubview:host];
 }
 
 - (void)viewDidLoad
@@ -376,7 +402,7 @@
     [_useCurrentCard addTarget:self action:@selector(pp_handleUseCurrentLocation) forControlEvents:UIControlEventTouchUpInside];
     [_changeAreaCard addTarget:self action:@selector(pp_handleChangeArea) forControlEvents:UIControlEventTouchUpInside];
     [_settingsCard addTarget:self action:@selector(pp_handleOpenSettings) forControlEvents:UIControlEventTouchUpInside];
-    _choiceStack = [[UIStackView alloc] initWithArrangedSubviews:@[_useCurrentCard, _settingsCard, _changeAreaCard]];
+    _choiceStack = [[UIStackView alloc] init];
     _choiceStack.axis = UILayoutConstraintAxisVertical;
     _choiceStack.spacing = 0;
     _choiceSurface = [self pp_groupForStack:_choiceStack];
@@ -451,6 +477,7 @@
                             iconName:@"location.fill"
                            tintColor:(AppPrimaryClr ?: UIColor.systemPinkColor)
                          showsChevron:NO];
+    _currentCard.accessibilityIdentifier = @"home.location.currentArea";
 
     [_useCurrentCard configureWithTitle:(kLang(@"home_location_sheet_use_current") ?: @"Use current location")
                                subtitle:(kLang(@"home_location_sheet_use_current_subtitle") ?: @"Refresh nearby pets and services using GPS")
@@ -469,8 +496,27 @@
                              iconName:@"gearshape.fill"
                             tintColor:UIColor.systemIndigoColor
                           showsChevron:YES];
+    _useCurrentCard.accessibilityIdentifier = @"home.location.useCurrent";
+
+    _settingsCard.accessibilityIdentifier = @"home.location.openSettings";
+    _changeAreaCard.accessibilityIdentifier = @"home.location.changeArea";
     _useCurrentCard.hidden = !self.showsUseCurrentLocationAction;
     _settingsCard.hidden = !self.showsOpenSettingsAction;
+
+    // Rebuild only the visible choices so separators never remain beside a
+    // hidden permission action.
+    for (UIView *view in _choiceStack.arrangedSubviews.copy) {
+        [_choiceStack removeArrangedSubview:view];
+        [view removeFromSuperview];
+    }
+    NSMutableArray<UIView *> *visibleChoices = [NSMutableArray array];
+    if (!_useCurrentCard.hidden) [visibleChoices addObject:_useCurrentCard];
+    if (!_settingsCard.hidden) [visibleChoices addObject:_settingsCard];
+    [visibleChoices addObject:_changeAreaCard];
+    [visibleChoices enumerateObjectsUsingBlock:^(UIView *view, NSUInteger index, __unused BOOL *stop) {
+        if (index > 0) [self pp_appendDividerToStack:_choiceStack];
+        [_choiceStack addArrangedSubview:view];
+    }];
 
     _recentTitleLabel.text = kLang(@"home_location_sheet_recent_title") ?: @"Recent locations";
     _recentTitleLabel.hidden = (self.recentLocations.count == 0);
@@ -494,7 +540,9 @@
                         iconName:@"clock.arrow.circlepath"
                        tintColor:[UIColor colorWithRed:0.18 green:0.61 blue:0.58 alpha:1.0]
                      showsChevron:YES];
+        card.accessibilityIdentifier = [NSString stringWithFormat:@"home.location.recent.%ld", (long)index];
         [card addTarget:self action:@selector(pp_handleRecentLocationTap:) forControlEvents:UIControlEventTouchUpInside];
+        if (index > 0) [self pp_appendDividerToStack:_recentStack];
         [_recentStack addArrangedSubview:card];
         index += 1;
     }

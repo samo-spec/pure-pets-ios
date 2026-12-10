@@ -33,6 +33,10 @@ typedef NS_ENUM(NSInteger, PPItemInteractionType) {
 - (void)fetchAllAdsWithCompletion:(PetAdListCompletion)completion;
 /// Complete public search catalogue; separate from the capped Home preview.
 - (void)fetchPublicAdsForSearchWithCompletion:(PetAdListCompletion)completion;
+/// Public active ads for one owner, using the same public visibility and expiry policy as search.
+- (void)fetchPublicVisibleAdsForUserID:(NSString *)userID
+                            completion:(PetAdListCompletion)completion
+    NS_SWIFT_NAME(fetchPublicVisibleAds(userID:completion:));
 
 - (void)addPetAd:(PetAd *)ad completion:(PetAdCompletion)completion;
 

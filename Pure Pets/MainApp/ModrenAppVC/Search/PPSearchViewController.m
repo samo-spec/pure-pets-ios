@@ -858,7 +858,7 @@ PHPickerViewControllerDelegate>
     UIView *chrome = [UIView new];
     chrome.translatesAutoresizingMaskIntoConstraints = NO;
     chrome.backgroundColor = UIColor.ppSurface;
-    chrome.layer.cornerRadius = 14.0;
+    chrome.layer.cornerRadius = 18.0;
     chrome.layer.cornerCurve = kCACornerCurveContinuous;
     chrome.layer.borderWidth = 1.0;
     [chrome pp_setBorderColor:UIColor.ppSurfaceBorder];
@@ -899,6 +899,11 @@ PHPickerViewControllerDelegate>
     UIImageSymbolConfiguration *cameraConfig = [UIImageSymbolConfiguration configurationWithPointSize:23 weight:UIImageSymbolWeightMedium];
     [camera setImage:[UIImage systemImageNamed:@"camera.viewfinder" withConfiguration:cameraConfig] forState:UIControlStateNormal];
     camera.tintColor = UIColor.ppAccentText;
+    camera.backgroundColor = [UIColor.ppAccentText colorWithAlphaComponent:0.075];
+    camera.layer.cornerRadius = 12.0;
+    camera.layer.cornerCurve = kCACornerCurveContinuous;
+    camera.layer.borderWidth = 1.0;
+    [camera pp_setBorderColor:[UIColor.ppAccentText colorWithAlphaComponent:0.12]];
     camera.accessibilityLabel = kLang(@"ImageSearchButtonAccessibilityLabel");
     camera.accessibilityHint = kLang(@"ImageSearchButtonAccessibilityHint");
     camera.accessibilityIdentifier = @"pp.search.photo";
@@ -940,8 +945,8 @@ PHPickerViewControllerDelegate>
         [divider.heightAnchor constraintEqualToConstant:26],
         [camera.trailingAnchor constraintEqualToAnchor:chrome.trailingAnchor constant:-4],
         [camera.centerYAnchor constraintEqualToAnchor:chrome.centerYAnchor],
-        [camera.widthAnchor constraintEqualToConstant:48],
-        [camera.heightAnchor constraintEqualToConstant:48]
+        [camera.widthAnchor constraintEqualToConstant:44],
+        [camera.heightAnchor constraintEqualToConstant:44]
     ]];
     self.searchBarContainerView = container;
     self.searchFieldChromeView = chrome;
@@ -1042,7 +1047,7 @@ PHPickerViewControllerDelegate>
     UIScrollView *scroller = [UIScrollView new];
     scroller.translatesAutoresizingMaskIntoConstraints = NO;
     scroller.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
-    scroller.showsHorizontalScrollIndicator = YES;
+    scroller.showsHorizontalScrollIndicator = NO;
     scroller.delaysContentTouches = NO;
     scroller.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
     UIStackView *rail = [[UIStackView alloc] init];
@@ -1050,7 +1055,7 @@ PHPickerViewControllerDelegate>
     rail.axis = UILayoutConstraintAxisHorizontal;
     rail.alignment = UIStackViewAlignmentFill;
     rail.distribution = UIStackViewDistributionFill;
-    rail.spacing = 4;
+    rail.spacing = 7;
     rail.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     [scroller addSubview:rail];
 
@@ -2313,12 +2318,18 @@ PHPickerViewControllerDelegate>
     indicator.userInteractionEnabled = NO;
     [button addSubview:labels];
     [button addSubview:indicator];
+    button.layer.cornerRadius = 15.0;
+    button.layer.cornerCurve = kCACornerCurveContinuous;
+    button.layer.borderWidth = 1.0;
+    button.layer.masksToBounds = YES;
+    button.backgroundColor = UIColor.clearColor;
+    [button pp_setBorderColor:UIColor.clearColor];
     [NSLayoutConstraint activateConstraints:@[
         [button.widthAnchor constraintGreaterThanOrEqualToConstant:64],
-        [button.heightAnchor constraintGreaterThanOrEqualToConstant:56],
-        [labels.topAnchor constraintGreaterThanOrEqualToAnchor:button.topAnchor constant:5],
-        [labels.bottomAnchor constraintLessThanOrEqualToAnchor:button.bottomAnchor constant:-8],
-        [labels.centerYAnchor constraintEqualToAnchor:button.centerYAnchor constant:-2],
+        [button.heightAnchor constraintGreaterThanOrEqualToConstant:48],
+        [labels.topAnchor constraintGreaterThanOrEqualToAnchor:button.topAnchor constant:7],
+        [labels.bottomAnchor constraintLessThanOrEqualToAnchor:button.bottomAnchor constant:-7],
+        [labels.centerYAnchor constraintEqualToAnchor:button.centerYAnchor],
         [labels.centerXAnchor constraintEqualToAnchor:button.centerXAnchor],
         [labels.leadingAnchor constraintGreaterThanOrEqualToAnchor:button.leadingAnchor constant:12],
         [labels.trailingAnchor constraintLessThanOrEqualToAnchor:button.trailingAnchor constant:-12],
@@ -2410,9 +2421,16 @@ PHPickerViewControllerDelegate>
     UIImageView *icon = [self pp_segmentIconViewForButton:button];
     name.textColor = selected ? UIColor.ppAccentText : UIColor.ppTextSecondary;
     icon.tintColor = name.textColor;
-    void (^changes)(void) = ^{ rail.alpha = selected ? 1.0 : 0.0; };
+    UIColor *selectedFill = [UIColor.ppAccentText colorWithAlphaComponent:0.085];
+    UIColor *selectedBorder = [UIColor.ppAccentText colorWithAlphaComponent:0.22];
+    void (^changes)(void) = ^{
+        button.backgroundColor = selected ? selectedFill : UIColor.clearColor;
+        [button pp_setBorderColor:selected ? selectedBorder : UIColor.clearColor];
+        button.layer.borderWidth = selected ? 1.0 : 0.0;
+        rail.alpha = 0.0; // Selection is carried by the whole capsule, not an underline.
+    };
     if (!animated || UIAccessibilityIsReduceMotionEnabled()) changes();
-    else [UIView animateWithDuration:0.16 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction animations:changes completion:nil];
+    else [UIView animateWithDuration:0.20 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction animations:changes completion:nil];
 }
 
 - (void)pp_scrollSegmentButtonIntoView:(UIButton *)button animated:(BOOL)animated

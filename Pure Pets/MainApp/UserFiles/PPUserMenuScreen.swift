@@ -1836,30 +1836,33 @@ struct PPUserMenuPhoneView: View {
         profileHeroCard
     }
 
-    // ORION workspace dock: three equal destinations, one tap each.
-    // Reflow rather than compress the Arabic or English labels.
+    // Unified profile action rail, integrated into the existing hero surface.
     private var profileQuickActionsContent: some View {
-        Group {
+        VStack(spacing: 0) {
+            Divider()
+                .padding(.bottom, PPSpace.sm)
             if usesStackedLayout {
-                VStack(spacing: PPSpace.sm) {
-                    profileShortcutButtons(stacked: true)
-                }
+                VStack(spacing: 0) { profileShortcutButtons(stacked: true) }
             } else if #available(iOS 16.0, *) {
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: PPSpace.sm) {
-                        profileShortcutButtons(stacked: false)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-
-                    VStack(spacing: PPSpace.sm) {
-                        profileShortcutButtons(stacked: true)
-                    }
+                    HStack(spacing: 0) { profileShortcutButtons(stacked: false) }
+                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(spacing: 0) { profileShortcutButtons(stacked: true) }
                 }
             } else {
-                VStack(spacing: PPSpace.sm) {
-                    profileShortcutButtons(stacked: true)
-                }
+                VStack(spacing: 0) { profileShortcutButtons(stacked: true) }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func profileShortcutSeparator(stacked: Bool) -> some View {
+        if stacked {
+            Divider().padding(.horizontal, PPSpace.sm)
+        } else {
+            Rectangle().fill(Color.ppSurfaceBorder.opacity(contrast == .increased ? 1 : 0.65))
+                .frame(width: 1, height: 36)
+                .accessibilityHidden(true)
         }
     }
 
@@ -1873,6 +1876,8 @@ struct PPUserMenuPhoneView: View {
             stacked: stacked
         ) { onAction(state.isLoggedIn ? .profile : .login) }
 
+        profileShortcutSeparator(stacked: stacked)
+
         profileShortcutButton(
             symbol: "mappin.and.ellipse",
             title: loc("profile_overview_saved_addresses"),
@@ -1880,6 +1885,8 @@ struct PPUserMenuPhoneView: View {
             identifier: "menu.hero.shortcut.addresses",
             stacked: stacked
         ) { onAction(state.isLoggedIn ? .savedAddresses : .login) }
+
+        profileShortcutSeparator(stacked: stacked)
 
         profileShortcutButton(
             symbol: "pawprint",
@@ -1898,17 +1905,15 @@ struct PPUserMenuPhoneView: View {
         stacked: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        let shape = RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
         let glyph = Image(systemName: symbol)
-            .font(.system(size: 23, weight: .medium))
+            .font(.system(size: 22, weight: .medium))
             .foregroundStyle(tint)
-            .frame(width: 28, height: 28, alignment: .leading)
+            .frame(height: 28)
             .accessibilityHidden(true)
-        let direction = Image(systemName: "chevron.forward")
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(Color.ppTextSecondary)
-            .accessibilityHidden(true)
-
+        let label = Text(verbatim: title)
+            .font(PPUserMenuFont.bold(size: 13, relativeTo: .footnote))
+            .foregroundStyle(Color.ppTextPrimary)
+            .fixedSize(horizontal: false, vertical: true)
         return Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             action()
@@ -1916,54 +1921,26 @@ struct PPUserMenuPhoneView: View {
             Group {
                 if stacked {
                     HStack(spacing: PPSpace.md) {
-                        glyph
-                        Text(verbatim: title)
-                            .font(PPUserMenuFont.bold(size: 15, relativeTo: .body))
-                            .foregroundStyle(Color.ppTextPrimary)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
+                        glyph.frame(width: 30)
+                        label
                         Spacer(minLength: PPSpace.xs)
-                        direction
+                        Image(systemName: "chevron.forward")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.ppTextSecondary)
+                            .accessibilityHidden(true)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                 } else {
-                    VStack(alignment: .leading, spacing: PPSpace.sm) {
-                        HStack(alignment: .center, spacing: PPSpace.xs) {
-                            glyph
-                            Spacer(minLength: PPSpace.xs)
-                            direction
-                        }
-                        Text(verbatim: title)
-                            .font(PPUserMenuFont.bold(size: 14, relativeTo: .footnote))
-                            .foregroundStyle(Color.ppTextPrimary)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, minHeight: 34, alignment: .bottomLeading)
+                    VStack(spacing: PPSpace.xs) {
+                        glyph
+                        label.multilineTextAlignment(.center)
+                            .frame(minHeight: 34, alignment: .top)
                     }
-                    .frame(minWidth: 66, idealWidth: 76, maxWidth: .infinity, alignment: .leading)
-                    .frame(maxHeight: .infinity, alignment: .topLeading)
+                    .frame(minWidth: 66, maxWidth: .infinity, minHeight: 76)
                 }
             }
-            .padding(PPSpace.sm)
-            .background {
-                // A solid semantic base makes contrast independent of backdrop.
-                // The accent wash distinguishes destinations without heavy glass/blur.
-                shape.fill(Color.ppSurfaceElevated)
-                    .overlay {
-                        shape.fill(
-                            LinearGradient(
-                                colors: [tint.opacity(0.15), tint.opacity(0.035)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                    }
-            }
-            .overlay {
-                shape.strokeBorder(tint.opacity(contrast == .increased ? 0.65 : 0.23), lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-            .contentShape(shape)
+            .padding(.horizontal, PPSpace.xs)
+            .contentShape(Rectangle())
         }
         .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.98))
         .accessibilityLabel(title)

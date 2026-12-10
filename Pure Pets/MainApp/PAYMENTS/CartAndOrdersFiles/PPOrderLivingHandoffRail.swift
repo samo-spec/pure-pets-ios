@@ -8,6 +8,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 @available(iOS 15.0, *)
 struct PPOrderLivingHandoffRail: View {
@@ -66,6 +67,7 @@ struct PPOrderLivingHandoffRail: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
     @State private var companionVisible = false
+    @State private var companionApplicationActive = false
     @State private var canonicalVisible = false
     @Environment(\.colorScheme) private var colorScheme
 
@@ -181,7 +183,12 @@ struct PPOrderLivingHandoffRail: View {
     var body: some View {
         Group {
             if presentation == .companion {
-                if let currentIndex { visibleCompanionStages(currentIndex) }
+                if let currentIndex {
+                    visibleCompanionStages(currentIndex)
+                        .onAppear { companionApplicationActive = UIApplication.shared.applicationState == .active }
+                        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in companionApplicationActive = true }
+                        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in companionApplicationActive = false }
+                }
             } else if let currentIndex {
                 visibleCanonicalRail(currentIndex)
             } else {
@@ -198,6 +205,7 @@ struct PPOrderLivingHandoffRail: View {
     private func visibleCompanionStages(_ current: Int) -> some View {
         if #available(iOS 18.0, *) {
             companionStages(current)
+                .onAppear { companionVisible = true }
                 .onScrollVisibilityChange(threshold: 0.5) { visible in
                     companionVisible = visible
                 }
@@ -214,7 +222,7 @@ struct PPOrderLivingHandoffRail: View {
     private func companionStages(_ current: Int) -> some View {
         let terminal = normalizedStatusKey == "delivered" || normalizedStatusKey == "completed"
         let alive = animatesContinuously && companionVisible && !reduceMotion &&
-            !voiceOverEnabled && !switchControlEnabled && !terminal && scenePhase == .active
+            !voiceOverEnabled && !switchControlEnabled && !terminal && companionApplicationActive
 
         return HStack(spacing: 5) {
             ForEach(Self.journeySteps.indices, id: \.self) { index in
@@ -245,7 +253,7 @@ struct PPOrderLivingHandoffRail: View {
             }
         }
         .frame(height: presentation.railHeight)
-        .animation(reduceMotion || !companionVisible || !animatesContinuously || scenePhase != .active || voiceOverEnabled || switchControlEnabled
+        .animation(reduceMotion || !companionVisible || !animatesContinuously || !companionApplicationActive || voiceOverEnabled || switchControlEnabled
                    ? nil : .easeOut(duration: 0.22), value: current)
         .accessibilityHidden(true)
     }
@@ -253,6 +261,10 @@ struct PPOrderLivingHandoffRail: View {
     private func companionMarker(index: Int, breath: Double, terminal: Bool) -> some View {
         let diameter = presentation.activeDiameter
         return ZStack {
+            Circle()
+                .strokeBorder(companionForeground.opacity(0.48 * (1 - breath)), lineWidth: 1.2)
+                .scaleEffect(CGFloat(1 + 0.24 * breath))
+                .opacity(terminal ? 0 : 1)
             Circle().fill(accent)
             Circle()
                 .strokeBorder(companionForeground.opacity(contrast == .increased ? 1 : 0.55 + 0.45 * breath),
@@ -260,10 +272,11 @@ struct PPOrderLivingHandoffRail: View {
             Circle()
                 .fill(companionForeground)
                 .frame(width: diameter * 0.86, height: diameter * 0.86)
-                .scaleEffect(CGFloat((0.78 + 0.08 * breath) / 0.86))
+                .scaleEffect(CGFloat((0.76 + 0.14 * breath) / 0.86))
             Image(systemName: terminal ? "checkmark" : Self.journeySteps[index].symbol)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(accent)
+                .scaleEffect(CGFloat(1 + 0.08 * breath))
         }
         .frame(width: diameter, height: diameter)
         .accessibilityHidden(true)

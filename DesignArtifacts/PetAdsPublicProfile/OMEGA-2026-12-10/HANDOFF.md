@@ -87,3 +87,18 @@ Xcode 27.2; connected iPhone 13 Pro Max (`00008110-00046D640EB8401E`); installed
 5. Build, run static/behavior tests and verify on the connected iPhone.
 6. Review source diff and device captures; correct and retest defects.
 7. Update this handoff after each phase; report any proof gates that remain unverified.
+
+## Execution update — 2026-12-10, native preview build
+
+- User confirmed GPT-6.2 inspection and highest available reasoning effort for creative exploration, architecture, implementation and review.
+- The six-concept native preview source is included in the app target and its Objective-C debug launch route is present.
+- Resolved the workspace's existing Swift package graph using the pinned Package.resolved versions; no package versions were changed.
+- Native Debug build **succeeded** for arm64 / iOS 27.2 SDK. Build output: /tmp/PurePetsProfileOmegaCapture2/Build/Products/Debug-iphoneos/Pure Pets.app.
+- Installed com.PB.Pure-Bird on the connected iPhone. Launch was denied by iOS because the phone was locked. **No prototype screenshots or motion captures have been claimed yet.**
+- Temporary build-only workaround: removed the invalid read-only accessibilityReduceTransparency environment assignment from the Command Deck SwiftUI Preview block so the Debug target could compile. Original source is preserved at PPCommandDeckTabBar.swift.pre-omega-build and must be restored after preview capture. This does not alter runtime UI behavior.
+- The project file is restored to its pre-task contents. The preview-only Swift source visibility change and SceneDelegate route are temporary and must be removed after prototype capture.
+- No production feature implementation, Firestore changes, deployment or unrelated UI changes have been made yet.
+
+### Immediate next action
+
+Unlock the connected iPhone, then capture all six concepts at one identical viewport, inspect the images, and record the comparative selection before production implementation.

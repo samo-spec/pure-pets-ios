@@ -611,16 +611,7 @@ static UIImageView *PPCareAttachDisclosureChevron(UIButton *button)
     _finderConsoleSurface.layer.shadowOpacity = 0.0;
     _finderConsoleSurface.layer.shadowRadius = 0.0;
     _finderConsoleSurface.layer.shadowOffset = CGSizeZero;
-    _deckTintLayer.startPoint = CGPointMake(Language.isRTL ? 1.0 : 0.0, 0.5);
-    _deckTintLayer.endPoint = CGPointMake(Language.isRTL ? 0.0 : 1.0, 0.5);
-    BOOL darkAppearance = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
-    UIColor *deckTint = [PPPetCareAccentColor() colorWithAlphaComponent:darkAppearance ? 0.12 : 0.065];
-    UIColor *clearTint = [deckTint colorWithAlphaComponent:0];
-    _deckTintLayer.colors = @[(id)deckTint.CGColor,
-                              (id)[deckTint colorWithAlphaComponent:darkAppearance ? 0.045 : 0.022].CGColor,
-                              (id)clearTint.CGColor];
-    _deckTintLayer.hidden = highContrast || UIAccessibilityIsReduceTransparencyEnabled();
-    _deckTintLayer.locations = @[@0.0, @0.48, @1.0];
+    PPPetCareApplyDeckTintLayer(_deckTintLayer, self.traitCollection);
     _deckTintLayer.frame = _finderConsoleSurface.bounds;
 
     [self pp_updateSearchWellAppearanceAnimated:NO];

@@ -1,0 +1,210 @@
+{
+  "identity": "apex",
+  "schemaVersion": 1,
+  "request": {
+    "platform": "ios",
+    "profile": "OMEGA",
+    "mode": "redesign",
+    "kind": "redesign",
+    "risk": "high",
+    "uncertainty": "high",
+    "target": "Redesign exactly two existing Pure Pets consumer iOS Pet Passport screens: the identity/overview page and the share-preview page, including the existing share-card renderer. Preserve the existing care page and every unrelated screen.",
+    "domain": "Pure Pets pet identity folio and owner-controlled share projection, implemented in the current UIKit-hosted SwiftUI passport route.",
+    "purpose": "Make pet identity instantly recognizable and emotionally meaningful, then let an owner present a precise, privacy-safe identity snapshot with confidence.",
+    "primaryOutcome": "On the identity page, understand whose passport is open and reach care, edit or preview-sharing without scanning generic cards. On the share page, understand the exact safe document that will be shared and deliberately open the native share sheet.",
+    "budgetMinutes": 90,
+    "constraints": [
+      "The user explicitly requests a redesign of only the two supplied screens: Pet Passport identity/overview and Share Preview. Do not redesign the Care page, Add/Edit Pet Profile editor, pet list, app tab bar, or unrelated screens.",
+      "Implement in the existing Pure Pets consumer iOS repository and current UIKit-owned navigation / SwiftUI-hosted passport route; do not migrate architecture.",
+      "Preserve all existing source-owned actions: Back, Edit passport, Preview what you will share, View care records, and Open share sheet. Consolidation or restyling is allowed only if every action remains discoverable and reachable.",
+      "Preserve existing pet profile and private passport reads, care journal ownership, authentication/session checks, account-switch invalidation, stale-result rejection, and UIKit navigation ownership.",
+      "Preserve the exact current share projection and activity payload: pet name, species/category, breed when present, portrait or neutral placeholder, and owner-reported provenance. The preview bitmap and UIActivityViewController payload must remain the same artifact.",
+      "Never include ownerPassport fields, owner notes, care history, ownerCareRecords, veterinarian records, microchip/tag/registration/passport reference, account identifiers, or private metadata in the shared image.",
+      "Do not add field-selection toggles, public links, QR codes, app-issued passport numbers, travel-ready claims, official credential language, or new backend/export capabilities. The current share selection contract is fixed.",
+      "Keep owner-reported data explicitly distinct from veterinarian-issued records; do not label owner data as verified.",
+      "Preserve Arabic RTL and English LTR, Beiruti typography, current semantic PP design tokens, light/dark appearances, native navigation and the persistent app tab bar.",
+      "Use logical leading/trailing alignment, locale-aware date formatting, and bidirectional isolation for mixed Arabic/Latin values.",
+      "Support Dynamic Type through AX5 by reflowing and scrolling rather than shrinking; keep all actions reachable above the persistent tab bar and safe areas.",
+      "Use semantic controls with VoiceOver labels, deliberate reading order, minimum 44pt secondary hit regions and the existing 52pt primary action treatment.",
+      "Motion must be causal, interruptible, lifecycle-bound, and have a Reduce Motion equivalent; no decorative loops, parallax, or heavy 3D page flips.",
+      "No new dependencies, Firebase schema/rule/function/config/index changes, deployments, production mutations, or unrelated file edits.",
+      "Preserve all pre-existing unrelated worktree changes; do not reset, stash, or overwrite them.",
+      "Use the connected physical iPhone 13 Pro Max and Xcode only for any native build/install/run validation; no simulator or alternate build system."
+    ],
+    "preservedContracts": [
+      "PPPetProfile public serialization continues to exclude ownerPassport and ownerPassportBaseline.",
+      "privatePassport/owner remains owner-only and accessed only through PPPetProfileManager.",
+      "ownerCareRecords remain owner-created and veterinarian-issued verifiedCareRecords remain a separate read-only client source.",
+      "UIActivityViewController remains the native sharing boundary; opening or cancelling the sheet is not reported as successful delivery.",
+      "UIKit owns the navigation stack; PPPetPassportFolioScreen owns only local page presentation state.",
+      "Existing passport data loading, auth/session lifecycle, account-switch privacy, stale request generation checks, and editor/journal refresh behavior remain unchanged.",
+      "Existing Arabic/English localization and Beiruti/PP semantic token authority remain canonical."
+    ],
+    "sourceEvidenceIds": [
+      "passport-folio-view",
+      "passport-share-card-renderer",
+      "passport-session-and-private-read",
+      "pet-profile-model",
+      "pp-design-system-and-fonts",
+      "passport-ar-en-localization",
+      "baseline-identity-screenshot",
+      "baseline-share-preview-screenshot",
+      "previous-native-device-review"
+    ],
+    "capabilities": {
+      "modelReasoning": true,
+      "imageInspection": true,
+      "renderer": true,
+      "nativeBuild": true,
+      "deviceRuntime": true,
+      "independentAgents": false
+    }
+  },
+  "host": {
+    "independentAgents": false
+  },
+  "material": true,
+  "readOnlyMission": false,
+  "phases": [
+    {
+      "id": "inspect",
+      "tier": "inspection",
+      "purpose": "Capture source authority, target revision, owner chain and preserved behavior; extract facts without design decisions.",
+      "required": {
+        "source-snapshot": 1,
+        "behavior-ledger": 1
+      },
+      "agent": false
+    },
+    {
+      "id": "context",
+      "tier": "highest",
+      "purpose": "Validate inspection against the actual source; resolve missing critical contracts, first-principles task and acceptance criteria.",
+      "required": {
+        "context-validation": 1,
+        "acceptance-criteria": 1
+      },
+      "agent": false
+    },
+    {
+      "id": "explore",
+      "tier": "highest",
+      "purpose": "Generate genuinely different task architectures in isolated contexts, then run inherited adaptive invention rounds.",
+      "required": {
+        "concept": 6
+      },
+      "agent": true
+    },
+    {
+      "id": "art-direction",
+      "tier": "highest",
+      "purpose": "Explore product-specific visual language, optical hierarchy, expressive accessible typography and interaction mechanisms.",
+      "required": {
+        "art-direction": 1
+      },
+      "agent": false
+    },
+    {
+      "id": "prototype",
+      "tier": "highest",
+      "purpose": "Render every competing concept at a common viewport; compare actual images before writing production source.",
+      "required": {
+        "prototype": 6
+      },
+      "agent": false
+    },
+    {
+      "id": "competition",
+      "tier": "highest",
+      "purpose": "Blind and adversarial comparison against usability, originality, accessibility, feasibility and contract vetoes.",
+      "required": {
+        "comparative-review": 1
+      },
+      "agent": true
+    },
+    {
+      "id": "synthesis",
+      "tier": "highest",
+      "purpose": "Select and synthesize the strongest coherent direction; record rejected alternatives and exact visual and motion specification.",
+      "required": {
+        "design-spec": 1,
+        "selection-record": 1
+      },
+      "agent": false
+    },
+    {
+      "id": "architecture",
+      "tier": "highest",
+      "purpose": "Resolve real native ownership seams, states, motion, integration, performance and security constraints.",
+      "required": {
+        "implementation-contract": 1
+      },
+      "agent": false
+    },
+    {
+      "id": "implementation",
+      "tier": "highest",
+      "purpose": "Implement only the selected authorized scope and preserve source/backend contracts.",
+      "required": {
+        "source-diff": 1
+      },
+      "agent": false
+    },
+    {
+      "id": "execute",
+      "tier": "inspection",
+      "purpose": "Run the already-defined build, tests and runtime capture without making design or code decisions.",
+      "required": {
+        "build-log": 1,
+        "test-log": 1,
+        "runtime-capture": 1
+      },
+      "agent": false
+    },
+    {
+      "id": "evaluate",
+      "tier": "highest",
+      "purpose": "Review actual native results independently against the acceptance criteria; log specific defects and uncertainty.",
+      "required": {
+        "independent-review": 1
+      },
+      "agent": true
+    },
+    {
+      "id": "refinement",
+      "tier": "highest",
+      "purpose": "Correct findings within the inherited correction budget; re-run affected gates for each new revision.",
+      "required": {
+        "correction-ledger": 1,
+        "current-test-log": 1
+      },
+      "agent": false
+    },
+    {
+      "id": "handoff",
+      "tier": "highest",
+      "purpose": "Report evidence, unresolved gates and proof boundaries. Never turn a synthetic fixture or a model claim into target certification.",
+      "required": {
+        "handoff-report": 1
+      },
+      "agent": false
+    }
+  ],
+  "bounds": {
+    "minimumConcepts": 6,
+    "maximumConcepts": 10,
+    "minimumRounds": 3,
+    "maximumRounds": 4,
+    "maximumCorrectionPasses": 3
+  },
+  "valid": true,
+  "planDigest": "80229583c7113175c42b37b8c5b96ee55a3d51d1271f12c668140a2a01bf92c9",
+  "targetCertified": false,
+  "implementationAuthorized": false,
+  "readOnly": true,
+  "agentPolicy": "SEQUENTIAL_FALLBACK; no claim of independent execution or independent proof.",
+  "modelPolicy": "Manual user-confirmed switch between inspection and highest available model/reasoning. Mechanical collection only on inspection tier. Model declarations are not host attestation.",
+  "prototypePolicy": "Material work requires real, distinct, nonuniform PNG renders; unavailable renderer blocks the prototype checkpoint, not permission to fake evidence.",
+  "proofBoundary": "This plan and byte-bound checkpoints do not establish model identity, agent independence, aesthetic merit or target certification. Inherited signed proof remains mandatory.",
+  "errors": []
+}

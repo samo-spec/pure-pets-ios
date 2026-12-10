@@ -1106,6 +1106,42 @@ static NSSet<NSString *> *PPGeoHashPrefixesAroundCoordinate(CLLocationCoordinate
     }];
 }
 
+- (void)fetchPublicVisibleAdsForUserID:(NSString *)userID
+                            completion:(PetAdListCompletion)completion
+{
+    NSString *uid = [userID isKindOfClass:NSString.class]
+        ? [userID stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
+        : @"";
+    if (uid.length == 0) {
+        NSError *error = [NSError errorWithDomain:@"com.purepets.public-profile.ads"
+                                             code:400
+                                         userInfo:@{NSLocalizedDescriptionKey: @"A public advertiser identifier is required."}];
+        dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(nil, error); });
+        return;
+    }
+
+    FIRQuery *query = [PPPublicPetAdsQuery([self.db collectionWithPath:kPetAdsCollection])
+                       queryWhereField:@"ownerID" isEqualTo:uid];
+    [query getDocumentsWithCompletion:^(FIRQuerySnapshot * _Nullable snapshot, NSError * _Nullable error) {
+        if (error) {
+            dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(nil, error); });
+            return;
+        }
+
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            NSMutableArray<PetAd *> *ownedPublicAds = [NSMutableArray array];
+            for (FIRDocumentSnapshot *document in snapshot.documents ?: @[]) {
+                PetAd *ad = [PetAd adFromFirestoreData:document.data documentID:document.documentID];
+                if (ad && [ad.ownerID isEqualToString:uid]) [ownedPublicAds addObject:ad];
+            }
+            NSArray<PetAd *> *eligible = PPPubliclyVisibleNonExpiredAds(ownedPublicAds);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (completion) completion(eligible, nil);
+            });
+        });
+    }];
+}
+
 - (void)fetchAllAdsWithCompletion:(PetAdListCompletion)completion {
     [[self.db collectionWithPath:kPetAdsCollection]
      getDocumentsWithCompletion:^(FIRQuerySnapshot *snapshot, NSError *error) {

@@ -1,0 +1,98 @@
+{
+  "revision": "2026-12-10",
+  "repository": "/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/Pure Pets Users IOS",
+  "gitHead": "acde8bb49bf514e3e6498a63c62d72c01c72bd7a",
+  "targetFiles": [
+    {
+      "evidenceId": "passport-folio-view",
+      "path": "Pure Pets/MainApp/UserFiles/PetsProfiles/PPPetProfileEditorSwiftUI.swift",
+      "sha256": "d03e92a4879278eef434166d69b2bb5fad60899a9cfaf104de4f68521ee6cef4",
+      "lineRanges": [
+        "4027-4479"
+      ],
+      "notes": "SwiftUI folio state owner; identityPage 4171+, sharePage 4351+, bottomAction 4373+, presentShareSheet 4455+."
+    },
+    {
+      "evidenceId": "passport-share-card-renderer",
+      "path": "Pure Pets/MainApp/UserFiles/PetsProfiles/PPPetProfileEditorSwiftUI.swift",
+      "sha256": "d03e92a4879278eef434166d69b2bb5fad60899a9cfaf104de4f68521ee6cef4",
+      "lineRanges": [
+        "3939-4007"
+      ],
+      "notes": "UIGraphicsImageRenderer builds share card from allowlisted pet name, species, breed and portrait plus owner-reported provenance."
+    },
+    {
+      "evidenceId": "passport-session-and-private-read",
+      "path": "Pure Pets/MainApp/UserFiles/UsesHelpers/PPPetProfileManager.m",
+      "sha256": "b94210c0ecb10abfddf57cd5fd90b63280522a073012fc5fb78c0d2e64b48b1f",
+      "lineRanges": [
+        "92-112"
+      ],
+      "notes": "Private owner passport fetched from server under privatePassport/owner; extracts string-valued ownerReportedFields."
+    },
+    {
+      "evidenceId": "pet-profile-model",
+      "path": "Pure Pets/MainApp/UserFiles/PetsProfiles/PPPetProfile.h",
+      "sha256": "81a60825cf5f379f1033206379cae738d92daaa450f73950a52afd01bb84b8ca",
+      "notes": "Canonical pet profile model; public serialization excludes ownerPassport."
+    },
+    {
+      "evidenceId": "pp-design-system-and-fonts",
+      "path": "Pure Pets/DesignFiles/PP/PPStyles/PurePets-DesignSystem.swift",
+      "sha256": "c3f9056dc2f3694b99c579a8642cdb07e429d62506ef53b04ac63be38e84d4fa",
+      "notes": "Semantic PP colors, Beiruti font roles and native surface/button tokens."
+    },
+    {
+      "evidenceId": "passport-ar-en-localization-ar",
+      "path": "Pure Pets/ar.lproj/Localizable.strings",
+      "sha256": "551f3252ffe2f654ebc5492f8f9ac4101dcd068f8eb780c95f3cc022a2498789",
+      "notes": "Arabic RTL passport, provenance, preview, privacy, action and recovery copy."
+    },
+    {
+      "evidenceId": "passport-ar-en-localization-en",
+      "path": "Pure Pets/en.lproj/Localizable.strings",
+      "sha256": "ad437abe84cee6c46d44993e6be31b767ebaeba7f390afcf23103e25edb106d8",
+      "notes": "English LTR passport, provenance, preview, privacy, action and recovery copy."
+    },
+    {
+      "evidenceId": "passport-uikit-route",
+      "path": "Pure Pets/MainApp/UserFiles/PetsProfiles/PPPetProfilesViewController.m",
+      "sha256": "b3d1279f20c144b7216d8ef335a37dcd6aa384db457b21ace8ae8356d50ba199",
+      "lineRanges": [
+        "1880-1915"
+      ],
+      "notes": "UIKit pushes PPPetPassportFolioHostingController; owner UID and portrait callbacks are guarded."
+    },
+    {
+      "evidenceId": "baseline-identity-screenshot",
+      "path": "inspection/baseline-identity.png",
+      "sha256": "a95caf54c7504837ded6dda72826713a1e7541c7ed19a50531eaa3d56779bf6d",
+      "notes": "Prior physical iPhone 13 Pro Max Arabic light-mode identity capture after scroll-return correction."
+    },
+    {
+      "evidenceId": "baseline-share-preview-screenshot",
+      "path": "inspection/baseline-share.png",
+      "sha256": "33f6bd88214ed9216f69db4b5b385431afacdde31f165eaf3048cb88d978b3b8",
+      "notes": "Prior physical iPhone 13 Pro Max Arabic light-mode share preview capture."
+    },
+    {
+      "evidenceId": "previous-native-device-review",
+      "path": "inspection/previous-native-review.md + inspection/previous-native-captures.json",
+      "sha256": "paired-artifacts",
+      "notes": "Prior Xcode build/install/launch and native observations; unverified dimensions retained explicitly."
+    }
+  ],
+  "userSuppliedVisualReferences": [
+    {
+      "id": "uploaded-share-preview",
+      "filename": "Screenshot 2026-12-10 at 21.37.47.png",
+      "inspection": "Inspected in current conversation; Arabic share-preview page."
+    },
+    {
+      "id": "uploaded-identity",
+      "filename": "Screenshot 2026-12-10 at 21.37.59.png",
+      "inspection": "Inspected in current conversation; Arabic passport identity page."
+    }
+  ],
+  "inspectionBoundary": "Read-only source and visual inspection. No source changes made in this phase."
+}

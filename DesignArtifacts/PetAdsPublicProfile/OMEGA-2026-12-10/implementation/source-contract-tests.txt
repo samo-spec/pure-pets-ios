@@ -1,0 +1,18 @@
+PASS | both-provider-settings-required | Advertiser header requires both the admin and user preference gates.
+PASS | real-pet-ad-and-advertisement-context | The new header is restricted to real PetAd models in advertisement contexts.
+PASS | valid-owner-id | Missing/unknown owner IDs do not create an identity entry.
+PASS | header-inside-universal-card | Both intrinsic and fixed discovery layouts insert the identity row inside the card above media.
+PASS | legacy-owner-row-preserved-when-disabled | When either preference is off, the original owner row branch remains active and layout geometry is not identity-adjusted.
+PASS | product-provider-storefront-route-preserved | Product cards retain their existing storefront route.
+PASS | pet-ad-profile-route | Pet-ad advertiser tap opens the dedicated public profile viewer.
+PASS | public-only-card-owner-fetch | PetAd owner identity is resolved from the public projection, not the general other-user model fetch.
+PASS | public-profile-collection-only | The dedicated profile method reads PublicUserProfiles directly.
+PASS | public-profile-no-private-fallback | Public identity retrieval never falls back to UsersCol.
+PASS | public-profile-allowlist-only | The returned profile record is restricted to public identity fields.
+PASS | public-ads-use-existing-public-query | Profile posts reuse the established public status/approval/visibility/expiry filter.
+PASS | profile-posts-reuse-universal-card | Public profile posts are rendered with the existing Universal Cell component.
+PASS | profile-posts-use-canonical-viewer | Opening a profile post uses the canonical pet-ad viewer route.
+PASS | independent-profile-and-post-states | Profile and post loading/error/retry states are independent.
+PASS | stale-callback-guards | Late async results cannot overwrite newer requests.
+PASS | arabic-and-english-strings | Public profile states and headings are localized in both languages.
+RESULT: 17/17 passed

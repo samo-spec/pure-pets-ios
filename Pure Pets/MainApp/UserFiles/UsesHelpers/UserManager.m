@@ -3123,6 +3123,75 @@ static NSMutableDictionary<NSString*, UserModel*> *userCacheByUID;
     }];
 }
 
+
+
+- (void)fetchPublicProfileWithUID:(NSString *)uid
+                       completion:(void (^)(NSDictionary<NSString *, id> * _Nullable profile,
+                                             NSError * _Nullable error))completion
+{
+    NSString *safeUID = PPUserManagerTrimmedString(uid);
+    if (safeUID.length == 0) {
+        NSError *error = [NSError errorWithDomain:@"com.purepets.public-profile"
+                                             code:400
+                                         userInfo:@{NSLocalizedDescriptionKey: @"A public profile identifier is required."}];
+        dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(nil, error); });
+        return;
+    }
+
+    // Deliberately read the public projection directly. Do not consult UsersCol,
+    // the signed-in user's cache, permissions, or private profile fields here.
+    FIRDocumentReference *reference =
+        [[[FIRFirestore firestore] collectionWithPath:@"PublicUserProfiles"] documentWithPath:safeUID];
+    [reference getDocumentWithCompletion:^(FIRDocumentSnapshot * _Nullable snapshot, NSError * _Nullable error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (error) {
+                if (completion) completion(nil, error);
+                return;
+            }
+            if (!snapshot.exists) {
+                NSError *missing = [NSError errorWithDomain:@"com.purepets.public-profile"
+                                                       code:404
+                                                   userInfo:@{NSLocalizedDescriptionKey: @"This public profile is unavailable."}];
+                if (completion) completion(nil, missing);
+                return;
+            }
+
+            NSDictionary *fields = snapshot.data ?: @{};
+            NSString *name = PPUserManagerTrimmedString(fields[@"UserName"]);
+            if (name.length == 0) name = PPUserManagerTrimmedString(fields[@"displayName"]);
+            if (name.length == 0) {
+                NSError *invalid = [NSError errorWithDomain:@"com.purepets.public-profile"
+                                                       code:422
+                                                   userInfo:@{NSLocalizedDescriptionKey: @"The public profile has no display name."}];
+                if (completion) completion(nil, invalid);
+                return;
+            }
+
+            NSString *about = PPUserManagerTrimmedString(fields[@"UserAbout"]);
+            NSString *avatar = PPUserManagerTrimmedString(fields[@"UserImageUrl"]);
+            if (avatar.length == 0) avatar = PPUserManagerTrimmedString(fields[@"photoURL"]);
+            if (avatar.length == 0) avatar = PPUserManagerTrimmedString(fields[@"photoUrl"]);
+            NSURL *avatarURL = avatar.length > 0 ? [NSURL URLWithString:avatar] : nil;
+            if (!([avatarURL.scheme.lowercaseString isEqualToString:@"https"] ||
+                  [avatarURL.scheme.lowercaseString isEqualToString:@"http"])) {
+                avatar = @"";
+            }
+
+            NSString *countryName = PPUserManagerTrimmedString(fields[@"CountryName"]);
+            NSInteger countryID = [fields[@"CountryID"] respondsToSelector:@selector(integerValue)]
+                ? [fields[@"CountryID"] integerValue] : 0;
+            NSMutableDictionary<NSString *, id> *publicIdentity = [NSMutableDictionary dictionary];
+            publicIdentity[@"uid"] = safeUID;
+            publicIdentity[@"displayName"] = name;
+            publicIdentity[@"about"] = about ?: @"";
+            publicIdentity[@"avatarURL"] = avatar ?: @"";
+            publicIdentity[@"countryName"] = countryName ?: @"";
+            publicIdentity[@"countryID"] = @(countryID);
+            if (completion) completion(publicIdentity.copy, nil);
+        });
+    }];
+}
+
 - (BOOL)isUserLoggedIn {
     FIRUser *authUser = [FIRAuth auth].currentUser;
     if (!authUser.uid.length) {

@@ -749,7 +749,6 @@ private struct PPCommandDeckPreviewHost: View {
 #Preview("Command Deck — Reduce Transparency") {
     PPCommandDeckPreviewHost()
         .environment(\.layoutDirection, .rightToLeft)
-        .environment(\.accessibilityReduceTransparency, true)
 }
 
 @available(iOS 17.0, *)

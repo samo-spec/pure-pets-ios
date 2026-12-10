@@ -1,0 +1,116 @@
+{
+  "schema": "pp-public-advertiser-implementation-v1",
+  "mission": "Universal Cell PetAd advertiser header + public other-user profile viewer",
+  "scope": "Real PetAd in advertisement context, only when admin and user provider flags are both ON. Disabled state, products, other listing types and legacy behavior preserved.",
+  "files": [
+    "Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellSwiftUI.swift",
+    "Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellHelper.m",
+    "Pure Pets/MainApp/UserFiles/UsesHelpers/UserManager.h",
+    "Pure Pets/MainApp/UserFiles/UsesHelpers/UserManager.m",
+    "Pure Pets/MainApp/PetsAdsFiles/PetAdManager.h",
+    "Pure Pets/MainApp/PetsAdsFiles/PetAdManager.m",
+    "Pure Pets/MainApp/UserFiles/PPPublicProfileOmegaPreview.swift",
+    "Pure Pets/en.lproj/Localizable.strings",
+    "Pure Pets/ar.lproj/Localizable.strings",
+    "scripts/pp_public_advertiser_profile_contract_test.py"
+  ],
+  "changes": [
+    {
+      "area": "Universal Cell",
+      "detail": "Added the advertiser avatar/name row inside the existing card, above media, using the same header geometry/insets as product providers. The original outer owner row and media geometry remain the fallback when either setting is OFF."
+    },
+    {
+      "area": "Owner identity",
+      "detail": "PetAd owner identity is loaded only from the allowlisted PublicUserProfiles projection; no private UsersCol fallback. Avatar/name tap opens PPPublicUserProfileHostingController."
+    },
+    {
+      "area": "Public profile viewer",
+      "detail": "Identity masthead with avatar, name, country and public bio; two-column public ads gallery; independent loading, empty, retry/error states; Dynamic Type; RTL/LTR; navigation-bar state restoration."
+    },
+    {
+      "area": "Public ads",
+      "detail": "Owner-specific Firestore query reuses PPPublicPetAdsQuery and PPPubliclyVisibleNonExpiredAds, preserving active/approved/public/not deleted/not blocked/not sold/not expired visibility semantics. Hidden, reported and shadow-banned visibility values are excluded by public visibility filtering."
+    },
+    {
+      "area": "Profile cards",
+      "detail": "Public ad posts use PPUniversalCardView / PPUniversalCardModel and open via PPPetAdViewerLegacyBridge.openPetAd."
+    },
+    {
+      "area": "Product provider",
+      "detail": "Existing product provider storefront route and presentation remain unchanged."
+    },
+    {
+      "area": "Localization",
+      "detail": "Added public profile screen/state copy in Arabic and English."
+    }
+  ],
+  "sourceContractTests": {
+    "passed": 17,
+    "failed": 0,
+    "result": "PASS"
+  },
+  "build": {
+    "schema": "pp-public-advertiser-build-v1",
+    "status": "SUCCEEDED",
+    "configuration": "Debug",
+    "destination": "iPhoneOS arm64 / connected iPhone 13 Pro Max",
+    "workspace": "Pure Pets.xcworkspace",
+    "scheme": "Pure Pets",
+    "sdk": "iOS 27.2",
+    "derivedData": "/tmp/PurePetsProfileOmegaCapture2",
+    "appBundle": "/tmp/PurePetsProfileOmegaCapture2/Build/Products/Debug-iphoneos/Pure Pets.app",
+    "logPath": "/tmp/purepets-public-advertiser-build-final.log",
+    "errorCount": 0
+  },
+  "runtime": {
+    "install": "PENDING_DEVICE_RESPONSE",
+    "launch": "NOT_ATTEMPTED",
+    "visualCapture": "NOT_CAPTURED",
+    "note": "Connected device reports available/connected, but devicectl install process is still waiting without output; do not claim installed or runtime verified."
+  },
+  "worktreeStatus": [
+    "## main...origin/main",
+    " M AGENTS.md",
+    " M CLAUDE.md",
+    " M DesignArtifacts/PetAdsPublicProfile/OMEGA-2026-12-10/HANDOFF.md",
+    " M GEMINI.md",
+    " M \"Pure Pets/MainApp/AdsViewer Files/SwiftUI/PPPetAdInfoGrid.swift\"",
+    " M \"Pure Pets/MainApp/AdsViewer Files/SwiftUI/PPPetAdRelatedSection.swift\"",
+    " M \"Pure Pets/MainApp/AdsViewer Files/SwiftUI/PPPetAdViewerStore.swift\"",
+    " M \"Pure Pets/MainApp/Helpers/PPHomeLocationSheetViewController.m\"",
+    " M \"Pure Pets/MainApp/ModrenAppVC/PetCare/PPPetCareDiscoveryView.m\"",
+    " M \"Pure Pets/MainApp/ModrenAppVC/PetCare/PPPetCareViewController.m\"",
+    " M \"Pure Pets/MainApp/ModrenAppVC/PetCare/PetCareHelpers.h\"",
+    " M \"Pure Pets/MainApp/ModrenAppVC/Search/PPSearchViewController.m\"",
+    " M \"Pure Pets/MainApp/ModrenAppVC/SwiftUIHome/Views/HomeView.swift\"",
+    " M \"Pure Pets/MainApp/ModrenAppVC/SwiftUIRoot/Views/ PPCommandDeckTabBar.swift\"",
+    " M \"Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderLivingHandoffRail.swift\"",
+    " M \"Pure Pets/MainApp/PetsAdsFiles/PetAdManager.h\"",
+    " M \"Pure Pets/MainApp/PetsAdsFiles/PetAdManager.m\"",
+    " M \"Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellHelper.m\"",
+    " M \"Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellSwiftUI.swift\"",
+    " M \"Pure Pets/MainApp/UserFiles/PPPublicProfileOmegaPreview.swift\"",
+    " M \"Pure Pets/MainApp/UserFiles/PPUserMenuScreen.swift\"",
+    " M \"Pure Pets/MainApp/UserFiles/UsesHelpers/UserManager.h\"",
+    " M \"Pure Pets/MainApp/UserFiles/UsesHelpers/UserManager.m\"",
+    " M \"Pure Pets/ar.lproj/Localizable.strings\"",
+    " M \"Pure Pets/en.lproj/Localizable.strings\"",
+    " M \"Pure PetsUITests/Pure_PetsUITests.m\"",
+    " M scripts/orion_home_action_folio_static_test.py",
+    " M scripts/orion_living_hero_motion_static_test.py",
+    " M scripts/pet_care_discovery_redesign_static_test.py",
+    "?? DesignArtifacts/PetAdsPublicProfile/OMEGA-2026-12-10/PPCommandDeckTabBar.swift.pre-omega-build",
+    "?? DesignArtifacts/PetAdsPublicProfile/OMEGA-2026-12-10/apex-tool-schemas.json",
+    "?? DesignArtifacts/PetAdsPublicProfile/OMEGA-2026-12-10/capture-native-prototypes.sh",
+    "?? DesignArtifacts/PetAdsPublicProfile/OMEGA-2026-12-10/implementation/",
+    "?? DesignArtifacts/PetAdsPublicProfile/OMEGA-2026-12-10/project.pbxproj.pre-omega-capture",
+    "?? DesignArtifacts/PetAdsPublicProfile/OMEGA-2026-12-10/read-apex-gates.mjs",
+    "?? DesignArtifacts/PetAdsPublicProfile/OMEGA-2026-12-10/refresh-visual-validation-plan.mjs",
+    "?? DesignArtifacts/PetAdsPublicProfile/OMEGA-2026-12-10/run-prototype-build.sh",
+    "?? DesignArtifacts/PetAdsPublicProfile/OMEGA-2026-12-10/visual-validation-plan.json",
+    "?? DesignArtifacts/PetPassport/OMEGA-2026-12-10/two-screen-identity-share/",
+    "?? scripts/pp_public_advertiser_profile_contract_test.py"
+  ],
+  "diffSha256": "f5b2b475f6c2435c20d30f5be9961af10e4d60392af7ec6a4c50985e4ce0bc4c",
+  "sourceContractTestSha256": "07e90d3ef953db9e906b310bc76e1bcba6ec40dd8d8fa2a9e4d86c47d71840a0"
+}

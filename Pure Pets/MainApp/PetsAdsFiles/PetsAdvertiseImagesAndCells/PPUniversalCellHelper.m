@@ -871,6 +871,17 @@ static NSInteger PPUniversalFamilyCartQuantity(PetAccessory *accessory)
         return;
     }
 
+    if ([modelObject isKindOfClass:PetAd.class]) {
+        [UsrMgr fetchPublicProfileWithUID:uid completion:^(NSDictionary<NSString *,id> * _Nullable profile, NSError * _Nullable error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                NSString *name = [profile[@"displayName"] isKindOfClass:NSString.class] ? profile[@"displayName"] : nil;
+                NSString *avatarURL = [profile[@"avatarURL"] isKindOfClass:NSString.class] ? profile[@"avatarURL"] : nil;
+                completion(error ? nil : name, error ? nil : avatarURL, 0.0);
+            });
+        }];
+        return;
+    }
+
     [UsrMgr getOtherUserModelFromFirestoreWithUID:uid completion:^(UserModel * _Nullable user, NSError * _Nullable error) {
         if (error || !user) {
             dispatch_async(dispatch_get_main_queue(), ^{

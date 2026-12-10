@@ -406,6 +406,11 @@ static inline NSString * _Nullable PPPermNameFor(UserPermission flag) {
      completion:(void (^)(NSError * _Nullable error, NSString * _Nullable userID))completion;
 
 - (void)getOtherUserModelFromFirestoreWithUID:(NSString *)uid completion:(void (^)(UserModel * _Nullable user, NSError * _Nullable error))completion;
+/// Reads only the allowlisted public identity projection from PublicUserProfiles/{uid}.
+- (void)fetchPublicProfileWithUID:(NSString *)uid
+                       completion:(void (^)(NSDictionary<NSString *, id> * _Nullable profile,
+                                             NSError * _Nullable error))completion
+    NS_SWIFT_NAME(fetchPublicProfile(uid:completion:));
 // ================================================================================
 
 - (NSString *)profileNameAndTitleWithMode:(ProfileGreetingShorteningMode)mode ;

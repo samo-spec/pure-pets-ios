@@ -19,7 +19,7 @@ checks={
 'Journey has stable order identity': '.id(order.id)' in primary,
 'RTL': 'isRightToLeft: Language.isRTL()' in primary,
 'Real active stage only': 'currentIndex' in rail and 'position(x: currentX, y: y)' in rail,
-'No continuous animation for terminal, background or reduce motion': '!terminal && scenePhase == .active' in rail and '!reduceMotion' in rail,
+'No continuous animation for terminal, background or reduce motion': '!terminal && companionApplicationActive' in rail and '!reduceMotion' in rail,
 'Readable primary CTA and type': 'minHeight: 48' in primary and '.fixedSize(horizontal: false, vertical: true)' in primary,
 'Secondary activity and discovery retain plan authority; duplicate companion route removed only when the header is actionable': 'ForEach(plan.activity)' in part and 'ForEach(visibleDiscovery)' in part and 'return plan.discovery.filter { $0 != .pets }' in part and 'return plan.discovery' in part and 'if signedIn && !hasPet && order != nil' in part and 'if hasPet || !signedIn || order != nil' in part,
 'Background depth is scoped to the middle action panel': part.count('LinearGradient(')==1 and 'private var primaryPanelBackground: some View' in part,
@@ -61,7 +61,7 @@ checks.update({
 background=part.split('private var primaryPanelBackground',1)[1].split('private var primaryEmblemHalo:',1)[0]
 halo=part.split('private var primaryEmblemHalo:',1)[1].split('private var primaryAction:',1)[0]
 checks.update({
-    'Static background resolves brand foundation on first render and mirrors reading lane': 'primaryFill' in background and 'layoutDirection == .rightToLeft' in background and 'colors: [primaryShade(0.84), primaryShade(0.96), primaryFill]' in background and '.transaction { $0.animation = nil }' in background and 'TimelineView' not in background,
+    'Static background resolves brand foundation on first render and mirrors reading lane': 'primaryFill' in background and 'layoutDirection == .rightToLeft' in background and 'colors: [primaryShade(0.78), primaryShade(0.96), primaryShade(1.07)]' in background and '.transaction { $0.animation = nil }' in background and 'TimelineView' not in background,
     'Halo respects order, text size and contrast': 'if featured != nil' in primary and 'if typeSize < .xxLarge' in primary and 'primaryEmblem(action)' in primary and '.background { primaryEmblemHalo }' in primary and 'if contrast != .increased' in halo,
     'Background cannot intercept input or accessibility': '.allowsHitTesting(false)' in background and '.accessibilityHidden(true)' in background and '.clipShape(primaryPanelShape)' in background,
     'Halo is centered on the icon and uses a local 24 FPS animation schedule and static fallback': halo.count('TimelineView(')==1 and '.animation(minimumInterval: 1.0 / 24.0)' in halo and 'if orbitMotionAllowed' in halo and 'dividingBy: 4.8' in halo and 'size.width / 2, y: size.height / 2' in halo and 'primaryHaloRings(phase: nil)' in halo and '.frame(width: 98, height: 98)' in halo,

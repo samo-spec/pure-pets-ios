@@ -38,6 +38,7 @@ struct PPPetAdRelatedSection: View {
     let items: [PPPetAdRelatedItem]
     let onRetry: () -> Void
     let onSelect: (PPPetAdRelatedItem) -> Void
+    var onQuantityChange: (PPPetAdRelatedItem, Int) -> Void = { _, _ in }
     
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -235,58 +236,29 @@ struct PPPetAdRelatedSection: View {
     }
     
     private func universalCard(for item: PPPetAdRelatedItem) -> some View {
-        let isPetAd: Bool
-        if case .petAd = item.kind {
-            isPetAd = true
-        } else {
-            isPetAd = false
-        }
-        
-        let imageURL = item.imageURL.flatMap(URL.init(string:))
-        var model = PPUniversalCardModel(
-            id: item.id,
-            title: item.title,
-            subtitle: item.subtitle.isEmpty ? nil : item.subtitle,
-            imageURL: imageURL,
-            priceText: item.price.isEmpty ? nil : item.price,
-            badgeText: kindLabel(for: item),
-            prefersEdgeToEdgeMedia: true
-        )
+        let context: PPCellContext
+        let viewModel: PPUniversalCellViewModel
         switch item.kind {
         case .petAd(let ad):
-            model.favoriteDocumentID = ad.adID.isEmpty ? nil : ad.adID
+            context = .forAds
+            viewModel = PPUniversalCellViewModel(model: ad, context: context)
         case .accessory(let accessory):
-            model.favoriteDocumentID = accessory.accessoryID.isEmpty ? nil : accessory.accessoryID
+            context = accessory.isFood ? .forFood : .forMarket
+            viewModel = PPUniversalCellViewModel(model: accessory, context: context)
         }
-        let context: PPUniversalCardContext = isPetAd ? .ads : .accessory
-        
         return PPUniversalCardView(
-            model: model,
+            viewModel: viewModel,
+            delegate: nil,
             context: context,
-            layout: .vertical,
-            discountStyle: .badge,
+            layoutMode: .cellLayoutModeVertical,
+            discountMode: .badge,
+            showsSubtitle: true,
+            isHomePresentation: true,
             borderMode: .pordersForHomeView,
-            actions: PPUniversalCardActions(
-                onTap: { _ in onSelect(item) }
-            )
+            onTap: { onSelect(item) },
+            onQuantityChange: { quantity in onQuantityChange(item, quantity) }
         )
-        .frame(width: cardWidth)
-        .buttonStyle(PPPetAdPressButtonStyle(pressedScale: 0.97))
-    }
-    
-    private func kindLabel(for item: PPPetAdRelatedItem) -> String {
-        switch item.kind {
-        case .petAd(_):
-            return PPPetAdLocalization.text(
-                "pet_ad_viewer_pet_badge",
-                fallback: "Pet"
-            )
-        case .accessory(_):
-            return PPPetAdLocalization.text(
-                "pet_ad_viewer_accessory_badge",
-                fallback: "Accessory"
-            )
-        }
+        .frame(width: cardWidth, height: carouselHeight - PPSpace.xs * 2)
     }
 
     private var cardWidth: CGFloat {
@@ -302,7 +274,7 @@ struct PPPetAdRelatedSection: View {
     }
 
     private var carouselHeight: CGFloat {
-        dynamicTypeSize.isAccessibilitySize ? 340 : 340
+        dynamicTypeSize.isAccessibilitySize ? 420 : 340
     }
 
     private var loadingTextAreaHeight: CGFloat {

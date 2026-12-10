@@ -1,0 +1,366 @@
+[
+  {
+    "name": "apex_implementation_gate",
+    "description": "Require the APEX phase checkpoint and inherited native invention gate for the same material mission. Advisory, never editing authorization.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "checkpoint": {
+          "type": "object"
+        },
+        "portfolio": {
+          "type": "object"
+        },
+        "synthesis": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "checkpoint",
+        "portfolio",
+        "synthesis"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "apex_specialist_review",
+    "description": "Verify nine distinct specialist evidence records; advisory only.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "request": {
+          "type": "object"
+        },
+        "records": {
+          "type": "array"
+        },
+        "evidenceRoot": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        }
+      },
+      "required": [
+        "request",
+        "records",
+        "evidenceRoot"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "apex_review",
+    "description": "Required APEX structured mechanism and evidence gate; advisory only.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "portfolio": {
+          "type": "object"
+        },
+        "evidenceRoot": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        }
+      },
+      "required": [
+        "portfolio",
+        "evidenceRoot"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "analyze_experience_path",
+    "description": "V10 Experience Physics Lab: inspect user-task step graph, action discoverability, recovery and accessibility; summarize supplied trials without treating declarations as independently verified UX evidence.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "journey": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "journey"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "analyze_paradigm_genome",
+    "description": "V10 Paradigm Genome: compare the eight structural design signatures and causal mechanisms of proposed concepts, detect style-only duplicates and report unverified market originality.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "genome": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "genome"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "evaluate_invention_portfolio",
+    "description": "Read-only adaptive concept assessment: structural divergence, conventional-pattern hints, independent qualitative product judgment, feasibility, and diminishing-value convergence.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "portfolio": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "portfolio"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "evaluate_rendered_invention",
+    "description": "Read-only join of actual verified PNG bundles and file-bound invention portfolios to model/human visual critique. Returns an inspection packet or checks a review.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "evidenceRoot": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "bundlePath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "portfolioPath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "reviewPath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        }
+      },
+      "required": [
+        "evidenceRoot",
+        "bundlePath",
+        "portfolioPath"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "prepare_invention_round",
+    "description": "Read-only preparation of a product-specific reasoning packet for the current host model. Returns invention questions and structured response contracts.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "request": {
+          "type": "object"
+        },
+        "round": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "priorDiscoveries": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        }
+      },
+      "required": [
+        "request"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "synthesize_invention",
+    "description": "Read-only synthesis of selected, independently eligible design mechanisms. Rejects incompatible mechanisms, duplicate contributions, and competing state/navigation owners.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "portfolio": {
+          "type": "object"
+        },
+        "synthesis": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "portfolio",
+        "synthesis"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "validate_behavior_ledger",
+    "description": "Read-only structural validation of a source-bound APEX behavior ledger. It never edits product or evidence files and never substitutes for native proof.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ledger": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "ledger"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "validate_motion_contract",
+    "description": "Read-only mode-aware validation of the V10 motion/delete/reduce decision, causal phases, ownership, interruption, lifecycle, Reduce Motion, and native mechanics.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "contract": {
+          "anyOf": [
+            {
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "implement",
+            "redesign",
+            "refactor",
+            "review",
+            "animate",
+            "audit",
+            "spec"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "canonicalSourceEvidence": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "items": {
+            "type": "object"
+          }
+        },
+        "motionLanguage": {
+          "anyOf": [
+            {
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "contract"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "validate_native_ux_contract",
+    "description": "Read-only structural validation of the evidence-bound native MAX UI contract across task, navigation, ownership, focus, input, adaptation, accessibility, and RTL.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "contract": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "contract"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  }
+]

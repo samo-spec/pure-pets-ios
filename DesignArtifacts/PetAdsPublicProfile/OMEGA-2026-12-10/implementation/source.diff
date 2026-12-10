@@ -1,0 +1,1012 @@
+===== Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellSwiftUI.swift =====
+diff --git a/Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellSwiftUI.swift b/Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellSwiftUI.swift
+index ee254818..e54973ec 100644
+--- a/Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellSwiftUI.swift	
++++ b/Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellSwiftUI.swift	
+@@ -3282,7 +3282,7 @@ private struct PPUniversalCardRenderer: View {
+         // Provider identity is part of this card's upper composition. When it is
+         // visible, keep the media canvas optically balanced with matching corners.
+         // Without the provider row, retain the established 4pt bottom treatment.
+-        showsProductProviderEntry
++        showsCardIdentityEntry
+             ? mediaTopRadius
+             : PPUniversalCardMetrics.mediaCornerRadius
+     }
+@@ -3335,6 +3335,29 @@ private struct PPUniversalCardRenderer: View {
+         showProductProviders && userShowProductProviders && productProviderAccessory != nil
+     }
+ 
++    private var petAdAdvertiser: PetAd? {
++        guard store.context.isAdvertisement, !store.model.isSkeleton,
++              let ad = store.viewModel?.modelObject as? PetAd else { return nil }
++        let uid = ad.ownerID.trimmingCharacters(in: .whitespacesAndNewlines)
++        guard !uid.isEmpty, uid.lowercased() != "unknown" else { return nil }
++        return ad
++    }
++
++    private var showsPetAdAdvertiserEntry: Bool {
++        showProductProviders && userShowProductProviders && petAdAdvertiser != nil
++    }
++
++    private var showsCardIdentityEntry: Bool {
++        showsProductProviderEntry || showsPetAdAdvertiserEntry
++    }
++
++    private var petAdAdvertiserDisplayName: String {
++        let resolved = ownerName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
++        return resolved.isEmpty
++            ? PPPetAdLocalization.text("pet_ad_viewer_seller_role", fallback: Language.isRTL() ? "المعلن" : "Advertiser")
++            : resolved
++    }
++
+     private var productProviderDisplayName: String {
+         let resolved = ownerName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+         return resolved.isEmpty
+@@ -3374,16 +3397,16 @@ private struct PPUniversalCardRenderer: View {
+         // that inset from the card radius preserves the same outer top curve
+         // instead of giving the image a visibly tighter, independent radius.
+         let radius = max(0, cardRadius - mediaOuterInset)
+-        return showsProductProviderEntry ? radius / 2 : radius
++        return showsCardIdentityEntry ? radius / 2 : radius
+     }
+ 
+     private var imageTopRadius: CGFloat {
+         let radius = max(0, cardRadius - mediaOuterInset - mediaContentInset)
+-        return showsProductProviderEntry ? radius / 2 : radius
++        return showsCardIdentityEntry ? radius / 2 : radius
+     }
+ 
+     private var imageBottomRadius: CGFloat {
+-        showsProductProviderEntry
++        showsCardIdentityEntry
+             ? imageTopRadius
+             : max(0, mediaBottomRadius - mediaContentInset)
+     }
+@@ -3409,7 +3432,7 @@ private struct PPUniversalCardRenderer: View {
+                 )
+             } else {
+                 VStack(spacing: 8) {
+-                    if store.showsOwnerRow && !showsProductProviderEntry {
++                    if store.showsOwnerRow && !showsCardIdentityEntry {
+                         ownerDetailsRow
+                             .padding(.horizontal, 14)
+                             .padding(.vertical, 6)
+@@ -3454,7 +3477,7 @@ private struct PPUniversalCardRenderer: View {
+                     reduceMotion
+                         ? nil
+                         : .spring(response: 0.34, dampingFraction: 0.86, blendDuration: 0.06),
+-                    value: showsProductProviderEntry
++                    value: showsCardIdentityEntry
+                 )
+                 .animation(
+                     reduceMotion
+@@ -3505,7 +3528,7 @@ private struct PPUniversalCardRenderer: View {
+         }
+         .onAppear {
+             if !isMeasuring { store.refreshFavorite() }
+-            if !isMeasuring && (store.showsOwnerRow || showsProductProviderEntry) {
++            if !isMeasuring && (store.showsOwnerRow || showsCardIdentityEntry) {
+                 fetchOwnerIfNeeded()
+             }
+         }
+@@ -3519,11 +3542,11 @@ private struct PPUniversalCardRenderer: View {
+             if !isMeasuring { store.refreshFavorite(force: true) }
+         }
+         .onChange(of: showProductProviders) { enabled in
+-            guard !isMeasuring, enabled, showsProductProviderEntry else { return }
++            guard !isMeasuring, enabled, showsCardIdentityEntry else { return }
+             fetchOwnerIfNeeded()
+         }
+         .onChange(of: userShowProductProviders) { enabled in
+-            guard !isMeasuring, enabled, showsProductProviderEntry else { return }
++            guard !isMeasuring, enabled, showsCardIdentityEntry else { return }
+             fetchOwnerIfNeeded()
+         }
+         .onChange(of: store.showsOwnerRow) { showsOwnerRow in
+@@ -3536,7 +3559,7 @@ private struct PPUniversalCardRenderer: View {
+             ownerRating = 0
+             hasFetchedOwner = false
+             isOpeningProviderProfile = false
+-            if !isMeasuring && (store.showsOwnerRow || showsProductProviderEntry) {
++            if !isMeasuring && (store.showsOwnerRow || showsCardIdentityEntry) {
+                 fetchOwnerIfNeeded()
+             }
+         }
+@@ -3598,7 +3621,7 @@ private struct PPUniversalCardRenderer: View {
+     /// returns the original media view unchanged to preserve existing geometry.
+     @ViewBuilder
+     private var providerInsetDiscoveryMedia: some View {
+-        if showsProductProviderEntry {
++        if showsCardIdentityEntry {
+             discoveryMedia
+                 .padding(.horizontal, PPUniversalCardMetrics.productProviderMediaHorizontalInset)
+         } else {
+@@ -3623,8 +3646,8 @@ private struct PPUniversalCardRenderer: View {
+         // this surface makes the profile entry travel with its product during
+         // shelf measurement, reuse and horizontal scrolling.
+         let card = VStack(spacing: 0) {
+-            if showsProductProviderEntry {
+-                productProviderEntryRow
++            if showsCardIdentityEntry {
++                cardIdentityEntryRow
+                     .padding(.horizontal, 10)
+                     .padding(.vertical, 4)
+                     .overlay(alignment: .bottom) {
+@@ -3646,7 +3669,7 @@ private struct PPUniversalCardRenderer: View {
+         let horizontal = store.layout.isHorizontal && !dynamicTypeSize.isAccessibilitySize
+         let inset: CGFloat = store.model.prefersEdgeToEdgeMedia ? 0 : (store.isHomePresentation ? 3 : 4)
+         let contentWidth = max(1, size.width - inset * 2)
+-        let providerHeaderHeight: CGFloat = showsProductProviderEntry
++        let providerHeaderHeight: CGFloat = showsCardIdentityEntry
+             ? (dynamicTypeSize.isAccessibilitySize ? 66 : 54)
+             : 0
+         let contentHeight = max(0, size.height - providerHeaderHeight)
+@@ -3690,8 +3713,8 @@ private struct PPUniversalCardRenderer: View {
+             }
+         }
+         let card = VStack(spacing: 0) {
+-            if showsProductProviderEntry {
+-                productProviderEntryRow
++            if showsCardIdentityEntry {
++                cardIdentityEntryRow
+                     .padding(.horizontal, 10)
+                     .padding(.vertical, 4)
+                     .overlay(alignment: .bottom) {
+@@ -5879,6 +5902,127 @@ private struct PPUniversalCardRenderer: View {
+         }
+     }
+ 
++    @ViewBuilder
++    private var cardIdentityEntryRow: some View {
++        if showsPetAdAdvertiserEntry {
++            petAdAdvertiserEntryRow
++        } else if showsProductProviderEntry {
++            productProviderEntryRow
++        }
++    }
++
++    @ViewBuilder
++    private var petAdAdvertiserEntryRow: some View {
++        if isMeasuring {
++            petAdAdvertiserEntryContent
++        } else {
++            Button(action: openPetAdAdvertiserProfile) {
++                petAdAdvertiserEntryContent
++            }
++            .buttonStyle(.plain)
++            .disabled(isOpeningProviderProfile)
++            .accessibilityLabel(
++                Text("\(petAdAdvertiserDisplayName), \(PPPetAdLocalization.text("pet_ad_viewer_seller_role", fallback: Language.isRTL() ? "المعلن" : "Advertiser"))")
++            )
++            .accessibilityHint(Text(PPPetAdLocalization.text("open_public_profile", fallback: Language.isRTL() ? "فتح الملف الشخصي العام" : "Open public profile")))
++            .accessibilityIdentifier("pp.petad.advertiser.open.\(store.model.id)")
++        }
++    }
++
++    private var petAdAdvertiserEntryContent: some View {
++        HStack(spacing: 9) {
++            petAdAdvertiserAvatar
++            VStack(alignment: .leading, spacing: 1) {
++                Text(petAdAdvertiserDisplayName)
++                    .font(.custom("Beiruti-Medium", size: providerNameFontSize))
++                    .foregroundStyle(Color.ppTextPrimary)
++                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
++                    .truncationMode(.tail)
++                Text(PPPetAdLocalization.text("pet_ad_viewer_seller_role", fallback: Language.isRTL() ? "المعلن" : "Advertiser"))
++                    .font(.custom("Beiruti-Medium", size: providerCaptionFontSize))
++                    .foregroundStyle(Color.ppTextTertiary)
++                    .lineLimit(1)
++            }
++            Spacer(minLength: 0)
++            if isOpeningProviderProfile && !isMeasuring {
++                ProgressView().controlSize(.small).tint(store.palette.primary)
++            } else {
++                Image(systemName: store.isRightToLeft ? "chevron.left" : "chevron.right")
++                    .font(.system(size: 11, weight: .semibold))
++                    .foregroundStyle(Color.ppTextTertiary)
++            }
++        }
++        .padding(.horizontal, 10)
++        .padding(.vertical, 7)
++        .frame(maxWidth: .infinity, alignment: .leading)
++        .contentShape(Rectangle())
++        .accessibilityIdentifier("pp.petad.advertiser.profile.\(store.model.id)")
++    }
++
++    @ViewBuilder
++    private var petAdAdvertiserAvatar: some View {
++        Group {
++            if !isMeasuring,
++               let avatarString = ownerAvatarURL,
++               let url = URL(string: avatarString),
++               ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
++                AppRemoteImage(
++                    url: url,
++                    cacheKey: ownerID,
++                    displaySize: CGSize(width: 32, height: 32),
++                    contentMode: .fill,
++                    showsRetryAction: false
++                ) {
++                    petAdAdvertiserAvatarPlaceholder
++                } failurePlaceholder: {
++                    petAdAdvertiserAvatarPlaceholder
++                }
++            } else {
++                petAdAdvertiserAvatarPlaceholder
++            }
++        }
++        .frame(width: 32, height: 32)
++        .clipShape(Circle())
++        .accessibilityHidden(true)
++    }
++
++    private var petAdAdvertiserAvatarPlaceholder: some View {
++        ZStack {
++            Circle().fill(store.palette.primary.opacity(0.10))
++            Image(systemName: "person.crop.circle.fill")
++                .font(.system(size: 15, weight: .medium))
++                .foregroundStyle(store.palette.primary)
++        }
++        .frame(width: 32, height: 32)
++    }
++
++    private func openPetAdAdvertiserProfile() {
++        guard !isOpeningProviderProfile,
++              let ad = petAdAdvertiser,
++              !ad.ownerID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
++
++        let requestedCardID = store.model.id
++        let requestedOwnerID = ad.ownerID
++        isOpeningProviderProfile = true
++        DispatchQueue.main.async {
++            guard store.model.id == requestedCardID,
++                  petAdAdvertiser?.ownerID == requestedOwnerID else {
++                isOpeningProviderProfile = false
++                return
++            }
++            isOpeningProviderProfile = false
++            let presenter = AppManager.sharedInstance().topViewController()
++            let profile = PPPublicUserProfileHostingController(userID: requestedOwnerID)
++            if let navigationController = presenter.navigationController {
++                navigationController.pushViewController(profile, animated: true)
++            } else {
++                let navigation = UINavigationController(rootViewController: profile)
++                navigation.modalPresentationStyle = .fullScreen
++                presenter.present(navigation, animated: true)
++            }
++        }
++    }
++
+     @ViewBuilder
+     private var productProviderEntryRow: some View {
+         if isMeasuring {
+
+===== Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellHelper.m =====
+diff --git a/Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellHelper.m b/Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellHelper.m
+index 48d6cabe..68d5816c 100644
+--- a/Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellHelper.m	
++++ b/Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellHelper.m	
+@@ -871,6 +871,17 @@ static NSInteger PPUniversalFamilyCartQuantity(PetAccessory *accessory)
+         return;
+     }
+ 
++    if ([modelObject isKindOfClass:PetAd.class]) {
++        [UsrMgr fetchPublicProfileWithUID:uid completion:^(NSDictionary<NSString *,id> * _Nullable profile, NSError * _Nullable error) {
++            dispatch_async(dispatch_get_main_queue(), ^{
++                NSString *name = [profile[@"displayName"] isKindOfClass:NSString.class] ? profile[@"displayName"] : nil;
++                NSString *avatarURL = [profile[@"avatarURL"] isKindOfClass:NSString.class] ? profile[@"avatarURL"] : nil;
++                completion(error ? nil : name, error ? nil : avatarURL, 0.0);
++            });
++        }];
++        return;
++    }
++
+     [UsrMgr getOtherUserModelFromFirestoreWithUID:uid completion:^(UserModel * _Nullable user, NSError * _Nullable error) {
+         if (error || !user) {
+             dispatch_async(dispatch_get_main_queue(), ^{
+
+===== Pure Pets/MainApp/UserFiles/UsesHelpers/UserManager.h =====
+diff --git a/Pure Pets/MainApp/UserFiles/UsesHelpers/UserManager.h b/Pure Pets/MainApp/UserFiles/UsesHelpers/UserManager.h
+index 9a8bc379..bd66779c 100644
+--- a/Pure Pets/MainApp/UserFiles/UsesHelpers/UserManager.h	
++++ b/Pure Pets/MainApp/UserFiles/UsesHelpers/UserManager.h	
+@@ -406,6 +406,11 @@ static inline NSString * _Nullable PPPermNameFor(UserPermission flag) {
+      completion:(void (^)(NSError * _Nullable error, NSString * _Nullable userID))completion;
+ 
+ - (void)getOtherUserModelFromFirestoreWithUID:(NSString *)uid completion:(void (^)(UserModel * _Nullable user, NSError * _Nullable error))completion;
++/// Reads only the allowlisted public identity projection from PublicUserProfiles/{uid}.
++- (void)fetchPublicProfileWithUID:(NSString *)uid
++                       completion:(void (^)(NSDictionary<NSString *, id> * _Nullable profile,
++                                             NSError * _Nullable error))completion
++    NS_SWIFT_NAME(fetchPublicProfile(uid:completion:));
+ // ================================================================================
+ 
+ - (NSString *)profileNameAndTitleWithMode:(ProfileGreetingShorteningMode)mode ;
+
+===== Pure Pets/MainApp/UserFiles/UsesHelpers/UserManager.m =====
+diff --git a/Pure Pets/MainApp/UserFiles/UsesHelpers/UserManager.m b/Pure Pets/MainApp/UserFiles/UsesHelpers/UserManager.m
+index 6bf023e3..3dacc6c9 100644
+--- a/Pure Pets/MainApp/UserFiles/UsesHelpers/UserManager.m	
++++ b/Pure Pets/MainApp/UserFiles/UsesHelpers/UserManager.m	
+@@ -3123,6 +3123,75 @@ static NSMutableDictionary<NSString*, UserModel*> *userCacheByUID;
+     }];
+ }
+ 
++
++
++- (void)fetchPublicProfileWithUID:(NSString *)uid
++                       completion:(void (^)(NSDictionary<NSString *, id> * _Nullable profile,
++                                             NSError * _Nullable error))completion
++{
++    NSString *safeUID = PPUserManagerTrimmedString(uid);
++    if (safeUID.length == 0) {
++        NSError *error = [NSError errorWithDomain:@"com.purepets.public-profile"
++                                             code:400
++                                         userInfo:@{NSLocalizedDescriptionKey: @"A public profile identifier is required."}];
++        dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(nil, error); });
++        return;
++    }
++
++    // Deliberately read the public projection directly. Do not consult UsersCol,
++    // the signed-in user's cache, permissions, or private profile fields here.
++    FIRDocumentReference *reference =
++        [[[FIRFirestore firestore] collectionWithPath:@"PublicUserProfiles"] documentWithPath:safeUID];
++    [reference getDocumentWithCompletion:^(FIRDocumentSnapshot * _Nullable snapshot, NSError * _Nullable error) {
++        dispatch_async(dispatch_get_main_queue(), ^{
++            if (error) {
++                if (completion) completion(nil, error);
++                return;
++            }
++            if (!snapshot.exists) {
++                NSError *missing = [NSError errorWithDomain:@"com.purepets.public-profile"
++                                                       code:404
++                                                   userInfo:@{NSLocalizedDescriptionKey: @"This public profile is unavailable."}];
++                if (completion) completion(nil, missing);
++                return;
++            }
++
++            NSDictionary *fields = snapshot.data ?: @{};
++            NSString *name = PPUserManagerTrimmedString(fields[@"UserName"]);
++            if (name.length == 0) name = PPUserManagerTrimmedString(fields[@"displayName"]);
++            if (name.length == 0) {
++                NSError *invalid = [NSError errorWithDomain:@"com.purepets.public-profile"
++                                                       code:422
++                                                   userInfo:@{NSLocalizedDescriptionKey: @"The public profile has no display name."}];
++                if (completion) completion(nil, invalid);
++                return;
++            }
++
++            NSString *about = PPUserManagerTrimmedString(fields[@"UserAbout"]);
++            NSString *avatar = PPUserManagerTrimmedString(fields[@"UserImageUrl"]);
++            if (avatar.length == 0) avatar = PPUserManagerTrimmedString(fields[@"photoURL"]);
++            if (avatar.length == 0) avatar = PPUserManagerTrimmedString(fields[@"photoUrl"]);
++            NSURL *avatarURL = avatar.length > 0 ? [NSURL URLWithString:avatar] : nil;
++            if (!([avatarURL.scheme.lowercaseString isEqualToString:@"https"] ||
++                  [avatarURL.scheme.lowercaseString isEqualToString:@"http"])) {
++                avatar = @"";
++            }
++
++            NSString *countryName = PPUserManagerTrimmedString(fields[@"CountryName"]);
++            NSInteger countryID = [fields[@"CountryID"] respondsToSelector:@selector(integerValue)]
++                ? [fields[@"CountryID"] integerValue] : 0;
++            NSMutableDictionary<NSString *, id> *publicIdentity = [NSMutableDictionary dictionary];
++            publicIdentity[@"uid"] = safeUID;
++            publicIdentity[@"displayName"] = name;
++            publicIdentity[@"about"] = about ?: @"";
++            publicIdentity[@"avatarURL"] = avatar ?: @"";
++            publicIdentity[@"countryName"] = countryName ?: @"";
++            publicIdentity[@"countryID"] = @(countryID);
++            if (completion) completion(publicIdentity.copy, nil);
++        });
++    }];
++}
++
+ - (BOOL)isUserLoggedIn {
+     FIRUser *authUser = [FIRAuth auth].currentUser;
+     if (!authUser.uid.length) {
+
+===== Pure Pets/MainApp/PetsAdsFiles/PetAdManager.h =====
+diff --git a/Pure Pets/MainApp/PetsAdsFiles/PetAdManager.h b/Pure Pets/MainApp/PetsAdsFiles/PetAdManager.h
+index b5642213..ea26564d 100644
+--- a/Pure Pets/MainApp/PetsAdsFiles/PetAdManager.h	
++++ b/Pure Pets/MainApp/PetsAdsFiles/PetAdManager.h	
+@@ -33,6 +33,10 @@ typedef NS_ENUM(NSInteger, PPItemInteractionType) {
+ - (void)fetchAllAdsWithCompletion:(PetAdListCompletion)completion;
+ /// Complete public search catalogue; separate from the capped Home preview.
+ - (void)fetchPublicAdsForSearchWithCompletion:(PetAdListCompletion)completion;
++/// Public active ads for one owner, using the same public visibility and expiry policy as search.
++- (void)fetchPublicVisibleAdsForUserID:(NSString *)userID
++                            completion:(PetAdListCompletion)completion
++    NS_SWIFT_NAME(fetchPublicVisibleAds(userID:completion:));
+ 
+ - (void)addPetAd:(PetAd *)ad completion:(PetAdCompletion)completion;
+ 
+
+===== Pure Pets/MainApp/PetsAdsFiles/PetAdManager.m =====
+diff --git a/Pure Pets/MainApp/PetsAdsFiles/PetAdManager.m b/Pure Pets/MainApp/PetsAdsFiles/PetAdManager.m
+index b9fc92e4..eed26719 100644
+--- a/Pure Pets/MainApp/PetsAdsFiles/PetAdManager.m	
++++ b/Pure Pets/MainApp/PetsAdsFiles/PetAdManager.m	
+@@ -1106,6 +1106,42 @@ static NSSet<NSString *> *PPGeoHashPrefixesAroundCoordinate(CLLocationCoordinate
+     }];
+ }
+ 
++- (void)fetchPublicVisibleAdsForUserID:(NSString *)userID
++                            completion:(PetAdListCompletion)completion
++{
++    NSString *uid = [userID isKindOfClass:NSString.class]
++        ? [userID stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
++        : @"";
++    if (uid.length == 0) {
++        NSError *error = [NSError errorWithDomain:@"com.purepets.public-profile.ads"
++                                             code:400
++                                         userInfo:@{NSLocalizedDescriptionKey: @"A public advertiser identifier is required."}];
++        dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(nil, error); });
++        return;
++    }
++
++    FIRQuery *query = [PPPublicPetAdsQuery([self.db collectionWithPath:kPetAdsCollection])
++                       queryWhereField:@"ownerID" isEqualTo:uid];
++    [query getDocumentsWithCompletion:^(FIRQuerySnapshot * _Nullable snapshot, NSError * _Nullable error) {
++        if (error) {
++            dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(nil, error); });
++            return;
++        }
++
++        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
++            NSMutableArray<PetAd *> *ownedPublicAds = [NSMutableArray array];
++            for (FIRDocumentSnapshot *document in snapshot.documents ?: @[]) {
++                PetAd *ad = [PetAd adFromFirestoreData:document.data documentID:document.documentID];
++                if (ad && [ad.ownerID isEqualToString:uid]) [ownedPublicAds addObject:ad];
++            }
++            NSArray<PetAd *> *eligible = PPPubliclyVisibleNonExpiredAds(ownedPublicAds);
++            dispatch_async(dispatch_get_main_queue(), ^{
++                if (completion) completion(eligible, nil);
++            });
++        });
++    }];
++}
++
+ - (void)fetchAllAdsWithCompletion:(PetAdListCompletion)completion {
+     [[self.db collectionWithPath:kPetAdsCollection]
+      getDocumentsWithCompletion:^(FIRQuerySnapshot *snapshot, NSError *error) {
+
+===== Pure Pets/MainApp/UserFiles/PPPublicProfileOmegaPreview.swift =====
+diff --git a/Pure Pets/MainApp/UserFiles/PPPublicProfileOmegaPreview.swift b/Pure Pets/MainApp/UserFiles/PPPublicProfileOmegaPreview.swift
+index dc49cc2c..bb2e69f1 100644
+--- a/Pure Pets/MainApp/UserFiles/PPPublicProfileOmegaPreview.swift	
++++ b/Pure Pets/MainApp/UserFiles/PPPublicProfileOmegaPreview.swift	
+@@ -1,17 +1,16 @@
+-#if DEBUG
+ import SwiftUI
+ import UIKit
+ 
+ @objc(PPPublicProfileOmegaPreviewHostingController)
+-final class PPPublicProfileOmegaPreviewHostingController: UIViewController {
+-    @objc var conceptIndex: Int = 1
+-    @objc var previewRTL: Bool = true
+-    @objc var previewDark: Bool = false
+-    @objc var previewLargeText: Bool = false
++public final class PPPublicProfileOmegaPreviewHostingController: UIViewController {
++    @objc public var conceptIndex: Int = 1
++    @objc public var previewRTL: Bool = true
++    @objc public var previewDark: Bool = false
++    @objc public var previewLargeText: Bool = false
+ 
+     private var host: UIHostingController<PPPublicProfileOmegaPreviewView>?
+ 
+-    override func viewDidLoad() {
++    public override func viewDidLoad() {
+         super.viewDidLoad()
+         view.backgroundColor = UIColor.ppBackground
+ 
+@@ -36,7 +35,7 @@ final class PPPublicProfileOmegaPreviewHostingController: UIViewController {
+         host = controller
+     }
+ 
+-    override func viewWillAppear(_ animated: Bool) {
++    public override func viewWillAppear(_ animated: Bool) {
+         super.viewWillAppear(animated)
+         navigationController?.setNavigationBarHidden(true, animated: false)
+     }
+@@ -446,4 +445,459 @@ private struct PPProfilePreviewPost: Identifiable {
+         self.category = category
+     }
+ }
+-#endif
++
++// MARK: - Production public other-user profile
++
++private struct PPPublicUserProfileIdentity {
++    let uid: String
++    let displayName: String
++    let about: String
++    let avatarURL: URL?
++    let countryName: String
++
++    init?(record: [String: Any]) {
++        let uid = (record["uid"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
++        let name = (record["displayName"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
++        guard !uid.isEmpty, !name.isEmpty else { return nil }
++        self.uid = uid
++        self.displayName = name
++        self.about = (record["about"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
++        let rawAvatar = (record["avatarURL"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
++        if let url = URL(string: rawAvatar), ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
++            self.avatarURL = url
++        } else {
++            self.avatarURL = nil
++        }
++        let publicCountry = (record["countryName"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
++        let countryID = (record["countryID"] as? NSNumber)?.intValue ?? 0
++        self.countryName = publicCountry.isEmpty
++            ? CountryModel.profileCountryName(forID: countryID)
++            : publicCountry
++    }
++}
++
++private func PPPublicProfileText(_ key: String, arabic: String, english: String) -> String {
++    PPPetAdLocalization.text(key, fallback: Language.isRTL() ? arabic : english)
++}
++
++@MainActor
++private final class PPPublicUserProfileStore: ObservableObject {
++    @Published private(set) var profile: PPPublicUserProfileIdentity?
++    @Published private(set) var profileLoading = true
++    @Published private(set) var profileError: String?
++    @Published private(set) var ads: [PetAd] = []
++    @Published private(set) var adsLoading = true
++    @Published private(set) var adsError: String?
++
++    let userID: String
++    private var profileRequestID = UUID()
++    private var adsRequestID = UUID()
++    private var didStart = false
++
++    init(userID: String) {
++        self.userID = userID.trimmingCharacters(in: .whitespacesAndNewlines)
++    }
++
++    func loadIfNeeded() {
++        guard !didStart else { return }
++        didStart = true
++        loadProfile()
++        loadAds()
++    }
++
++    func retryProfile() { loadProfile() }
++    func retryAds() { loadAds() }
++
++    private func loadProfile() {
++        guard !userID.isEmpty else {
++            profileLoading = false
++            profileError = PPPublicProfileText("public_profile_unavailable", arabic: "هذا الملف الشخصي غير متاح", english: "This public profile is unavailable")
++            return
++        }
++        let requestID = UUID()
++        profileRequestID = requestID
++        profileLoading = true
++        profileError = nil
++        UserManager.shared().fetchPublicProfile(uid: userID) { [weak self] record, error in
++            DispatchQueue.main.async {
++                guard let self, self.profileRequestID == requestID else { return }
++                self.profileLoading = false
++                if let error {
++                    self.profile = nil
++                    self.profileError = error.localizedDescription
++                    return
++                }
++                guard let record,
++                      let identity = PPPublicUserProfileIdentity(record: record),
++                      identity.uid == self.userID else {
++                    self.profile = nil
++                    self.profileError = PPPublicProfileText("public_profile_unavailable", arabic: "هذا الملف الشخصي غير متاح", english: "This public profile is unavailable")
++                    return
++                }
++                self.profile = identity
++            }
++        }
++    }
++
++    private func loadAds() {
++        guard !userID.isEmpty else {
++            adsLoading = false
++            adsError = PPPublicProfileText("public_profile_ads_error", arabic: "تعذر تحميل الإعلانات العامة", english: "Could not load public ads")
++            return
++        }
++        let requestID = UUID()
++        adsRequestID = requestID
++        adsLoading = true
++        adsError = nil
++        PetAdManager.shared().fetchPublicVisibleAds(userID: userID) { [weak self] ads, error in
++            DispatchQueue.main.async {
++                guard let self, self.adsRequestID == requestID else { return }
++                self.adsLoading = false
++                if let error {
++                    self.ads = []
++                    self.adsError = error.localizedDescription
++                    return
++                }
++                self.ads = (ads ?? []).filter { $0.ownerID == self.userID }
++                self.adsError = nil
++            }
++        }
++    }
++}
++
++@objc(PPPublicUserProfileHostingController)
++public final class PPPublicUserProfileHostingController: UIViewController {
++    private let userID: String
++    private var host: UIHostingController<PPPublicUserProfileView>?
++    private var previousNavigationBarHidden = false
++
++    @objc public init(userID: String) {
++        self.userID = userID.trimmingCharacters(in: .whitespacesAndNewlines)
++        super.init(nibName: nil, bundle: nil)
++    }
++
++    @available(*, unavailable)
++    required init?(coder: NSCoder) {
++        fatalError("PPPublicUserProfileHostingController is programmatic.")
++    }
++
++    public override func viewDidLoad() {
++        super.viewDidLoad()
++        view.backgroundColor = UIColor.ppBackground
++        let root = PPPublicUserProfileView(
++            store: PPPublicUserProfileStore(userID: userID),
++            onBack: { [weak self] in self?.pp_closeProfile() },
++            onOpenAd: { [weak self] ad in
++                guard let self else { return }
++                PPPetAdViewerLegacyBridge.openPetAd(ad, from: self)
++            }
++        )
++        let controller = UIHostingController(rootView: root)
++        controller.view.backgroundColor = .clear
++        addChild(controller)
++        view.addSubview(controller.view)
++        controller.view.translatesAutoresizingMaskIntoConstraints = false
++        NSLayoutConstraint.activate([
++            controller.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
++            controller.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
++            controller.view.topAnchor.constraint(equalTo: view.topAnchor),
++            controller.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
++        ])
++        controller.didMove(toParent: self)
++        host = controller
++    }
++
++    public override func viewWillAppear(_ animated: Bool) {
++        super.viewWillAppear(animated)
++        previousNavigationBarHidden = navigationController?.isNavigationBarHidden ?? false
++        navigationController?.setNavigationBarHidden(true, animated: animated)
++    }
++
++    public override func viewWillDisappear(_ animated: Bool) {
++        super.viewWillDisappear(animated)
++        if isMovingFromParent || isBeingDismissed {
++            navigationController?.setNavigationBarHidden(previousNavigationBarHidden, animated: animated)
++        }
++    }
++
++    private func pp_closeProfile() {
++        if let navigationController, navigationController.viewControllers.first != self {
++            navigationController.popViewController(animated: true)
++        } else if presentingViewController != nil || navigationController?.presentingViewController != nil {
++            dismiss(animated: true)
++        } else {
++            navigationController?.popViewController(animated: true)
++        }
++    }
++}
++
++@MainActor
++private struct PPPublicUserProfileView: View {
++    @StateObject private var store: PPPublicUserProfileStore
++    let onBack: () -> Void
++    let onOpenAd: (PetAd) -> Void
++
++    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
++    @Environment(\.accessibilityReduceMotion) private var reduceMotion
++
++    init(
++        store: PPPublicUserProfileStore,
++        onBack: @escaping () -> Void,
++        onOpenAd: @escaping (PetAd) -> Void
++    ) {
++        _store = StateObject(wrappedValue: store)
++        self.onBack = onBack
++        self.onOpenAd = onOpenAd
++    }
++
++    var body: some View {
++        VStack(spacing: 0) {
++            navigationBar
++            ScrollView(showsIndicators: false) {
++                VStack(alignment: .leading, spacing: 22) {
++                    profileSection
++                    adsSection
++                }
++                .padding(.horizontal, 18)
++                .padding(.top, 18)
++                .padding(.bottom, 36)
++                .frame(maxWidth: 680)
++                .frame(maxWidth: .infinity)
++            }
++            .background(Color.ppBackground)
++        }
++        .background(Color.ppBackground.ignoresSafeArea())
++        .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
++        .task { store.loadIfNeeded() }
++        .accessibilityIdentifier("pp.publicProfile.screen")
++    }
++
++    private var navigationBar: some View {
++        HStack(spacing: 12) {
++            Button(action: onBack) {
++                Image(systemName: "chevron.backward")
++                    .font(.system(size: 16, weight: .semibold))
++                    .foregroundStyle(Color.ppTextPrimary)
++                    .frame(width: 44, height: 44)
++                    .contentShape(Rectangle())
++            }
++            .buttonStyle(.plain)
++            .accessibilityLabel(PPPublicProfileText("back", arabic: "رجوع", english: "Back"))
++            Spacer(minLength: 8)
++            Text(PPPublicProfileText("public_profile_title", arabic: "الملف الشخصي", english: "Public profile"))
++                .font(.custom("Beiruti-Bold", size: 18, relativeTo: .headline))
++                .foregroundStyle(Color.ppTextPrimary)
++            Spacer(minLength: 8)
++            Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
++        }
++        .padding(.horizontal, 12)
++        .background(Color.ppBackground)
++        .overlay(alignment: .bottom) {
++            Rectangle().fill(Color.ppSeparator.opacity(0.55)).frame(height: 0.5)
++        }
++    }
++
++    @ViewBuilder
++    private var profileSection: some View {
++        if store.profileLoading {
++            profileSkeleton
++        } else if let profile = store.profile {
++            identityMasthead(profile)
++        } else {
++            profileErrorState
++        }
++    }
++
++    private func identityMasthead(_ profile: PPPublicUserProfileIdentity) -> some View {
++        VStack(alignment: .leading, spacing: 13) {
++            HStack(alignment: .center, spacing: 14) {
++                avatar(profile, size: 76)
++                VStack(alignment: .leading, spacing: 5) {
++                    Text(profile.displayName)
++                        .font(.custom("Beiruti-Bold", size: dynamicTypeSize.isAccessibilitySize ? 25 : 23, relativeTo: .title2))
++                        .foregroundStyle(Color.ppTextPrimary)
++                        .lineLimit(2)
++                        .fixedSize(horizontal: false, vertical: true)
++                    if !profile.countryName.isEmpty {
++                        Label(profile.countryName, systemImage: "mappin.and.ellipse")
++                            .font(.custom("Beiruti-Medium", size: 14, relativeTo: .subheadline))
++                            .foregroundStyle(Color.ppTextSecondary)
++                            .lineLimit(1)
++                    }
++                }
++                Spacer(minLength: 0)
++            }
++            if !profile.about.isEmpty {
++                Text(profile.about)
++                    .font(.custom("Beiruti-Regular", size: 15, relativeTo: .body))
++                    .foregroundStyle(Color.ppTextSecondary)
++                    .lineSpacing(3)
++                    .fixedSize(horizontal: false, vertical: true)
++            }
++        }
++        .padding(18)
++        .frame(maxWidth: .infinity, alignment: .leading)
++        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
++        .overlay {
++            RoundedRectangle(cornerRadius: 22, style: .continuous)
++                .stroke(Color.ppSurfaceBorder, lineWidth: 0.7)
++                .allowsHitTesting(false)
++        }
++    }
++
++    @ViewBuilder
++    private func avatar(_ profile: PPPublicUserProfileIdentity, size: CGFloat) -> some View {
++        Group {
++            if let url = profile.avatarURL {
++                AppRemoteImage(
++                    url: url,
++                    cacheKey: profile.uid,
++                    displaySize: CGSize(width: size, height: size),
++                    contentMode: .fill,
++                    showsRetryAction: false
++                ) {
++                    avatarPlaceholder(size: size)
++                } failurePlaceholder: {
++                    avatarPlaceholder(size: size)
++                }
++            } else {
++                avatarPlaceholder(size: size)
++            }
++        }
++        .frame(width: size, height: size)
++        .clipShape(Circle())
++        .overlay(Circle().stroke(Color.ppSurfaceBorder, lineWidth: 1))
++        .accessibilityHidden(true)
++    }
++
++    private func avatarPlaceholder(size: CGFloat) -> some View {
++        ZStack {
++            Circle().fill(Color.ppPrimary.opacity(0.10))
++            Image(systemName: "person.crop.circle.fill")
++                .font(.system(size: size * 0.48, weight: .regular))
++                .foregroundStyle(Color.ppPrimary)
++        }
++        .frame(width: size, height: size)
++    }
++
++    private var profileSkeleton: some View {
++        HStack(spacing: 14) {
++            Circle().fill(Color.ppSurfaceBorder.opacity(0.55)).frame(width: 76, height: 76)
++            VStack(alignment: .leading, spacing: 9) {
++                RoundedRectangle(cornerRadius: 5).fill(Color.ppSurfaceBorder.opacity(0.55)).frame(width: 150, height: 18)
++                RoundedRectangle(cornerRadius: 5).fill(Color.ppSurfaceBorder.opacity(0.4)).frame(width: 105, height: 13)
++            }
++            Spacer(minLength: 0)
++        }
++        .padding(18)
++        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
++        .redacted(reason: .placeholder)
++        .accessibilityLabel(PPPublicProfileText("public_profile_loading", arabic: "جارٍ تحميل الملف الشخصي", english: "Loading public profile"))
++    }
++
++    private var profileErrorState: some View {
++        VStack(alignment: .leading, spacing: 9) {
++            Label(PPPublicProfileText("public_profile_unavailable", arabic: "هذا الملف الشخصي غير متاح", english: "This public profile is unavailable"), systemImage: "person.crop.circle.badge.exclamationmark")
++                .font(.custom("Beiruti-Bold", size: 17, relativeTo: .headline))
++                .foregroundStyle(Color.ppTextPrimary)
++            Button(action: store.retryProfile) {
++                Text(PPPublicProfileText("try_again", arabic: "حاول مرة أخرى", english: "Try again"))
++                    .font(.custom("Beiruti-Medium", size: 14, relativeTo: .subheadline))
++                    .foregroundStyle(Color.ppPrimary)
++                    .frame(minHeight: 44)
++            }
++            .buttonStyle(.plain)
++        }
++        .frame(maxWidth: .infinity, alignment: .leading)
++        .padding(18)
++        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
++    }
++
++    private var adsSection: some View {
++        VStack(alignment: .leading, spacing: 14) {
++            HStack(alignment: .firstTextBaseline) {
++                Text(PPPublicProfileText("public_profile_ads", arabic: "الإعلانات العامة", english: "Public ads"))
++                    .font(.custom("Beiruti-Bold", size: 20, relativeTo: .title3))
++                    .foregroundStyle(Color.ppTextPrimary)
++                Spacer(minLength: 8)
++                if !store.adsLoading && store.adsError == nil {
++                    Text(store.ads.count.formatted())
++                        .font(.custom("Beiruti-Medium", size: 13, relativeTo: .caption))
++                        .foregroundStyle(Color.ppTextTertiary)
++                }
++            }
++            if store.adsLoading {
++                adsSkeleton
++            } else if store.adsError != nil {
++                VStack(alignment: .leading, spacing: 8) {
++                    Text(PPPublicProfileText("public_profile_ads_error", arabic: "تعذر تحميل الإعلانات العامة", english: "Could not load public ads"))
++                        .font(.custom("Beiruti-Medium", size: 15, relativeTo: .body))
++                        .foregroundStyle(Color.ppTextSecondary)
++                    Button(action: store.retryAds) {
++                        Text(PPPublicProfileText("try_again", arabic: "حاول مرة أخرى", english: "Try again"))
++                            .font(.custom("Beiruti-Medium", size: 14, relativeTo: .subheadline))
++                            .foregroundStyle(Color.ppPrimary)
++                            .frame(minHeight: 44)
++                    }
++                    .buttonStyle(.plain)
++                }
++                .frame(maxWidth: .infinity, alignment: .leading)
++                .padding(16)
++                .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
++            } else if store.ads.isEmpty {
++                VStack(spacing: 9) {
++                    Image(systemName: "pawprint")
++                        .font(.system(size: 26, weight: .regular))
++                        .foregroundStyle(Color.ppTextTertiary)
++                    Text(PPPublicProfileText("public_profile_ads_empty", arabic: "لا توجد إعلانات عامة حتى الآن", english: "No public ads yet"))
++                        .font(.custom("Beiruti-Medium", size: 15, relativeTo: .body))
++                        .foregroundStyle(Color.ppTextSecondary)
++                }
++                .frame(maxWidth: .infinity)
++                .padding(.vertical, 32)
++            } else {
++                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 14) {
++                    ForEach(store.ads, id: \.adID) { ad in
++                        publicAdCard(ad)
++                    }
++                }
++            }
++        }
++    }
++
++    private var adsSkeleton: some View {
++        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 14) {
++            ForEach(0..<4, id: \.self) { _ in
++                RoundedRectangle(cornerRadius: 18, style: .continuous)
++                    .fill(Color.ppSurfaceBorder.opacity(0.45))
++                    .aspectRatio(0.76, contentMode: .fit)
++                    .redacted(reason: .placeholder)
++            }
++        }
++        .accessibilityLabel(PPPublicProfileText("public_profile_loading", arabic: "جارٍ تحميل الملف الشخصي", english: "Loading public profile"))
++    }
++
++    private func publicAdCard(_ ad: PetAd) -> some View {
++        let imageURL = ad.imageURLs?.first.flatMap { URL(string: $0) }
++        let model = PPUniversalCardModel(
++            id: ad.adID,
++            title: ad.adTitle ?? PPPublicProfileText("pet_ad_viewer_untitled_ad", arabic: "إعلان بدون عنوان", english: "Untitled ad"),
++            subtitle: ad.locationName,
++            imageURL: imageURL,
++            priceText: ad.formattedPrice,
++            currencyCode: "QAR",
++            isOwner: false,
++            isPubliclyVisible: true,
++            preferredAspectRatio: 0.98
++        )
++        let actions = PPUniversalCardActions(onTap: { _ in onOpenAd(ad) })
++        return PPUniversalCardView(
++            model: model,
++            context: .ads,
++            layout: .pinterest,
++            actions: actions
++        )
++        .frame(maxWidth: .infinity)
++        .id(ad.adID)
++    }
++}
+
+===== Pure Pets/en.lproj/Localizable.strings =====
+diff --git a/Pure Pets/en.lproj/Localizable.strings b/Pure Pets/en.lproj/Localizable.strings
+index 4e1ae3f7..eb3dfe84 100644
+--- a/Pure Pets/en.lproj/Localizable.strings	
++++ b/Pure Pets/en.lproj/Localizable.strings	
+@@ -6864,3 +6864,13 @@
+ "community_error_media_processing" = "Your media is still being processed. Please try again shortly.";
+ "community_error_media_service" = "Media verification is temporarily unavailable. Please try again later.";
+ "community_error_profile_missing" = "Your account profile could not be found. Refresh your account or contact support.";
++
++/* Public advertiser profile viewer */
++"public_profile_title" = "Public profile";
++"public_profile_loading" = "Loading public profile";
++"public_profile_unavailable" = "This public profile is unavailable";
++"public_profile_ads" = "Public ads";
++"public_profile_ads_empty" = "No public ads yet";
++"public_profile_ads_error" = "Could not load public ads";
++"try_again" = "Try again";
++"open_public_profile" = "Open public profile";
+
+===== Pure Pets/ar.lproj/Localizable.strings =====
+diff --git a/Pure Pets/ar.lproj/Localizable.strings b/Pure Pets/ar.lproj/Localizable.strings
+index b946d645..6beb819a 100644
+--- a/Pure Pets/ar.lproj/Localizable.strings	
++++ b/Pure Pets/ar.lproj/Localizable.strings	
+@@ -6849,3 +6849,13 @@
+ "community_error_media_processing" = "لا تزال الوسائط قيد المعالجة. حاول مرة أخرى بعد قليل.";
+ "community_error_media_service" = "التحقق من الوسائط غير متاح مؤقتًا. حاول لاحقًا.";
+ "community_error_profile_missing" = "تعذر العثور على ملف حسابك. حدّث حسابك أو تواصل مع الدعم.";
++
++/* Public advertiser profile viewer */
++"public_profile_title" = "الملف الشخصي";
++"public_profile_loading" = "جارٍ تحميل الملف الشخصي";
++"public_profile_unavailable" = "هذا الملف الشخصي غير متاح";
++"public_profile_ads" = "الإعلانات العامة";
++"public_profile_ads_empty" = "لا توجد إعلانات عامة حتى الآن";
++"public_profile_ads_error" = "تعذر تحميل الإعلانات العامة";
++"try_again" = "حاول مرة أخرى";
++"open_public_profile" = "فتح الملف الشخصي العام";

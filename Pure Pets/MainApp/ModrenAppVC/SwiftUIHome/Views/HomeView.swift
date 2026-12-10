@@ -2827,7 +2827,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
             primaryFill
             if contrast != .increased {
                 LinearGradient(
-                    colors: [primaryShade(0.84), primaryShade(0.96), primaryFill],
+                    colors: [primaryShade(0.78), primaryShade(0.96), primaryShade(1.07)],
                     startPoint: readingEdge,
                     endPoint: emblemEdge
                 )
@@ -3122,8 +3122,6 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         VStack(alignment: .leading, spacing: PPSpace.sm) {
             scopeLine()
                 .frame(maxWidth: .infinity, alignment: .leading)
-
-            Divider().overlay(Color.ppSeparator).accessibilityHidden(true)
 
             discoveryActions
         }

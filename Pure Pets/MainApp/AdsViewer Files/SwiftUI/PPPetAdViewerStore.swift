@@ -176,6 +176,21 @@ final class PPPetAdViewerStore: ObservableObject {
         }
     }
 
+    func setRelatedQuantity(_ item: PPPetAdRelatedItem, _ quantity: Int) {
+        guard case let .accessory(accessory) = item.kind else { return }
+        let existing = PPAccessoryViewerLegacyBridge.cartQuantity(for: accessory)
+        if quantity == 0 || existing > 0 {
+            PPAccessoryViewerLegacyBridge.updateCartQuantity(quantity, for: accessory) { _, _, _ in
+                NotificationCenter.default.post(name: Notification.Name("CartUpdated"), object: nil)
+            }
+            return
+        }
+        guard let presenter = hostActions.presenter else { return }
+        PPAccessoryViewerLegacyBridge.addToCart(accessory, quantity: max(quantity, 1), from: presenter) { _, _, _, _ in
+            NotificationCenter.default.post(name: Notification.Name("CartUpdated"), object: nil)
+        }
+    }
+
     func share() {
         repository.track(.share, ad: snapshot.ad)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()

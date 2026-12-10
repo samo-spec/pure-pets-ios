@@ -75,6 +75,8 @@ static NSString *PPPetCareNormalizedText(NSString *value)
 @property (nonatomic, copy) NSArray<VetModel *> *filteredClinics;
 @property (nonatomic, copy, readonly) NSArray<VetModel *> *visibleVets;
 @property (nonatomic, strong) PPPetCareDiscoveryView *discoveryView;
+@property (nonatomic, strong) UIView *deckSafeAreaBackgroundView;
+@property (nonatomic, strong) CAGradientLayer *deckSafeAreaTintLayer;
 @property (nonatomic, strong) UICollectionView *collectionView;
 @property (nonatomic, strong) UITextField *searchField;
 @property (nonatomic, strong) UIButton *filterButton;
@@ -97,6 +99,7 @@ static NSString *PPPetCareNormalizedText(NSString *value)
 @property (nonatomic, assign) BOOL openingProviderContact;
 - (void)pp_applyFiltersAndReload;
 - (void)pp_updateDiscoveryAnimated:(BOOL)animated;
+- (void)pp_updateSafeAreaDeckBackground;
 - (void)pp_layoutDiscovery;
 - (void)pp_loadSection:(PPPetCareInitialSection)section;
 - (PPPetCareVetFilter)pp_selectedProviderFilter;
@@ -143,6 +146,7 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_appWillEnterForeground) name:UIApplicationWillEnterForegroundNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_handleCartUpdated:) name:kCartUpdatedNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_reduceMotionStatusDidChange) name:UIAccessibilityReduceMotionStatusDidChangeNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_accessibilityTransparencyDidChange) name:UIAccessibilityReduceTransparencyStatusDidChangeNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_languageDidChange) name:PPLanguageDidChangeNotification object:nil];
 }
 
@@ -198,6 +202,7 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     [super traitCollectionDidChange:previousTraitCollection];
     if (![self.traitCollection.preferredContentSizeCategory isEqualToString:previousTraitCollection.preferredContentSizeCategory] ||
         self.traitCollection.legibilityWeight != previousTraitCollection.legibilityWeight ||
+        self.traitCollection.accessibilityContrast != previousTraitCollection.accessibilityContrast ||
         [self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previousTraitCollection]) {
         [self pp_refreshCartButtonAppearance];
         [self pp_updateLocalizedText];
@@ -225,6 +230,11 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     [self.discoveryView resumeCareAnimationIfNeeded];
 }
 
+- (void)pp_accessibilityTransparencyDidChange
+{
+    [self pp_updateLocalizedText];
+}
+
 - (void)pp_reduceMotionStatusDidChange
 {
     [self.discoveryView.layer removeAllAnimations];
@@ -245,6 +255,17 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     layout.minimumLineSpacing = PPSpaceBase;
     layout.minimumInteritemSpacing = PPSpaceBase;
     layout.sectionInset = UIEdgeInsetsMake(PPSpaceSM, PPScreenMargin, PPSpaceXL, PPScreenMargin);
+
+    // Continue the deck's surface behind the status bar without moving its content.
+    self.deckSafeAreaBackgroundView = [[UIView alloc] init];
+    self.deckSafeAreaBackgroundView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.deckSafeAreaBackgroundView.backgroundColor = PPPetCareSurfaceColor();
+    self.deckSafeAreaBackgroundView.userInteractionEnabled = NO;
+    self.deckSafeAreaBackgroundView.accessibilityElementsHidden = YES;
+    self.deckSafeAreaTintLayer = [CAGradientLayer layer];
+    [self.deckSafeAreaBackgroundView.layer addSublayer:self.deckSafeAreaTintLayer];
+    [self.view addSubview:self.deckSafeAreaBackgroundView];
+
     self.collectionView = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:layout];
     self.collectionView.translatesAutoresizingMaskIntoConstraints = NO;
     self.collectionView.backgroundColor = UIColor.clearColor;
@@ -262,6 +283,10 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     self.collectionView.refreshControl = refresh;
     [self.view addSubview:self.collectionView];
     [NSLayoutConstraint activateConstraints:@[
+        [self.deckSafeAreaBackgroundView.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [self.deckSafeAreaBackgroundView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.deckSafeAreaBackgroundView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.deckSafeAreaBackgroundView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
         [self.collectionView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
         [self.collectionView.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
         [self.collectionView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
@@ -288,7 +313,18 @@ static NSString *PPPetCareNormalizedText(NSString *value)
 - (void)viewDidLayoutSubviews
 {
     [super viewDidLayoutSubviews];
+    if (self.deckSafeAreaTintLayer) {
+        self.deckSafeAreaTintLayer.frame = self.deckSafeAreaBackgroundView.bounds;
+    }
     [self pp_layoutDiscovery];
+}
+
+- (void)pp_updateSafeAreaDeckBackground
+{
+    if (!self.deckSafeAreaBackgroundView || !self.deckSafeAreaTintLayer) return;
+    self.deckSafeAreaBackgroundView.backgroundColor = PPPetCareSurfaceColor();
+    self.deckSafeAreaTintLayer.frame = self.deckSafeAreaBackgroundView.bounds;
+    PPPetCareApplyDeckTintLayer(self.deckSafeAreaTintLayer, self.traitCollection);
 }
 
 - (void)pp_layoutDiscovery
@@ -327,6 +363,7 @@ static NSString *PPPetCareNormalizedText(NSString *value)
     self.view.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     self.collectionView.semanticContentAttribute = self.view.semanticContentAttribute;
     self.view.backgroundColor = PPPetCareCanvasColor();
+    [self pp_updateSafeAreaDeckBackground];
     self.collectionView.backgroundColor = UIColor.clearColor;
     self.title = nil;
     self.navigationItem.title = nil;
