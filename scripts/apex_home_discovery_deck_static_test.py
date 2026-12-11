@@ -31,7 +31,9 @@ class DiscoveryDeckTests(unittest.TestCase):
         self.assertIn('visibleDiscovery.contains(.pets) && !hasCompanionPass', DECK)
         self.assertIn('ForEach(visibleDiscovery)', DECK)
         self.assertIn('discoveryLink(action, stacked: true, featured: action == .pets)', DECK)
-        self.assertNotIn('.lineLimit(1)', DECK)
+        stacked_link = SURFACE.split('private func discoveryLink(', 1)[1].split('private func destinationAccent', 1)[0]
+        self.assertNotIn('.lineLimit(1)', stacked_link)
+        self.assertIn('.fixedSize(horizontal: false, vertical: true)', stacked_link)
 
     def test_brand_and_accessibility(self):
         for token in ('Color.ppSoftRose', 'Color.ppSecondarySurface', 'HomeVisualTokens.minimumTouchTarget', 'HomeVisualTokens.cardBorder'):

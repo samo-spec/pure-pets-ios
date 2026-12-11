@@ -9,6 +9,8 @@ USER_M = (ROOT / "Pure Pets/MainApp/UserFiles/UsesHelpers/UserManager.m").read_t
 AD_H = (ROOT / "Pure Pets/MainApp/PetsAdsFiles/PetAdManager.h").read_text()
 AD_M = (ROOT / "Pure Pets/MainApp/PetsAdsFiles/PetAdManager.m").read_text()
 PROFILE = (ROOT / "Pure Pets/MainApp/UserFiles/PPPublicProfileOmegaPreview.swift").read_text()
+BRIDGE_H = (ROOT / "Pure Pets/MainApp/AdsViewer Files/SwiftUI/PPPetAdViewerLegacyBridge.h").read_text()
+BRIDGE_M = (ROOT / "Pure Pets/MainApp/AdsViewer Files/SwiftUI/PPPetAdViewerLegacyBridge.m").read_text()
 EN = (ROOT / "Pure Pets/en.lproj/Localizable.strings").read_text()
 AR = (ROOT / "Pure Pets/ar.lproj/Localizable.strings").read_text()
 
@@ -72,6 +74,16 @@ check("owner-actions-exclude-self", "isOwnProfile" in PROFILE and "!store.isOwnP
       "Message and rate actions are hidden for the current user's own public profile.")
 check("owner-actions-and-rating-copy-localized", all(k in EN and k in AR for k in ["public_profile_owner_title", "public_profile_message_owner", "public_profile_rate_owner", "public_profile_rating_purchase_required", "public_profile_rating_submit", "public_profile_rating_comment"]),
       "Owner actions and verified-purchase rating states are localized in Arabic and English.")
+check("official-store-identity-uses-canonical-support-account", "uid == ChatThreadModel.purePetsOfficialSupportUserID()" in PROFILE and "userID == ChatThreadModel.purePetsOfficialSupportUserID()" in PROFILE,
+      "Only the canonical Pure Pets support account receives the official-store identity treatment.")
+check("official-store-name-is-bilingual-and-uses-brand-logo", all(k in PROFILE for k in ['Text("متجر بيور بتس")', 'Text("Pure Pets Store")', 'Image("newlogo")']),
+      "The official profile shows both requested store names and the existing Pure Pets logo asset.")
+check("official-store-hides-review-and-uses-useful-support-information", "if !identity.isOfficialStore" in PROFILE and "if !profile.isOfficialStore && store.ratingSummaryLoaded" not in PROFILE and "if !profile.isOfficialStore {" in PROFILE and all(k in PROFILE for k in ["public_profile_official_account", "public_profile_official_support"]),
+      "Official-store profiles skip review summaries and the rating action, replacing them with official-account and in-app support information.")
+check("official-store-contact-uses-the-canonical-support-chat", "PPPetAdViewerLegacyBridge.openOfficialSupportChat(from: self)" in PROFILE and "NS_SWIFT_NAME(openOfficialSupportChat(from:))" in BRIDGE_H and "[ChManager.sharedManager openSupportChatFromController:viewController]" in BRIDGE_M,
+      "Contact the store opens the existing official support conversation rather than a staff-user direct chat.")
+check("official-store-copy-is-localized-in-arabic-and-english", all(k in EN and k in AR for k in ["public_profile_store_title", "public_profile_official_store_role", "public_profile_official_store_description", "public_profile_official_account", "public_profile_official_support", "public_profile_contact_store"]),
+      "Store identity, official status, support details and contact action have Arabic and English copy.")
 
 for name, passed, detail in checks:
     print(f"{'PASS' if passed else 'FAIL'} | {name} | {detail}")

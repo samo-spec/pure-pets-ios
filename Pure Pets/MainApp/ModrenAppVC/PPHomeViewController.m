@@ -196,15 +196,31 @@ static NSArray<MainKindsModel *> *PPHomeShellMainKinds(void)
 
 - (void)pp_homeOpenSearch
 {
+    // Search is owned by the root tab controller. Present it there rather
+    // than from the embedded Home child, avoiding competing UIKit presenters
+    // while SwiftUI is still handling the Home command tap.
+    PPRootTabBarController *root =
+        [self.tabBarController isKindOfClass:PPRootTabBarController.class]
+            ? (PPRootTabBarController *)self.tabBarController
+            : nil;
+    if (root) {
+        [root activateSearchIfNeeded];
+        return;
+    }
+
+    // Defensive fallback for Home instances hosted outside the root tabs.
+    UIViewController *presenter = self;
+    while (presenter.presentedViewController && !presenter.presentedViewController.isBeingDismissed) {
+        presenter = presenter.presentedViewController;
+    }
+    if (!presenter.viewIfLoaded.window || presenter.isBeingDismissed) {
+        return;
+    }
     PPSearchViewController *search = [PPSearchViewController new];
     PPNavigationController *navigation =
         [[PPNavigationController alloc] initWithRootViewController:search];
     navigation.modalPresentationStyle = UIModalPresentationFullScreen;
-    [self presentViewController:navigation
-                       animated:YES
-                     completion:^{
-        [search focusSearchField];
-    }];
+    [presenter presentViewController:navigation animated:YES completion:nil];
 }
 
 - (void)pp_homeOpenCart

@@ -10,6 +10,7 @@
 import Foundation
 import SwiftUI
 import UIKit
+import CoreImage
 import FirebaseAuth
 import FirebaseFirestore
 
@@ -3867,12 +3868,124 @@ private struct PPCompanionCareRecordEditor: View {
 
 // MARK: - Pet Passport folio
 
+private enum PPPetPassportPalette {
+    static let upper = Color(red: 34.0 / 255.0, green: 45.0 / 255.0, blue: 62.0 / 255.0)
+    static let lower = Color(red: 23.0 / 255.0, green: 33.0 / 255.0, blue: 47.0 / 255.0)
+    static let edge = Color.white.opacity(0.12)
+    static let divider = Color.white.opacity(0.23)
+    static let primaryText = Color(red: 0.96, green: 0.97, blue: 0.98)
+    static let secondaryText = Color(red: 0.79, green: 0.83, blue: 0.88)
+    static let ownerBadge = Color(red: 0.85, green: 0.89, blue: 0.92)
+    static let ownerBadgeText = Color(red: 0.16, green: 0.22, blue: 0.29)
+}
+
+private enum PPPetPassportFont {
+    static let petName = Font.custom("Beiruti-Bold", size: 31, relativeTo: .largeTitle)
+    static let status = Font.custom("Beiruti-Medium", size: 11, relativeTo: .caption)
+    static let taxonomy = Font.custom("Beiruti-Medium", size: 14, relativeTo: .subheadline)
+    static let rowLabel = Font.custom("Beiruti-Regular", size: 14, relativeTo: .footnote)
+    static let rowValue = Font.custom("Beiruti-Medium", size: 15, relativeTo: .body)
+    static let scanTitle = Font.custom("Beiruti-Bold", size: 19, relativeTo: .headline)
+    static let scanSubtitle = Font.custom("Beiruti-Regular", size: 14, relativeTo: .subheadline)
+}
+
+private struct PPPetPassportTicketShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let corner = min(26, min(rect.width, rect.height) * 0.075)
+        let notch = min(17, rect.width * 0.045)
+        let middle = rect.midY
+        var path = Path()
+
+        path.move(to: CGPoint(x: rect.minX + corner, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - corner, y: rect.minY))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.maxX, y: rect.minY + corner),
+            control: CGPoint(x: rect.maxX, y: rect.minY)
+        )
+        path.addLine(to: CGPoint(x: rect.maxX, y: middle - notch))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.maxX, y: middle + notch),
+            control: CGPoint(x: rect.maxX - notch * 1.8, y: middle)
+        )
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - corner))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.maxX - corner, y: rect.maxY),
+            control: CGPoint(x: rect.maxX, y: rect.maxY)
+        )
+        path.addLine(to: CGPoint(x: rect.minX + corner, y: rect.maxY))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.minX, y: rect.maxY - corner),
+            control: CGPoint(x: rect.minX, y: rect.maxY)
+        )
+        path.addLine(to: CGPoint(x: rect.minX, y: middle + notch))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.minX, y: middle - notch),
+            control: CGPoint(x: rect.minX + notch * 1.8, y: middle)
+        )
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + corner))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.minX + corner, y: rect.minY),
+            control: CGPoint(x: rect.minX, y: rect.minY)
+        )
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct PPPetPassportGrain: View {
+    var body: some View {
+        Canvas { context, size in
+            for index in 0..<220 {
+                let x = CGFloat((index * 73 + 19) % 997) / 997 * size.width
+                let y = CGFloat((index * 193 + 47) % 991) / 991 * size.height
+                let diameter: CGFloat = index.isMultiple(of: 7) ? 1.25 : 0.7
+                let dot = CGRect(x: x, y: y, width: diameter, height: diameter)
+                let opacity = index.isMultiple(of: 5) ? 0.042 : 0.017
+                context.fill(Path(ellipseIn: dot), with: .color(.white.opacity(opacity)))
+            }
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+}
+
+private enum PPPetPassportQRCode {
+    private static let cache = NSCache<NSString, UIImage>()
+    private static let context = CIContext(options: [.cacheIntermediates: false])
+
+    static func image(for petID: String) -> UIImage? {
+        let identifier = petID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !identifier.isEmpty, !identifier.contains("/") else { return nil }
+
+        let cacheKey = identifier as NSString
+        if let cached = cache.object(forKey: cacheKey) { return cached }
+
+        var components = URLComponents()
+        components.scheme = "purepets"
+        components.host = "passport"
+        components.path = "/" + identifier
+        guard let url = components.url,
+              let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
+
+        filter.setValue(Data(url.absoluteString.utf8), forKey: "inputMessage")
+        filter.setValue("H", forKey: "inputCorrectionLevel")
+        guard let output = filter.outputImage else { return nil }
+
+        let scaled = output.transformed(by: CGAffineTransform(scaleX: 9, y: 9))
+        guard let cgImage = context.createCGImage(scaled, from: scaled.extent) else { return nil }
+        let image = UIImage(cgImage: cgImage)
+        cache.setObject(image, forKey: cacheKey)
+        return image
+    }
+}
+
 /// The folio reads the same private owner document as the editor. It never
 /// persists a second copy, and its care pages reuse the existing journal.
 @MainActor
 private final class PPPetPassportFolioStore: ObservableObject {
     @Published private(set) var fields: [String: String] = [:]
     @Published private(set) var loading = false
+    @Published private(set) var loaded = false
     @Published private(set) var failed = false
     @Published private(set) var sessionValid: Bool
 
@@ -3892,6 +4005,7 @@ private final class PPPetPassportFolioStore: ObservableObject {
                 self.generation += 1
                 self.fields = [:]
                 self.loading = false
+                self.loaded = false
                 self.failed = false
             }
         }
@@ -3905,6 +4019,7 @@ private final class PPPetPassportFolioStore: ObservableObject {
         guard sessionValid, (!loading || force), !petID.isEmpty,
               Auth.auth().currentUser?.uid == ownerUID else { return }
         guard PPPetProfileManager.shared().resolvedUID == ownerUID else {
+            loaded = true
             failed = true
             return
         }
@@ -3917,6 +4032,7 @@ private final class PPPetPassportFolioStore: ObservableObject {
                 guard let self, self.sessionValid, self.generation == request,
                       Auth.auth().currentUser?.uid == self.ownerUID else { return }
                 self.loading = false
+                self.loaded = true
                 self.failed = error != nil
                 if let fields, error == nil { self.fields = fields }
             }
@@ -4123,11 +4239,6 @@ struct PPPetPassportFolioScreen: View {
         return values.isEmpty ? nil : values.joined(separator: " · ")
     }
 
-    private var ageText: String? {
-        let value = pet.displayAgeText().trimmingCharacters(in: .whitespacesAndNewlines)
-        return value.isEmpty || value == PPPetLang("passport_no_data") ? nil : value
-    }
-
     private var shareSummaryText: String {
         var values = [bidiIsolate(petName)]
         if let species { values.append(PPPetLang("passport_species") + ": " + bidiIsolate(species)) }
@@ -4171,8 +4282,8 @@ struct PPPetPassportFolioScreen: View {
                     case .share: sharePage
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 20)
+                .padding(.horizontal, page == .identity ? 8 : 20)
+                .padding(.vertical, page == .identity ? 12 : 20)
                 .frame(maxWidth: 680)
                 .frame(maxWidth: .infinity)
             }
@@ -4229,16 +4340,42 @@ struct PPPetPassportFolioScreen: View {
                     .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 13))
             }
             .accessibilityLabel(PPPetLang("Back"))
-            Spacer(minLength: 0)
-            Text(pageTitle)
-                .font(PPPetProfileFont.headline())
-                .foregroundStyle(Color.ppTextPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .multilineTextAlignment(.center)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityFocused($titleFocused)
-            Spacer(minLength: 0)
-            Color.clear.frame(width: 44, height: 44)
+
+            if page == .identity {
+                Spacer(minLength: 0)
+                Menu {
+                    Button {
+                        onEdit()
+                    } label: {
+                        Label(PPPetLang("passport_profile_edit"), systemImage: "pencil")
+                    }
+                    Button {
+                        refreshShareCard()
+                        navigate(to: .share)
+                    } label: {
+                        Label(PPPetLang("passport_folio_share_preview"), systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(!hasName)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 18, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 13))
+                }
+                .accessibilityLabel(PPPetLang("passport_folio_more_actions", fallback: "More passport actions"))
+                .disabled(!passport.sessionValid)
+            } else {
+                Spacer(minLength: 0)
+                Text(pageTitle)
+                    .font(PPPetProfileFont.headline())
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityFocused($titleFocused)
+                Spacer(minLength: 0)
+                Color.clear.frame(width: 44, height: 44)
+            }
         }
         .foregroundStyle(Color.ppTextPrimary)
         .buttonStyle(PPPetProfilePressStyle())
@@ -4256,191 +4393,313 @@ struct PPPetPassportFolioScreen: View {
     }
 
     private var identityPage: some View {
-        Group {
-            VStack(alignment: .leading, spacing: 16) {
-                Group {
-                    if typeSize.isAccessibilitySize {
-                        VStack(alignment: .leading, spacing: 16) {
-                            portrait
-                            identityText
-                        }
-                    } else {
-                        HStack(alignment: .center, spacing: 18) {
-                            portrait
-                            identityText
-                        }
-                    }
-                }
-                .padding(20)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .ppPetSurface(radius: 24, tint: .ppWarmPorcelain, elevation: false)
+        passportCard
+            .frame(maxWidth: 440)
+            .frame(maxWidth: .infinity, alignment: .center)
+    }
 
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(alignment: .top, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(PPPetLang("passport_folio_owner_details"))
-                                .font(PPPetProfileFont.title())
-                                .foregroundStyle(Color.ppTextPrimary)
-                                .accessibilityAddTraits(.isHeader)
-                            Text(PPPetLang("passport_owner_reported"))
-                                .font(PPPetProfileFont.footnote())
-                                .foregroundStyle(Color.ppTextSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "person.crop.circle")
-                            .font(.system(size: 22, weight: .medium))
-                            .foregroundStyle(Color.ppTextSecondary)
-                            .accessibilityHidden(true)
-                    }
+    private var passportCard: some View {
+        let shape = PPPetPassportTicketShape()
+        return VStack(spacing: 0) {
+            passportBrandHeader
+                .padding(.bottom, 38)
 
-                    if passport.loading {
-                        HStack(spacing: 10) {
-                            ProgressView()
-                            Text(PPPetLang("passport_loading"))
-                        }
+            passportHero
+                .padding(.bottom, 22)
+
+            passportDivider
+                .padding(.bottom, 16)
+
+            if !passport.loaded || (passport.loading && passport.fields.isEmpty) {
+                HStack(spacing: 10) {
+                    ProgressView().tint(PPPetPassportPalette.primaryText)
+                    Text(PPPetLang("passport_loading"))
                         .font(PPPetProfileFont.body())
-                        .frame(minHeight: 52, alignment: .leading)
-                    } else if passport.failed {
-                        recovery("passport_load_error") { passport.reload(force: true) }
-                    } else {
-                        ownerIdentityFacts
-                    }
+                        .foregroundStyle(PPPetPassportPalette.secondaryText)
                 }
-                .padding(18)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .ppPetSurface(radius: 20, tint: .ppSurface, elevation: false)
-
-                if typeSize.isAccessibilitySize {
-                    VStack(spacing: 12) {
-                        identitySecondaryAction("passport_profile_edit", symbol: "pencil", disabled: !passport.sessionValid) { onEdit() }
-                        identitySecondaryAction("passport_folio_share_preview", symbol: "square.and.arrow.up", disabled: !passport.sessionValid || !hasName) {
-                            refreshShareCard()
-                            navigate(to: .share)
-                        }
+                .frame(maxWidth: .infinity, minHeight: 132, alignment: .center)
+            } else if passport.failed {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(PPPetLang("passport_load_error"))
+                        .font(PPPetProfileFont.body())
+                        .foregroundStyle(PPPetPassportPalette.primaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button {
+                        passport.reload(force: true)
+                    } label: {
+                        Label(PPPetLang("passport_retry"), systemImage: "arrow.clockwise")
+                            .font(PPPetProfileFont.headline())
+                            .foregroundStyle(PPPetPassportPalette.primaryText)
+                            .frame(minHeight: 44)
                     }
-                } else {
-                    HStack(spacing: 12) {
-                        identitySecondaryAction("passport_profile_edit", symbol: "pencil", disabled: !passport.sessionValid) { onEdit() }
-                        identitySecondaryAction("passport_folio_share_preview", symbol: "square.and.arrow.up", disabled: !passport.sessionValid || !hasName) {
-                            refreshShareCard()
-                            navigate(to: .share)
-                        }
-                    }
+                    .buttonStyle(PPPetProfilePressStyle())
                 }
-            }
-        }
-    }
-
-    private var ownerIdentityFacts: some View {
-        let birthDate = PPCompanionPassportDate.date(passport.fields["birthDate"]).map(PPPetDateText)
-        let sex = passport.fields["sex"].flatMap {
-            ["male", "female", "unknown"].contains($0) ? PPPetLang("passport_choice_" + $0) : nil
-        }
-        return Group {
-            if typeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 12) {
-                    ownerFact("passport_field_birthDate", value: birthDate)
-                    Divider().overlay(Color.ppBorder)
-                    ownerFact("passport_field_sex", value: sex)
-                }
+                .frame(maxWidth: .infinity, minHeight: 132, alignment: .leading)
             } else {
-                HStack(alignment: .top, spacing: 16) {
-                    ownerFact("passport_field_birthDate", value: birthDate)
-                    Rectangle()
-                        .fill(Color.ppBorder)
-                        .frame(width: 1, height: 48)
-                    ownerFact("passport_field_sex", value: sex)
+                VStack(spacing: 12) {
+                    passportDetailRow(
+                        symbol: "calendar",
+                        titleKey: "passport_folio_date_of_birth",
+                        value: PPCompanionPassportDate.date(passport.fields["birthDate"]).map(PPPetDateText)
+                    )
+                    passportDetailRow(
+                        symbol: "cpu",
+                        titleKey: "passport_folio_microchip",
+                        value: maskedMicrochip
+                    )
+                    passportDetailRow(
+                        symbol: "person.text.rectangle",
+                        titleKey: "passport_folio_passport_id",
+                        value: passportReference
+                    )
                 }
             }
+
+            passportDivider
+                .padding(.vertical, 18)
+
+            passportScanRow
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 30)
+        .padding(.bottom, 24)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            ZStack {
+                LinearGradient(
+                    colors: [PPPetPassportPalette.upper, PPPetPassportPalette.lower],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                PPPetPassportGrain()
+            }
+            .clipShape(shape)
+        }
+        .clipShape(shape)
+        .overlay(shape.stroke(PPPetPassportPalette.edge, lineWidth: 1))
+        .shadow(color: .black.opacity(0.18), radius: 18, x: 0, y: 10)
+        .accessibilityIdentifier("petPassport.card")
+    }
+
+    private var passportBrandHeader: some View {
+        HStack(alignment: .center, spacing: 8) {
+            Image(systemName: "pawprint.fill")
+                .font(.system(size: 25, weight: .semibold))
+                .accessibilityHidden(true)
+            Text("Pure Pets")
+                .font(.system(.title3, design: .rounded).weight(.bold))
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Text(PPPetLang("passport_folio_card_label", fallback: "Pet Passport"))
+                .font(PPPetProfileFont.medium())
+                .foregroundStyle(PPPetPassportPalette.secondaryText)
+                .multilineTextAlignment(.trailing)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityFocused($titleFocused)
+        }
+        .foregroundStyle(PPPetPassportPalette.primaryText)
+    }
+
+    @ViewBuilder
+    private var passportHero: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 18) {
+                portrait.frame(width: 156, height: 184)
+                passportIdentityText
+            }
+        } else {
+            GeometryReader { geometry in
+                let portraitWidth = min(max(geometry.size.width * 0.52, 132), 172)
+                HStack(alignment: .center, spacing: 18) {
+                    portrait.frame(width: portraitWidth, height: portraitWidth * 1.18)
+                    passportIdentityText
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(height: 204)
         }
     }
 
-    private func ownerFact(_ key: String, value: String?) -> some View {
-        let display = value.flatMap {
-            $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
-        } ?? PPPetLang("passport_no_data")
-        return VStack(alignment: .leading, spacing: 5) {
-            Text(PPPetLang(key))
-                .font(PPPetProfileFont.footnote())
-                .foregroundStyle(Color.ppTextSecondary)
-            Text(display)
-                .font(PPPetProfileFont.body())
-                .foregroundStyle(Color.ppTextPrimary)
+    private var passportIdentityText: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(petName)
+                .font(PPPetPassportFont.petName)
+                .foregroundStyle(PPPetPassportPalette.primaryText)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+
+            HStack(spacing: 6) {
+                Image(systemName: "person.crop.circle.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .accessibilityHidden(true)
+                Text(PPPetLang("passport_folio_owner_status", fallback: "Owner reported"))
+                    .font(PPPetPassportFont.status)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(PPPetPassportPalette.ownerBadgeText)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(PPPetPassportPalette.ownerBadge, in: Capsule())
+            .accessibilityLabel(PPPetLang("passport_owner_reported"))
+            .accessibilityIdentifier("petPassport.ownerReportedStatus")
+
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "pawprint")
+                    .font(.system(size: 18, weight: .medium))
+                    .padding(.top, 2)
+                    .accessibilityHidden(true)
+                Text(taxonomyText ?? PPPetLang("passport_no_data"))
+                    .font(PPPetPassportFont.taxonomy)
+                    .foregroundStyle(PPPetPassportPalette.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func identitySecondaryAction(
-        _ titleKey: String,
-        symbol: String,
-        disabled: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Label(PPPetLang(titleKey), systemImage: symbol)
-                .font(PPPetProfileFont.headline())
-                .foregroundStyle(Color.ppTextPrimary)
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .padding(.horizontal, 12)
-                .background(
-                    Color.ppSurface,
-                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-                )
-                .overlay {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(Color.ppSurfaceBorder, lineWidth: 1)
+    private var maskedMicrochip: String? {
+        guard let raw = passport.fields["microchip"]?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else { return nil }
+        return "•••• " + bidiIsolate(String(raw.suffix(4)))
+    }
+
+    private var passportReference: String? {
+        let value = (passport.fields["passportReference"] ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : bidiIsolate(value)
+    }
+
+    private func passportDetailRow(symbol: String, titleKey: String, value: String?) -> some View {
+        let displayValue = value.flatMap {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
+        } ?? PPPetLang("passport_no_data")
+
+        return Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 5) {
+                    Label(PPPetLang(titleKey), systemImage: symbol)
+                        .font(PPPetPassportFont.rowLabel)
+                        .foregroundStyle(PPPetPassportPalette.secondaryText)
+                    Text(displayValue)
+                        .font(PPPetPassportFont.rowValue)
+                        .foregroundStyle(PPPetPassportPalette.primaryText)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+            } else {
+                HStack(spacing: 12) {
+                    Image(systemName: symbol)
+                        .font(.system(size: 20, weight: .medium))
+                        .foregroundStyle(PPPetPassportPalette.primaryText)
+                        .frame(width: 26)
+                        .accessibilityHidden(true)
+                    Text(PPPetLang(titleKey))
+                        .font(PPPetPassportFont.rowLabel)
+                        .foregroundStyle(PPPetPassportPalette.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Text(displayValue)
+                        .font(PPPetPassportFont.rowValue)
+                        .foregroundStyle(PPPetPassportPalette.primaryText)
+                        .multilineTextAlignment(.trailing)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.78)
+                }
+                .frame(maxWidth: .infinity, minHeight: 46)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("petPassport.detail.\(titleKey)")
+    }
+
+    private var passportDivider: some View {
+        Canvas { context, size in
+            var path = Path()
+            path.move(to: CGPoint(x: 0, y: 0.5))
+            path.addLine(to: CGPoint(x: size.width, y: 0.5))
+            context.stroke(
+                path,
+                with: .color(PPPetPassportPalette.divider),
+                style: StrokeStyle(lineWidth: 1, dash: [5, 6])
+            )
+        }
+        .frame(height: 1)
+        .accessibilityHidden(true)
+    }
+
+    private var passportScanRow: some View {
+        Button {
+            navigate(to: .care)
+        } label: {
+            HStack(alignment: .center, spacing: 16) {
+                if let qrImage = PPPetPassportQRCode.image(for: pet.petID) {
+                    Image(uiImage: qrImage)
+                        .interpolation(.none)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 96, height: 96)
+                        .accessibilityIdentifier("petPassport.qrCode")
+                        .padding(7)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        .accessibilityLabel(PPPetLang("passport_folio_qr_accessibility", fallback: "QR code to open this passport in Pure Pets"))
+                } else {
+                    Image(systemName: "qrcode")
+                        .font(.system(size: 38, weight: .medium))
+                        .foregroundStyle(PPPetPassportPalette.primaryText)
+                        .frame(width: 110, height: 110)
+                }
+
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(PPPetLang("passport_folio_qr_title", fallback: "Scan Passport"))
+                        .font(PPPetPassportFont.scanTitle)
+                        .foregroundStyle(PPPetPassportPalette.primaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(PPPetLang("passport_folio_qr_subtitle", fallback: "Open this passport in Pure Pets"))
+                        .font(PPPetPassportFont.scanSubtitle)
+                        .foregroundStyle(PPPetPassportPalette.secondaryText)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.forward")
+                    .font(.system(size: 20, weight: .regular))
+                    .foregroundStyle(PPPetPassportPalette.secondaryText)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(PPPetProfilePressStyle())
-        .disabled(disabled)
+        .disabled(!passport.sessionValid || pet.petID.isEmpty)
+        .accessibilityLabel(PPPetLang("passport_folio_qr_action_accessibility", fallback: "View this pet care profile"))
+        .accessibilityHint(PPPetLang("passport_folio_view_care"))
+        .accessibilityIdentifier("petPassport.scanAction")
     }
 
     private var portrait: some View {
         ZStack {
-            Color.ppSecondarySurface
+            PPPetPassportPalette.lower
             if let image = presentation.image {
-                Image(uiImage: image).resizable().scaledToFill()
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Image(systemName: "pawprint.fill")
-                    .font(.system(size: 34, weight: .medium))
-                    .foregroundStyle(Color.ppPrimary)
+                    .font(.system(size: 38, weight: .medium))
+                    .foregroundStyle(PPPetPassportPalette.secondaryText.opacity(0.78))
             }
         }
-        .frame(width: 112, height: 112)
-        .clipShape(RoundedRectangle(cornerRadius: 25, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 19, style: .continuous)
+                .stroke(Color.white.opacity(0.13), lineWidth: 1)
+        }
         .accessibilityLabel(PPPetLang("passport_folio_portrait"))
     }
 
-
-    private var identityText: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text(petName)
-                .font(PPPetProfileFont.largeTitle())
-                .foregroundStyle(Color.ppTextPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-
-            if let taxonomyText {
-                Text(taxonomyText)
-                    .font(PPPetProfileFont.body())
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if let ageText {
-                HStack(spacing: 6) {
-                    Text(PPPetLang("pet_folio_age"))
-                    Text(ageText)
-                }
-                .font(PPPetProfileFont.footnote())
-                .foregroundStyle(Color.ppTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
 
     private var carePage: some View {
         Group {
@@ -4591,24 +4850,30 @@ struct PPPetPassportFolioScreen: View {
     }
 
     private var bottomAction: some View {
-        Button {
-            switch page {
-            case .identity: navigate(to: .care)
-            case .care: journalPresented = true
-            case .share: presentShareSheet()
+        Group {
+            if page != .identity {
+                Button {
+                    switch page {
+                    case .identity: break
+                    case .care: journalPresented = true
+                    case .share: presentShareSheet()
+                    }
+                } label: {
+                    Text(bottomTitle)
+                        .font(PPPetProfileFont.headline())
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                }
+                .buttonStyle(PPPetProfilePrimaryButtonStyle())
+                .disabled(!passport.sessionValid ||
+                          (page == .care && (journal.loading || journal.busy)) ||
+                          (page == .share && !hasName))
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .frame(maxWidth: 680)
+                .frame(maxWidth: .infinity)
+                .background(Color.ppBackground)
             }
-        } label: {
-            Text(bottomTitle)
-                .font(PPPetProfileFont.headline())
-                .frame(maxWidth: .infinity, minHeight: 52)
         }
-        .buttonStyle(PPPetProfilePrimaryButtonStyle())
-        .disabled(!passport.sessionValid || (page == .care && (journal.loading || journal.busy)) || (page == .share && !hasName))
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
-        .frame(maxWidth: 680)
-        .frame(maxWidth: .infinity)
-        .background(Color.ppBackground)
     }
 
     private var bottomTitle: String {
@@ -4716,7 +4981,7 @@ public final class PPPetPassportFolioHostingController: UIViewController {
                 onBack: @escaping () -> Void, onEdit: @escaping () -> Void) {
         self.pet = pet
         self.presentation = PPPetPassportPresentationStore(image: image)
-        self.representedImageURL = pet.imageURL ?? ""
+        self.representedImageURL = image == nil ? "" : (pet.imageURL ?? "")
         self.ownerUID = ownerUID
         self.onBack = onBack
         self.onEdit = onEdit

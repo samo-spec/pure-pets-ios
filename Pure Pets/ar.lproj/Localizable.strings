@@ -6087,6 +6087,16 @@
 "pet_agenda_start" = "اختر روتين الرعاية";
 
 "passportTitle" = "جواز رفيق بيوربتس";
+"passport_folio_card_label" = "جواز الحيوان";
+"passport_folio_owner_status" = "غير موثق";
+"passport_folio_date_of_birth" = "تاريخ الميلاد";
+"passport_folio_microchip" = "رقم الشريحة";
+"passport_folio_passport_id" = "رقم الجواز";
+"passport_folio_qr_title" = "امسح الجواز";
+"passport_folio_qr_subtitle" = "افتح جوازك على بيوربتس";
+"passport_folio_qr_accessibility" = "رمز QR لفتح جوازك الخاص على بيوربتس";
+"passport_folio_qr_action_accessibility" = "عرض سجل رعاية هذا الحيوان";
+"passport_folio_more_actions" = "إجراءات الجواز";
 "passport_intro" = "هوية رفيقك وسجل رعايته الخاص. أضف المعلومات التي تعرفها فقط.";
 "passport_owner_reported" = "معلومات من المالك · غير موثقة بيطريًا";
 "passport_private" = "سجل خاص · لا يُرسل إلى المتجر أو بيورلينس أو نوفا";
@@ -6864,6 +6874,12 @@
 "open_public_profile" = "فتح الملف الشخصي العام";
 
 /* إجراءات صاحب إعلان الحيوان والتقييمات الموثقة */
+"public_profile_store_title" = "متجر بيور بتس";
+"public_profile_official_store_role" = "المتجر الرسمي";
+"public_profile_official_store_description" = "تصفّح إعلانات المتجر وتواصل مع فريق الدعم مباشرة من داخل التطبيق.";
+"public_profile_official_account" = "الحساب الرسمي لبيور بتس";
+"public_profile_official_support" = "دعم العملاء عبر المحادثة داخل التطبيق";
+"public_profile_contact_store" = "تواصل مع المتجر";
 "public_profile_owner_title" = "صاحب الإعلان";
 "public_profile_owner_role" = "صاحب إعلان";
 "public_profile_message_owner" = "راسل صاحب الإعلان";

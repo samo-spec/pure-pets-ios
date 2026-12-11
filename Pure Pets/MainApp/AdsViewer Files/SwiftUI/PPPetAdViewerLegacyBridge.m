@@ -667,6 +667,12 @@ fromViewController:(UIViewController *)viewController
     }];
 }
 
++ (void)openOfficialSupportChatFromViewController:(UIViewController *)viewController
+{
+    if (!viewController) return;
+    [ChManager.sharedManager openSupportChatFromController:viewController];
+}
+
 + (void)openPetAd:(PetAd *)ad
 fromViewController:(UIViewController *)viewController
 {

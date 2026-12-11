@@ -18,12 +18,30 @@ class GeometryContract(unittest.TestCase):
         self.assertIn("compactCorner: CGFloat = HomeVisualTokens.quickActionCorner", ZONES)
         for source, start, end in (
             (HOME, "struct HomeFeaturedPetCard: View", "struct HomeCardPressStyle:"),
-            (ZONES, "private struct PPExploreDestinationTile: View", "/// Lightweight, asset-free shop illustration."),
             (SCREEN, "private struct HomeSmartShortcutDeck: View", "private func copy("),
         ):
             section = block(source, start, end)
             self.assertIn("cornerRadius: HomeVisualTokens.quickActionCorner", section)
             self.assertIn("cornerRadius: HomeVisualTokens.quickActionIconCorner", section)
+
+        shop = block(
+            ZONES,
+            "private struct PPExploreDestinationTile: View",
+            "/// Lightweight, asset-free shop illustration.",
+        )
+        self.assertIn(
+            "cornerRadius: featured ? HomeVisualTokens.featuredShopCorner : HomeVisualTokens.quickActionCorner",
+            shop,
+        )
+        self.assertIn("style: .continuous", shop)
+        self.assertIn("static let featuredShopCorner: CGFloat = 36", HOME)
+        launcher = block(
+            ZONES,
+            "struct PPHomeEcosystemLauncher: View",
+            "private struct HomeDestinationLine: View",
+        )
+        self.assertIn('if let shop = destinations.first(where: { $0.id == "shop" })', launcher)
+        self.assertIn("featured: true", launcher)
     def test_marketplace_seam_has_no_blurred_glow(self):
         dock = block(MARKET, "private struct PPMarketplaceLiveDockBackgroundContent: View", "// MARK: - Reusable Top Deck Horizon Separator")
         self.assertNotIn(".blur(", dock)
@@ -51,6 +69,32 @@ class GeometryContract(unittest.TestCase):
         self.assertIn("discoveryRailLink(action)", rail)
         self.assertIn("Rectangle()", rail)
         self.assertIn(".frame(width: 1, height: 38)", rail)
+
+    def test_living_hero_rail_side_insets_match_its_bottom_inset_only(self):
+        surface = block(
+            SCREEN,
+            "private struct HomeLivingCompanionSurface",
+            "// MARK: - Sovereign V12 contextual shortcut deck",
+        )
+        body = surface.split("var body: some View", 1)[1].split("private var primaryFill:", 1)[0]
+        self.assertIn(".padding(.bottom, PPSpace.sm)", body)
+
+        deck = block(
+            surface,
+            "private var discoveryDeck: some View {",
+            "private var visibleDiscovery:",
+        )
+        self.assertIn("scopeLine()", deck)
+        self.assertIn(".padding(.horizontal, PPSpace.base)", deck)
+
+        actions = block(
+            surface,
+            "@ViewBuilder private var discoveryActions:",
+            "private func discoveryQuickActionRail(",
+        )
+        rail_call = actions.split("discoveryQuickActionRail(marketplace)", 1)[1].split("} else if", 1)[0]
+        self.assertIn(".padding(.horizontal, PPSpace.sm)", rail_call)
+        self.assertIn(".padding(.horizontal, PPSpace.base)", actions)
         shape = block(
             SCREEN,
             "private struct HomeQuickActionRailShape: Shape {",

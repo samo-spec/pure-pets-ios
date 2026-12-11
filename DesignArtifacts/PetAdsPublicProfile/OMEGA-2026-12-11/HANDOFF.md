@@ -2,12 +2,12 @@
 
 **Date:** 2026-12-11  
 **Target:** Consumer iOS local repository  
-**Status:** Source implementation, focused regressions, Xcode build, device installation and app launch completed; in-app feature-path QA remains pending.
+**Status:** Public-profile implementation and prior Xcode/device launch verification completed. Latest Community-palette update is implemented and its focused regression passes; rebuild and visual device verification after this color update remain pending.
 
 ## Scope delivered
 1. Redesigned the public Pet Ad Owner top bar and identity hero.
 2. Added functional **Message Owner** and **Rate Owner** actions.
-3. Updated the Create Adoption screen's local accent mapping to the adoption accent, without changing global brand tokens or other screens.
+3. Updated the Create Adoption screen's local accent mapping to reuse the exact purple adoption-action and adaptive-ink tokens used by the Community screen, without changing global brand tokens or other screens.
 
 The existing public-ad section, two-column Universal Cell gallery, query, independent loading/error/empty states and canonical pet-ad viewer route remain unchanged.
 
@@ -28,21 +28,21 @@ The existing review backend is a verified marketplace-purchase review system:
 
 Therefore, the UI does **not** permit a rating merely because someone viewed or contacted a pet-ad owner. It does not create a new review system for off-platform pet-ad/adoption transactions. That would require a separate backend contract and is not part of this local iOS change.
 
-## Adoption accent
-Only AddAdoptPetScreen.swift was changed:
-- AdoptFormChrome.accent → UIColor.ppAdoptionAccent.
-- accentInk → existing UIColor.ppAdoptionInk for readable text/icons on neutral surfaces.
-- onAccent → #1B1B1B for readable text/activity indicators on terracotta fills.
-- Progress fill uses the form surface as its track.
+## Community-matched adoption palette
+Only the local AddAdoptPetScreen.swift composer mapping and its regression test were changed for this follow-up:
+- AdoptFormChrome.accent → Color.ppAdoptionPrimary, exactly matching CommunityPalette.adoptionAction.
+- AdoptFormChrome.accentInk → Color.ppAdoptionInk, exactly matching CommunityPalette.adoption and adapting for dark mode.
+- AdoptFormChrome.onAccent → Color.white, matching the Community primary action's foreground.
+- Progress track uses the screen canvas so the purple progress fill maintains non-text contrast in both appearances.
 
 Measured contrast:
-- #1B1B1B on light adoption accent #D17F63: **5.68:1**.
-- #1B1B1B on dark adoption accent #DB9278: **6.89:1**.
+- White on Community primary #6854A4: **6.19:1**.
 - Light adoption ink #6854A4 on white: **6.19:1**.
 - Dark adoption ink #B9A8F2 on dark surface #171214: **8.78:1**.
-- Progress accent against the surface track: **3.03:1** light, **7.41:1** dark.
+- Purple progress #6854A4 against light canvas #F8F8F9: **5.83:1**.
+- Purple progress #6854A4 against dark canvas #0E0B0C: **3.17:1**.
 
-No global design-system token, other screen, adoption primary/ink token, success/warning color, submission logic or backend contract was changed.
+The terracotta adoption accent #D17F63/#DB9278 is no longer referenced by AddAdoptPetScreen.swift. No global design-system token, Community screen, success/warning color, submission logic or backend contract was changed.
 
 ## Changed source files
 - Pure Pets/MainApp/UserFiles/PPPublicProfileOmegaPreview.swift
@@ -54,7 +54,7 @@ No global design-system token, other screen, adoption primary/ink token, success
 
 ## Verification
 - Public advertiser/profile contract regression: **27/27 passed**.
-- Adoption form parity + color contrast regression: **20/20 passed**.
+- Adoption form parity + Community palette + contrast regression after the latest color revision: **20/20 passed**.
 - Arabic and English .strings syntax: **both valid**.
 - Scoped git diff --check: passed.
 - ORION source audit of public profile: **0 findings**.
@@ -66,7 +66,8 @@ No global design-system token, other screen, adoption primary/ink token, success
 - Incremental build after main-thread callback cleanup: **BUILD SUCCEEDED**.
 - No `hideScrollContentBackgroundCompat` access-control error in the successful build.
 - No warnings from `PPPublicProfileOmegaPreview.swift` in the final incremental build.
-- App `com.PB.Pure-Bird` installed on SAM iPhone and launch command completed successfully.
+- App `com.PB.Pure-Bird` was installed on SAM iPhone and its launch command completed successfully before this color-only revision.
+- The latest Community-palette color change has not yet been rebuilt, reinstalled or visually checked on-device.
 
 ## Not yet verified
 - The app launch was confirmed, but the public profile's Message Owner and Rate Owner flows were not manually exercised against live Firebase data.

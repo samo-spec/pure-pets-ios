@@ -40,6 +40,10 @@ typedef void (^PPCartFloatingBarOpenHandler)(void);
 - (BOOL)pp_openChatThreadFromNotification:(ChatThreadModel *)thread animated:(BOOL)animated;
 - (BOOL)pp_openNotificationsInboxAnimated:(BOOL)animated;
 
+/// Presents the canonical full-screen search experience from the root tab
+/// controller so child tabs do not own a competing modal presentation path.
+- (void)activateSearchIfNeeded;
+
 /// Opens the existing listing editor for a PureLens-created draft. The editor
 /// remains host-owned; prefill values are advisory and never publish directly.
 - (void)pp_openListingDraftWithPrefill:(NSDictionary<NSString *, NSString *> *)prefill

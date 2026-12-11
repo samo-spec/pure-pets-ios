@@ -2779,9 +2779,6 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
             }
 
             discoveryDeck
-                // Keep the discovery rail's leading/trailing inset equal to
-                // its bottom inset for a deliberate, even edge relationship.
-                .padding(.horizontal, PPSpace.sm)
                 .padding(.top, PPSpace.xs)
                 .padding(.bottom, PPSpace.sm)
         }
@@ -2816,7 +2813,10 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         RoundedRectangle(cornerRadius: 2, style: .continuous)
     }
 
-    private let primaryPanelInset: CGFloat = 2
+    // Match the banner's side inset to the living hero's lower breathing room.
+    // The inset stays external to the clipping shape so the panel remains a
+    // single clean continuous surface with no internal geometry changes.
+    private let primaryPanelInset: CGFloat = PPSpace.sm
 
     /// An opaque, deterministic gradient. It never shares a timeline or an
     /// entrance/pet-selection animation transaction with the emblem.
@@ -3123,6 +3123,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         VStack(alignment: .leading, spacing: PPSpace.xs) {
             scopeLine()
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, PPSpace.base)
 
             discoveryActions
         }
@@ -3151,19 +3152,24 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                     discoveryLink(action, stacked: true, featured: action == .pets)
                 }
             }
+            .padding(.horizontal, PPSpace.base)
         } else {
             VStack(spacing: PPSpace.sm) {
                 if hasCompanionPass {
                     discoveryLink(.pets, stacked: true, featured: true)
+                        .padding(.horizontal, PPSpace.base)
                 }
                 if marketplace.count == 3, typeSize < .xxLarge {
                     discoveryQuickActionRail(marketplace)
+                        // Match the hero's side margins to its lower breathing room.
+                        .padding(.horizontal, PPSpace.sm)
                 } else if !marketplace.isEmpty {
                     HStack(alignment: .top, spacing: PPSpace.sm) {
                         ForEach(marketplace) { action in
                             discoveryLink(action, stacked: false)
                         }
                     }
+                    .padding(.horizontal, PPSpace.base)
                 }
             }
         }

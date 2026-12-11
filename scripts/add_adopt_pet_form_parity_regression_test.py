@@ -138,12 +138,11 @@ check(
     and "PPCommunityService.shared.updateAdoptionListing(payload: payload)" in SOURCE,
 )
 check(
-    "Add Adopt Pet uses the exact primary and ink tokens used by the Community screen",
-    "static let accent = Color.ppAdoptionPrimary" in SOURCE
+    "Add Adopt Pet uses the dedicated adoption accent and adaptive adoption ink",
+    "static let accent = Color.ppAdoptionAccent" in SOURCE
     and "static let accentInk = Color.ppAdoptionInk" in SOURCE
-    and "static let adoption = Color.ppAdoptionInk" in COMMUNITY_SOURCE
-    and "static let adoptionAction = Color.ppAdoptionPrimary" in COMMUNITY_SOURCE
-    and "Color(uiColor: UIColor.ppAdoptionAccent)" not in SOURCE,
+    and "static let accent = Color.ppAdoptionPrimary" not in SOURCE
+    and "static let accent = Color.ppPrimary" not in SOURCE,
 )
 check(
     "Community adoption primary remains purple in both appearances",
@@ -153,16 +152,17 @@ check(
         DESIGN_SYSTEM,
     ),
 )
+light_accent = palette_token("Light", "quickActionAdoption")
+dark_accent = palette_token("Dark", "quickActionAdoption")
 check(
-    "White text on the Community primary action meets WCAG AA 4.5:1",
-    "static let onAccent = Color.white" in SOURCE
+    "Dark text on the terracotta adoption action meets WCAG AA 4.5:1 in both appearances",
+    "static let onAccent = Color(hex: 0x1B1B1B)" in SOURCE
     and "foregroundColor(AdoptFormChrome.onAccent)" in SOURCE
-    and contrast_ratio("FFFFFF", "6854A4") >= 4.5,
+    and contrast_ratio("1B1B1B", light_accent) >= 4.5
+    and contrast_ratio("1B1B1B", dark_accent) >= 4.5,
 )
 light_surface = palette_token("Light", "surface")
 dark_surface = palette_token("Dark", "surface")
-light_canvas = palette_token("Light", "mainBackground")
-dark_canvas = palette_token("Dark", "background")
 check(
     "Community adoption ink remains adaptive and meets WCAG AA on both surfaces",
     "static let accentInk = Color.ppAdoptionInk" in SOURCE
@@ -175,14 +175,14 @@ check(
     and contrast_ratio("B9A8F2", dark_surface) >= 4.5,
 )
 check(
-    "Purple progress accent meets 3:1 contrast against the canvas track in light and dark",
-    contrast_ratio("6854A4", light_canvas) >= 3.0
-    and contrast_ratio("6854A4", dark_canvas) >= 3.0,
+    "Terracotta progress accent meets 3:1 contrast against the surface track in both appearances",
+    contrast_ratio(light_accent, light_surface) >= 3.0
+    and contrast_ratio(dark_accent, dark_surface) >= 3.0,
 )
 check(
-    "Progress rail uses the canvas track for reliable contrast",
-    "Capsule().fill(AdoptFormChrome.canvas)" in SOURCE
+    "Progress rail uses the surface track for reliable contrast",
+    "Capsule().fill(AdoptFormChrome.surface)" in SOURCE
     and ".fill(store.isFormReadyToSubmit ? AdoptFormChrome.success : AdoptFormChrome.accent)" in SOURCE,
 )
 
-print("20/20 Add Adopt Pet form parity and Community palette checks passed")
+print("20/20 Add Adopt Pet form parity and adoption accent checks passed")

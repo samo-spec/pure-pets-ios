@@ -5317,7 +5317,10 @@ private struct PPUnifiedCareActionPanel: View {
                 compactGrid
             }
         }
-        .background(Color.ppSurfaceElevated, in: shape)
+        .background(
+            Color(uiColor: UIColor(named: "AppForegroundColor") ?? .ppForeground),
+            in: shape
+        )
         .clipShape(shape)
         .overlay {
             shape.strokeBorder(
@@ -5343,19 +5346,35 @@ private struct PPUnifiedCareActionPanel: View {
                 cell(action)
             }
         }
+        // Four independent divider strokes with a deliberate center gap.
+        // Keeping the strokes apart avoids the rigid, table-like cross junction.
         .overlay(alignment: .center) {
-            Rectangle()
-                .fill(separatorColor)
-                .frame(width: contrast == .increased ? 1.5 : 1)
-                .padding(.vertical, 12)
-                .allowsHitTesting(false)
+            VStack(spacing: 8) {
+                Rectangle()
+                    .fill(separatorColor)
+                    .frame(width: contrast == .increased ? 1.5 : 1)
+                    .frame(maxHeight: .infinity)
+                Rectangle()
+                    .fill(separatorColor)
+                    .frame(width: contrast == .increased ? 1.5 : 1)
+                    .frame(maxHeight: .infinity)
+            }
+            .padding(.vertical, 12)
+            .allowsHitTesting(false)
         }
         .overlay(alignment: .center) {
-            Rectangle()
-                .fill(separatorColor)
-                .frame(height: contrast == .increased ? 1.5 : 1)
-                .padding(.horizontal, 12)
-                .allowsHitTesting(false)
+            HStack(spacing: 8) {
+                Rectangle()
+                    .fill(separatorColor)
+                    .frame(height: contrast == .increased ? 1.5 : 1)
+                    .frame(maxWidth: .infinity)
+                Rectangle()
+                    .fill(separatorColor)
+                    .frame(height: contrast == .increased ? 1.5 : 1)
+                    .frame(maxWidth: .infinity)
+            }
+            .padding(.horizontal, 12)
+            .allowsHitTesting(false)
         }
     }
 
@@ -5448,9 +5467,16 @@ private struct PPExploreDestinationTile: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var layoutDirection
 
     private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: HomeVisualTokens.quickActionCorner, style: .continuous)
+        // The featured shop destination is the visual anchor of Discover.
+        // Give it a fuller, genuinely continuous silhouette without changing
+        // the compact geometry of the other destination tiles.
+        RoundedRectangle(
+            cornerRadius: featured ? HomeVisualTokens.featuredShopCorner : HomeVisualTokens.quickActionCorner,
+            style: .continuous
+        )
     }
 
     private var iconInk: Color {
@@ -5484,15 +5510,25 @@ private struct PPExploreDestinationTile: View {
                 ZStack {
                     shape.fill(Color.ppSurfaceElevated)
                     if featured {
-                        shape.fill(LinearGradient(
-                            colors: [accent.opacity(colorScheme == .dark ? 0.17 : 0.075),
-                                     accent.opacity(colorScheme == .dark ? 0.06 : 0.015),
-                                     Color.clear],
-                            startPoint: .trailing, endPoint: .leading
-                        ))
+                        if colorScheme == .dark {
+                            shape.fill(LinearGradient(
+                                colors: [accent.opacity(0.17), accent.opacity(0.06), Color.clear],
+                                startPoint: layoutDirection == .rightToLeft ? .trailing : .leading,
+                                endPoint: layoutDirection == .rightToLeft ? .leading : .trailing
+                            ))
+                        } else {
+                            // Keep the reading edge porcelain-bright; let the
+                            // category tint gather softly toward the artwork.
+                            shape.fill(LinearGradient(
+                                colors: [Color.white.opacity(0.96), Color.white.opacity(0.58), accent.opacity(0.025)],
+                                startPoint: layoutDirection == .rightToLeft ? .trailing : .leading,
+                                endPoint: layoutDirection == .rightToLeft ? .leading : .trailing
+                            ))
+                        }
                     }
                 }
             }
+            .clipShape(shape)
             .overlay {
                 if featured || contrast == .increased {
                     shape.strokeBorder(contrast == .increased ? Color.ppTextSecondary : accent.opacity(colorScheme == .dark ? 0.16 : 0.08), lineWidth: contrast == .increased ? 1 : 0.5)

@@ -1661,7 +1661,7 @@ private struct iPhoneAddAdoptPetDeck: View {
 
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(AdoptFormChrome.canvas)
+                    Capsule().fill(AdoptFormChrome.surface)
                     Capsule()
                         .fill(store.isFormReadyToSubmit ? AdoptFormChrome.success : AdoptFormChrome.accent)
                         .frame(width: proxy.size.width * min(max(store.readinessFraction, 0), 1))

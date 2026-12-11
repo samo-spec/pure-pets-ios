@@ -456,6 +456,10 @@ private struct PPPublicUserProfileIdentity {
     let avatarURL: URL?
     let countryName: String
 
+    var isOfficialStore: Bool {
+        uid == ChatThreadModel.purePetsOfficialSupportUserID()
+    }
+
     init?(record: [String: Any]) {
         let uid = (record["uid"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let name = (record["displayName"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -519,6 +523,10 @@ private final class PPPublicUserProfileStore: ObservableObject {
         return !currentID.isEmpty && currentID == userID
     }
 
+    var isOfficialStore: Bool {
+        userID == ChatThreadModel.purePetsOfficialSupportUserID()
+    }
+
     init(userID: String) {
         self.userID = userID.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -574,6 +582,7 @@ private final class PPPublicUserProfileStore: ObservableObject {
 
     func beginOwnerRating() {
         guard !isOwnProfile,
+              !isOfficialStore,
               !userID.isEmpty,
               !isCheckingOwnerRatingEligibility,
               !isSubmittingOwnerReview else { return }
@@ -624,6 +633,7 @@ private final class PPPublicUserProfileStore: ObservableObject {
     func submitOwnerRating() {
         guard canRateOwner,
               !isOwnProfile,
+              !isOfficialStore,
               (1...5).contains(selectedRating),
               !isSubmittingOwnerReview else { return }
 
@@ -688,7 +698,9 @@ private final class PPPublicUserProfileStore: ObservableObject {
                     return
                 }
                 self.profile = identity
-                self.loadOwnerRatingSummary()
+                if !identity.isOfficialStore {
+                    self.loadOwnerRatingSummary()
+                }
             }
         }
     }
@@ -784,7 +796,9 @@ public final class PPPublicUserProfileHostingController: UIViewController {
             PPPetAdViewerLegacyBridge.presentSignIn(from: self) { [weak self] didSignIn in
                 guard let self, didSignIn else { return }
                 DispatchQueue.main.async {
-                    self.profileStore?.loadOwnerRatingSummary()
+                    if self.profileStore?.isOfficialStore != true {
+                        self.profileStore?.loadOwnerRatingSummary()
+                    }
                     action()
                 }
             }
@@ -798,7 +812,12 @@ public final class PPPublicUserProfileHostingController: UIViewController {
               userID != (PPPetAdViewerLegacyBridge.currentUserID() ?? "") else { return }
 
         pp_performAuthenticatedAction { [weak self] in
-            guard let self, let store = self.profileStore, !store.isStartingOwnerChat else { return }
+            guard let self, let store = self.profileStore else { return }
+            if store.isOfficialStore {
+                PPPetAdViewerLegacyBridge.openOfficialSupportChat(from: self)
+                return
+            }
+            guard !store.isStartingOwnerChat else { return }
             store.setOwnerChatLoading(true)
             PPPetAdViewerLegacyBridge.fetchOwner(id: self.userID) { [weak self] user, error in
                 guard let self else { return }
@@ -916,7 +935,9 @@ private struct PPPublicUserProfileView: View {
             .buttonStyle(.plain)
             .accessibilityLabel(PPPublicProfileText("back", arabic: "رجوع", english: "Back"))
             Spacer(minLength: 8)
-            Text(PPPublicProfileText("public_profile_owner_title", arabic: "صاحب الإعلان", english: "Pet owner"))
+            Text(store.isOfficialStore
+                 ? PPPublicProfileText("public_profile_store_title", arabic: "متجر بيور بتس", english: "Pure Pets Store")
+                 : PPPublicProfileText("public_profile_owner_title", arabic: "صاحب الإعلان", english: "Pet owner"))
                 .font(.custom("Beiruti-Bold", size: 18, relativeTo: .headline))
                 .foregroundStyle(Color.ppTextPrimary)
             Spacer(minLength: 8)
@@ -945,26 +966,52 @@ private struct PPPublicUserProfileView: View {
             HStack(alignment: .center, spacing: 14) {
                 avatar(profile, size: 86)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(PPPublicProfileText("public_profile_owner_role", arabic: "صاحب الإعلان", english: "PET AD OWNER"))
+                    Text(profile.isOfficialStore
+                         ? PPPublicProfileText("public_profile_official_store_role", arabic: "المتجر الرسمي", english: "OFFICIAL STORE")
+                         : PPPublicProfileText("public_profile_owner_role", arabic: "صاحب الإعلان", english: "PET AD OWNER"))
                         .font(.custom("Beiruti-Bold", size: 12, relativeTo: .caption))
                         .foregroundStyle(Color.ppPrimary)
                         .tracking(0.35)
-                    Text(profile.displayName)
-                        .font(.custom("Beiruti-Bold", size: dynamicTypeSize.isAccessibilitySize ? 25 : 23, relativeTo: .title2))
-                        .foregroundStyle(Color.ppTextPrimary)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !profile.countryName.isEmpty {
-                        Label(profile.countryName, systemImage: "mappin.and.ellipse")
-                            .font(.custom("Beiruti-Medium", size: 14, relativeTo: .subheadline))
+
+                    if profile.isOfficialStore {
+                        Text("متجر بيور بتس")
+                            .font(.custom("Beiruti-Bold", size: dynamicTypeSize.isAccessibilitySize ? 25 : 23, relativeTo: .title2))
+                            .foregroundStyle(Color.ppTextPrimary)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("Pure Pets Store")
+                            .font(.system(size: 15, weight: .semibold, design: .rounded))
+                            .tracking(0.2)
                             .foregroundStyle(Color.ppTextSecondary)
-                            .lineLimit(1)
+                            .environment(\.layoutDirection, .leftToRight)
+                    } else {
+                        Text(profile.displayName)
+                            .font(.custom("Beiruti-Bold", size: dynamicTypeSize.isAccessibilitySize ? 25 : 23, relativeTo: .title2))
+                            .foregroundStyle(Color.ppTextPrimary)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if !profile.countryName.isEmpty {
+                            Label(profile.countryName, systemImage: "mappin.and.ellipse")
+                                .font(.custom("Beiruti-Medium", size: 14, relativeTo: .subheadline))
+                                .foregroundStyle(Color.ppTextSecondary)
+                                .lineLimit(1)
+                        }
                     }
                 }
                 Spacer(minLength: 0)
             }
 
-            if !profile.about.isEmpty {
+            if profile.isOfficialStore {
+                Text(PPPublicProfileText(
+                    "public_profile_official_store_description",
+                    arabic: "تصفّح إعلانات المتجر وتواصل مع فريق الدعم مباشرة من داخل التطبيق.",
+                    english: "Browse store listings and contact our support team directly in the app."
+                ))
+                .font(.custom("Beiruti-Regular", size: 15, relativeTo: .body))
+                .foregroundStyle(Color.ppTextSecondary)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+            } else if !profile.about.isEmpty {
                 Text(profile.about)
                     .font(.custom("Beiruti-Regular", size: 15, relativeTo: .body))
                     .foregroundStyle(Color.ppTextSecondary)
@@ -972,7 +1019,7 @@ private struct PPPublicUserProfileView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 10) {
                 if !store.adsLoading && store.adsError == nil {
                     HStack(spacing: 5) {
                         Image(systemName: "pawprint.fill")
@@ -988,7 +1035,37 @@ private struct PPPublicUserProfileView: View {
                     }
                 }
 
-                if store.ratingSummaryLoaded {
+                if profile.isOfficialStore {
+                    VStack(alignment: .leading, spacing: 9) {
+                        HStack(spacing: 7) {
+                            Image(systemName: "checkmark.seal.fill")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Color.ppPrimary)
+                                .accessibilityHidden(true)
+                            Text(PPPublicProfileText(
+                                "public_profile_official_account",
+                                arabic: "الحساب الرسمي لبيور بتس",
+                                english: "Official Pure Pets account"
+                            ))
+                            .font(.custom("Beiruti-Medium", size: 13, relativeTo: .caption))
+                            .foregroundStyle(Color.ppTextSecondary)
+                        }
+                        HStack(spacing: 7) {
+                            Image(systemName: "bubble.left.and.bubble.right.fill")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Color.ppTextTertiary)
+                                .accessibilityHidden(true)
+                            Text(PPPublicProfileText(
+                                "public_profile_official_support",
+                                arabic: "دعم العملاء عبر المحادثة داخل التطبيق",
+                                english: "Customer support through in-app chat"
+                            ))
+                            .font(.custom("Beiruti-Medium", size: 13, relativeTo: .caption))
+                            .foregroundStyle(Color.ppTextSecondary)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                } else if store.ratingSummaryLoaded {
                     HStack(spacing: 5) {
                         Image(systemName: store.ownerReviewCount > 0 ? "star.fill" : "star")
                             .font(.system(size: 12, weight: .semibold))
@@ -1030,7 +1107,9 @@ private struct PPPublicUserProfileView: View {
                             } else {
                                 Image(systemName: "bubble.left.and.bubble.right.fill")
                                     .font(.system(size: 14, weight: .semibold))
-                                Text(PPPublicProfileText("public_profile_message_owner", arabic: "راسل صاحب الإعلان", english: "Message owner"))
+                                Text(profile.isOfficialStore
+                                     ? PPPublicProfileText("public_profile_contact_store", arabic: "تواصل مع المتجر", english: "Contact the store")
+                                     : PPPublicProfileText("public_profile_message_owner", arabic: "راسل صاحب الإعلان", english: "Message owner"))
                                     .font(.custom("Beiruti-Bold", size: 14, relativeTo: .subheadline))
                             }
                         }
@@ -1040,37 +1119,41 @@ private struct PPPublicUserProfileView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(store.isStartingOwnerChat)
-                    .accessibilityLabel(PPPublicProfileText("public_profile_message_owner", arabic: "راسل صاحب الإعلان", english: "Message owner"))
+                    .accessibilityLabel(profile.isOfficialStore
+                        ? PPPublicProfileText("public_profile_contact_store", arabic: "تواصل مع المتجر", english: "Contact the store")
+                        : PPPublicProfileText("public_profile_message_owner", arabic: "راسل صاحب الإعلان", english: "Message owner"))
                     .accessibilityIdentifier("pp.publicProfile.messageOwner")
 
-                    Button(action: onRateOwner) {
-                        HStack(spacing: 7) {
-                            if store.isCheckingOwnerRatingEligibility {
-                                ProgressView()
-                                    .tint(Color.ppPrimary)
-                            } else {
-                                Image(systemName: "star")
-                                    .font(.system(size: 15, weight: .semibold))
+                    if !profile.isOfficialStore {
+                        Button(action: onRateOwner) {
+                            HStack(spacing: 7) {
+                                if store.isCheckingOwnerRatingEligibility {
+                                    ProgressView()
+                                        .tint(Color.ppPrimary)
+                                } else {
+                                    Image(systemName: "star")
+                                        .font(.system(size: 15, weight: .semibold))
+                                }
+                                Text(PPPublicProfileText(
+                                    store.hasExistingOwnerReview ? "public_profile_update_rating" : "public_profile_rate_owner",
+                                    arabic: store.hasExistingOwnerReview ? "تحديث تقييمك" : "قيّم صاحب الإعلان",
+                                    english: store.hasExistingOwnerReview ? "Update your rating" : "Rate owner"
+                                ))
+                                .font(.custom("Beiruti-Bold", size: 14, relativeTo: .subheadline))
                             }
-                            Text(PPPublicProfileText(
-                                store.hasExistingOwnerReview ? "public_profile_update_rating" : "public_profile_rate_owner",
-                                arabic: store.hasExistingOwnerReview ? "تحديث تقييمك" : "قيّم صاحب الإعلان",
-                                english: store.hasExistingOwnerReview ? "Update your rating" : "Rate owner"
-                            ))
-                            .font(.custom("Beiruti-Bold", size: 14, relativeTo: .subheadline))
+                            .foregroundStyle(Color.ppPrimary)
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                            .background(Color.ppPrimary.opacity(0.08), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                    .stroke(Color.ppPrimary.opacity(0.22), lineWidth: 0.9)
+                            }
                         }
-                        .foregroundStyle(Color.ppPrimary)
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(Color.ppPrimary.opacity(0.08), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                .stroke(Color.ppPrimary.opacity(0.22), lineWidth: 0.9)
-                        }
+                        .buttonStyle(.plain)
+                        .disabled(store.isCheckingOwnerRatingEligibility || store.isSubmittingOwnerReview)
+                        .opacity(store.isCheckingOwnerRatingEligibility || store.isSubmittingOwnerReview ? 0.72 : 1)
+                        .accessibilityIdentifier("pp.publicProfile.rateOwner")
                     }
-                    .buttonStyle(.plain)
-                    .disabled(store.isCheckingOwnerRatingEligibility || store.isSubmittingOwnerReview)
-                    .opacity(store.isCheckingOwnerRatingEligibility || store.isSubmittingOwnerReview ? 0.72 : 1)
-                    .accessibilityIdentifier("pp.publicProfile.rateOwner")
                 }
             }
         }
@@ -1088,7 +1171,16 @@ private struct PPPublicUserProfileView: View {
     @ViewBuilder
     private func avatar(_ profile: PPPublicUserProfileIdentity, size: CGFloat) -> some View {
         Group {
-            if let url = profile.avatarURL {
+            if profile.isOfficialStore {
+                ZStack {
+                    Circle().fill(Color.ppPrimary.opacity(0.08))
+                    Image("newlogo")
+                        .resizable()
+                        .scaledToFit()
+                        .padding(size * 0.15)
+                }
+                .frame(width: size, height: size)
+            } else if let url = profile.avatarURL {
                 AppRemoteImage(
                     url: url,
                     cacheKey: profile.uid,

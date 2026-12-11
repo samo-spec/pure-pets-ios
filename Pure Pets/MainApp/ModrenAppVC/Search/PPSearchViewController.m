@@ -564,7 +564,12 @@ PHPickerViewControllerDelegate>
 
 - (void)focusSearchField
 {
-    return;
+    // The Home route calls this after the modal presentation completes. Keep the
+    // request pending until the search field is attached to a visible window;
+    // viewDidAppear and the transition coordinator retry the same guarded path.
+    self.pendingSearchFieldFocus = YES;
+    [self loadViewIfNeeded];
+    [self pp_activatePendingSearchFieldFocusIfPossible];
 }
 
 - (void)openAccessoriesAll

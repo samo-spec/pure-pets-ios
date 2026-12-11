@@ -120,6 +120,9 @@ fromViewController:(UIViewController *)viewController
             completion:(void (^)(NSError * _Nullable error))completion
     NS_SWIFT_NAME(openChat(for:ad:from:completion:));
 
++ (void)openOfficialSupportChatFromViewController:(UIViewController *)viewController
+    NS_SWIFT_NAME(openOfficialSupportChat(from:));
+
 + (void)openPetAd:(PetAd *)ad
 fromViewController:(UIViewController *)viewController
     NS_SWIFT_NAME(openPetAd(_:from:));
