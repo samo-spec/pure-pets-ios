@@ -554,11 +554,11 @@ private final class PPPublicUserProfileStore: ObservableObject {
         )
 
         let title = error.map {
-            PPFirebaseSessionBridge.publicChatTitle(for: $0)
+            PPFirebaseSessionBridge.publicChatTitle(forError: $0)
         } ?? fallbackTitle
         let message = error.map {
             PPFirebaseSessionBridge.publicChatMessage(
-                for: $0,
+                forError: $0,
                 fallbackKey: "chat_start_failed_message"
             )
         } ?? fallbackMessage
@@ -858,17 +858,16 @@ public final class PPPublicUserProfileHostingController: UIViewController {
                     DispatchQueue.main.async { [weak self] in
                         self?.profileStore?.setOwnerChatLoading(false)
                     }
-                    self.pp_showMessageError(error)
+                    self.pp_showMessageError(error as NSError?)
                     return
                 }
 
-                let finishChat: (NSError?) -> Void = { [weak self] chatError in
-                    guard let self else { return }
+                let finishChat: @Sendable (Error?) -> Void = { [weak self] chatError in
                     DispatchQueue.main.async { [weak self] in
                         guard let self else { return }
                         self.profileStore?.setOwnerChatLoading(false)
                         if let chatError {
-                            self.pp_showMessageError(chatError)
+                            self.pp_showMessageError(chatError as NSError)
                         }
                     }
                 }
