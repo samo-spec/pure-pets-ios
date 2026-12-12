@@ -1703,9 +1703,10 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
             return;
         }
 
+        NSString *uploadAttemptID = NSUUID.UUID.UUIDString;
         FIRStorageReference *ref =
             [[[FIRStorage storage] reference]
-              child:[NSString stringWithFormat:@"Chats/%@/media/images/%@.jpg", threadID, msg.ID]];
+              child:[NSString stringWithFormat:@"Chats/%@/media/images/%@.%@.jpg", threadID, msg.ID, uploadAttemptID]];
 
         FIRStorageMetadata *metadata = [FIRStorageMetadata new];
         metadata.contentType = @"image/jpeg";
@@ -1815,15 +1816,20 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
         return;
     }
 
+    NSString *sourceExtension = videoURL.pathExtension.lowercaseString;
+    BOOL isQuickTime = [sourceExtension isEqualToString:@"mov"];
+    NSString *storageExtension = isQuickTime ? @"mov" : @"mp4";
+    NSString *contentType = isQuickTime ? @"video/quicktime" : @"video/mp4";
+    NSString *uploadAttemptID = NSUUID.UUID.UUIDString;
     FIRStorageReference *videoRef =
         [[[FIRStorage storage] reference]
-          child:[NSString stringWithFormat:@"Chats/%@/media/videos/%@.mp4", threadID, msg.ID]];
+          child:[NSString stringWithFormat:@"Chats/%@/media/videos/%@.%@.%@", threadID, msg.ID, uploadAttemptID, storageExtension]];
 
     msg.isUploading = YES;
     msg.transferProgress = 0;
 
     FIRStorageMetadata *metadata = [FIRStorageMetadata new];
-    metadata.contentType = @"video/mp4";
+    metadata.contentType = contentType;
     metadata.customMetadata = @{
         @"uploaded_by": [FIRAuth auth].currentUser.uid ?: @"",
         @"thread_id": threadID ?: @"",

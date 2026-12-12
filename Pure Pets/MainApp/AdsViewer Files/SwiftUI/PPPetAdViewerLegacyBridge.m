@@ -593,6 +593,38 @@ fromViewController:(UIViewController *)viewController
         resolvedUser.UserName = ad.ownerName ?: @"";
     }
 
+    if (ad && ad.adID.length == 0) {
+        NSError *contextError = [NSError errorWithDomain:PPPetAdViewerBridgeErrorDomain
+                                                    code:1007
+                                                userInfo:@{
+            NSLocalizedDescriptionKey:
+                [Language get:@"pet_ad_viewer_chat_failed"
+                        alter:@"The chat could not be opened."]
+        }];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            completion(contextError);
+        });
+        return;
+    }
+
+    if (ad.adID.length > 0) {
+        NSString *adOwnerID = [ad.ownerID stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] ?: @"";
+        NSString *recipientID = [resolvedUser.ID stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] ?: @"";
+        if (adOwnerID.length == 0 || recipientID.length == 0 || ![adOwnerID isEqualToString:recipientID]) {
+            NSError *contextError = [NSError errorWithDomain:PPPetAdViewerBridgeErrorDomain
+                                                        code:1007
+                                                    userInfo:@{
+                NSLocalizedDescriptionKey:
+                    [Language get:@"pet_ad_viewer_chat_failed"
+                            alter:@"The chat could not be opened."]
+            }];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                completion(contextError);
+            });
+            return;
+        }
+    }
+
     UIViewController *presenter = viewController ?: [AppMgr topViewController];
 
     void (^presentThreadBlock)(ChatThreadModel *) = ^(ChatThreadModel *thread) {
@@ -636,34 +668,25 @@ fromViewController:(UIViewController *)viewController
             return;
         }
 
-        NSLog(@"⚠️ [PetAdViewer] Contextual chat creation failed (%@), falling back to direct user thread", error.localizedDescription);
-        [ChManager.sharedManager
-         createOrGetChatThreadWithUser:resolvedUser
-         completion:^(ChatThreadModel * _Nullable directThread,
-                      NSError * _Nullable directError) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (directThread && !directError) {
-                    presentThreadBlock(directThread);
-                    return;
-                }
-
-                NSError *finalError = directError ?: error;
-                NSString *message = finalError
-                    ? [PPFirebaseSessionBridge publicMessageForError:finalError
-                                                        fallbackKey:@"pet_ad_viewer_chat_failed"]
-                    : [Language get:@"pet_ad_viewer_chat_failed"
-                               alter:@"The chat could not be opened."];
-                NSMutableDictionary *errorInfo = [@{
-                    NSLocalizedDescriptionKey: message
-                } mutableCopy];
-                if (finalError) errorInfo[NSUnderlyingErrorKey] = finalError;
-                NSError *resolvedError = [NSError
-                        errorWithDomain:PPPetAdViewerBridgeErrorDomain
-                                   code:1005
-                               userInfo:errorInfo];
-                completion(resolvedError);
-            });
+        NSError *finalError = error ?: [NSError errorWithDomain:PPPetAdViewerBridgeErrorDomain
+                                                            code:1008
+                                                        userInfo:@{
+            NSLocalizedDescriptionKey:
+                [Language get:@"pet_ad_viewer_chat_failed"
+                        alter:@"The chat could not be opened."]
         }];
+        NSString *message = [PPFirebaseSessionBridge publicMessageForError:finalError
+                                                               fallbackKey:@"pet_ad_viewer_chat_failed"];
+        NSMutableDictionary *errorInfo = [@{
+            NSLocalizedDescriptionKey: message
+        } mutableCopy];
+        errorInfo[NSUnderlyingErrorKey] = finalError;
+        NSError *publicError = [NSError errorWithDomain:PPPetAdViewerBridgeErrorDomain
+                                                    code:1007
+                                                userInfo:errorInfo.copy];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            completion(publicError);
+        });
     }];
 }
 

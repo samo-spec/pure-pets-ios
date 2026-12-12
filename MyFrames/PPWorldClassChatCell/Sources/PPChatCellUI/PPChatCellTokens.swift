@@ -84,20 +84,42 @@ public struct PPChatCellStyle {
 }
 
 extension PPChatCellStyle {
+    // Pure Pets ceramic / velvet palette. Keep the inbox cells on the same
+    // warm-neutral surfaces and text inks used by the app's design system.
+    private func adaptivePalette(light: UInt32, dark: UInt32) -> Color {
+        Color(uiColor: UIColor { traits in
+            let hex = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(
+                red: CGFloat((hex >> 16) & 0xFF) / 255,
+                green: CGFloat((hex >> 8) & 0xFF) / 255,
+                blue: CGFloat(hex & 0xFF) / 255,
+                alpha: 1
+            )
+        })
+    }
+
     var opaqueSurface: Color {
-        Color(uiColor: .secondarySystemGroupedBackground)
+        adaptivePalette(light: 0xFFFFFF, dark: 0x171214)
     }
 
     var elevatedSurface: Color {
-        Color(uiColor: .systemBackground)
+        adaptivePalette(light: 0xFFFDFC, dark: 0x21191C)
     }
 
     var replyDockSurface: Color {
-        Color(uiColor: .tertiarySystemGroupedBackground)
+        adaptivePalette(light: 0xF7F1ED, dark: 0x2B2024)
     }
 
     var quietFill: Color {
-        Color(uiColor: .tertiarySystemFill)
+        adaptivePalette(light: 0xF7F1ED, dark: 0x2B2024)
+    }
+
+    var primaryText: Color {
+        adaptivePalette(light: 0x2A1D21, dark: 0xFFF8FA)
+    }
+
+    var secondaryText: Color {
+        adaptivePalette(light: 0x75666B, dark: 0xC2B4B9)
     }
 
     var brandSoft: Color {
@@ -105,7 +127,7 @@ extension PPChatCellStyle {
     }
 
     var separator: Color {
-        Color(uiColor: .separator)
+        adaptivePalette(light: 0xE6DADD, dark: 0x3B2D32)
     }
 
     var success: Color {
@@ -114,6 +136,14 @@ extension PPChatCellStyle {
 
     var danger: Color {
         Color(uiColor: .systemRed)
+    }
+
+    public var warning: Color {
+        Color(uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 0.94, green: 0.62, blue: 0.31, alpha: 1)
+                : UIColor(red: 0.78, green: 0.39, blue: 0.12, alpha: 1)
+        })
     }
 
     // MARK: - Elevation
@@ -153,11 +183,11 @@ extension PPChatCellStyle {
         }
 
         let top = scheme == .dark
-            ? Color.white.opacity(0.14)
-            : Color.white.opacity(0.9)
+            ? Color.white.opacity(0.055)
+            : Color.white.opacity(0.92)
         let bottom = scheme == .dark
-            ? Color.black.opacity(0.28)
-            : separator.opacity(0.42)
+            ? separator.opacity(0.72)
+            : separator.opacity(0.58)
 
         return LinearGradient(
             colors: [top, bottom],

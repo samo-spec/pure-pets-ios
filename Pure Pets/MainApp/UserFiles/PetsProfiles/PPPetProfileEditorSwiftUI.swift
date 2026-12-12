@@ -3869,14 +3869,15 @@ private struct PPCompanionCareRecordEditor: View {
 // MARK: - Pet Passport folio
 
 private enum PPPetPassportPalette {
-    static let upper = Color(red: 34.0 / 255.0, green: 45.0 / 255.0, blue: 62.0 / 255.0)
-    static let lower = Color(red: 23.0 / 255.0, green: 33.0 / 255.0, blue: 47.0 / 255.0)
-    static let edge = Color.white.opacity(0.12)
-    static let divider = Color.white.opacity(0.23)
-    static let primaryText = Color(red: 0.96, green: 0.97, blue: 0.98)
-    static let secondaryText = Color(red: 0.79, green: 0.83, blue: 0.88)
-    static let ownerBadge = Color(red: 0.85, green: 0.89, blue: 0.92)
-    static let ownerBadgeText = Color(red: 0.16, green: 0.22, blue: 0.29)
+    static var upper: Color { .ppSurfaceRaised }
+    static var lower: Color { .ppSurface }
+    static var edge: Color { .ppSurfaceBorder }
+    static var divider: Color { .ppTextSecondary.opacity(0.28) }
+    static var primaryText: Color { .ppTextPrimary }
+    static var secondaryText: Color { .ppTextSecondary }
+    static var ownerBadge: Color { .ppSoftRose }
+    static var ownerBadgeText: Color { .ppAccentText }
+    static var accent: Color { .ppAccentText }
 }
 
 private enum PPPetPassportFont {
@@ -3889,11 +3890,20 @@ private enum PPPetPassportFont {
     static let scanSubtitle = Font.custom("Beiruti-Regular", size: 14, relativeTo: .subheadline)
 }
 
+private struct PPPetPassportDividerYKey: PreferenceKey {
+    static let defaultValue: CGFloat? = nil
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
+        value = nextValue() ?? value
+    }
+}
+
 private struct PPPetPassportTicketShape: Shape {
+    let dividerY: CGFloat?
+
     func path(in rect: CGRect) -> Path {
         let corner = min(26, min(rect.width, rect.height) * 0.075)
-        let notch = min(17, rect.width * 0.045)
-        let middle = rect.midY
+        let notch = min(13, rect.width * 0.035)
+        let middle = min(max(rect.minY + (dividerY ?? rect.height / 2), rect.minY + corner + notch), rect.maxY - corner - notch)
         var path = Path()
 
         path.move(to: CGPoint(x: rect.minX + corner, y: rect.minY))
@@ -3903,10 +3913,8 @@ private struct PPPetPassportTicketShape: Shape {
             control: CGPoint(x: rect.maxX, y: rect.minY)
         )
         path.addLine(to: CGPoint(x: rect.maxX, y: middle - notch))
-        path.addQuadCurve(
-            to: CGPoint(x: rect.maxX, y: middle + notch),
-            control: CGPoint(x: rect.maxX - notch * 1.8, y: middle)
-        )
+        path.addArc(center: CGPoint(x: rect.maxX, y: middle), radius: notch,
+                    startAngle: .degrees(-90), endAngle: .degrees(90), clockwise: true)
         path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - corner))
         path.addQuadCurve(
             to: CGPoint(x: rect.maxX - corner, y: rect.maxY),
@@ -3918,10 +3926,8 @@ private struct PPPetPassportTicketShape: Shape {
             control: CGPoint(x: rect.minX, y: rect.maxY)
         )
         path.addLine(to: CGPoint(x: rect.minX, y: middle + notch))
-        path.addQuadCurve(
-            to: CGPoint(x: rect.minX, y: middle - notch),
-            control: CGPoint(x: rect.minX + notch * 1.8, y: middle)
-        )
+        path.addArc(center: CGPoint(x: rect.minX, y: middle), radius: notch,
+                    startAngle: .degrees(90), endAngle: .degrees(-90), clockwise: true)
         path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + corner))
         path.addQuadCurve(
             to: CGPoint(x: rect.minX + corner, y: rect.minY),
@@ -3941,7 +3947,7 @@ private struct PPPetPassportGrain: View {
                 let diameter: CGFloat = index.isMultiple(of: 7) ? 1.25 : 0.7
                 let dot = CGRect(x: x, y: y, width: diameter, height: diameter)
                 let opacity = index.isMultiple(of: 5) ? 0.042 : 0.017
-                context.fill(Path(ellipseIn: dot), with: .color(.white.opacity(opacity)))
+                context.fill(Path(ellipseIn: dot), with: .color(PPPetPassportPalette.accent.opacity(opacity)))
             }
         }
         .accessibilityHidden(true)
@@ -4208,6 +4214,7 @@ struct PPPetPassportFolioScreen: View {
     @State private var sharePresented = false
     @State private var shareItems: [Any] = []
     @State private var shareCard: UIImage?
+    @State private var passportDividerY: CGFloat?
     @AccessibilityFocusState private var titleFocused: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -4282,7 +4289,7 @@ struct PPPetPassportFolioScreen: View {
                     case .share: sharePage
                     }
                 }
-                .padding(.horizontal, page == .identity ? 8 : 20)
+                .padding(.horizontal, page == .identity ? 16 : 20)
                 .padding(.vertical, page == .identity ? 12 : 20)
                 .frame(maxWidth: 680)
                 .frame(maxWidth: .infinity)
@@ -4399,7 +4406,7 @@ struct PPPetPassportFolioScreen: View {
     }
 
     private var passportCard: some View {
-        let shape = PPPetPassportTicketShape()
+        let shape = PPPetPassportTicketShape(dividerY: passportDividerY)
         return VStack(spacing: 0) {
             passportBrandHeader
                 .padding(.bottom, 38)
@@ -4408,6 +4415,12 @@ struct PPPetPassportFolioScreen: View {
                 .padding(.bottom, 22)
 
             passportDivider
+                .background {
+                    GeometryReader { proxy in
+                        Color.clear.preference(key: PPPetPassportDividerYKey.self,
+                            value: proxy.frame(in: .named("petPassportTicket")).midY)
+                    }
+                }
                 .padding(.bottom, 16)
 
             if !passport.loaded || (passport.loading && passport.fields.isEmpty) {
@@ -4460,10 +4473,12 @@ struct PPPetPassportFolioScreen: View {
 
             passportScanRow
         }
-        .padding(.horizontal, 24)
+        .padding(.horizontal, 28)
         .padding(.top, 30)
         .padding(.bottom, 24)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .coordinateSpace(name: "petPassportTicket")
+        .onPreferenceChange(PPPetPassportDividerYKey.self) { passportDividerY = $0 }
         .background {
             ZStack {
                 LinearGradient(
@@ -4477,7 +4492,7 @@ struct PPPetPassportFolioScreen: View {
         }
         .clipShape(shape)
         .overlay(shape.stroke(PPPetPassportPalette.edge, lineWidth: 1))
-        .shadow(color: .black.opacity(0.18), radius: 18, x: 0, y: 10)
+        .shadow(color: .black.opacity(0.06), radius: 8, x: 0, y: 3)
         .accessibilityIdentifier("petPassport.card")
     }
 
@@ -4485,6 +4500,7 @@ struct PPPetPassportFolioScreen: View {
         HStack(alignment: .center, spacing: 8) {
             Image(systemName: "pawprint.fill")
                 .font(.system(size: 25, weight: .semibold))
+                .foregroundStyle(PPPetPassportPalette.accent)
                 .accessibilityHidden(true)
             Text("Pure Pets")
                 .font(.system(.title3, design: .rounded).weight(.bold))
@@ -4509,9 +4525,10 @@ struct PPPetPassportFolioScreen: View {
             }
         } else {
             GeometryReader { geometry in
-                let portraitWidth = min(max(geometry.size.width * 0.52, 132), 172)
-                HStack(alignment: .center, spacing: 18) {
+                let portraitWidth = min(max(geometry.size.width * 0.46, 108), 156)
+                HStack(alignment: .center, spacing: 24) {
                     portrait.frame(width: portraitWidth, height: portraitWidth * 1.18)
+                        .fixedSize()
                     passportIdentityText
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -4547,6 +4564,7 @@ struct PPPetPassportFolioScreen: View {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "pawprint")
                     .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(PPPetPassportPalette.accent)
                     .padding(.top, 2)
                     .accessibilityHidden(true)
                 Text(taxonomyText ?? PPPetLang("passport_no_data"))

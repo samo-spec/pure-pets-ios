@@ -12,6 +12,7 @@
 #import "GM.h"
 #import "LocationPickerViewController.h"
 #import "CountryCodeModel.h"
+#import "CitiesManager.h"
 #import "PPFormEngine.h"
 #import "PPSelectOptionViewController.h"
 //#import "PPButtonHelper.h"
@@ -845,6 +846,7 @@ static inline UISemanticContentAttribute PPAddressCurrentSemanticAttribute(void)
 @property (nonatomic, assign) BOOL draftIsDefault;
 
 @property (nonatomic, assign) BOOL isSaving;
+@property (nonatomic, assign) BOOL isWaitingForCountryOptions;
 @property (nonatomic, strong) CLLocationManager *locationManager;
 @property (nonatomic, strong) CLGeocoder *reverseGeocoder;
 @property (nonatomic, assign) CLLocationCoordinate2D currentDeviceCoordinate;
@@ -988,7 +990,15 @@ static inline UISemanticContentAttribute PPAddressCurrentSemanticAttribute(void)
     self.currentDeviceCoordinate = kCLLocationCoordinate2DInvalid;
     self.reverseGeocoder = [[CLGeocoder alloc] init];
     self.formUserID = [PPADDRESS currentAuthenticatedUserID] ?: @"";
-    self.countriesArray = CitiesManager.shared.countries ?: @[];
+
+    // Observe before relying on the async Firestore snapshot. The manager can still
+    // be loading when this screen is created, so an empty first snapshot is not final.
+    CitiesManager *citiesManager = CitiesManager.shared;
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(pp_citiesManagerDidUpdate:)
+                                                 name:CitiesManagerDidUpdateNotification
+                                               object:citiesManager];
+    self.countriesArray = citiesManager.countries ?: @[];
     self.resolvedCountry = [self pp_resolvedCountryForFormLoad];
 
     [self pp_prepareDraftState];
@@ -1007,6 +1017,12 @@ static inline UISemanticContentAttribute PPAddressCurrentSemanticAttribute(void)
 
     if (!self.address) {
         [self pp_applyResolvedCountryDefaultsIfNeeded];
+    }
+
+    // Retry a previous failed/unfinished bootstrap when this form is opened.
+    // loadData is idempotent while a request is already in flight.
+    if (citiesManager.countries.count == 0 && !citiesManager.isLoading) {
+        [citiesManager loadData];
     }
 }
 
@@ -1029,11 +1045,17 @@ static inline UISemanticContentAttribute PPAddressCurrentSemanticAttribute(void)
     [self pp_configureNavigationItems];
     [self pp_applyCanvasBackground];
     [self pp_refreshFormValuesAndStates];
+
+    CitiesManager *citiesManager = CitiesManager.shared;
+    if (citiesManager.countries.count == 0 && !citiesManager.isLoading) {
+        [citiesManager loadData];
+    }
 }
 
 - (void)viewWillDisappear:(BOOL)animated
 {
     [super viewWillDisappear:animated];
+    self.isWaitingForCountryOptions = NO;
     [PPHUD dismiss];
     [self.locationManager stopUpdatingLocation];
     self.isRequestingLocation = NO;
@@ -1827,6 +1849,138 @@ shouldChangeCharactersInRange:(NSRange)range
     [self.defaultSwitch setOn:self.draftIsDefault animated:NO];
 }
 
+- (void)pp_citiesManagerDidUpdate:(NSNotification *)notification
+{
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self pp_citiesManagerDidUpdate:notification];
+        });
+        return;
+    }
+
+    CitiesManager *manager = [notification.object isKindOfClass:CitiesManager.class]
+        ? notification.object
+        : CitiesManager.shared;
+    NSArray<CountryModel *> *loadedCountries = manager.countries ?: @[];
+    self.countriesArray = loadedCountries;
+
+    if (loadedCountries.count > 0) {
+        // Rebind the current selection to the freshly loaded model graph. The
+        // first viewDidLoad snapshot can be empty, so address IDs are resolved
+        // again once countries, cities and states finish loading.
+        CountryModel *previousCountry = self.selectedCountry;
+        CityModel *previousCity = self.selectedCity;
+        StateModel *previousState = self.selectedState;
+
+        CountryModel *country = previousCountry.countryID > 0
+            ? [manager countryByID:previousCountry.countryID]
+            : nil;
+
+        if (!country && self.address.cityID > 0) {
+            CityModel *addressCity = [manager cityByID:self.address.cityID];
+            if (addressCity) {
+                previousCity = addressCity;
+                country = addressCity.country;
+            }
+        }
+
+        if (!country) {
+            country = [self pp_resolvedCountryForFormLoad];
+        }
+        if (!country) {
+            country = [self pp_qatarCountry];
+        }
+
+        CityModel *city = previousCity.cityID > 0
+            ? [manager cityByID:previousCity.cityID]
+            : nil;
+        if (!city && self.address.cityID > 0) {
+            city = [manager cityByID:self.address.cityID];
+        }
+
+        StateModel *state = previousState.stateID > 0
+            ? [manager stateByID:previousState.stateID]
+            : nil;
+        if (!state && self.address.stateID > 0) {
+            state = [manager stateByID:self.address.stateID];
+        }
+
+        if (country) {
+            [self pp_applyCountry:country preferredCity:city preferredState:state];
+        } else {
+            self.citiesArray = @[];
+            self.statesArray = @[];
+            [self pp_reloadGeographyRows];
+            [self pp_refreshFormValuesAndStates];
+        }
+
+        if (self.isWaitingForCountryOptions) {
+            self.isWaitingForCountryOptions = NO;
+            [PPHUD dismiss];
+            [self pp_presentCountryOptions];
+        }
+        return;
+    }
+
+    // A failed or empty Firestore response completes the request too. Never
+    // leave the picker in a loading state or show an empty options sheet.
+    if (self.isWaitingForCountryOptions && !manager.isLoading) {
+        self.isWaitingForCountryOptions = NO;
+        [PPHUD dismiss];
+        [self pp_showCountryLoadFailureAlert];
+    }
+}
+
+- (void)pp_showCountryLoadFailureAlert
+{
+    if (!self.isViewLoaded || !self.view.window || self.presentedViewController) {
+        return;
+    }
+
+    NSString *title = [self pp_localizedAddressStringForKey:@"address_country_load_failed_title"
+                                                   fallback:(Language.isRTL ? @"تعذر تحميل الدول" : @"Couldn't load countries")];
+    NSString *message = [self pp_localizedAddressStringForKey:@"address_country_load_failed_message"
+                                                     fallback:(Language.isRTL
+                 ? @"تحقق من اتصال الإنترنت وحاول مرة أخرى."
+                 : @"Check your internet connection and try again.")];
+    NSString *retryTitle = [self pp_localizedAddressStringForKey:@"Retry"
+                                                        fallback:(Language.isRTL ? @"إعادة المحاولة" : @"Retry")];
+    NSString *cancelTitle = [self pp_localizedAddressStringForKey:@"Cancel"
+                                                         fallback:(Language.isRTL ? @"إلغاء" : @"Cancel")];
+
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
+                                                                   message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    alert.view.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:retryTitle
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(__unused UIAlertAction *action) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) {
+            return;
+        }
+
+        CitiesManager *manager = CitiesManager.shared;
+        if (manager.countries.count > 0) {
+            self.isWaitingForCountryOptions = NO;
+            [PPHUD dismiss];
+            [self pp_presentCountryOptions];
+            return;
+        }
+
+        self.isWaitingForCountryOptions = YES;
+        [PPHUD showLoading:[self pp_localizedAddressStringForKey:@"Loading"
+                                                        fallback:(Language.isRTL ? @"جارٍ تحميل الدول" : @"Loading countries")]];
+        if (!manager.isLoading) {
+            [manager loadData];
+        }
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:cancelTitle style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
 - (CountryModel *)pp_qatarCountry
 {
     return [CitiesManager.shared qatarCountry];
@@ -1834,7 +1988,11 @@ shouldChangeCharactersInRange:(NSRange)range
 
 - (NSArray<CountryModel *> *)pp_availableCountries
 {
-    NSArray<CountryModel *> *countries = self.countriesArray ?: CitiesManager.shared.countries;
+    // An empty array captured in viewDidLoad must not shadow a later successful
+    // CitiesManager load. Prefer the live cache whenever the local snapshot is empty.
+    NSArray<CountryModel *> *countries = self.countriesArray.count > 0
+        ? self.countriesArray
+        : CitiesManager.shared.countries;
     if (countries.count > 0) {
         return countries;
     }
@@ -2414,7 +2572,16 @@ shouldChangeCharactersInRange:(NSRange)range
     [self.reverseGeocoder cancelGeocode];
     NSArray<CountryModel *> *options = [self pp_availableCountries];
     if (options.count == 0) {
-        [PPHUD showInfo:kLang(@"TapToSelect") ?: @"No countries available"];
+        // The first Firestore request may still be in flight, or a previous
+        // request may have failed. Wait for the manager's completion notification
+        // instead of showing the misleading "Tap to select" message.
+        self.isWaitingForCountryOptions = YES;
+        [PPHUD showLoading:[self pp_localizedAddressStringForKey:@"Loading"
+                                                        fallback:(Language.isRTL ? @"جارٍ تحميل الدول" : @"Loading countries")]];
+        CitiesManager *manager = CitiesManager.shared;
+        if (!manager.isLoading) {
+            [manager loadData];
+        }
         return;
     }
 

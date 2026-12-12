@@ -541,11 +541,29 @@ private final class PPPublicUserProfileStore: ObservableObject {
     func retryProfile() { loadProfile() }
     func retryAds() { loadAds() }
 
-    func showMessageError() {
-        alert = PPPublicProfileAlert(
-            title: PPPublicProfileText("public_profile_message_error_title", arabic: "تعذر بدء المحادثة", english: "Couldn't start conversation"),
-            message: PPPublicProfileText("public_profile_message_error_message", arabic: "حاول مرة أخرى بعد قليل.", english: "Please try again in a moment.")
+    func showMessageError(_ error: NSError? = nil) {
+        let fallbackTitle = PPPublicProfileText(
+            "public_profile_message_error_title",
+            arabic: "تعذر بدء المحادثة",
+            english: "Couldn't start conversation"
         )
+        let fallbackMessage = PPPublicProfileText(
+            "public_profile_message_error_message",
+            arabic: "حاول مرة أخرى بعد قليل.",
+            english: "Please try again in a moment."
+        )
+
+        let title = error.map {
+            PPFirebaseSessionBridge.publicChatTitle(for: $0)
+        } ?? fallbackTitle
+        let message = error.map {
+            PPFirebaseSessionBridge.publicChatMessage(
+                for: $0,
+                fallbackKey: "chat_start_failed_message"
+            )
+        } ?? fallbackMessage
+
+        alert = PPPublicProfileAlert(title: title, message: message)
     }
 
     func setOwnerChatLoading(_ isLoading: Bool) {
@@ -734,12 +752,27 @@ private final class PPPublicUserProfileStore: ObservableObject {
 @objc(PPPublicUserProfileHostingController)
 public final class PPPublicUserProfileHostingController: UIViewController {
     private let userID: String
+    private let sourceAd: PetAd?
     private var host: UIHostingController<PPPublicUserProfileView>?
     private var profileStore: PPPublicUserProfileStore?
     private var previousNavigationBarHidden = false
 
     @objc public init(userID: String) {
         self.userID = userID.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.sourceAd = nil
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    public init(userID: String, sourceAd: PetAd?) {
+        let normalizedUserID = userID.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.userID = normalizedUserID
+
+        if let sourceAd {
+            self.sourceAd = sourceAd
+        } else {
+            self.sourceAd = nil
+        }
+
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -825,15 +858,34 @@ public final class PPPublicUserProfileHostingController: UIViewController {
                     DispatchQueue.main.async { [weak self] in
                         self?.profileStore?.setOwnerChatLoading(false)
                     }
-                    self.pp_showMessageError()
+                    self.pp_showMessageError(error)
                     return
                 }
-                PPPetAdViewerLegacyBridge.openChat(for: user, from: self) { [weak self] error in
+
+                let finishChat: (NSError?) -> Void = { [weak self] chatError in
                     guard let self else { return }
                     DispatchQueue.main.async { [weak self] in
-                        self?.profileStore?.setOwnerChatLoading(false)
+                        guard let self else { return }
+                        self.profileStore?.setOwnerChatLoading(false)
+                        if let chatError {
+                            self.pp_showMessageError(chatError)
+                        }
                     }
-                    if error != nil { self.pp_showMessageError() }
+                }
+
+                if let sourceAd = self.sourceAd {
+                    PPPetAdViewerLegacyBridge.openChat(
+                        for: user,
+                        ad: sourceAd,
+                        from: self,
+                        completion: finishChat
+                    )
+                } else {
+                    PPPetAdViewerLegacyBridge.openChat(
+                        for: user,
+                        from: self,
+                        completion: finishChat
+                    )
                 }
             }
         }
@@ -847,9 +899,9 @@ public final class PPPublicUserProfileHostingController: UIViewController {
         }
     }
 
-    private func pp_showMessageError() {
+    private func pp_showMessageError(_ error: NSError? = nil) {
         DispatchQueue.main.async { [weak self] in
-            self?.profileStore?.showMessageError()
+            self?.profileStore?.showMessageError(error)
         }
     }
 

@@ -27,6 +27,8 @@ extension PPExpandableChatCell {
                             copy: copy,
                             isUnread: effectiveUnreadCount > 0,
                             brand: style.brand,
+                            primaryText: style.primaryText,
+                            secondaryText: style.secondaryText,
                             animationsEnabled: animationsEnabled,
                             lineLimit: 2
                         )
@@ -70,7 +72,7 @@ extension PPExpandableChatCell {
 
                     Image(systemName: "chevron.down")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(isExpanded ? style.brand : Color.secondary)
+                        .foregroundStyle(isExpanded ? style.brand : style.secondaryText)
                         .rotationEffect(.degrees(isExpanded ? 180 : 0))
                 }
                 .frame(width: style.minimumTouchTarget, height: style.minimumTouchTarget)
@@ -91,7 +93,7 @@ extension PPExpandableChatCell {
         HStack(spacing: 5) {
             Text(thread.displayName)
                 .font(effectiveUnreadCount > 0 ? Font.ppBeirutiBold(size: 16, relativeTo: .headline) : Font.ppBeirutiSemiBold(size: 16, relativeTo: .headline))
-                .foregroundStyle(Color.primary)
+                .foregroundStyle(style.primaryText)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                 .multilineTextAlignment(.leading)
 
@@ -107,7 +109,7 @@ extension PPExpandableChatCell {
     var timestamp: some View {
         Text(timestampText)
             .font(Font.ppBeirutiRegular(size: 12, relativeTo: .caption))
-            .foregroundStyle(effectiveUnreadCount > 0 ? Color.primary : Color.secondary)
+            .foregroundStyle(effectiveUnreadCount > 0 ? style.primaryText : style.secondaryText)
             .monospacedDigit()
             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
     }

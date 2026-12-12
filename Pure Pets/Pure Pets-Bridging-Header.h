@@ -48,6 +48,7 @@
 #import "GM.h"
 #import "AppManager.h"
 #import "PPPetAdViewerLegacyBridge.h"
+#import "MainApp/Helpers/PPFirebaseSessionBridge.h"
 #import "PPAccessoryViewerLegacyBridge.h"
 #import "PPRootLegacyAdapter.h"
 #import "PPNavigationController.h"

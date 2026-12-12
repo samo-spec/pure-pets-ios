@@ -1,0 +1,56 @@
+{
+  "target": "Pure Pets/MainApp/GEMENI/ChatBarView.swift",
+  "head": "227162242c142d259f7210cf60f8817461e667e0",
+  "workingTreeStatus": "## main...origin/main\n M MyFrames/PPWorldClassChatCell/Sources/PPChatCellUI/PPChatCellSubcomponents.swift\n M MyFrames/PPWorldClassChatCell/Sources/PPChatCellUI/PPChatCellTokens.swift\n M MyFrames/PPWorldClassChatCell/Sources/PPChatCellUI/PPExpandableChatCell+Behavior.swift\n M MyFrames/PPWorldClassChatCell/Sources/PPChatCellUI/PPExpandableChatCell+Expanded.swift\n M MyFrames/PPWorldClassChatCell/Sources/PPChatCellUI/PPExpandableChatCell+Summary.swift\n M \"Pure Pets.xcodeproj/project.pbxproj\"\n M \"Pure Pets.xcodeproj/xcshareddata/xcschemes/Pure Pets.xcscheme\"\n M \"Pure Pets/MainApp/AdsViewer Files/SwiftUI/PPPetAdViewerLegacyBridge.m\"\n M \"Pure Pets/MainApp/GEMENI/PPStickerKit.swift\"\n M \"Pure Pets/MainApp/ModrenAppVC/Search/PPSearchViewController.m\"\n M \"Pure Pets/MainApp/ModrenAppVC/SwiftUIHome/Views/HomeComponents.swift\"\n M \"Pure Pets/MainApp/ModrenAppVC/SwiftUIHome/Views/PPHomeZoneComponents.swift\"\n M \"Pure Pets/MainApp/NewChats/ChManager.m\"\n M \"Pure Pets/MainApp/NewChats/SwiftUI/PPMessagingScreen.swift\"\n M \"Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellSwiftUI.swift\"\n M \"Pure Pets/MainApp/UserFiles/Adressess/AddressFormVC.m\"\n M \"Pure Pets/MainApp/UserFiles/PPPublicProfileOmegaPreview.swift\"\n M \"Pure Pets/MainApp/UserFiles/PetsProfiles/PPPetProfileEditorSwiftUI.swift\"\n M \"Pure Pets/Pure Pets-Bridging-Header.h\"\n M \"Pure Pets/ar.lproj/Localizable.strings\"\n M \"Pure Pets/en.lproj/Localizable.strings\"\n?? .phase-evidence/\n?? scripts/advertiser_chat_context_regression_test.py\n",
+  "sources": [
+    {
+      "evidenceId": "chatbar-current-source",
+      "path": "Pure Pets/MainApp/GEMENI/ChatBarView.swift",
+      "sha256": "bfc4627893eb2d1241457110255fd40b3a9cebba890388602b290093e4438c0b",
+      "bytes": 66685
+    },
+    {
+      "evidenceId": "composer-attachment-routing",
+      "path": "Pure Pets/MainApp/NewChats/SwiftUI/MessagingScreenVC.swift",
+      "sha256": "72fa08719f3300b524830b7b6c44830f82d593329bdfb730b155ef3f18ce699d",
+      "bytes": 41332
+    },
+    {
+      "evidenceId": "composer-attachment-routing",
+      "path": "Pure Pets/MainApp/NewChats/SwiftUI/PPMessagingScreen.swift",
+      "sha256": "6af20cbbf51583acd2d7f499e2c7b041e92644bfe9eeb39ad56c6c1d52883229",
+      "bytes": 208632
+    },
+    {
+      "evidenceId": "composer-sticker-destination",
+      "path": "Pure Pets/MainApp/GEMENI/PPStickerKit.swift",
+      "sha256": "8e0f9ff068bfb6a7306a1f96b667e8753168fe2ecbb327f43ab9a028bb67d896",
+      "bytes": 43813
+    },
+    {
+      "evidenceId": "composer-localization-authority",
+      "path": "Pure Pets/ar.lproj/Localizable.strings",
+      "sha256": "86234af97f0dcc791267f287843bfb7dcb20aa156017633e05d91cbceec68f23",
+      "bytes": 463347
+    },
+    {
+      "evidenceId": "composer-localization-authority",
+      "path": "Pure Pets/en.lproj/Localizable.strings",
+      "sha256": "b3b35c4ce78ec43efe346a9b4dad198bad65b5a3bef7f88361a8ae4145caa944",
+      "bytes": 370637
+    },
+    {
+      "evidenceId": "composer-brand-tokens",
+      "path": "Pure Pets/DesignFiles/PP/PPStyles/PurePets-DesignSystem.swift",
+      "sha256": "c3f9056dc2f3694b99c579a8642cdb07e429d62506ef53b04ac63be38e84d4fa",
+      "bytes": 62277
+    },
+    {
+      "evidenceId": "screenshot-IMG_8054",
+      "path": "reference/IMG_8054_composer.png",
+      "sha256": "be865518e803489150d471a10469748f9311f42b87fc4a0f724953cb6dcdbf7a",
+      "bytes": 3346,
+      "derivedFrom": "User-supplied IMG_8054.jpeg; crop covers attachment row and composer."
+    }
+  ]
+}

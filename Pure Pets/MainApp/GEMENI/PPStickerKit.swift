@@ -644,334 +644,419 @@ private struct PPStickerSheetPresentationModifier: ViewModifier {
     }
 }
 
-// MARK: - Messaging sticker stage
+// MARK: - Messaging sticker gallery
 
-/// Selection is local presentation state. Only `commit` hands the original
-/// PPChatSticker to the existing message pipeline, once per presentation.
+/// A focused sticker gallery. Selection stays local until the user explicitly
+/// sends; the original PPChatSticker then enters the existing chat pipeline once.
 struct PPMessageStickerStage: View {
     @ObservedObject private var store = PPStickerStore.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.scenePhase) private var scenePhase
+    @FocusState private var searchFocused: Bool
+
     @State private var selectedID: String?
-    @State private var lift: CGSize = .zero
-    @State private var isArmed = false
+    @State private var searchText = ""
     @State private var didHandOff = false
     @State private var isVisible = false
-    @AccessibilityFocusState private var previewFocused: Bool
 
     let onSelect: (PPChatSticker) -> Void
 
-    private var selected: PPChatSticker? { store.stickers.first { $0.id == selectedID } }
-    private var spring: Animation? { reduceMotion ? nil : .interactiveSpring(response: 0.28, dampingFraction: 0.82) }
-
-    var body: some View {
-        ScrollViewReader { scrollProxy in
-            GeometryReader { geometry in
-                VStack(spacing: 0) {
-                    if dynamicTypeSize.isAccessibilitySize {
-                        ScrollView {
-                            VStack(spacing: 16) {
-                                header
-                                if !store.stickers.isEmpty {
-                                    if store.phase == .offline || store.phase == .failed { retainedBanner }
-                                    stage(size: 128)
-                                    collectionContent
-                                } else { emptyContent }
-                            }
-                            .padding(.bottom, 20)
-                        }
-                    } else {
-                        header
-                        if !store.stickers.isEmpty {
-                            if store.phase == .offline || store.phase == .failed { retainedBanner }
-                            if geometry.size.width > 640 {
-                                HStack(alignment: .top, spacing: 24) {
-                                    ScrollView {
-                                        stage(size: min(240, geometry.size.height * 0.40))
-                                    }
-                                    .frame(width: geometry.size.width * 0.42)
-                                    collection
-                                }
-                            } else {
-                                ScrollView {
-                                    VStack(spacing: 16) {
-                                        stage(size: max(112, min(200, geometry.size.height * 0.27)))
-                                        collectionContent
-                                    }
-                                    .padding(.bottom, 20)
-                                }
-                            }
-                        } else { ScrollView { emptyContent } }
-                    }
-                }
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    // Keep the viewport stable when the first sticker is picked.
-                    if !store.stickers.isEmpty { sendEdge }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.ppBackground.ignoresSafeArea())
-            }
-            .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
-            .environment(\.locale, Locale(identifier: Language.currentLanguageCode() ?? "en"))
-            .modifier(PPStickerStagePresentation())
-            .interactiveDismissDisabled(didHandOff)
-            .onAppear {
-                isVisible = true
-                store.refreshStickers(force: false)
-            }
-            .onDisappear {
-                isVisible = false
-                lift = .zero
-                isArmed = false
-            }
-            .onChange(of: store.stickers.map(\.id)) { ids in
-                if let selectedID, !ids.contains(selectedID) { self.selectedID = nil }
-            }
-            .onChange(of: scenePhase) { phase in
-                guard phase != .active else { return }
-                lift = .zero
-                isArmed = false
-                if didHandOff { dismiss() }
-            }
-            .onChange(of: reduceMotion) { _ in
-                lift = .zero
-                isArmed = false
-            }
-            .task(id: didHandOff) {
-                guard didHandOff else { return }
-                if !reduceMotion {
-                    do { try await Task.sleep(nanoseconds: 180_000_000) }
-                    catch { return }
-                }
-                guard !Task.isCancelled, isVisible else { return }
-                dismiss()
-            }
-            .task(id: selectedID) {
-                guard let selection = selectedID else { return }
-                // Defer scrolling out of the synchronous selection update.
-                // A rapid second selection cancels this work instead of racing it.
-                await Task.yield()
-                guard !Task.isCancelled, isVisible, !didHandOff,
-                      scenePhase == .active, selectedID == selection else { return }
-                var transaction = Transaction(animation: nil)
-                transaction.disablesAnimations = true
-                withTransaction(transaction) {
-                    scrollProxy.scrollTo("sticker.stage", anchor: .top)
-                }
-                await Task.yield()
-                guard !Task.isCancelled, isVisible, !didHandOff,
-                      scenePhase == .active, selectedID == selection else { return }
-                if UIAccessibility.isVoiceOverRunning { previewFocused = true }
-            }
-            .accessibilityIdentifier("pp.messaging.sticker-stage")
-        }
+    private var selected: PPChatSticker? {
+        store.stickers.first { $0.id == selectedID }
     }
 
+    private var filteredStickers: [PPChatSticker] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return store.stickers }
+        return store.stickers.filter { stickerName($0).localizedStandardContains(query) }
+    }
+
+    private var columns: [GridItem] {
+        let minimum: CGFloat = dynamicTypeSize.isAccessibilitySize ? 116 : 76
+        let maximum: CGFloat = dynamicTypeSize.isAccessibilitySize ? 160 : 112
+        return [GridItem(.adaptive(minimum: minimum, maximum: maximum), spacing: 12)]
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+
+            if !store.stickers.isEmpty {
+                searchField
+
+                if store.phase == .offline || store.phase == .failed {
+                    retainedBanner
+                }
+
+                if filteredStickers.isEmpty {
+                    noSearchResults
+                } else {
+                    stickerGrid
+                }
+            } else {
+                emptyContent
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.ppBackground.ignoresSafeArea())
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let selected {
+                selectedDock(for: selected)
+            }
+        }
+        .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
+        .environment(\.locale, Locale(identifier: Language.currentLanguageCode() ?? "en"))
+        .modifier(PPStickerStagePresentation())
+        .interactiveDismissDisabled(didHandOff)
+        .onAppear {
+            isVisible = true
+            store.refreshStickers(force: false)
+        }
+        .onDisappear {
+            isVisible = false
+            searchFocused = false
+        }
+        .onChange(of: store.stickers.map(\.id)) { ids in
+            if let selectedID, !ids.contains(selectedID) {
+                self.selectedID = nil
+            }
+        }
+        .onChange(of: scenePhase) { phase in
+            guard phase != .active else { return }
+            searchFocused = false
+            if didHandOff { dismiss() }
+        }
+        .task(id: didHandOff) {
+            guard didHandOff else { return }
+            if !reduceMotion {
+                do { try await Task.sleep(nanoseconds: 180_000_000) }
+                catch { return }
+            }
+            guard !Task.isCancelled, isVisible else { return }
+            dismiss()
+        }
+        .accessibilityIdentifier("pp.messaging.sticker-stage")
+    }
+
+    // MARK: Header
+
     private var header: some View {
-        HStack(alignment: .top, spacing: 8) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(copy("chat_sticker_stage_title"))
-                    .font(.custom("Beiruti-Bold", size: 30, relativeTo: .title))
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(copy("chat_stickers_title"))
+                    .font(.custom("Beiruti-Bold", size: 26, relativeTo: .title2))
                     .foregroundStyle(Color.ppTextPrimary)
                     .accessibilityAddTraits(.isHeader)
-                Text(copy("chat_sticker_stage_subtitle"))
-                    .font(.custom("Beiruti-Regular", size: 15, relativeTo: .subheadline))
+
+                Text(copy("chat_sticker_picker_subtitle"))
+                    .font(.custom("Beiruti-Regular", size: 14, relativeTo: .subheadline))
                     .foregroundStyle(Color.ppTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Button { store.refreshStickers(force: true) } label: {
-                Image(systemName: "arrow.clockwise")
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+
+            Button {
+                searchFocused = false
+                store.refreshStickers(force: true)
+            } label: {
+                Group {
+                    if store.isRefreshing {
+                        ProgressView().tint(Color.ppTextPrimary)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 15, weight: .semibold))
+                    }
+                }
+                .frame(width: 42, height: 42)
+                .background(Color.ppSurface, in: Circle())
+                .contentShape(Circle())
             }
+            .buttonStyle(PPStickerGalleryPressStyle())
             .disabled(store.isRefreshing || didHandOff)
             .accessibilityLabel(copy("chat_stickers_retry"))
+            .accessibilityIdentifier("pp.sticker.refresh")
+
             Button { dismiss() } label: {
                 Image(systemName: "xmark")
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+                    .font(.system(size: 13, weight: .bold))
+                    .frame(width: 42, height: 42)
+                    .background(Color.ppSurface, in: Circle())
+                    .contentShape(Circle())
             }
+            .buttonStyle(PPStickerGalleryPressStyle())
             .disabled(didHandOff)
             .accessibilityLabel(copy("Close"))
         }
-        .buttonStyle(.plain)
         .foregroundStyle(Color.ppTextPrimary)
         .padding(.horizontal, 20)
-        .padding(.top, 24)
-        .padding(.bottom, 16)
+        .padding(.top, 16)
+        .padding(.bottom, 14)
     }
 
-    private func stage(size: CGFloat) -> some View {
-        VStack(spacing: 12) {
-            ZStack {
-                // The open arc is the lift target, filled only by direct input.
-                Circle()
-                    .trim(from: 0.08, to: 0.42)
-                    .stroke(Color.ppSurfaceBorder, style: StrokeStyle(lineWidth: 1, lineCap: .round))
-                    .rotationEffect(.degrees(180))
-                    .frame(width: size + 24, height: size + 24)
-                Circle()
-                    .trim(from: 0.08, to: 0.08 + 0.34 * min(max(-lift.height / 88, 0), 1))
-                    .stroke(Color.ppPrimary, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                    .rotationEffect(.degrees(180))
-                    .frame(width: size + 24, height: size + 24)
+    // MARK: Search
 
-                if let selected {
-                    stickerArtwork(selected, size: size, retryable: true)
-                        .id(selected.id)
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.94)))
-                        .rotation3DEffect(.degrees(reduceMotion ? 0 : Double(lift.width / 10)), axis: (x: 0, y: 1, z: 0))
-                        .rotationEffect(.degrees(reduceMotion ? 0 : Double(lift.width / 18)))
-                        .scaleEffect(reduceMotion ? 1 : (isArmed ? 1.06 : 1))
-                        .offset(x: reduceMotion ? 0 : lift.width * 0.28, y: reduceMotion ? 0 : lift.height * 0.42)
-                        .offset(y: didHandOff && !reduceMotion ? -size : 0)
-                        .opacity(didHandOff ? 0 : 1)
-                        .gesture(liftGesture)
-                        .accessibilityLabel(stickerName(selected))
-                        .accessibilityHint(copy("chat_sticker_stage_preview_hint"))
-                        .accessibilityAction(named: Text(copy("chat_sticker_stage_send"))) { commit() }
-                        .accessibilityFocused($previewFocused)
-                } else {
-                    VStack(spacing: 12) {
-                        Image(systemName: "hand.draw")
-                            .font(.system(size: 44, weight: .ultraLight))
-                        Text(copy("chat_sticker_stage_pick"))
-                            .font(.custom("Beiruti-Medium", size: 16, relativeTo: .body))
-                            .multilineTextAlignment(.center)
-                    }
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .frame(width: size, height: size)
+    private var searchField: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(Color.ppTextSecondary)
+                .accessibilityHidden(true)
+
+            TextField(copy("chat_sticker_picker_search"), text: $searchText)
+                .font(.custom("Beiruti-Medium", size: 15, relativeTo: .body))
+                .foregroundStyle(Color.ppTextPrimary)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .focused($searchFocused)
+                .accessibilityIdentifier("pp.sticker.search")
+
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 17, weight: .regular))
+                        .foregroundStyle(Color.ppTextSecondary)
+                        .frame(width: 32, height: 40)
+                        .contentShape(Rectangle())
                 }
-            }
-            .frame(height: size + 32)
-            .frame(maxWidth: .infinity)
-            // Animate only the preview. The lazy grid keeps its own image identity.
-            .animation(spring, value: selectedID)
-            .padding(.top, 12)
-            .accessibilityElement(children: .contain)
-
-            if let selected {
-                Text(stickerName(selected))
-                    .font(.custom("Beiruti-SemiBold", size: 16, relativeTo: .body))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 24)
-                Text(copy(isArmed ? "chat_sticker_stage_release" : "chat_sticker_stage_lift"))
-                    .font(.custom("Beiruti-Regular", size: 14, relativeTo: .subheadline))
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 24)
+                .buttonStyle(.plain)
+                .accessibilityLabel(copy("chat_sticker_picker_clear_search"))
             }
         }
-        .id("sticker.stage")
-    }
-
-    private var collection: some View {
-        ScrollView { collectionContent.padding(.bottom, 20) }
-    }
-
-    private var collectionContent: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 128 : 88), spacing: 12)], spacing: 16) {
-            ForEach(store.stickers) { sticker in
-                Button { select(sticker) } label: {
-                    VStack(spacing: 4) {
-                        ZStack {
-                            // Never transfer a live image loader between the lazy
-                            // grid and the preview during a scroll/layout update.
-                            stickerArtwork(sticker, size: 80, retryable: false)
-                            if selectedID == sticker.id {
-                                RoundedRectangle(cornerRadius: 16)
-                                    .strokeBorder(Color.ppPrimary, style: StrokeStyle(lineWidth: 1, dash: [3, 5]))
-                                    .padding(4)
-                                    .allowsHitTesting(false)
-                            }
-                        }
-                        .frame(height: 96)
-                        Text(selectedID == sticker.id ? copy("chat_sticker_stage_selected") : stickerName(sticker))
-                            .font(.custom("Beiruti-Medium", size: 12, relativeTo: .caption))
-                            .foregroundStyle(Color.ppTextSecondary)
-                            .multilineTextAlignment(.center)
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(PPStickerStagePressStyle())
-                .disabled(didHandOff)
-                .accessibilityLabel(stickerName(sticker))
-                .accessibilityValue(selectedID == sticker.id ? copy("chat_sticker_stage_selected") : "")
-                .accessibilityHint(copy("chat_sticker_stage_preview_hint"))
-                .accessibilityIdentifier("pp.sticker.preview.\(sticker.id)")
-            }
+        .padding(.leading, 15)
+        .padding(.trailing, 8)
+        .frame(height: 48)
+        .background(
+            Color.ppSurface,
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.ppSurfaceBorder.opacity(0.62), lineWidth: 0.8)
         }
         .padding(.horizontal, 20)
-        .padding(.top, 8)
+        .padding(.bottom, 14)
     }
 
-    private var sendEdge: some View {
-        Button(action: commit) {
-            HStack(spacing: 12) {
-                Text(copy(didHandOff ? "chat_sticker_stage_handoff" : "chat_sticker_stage_send"))
-                    .font(.custom("Beiruti-Bold", size: 18, relativeTo: .headline))
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                Image(systemName: "arrow.up")
-                    .font(.system(size: 20, weight: .semibold))
-                    .accessibilityHidden(true)
+    // MARK: Collection
+
+    private var stickerGrid: some View {
+        ScrollView {
+            LazyVGrid(columns: columns, spacing: 14) {
+                ForEach(filteredStickers) { sticker in
+                    PPStickerGalleryCell(
+                        sticker: sticker,
+                        name: stickerName(sticker),
+                        isSelected: selectedID == sticker.id,
+                        selectedValue: copy("chat_sticker_picker_selected"),
+                        hint: copy("chat_sticker_stage_preview_hint")
+                    ) {
+                        select(sticker)
+                    }
+                    .disabled(didHandOff)
+                }
             }
-            .foregroundStyle(Color.ppTextPrimary)
-            .padding(.horizontal, 24)
-            .padding(.vertical, 16)
-            .frame(minHeight: 56)
-            .background(Color.ppBackground)
-            .overlay(alignment: .top) { Rectangle().fill(Color.ppPrimary).frame(height: 2) }
-            .contentShape(Rectangle())
+            .padding(.horizontal, 20)
+            .padding(.top, 4)
+            .padding(.bottom, 24)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
         }
-        .buttonStyle(PPStickerStagePressStyle())
-        .disabled(selected == nil || didHandOff)
-        .opacity(selected == nil ? 0.45 : 1)
-        .accessibilityIdentifier("pp.sticker.send")
+        .accessibilityIdentifier("pp.sticker.collection")
+    }
+
+    private var noSearchResults: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 28, weight: .regular))
+                .foregroundStyle(Color.ppTextSecondary)
+                .accessibilityHidden(true)
+
+            Text(copy("chat_sticker_picker_no_results"))
+                .font(.custom("Beiruti-SemiBold", size: 18, relativeTo: .headline))
+                .foregroundStyle(Color.ppTextPrimary)
+
+            Text(copy("chat_sticker_picker_no_results_detail"))
+                .font(.custom("Beiruti-Regular", size: 14, relativeTo: .subheadline))
+                .foregroundStyle(Color.ppTextSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Button {
+                searchText = ""
+            } label: {
+                Text(copy("chat_sticker_picker_clear_search"))
+                    .font(.custom("Beiruti-SemiBold", size: 14, relativeTo: .body))
+                    .foregroundStyle(Color.ppPrimary)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PPStickerGalleryPressStyle())
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(28)
+        .multilineTextAlignment(.center)
     }
 
     private var retainedBanner: some View {
-        Label(copy(store.phase == .offline ? "chat_stickers_offline_cached" : "chat_sticker_stage_retained"), systemImage: "wifi.slash")
-            .font(.custom("Beiruti-Medium", size: 14, relativeTo: .subheadline))
-            .foregroundStyle(Color.ppTextSecondary)
-            .padding(.horizontal, 20)
-            .padding(.bottom, 12)
-            .fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 9) {
+            Image(systemName: store.phase == .offline ? "wifi.slash" : "arrow.clockwise")
+                .font(.system(size: 12, weight: .semibold))
+                .accessibilityHidden(true)
+
+            Text(copy(store.phase == .offline
+                      ? "chat_stickers_offline_cached"
+                      : "chat_sticker_stage_retained"))
+                .font(.custom("Beiruti-Medium", size: 13, relativeTo: .caption))
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(Color.ppTextSecondary)
+        .padding(.horizontal, 13)
+        .padding(.vertical, 10)
+        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, 20)
+        .padding(.bottom, 10)
+        .accessibilityElement(children: .combine)
     }
 
+    // MARK: Empty, loading and failure states
+
     private var emptyContent: some View {
-        VStack(spacing: 20) {
-                if store.phase == .loading || store.phase == .idle {
-                    ProgressView().tint(Color.ppPrimary)
-                    Text(copy("chat_stickers_loading_title"))
-                } else {
-                    Image(systemName: store.phase == .offline ? "wifi.slash" : "face.smiling")
-                        .font(.system(size: 40, weight: .light))
-                        .accessibilityHidden(true)
-                    Text(copy(store.phase == .empty ? "chat_stickers_empty_title" : "chat_stickers_error_title"))
-                    Text(copy(store.phase == .empty ? "chat_sticker_stage_empty_detail" : "chat_stickers_error_subtitle"))
-                        .font(.custom("Beiruti-Regular", size: 16, relativeTo: .body))
-                        .foregroundStyle(Color.ppTextSecondary)
-                    Button { store.refreshStickers(force: true) } label: {
-                        Label(copy("chat_stickers_retry"), systemImage: "arrow.clockwise")
-                            .frame(minHeight: 44)
-                    }
-                    .disabled(store.isRefreshing)
-                }
+        VStack(spacing: 14) {
+            if store.phase == .loading || store.phase == .idle {
+                ProgressView().tint(Color.ppPrimary)
+                    .scaleEffect(1.08)
+            } else {
+                Image(systemName: emptyIcon)
+                    .font(.system(size: 34, weight: .regular))
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .accessibilityHidden(true)
             }
-            .font(.custom("Beiruti-SemiBold", size: 20, relativeTo: .title3))
-            .multilineTextAlignment(.center)
-            .foregroundStyle(Color.ppTextPrimary)
-            .frame(maxWidth: .infinity)
-            .padding(32)
-            .padding(.top, 32)
+
+            Text(copy(emptyTitleKey))
+                .font(.custom("Beiruti-SemiBold", size: 19, relativeTo: .title3))
+                .foregroundStyle(Color.ppTextPrimary)
+                .multilineTextAlignment(.center)
+
+            Text(copy(emptyDetailKey))
+                .font(.custom("Beiruti-Regular", size: 14, relativeTo: .subheadline))
+                .foregroundStyle(Color.ppTextSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if store.phase != .loading && store.phase != .idle {
+                Button {
+                    store.refreshStickers(force: true)
+                } label: {
+                    Label(copy("chat_stickers_retry"), systemImage: "arrow.clockwise")
+                        .font(.custom("Beiruti-SemiBold", size: 14, relativeTo: .body))
+                        .foregroundStyle(Color.ppAccentText)
+                        .padding(.horizontal, 18)
+                        .frame(minHeight: 44)
+                        .background(Color.ppPrimary, in: Capsule(style: .continuous))
+                }
+                .buttonStyle(PPStickerGalleryPressStyle())
+                .disabled(store.isRefreshing)
+            }
+        }
+        .frame(maxWidth: 420)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(28)
+    }
+
+    private var emptyIcon: String {
+        switch store.phase {
+        case .offline: return "wifi.slash"
+        case .failed: return "exclamationmark.triangle"
+        default: return "face.smiling"
+        }
+    }
+
+    private var emptyTitleKey: String {
+        switch store.phase {
+        case .loading, .idle: return "chat_stickers_loading_title"
+        case .empty, .ready: return "chat_stickers_empty_title"
+        case .offline: return "chat_stickers_offline_title"
+        case .failed: return "chat_stickers_error_title"
+        }
+    }
+
+    private var emptyDetailKey: String {
+        switch store.phase {
+        case .loading, .idle: return "chat_stickers_loading_subtitle"
+        case .empty, .ready: return "chat_sticker_stage_empty_detail"
+        case .offline: return "chat_stickers_offline_subtitle"
+        case .failed: return "chat_stickers_error_subtitle"
+        }
+    }
+
+    // MARK: Selected sticker and primary action
+
+    private func selectedDock(for sticker: PPChatSticker) -> some View {
+        HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 17, style: .continuous)
+                    .fill(Color.ppSurface)
+                stickerArtwork(sticker, size: 56, retryable: false)
+            }
+            .frame(width: 64, height: 64)
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(copy("chat_sticker_picker_selected"))
+                    .font(.custom("Beiruti-Medium", size: 12, relativeTo: .caption))
+                    .foregroundStyle(Color.ppTextSecondary)
+
+                Text(stickerName(sticker))
+                    .font(.custom("Beiruti-SemiBold", size: 15, relativeTo: .subheadline))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button(action: commit) {
+                HStack(spacing: 8) {
+                    Text(copy(didHandOff
+                              ? "chat_sticker_stage_handoff"
+                              : "chat_sticker_stage_send"))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 15, weight: .bold))
+                        .accessibilityHidden(true)
+                }
+                .font(.custom("Beiruti-Bold", size: 15, relativeTo: .headline))
+                .foregroundStyle(Color.ppAccentText)
+                .padding(.horizontal, 16)
+                .frame(minWidth: 120, minHeight: 50)
+                .background(Color.ppPrimary, in: Capsule(style: .continuous))
+                .contentShape(Capsule(style: .continuous))
+            }
+            .buttonStyle(PPStickerGalleryPressStyle())
+            .disabled(didHandOff)
+            .accessibilityIdentifier("pp.sticker.send")
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 12)
+        .padding(.bottom, 12)
+        .background {
+            Color.ppBackground
+                .overlay(alignment: .top) {
+                    Rectangle().fill(Color.ppSurfaceBorder).frame(height: 1)
+                }
+                .ignoresSafeArea(edges: .bottom)
+        }
+        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+        .animation(
+            reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.88),
+            value: selectedID
+        )
     }
 
     private func stickerArtwork(_ sticker: PPChatSticker, size: CGFloat, retryable: Bool) -> some View {
@@ -984,42 +1069,34 @@ struct PPMessageStickerStage: View {
         ) {
             ProgressView().tint(Color.ppPrimary)
         } failurePlaceholder: {
-            Image(systemName: "arrow.clockwise.circle")
-                .font(.system(size: 28, weight: .light))
+            Image(systemName: "photo")
+                .font(.system(size: 20, weight: .regular))
                 .foregroundStyle(Color.ppTextSecondary)
         }
         .frame(width: size, height: size)
     }
 
-    private var liftGesture: some Gesture {
-        DragGesture(minimumDistance: 8)
-            .onChanged { value in
-                guard !didHandOff, scenePhase == .active else { return }
-                lift = CGSize(width: min(max(value.translation.width, -80), 80), height: min(max(value.translation.height, -160), 24))
-                let armed = value.translation.height < -88 && abs(value.translation.width) < 100
-                if armed && !isArmed { UISelectionFeedbackGenerator().selectionChanged() }
-                isArmed = armed
-            }
-            .onEnded { value in
-                if isArmed && value.translation.height < -88 && abs(value.translation.width) < 100 {
-                    commit()
-                }
-                withAnimation(spring) { lift = .zero; isArmed = false }
-            }
-    }
+    // MARK: Interaction
 
     private func select(_ sticker: PPChatSticker) {
         guard !didHandOff, selectedID != sticker.id else { return }
-        previewFocused = false
-        selectedID = sticker.id
-        lift = .zero
-        isArmed = false
+        searchFocused = false
+        withAnimation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.86)) {
+            selectedID = sticker.id
+        }
         UISelectionFeedbackGenerator().selectionChanged()
     }
 
     private func commit() {
-        guard !didHandOff, isVisible, scenePhase == .active, let selected else { return }
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { didHandOff = true }
+        guard !didHandOff,
+              isVisible,
+              scenePhase == .active,
+              let selected else { return }
+
+        searchFocused = false
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+            didHandOff = true
+        }
         UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.7)
         onSelect(selected)
     }
@@ -1037,14 +1114,86 @@ struct PPMessageStickerStage: View {
     }
 }
 
-private struct PPStickerStagePressStyle: ButtonStyle {
+/// Stable, independent image loading keeps a selected grid cell from sharing
+/// view identity with the preview in the bottom send dock.
+private struct PPStickerGalleryCell: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    let sticker: PPChatSticker
+    let name: String
+    let isSelected: Bool
+    let selectedValue: String
+    let hint: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 7) {
+                GeometryReader { geometry in
+                    let side = min(geometry.size.width, geometry.size.height)
+                    ZStack(alignment: .topTrailing) {
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .fill(Color.ppSurface)
+
+                        AppRemoteImage(
+                            urlString: sticker.downloadURLString,
+                            cacheKey: sticker.cacheKey,
+                            displaySize: CGSize(width: side * 0.76, height: side * 0.76),
+                            contentMode: .fit,
+                            showsRetryAction: false
+                        ) {
+                            ProgressView().tint(Color.ppPrimary)
+                        } failurePlaceholder: {
+                            Image(systemName: "photo")
+                                .font(.system(size: 20, weight: .regular))
+                                .foregroundStyle(Color.ppTextSecondary)
+                        }
+                        .frame(width: side * 0.80, height: side * 0.80)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                        if isSelected {
+                            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                .strokeBorder(Color.ppPrimary, lineWidth: 1.6)
+
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(Color.ppAccentText)
+                                .frame(width: 22, height: 22)
+                                .background(Color.ppPrimary, in: Circle())
+                                .padding(7)
+                        }
+                    }
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                }
+                .aspectRatio(1, contentMode: .fit)
+
+                Text(name)
+                    .font(.custom("Beiruti-Medium", size: 12, relativeTo: .caption))
+                    .foregroundStyle(isSelected ? Color.ppTextPrimary : Color.ppTextSecondary)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PPStickerGalleryPressStyle())
+        .accessibilityLabel(Text(name))
+        .accessibilityValue(Text(isSelected ? selectedValue : ""))
+        .accessibilityHint(Text(hint))
+        .accessibilityIdentifier("pp.sticker.preview.\(sticker.id)")
+    }
+}
+
+private struct PPStickerGalleryPressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(reduceMotion || !configuration.isPressed ? 1 : 0.96)
-            .opacity(configuration.isPressed ? 0.72 : 1)
-            .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.85), value: configuration.isPressed)
+            .scaleEffect(reduceMotion ? 1 : (configuration.isPressed ? 0.965 : 1))
+            .opacity(configuration.isPressed ? 0.84 : 1)
+            .animation(
+                reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.84),
+                value: configuration.isPressed
+            )
     }
 }
 

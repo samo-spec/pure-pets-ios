@@ -105,12 +105,12 @@ extension PPExpandableChatCell {
                 HStack(spacing: 6) {
                     Text(copy.latestMessage)
                         .font(Font.ppBeirutiRegular(size: 12, relativeTo: .caption))
-                        .foregroundStyle(Color.secondary)
+                        .foregroundStyle(style.secondaryText)
 
                     if replyState.phase.isSending {
                         Label(copy.pending, systemImage: "clock")
                             .font(Font.ppBeirutiMedium(size: 11, relativeTo: .caption2))
-                            .foregroundStyle(Color.secondary)
+                            .foregroundStyle(style.secondaryText)
                             .transition(.opacity)
                     }
                 }
@@ -146,7 +146,7 @@ extension PPExpandableChatCell {
                         .font(Font.ppBeirutiRegular(size: 14, relativeTo: .subheadline))
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 5 : 3)
                 }
-                .foregroundStyle(Color.primary)
+                .foregroundStyle(style.primaryText)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .animation(feedbackAnimation, value: replyState.phase)
@@ -191,7 +191,7 @@ extension PPExpandableChatCell {
 
             Text(presenceText)
                 .font(Font.ppBeirutiRegular(size: 12, relativeTo: .caption))
-                .foregroundStyle(isOnline ? Color.primary : Color.secondary)
+                .foregroundStyle(isOnline ? style.primaryText : style.secondaryText)
         }
         .accessibilityElement(children: .combine)
     }
@@ -208,11 +208,11 @@ extension PPExpandableChatCell {
             VStack(alignment: .leading, spacing: 3) {
                 Text(copy.conversationContext)
                     .font(Font.ppBeirutiRegular(size: 12, relativeTo: .caption))
-                    .foregroundStyle(Color.secondary)
+                    .foregroundStyle(style.secondaryText)
 
                 Text(text)
                     .font(Font.ppBeirutiRegular(size: 14, relativeTo: .subheadline))
-                    .foregroundStyle(Color.primary)
+                    .foregroundStyle(style.primaryText)
                     .multilineTextAlignment(.leading)
             }
         }
@@ -224,7 +224,7 @@ extension PPExpandableChatCell {
         VStack(alignment: .leading, spacing: 8) {
             Text(copy.quickReplies)
                 .font(Font.ppBeirutiRegular(size: 12, relativeTo: .caption))
-                .foregroundStyle(Color.secondary)
+                .foregroundStyle(style.secondaryText)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -246,7 +246,7 @@ extension PPExpandableChatCell {
                                     .font(Font.ppBeirutiMedium(size: 14, relativeTo: .subheadline))
                                     .lineLimit(1)
                             }
-                                .foregroundStyle(isSelected ? style.brand : Color.primary)
+                                .foregroundStyle(isSelected ? style.brand : style.primaryText)
                                 .padding(.horizontal, 14)
                                 .frame(minHeight: style.minimumTouchTarget)
                                 .background(Capsule().fill(isSelected ? style.brandSoft : style.quietFill))
@@ -311,7 +311,7 @@ extension PPExpandableChatCell {
             if replyState.draft.count >= 200 {
                 Text("\(replyState.draft.count)/240")
                     .font(Font.ppBeirutiMedium(size: 11, relativeTo: .caption2))
-                    .foregroundStyle(replyState.draft.count >= 240 ? style.danger : Color.secondary)
+                    .foregroundStyle(replyState.draft.count >= 240 ? style.danger : style.secondaryText)
                     .monospacedDigit()
                     .accessibilityHidden(true)
                     .transition(.opacity)
@@ -373,7 +373,7 @@ extension PPExpandableChatCell {
         if #available(iOS 17.0, *) {
             Image(systemName: composerFocused ? "pencil.line" : "text.bubble")
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(composerFocused ? style.brand : Color.secondary)
+                .foregroundStyle(composerFocused ? style.brand : style.secondaryText)
                 .frame(width: 20)
                 .contentTransition(.symbolEffect(.replace))
                 .accessibilityHidden(true)
@@ -381,7 +381,7 @@ extension PPExpandableChatCell {
         } else {
             Image(systemName: composerFocused ? "pencil.line" : "text.bubble")
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(composerFocused ? style.brand : Color.secondary)
+                .foregroundStyle(composerFocused ? style.brand : style.secondaryText)
                 .frame(width: 20)
                 .accessibilityHidden(true)
                 .animation(feedbackAnimation, value: composerFocused)
@@ -423,7 +423,7 @@ extension PPExpandableChatCell {
         case .sending:
             Label(copy.sending, systemImage: "arrow.up.circle")
                 .font(Font.ppBeirutiMedium(size: 12, relativeTo: .caption))
-                .foregroundStyle(Color.secondary)
+                .foregroundStyle(style.secondaryText)
                 .frame(minHeight: 20)
                 .transition(.opacity)
 

@@ -21,7 +21,7 @@ enum HomeVisualTokens {
     static let cardCorner: CGFloat = 20
     // Shared semi-square geometry for Home destination quick actions only.
     static let quickActionCorner: CGFloat = PPCorner.medium
-    static let featuredShopCorner: CGFloat = 36
+    static let featuredShopCorner: CGFloat = 20
     static let quickActionIconCorner: CGFloat = PPCorner.small
     static let universalCardCorner = PPUniversalCardMetrics.cornerRadius
     static let compactCardCorner = PPCorner.small

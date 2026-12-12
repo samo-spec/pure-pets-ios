@@ -132,6 +132,8 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
     private var isSuppressingMessagingToolbar = false
     private var isOpeningParticipantStories = false
     private var unsendingMessageIDs = Set<String>()
+    private var pendingMessageRetries: [String: () -> Void] = [:]
+    private var retryingMessageIDs = Set<String>()
     private weak var containingNavigationController: UINavigationController?
     private var previousNavigationBarHidden: Bool?
     private var keyboardFrameObserver: NSObjectProtocol?
@@ -165,6 +167,10 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         onMain { [weak self] in
             guard let self = self else { return }
             self.stopConversationActivityObservation()
+            if self.chatThread?.id != thread.id {
+                self.pendingMessageRetries.removeAll()
+                self.retryingMessageIDs.removeAll()
+            }
             self.chatThread = thread
             self.launchPetAdContext = petAdContext
             self.launchAccessoryContext = accessoryContext
@@ -962,6 +968,8 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             PPHUD.showSuccess(ppLocalized("chat_copied"))
         case .unsend:
             confirmUnsend(messageID: messageID)
+        case .retryMessage:
+            retryFailedMessage(messageID: messageID)
         case .replyUnavailable:
             PPHUD.showInfo(ppLocalized("chat_reply_unavailable"))
         case .composerCancelledReply:
@@ -1529,26 +1537,10 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         )
         screenState.clearReplyComposer()
 
-        ChManager.shared().sendMessage(
-            message,
-            inThread: threadID,
-            senderID: senderID
-        ) { [weak self] error in
-            guard let self else { return }
-            self.onMain {
-                if let error {
-                    self.screenState.setFailure(
-                        messageID: message.id,
-                        message: NSLocalizedString(
-                            "chat_message_failed_title",
-                            comment: "Public message-send failure label"
-                        )
-                    )
-                } else {
-                    self.screenState.markMessageSent(messageID: message.id)
-                }
-            }
+        pendingMessageRetries[message.id] = { [weak self] in
+            self?.sendMessageModel(message, threadID: threadID, senderID: senderID)
         }
+        sendMessageModel(message, threadID: threadID, senderID: senderID)
     }
 
     private func sendStickerThroughExistingPipeline(_ sticker: PPChatSticker) {
@@ -1597,26 +1589,10 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         )
         screenState.clearReplyComposer()
 
-        ChManager.shared().sendMessage(
-            message,
-            inThread: threadID,
-            senderID: senderID
-        ) { [weak self] error in
-            guard let self else { return }
-            self.onMain {
-                if let error {
-                    self.screenState.setFailure(
-                        messageID: message.id,
-                        message: NSLocalizedString(
-                            "chat_message_failed_title",
-                            comment: "Public message-send failure label"
-                        )
-                    )
-                } else {
-                    self.screenState.markMessageSent(messageID: message.id)
-                }
-            }
+        pendingMessageRetries[message.id] = { [weak self] in
+            self?.sendMessageModel(message, threadID: threadID, senderID: senderID)
         }
+        sendMessageModel(message, threadID: threadID, senderID: senderID)
     }
 
     private func sendAudioThroughExistingPipeline(url: URL, duration: Double) {
@@ -1629,14 +1605,23 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             return
         }
 
-        guard let audioData = try? Data(contentsOf: url) else {
-            NSLog("[Chat] Failed to read the selected audio payload")
+        let audioData: Data
+        do {
+            audioData = try Data(contentsOf: url, options: .mappedIfSafe)
+        } catch {
+            NSLog("[ChatMedia] Audio file read failed — domain=%@ code=%ld",
+                  (error as NSError).domain, (error as NSError).code)
+            PPHUD.showInfo(ppLocalized("chat_message_failed_title"))
+            return
+        }
+        guard !audioData.isEmpty, audioData.count < 50 * 1024 * 1024 else {
+            NSLog("[ChatMedia] Audio payload is empty or exceeds the 50 MiB upload limit")
+            PPHUD.showInfo(ppLocalized("chat_message_failed_title"))
             return
         }
 
         let messageID = UUID().uuidString
         let replyToMessageID = screenState.composerReplyMessageID
-
         screenState.appendOptimisticAudio(
             messageID: messageID,
             duration: duration,
@@ -1645,8 +1630,33 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         )
         screenState.clearReplyComposer()
 
+        let retry: () -> Void = { [weak self] in
+            self?.uploadAudioData(
+                audioData,
+                messageID: messageID,
+                duration: duration,
+                threadID: threadID,
+                senderID: senderID,
+                receiverID: receiverID,
+                replyToMessageID: replyToMessageID
+            )
+        }
+        pendingMessageRetries[messageID] = retry
+        retry()
+    }
+
+    private func uploadAudioData(
+        _ audioData: Data,
+        messageID: String,
+        duration: Double,
+        threadID: String,
+        senderID: String,
+        receiverID: String,
+        replyToMessageID: String?
+    ) {
+        let uploadAttemptID = UUID().uuidString
         let audioReference = Storage.storage().reference()
-            .child("Chats/\(threadID)/media/audio/\(messageID).m4a")
+            .child("Chats/\(threadID)/media/audio/\(messageID).\(uploadAttemptID).m4a")
         let metadata = StorageMetadata()
         metadata.contentType = "audio/m4a"
         metadata.customMetadata = [
@@ -1659,24 +1669,14 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         audioReference.putData(audioData, metadata: metadata) { [weak self] _, uploadError in
             guard let self else { return }
             guard uploadError == nil else {
-                self.onMain {
-                    self.screenState.setFailure(
-                        messageID: messageID,
-                        message: self.ppLocalized("chat_message_failed_title")
-                    )
-                }
+                self.finishOutgoingSend(messageID: messageID, error: uploadError)
                 return
             }
 
             audioReference.downloadURL { [weak self] downloadURL, downloadError in
                 guard let self else { return }
                 guard downloadError == nil, let downloadURL else {
-                    self.onMain {
-                        self.screenState.setFailure(
-                            messageID: messageID,
-                            message: self.ppLocalized("chat_message_failed_title")
-                        )
-                    }
+                    self.finishOutgoingSend(messageID: messageID, error: downloadError)
                     return
                 }
 
@@ -1688,29 +1688,12 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
                 message.timestamp = Date()
                 message.messageType = .audio
                 message.fileURL = downloadURL.absoluteString
+                message.fileSize = audioData.count
                 message.mediaDuration = duration
                 message.mimeType = "audio/m4a"
                 message.replyToMessageID = replyToMessageID
 
-                self.onMain {
-                    ChManager.shared().sendMessage(
-                        message,
-                        inThread: threadID,
-                        senderID: senderID
-                    ) { [weak self] sendError in
-                        guard let self else { return }
-                        self.onMain {
-                            if sendError != nil {
-                                self.screenState.setFailure(
-                                    messageID: messageID,
-                                    message: self.ppLocalized("chat_message_failed_title")
-                                )
-                            } else {
-                                self.screenState.markMessageSent(messageID: messageID)
-                            }
-                        }
-                    }
-                }
+                self.sendMessageModel(message, threadID: threadID, senderID: senderID)
             }
         }
     }
@@ -1746,24 +1729,10 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         )
         screenState.clearReplyComposer()
 
-        ChManager.shared().sendImageMessage(
-            image,
-            message: message,
-            inThread: threadID,
-            progress: { _ in }
-        ) { [weak self] error in
-            guard let self = self else { return }
-            self.onMain {
-                if error != nil {
-                    self.screenState.setFailure(
-                        messageID: message.id,
-                        message: self.ppLocalized("chat_message_failed_title")
-                    )
-                } else {
-                    self.screenState.markMessageSent(messageID: message.id)
-                }
-            }
+        pendingMessageRetries[message.id] = { [weak self] in
+            self?.uploadImage(image, message: message, threadID: threadID)
         }
+        uploadImage(image, message: message, threadID: threadID)
     }
 
     private func sendVideoThroughExistingPipeline(_ videoURL: URL) {
@@ -1776,42 +1745,154 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             return
         }
 
+        let messageID = UUID().uuidString
+        let retryableVideoURL: URL
+        do {
+            retryableVideoURL = try makeRetryableVideoCopy(from: videoURL, messageID: messageID)
+        } catch {
+            NSLog("[ChatMedia] Could not preserve selected video for upload/retry — domain=%@ code=%ld",
+                  (error as NSError).domain, (error as NSError).code)
+            PPHUD.showInfo(ppLocalized("chat_message_failed_title"))
+            return
+        }
+
         let message = ChatMessageModel()
-        message.id = UUID().uuidString
+        message.id = messageID
         message.text = ""
         message.senderID = senderID
         message.receiverID = receiverID
         message.timestamp = Date()
         message.messageType = .video
-        message.localVideoURL = videoURL
+        message.localVideoURL = retryableVideoURL
         let replyToMessageID = screenState.composerReplyMessageID
         message.replyToMessageID = replyToMessageID
 
         screenState.appendOptimisticVideo(
             messageID: message.id,
-            videoURL: videoURL,
+            videoURL: retryableVideoURL,
             senderID: senderID,
             replyToMessageID: replyToMessageID
         )
         screenState.clearReplyComposer()
 
+        pendingMessageRetries[message.id] = { [weak self] in
+            self?.uploadVideo(retryableVideoURL, message: message, threadID: threadID)
+        }
+        uploadVideo(retryableVideoURL, message: message, threadID: threadID)
+    }
+
+    private func sendMessageModel(
+        _ message: ChatMessageModel,
+        threadID: String,
+        senderID: String
+    ) {
+        ChManager.shared().sendMessage(
+            message,
+            inThread: threadID,
+            senderID: senderID
+        ) { [weak self] error in
+            self?.finishOutgoingSend(messageID: message.id, error: error)
+        }
+    }
+
+    private func uploadImage(
+        _ image: UIImage,
+        message: ChatMessageModel,
+        threadID: String
+    ) {
+        ChManager.shared().sendImageMessage(
+            image,
+            message: message,
+            inThread: threadID,
+            progress: { _ in }
+        ) { [weak self] error in
+            self?.finishOutgoingSend(messageID: message.id, error: error)
+        }
+    }
+
+    private func uploadVideo(
+        _ videoURL: URL,
+        message: ChatMessageModel,
+        threadID: String
+    ) {
         ChManager.shared().sendVideoMessage(
             videoURL,
             message: message,
             inThread: threadID
         ) { [weak self] error in
-            guard let self = self else { return }
-            self.onMain {
-                if error != nil {
-                    self.screenState.setFailure(
-                        messageID: message.id,
-                        message: self.ppLocalized("chat_message_failed_title")
-                    )
-                } else {
-                    self.screenState.markMessageSent(messageID: message.id)
-                }
+            self?.finishOutgoingSend(
+                messageID: message.id,
+                error: error,
+                cleanupURL: error == nil ? videoURL : nil
+            )
+        }
+    }
+
+    private func makeRetryableVideoCopy(from sourceURL: URL, messageID: String) throws -> URL {
+        let fileManager = FileManager.default
+        guard let caches = fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first else {
+            throw NSError(
+                domain: "PPChatMedia",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "The media cache directory is unavailable."]
+            )
+        }
+
+        let directory = caches.appendingPathComponent("ChatMediaOutbox", isDirectory: true)
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        let sourceExtension = sourceURL.pathExtension.lowercased()
+        let fileExtension = sourceExtension == "mov" ? "mov" : "mp4"
+        let destinationURL = directory.appendingPathComponent("\(messageID).\(fileExtension)")
+        if fileManager.fileExists(atPath: destinationURL.path) {
+            try fileManager.removeItem(at: destinationURL)
+        }
+        try fileManager.copyItem(at: sourceURL, to: destinationURL)
+        return destinationURL
+    }
+
+    private func finishOutgoingSend(
+        messageID: String,
+        error: Error?,
+        cleanupURL: URL? = nil
+    ) {
+        onMain { [weak self] in
+            guard let self else { return }
+            self.retryingMessageIDs.remove(messageID)
+
+            if let error {
+                let nsError = error as NSError
+                NSLog(
+                    "[ChatSend] Failed — id=%@ domain=%@ code=%ld",
+                    messageID,
+                    nsError.domain,
+                    nsError.code
+                )
+                self.screenState.setFailure(
+                    messageID: messageID,
+                    message: self.ppLocalized("chat_message_failed_title")
+                )
+                return
+            }
+
+            self.pendingMessageRetries.removeValue(forKey: messageID)
+            self.screenState.markMessageSent(messageID: messageID)
+            if let cleanupURL {
+                try? FileManager.default.removeItem(at: cleanupURL)
             }
         }
+    }
+
+    private func retryFailedMessage(messageID: String?) {
+        guard let messageID,
+              let retry = pendingMessageRetries[messageID] else {
+            PPHUD.showInfo(ppLocalized("chat_retry_unavailable"))
+            return
+        }
+        guard !retryingMessageIDs.contains(messageID) else { return }
+
+        retryingMessageIDs.insert(messageID)
+        screenState.clearFailure(messageID: messageID)
+        retry()
     }
 
     private func presentImagePicker() {

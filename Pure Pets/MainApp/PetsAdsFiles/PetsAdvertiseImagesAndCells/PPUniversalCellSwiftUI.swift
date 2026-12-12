@@ -6002,17 +6002,22 @@ private struct PPUniversalCardRenderer: View {
               !ad.ownerID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
 
         let requestedCardID = store.model.id
-        let requestedOwnerID = ad.ownerID
+        let requestedOwnerID = ad.ownerID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let requestedAdID = ad.adID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !requestedAdID.isEmpty else { return }
+
         isOpeningProviderProfile = true
         DispatchQueue.main.async {
             guard store.model.id == requestedCardID,
-                  petAdAdvertiser?.ownerID == requestedOwnerID else {
+                  let currentAd = petAdAdvertiser,
+                  currentAd.ownerID.trimmingCharacters(in: .whitespacesAndNewlines) == requestedOwnerID,
+                  currentAd.adID.trimmingCharacters(in: .whitespacesAndNewlines) == requestedAdID else {
                 isOpeningProviderProfile = false
                 return
             }
             isOpeningProviderProfile = false
             let presenter = AppManager.sharedInstance().topViewController()
-            let profile = PPPublicUserProfileHostingController(userID: requestedOwnerID)
+            let profile = PPPublicUserProfileHostingController(userID: requestedOwnerID, sourceAd: ad)
             if let navigationController = presenter.navigationController {
                 navigationController.pushViewController(profile, animated: true)
             } else {

@@ -213,7 +213,6 @@ UICollectionViewDelegate,
 UICollectionViewDelegateFlowLayout,
 PPPinterestLayoutDelegate,
 PPUniversalCellDelegate,
-UIGestureRecognizerDelegate,
 UIImagePickerControllerDelegate,
 UINavigationControllerDelegate,
 PHPickerViewControllerDelegate>
@@ -1058,7 +1057,8 @@ PHPickerViewControllerDelegate>
     scroller.alwaysBounceHorizontal = YES;
     scroller.directionalLockEnabled = YES;
     scroller.delaysContentTouches = NO;
-    scroller.panGestureRecognizer.delegate = self;
+    // UIScrollView must own its built-in pan gesture delegate.
+    // Native directional locking keeps the scope rail horizontal.
     scroller.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
     UIStackView *rail = [[UIStackView alloc] init];
     rail.translatesAutoresizingMaskIntoConstraints = NO;
@@ -2440,30 +2440,6 @@ PHPickerViewControllerDelegate>
     };
     if (!animated || UIAccessibilityIsReduceMotionEnabled()) changes();
     else [UIView animateWithDuration:0.20 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction animations:changes completion:nil];
-}
-
-- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer
-{
-    if (self.segmentScrollView != nil &&
-        gestureRecognizer == self.segmentScrollView.panGestureRecognizer) {
-        CGPoint velocity = [(UIPanGestureRecognizer *)gestureRecognizer velocityInView:self.segmentScrollView];
-        // Keep vertical page scrolling with the results collection; the rail
-        // exclusively claims deliberate horizontal finger movement.
-        return fabs(velocity.x) > fabs(velocity.y) * 1.15;
-    }
-    return YES;
-}
-
-- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer
-shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer
-{
-    if (self.segmentScrollView != nil &&
-        (gestureRecognizer == self.segmentScrollView.panGestureRecognizer ||
-         otherGestureRecognizer == self.segmentScrollView.panGestureRecognizer)) {
-        // Do not let an enclosing horizontal swipe recognizer steal the rail.
-        return YES;
-    }
-    return NO;
 }
 
 - (void)pp_scrollSegmentButtonIntoView:(UIButton *)button animated:(BOOL)animated

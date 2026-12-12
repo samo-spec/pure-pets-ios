@@ -323,11 +323,11 @@ extension PPExpandableChatCell {
     var presenceTint: Color {
         switch thread.presence {
         case .online:
-            return Color(uiColor: .systemGreen)
+            return style.success
         case .away:
-            return Color(uiColor: .systemOrange)
+            return style.warning
         case .offline:
-            return Color(uiColor: .systemGray3)
+            return style.secondaryText
         }
     }
 

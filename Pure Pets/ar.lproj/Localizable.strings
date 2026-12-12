@@ -5616,10 +5616,16 @@
 "chat_page_empty_title" = "كلمة لطيفة، وبداية جديدة.";
 "chat_page_empty_detail" = "اسأل، شارك لحظة، أو دع ملصقًا يعبّر عنك.";
 "chat_attachment_contact_title" = "جهة اتصال";
+"chat_sticker_picker_subtitle" = "اعثر على التعبير المناسب لهذه اللحظة.";
+"chat_sticker_picker_search" = "ابحث في الملصقات";
+"chat_sticker_picker_selected" = "تم الاختيار";
+"chat_sticker_picker_no_results" = "لا توجد ملصقات مطابقة";
+"chat_sticker_picker_no_results_detail" = "جرّب اسمًا آخر أو امسح البحث.";
+"chat_sticker_picker_clear_search" = "مسح البحث";
 "chat_sticker_stage_title" = "عبّر بلا كلمات.";
 "chat_sticker_stage_subtitle" = "اختر ملصقًا، ودعه يعبّر عنك.";
 "chat_sticker_stage_pick" = "تعبيرك القادم يبدأ هنا.";
-"chat_sticker_stage_preview_hint" = "عاين الملصق، ثم اختر إرسال الملصق.";
+"chat_sticker_stage_preview_hint" = "اختر الملصق لمعاينته، ثم أرسله عندما تكون مستعدًا.";
 "chat_sticker_stage_send" = "إرسال الملصق";
 "chat_sticker_stage_handoff" = "جارٍ إضافته إلى المحادثة…";
 "chat_sticker_stage_release" = "أفلت للإرسال";

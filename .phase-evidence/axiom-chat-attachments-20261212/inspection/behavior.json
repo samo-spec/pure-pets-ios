@@ -1,0 +1,67 @@
+{
+  "scope": "Messaging presentation attachment stage only; assistant presentation and message composer remain unchanged.",
+  "stateOwner": "ChatBarView.attachmentsExpanded and stickerPickerPresented",
+  "actions": [
+    {
+      "id": "photo",
+      "semantic": "chat_attachment_photo_title",
+      "owner": "ChatBarView.messagingTool -> onCameraTap -> PPMessagingScreen relay -> presentImagePicker",
+      "result": "UIImagePickerController with public.image"
+    },
+    {
+      "id": "sticker",
+      "semantic": "chat_stickers_title",
+      "owner": "ChatBarView.messagingTool -> stickerPickerPresented -> PPMessageStickerStage -> onStickerTap -> PPMessagingScreen.sendStickerThroughExistingPipeline",
+      "result": "Existing sticker picker and sticker send pipeline"
+    },
+    {
+      "id": "video",
+      "semantic": "chat_attachment_video_title",
+      "owner": "ChatBarView.messagingTool -> onVideoTap -> PPMessagingScreen relay -> presentVideoPicker",
+      "result": "UIImagePickerController with public.movie"
+    },
+    {
+      "id": "contact",
+      "semantic": "chat_attachment_contact_title",
+      "owner": "ChatBarView.messagingTool -> onContactTap -> relay.tapContact",
+      "availability": "Only when contactEnabled"
+    }
+  ],
+  "invariants": [
+    "Do not modify media upload, message models, sticker storage, permissions, Firebase, backend, analytics or route ownership.",
+    "Selecting any action closes attachments before presenting its existing picker or sheet.",
+    "The message draft remains present and editable while attachment tools are expanded.",
+    "Voice recording remains hidden while attachments are expanded; existing recorder ownership and interruption handling remain unchanged.",
+    "Arabic RTL order and English LTR order follow native SwiftUI layout direction.",
+    "Existing accessibility identifiers for photo, sticker, video and tool stage remain stable."
+  ],
+  "knownIssues": [
+    "Current visible actions rely on a LazyVGrid adaptive layout; label visibility and hierarchy are weak in the supplied screenshot.",
+    "The target is a compact bottom composer, so tall multi-row cards or a full-height sheet add avoidable keyboard/composer displacement."
+  ],
+  "unrelatedDirtyFiles": [
+    " M MyFrames/PPWorldClassChatCell/Sources/PPChatCellUI/PPChatCellSubcomponents.swift",
+    " M MyFrames/PPWorldClassChatCell/Sources/PPChatCellUI/PPChatCellTokens.swift",
+    " M MyFrames/PPWorldClassChatCell/Sources/PPChatCellUI/PPExpandableChatCell+Behavior.swift",
+    " M MyFrames/PPWorldClassChatCell/Sources/PPChatCellUI/PPExpandableChatCell+Expanded.swift",
+    " M MyFrames/PPWorldClassChatCell/Sources/PPChatCellUI/PPExpandableChatCell+Summary.swift",
+    " M \"Pure Pets.xcodeproj/project.pbxproj\"",
+    " M \"Pure Pets.xcodeproj/xcshareddata/xcschemes/Pure Pets.xcscheme\"",
+    " M \"Pure Pets/MainApp/AdsViewer Files/SwiftUI/PPPetAdViewerLegacyBridge.m\"",
+    " M \"Pure Pets/MainApp/GEMENI/PPStickerKit.swift\"",
+    " M \"Pure Pets/MainApp/ModrenAppVC/Search/PPSearchViewController.m\"",
+    " M \"Pure Pets/MainApp/ModrenAppVC/SwiftUIHome/Views/HomeComponents.swift\"",
+    " M \"Pure Pets/MainApp/ModrenAppVC/SwiftUIHome/Views/PPHomeZoneComponents.swift\"",
+    " M \"Pure Pets/MainApp/NewChats/ChManager.m\"",
+    " M \"Pure Pets/MainApp/NewChats/SwiftUI/PPMessagingScreen.swift\"",
+    " M \"Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellSwiftUI.swift\"",
+    " M \"Pure Pets/MainApp/UserFiles/Adressess/AddressFormVC.m\"",
+    " M \"Pure Pets/MainApp/UserFiles/PPPublicProfileOmegaPreview.swift\"",
+    " M \"Pure Pets/MainApp/UserFiles/PetsProfiles/PPPetProfileEditorSwiftUI.swift\"",
+    " M \"Pure Pets/Pure Pets-Bridging-Header.h\"",
+    " M \"Pure Pets/ar.lproj/Localizable.strings\"",
+    " M \"Pure Pets/en.lproj/Localizable.strings\"",
+    "?? .phase-evidence/",
+    "?? scripts/advertiser_chat_context_regression_test.py"
+  ]
+}

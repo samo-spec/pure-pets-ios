@@ -5513,16 +5513,15 @@ private struct PPExploreDestinationTile: View {
                         if colorScheme == .dark {
                             shape.fill(LinearGradient(
                                 colors: [accent.opacity(0.17), accent.opacity(0.06), Color.clear],
-                                startPoint: layoutDirection == .rightToLeft ? .trailing : .leading,
-                                endPoint: layoutDirection == .rightToLeft ? .leading : .trailing
+                                startPoint: layoutDirection == .rightToLeft ? .leading : .trailing,
+                                endPoint: layoutDirection == .rightToLeft ? .trailing : .leading
                             ))
                         } else {
-                            // Keep the reading edge porcelain-bright; let the
-                            // category tint gather softly toward the artwork.
+                            // Reverse the featured shop tint toward the reading edge.
                             shape.fill(LinearGradient(
                                 colors: [Color.white.opacity(0.96), Color.white.opacity(0.58), accent.opacity(0.025)],
-                                startPoint: layoutDirection == .rightToLeft ? .trailing : .leading,
-                                endPoint: layoutDirection == .rightToLeft ? .leading : .trailing
+                                startPoint: layoutDirection == .rightToLeft ? .leading : .trailing,
+                                endPoint: layoutDirection == .rightToLeft ? .trailing : .leading
                             ))
                         }
                     }

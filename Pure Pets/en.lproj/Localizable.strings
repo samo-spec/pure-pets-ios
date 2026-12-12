@@ -5632,10 +5632,16 @@
 "chat_page_empty_title" = "A little hello. A new beginning.";
 "chat_page_empty_detail" = "Ask a question, share a moment, or let a sticker say it.";
 "chat_attachment_contact_title" = "Contact";
+"chat_sticker_picker_subtitle" = "Find the right reaction for this moment.";
+"chat_sticker_picker_search" = "Search your stickers";
+"chat_sticker_picker_selected" = "Selected";
+"chat_sticker_picker_no_results" = "No matching stickers";
+"chat_sticker_picker_no_results_detail" = "Try another name or clear your search.";
+"chat_sticker_picker_clear_search" = "Clear search";
 "chat_sticker_stage_title" = "Say it without words.";
 "chat_sticker_stage_subtitle" = "Pick a sticker. Give it the stage.";
 "chat_sticker_stage_pick" = "Your next expression starts here.";
-"chat_sticker_stage_preview_hint" = "Preview this sticker, then use Send sticker.";
+"chat_sticker_stage_preview_hint" = "Select to preview this sticker, then send when ready.";
 "chat_sticker_stage_send" = "Send sticker";
 "chat_sticker_stage_handoff" = "Adding to your conversation…";
 "chat_sticker_stage_release" = "Release to send";

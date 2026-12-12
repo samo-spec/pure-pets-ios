@@ -178,6 +178,8 @@ struct PPChatActivityPreviewView: View {
     let copy: PPChatCellCopy
     let isUnread: Bool
     let brand: Color
+    let primaryText: Color
+    let secondaryText: Color
     var animationsEnabled = true
     var lineLimit: Int = 1
 
@@ -188,7 +190,7 @@ struct PPChatActivityPreviewView: View {
             if let iconName {
                 Image(systemName: iconName)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(isTyping ? brand : Color.secondary)
+                    .foregroundStyle(isTyping ? brand : secondaryText)
                     .accessibilityHidden(true)
             }
 
@@ -283,7 +285,7 @@ struct PPChatActivityPreviewView: View {
 
     private var textColor: Color {
         if isTyping { return brand }
-        return isUnread ? Color.primary.opacity(0.90) : Color.secondary
+        return isUnread ? primaryText.opacity(0.90) : secondaryText
     }
 
     private static func durationText(_ interval: TimeInterval) -> String {
