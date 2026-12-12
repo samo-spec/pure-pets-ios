@@ -84,6 +84,10 @@ Scope: independent animal discovery refactor in the Pure Pets iOS workspace
 - No Xcode build, install, simulator run, or physical-device run was performed. Workspace policy forbids simulator and terminal `xcodebuild`; physical-device validation must use the Xcode Run UI.
 - No Firebase resource was changed or deployed.
 
+## Xcode GUI-only verification policy
+
+Historical SwiftPM test counts in this report are archival results only. Any future iOS build or test must run through Xcode's graphical interface on the user's currently connected physical iPhone/iPad. Do not use Terminal/CLI, SwiftPM test runners, `xcodebuild`, scripts, simulators, or external runners. If the test cannot run on that device through Xcode GUI, mark it BLOCKED / NOT RUN.
+
 ## Required physical-device release gate
 
 1. Use a user with zero PetProfiles and verify open, stable detection, taxonomy validation, progressive results, detail routing, and Scan Again without creating or selecting a profile.

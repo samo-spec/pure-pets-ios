@@ -131,36 +131,33 @@ cd "Pure Pets IOS"
 # Install CocoaPods dependencies
 pod install
 
-# IMPORTANT: Always open the .xcworkspace, never the .xcodeproj
-open "Pure Pets.xcworkspace"
+# Open the .xcworkspace from Finder or Xcode's Open dialog; never open the .xcodeproj directly.
+# All app builds/tests are performed through Xcode GUI on the connected physical device.
 ```
 
 ## Configuration
 
 1. **Firebase:** Place `GoogleService-Info.plist` in the project root (not tracked in repo).
-2. **QIB Payment:** The `QIBPayment.framework` is device-only arm64. Simulator builds will fail to link QIB—comment out the import and related code for simulator testing.
+2. **QIB Payment:** The `QIBPayment.framework` is physical-device-only arm64. Do not create simulator workarounds or comment out production payment code. All app builds/tests must use Xcode GUI on the user's currently connected physical device.
 3. **Google Maps:** Add your API key to `AppDelegate.m` (refer to the existing `GMSServices` configuration).
 4. **App Check:** Configured for AppAttest → DeviceCheck → Debug provider chain. Debug provider is active in debug builds automatically.
 
 ## Build
 
-**Device build (full):**
-```bash
-xcodebuild -workspace 'Pure Pets.xcworkspace' -scheme 'Pure Pets' \
-  -configuration Debug -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
-```
+**Only permitted build/test route: Xcode GUI on the user's currently connected physical iPhone/iPad.**
 
-**Simulator build (QIB excluded):**
-```bash
-xcodebuild -workspace 'Pure Pets.xcworkspace' -scheme 'Pure Pets' \
-  -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.2' CODE_SIGNING_ALLOWED=NO build
-```
+1. Open `Pure Pets.xcworkspace` in Xcode.
+2. Select the connected physical device in Xcode's destination selector.
+3. Use Xcode's Build and Run controls; execute tests only from Xcode's Test Navigator on that same device.
+4. Review results in Xcode's Issue and Report navigators.
+
+Do not use Terminal, `xcodebuild`, other CLI tools, scripts, simulators, generic destinations, CI/cloud runners, or another device. If Xcode cannot see the connected device, stop and report the blocker.
 
 > Note: `SWIFT_INSTALL_OBJC_HEADER = NO` may be required for Xcode 16+ to resolve FirebaseFirestore compilation issues.
 
 ## Running
 
-Open `Pure Pets.xcworkspace` in Xcode, select a target device or simulator, and press Run. The app launches with a splash screen, transitions to auth (if unauthenticated), or proceeds directly to the main tab interface (`PPRootTabBarController`).
+Open `Pure Pets.xcworkspace` in Xcode, select the user's currently connected physical iPhone/iPad, and press Run in Xcode. Simulator and command-line launches are not permitted. The app launches with a splash screen, transitions to auth (if unauthenticated), or proceeds directly to the main tab interface (`PPRootTabBarController`).
 
 ## Key Classes
 

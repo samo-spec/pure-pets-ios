@@ -521,7 +521,9 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
         @"ID", @"id", @"senderID", @"receiverID", @"timestamp",
         @"createdAt", @"status", @"read", @"readBy", @"hiddenFrom"
     ]];
-    if (msg.fileURL.length > 0 || msg.thumbnailURL.length > 0) {
+    // Sticker assets are canonical shared-catalog objects, not uploads scoped
+    // to this conversation. Only thread-owned media receives mediaThreadId.
+    if (!msg.isStickerMessage && (msg.fileURL.length > 0 || msg.thumbnailURL.length > 0)) {
         serverMessage[@"mediaThreadId"] = threadID;
     }
 

@@ -5628,6 +5628,8 @@
 "chat_sticker_stage_preview_hint" = "اختر الملصق لمعاينته، ثم أرسله عندما تكون مستعدًا.";
 "chat_sticker_stage_send" = "إرسال الملصق";
 "chat_sticker_stage_handoff" = "جارٍ إضافته إلى المحادثة…";
+"chat_sticker_stage_sending" = "جارٍ الإرسال…";
+"chat_sticker_stage_send_failed_detail" = "تعذّر إرسال هذا الملصق. حاول مرة أخرى.";
 "chat_sticker_stage_release" = "أفلت للإرسال";
 "chat_sticker_stage_lift" = "ارفعه للإرسال، أو استخدم الزر أدناه.";
 "chat_sticker_stage_selected" = "قيد المعاينة";

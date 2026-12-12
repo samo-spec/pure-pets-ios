@@ -116,6 +116,9 @@ struct ChatBarView: View {
     var onContactTap: () -> Void
     var contactEnabled: Bool = false
     var onStickerTap: (PPChatSticker) -> Void = { _ in }
+    var onStickerSend: (PPChatSticker, String, @escaping (Result<Void, Error>) -> Void) -> Void = { _, _, completion in
+        completion(.success(()))
+    }
     var onSendAudio: (URL, Double) -> Void
     var onCancelReply: () -> Void = {}
 
@@ -394,7 +397,9 @@ struct ChatBarView: View {
         }
         .sheet(isPresented: $stickerPickerPresented) {
             if usesMessagingPresentation {
-                PPMessageStickerStage { sticker in onStickerTap(sticker) }
+                PPMessageStickerStage { sticker, messageID, completion in
+                    onStickerSend(sticker, messageID, completion)
+                }
             } else {
                 PPStickerPickerSheet { sticker in onStickerTap(sticker) }
             }
@@ -644,29 +649,63 @@ struct ChatBarView: View {
 
     @ViewBuilder private var messagingAttachmentStage: some View {
         if dynamicTypeSize.isAccessibilitySize {
-            ScrollView { messagingAttachmentGrid }.frame(height: 180)
+            ScrollView {
+                messagingAttachmentGrid
+            }
+            .frame(height: 180)
+            .frame(maxWidth: .infinity)
         } else {
+            // Keep the tools in the composer's measured height. The messaging
+            // screen has a flexible transcript above it; without an explicit
+            // stage height SwiftUI can compress this row behind the composer.
             messagingAttachmentGrid
+                .frame(height: 120, alignment: .center)
+                .frame(maxWidth: .infinity)
         }
     }
 
     private var messagingAttachmentGrid: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 144 : 76), spacing: 8)], spacing: 8) {
-            messagingTool("chat_attachment_photo_title", symbol: "camera") { onCameraTap() }
-            messagingTool("chat_stickers_title", symbol: "face.smiling") { stickerPickerPresented = true }
-            messagingTool("chat_attachment_video_title", symbol: "video") { onVideoTap() }
-            if contactEnabled {
-                messagingTool("chat_attachment_contact_title", symbol: "person.crop.rectangle") { onContactTap() }
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 144), spacing: 8)],
+                    spacing: 8
+                ) {
+                    messagingAttachmentButtons
+                }
+            } else {
+                // There are only three or four actions. A regular HStack avoids
+                // lazy-grid measurement while the bottom composer is resizing.
+                HStack(spacing: 8) {
+                    messagingAttachmentButtons
+                }
             }
         }
         .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .center)
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityIdentifier("pp.chat.composer.tool-stage")
+    }
+
+
+    @ViewBuilder
+    private var messagingAttachmentButtons: some View {
+        messagingTool("chat_attachment_photo_title", symbol: "camera") { onCameraTap() }
+        messagingTool("chat_stickers_title", symbol: "face.smiling") { stickerPickerPresented = true }
+        messagingTool("chat_attachment_video_title", symbol: "video") { onVideoTap() }
+        if contactEnabled {
+            messagingTool("chat_attachment_contact_title", symbol: "person.crop.rectangle") { onContactTap() }
+        }
     }
 
     private func messagingTool(_ key: String, symbol: String, action: @escaping () -> Void) -> some View {
         Button {
             closeAttachments()
-            action()
+            // Let SwiftUI commit the collapsed composer state before a UIKit
+            // picker or SwiftUI sheet is presented from this button.
+            DispatchQueue.main.async {
+                action()
+            }
         } label: {
             VStack(spacing: 8) {
                 Image(systemName: symbol)

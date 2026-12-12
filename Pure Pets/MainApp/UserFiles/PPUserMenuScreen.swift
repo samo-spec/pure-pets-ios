@@ -1366,50 +1366,59 @@ private struct PPMenuActivityTile: View {
     var badgeCount: Int = 0
     let action: () -> Void
 
+    @Environment(\.layoutDirection) private var layoutDirection
+
+    private var activityTextAlignment: HorizontalAlignment {
+        layoutDirection == .rightToLeft ? .trailing : .leading
+    }
+
     var body: some View {
         Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             action()
         } label: {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .center, spacing: 8) {
-                    Image(systemName: icon)
-                        .font(.system(size: 19, weight: .semibold))
-                        .foregroundStyle(tint)
-                        .frame(width: 38, height: 38)
-                        .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.icon, style: .continuous))
-                        .accessibilityHidden(true)
+            HStack(alignment: .center, spacing: 10) {
+                Image(systemName: icon)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 36, height: 36)
+                    .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.icon, style: .continuous))
+                    .accessibilityHidden(true)
 
-                    Spacer(minLength: 0)
-
-                    if badgeCount > 0 {
-                        Text("\(badgeCount)")
-                            .font(PPUserMenuFont.bold(size: 12, relativeTo: .caption))
-                            .foregroundStyle(Color.white)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill(tint))
-                            .accessibilityHidden(true)
-                    }
-                }
-
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: activityTextAlignment, spacing: 3) {
                     Text(loc(titleKey))
                         .font(PPUserMenuFont.bold(size: 16, relativeTo: .headline))
                         .foregroundStyle(Color.ppTextPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.84)
                         .fixedSize(horizontal: false, vertical: true)
 
                     Text(loc(subtitleKey))
                         .font(PPUserMenuFont.regular(size: 12.5, relativeTo: .caption))
                         .foregroundStyle(Color.ppTextSecondary)
-                        .lineLimit(2)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.78)
+                        .allowsTightening(true)
+                        .truncationMode(.tail)
+                        .multilineTextAlignment(layoutDirection == .rightToLeft ? .trailing : .leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                .frame(maxWidth: .infinity, alignment: layoutDirection == .rightToLeft ? .trailing : .leading)
+                .layoutPriority(1)
 
-                Spacer(minLength: 0)
+                if badgeCount > 0 {
+                    Text("\(badgeCount)")
+                        .font(PPUserMenuFont.bold(size: 12, relativeTo: .caption))
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(tint))
+                        .accessibilityHidden(true)
+                }
             }
-            .padding(13)
-            .frame(maxWidth: .infinity, minHeight: 112, alignment: .leading)
+            .padding(.horizontal, 13)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 78, alignment: .center)
             .contentShape(Rectangle())
         }
         .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.99))

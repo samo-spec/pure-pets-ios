@@ -658,10 +658,13 @@ struct PPMessageStickerStage: View {
 
     @State private var selectedID: String?
     @State private var searchText = ""
-    @State private var didHandOff = false
+    @State private var pendingMessageID: String?
+    @State private var isSending = false
+    @State private var didSend = false
+    @State private var sendFailed = false
     @State private var isVisible = false
 
-    let onSelect: (PPChatSticker) -> Void
+    let onSelect: (PPChatSticker, String, @escaping (Result<Void, Error>) -> Void) -> Void
 
     private var selected: PPChatSticker? {
         store.stickers.first { $0.id == selectedID }
@@ -709,7 +712,7 @@ struct PPMessageStickerStage: View {
         .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
         .environment(\.locale, Locale(identifier: Language.currentLanguageCode() ?? "en"))
         .modifier(PPStickerStagePresentation())
-        .interactiveDismissDisabled(didHandOff)
+        .interactiveDismissDisabled(isSending)
         .onAppear {
             isVisible = true
             store.refreshStickers(force: false)
@@ -721,21 +724,13 @@ struct PPMessageStickerStage: View {
         .onChange(of: store.stickers.map(\.id)) { ids in
             if let selectedID, !ids.contains(selectedID) {
                 self.selectedID = nil
+                pendingMessageID = nil
+                sendFailed = false
             }
         }
         .onChange(of: scenePhase) { phase in
             guard phase != .active else { return }
             searchFocused = false
-            if didHandOff { dismiss() }
-        }
-        .task(id: didHandOff) {
-            guard didHandOff else { return }
-            if !reduceMotion {
-                do { try await Task.sleep(nanoseconds: 180_000_000) }
-                catch { return }
-            }
-            guard !Task.isCancelled, isVisible else { return }
-            dismiss()
         }
         .accessibilityIdentifier("pp.messaging.sticker-stage")
     }
@@ -774,7 +769,7 @@ struct PPMessageStickerStage: View {
                 .contentShape(Circle())
             }
             .buttonStyle(PPStickerGalleryPressStyle())
-            .disabled(store.isRefreshing || didHandOff)
+            .disabled(store.isRefreshing || isSending || didSend)
             .accessibilityLabel(copy("chat_stickers_retry"))
             .accessibilityIdentifier("pp.sticker.refresh")
 
@@ -786,7 +781,7 @@ struct PPMessageStickerStage: View {
                     .contentShape(Circle())
             }
             .buttonStyle(PPStickerGalleryPressStyle())
-            .disabled(didHandOff)
+            .disabled(isSending || didSend)
             .accessibilityLabel(copy("Close"))
         }
         .foregroundStyle(Color.ppTextPrimary)
@@ -857,7 +852,7 @@ struct PPMessageStickerStage: View {
                     ) {
                         select(sticker)
                     }
-                    .disabled(didHandOff)
+                    .disabled(isSending || didSend)
                 }
             }
             .padding(.horizontal, 20)
@@ -999,54 +994,96 @@ struct PPMessageStickerStage: View {
     // MARK: Selected sticker and primary action
 
     private func selectedDock(for sticker: PPChatSticker) -> some View {
-        HStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 17, style: .continuous)
-                    .fill(Color.ppSurface)
-                stickerArtwork(sticker, size: 56, retryable: false)
-            }
-            .frame(width: 64, height: 64)
-            .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(copy("chat_sticker_picker_selected"))
-                    .font(.custom("Beiruti-Medium", size: 12, relativeTo: .caption))
-                    .foregroundStyle(Color.ppTextSecondary)
-
-                Text(stickerName(sticker))
-                    .font(.custom("Beiruti-SemiBold", size: 15, relativeTo: .subheadline))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            Button(action: commit) {
+        VStack(spacing: 8) {
+            if sendFailed {
                 HStack(spacing: 8) {
-                    Text(copy(didHandOff
-                              ? "chat_sticker_stage_handoff"
-                              : "chat_sticker_stage_send"))
-                        .fixedSize(horizontal: false, vertical: true)
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 15, weight: .bold))
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.system(size: 13, weight: .semibold))
                         .accessibilityHidden(true)
+
+                    Text(copy("chat_sticker_stage_send_failed_detail"))
+                        .font(.custom("Beiruti-Medium", size: 13, relativeTo: .caption))
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Spacer(minLength: 0)
                 }
-                .font(.custom("Beiruti-Bold", size: 15, relativeTo: .headline))
-                .foregroundStyle(Color.ppAccentText)
-                .padding(.horizontal, 16)
-                .frame(minWidth: 120, minHeight: 50)
-                .background(Color.ppPrimary, in: Capsule(style: .continuous))
-                .contentShape(Capsule(style: .continuous))
+                .foregroundStyle(Color.ppError)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("pp.sticker.send-error")
             }
-            .buttonStyle(PPStickerGalleryPressStyle())
-            .disabled(didHandOff)
-            .accessibilityIdentifier("pp.sticker.send")
+
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 17, style: .continuous)
+                        .fill(Color.ppSurface)
+                    stickerArtwork(sticker, size: 56, retryable: false)
+                }
+                .frame(width: 64, height: 64)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 17, style: .continuous)
+                        .strokeBorder(Color.ppSurfaceBorder.opacity(0.7), lineWidth: 0.8)
+                }
+                .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(copy("chat_sticker_picker_selected"))
+                        .font(.custom("Beiruti-Medium", size: 12, relativeTo: .caption))
+                        .foregroundStyle(Color.ppTextSecondary)
+
+                    Text(stickerName(sticker))
+                        .font(.custom("Beiruti-SemiBold", size: 15, relativeTo: .subheadline))
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button(action: commit) {
+                    HStack(spacing: 8) {
+                        if isSending {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(.white)
+                        } else {
+                            Image(systemName: sendFailed ? "arrow.clockwise" : "paperplane.fill")
+                                .font(.system(size: 14, weight: .bold))
+                                .accessibilityHidden(true)
+                        }
+
+                        Text(copy(isSending
+                                  ? "chat_sticker_stage_sending"
+                                  : sendFailed
+                                      ? "chat_passage_retry"
+                                      : "chat_sticker_stage_send"))
+                            .lineLimit(2)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.custom("Beiruti-Bold", size: 15, relativeTo: .headline))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16)
+                    .frame(minWidth: 136, minHeight: 52)
+                    .background(
+                        isSending ? Color.ppPressedAction : Color.ppPrimary,
+                        in: Capsule(style: .continuous)
+                    )
+                    .contentShape(Capsule(style: .continuous))
+                }
+                .buttonStyle(PPStickerGalleryPressStyle())
+                .disabled(isSending || didSend)
+                .accessibilityLabel(copy(isSending
+                                         ? "chat_sticker_stage_sending"
+                                         : sendFailed
+                                             ? "chat_passage_retry"
+                                             : "chat_sticker_stage_send"))
+                .accessibilityIdentifier("pp.sticker.send")
+            }
         }
         .padding(.horizontal, 20)
         .padding(.top, 12)
         .padding(.bottom, 12)
         .background {
-            Color.ppBackground
+            Color.ppSurface
                 .overlay(alignment: .top) {
                     Rectangle().fill(Color.ppSurfaceBorder).frame(height: 1)
                 }
@@ -1057,6 +1094,7 @@ struct PPMessageStickerStage: View {
             reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.88),
             value: selectedID
         )
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: sendFailed)
     }
 
     private func stickerArtwork(_ sticker: PPChatSticker, size: CGFloat, retryable: Bool) -> some View {
@@ -1079,8 +1117,10 @@ struct PPMessageStickerStage: View {
     // MARK: Interaction
 
     private func select(_ sticker: PPChatSticker) {
-        guard !didHandOff, selectedID != sticker.id else { return }
+        guard !isSending, !didSend, selectedID != sticker.id else { return }
         searchFocused = false
+        pendingMessageID = nil
+        sendFailed = false
         withAnimation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.86)) {
             selectedID = sticker.id
         }
@@ -1088,17 +1128,44 @@ struct PPMessageStickerStage: View {
     }
 
     private func commit() {
-        guard !didHandOff,
+        guard !isSending,
+              !didSend,
               isVisible,
               scenePhase == .active,
               let selected else { return }
 
         searchFocused = false
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
-            didHandOff = true
-        }
+        let messageID = pendingMessageID ?? UUID().uuidString
+        pendingMessageID = messageID
+        isSending = true
+        sendFailed = false
         UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.7)
-        onSelect(selected)
+
+        onSelect(selected, messageID) { result in
+            DispatchQueue.main.async {
+                guard isVisible else { return }
+                isSending = false
+
+                switch result {
+                case .success:
+                    didSend = true
+                    pendingMessageID = nil
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    if reduceMotion {
+                        dismiss()
+                    } else {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                            guard isVisible else { return }
+                            dismiss()
+                        }
+                    }
+
+                case .failure:
+                    sendFailed = true
+                    UINotificationFeedbackGenerator().notificationOccurred(.error)
+                }
+            }
+        }
     }
 
     private func stickerName(_ sticker: PPChatSticker) -> String {
@@ -1153,13 +1220,19 @@ private struct PPStickerGalleryCell: View {
 
                         if isSelected {
                             RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                .strokeBorder(Color.ppPrimary, lineWidth: 1.6)
+                                .fill(Color.ppPrimary.opacity(0.045))
+
+                            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                .strokeBorder(Color.ppPrimary, lineWidth: 1.8)
 
                             Image(systemName: "checkmark")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(Color.ppAccentText)
-                                .frame(width: 22, height: 22)
+                                .font(.system(size: 10, weight: .heavy))
+                                .foregroundStyle(.white)
+                                .frame(width: 24, height: 24)
                                 .background(Color.ppPrimary, in: Circle())
+                                .overlay {
+                                    Circle().strokeBorder(Color.ppSurface, lineWidth: 2)
+                                }
                                 .padding(7)
                         }
                     }
@@ -1176,6 +1249,8 @@ private struct PPStickerGalleryCell: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PPStickerGalleryPressStyle())
+        .scaleEffect(isSelected && !reduceMotion ? 1.012 : 1)
+        .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.78), value: isSelected)
         .accessibilityLabel(Text(name))
         .accessibilityValue(Text(isSelected ? selectedValue : ""))
         .accessibilityHint(Text(hint))

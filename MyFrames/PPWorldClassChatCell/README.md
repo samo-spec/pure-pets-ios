@@ -127,14 +127,11 @@ The SwiftUI/UIKit branches cannot be fully type-checked without Apple SDKs. Run 
 
 ## Xcode release gates
 
-```bash
-xcodebuild \
-  -scheme YourAppScheme \
-  -destination 'platform=iOS Simulator,name=iPhone 16 Pro' \
-  clean test
-```
+Historical SwiftPM/CLI results above are archival notes only; do not repeat them as iOS test/build workflows. All future host-app builds and tests must use Xcode's graphical interface on the user's currently connected physical iPhone/iPad.
 
-Then verify on a physical device:
+Open the host app's workspace in Xcode, select the user's currently connected physical iPhone/iPad, and run the host-app build and tests only through Xcode's graphical interface and Test Navigator. Do not use Terminal, `xcodebuild`, SwiftPM CLI tests, scripts, simulators, or external runners. If the test cannot run on the connected device through Xcode GUI, mark it BLOCKED / NOT RUN.
+
+Then verify on that same connected physical device:
 
 - VoiceOver and Voice Control
 - Arabic with mixed English names, URLs, prices, and timestamps

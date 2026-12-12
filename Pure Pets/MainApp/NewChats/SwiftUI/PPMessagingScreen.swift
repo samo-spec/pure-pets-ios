@@ -9,6 +9,7 @@
 
 import AVKit
 import Combine
+import FirebaseAuth
 import FirebaseFirestore
 import FirebaseStorage
 import PurePetsMessagingCore
@@ -78,6 +79,14 @@ public final class PPMessagingContextCacheBridge: NSObject {
 
 // MARK: - Objective-C Host Contract
 
+private enum PPMessagingStickerSendError: Error {
+    case handlerUnavailable
+    case hostUnavailable
+    case threadUnavailable
+    case invalidStickerReference
+    case identityUnavailable
+}
+
 @objc(PPMessagingSwiftUIHostControllerDelegate)
 public protocol PPMessagingSwiftUIHostControllerDelegate: AnyObject {
     @objc(messagingHostDidSendText:)
@@ -131,6 +140,8 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
     private var observedTypingUserID = ""
     private var isSuppressingMessagingToolbar = false
     private var isOpeningParticipantStories = false
+    // Prevent repeated attachment taps from stacking UIKit media pickers.
+    private var isPresentingMediaPicker = false
     private var unsendingMessageIDs = Set<String>()
     private var pendingMessageRetries: [String: () -> Void] = [:]
     private var retryingMessageIDs = Set<String>()
@@ -385,8 +396,16 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         relay.onVideoTap = { [weak self] in
             self?.presentVideoPicker()
         }
-        relay.onStickerSelected = { [weak self] sticker in
-            self?.sendStickerThroughExistingPipeline(sticker)
+        relay.onStickerSelected = { [weak self] sticker, messageID, completion in
+            guard let self else {
+                completion(.failure(PPMessagingStickerSendError.hostUnavailable))
+                return
+            }
+            self.sendStickerThroughExistingPipeline(
+                sticker,
+                messageID: messageID,
+                completion: completion
+            )
         }
         relay.onContextRequested = { [weak self] contextID in
             self?.presentConversationContext(contextID: contextID)
@@ -1543,41 +1562,59 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         sendMessageModel(message, threadID: threadID, senderID: senderID)
     }
 
-    private func sendStickerThroughExistingPipeline(_ sticker: PPChatSticker) {
+    private func sendStickerThroughExistingPipeline(
+        _ sticker: PPChatSticker,
+        messageID: String,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
         guard let thread = chatThread,
-              !thread.id.isEmpty else {
+              !thread.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            completion(.failure(PPMessagingStickerSendError.threadUnavailable))
             return
         }
 
         let downloadURLString = sticker.downloadURLString
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !downloadURLString.isEmpty,
-              URL(string: downloadURLString) != nil else {
-            NSLog("[Chat] Refusing sticker without a valid download URL")
+        let storagePath = sticker.storagePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        let downloadURL = URL(string: downloadURLString)
+        let allowedHosts: Set<String> = ["firebasestorage.googleapis.com", "storage.googleapis.com"]
+        guard let downloadURL,
+              downloadURL.scheme?.lowercased() == "https",
+              allowedHosts.contains(downloadURL.host?.lowercased() ?? ""),
+              !storagePath.isEmpty,
+              storagePath.hasPrefix("stickers/") || storagePath.hasPrefix("sticker/") else {
+            NSLog("[ChatSticker] Refusing sticker with a non-canonical storage reference")
+            completion(.failure(PPMessagingStickerSendError.invalidStickerReference))
             return
         }
 
         let threadID = thread.id
-        let senderID = UserManager.shared().currentUser?.id ?? ""
+        // ChManager normalizes message senders to Firebase Auth. Use the same
+        // identity before resolving the peer so sticker messages cannot be
+        // rejected because the cached UserModel has a stale identifier.
+        let senderID = Auth.auth().currentUser?.uid.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let receiverID = Self.outgoingReceiverID(for: thread, senderID: senderID)
         guard !senderID.isEmpty,
               !receiverID.isEmpty,
               senderID != receiverID else {
-            NSLog("[Chat] Refusing sticker without a valid sender/receiver identity")
+            NSLog("[ChatSticker] Refusing sticker without a valid sender/receiver identity")
+            completion(.failure(PPMessagingStickerSendError.identityUnavailable))
             return
         }
 
         let message = ChatMessageModel()
-        message.id = UUID().uuidString
+        message.id = messageID
         message.text = ""
         message.senderID = senderID
         message.receiverID = receiverID
         message.timestamp = Date()
         message.messageType = .sticker
         message.fileURL = downloadURLString
-        message.stickerStoragePath = sticker.storagePath
-        message.mimeType = "image/png"
+        message.stickerStoragePath = storagePath
+        message.mimeType = Self.stickerMIMEType(for: storagePath)
         message.mediaWidth = 1.0
+        message.mediaHeight = 1.0
+        message.mediaAspectRatio = 1.0
         let replyToMessageID = screenState.composerReplyMessageID
         message.replyToMessageID = replyToMessageID
 
@@ -1587,18 +1624,88 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             senderID: senderID,
             replyToMessageID: replyToMessageID
         )
-        screenState.clearReplyComposer()
 
+        // Keep a retry closure with the same message ID. The callable is
+        // idempotent, so a retry after a lost response cannot create a second
+        // sticker message in the conversation.
         pendingMessageRetries[message.id] = { [weak self] in
-            self?.sendMessageModel(message, threadID: threadID, senderID: senderID)
+            self?.sendStickerMessage(
+                message,
+                threadID: threadID,
+                senderID: senderID,
+                completion: { _ in }
+            )
         }
-        sendMessageModel(message, threadID: threadID, senderID: senderID)
+        sendStickerMessage(
+            message,
+            threadID: threadID,
+            senderID: senderID,
+            completion: completion
+        )
+    }
+
+    private func sendStickerMessage(
+        _ message: ChatMessageModel,
+        threadID: String,
+        senderID: String,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        screenState.clearFailure(messageID: message.id)
+        ChManager.shared().sendMessage(
+            message,
+            inThread: threadID,
+            senderID: senderID
+        ) { [weak self] error in
+            guard let self else {
+                completion(.failure(PPMessagingStickerSendError.hostUnavailable))
+                return
+            }
+
+            self.onMain {
+                self.retryingMessageIDs.remove(message.id)
+                if let error {
+                    let nsError = error as NSError
+                    NSLog(
+                        "[ChatSticker] Send failed — id=%@ domain=%@ code=%ld",
+                        message.id,
+                        nsError.domain,
+                        nsError.code
+                    )
+                    self.screenState.setFailure(
+                        messageID: message.id,
+                        message: self.ppLocalized("chat_message_failed_title")
+                    )
+                    completion(.failure(error))
+                    return
+                }
+
+                self.pendingMessageRetries.removeValue(forKey: message.id)
+                self.screenState.clearFailure(messageID: message.id)
+                self.screenState.markMessageSent(messageID: message.id)
+                self.screenState.clearReplyComposer()
+                completion(.success(()))
+            }
+        }
+    }
+
+    private static func stickerMIMEType(for storagePath: String) -> String {
+        switch (storagePath as NSString).pathExtension.lowercased() {
+        case "gif": return "image/gif"
+        case "webp": return "image/webp"
+        case "jpg", "jpeg": return "image/jpeg"
+        case "heic": return "image/heic"
+        case "heif": return "image/heif"
+        default: return "image/png"
+        }
     }
 
     private func sendAudioThroughExistingPipeline(url: URL, duration: Double) {
         guard let thread = chatThread, !thread.id.isEmpty else { return }
         let threadID = thread.id
-        let senderID = UserManager.shared().currentUser?.id ?? ""
+        // Storage authorization binds uploaded_by to Firebase Auth, not the
+        // cached UserModel identifier. ChManager normalizes message senders
+        // to this same UID, so media metadata must use it before upload too.
+        let senderID = Auth.auth().currentUser?.uid.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let receiverID = Self.outgoingReceiverID(for: thread, senderID: senderID)
         guard !senderID.isEmpty, !receiverID.isEmpty, senderID != receiverID else {
             NSLog("[Chat] Refusing outgoing audio message without a valid sender/receiver identity")
@@ -1896,24 +2003,36 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
     }
 
     private func presentImagePicker() {
-        onMain { [weak self] in
-            guard let self = self else { return }
-            let picker = UIImagePickerController()
-            picker.delegate = self
-            picker.sourceType = .photoLibrary
-            picker.mediaTypes = ["public.image"]
-            self.present(picker, animated: true)
-        }
+        presentMediaPicker(mediaType: "public.image")
     }
 
     private func presentVideoPicker() {
+        presentMediaPicker(mediaType: "public.movie")
+    }
+
+    private func presentMediaPicker(mediaType: String) {
         onMain { [weak self] in
-            guard let self = self else { return }
+            guard let self,
+                  self.viewIfLoaded?.window != nil,
+                  !self.isPresentingMediaPicker,
+                  self.presentedViewController == nil,
+                  UIImagePickerController.isSourceTypeAvailable(.photoLibrary) else {
+                return
+            }
+
+            self.isPresentingMediaPicker = true
             let picker = UIImagePickerController()
             picker.delegate = self
             picker.sourceType = .photoLibrary
-            picker.mediaTypes = ["public.movie"]
-            self.present(picker, animated: true)
+            picker.mediaTypes = [mediaType]
+            self.present(picker, animated: true) { [weak self, weak picker] in
+                guard let self else { return }
+                // A failed UIKit presentation must not permanently lock the
+                // attachment controls.
+                if picker?.presentingViewController == nil {
+                    self.isPresentingMediaPicker = false
+                }
+            }
         }
     }
 
@@ -1921,16 +2040,23 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         _ picker: UIImagePickerController,
         didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
     ) {
-        picker.dismiss(animated: true)
-        if let image = info[.originalImage] as? UIImage {
-            sendImageThroughExistingPipeline(image)
-        } else if let videoURL = info[.mediaURL] as? URL {
-            sendVideoThroughExistingPipeline(videoURL)
+        let selectedImage = info[.originalImage] as? UIImage
+        let selectedVideoURL = info[.mediaURL] as? URL
+        picker.dismiss(animated: true) { [weak self] in
+            self?.isPresentingMediaPicker = false
+        }
+
+        if let selectedImage {
+            sendImageThroughExistingPipeline(selectedImage)
+        } else if let selectedVideoURL {
+            sendVideoThroughExistingPipeline(selectedVideoURL)
         }
     }
 
     public func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-        picker.dismiss(animated: true)
+        picker.dismiss(animated: true) { [weak self] in
+            self?.isPresentingMediaPicker = false
+        }
     }
 
     private static func outgoingReceiverID(
@@ -2533,6 +2659,7 @@ final class PPMessagingScreenState: ObservableObject {
             "kind": "sticker",
             "status": 0,
             "fileURL": sticker.downloadURLString,
+            "stickerStoragePath": sticker.storagePath,
             "isLocalPending": true,
             "isOutgoing": true
         ]
@@ -2925,7 +3052,7 @@ final class PPMessagingActionRelay {
     var onCameraTap: (() -> Void)?
     var onVideoTap: (() -> Void)?
     var onContactTap: (() -> Void)?
-    var onStickerSelected: ((PPChatSticker) -> Void)?
+    var onStickerSelected: ((PPChatSticker, String, @escaping (Result<Void, Error>) -> Void) -> Void)?
     var onContextRequested: ((String?) -> Void)?
     var onActionRequested: ((PPMessagingAction, String?) -> Void)?
 
@@ -2970,11 +3097,25 @@ final class PPMessagingActionRelay {
     }
 
     func selectSticker(_ sticker: PPChatSticker) {
+        selectSticker(sticker, messageID: UUID().uuidString) { _ in }
+    }
+
+    func selectSticker(
+        _ sticker: PPChatSticker,
+        messageID: String,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
         if let delegate {
             delegate.messagingHostDidSelectSticker(sticker)
-        } else {
-            onStickerSelected?(sticker)
+            completion(.success(()))
+            return
         }
+
+        guard let onStickerSelected else {
+            completion(.failure(PPMessagingStickerSendError.handlerUnavailable))
+            return
+        }
+        onStickerSelected(sticker, messageID, completion)
     }
 
     func request(_ action: PPMessagingAction, messageID: String? = nil) {

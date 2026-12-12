@@ -155,6 +155,9 @@ struct MessagingScreenVC: View {
                 onContactTap: { relay.tapContact() },
                 contactEnabled: relay.delegate != nil || relay.onContactTap != nil,
                 onStickerTap: { relay.selectSticker($0) },
+                onStickerSend: { sticker, messageID, completion in
+                    relay.selectSticker(sticker, messageID: messageID, completion: completion)
+                },
                 onSendAudio: { url, duration in
                     relay.sendAudio(url: url, duration: duration)
                 },
@@ -162,6 +165,11 @@ struct MessagingScreenVC: View {
                     relay.request(.composerCancelledReply)
                 }
             )
+            // Preserve the composer's intrinsic expanded height so the
+            // transcript GeometryReader cannot squeeze attachment actions
+            // underneath the writing row.
+            .fixedSize(horizontal: false, vertical: true)
+            .layoutPriority(1)
             .accessibilityIdentifier("pp.messaging.composer")
             .onReceive(state.composerState.$message.dropFirst()) { text in
                 relay.delegate?.messagingHostDidChangeText(text)

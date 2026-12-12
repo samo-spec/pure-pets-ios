@@ -5644,6 +5644,8 @@
 "chat_sticker_stage_preview_hint" = "Select to preview this sticker, then send when ready.";
 "chat_sticker_stage_send" = "Send sticker";
 "chat_sticker_stage_handoff" = "Adding to your conversation…";
+"chat_sticker_stage_sending" = "Sending…";
+"chat_sticker_stage_send_failed_detail" = "Couldn’t send this sticker. Try again.";
 "chat_sticker_stage_release" = "Release to send";
 "chat_sticker_stage_lift" = "Lift to send, or use the button below.";
 "chat_sticker_stage_selected" = "On stage";
