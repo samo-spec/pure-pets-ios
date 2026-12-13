@@ -1,0 +1,62 @@
+{
+  "request": {
+    "platform": "ios",
+    "profile": "OMEGA",
+    "target": "Pure Pets Users iOS — Service Details Viewer",
+    "domain": "Consumer pet-service discovery, provider trust and direct contact",
+    "purpose": "Help a pet owner understand a service, assess provider trust, price and availability, and choose a safe next action.",
+    "primaryOutcome": "Make a confident service decision and contact the provider when the existing account and service rules allow it.",
+    "mode": "redesign",
+    "kind": "redesign",
+    "risk": "medium",
+    "uncertainty": "high",
+    "budgetMinutes": 90,
+    "constraints": [
+      "Target only Pure Pets Users iOS Service Details Viewer.",
+      "Preserve the existing ServiceViewerViewController UIKit host and PPServiceViewerScreen SwiftUI presentation owner.",
+      "Preserve existing service, provider, review, auth, contact and share behavior; no backend or schema changes.",
+      "Arabic-first RTL, English LTR, mixed-script correctness.",
+      "Use source-verified Pure Pets tokens, Beiruti typography and existing image components.",
+      "No new dependencies or permissions.",
+      "Xcode build/test remains user-owned; no CLI or simulator build/test."
+    ],
+    "preservedContracts": [
+      "One UIKit presentation/navigation owner.",
+      "One PPServiceViewerStore state and async owner.",
+      "Existing serviceOffers and reviews Firestore listeners, legacy read and pagination.",
+      "Existing provider account eligibility and contact authorization.",
+      "Authentication-gated, live-service-gated and contact-data-gated calling.",
+      "Existing review transaction, validation, sign-in, retry, draft and success behavior.",
+      "Share, close, cached/offline, localization refresh and listener lifecycle."
+    ],
+    "sourceEvidenceIds": [
+      "ServiceViewerViewController.swift",
+      "PPServiceViewerScreen.swift",
+      "PPServiceViewerComponents.swift",
+      "PPServiceViewerStore.swift",
+      "PPServiceViewerModels.swift",
+      "PurePets-DesignSystem.swift",
+      "ar.lproj/Localizable.strings",
+      "en.lproj/Localizable.strings",
+      "Pure Pets.xcscheme"
+    ],
+    "capabilities": {
+      "modelReasoning": true,
+      "imageInspection": true,
+      "renderer": false,
+      "nativeBuild": false,
+      "deviceRuntime": false,
+      "independentReviewer": false
+    }
+  },
+  "round": 3,
+  "priorDiscoveries": [
+    "Round 1 editorial immersion and trust-first dossier are structurally different but both spend the first viewport on a single dominant entity. Compare their reading order and task decision cost.",
+    "Round 2 mechanism C: decision-first compact band surfaces price, service type and availability immediately after title, with provider proof directly adjacent; risk: dense facts and mixed Arabic/Latin currency wrap awkwardly.",
+    "Round 2 mechanism D: chaptered service story uses clear section rhythm and progressive content disclosure; risk: extra scrolling and hidden details reduce confidence before contact.",
+    "Round 2 mechanism E: contextual service lens uses a single decision sequence that moves from what it is → what it costs/availability → who provides it → reviews; risk: reordering alone is not enough unless it reduces cognitive work.",
+    "Round 2 mechanism F: object-anchored provider action keeps contact within provider identity while a persistent price-aware bottom action remains stable; risk: duplicate CTAs and two contact entry points compete.",
+    "Reject any idea requiring new Firestore fields, scheduling, chat creation, favorite writes, review state changes or unsupported provider badges.",
+    "Round 3 must strip concepts to essential controls and compare action placement, recovery and reading order at the same compact viewport."
+  ]
+}

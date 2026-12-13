@@ -81,9 +81,18 @@ final class PPSellerProfileStore: ObservableObject {
     private var existingProviderRating = 0
     private var existingProviderReviewComment = ""
     private var ratingListener: ListenerRegistration?
+    private var imagePrefetchTasks: [String: AppRemoteImageTask] = [:]
+    private var prefetchedImageKeys = Set<String>()
+    private var prefetchOrder: [String] = []
+    private var prefetchFailures: [String: Date] = [:]
+    private var prefetchTokens: [String: UUID] = [:]
+    private var lastPrefetchOrdinal: Int?
+    private var prefetchDirection = 1
+    private var prefetchGeneration = 0
 
     deinit {
         ratingListener?.remove()
+        imagePrefetchTasks.values.forEach { $0.cancel() }
     }
 
     var sellerID: String {
@@ -274,6 +283,7 @@ final class PPSellerProfileStore: ObservableObject {
     }
 
     func loadItems() {
+        cancelStorefrontPrefetch()
         let sellerID = sellerID
         let token = UUID()
         itemsToken = token
@@ -310,6 +320,110 @@ final class PPSellerProfileStore: ObservableObject {
 
     func retryItems() {
         loadItems()
+    }
+
+    // Match Marketplace Data View's bounded, direction-aware image warm-up.
+    // Catalogue fetching remains owned by PPProviderStorefrontDataBridge.
+    func prefetchStorefrontImages(
+        after item: PetAccessory,
+        in displayedItems: [PetAccessory],
+        targetSize: CGSize
+    ) {
+        guard itemsPhase == .loaded,
+              let ordinal = displayedItems.firstIndex(where: { $0.accessoryID == item.accessoryID }) else {
+            return
+        }
+
+        let previousDirection = prefetchDirection
+        let jump = lastPrefetchOrdinal.map { abs(ordinal - $0) > 8 } ?? false
+        if let last = lastPrefetchOrdinal {
+            if abs(ordinal - last) >= 2 {
+                prefetchDirection = ordinal > last ? 1 : -1
+                lastPrefetchOrdinal = ordinal
+            }
+        } else {
+            lastPrefetchOrdinal = ordinal
+        }
+
+        let generation = prefetchGeneration
+        let candidates = (1...6).compactMap { offset -> PetAccessory? in
+            let index = ordinal + offset * prefetchDirection
+            return displayedItems.indices.contains(index) ? displayedItems[index] : nil
+        }
+        func key(for url: String) -> String {
+            "\(url)|\(targetSize.width)|\(targetSize.height)"
+        }
+        let desired = Set(candidates.compactMap { candidate -> String? in
+            let model = PPUniversalCellViewModel(
+                model: candidate,
+                context: candidate.isFood ? .forFood : .forMarket
+            )
+            return model.imageURL.flatMap { $0.isEmpty ? nil : key(for: $0) }
+        })
+
+        if previousDirection != prefetchDirection || jump {
+            for stale in Array(imagePrefetchTasks.keys) where !desired.contains(stale) {
+                prefetchTokens.removeValue(forKey: stale)
+                imagePrefetchTasks.removeValue(forKey: stale)?.cancel()
+            }
+        }
+
+        let now = Date()
+        prefetchFailures = prefetchFailures.filter { now.timeIntervalSince($0.value) < 15 }
+        for candidate in candidates {
+            guard prefetchTokens.count < 4 else { break }
+            let model = PPUniversalCellViewModel(
+                model: candidate,
+                context: candidate.isFood ? .forFood : .forMarket
+            )
+            guard let url = model.imageURL, !url.isEmpty else { continue }
+            let imageKey = key(for: url)
+            guard !prefetchedImageKeys.contains(imageKey),
+                  prefetchTokens[imageKey] == nil,
+                  prefetchFailures[imageKey] == nil else { continue }
+
+            let token = UUID()
+            prefetchTokens[imageKey] = token
+            if let task = AppRemoteImagePipeline.load(
+                urlString: url,
+                displaySize: targetSize,
+                retryCount: 0,
+                isPrefetch: true,
+                completion: { [weak self] image in
+                    Task { @MainActor in
+                        guard let self,
+                              self.prefetchGeneration == generation,
+                              self.prefetchTokens[imageKey] == token else { return }
+                        self.prefetchTokens.removeValue(forKey: imageKey)
+                        self.imagePrefetchTasks.removeValue(forKey: imageKey)
+                        if image != nil {
+                            if self.prefetchedImageKeys.insert(imageKey).inserted {
+                                self.prefetchOrder.append(imageKey)
+                            }
+                            if self.prefetchOrder.count > 256 {
+                                self.prefetchedImageKeys.remove(self.prefetchOrder.removeFirst())
+                            }
+                        } else {
+                            self.prefetchFailures[imageKey] = Date()
+                        }
+                    }
+                }
+            ) {
+                imagePrefetchTasks[imageKey] = task
+            }
+        }
+    }
+
+    func cancelStorefrontPrefetch() {
+        prefetchGeneration &+= 1
+        imagePrefetchTasks.values.forEach { $0.cancel() }
+        imagePrefetchTasks.removeAll()
+        prefetchTokens.removeAll()
+        prefetchedImageKeys.removeAll()
+        prefetchOrder.removeAll()
+        prefetchFailures.removeAll()
+        lastPrefetchOrdinal = nil
+        prefetchDirection = 1
     }
 
     func refreshCartCount() {
@@ -575,11 +689,13 @@ private struct PPSellerProfileScreen: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.locale) private var locale
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Namespace private var identityTransition
     @State private var compactIdentity = false
     @State private var navigationFrame: CGRect = .zero
     @State private var expandedStory = false
     @State private var storyHeights: [Bool: CGFloat] = [:]
+    @State private var pinterestPartition = PPSellerProfilePinterestPartition()
     @State private var searchText = ""
     @FocusState private var searchFocused: Bool
 
@@ -637,6 +753,12 @@ private struct PPSellerProfileScreen: View {
             expandedStory = false
             compactIdentity = false
             searchFocused = false
+        }
+        .onChange(of: query) { _ in
+            store.cancelStorefrontPrefetch()
+        }
+        .onDisappear {
+            store.cancelStorefrontPrefetch()
         }
         .accessibilityIdentifier("sellerProfileSwiftUIScreen")
     }
@@ -1064,44 +1186,92 @@ private struct PPSellerProfileScreen: View {
                         .foregroundStyle(Color.ppTextSecondary)
                         .accessibilityIdentifier("storefront.searchResults")
                 }
-                let thumbnailSize = marketplaceThumbnailSize(for: width)
-                LazyVGrid(columns: columns(for: width), spacing: PPSpace.md) {
-                    ForEach(items, id: \.accessoryID) { item in
-                        if #available(iOS 16.0, *) {
-                            PPSellerProfileUniversalProductCard(
-                                accessory: item,
-                                delegate: delegate,
-                                thumbnailSize: thumbnailSize
-                            )
-                        } else {
-                            PPSellerProfileCompatibilityProductCard(
-                                accessory: item,
-                                onTap: { delegateItemTap(item) },
-                                onAdd: { delegateQuantityChange(item, quantity: 1) }
-                            )
-                            .id(store.legacyCartIdentity)
+                let columnCount = pinterestColumnCount(for: width)
+                let spacing = PPMarketplaceContentGeometry.mosaicCellSpacing
+                let contentWidth = max(1, min(width, 1080) - (PPSpace.base * 2))
+                let columnWidth = max(
+                    1,
+                    floor((contentWidth - CGFloat(columnCount - 1) * spacing) / CGFloat(columnCount))
+                )
+                let thumbnailSize = marketplaceThumbnailSize(forCardWidth: columnWidth)
+                let columns = pinterestPartition.columns(
+                    items: items,
+                    count: columnCount,
+                    width: columnWidth,
+                    context: "\(store.sellerID)|\(query)|\(dynamicTypeSize)|\(locale.identifier)",
+                    height: { pinterestHeight(for: $0, width: columnWidth) }
+                )
+
+                HStack(alignment: .top, spacing: spacing) {
+                    ForEach(columns.indices, id: \.self) { column in
+                        LazyVStack(spacing: PPMarketplaceContentGeometry.mosaicLineSpacing) {
+                            ForEach(columns[column]) { entry in
+                                let item = entry.item
+                                Group {
+                                    if #available(iOS 16.0, *) {
+                                        PPSellerProfileUniversalProductCard(
+                                            accessory: item,
+                                            delegate: delegate,
+                                            thumbnailSize: thumbnailSize
+                                        )
+                                    } else {
+                                        PPSellerProfileCompatibilityProductCard(
+                                            accessory: item,
+                                            onTap: { delegateItemTap(item) },
+                                            onAdd: { delegateQuantityChange(item, quantity: 1) }
+                                        )
+                                        .id(store.legacyCartIdentity)
+                                    }
+                                }
+                                .accessibilitySortPriority(-Double(entry.sourceIndex))
+                                .onAppear {
+                                    store.prefetchStorefrontImages(
+                                        after: item,
+                                        in: items,
+                                        targetSize: thumbnailSize
+                                    )
+                                }
+                            }
                         }
+                        .frame(width: columnWidth, alignment: .top)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .contain)
             }
         }
     }
 
-    private func columns(for width: CGFloat) -> [GridItem] {
-        let count = dynamicTypeSize.isAccessibilitySize ? 1 : (width >= 700 ? max(2, min(4, Int((width - 32) / 220))) : 2)
-        return Array(repeating: GridItem(.flexible(), spacing: PPSpace.md), count: count)
+    private func pinterestColumnCount(for width: CGFloat) -> Int {
+        PPMarketplaceContentGeometry.mosaicColumnCount(
+            availableWidth: width,
+            horizontalSizeClass: horizontalSizeClass,
+            isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
+        )
     }
 
-    private func marketplaceThumbnailSize(for width: CGFloat) -> CGSize {
-        let columnCount = columns(for: width).count
-        let contentWidth = max(1, min(width, 1080) - (PPSpace.base * 2))
-        let totalSpacing = CGFloat(max(columnCount - 1, 0)) * PPSpace.md
-        let cardWidth = max(1, (contentWidth - totalSpacing) / CGFloat(columnCount))
-        // Match the existing marketplace's bounded decode ladder: enough pixels
-        // for Retina presentation without decoding the full catalog originals.
+    private func marketplaceThumbnailSize(forCardWidth cardWidth: CGFloat) -> CGSize {
+        // Use the same bounded decode ladder as Marketplace Data View.
         let dimension = [CGFloat(256), 384, 512, 768, 1024]
             .first { $0 >= cardWidth * 1.2 } ?? 1024
         return CGSize(width: dimension, height: dimension)
+    }
+
+    private func pinterestHeight(for item: PetAccessory, width: CGFloat) -> CGFloat {
+        let model = PPUniversalCellViewModel(
+            model: item,
+            context: item.isFood ? .forFood : .forMarket
+        )
+        let ratio = model.preferredAspectRatio.isFinite && model.preferredAspectRatio > 0
+            ? min(max(model.preferredAspectRatio, 0.84), 1.20)
+            : 0.90
+        let charsPerLine = max(10, Int(width / (dynamicTypeSize.isAccessibilitySize ? 12 : 8)))
+        let titleLines = max(1, (item.name.count + charsPerLine - 1) / charsPerLine)
+        let lines = dynamicTypeSize.isAccessibilitySize ? titleLines : min(2, titleLines)
+        // Packing is an estimate only; the Universal Cell keeps its own
+        // intrinsic height and is never constrained to this estimate.
+        return width * ratio + (dynamicTypeSize.isAccessibilitySize ? 280 : 132)
+            + CGFloat(lines) * (dynamicTypeSize.isAccessibilitySize ? 32 : 22)
     }
 
     private func number(_ value: Int) -> String { value.formatted(.number.locale(locale)) }
@@ -1296,6 +1466,65 @@ private struct PPSellerProfileScaleButtonStyle: ButtonStyle {
     }
 }
 
+private struct PPSellerProfilePinterestItem: Identifiable {
+    let item: PetAccessory
+    let sourceIndex: Int
+    var id: String { item.accessoryID }
+}
+
+/// Keeps storefront masonry deterministic across SwiftUI updates.
+/// Existing items retain their column when catalogue records are appended.
+private final class PPSellerProfilePinterestPartition {
+    private var geometryKey = ""
+    private var itemIDs: [String] = []
+    private var itemObjects: [ObjectIdentifier] = []
+    private var assignments: [String: Int] = [:]
+    private var cachedColumns: [[PPSellerProfilePinterestItem]] = []
+
+    func columns(
+        items: [PetAccessory],
+        count: Int,
+        width: CGFloat,
+        context: String,
+        height: (PetAccessory) -> CGFloat
+    ) -> [[PPSellerProfilePinterestItem]] {
+        let key = "\(count)|\(width)|\(context)"
+        let incomingIDs = items.map(\.accessoryID)
+        let incomingObjects = items.map { ObjectIdentifier($0) }
+        if geometryKey == key, itemIDs == incomingIDs, itemObjects == incomingObjects {
+            return cachedColumns
+        }
+
+        let extendsCurrentItems = incomingIDs.count >= itemIDs.count &&
+            Array(incomingIDs.prefix(itemIDs.count)) == itemIDs
+        if geometryKey != key || !extendsCurrentItems {
+            assignments.removeAll(keepingCapacity: true)
+        }
+        geometryKey = key
+        itemIDs = incomingIDs
+        itemObjects = incomingObjects
+
+        var columns = Array(repeating: [PPSellerProfilePinterestItem](), count: max(1, count))
+        var heights = Array(repeating: CGFloat.zero, count: max(1, count))
+        for (sourceIndex, item) in items.enumerated() {
+            let proposedHeight = height(item)
+            let safeHeight = proposedHeight.isFinite && proposedHeight > 0
+                ? proposedHeight
+                : width + 160
+            let column = assignments[item.accessoryID] ?? (heights.indices.min {
+                heights[$0] == heights[$1] ? $0 < $1 : heights[$0] < heights[$1]
+            } ?? 0)
+            assignments[item.accessoryID] = column
+            columns[column].append(
+                PPSellerProfilePinterestItem(item: item, sourceIndex: sourceIndex)
+            )
+            heights[column] += safeHeight + PPMarketplaceContentGeometry.mosaicLineSpacing
+        }
+        cachedColumns = columns
+        return columns
+    }
+}
+
 private struct PPSellerProfileItemsState: View {
     let symbol: String
     let title: String
@@ -1346,14 +1575,16 @@ private struct PPSellerProfileUniversalProductCard: View {
             viewModel: viewModel,
             delegate: delegate,
             context: context,
-            layoutMode: .cellLayoutModeVertical,
+            layoutMode: .cellLayoutModePinterest,
             discountMode: .badge,
             imageLoader: nil,
             hideTopBadge: false,
             showsSubtitle: true,
             forceShowsOwnerMenuButton: false,
-            dataViewPresentation: false,
+            dataViewPresentation: true,
             isHomePresentation: false,
+            borderMode: .pordersForHomeView,
+            palette: .purePets,
             onTap: nil,
             onQuantityChange: nil
         )
@@ -1381,7 +1612,7 @@ private struct PPSellerProfileCompatibilityProductCard: View {
                     Color.clear
                 }
             )
-            .frame(height: 122)
+            .aspectRatio(0.90, contentMode: .fit)
             .frame(maxWidth: .infinity)
             .clipped()
             .background(Color.ppSecondarySurface)

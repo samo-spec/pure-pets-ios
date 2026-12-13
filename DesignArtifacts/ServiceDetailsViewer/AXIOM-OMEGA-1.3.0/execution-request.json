@@ -1,0 +1,18 @@
+{
+  "projectRoot": "/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/Pure Pets Users IOS",
+  "platform": "ios",
+  "domain": "ios",
+  "mode": "redesign",
+  "kind": "redesign",
+  "summary": "Redesign the native Service Details Viewer composition, hierarchy, adaptive layout, accessibility and purposeful interactions.",
+  "paths": [
+    "Pure Pets/MainApp/PetsServices/ServiceViewerViewController.swift",
+    "Pure Pets/MainApp/PetsServices/PPServiceViewerScreen.swift",
+    "Pure Pets/MainApp/PetsServices/PPServiceViewerComponents.swift",
+    "Pure Pets/MainApp/PetsServices/PPServiceViewerStore.swift",
+    "Pure Pets/MainApp/PetsServices/PPServiceViewerModels.swift"
+  ],
+  "workspace": "Pure Pets.xcworkspace",
+  "scheme": "Pure Pets",
+  "sourceRevision": "bc72a2569d21c254dde6ba9cdcd088b9fbd0da57"
+}

@@ -1,0 +1,50 @@
+{
+  "platform": "ios",
+  "profile": "OMEGA",
+  "target": "Pure Pets Users iOS — Service Details Viewer",
+  "domain": "Consumer pet-service discovery, provider trust and direct contact",
+  "purpose": "Help a pet owner understand a service, assess provider trust, price and availability, and choose a safe next action.",
+  "primaryOutcome": "Make a confident service decision and contact the provider when the existing account and service rules allow it.",
+  "mode": "redesign",
+  "kind": "redesign",
+  "risk": "medium",
+  "uncertainty": "high",
+  "budgetMinutes": 90,
+  "constraints": [
+    "Target only Pure Pets Users iOS Service Details Viewer.",
+    "Preserve the existing ServiceViewerViewController UIKit host and the current PPServiceViewerScreen SwiftUI presentation owner; do not add a competing owner or migrate architecture.",
+    "Preserve all existing Firestore read/write contracts, collection paths, identifiers, authorization, review transaction, provider eligibility and contact gating.",
+    "Arabic is primary RTL; English is secondary LTR. Preserve mixed-script phone, currency and names.",
+    "Use source-verified Pure Pets design tokens, Beiruti typography and existing image loading components.",
+    "Do not add backend requirements, new dependencies, or new permissions.",
+    "Do not build, test, run, install or launch iOS through CLI, simulator or Xcode GUI during agent work; Xcode build/test remains user-owned."
+  ],
+  "preservedContracts": [
+    "ServiceViewerViewController is the single UIKit presentation/navigation owner.",
+    "PPServiceViewerStore is the single service/auth/review async and state owner.",
+    "Firestore serviceOffers listener and reviews listeners, legacy review compatibility read and pagination remain unchanged.",
+    "Provider account eligibility and contact authorization remain unchanged.",
+    "Call action remains authentication-gated, service-live-gated and contact-data-gated.",
+    "Review sign-in, one-review-per-user transaction, validation, retry, success announcement and retained draft remain unchanged.",
+    "Share, close/pop/dismiss, cached/offline presentation, language-change refresh and listener stop behavior remain unchanged."
+  ],
+  "sourceEvidenceIds": [
+    "ServiceViewerViewController.swift",
+    "PPServiceViewerScreen.swift",
+    "PPServiceViewerComponents.swift",
+    "PPServiceViewerStore.swift",
+    "PPServiceViewerModels.swift",
+    "PurePets-DesignSystem.swift",
+    "ar.lproj/Localizable.strings",
+    "en.lproj/Localizable.strings",
+    "Pure Pets.xcscheme"
+  ],
+  "capabilities": {
+    "modelReasoning": true,
+    "imageInspection": true,
+    "renderer": false,
+    "nativeBuild": false,
+    "deviceRuntime": false,
+    "independentReviewer": false
+  }
+}
