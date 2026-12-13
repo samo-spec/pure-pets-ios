@@ -117,16 +117,18 @@ struct ChatBarView: View {
     var contactEnabled: Bool = false
     var onStickerTap: (PPChatSticker) -> Void = { _ in }
     var onStickerSend: (PPChatSticker, String, @escaping (Result<Void, Error>) -> Void) -> Void = { _, _, completion in
-        completion(.success(()))
+        completion(.failure(NSError(domain: "PPChatComposer", code: 1, userInfo: nil)))
     }
     var onSendAudio: (URL, Double) -> Void
     var onCancelReply: () -> Void = {}
+    var attachedPhoto: UIImage? = nil
+    var onRemovePhoto: () -> Void = {}
+    var onSendPhoto: ((UIImage, String) -> Bool)? = nil
 
     // MARK: - Composer State
 
     @State private var attachmentsExpanded = false
     @State private var stickerPickerPresented = false
-    @Namespace private var composerContinuity
 
     // MARK: - Recording Gesture State
 
@@ -183,7 +185,7 @@ struct ChatBarView: View {
         case .preparing, .recording:
             return true
         case .idle:
-            return !state.thinking && trimmedMessage.isEmpty
+            return !state.thinking && trimmedMessage.isEmpty && attachedPhoto == nil
         case .locked, .paused, .previewing, .failed:
             return false
         }
@@ -262,17 +264,19 @@ struct ChatBarView: View {
     }
 
     private var composerOnAccent: Color {
-        usesMessagingPresentation
-            ? PPChatComposerPalette.messagingOnAccent
-            : .white
+        if usesMessagingPresentation && colorScheme == .dark {
+            // The dark palette uses a light coral primary.
+            return .black
+        }
+        return usesMessagingPresentation ? PPChatComposerPalette.messagingOnAccent : .white
     }
 
     private var recordControlHitSize: CGFloat {
-        usesMessagingPresentation ? 44.0 : VoiceMetrics.controlSize
+        usesMessagingPresentation ? Dock.hit : VoiceMetrics.controlSize
     }
 
     private var voiceActionHitSize: CGFloat {
-        usesMessagingPresentation ? 44.0 : 36.0
+        usesMessagingPresentation ? Dock.hit : 36.0
     }
 
     private var replyCancelHitSize: CGFloat {
@@ -358,31 +362,13 @@ struct ChatBarView: View {
     // MARK: - Body
 
     var body: some View {
-        VStack(spacing: PPSpace.xs) {
-            if state.hasReply {
-                Group {
-                    if usesMessagingPresentation { messagingReplyPreview }
-                    else { replyPreview }
-                }
-                .transition(contentTransition)
+        Group {
+            if usesMessagingPresentation {
+                messagingModularDock
+            } else {
+                assistantComposer
             }
-            if usesMessagingPresentation, attachmentsExpanded, recorder.state == .idle {
-                messagingAttachmentStage
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-            }
-            composerBody
         }
-        .frame(
-            height: usesMessagingPresentation ? nil : containerHeight,
-            alignment: .bottom
-        )
-        .frame(
-            minHeight: usesMessagingPresentation
-                ? (state.hasReply ? expandedComposerHeight : resolvedChatBarHeight)
-                : nil,
-            alignment: .bottom
-        )
-        .animation(stateAnimation, value: state.hasReply)
         .onAppear {
             isViewVisible = true
             if usesMessagingPresentation {
@@ -391,9 +377,33 @@ struct ChatBarView: View {
         }
         .onDisappear {
             isViewVisible = false
+            resetGestureTracking()
+            recorder.cleanup()
+            player.cleanup()
         }
         .onChange(of: state.isFocusedTrigger) { shouldFocus in
             handleFocusRequest(shouldFocus)
+        }
+        .onChange(of: isTextFieldFocused) { focused in
+            if usesMessagingPresentation && focused && attachmentsExpanded {
+                closeAttachments()
+            }
+        }
+        .onChange(of: recorder.state) { newState in
+            handleRecorderStateChange(newState)
+        }
+        .onChange(of: state.voiceEnabled) { enabled in
+            guard !enabled else { return }
+            discardRecording(announce: false)
+        }
+        .onChange(of: state.thinking) { thinking in
+            if thinking { closeAttachments() }
+        }
+        .onChange(of: scenePhase) { phase in
+            guard phase != .active else { return }
+            resetGestureTracking()
+            recorder.handleAppBecameInactive()
+            player.pauseForInterruption()
         }
         .sheet(isPresented: $stickerPickerPresented) {
             if usesMessagingPresentation {
@@ -406,31 +416,22 @@ struct ChatBarView: View {
         }
     }
 
-    private var composerBody: some View {
-        ZStack(alignment: .trailing) {
-            stateContent
-                .transition(contentTransition)
-
-            if showsRecordControl {
-                recordControl
-                    .matchedGeometryEffect(id: "composer.action", in: composerContinuity, properties: usesMessagingPresentation && !reduceMotion ? .frame : [], isSource: trimmedMessage.isEmpty)
-                    .padding(.trailing, PPSpace.sm)
-                    .zIndex(4)
+    private var assistantComposer: some View {
+        VStack(spacing: PPSpace.xs) {
+            if state.hasReply {
+                replyPreview.transition(contentTransition)
             }
-        }
-        // Recording and preview content must never ask the surrounding
-        // messaging VStack for its remaining height. A stable composer frame
-        // prevents the microphone state from becoming a full-screen oval.
-        .frame(
-            height: usesMessagingPresentation
-                ? (recorder.state == .idle ? nil : resolvedChatBarHeight)
-                : chatBarHeight
-        )
-        .frame(minHeight: usesMessagingPresentation ? resolvedChatBarHeight : nil)
-        .background {
-            if usesMessagingPresentation {
-                Color.ppBackground
-            } else {
+
+            ZStack(alignment: .trailing) {
+                assistantStateContent.transition(contentTransition)
+                if showsRecordControl {
+                    recordControl
+                        .padding(.trailing, PPSpace.sm)
+                        .zIndex(4)
+                }
+            }
+            .frame(height: chatBarHeight)
+            .background {
                 RoundedRectangle(cornerRadius: 19, style: .continuous)
                     .fill(Color.ppElevatedSurface)
                     .overlay {
@@ -438,50 +439,11 @@ struct ChatBarView: View {
                             .strokeBorder(Color.ppSurfaceBorder, lineWidth: 1)
                     }
             }
+            .animation(stateAnimation, value: recorder.state)
+            .animation(stateAnimation, value: attachmentsExpanded)
         }
-        .overlay(alignment: .topLeading) {
-            if usesMessagingPresentation {
-                Rectangle()
-                    .fill(Color.ppSurfaceBorder)
-                    .frame(height: 1)
-                    .overlay(alignment: .leading) {
-                        Rectangle()
-                            .fill(composerAccent)
-                            .frame(width: state.hasReply ? 64 : (isTextFieldFocused ? 40 : 20), height: 2)
-                            .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.9), value: isTextFieldFocused)
-                            .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.9), value: state.hasReply)
-                    }
-                    .accessibilityHidden(true)
-            }
-        }
-        .shadow(color: .clear, radius: 0)
-        .animation(stateAnimation, value: recorder.state)
-        .animation(stateAnimation, value: attachmentsExpanded)
-        .onChange(of: recorder.state) { newState in
-            handleRecorderStateChange(newState)
-        }
-        .onChange(of: state.voiceEnabled) { enabled in
-            guard !enabled else { return }
-            discardRecording(announce: false)
-        }
-        .onChange(of: state.thinking) { thinking in
-            if thinking {
-                withAnimation(stateAnimation) {
-                    attachmentsExpanded = false
-                }
-            }
-        }
-        .onChange(of: scenePhase) { phase in
-            guard phase != .active else { return }
-            resetGestureTracking()
-            recorder.handleAppBecameInactive()
-            player.pauseForInterruption()
-        }
-        .onDisappear {
-            resetGestureTracking()
-            recorder.cleanup()
-            player.cleanup()
-        }
+        .frame(height: containerHeight, alignment: .bottom)
+        .animation(stateAnimation, value: state.hasReply)
     }
 
     private var replyPreview: some View {
@@ -492,11 +454,11 @@ struct ChatBarView: View {
 
             VStack(alignment: .leading, spacing: 1.0) {
                 Text(state.replyTitle)
-                    .font(.caption2.weight(.semibold))
+                    .font(.ppBeirutiSemiBold(size: 11, relativeTo: .caption2))
                     .foregroundStyle(Color.ppTextPrimary)
                     .lineLimit(1)
                 Text(state.replySubtitle)
-                    .font(.caption)
+                    .font(.ppBeirutiRegular(size: 12, relativeTo: .caption))
                     .foregroundStyle(Color.ppTextSecondary)
                     .lineLimit(1)
             }
@@ -550,18 +512,11 @@ struct ChatBarView: View {
     }
 
     @ViewBuilder
-    private var stateContent: some View {
+    private var assistantStateContent: some View {
         switch recorder.state {
         case .idle:
-            if usesMessagingPresentation { messagingIdleComposer }
-            else { idleComposer }
-        case .preparing:
-            if usesMessagingPresentation {
-                messagingPreparingComposer
-            } else {
-                activeRecordingComposer
-            }
-        case .recording:
+            idleComposer
+        case .preparing, .recording:
             activeRecordingComposer
         case .locked, .paused:
             lockedRecordingComposer
@@ -572,34 +527,86 @@ struct ChatBarView: View {
         }
     }
 
-    // MARK: - Idle Composer
+    // MARK: - Modular Dock · conversation presentation
 
-    /// The writing edge stays present while tools unfold above it. A draft never
-    /// disappears behind attachment controls and the recorder keeps one owner.
-    private var messagingIdleComposer: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            Button {
-                guard !state.thinking else { return }
-                isTextFieldFocused = false
-                withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.88)) {
-                    attachmentsExpanded.toggle()
-                }
-                UISelectionFeedbackGenerator().selectionChanged()
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 20, weight: .light))
-                    .rotationEffect(.degrees(attachmentsExpanded ? 45 : 0))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+    private enum Dock {
+        static let inset: CGFloat = 6
+        static let hit: CGFloat = 44
+        static let gap: CGFloat = 8
+        static let textInset: CGFloat = 10
+        static let corner: CGFloat = 22
+        static let actionCorner: CGFloat = 16
+    }
+
+    private var dockHasAction: Bool {
+        state.thinking || attachedPhoto != nil || !trimmedMessage.isEmpty || showsRecordControl
+    }
+
+    private var dockControlTransition: AnyTransition {
+        reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.88))
+    }
+
+    /// The draft and the microphone each keep one SwiftUI identity. The lower
+    /// corners stay anchored even when the draft lifts to make room for tools.
+    private var messagingModularDock: some View {
+        VStack(spacing: 0) {
+            if state.hasReply {
+                messagingReplyPreview
+                dockDivider
             }
-            .buttonStyle(.plain)
-            .disabled(state.thinking)
-            .accessibilityLabel(localized(attachmentsExpanded ? "chat_attachment_picker_close" : "chat_attachment_picker_title"))
-            .accessibilityValue(localized(attachmentsExpanded ? "chat_attachment_picker_expanded" : "chat_attachment_picker_collapsed"))
-            .accessibilityIdentifier("pp.chat.composer.attachments")
+            ZStack(alignment: .bottomTrailing) {
+                dockContent
+                    .frame(maxWidth: .infinity, minHeight: textLaneHeight)
+                dockPrimaryAction
+            }
+        }
+        .padding(Dock.inset)
+        .frame(minHeight: resolvedChatBarHeight)
+        .background {
+            RoundedRectangle(cornerRadius: Dock.corner, style: .continuous)
+                .fill(Color.ppElevatedSurface)
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: Dock.corner, style: .continuous)
+                .strokeBorder(
+                    isTextFieldFocused ? composerAccent.opacity(0.56) : composerBorderColor,
+                    lineWidth: 1
+                )
+                .animation(quickAnimation, value: isTextFieldFocused)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
 
+    private var dockDivider: some View {
+        Rectangle()
+            .fill(composerBorderColor)
+            .frame(height: 1)
+            .padding(.horizontal, Dock.textInset)
+            .padding(.bottom, 4)
+            .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private var dockContent: some View {
+        switch recorder.state {
+        case .idle:
+            dockEditor
+        case .preparing:
+            messagingPreparingComposer
+        case .recording, .locked, .paused:
+            dockCapture
+        case .previewing:
+            dockPreview
+        case .failed:
+            dockRecordingFailure
+        }
+    }
+
+    private var dockEditor: some View {
+        VStack(spacing: 0) {
             messagingTextInput
-                .font(.custom("Beiruti-Medium", size: 18, relativeTo: .body))
+                .font(.ppBeirutiMedium(size: 18, relativeTo: .body))
                 .environment(\.layoutDirection, PurePetsMessageTextDirection.resolve(state.message, fallback: layoutDirection))
                 .multilineTextAlignment(.leading)
                 .foregroundStyle(Color.ppTextPrimary)
@@ -608,156 +615,469 @@ struct ChatBarView: View {
                 .disabled(state.thinking)
                 .submitLabel(.send)
                 .onSubmit(submitMessage)
-                .accessibilityLabel(localized("chat_input_placeholder"))
+                .accessibilityLabel(draftPlaceholder)
                 .accessibilityIdentifier("pp.chat.composer.text")
-                .padding(.vertical, 10)
-
-            if state.thinking {
-                ProgressView()
-                    .frame(width: 44, height: 44)
-                    .accessibilityLabel(localized("chat_status_sending"))
-            } else if !trimmedMessage.isEmpty {
-                Button(action: submitMessage) {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(composerOnAccent)
-                        .frame(width: 44, height: 44)
-                        .background(composerAccent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.vertical, 4)
+                .frame(maxWidth: .infinity, minHeight: textLaneHeight)
+                .background {
+                    // Extend the tap area into the field's vertical margins
+                    // without intercepting native cursor or selection gestures.
+                    Button {
+                        isTextFieldFocused = true
+                    } label: {
+                        Color.clear.contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(state.thinking)
+                    .accessibilityHidden(true)
                 }
-                .buttonStyle(PPVoiceActionButtonStyle(reduceMotion: reduceMotion))
-                .matchedGeometryEffect(id: "composer.action", in: composerContinuity, properties: reduceMotion ? [] : .frame, isSource: !trimmedMessage.isEmpty)
-                .accessibilityLabel(localized("chat_send_message"))
-                .accessibilityIdentifier("pp.chat.composer.send")
-                .transition(reduceMotion ? .opacity : .scale(scale: 0.9).combined(with: .opacity))
+                .padding(.leading, attachmentsExpanded ? Dock.textInset : Dock.hit + Dock.gap)
+                .padding(.trailing, attachmentsExpanded || !dockHasAction ? Dock.textInset : Dock.hit + Dock.gap)
+
+            if attachmentsExpanded {
+                dockDivider
+                dockToolStrip
+                    .modifier(PPDockToolEntrance(animation: reduceMotion ? nil : quickAnimation))
+                    .padding(.leading, Dock.hit)
+                    .padding(.trailing, dockHasAction ? Dock.hit : 0)
+                    .transition(.identity)
             }
         }
-        .foregroundStyle(Color.ppTextPrimary)
-        .padding(.trailing, showsRecordControl ? recordControlHitSize + PPSpace.sm : 0)
-        .padding(.vertical, 8)
-        .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.88), value: trimmedMessage.isEmpty)
+        .overlay(alignment: .bottomLeading) {
+            if let attachedPhoto {
+                Button(action: onRemovePhoto) {
+                    Image(uiImage: attachedPhoto)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 38, height: 38)
+                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        .frame(width: Dock.hit, height: Dock.hit)
+                        .overlay(alignment: .topTrailing) {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 17, weight: .semibold))
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(Color.ppElevatedSurface, Color.ppTextPrimary)
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PPVoiceActionButtonStyle(reduceMotion: reduceMotion))
+                .accessibilityLabel(localized("chat_photo_remove_attachment"))
+                .accessibilityIdentifier("pp.chat.composer.removePhoto")
+            } else {
+                dockToolSwitch
+            }
+        }
+        // A height animation here forces the transcript to lay out every frame.
+        // Commit the new height once. Only the switch and action glyphs animate.
+        .animation(nil, value: attachmentsExpanded)
+    }
+
+    private var dockToolSwitch: some View {
+        Button {
+            guard !state.thinking, recorder.state == .idle else { return }
+            isTextFieldFocused = false
+            attachmentsExpanded.toggle()
+            UISelectionFeedbackGenerator().selectionChanged()
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 20, weight: .medium))
+                .rotationEffect(.degrees(attachmentsExpanded ? 45 : 0))
+                .foregroundStyle(attachmentsExpanded ? composerAccent : Color.ppTextPrimary)
+                .frame(width: Dock.hit, height: Dock.hit)
+                .background {
+                    RoundedRectangle(cornerRadius: Dock.actionCorner, style: .continuous)
+                        .fill(composerAccent.opacity(attachmentsExpanded ? 0.10 : 0))
+                }
+                .animation(reduceMotion ? nil : quickAnimation, value: attachmentsExpanded)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PPVoiceActionButtonStyle(reduceMotion: reduceMotion))
+        .disabled(state.thinking)
+        .accessibilityLabel(localized(attachmentsExpanded ? "chat_attachment_picker_close" : "chat_attachment_picker_title"))
+        .accessibilityValue(localized(attachmentsExpanded ? "chat_attachment_picker_expanded" : "chat_attachment_picker_collapsed"))
+        .accessibilityIdentifier("pp.chat.composer.attachments")
+    }
+
+    private var dockPrimaryAction: some View {
+        ZStack {
+            if showsRecordControl {
+                recordControl
+                    .transition(dockControlTransition)
+            } else if recorder.state == .idle {
+                if state.thinking {
+                    ProgressView()
+                        .tint(composerAccent)
+                        .frame(width: Dock.hit, height: Dock.hit)
+                        .accessibilityLabel(localized("chat_status_sending"))
+                } else if attachedPhoto != nil || !trimmedMessage.isEmpty {
+                    dockSendButton(label: attachedPhoto == nil ? "chat_send_message" : "chat_photo_send", action: submitMessage)
+                        .accessibilityIdentifier("pp.chat.composer.send")
+                        .transition(dockControlTransition)
+                }
+            }
+        }
+        .animation(quickAnimation, value: trimmedMessage.isEmpty)
+        .animation(quickAnimation, value: state.thinking)
+    }
+
+    private func dockSendButton(label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: "arrow.up")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(composerOnAccent)
+                .frame(width: Dock.hit, height: Dock.hit)
+                .background(composerAccent, in: RoundedRectangle(cornerRadius: Dock.actionCorner, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PPVoiceActionButtonStyle(reduceMotion: reduceMotion))
+        .accessibilityLabel(localized(label))
+    }
+
+    private var draftPlaceholder: String {
+        localized(attachedPhoto == nil ? "chat_input_placeholder" : "chat_photo_caption")
     }
 
     @ViewBuilder private var messagingTextInput: some View {
         if #available(iOS 16.0, *) {
-            TextField(localized("chat_input_placeholder"), text: $state.message, axis: .vertical)
-                .lineLimit(1...(dynamicTypeSize.isAccessibilitySize ? 2 : 5))
+            TextField(draftPlaceholder, text: $state.message, axis: .vertical)
+                .lineLimit(1...(dynamicTypeSize.isAccessibilitySize ? 2 : (attachmentsExpanded ? 3 : 5)))
         } else {
             // iOS 15 retains its native, horizontally scrolling text field.
-            TextField(localized("chat_input_placeholder"), text: $state.message)
+            TextField(draftPlaceholder, text: $state.message)
         }
     }
 
-    @ViewBuilder private var messagingAttachmentStage: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            ScrollView {
-                messagingAttachmentGrid
-            }
-            .frame(height: 180)
-            .frame(maxWidth: .infinity)
-        } else {
-            // Keep the tools in the composer's measured height. The messaging
-            // screen has a flexible transcript above it; without an explicit
-            // stage height SwiftUI can compress this row behind the composer.
-            messagingAttachmentGrid
-                .frame(height: 120, alignment: .center)
-                .frame(maxWidth: .infinity)
-        }
-    }
-
-    private var messagingAttachmentGrid: some View {
+    // Keep every tool at least 44 pt wide. Large windows can also show
+    // names. A narrow split view can scroll this row without moving the ends.
+    private var dockToolStrip: some View {
         Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 144), spacing: 8)],
-                    spacing: 8
-                ) {
-                    messagingAttachmentButtons
+            if #available(iOS 16.0, *), !dynamicTypeSize.isAccessibilitySize {
+                ViewThatFits(in: .horizontal) {
+                    dockTools(labeled: true)
+                    dockTools(labeled: false)
+                    scrollingDockTools
                 }
             } else {
-                // There are only three or four actions. A regular HStack avoids
-                // lazy-grid measurement while the bottom composer is resizing.
-                HStack(spacing: 8) {
-                    messagingAttachmentButtons
-                }
+                scrollingDockTools
             }
         }
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .center)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, minHeight: Dock.hit)
         .accessibilityIdentifier("pp.chat.composer.tool-stage")
     }
 
+    private var scrollingDockTools: some View {
+        GeometryReader { bounds in
+            ScrollView(.horizontal, showsIndicators: false) {
+                dockTools(labeled: false)
+                    .frame(minWidth: bounds.size.width)
+            }
+        }
+        .frame(height: Dock.hit)
+    }
 
-    @ViewBuilder
-    private var messagingAttachmentButtons: some View {
-        messagingTool("chat_attachment_photo_title", symbol: "camera") { onCameraTap() }
-        messagingTool("chat_stickers_title", symbol: "face.smiling") { stickerPickerPresented = true }
-        messagingTool("chat_attachment_video_title", symbol: "video") { onVideoTap() }
-        if contactEnabled {
-            messagingTool("chat_attachment_contact_title", symbol: "person.crop.rectangle") { onContactTap() }
+    private func dockTools(labeled: Bool) -> some View {
+        HStack(spacing: 0) {
+            messagingTool("chat_attachment_photo_title", symbol: "camera", labeled: labeled) { onCameraTap() }
+            messagingTool("chat_stickers_title", symbol: "face.smiling", labeled: labeled) { stickerPickerPresented = true }
+            messagingTool("chat_attachment_video_title", symbol: "video", labeled: labeled) { onVideoTap() }
+            if contactEnabled {
+                messagingTool("chat_attachment_contact_title", symbol: "person.crop.rectangle", labeled: labeled) { onContactTap() }
+            }
         }
     }
 
-    private func messagingTool(_ key: String, symbol: String, action: @escaping () -> Void) -> some View {
+    private func messagingTool(
+        _ key: String, symbol: String, labeled: Bool, action: @escaping () -> Void
+    ) -> some View {
         Button {
+            guard attachmentsExpanded, recorder.state == .idle, !state.thinking else { return }
             closeAttachments()
-            // Let SwiftUI commit the collapsed composer state before a UIKit
-            // picker or SwiftUI sheet is presented from this button.
+            // Commit the collapsed layout before asking UIKit or the sticker
+            // sheet to present, and discard taps from a departed conversation.
             DispatchQueue.main.async {
+                guard isViewVisible, recorder.state == .idle, !state.thinking else { return }
                 action()
             }
         } label: {
-            VStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Image(systemName: symbol)
-                    .font(.system(size: 24, weight: .light))
-                    .frame(height: 32)
-                    .accessibilityHidden(true)
-                Text(localized(key))
-                    .font(.custom("Beiruti-SemiBold", size: 14, relativeTo: .subheadline))
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 20, weight: .regular))
+                if labeled {
+                    Text(localized(key))
+                        .font(.ppBeirutiSemiBold(size: 15, relativeTo: .subheadline))
+                        .fixedSize(horizontal: true, vertical: false)
+                }
             }
-            .frame(maxWidth: .infinity, minHeight: 64)
-            .padding(.vertical, 8)
+            .padding(.horizontal, labeled ? Dock.gap : 0)
+            .frame(minWidth: Dock.hit, maxWidth: .infinity, minHeight: Dock.hit)
             .contentShape(Rectangle())
         }
         .foregroundStyle(Color.ppTextPrimary)
         .buttonStyle(PPVoiceActionButtonStyle(reduceMotion: reduceMotion))
+        .accessibilityLabel(localized(key))
+        .accessibilityShowsLargeContentViewer {
+            Label(localized(key), systemImage: symbol)
+        }
         .accessibilityIdentifier("pp.chat.tool.\(key)")
     }
 
     private var messagingReplyPreview: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "arrow.turn.down.forward")
-                .font(.system(size: 18, weight: .light))
-                .foregroundStyle(composerAccent)
-                .frame(width: 28, height: 44)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: Dock.gap) {
+            VStack(alignment: .leading, spacing: 1) {
                 Text(state.replyTitle)
-                    .font(.custom("Beiruti-SemiBold", size: 13, relativeTo: .caption))
+                    .font(.ppBeirutiSemiBold(size: 14, relativeTo: .subheadline))
                     .foregroundStyle(composerAccent)
+                    .lineLimit(1)
                 Text(state.replySubtitle)
                     .environment(\.layoutDirection, PurePetsMessageTextDirection.resolve(state.replySubtitle, fallback: layoutDirection))
-                    .font(.custom("Beiruti-Regular", size: 15, relativeTo: .subheadline))
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
+                    .font(.ppBeirutiRegular(size: 15, relativeTo: .subheadline))
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                     .foregroundStyle(Color.ppTextSecondary)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
             .multilineTextAlignment(.leading)
-            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 12)
+            .overlay(alignment: .leading) {
+                Capsule().fill(composerAccent).frame(width: 3).accessibilityHidden(true)
+            }
+            .padding(.vertical, 6)
             .accessibilityElement(children: .combine)
             Button(action: onCancelReply) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .semibold))
-                    .frame(width: 44, height: 44)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .frame(width: Dock.hit, height: Dock.hit)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PPVoiceActionButtonStyle(reduceMotion: reduceMotion))
             .accessibilityLabel(localized("chat_reply_cancel"))
         }
+        .padding(.leading, Dock.textInset)
+        .padding(.bottom, 4)
         .accessibilityIdentifier("pp.chat.composer.reply")
     }
+
+    // MARK: - Modular Dock · voice
+
+    private var dockCapture: some View {
+        let held = recorder.state == .recording
+        let paused = recorder.state == .paused
+        return VStack(spacing: 0) {
+            HStack(spacing: Dock.gap) {
+                recordingStatusDot
+                Text(formatDuration(recorder.duration))
+                    .font(.ppBeirutiSemiBold(size: 16, relativeTo: .subheadline))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(1)
+                PPVoiceWaveformView(
+                    levels: Array(recorder.levels.suffix(VoiceMetrics.lockedWaveformCount)),
+                    tint: paused ? Color.ppTextSecondary : composerAccent,
+                    isActive: !paused
+                )
+                // Fixed-width waveform bars yield to the timer on narrow screens.
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
+                .frame(height: 38)
+                .clipped()
+                .accessibilityHidden(true)
+            }
+            .frame(minHeight: Dock.hit)
+            .padding(.horizontal, Dock.textInset)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(localized(recordControlStatusKey))
+            .accessibilityValue(formatDuration(recorder.duration))
+
+            dockDivider
+            if held {
+                recordingGuidance
+                    .frame(maxWidth: .infinity, minHeight: Dock.hit, alignment: .leading)
+                    .padding(.leading, Dock.textInset)
+                    .padding(.trailing, Dock.hit + Dock.gap)
+            } else {
+                HStack(spacing: Dock.gap) {
+                    dockDiscard
+                    dockTransportButton(
+                        symbol: paused ? "mic.fill" : "pause.fill",
+                        key: paused ? "voice_resume" : "voice_pause",
+                        action: toggleRecordingPause
+                    )
+                    Button(action: finishForPreview) {
+                        Image(systemName: "stop.fill")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(composerAccent)
+                            .frame(width: Dock.hit, height: Dock.hit)
+                            .background(composerAccent.opacity(0.10), in: RoundedRectangle(cornerRadius: Dock.actionCorner, style: .continuous))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PPVoiceActionButtonStyle(reduceMotion: reduceMotion))
+                    .accessibilityLabel(localized("voice_preview"))
+                }
+            }
+        }
+    }
+
+    private var dockPreview: some View {
+        VStack(spacing: 0) {
+            // The seek track already converts physical X to logical progress.
+            // Give it one coordinate system to avoid mirroring twice in RTL.
+            if dynamicTypeSize.isAccessibilitySize {
+                dockPreviewTime
+                dockSeekTrack
+            } else {
+                HStack(spacing: Dock.gap) {
+                    dockPreviewTime
+                    dockSeekTrack
+                }
+            }
+            dockDivider
+            HStack(spacing: Dock.gap) {
+                dockDiscard
+                dockTransportButton(
+                    symbol: player.isPlaying ? "pause.fill" : "play.fill",
+                    key: player.isPlaying ? "voice_pause" : "voice_play",
+                    failed: player.playbackFailed,
+                    action: togglePreviewPlayback
+                )
+                dockSendButton(label: "voice_send", action: commitRecordingForSend)
+                    .disabled(state.thinking)
+            }
+        }
+    }
+
+    private var dockSeekTrack: some View {
+        previewProgressTrack
+            .environment(\.layoutDirection, .leftToRight)
+            .frame(minWidth: Dock.hit, maxWidth: .infinity)
+            .padding(.horizontal, Dock.textInset)
+    }
+
+    private var dockPreviewTime: some View {
+        Text(previewTimeDescription)
+            .font(.ppBeirutiMedium(size: 15, relativeTo: .subheadline))
+            .monospacedDigit()
+            .foregroundStyle(Color.ppTextSecondary)
+            .lineLimit(1)
+            .padding(.leading, Dock.textInset)
+            .layoutPriority(1)
+            .accessibilityHidden(true)
+    }
+
+    private var previewTimeDescription: String {
+        String(format: "%@ / %@", formatDuration(player.currentTime),
+               formatDuration(max(player.duration, recorder.duration)))
+    }
+
+    private var dockDiscard: some View {
+        Button {
+            discardRecording(announce: true)
+        } label: {
+            Image(systemName: "trash")
+                .font(.system(size: 18, weight: .regular))
+                .foregroundStyle(Color.ppTextSecondary)
+                .frame(width: Dock.hit, height: Dock.hit)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PPVoiceActionButtonStyle(reduceMotion: reduceMotion))
+        .accessibilityLabel(localized("voice_discard"))
+    }
+
+    private func dockTransportButton(
+        symbol: String, key: String, failed: Bool = false, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: Dock.gap) {
+                Image(systemName: symbol)
+                    .font(.system(size: 16, weight: .semibold))
+                if !dynamicTypeSize.isAccessibilitySize {
+                    Text(localized(key))
+                        .font(.ppBeirutiSemiBold(size: 16, relativeTo: .body))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                }
+            }
+            .foregroundStyle(failed ? Color.ppError : Color.ppTextPrimary)
+            .frame(maxWidth: .infinity, minHeight: Dock.hit)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PPVoiceActionButtonStyle(reduceMotion: reduceMotion))
+        .accessibilityLabel(localized(key))
+        .accessibilityShowsLargeContentViewer { Label(localized(key), systemImage: symbol) }
+    }
+
+    private var dockRecordingFailure: some View {
+        let denied = recorder.failure == .permissionDenied
+        return VStack(spacing: 0) {
+            Text(localized(failureLocalizationKey))
+                .font(.ppBeirutiMedium(size: 16, relativeTo: .body))
+                .foregroundStyle(Color.ppTextPrimary)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Dock.textInset)
+                .padding(.vertical, Dock.gap)
+            dockDivider
+            HStack(spacing: Dock.gap) {
+                Button {
+                    if denied {
+                        openMicrophoneSettings()
+                    } else {
+                        recorder.resetFailure()
+                    }
+                } label: {
+                    Text(localized(denied ? "voice_open_settings" : "voice_retry"))
+                        .font(.ppBeirutiSemiBold(size: 16, relativeTo: .body))
+                        .foregroundStyle(composerAccent)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, Dock.textInset)
+                        .frame(maxWidth: .infinity, minHeight: Dock.hit, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PPVoiceActionButtonStyle(reduceMotion: reduceMotion))
+                Button {
+                    recorder.resetFailure()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color.ppTextSecondary)
+                        .frame(width: Dock.hit, height: Dock.hit)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PPVoiceActionButtonStyle(reduceMotion: reduceMotion))
+                .accessibilityLabel(localized("voice_dismiss"))
+            }
+        }
+    }
+
+    private func openMicrophoneSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        openURL(url)
+    }
+
+    private func toggleRecordingPause() {
+        if recorder.state == .paused {
+            recorder.resumeRecording()
+        } else if recorder.state == .locked {
+            recorder.pauseRecording()
+        }
+    }
+
+    private func finishForPreview() {
+        player.cleanup()
+        _ = recorder.stopAndPreview()
+    }
+
+    private func togglePreviewPlayback() {
+        guard let url = recorder.recordingURL else { return }
+        if player.isPlaying {
+            player.pausePlayback()
+        } else {
+            player.startPlayback(url: url)
+        }
+    }
+
+    // MARK: - Assistant editor
 
     private var idleComposer: some View {
         HStack(spacing: PPSpace.xs) {
@@ -859,13 +1179,7 @@ struct ChatBarView: View {
                 localized("chat_input_placeholder"),
                 text: $state.message
             )
-            .font(
-                .custom(
-                    "Beiruti-Medium",
-                    size: 16.0,
-                    relativeTo: .body
-                )
-            )
+            .font(.ppBeirutiMedium(size: 16, relativeTo: .body))
             .focused($isTextFieldFocused)
             .foregroundStyle(Color.ppTextPrimary)
             .tint(composerAccent)
@@ -922,20 +1236,15 @@ struct ChatBarView: View {
                 .accessibilityHidden(true)
 
             Text(localized("voice_preparing"))
-                .font(
-                    .custom(
-                        "Beiruti-Medium",
-                        size: 14.0,
-                        relativeTo: .subheadline
-                    )
-                )
+                .font(.ppBeirutiMedium(size: 14, relativeTo: .subheadline))
                 .foregroundStyle(Color.ppTextSecondary)
-                .lineLimit(1)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
 
             Spacer(minLength: 0)
         }
-        .padding(.leading, PPSpace.md)
-        .padding(.trailing, recordControlHitSize + PPSpace.lg)
+        .padding(.leading, Dock.textInset)
+        .padding(.trailing, recordControlHitSize + Dock.gap)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
     }
@@ -944,13 +1253,7 @@ struct ChatBarView: View {
         HStack(spacing: PPSpace.sm) {
             if recorder.state == .preparing {
                 Text(localized("voice_preparing"))
-                    .font(
-                        .custom(
-                            "Beiruti-Medium",
-                            size: 15.0,
-                            relativeTo: .subheadline
-                        )
-                    )
+                    .font(.ppBeirutiMedium(size: 15, relativeTo: .subheadline))
                     .foregroundStyle(Color.ppTextSecondary)
 
                 Spacer(minLength: 0.0)
@@ -958,13 +1261,7 @@ struct ChatBarView: View {
                 recordingStatusDot
 
                 Text(formatDuration(recorder.duration))
-                    .font(
-                        .custom(
-                            "Beiruti-Medium",
-                            size: 14.0,
-                            relativeTo: .caption
-                        )
-                    )
+                    .font(.ppBeirutiMedium(size: 14, relativeTo: .caption))
                     .monospacedDigit()
                     .foregroundStyle(Color.ppError)
                     .frame(minWidth: 38.0, alignment: .leading)
@@ -1019,18 +1316,12 @@ struct ChatBarView: View {
             .font(.system(size: 12.0, weight: .semibold))
 
             Text(localized(textKey))
-                .font(
-                    .custom(
-                        "Beiruti-Medium",
-                        size: 13.0,
-                        relativeTo: .caption
-                    )
-                )
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 1 : 2)
+                .font(.ppBeirutiMedium(size: 13, relativeTo: .caption))
+                .lineLimit(usesMessagingPresentation ? nil : (dynamicTypeSize.isAccessibilitySize ? 1 : 2))
                 .multilineTextAlignment(.leading)
         }
         .foregroundStyle(color)
-        .frame(maxWidth: 118.0, alignment: .trailing)
+        .frame(maxWidth: usesMessagingPresentation ? .infinity : 118.0, alignment: usesMessagingPresentation ? .leading : .trailing)
         .offset(
             x: cancelVisualDirection * min(cancelProgress, 1.0) * 5.0,
             y: -min(lockProgress, 1.0) * 3.0
@@ -1060,13 +1351,7 @@ struct ChatBarView: View {
                 }
 
                 Text(formatDuration(recorder.duration))
-                    .font(
-                        .custom(
-                            "Beiruti-Medium",
-                            size: 14.0,
-                            relativeTo: .caption
-                        )
-                    )
+                    .font(.ppBeirutiMedium(size: 14, relativeTo: .caption))
                     .monospacedDigit()
                     .foregroundStyle(
                         recorder.state == .paused
@@ -1103,11 +1388,7 @@ struct ChatBarView: View {
                         : "voice_pause"
                 )
             ) {
-                if recorder.state == .paused {
-                    recorder.resumeRecording()
-                } else {
-                    recorder.pauseRecording()
-                }
+                toggleRecordingPause()
             }
 
             voiceActionButton(
@@ -1116,8 +1397,7 @@ struct ChatBarView: View {
                 background: Color.ppWarning.opacity(0.11),
                 accessibilityLabel: localized("voice_preview")
             ) {
-                player.cleanup()
-                _ = recorder.stopAndPreview()
+                finishForPreview()
             }
         }
         .padding(.horizontal, PPSpace.sm)
@@ -1153,34 +1433,15 @@ struct ChatBarView: View {
                         : "voice_play"
                 )
             ) {
-                guard let url = recorder.recordingURL else { return }
-                if player.isPlaying {
-                    player.pausePlayback()
-                } else {
-                    player.startPlayback(url: url)
-                }
+                togglePreviewPlayback()
             }
 
             VStack(spacing: 1.0) {
                 previewProgressTrack
                     .padding(.horizontal, 14.0)
 
-                Text(
-                    String(
-                        format: "%@ / %@",
-                        formatDuration(player.currentTime),
-                        formatDuration(
-                            max(player.duration, recorder.duration)
-                        )
-                    )
-                )
-                .font(
-                    .custom(
-                        "Beiruti-Medium",
-                        size: 11.5,
-                        relativeTo: .caption2
-                    )
-                )
+                Text(previewTimeDescription)
+                .font(.ppBeirutiMedium(size: 11.5, relativeTo: .caption2))
                 .monospacedDigit()
                 .foregroundStyle(Color.ppTextTertiary)
             }
@@ -1242,16 +1503,10 @@ struct ChatBarView: View {
                     }
             )
         }
-        .frame(height: 30.0)
+        .frame(height: usesMessagingPresentation ? Dock.hit : 30.0)
         .accessibilityElement()
         .accessibilityLabel(localized("voice_preview_progress"))
-        .accessibilityValue(
-            String(
-                format: "%@ / %@",
-                formatDuration(player.currentTime),
-                formatDuration(max(player.duration, recorder.duration))
-            )
-        )
+        .accessibilityValue(previewTimeDescription)
         .accessibilityAdjustableAction { direction in
             let total = max(player.duration, recorder.duration)
             guard total > 0.0 else { return }
@@ -1277,13 +1532,7 @@ struct ChatBarView: View {
                 .accessibilityHidden(true)
 
             Text(localized(failureLocalizationKey))
-                .font(
-                    .custom(
-                        "Beiruti-Medium",
-                        size: 13.0,
-                        relativeTo: .subheadline
-                    )
-                )
+                .font(.ppBeirutiMedium(size: 13, relativeTo: .subheadline))
                 .foregroundStyle(Color.ppTextPrimary)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
@@ -1296,12 +1545,7 @@ struct ChatBarView: View {
                     background: composerAccent.opacity(0.10),
                     accessibilityLabel: localized("voice_open_settings")
                 ) {
-                    guard let url = URL(
-                        string: UIApplication.openSettingsURLString
-                    ) else {
-                        return
-                    }
-                    openURL(url)
+                    openMicrophoneSettings()
                 }
             } else {
                 voiceActionButton(
@@ -1356,19 +1600,13 @@ struct ChatBarView: View {
                     .opacity(recorder.state == .preparing ? 0.52 : 1.0)
             }
 
-            Circle()
-                .fill(
-                    active
-                    ? controlColor
-                    : controlColor.opacity(0.11)
-                )
-                .overlay {
-                    Circle()
-                        .strokeBorder(
-                            controlColor.opacity(active ? 0.36 : 0.15),
-                            lineWidth: 0.0
-                        )
-                }
+            if usesMessagingPresentation && !active {
+                RoundedRectangle(cornerRadius: Dock.actionCorner, style: .continuous)
+                    .fill(controlColor.opacity(0.10))
+            } else {
+                Circle()
+                    .fill(active ? controlColor : controlColor.opacity(0.11))
+            }
 
             if recorder.state == .preparing {
                 Image(systemName: voiceSymbol(.preparing))
@@ -1408,10 +1646,10 @@ struct ChatBarView: View {
             }
         }
         .frame(
-            width: VoiceMetrics.controlSize,
-            height: VoiceMetrics.controlSize
+            width: active ? VoiceMetrics.controlSize : recordControlHitSize,
+            height: active ? VoiceMetrics.controlSize : recordControlHitSize
         )
-        .scaleEffect(pressedScale * audioScale)
+        .scaleEffect(reduceMotion ? 1.0 : pressedScale * audioScale)
         .offset(
             x: cancelVisualDirection * min(cancelProgress, 1.0) * 9.0,
             y: -min(lockProgress, 1.0) * 8.0
@@ -1420,7 +1658,7 @@ struct ChatBarView: View {
             width: recordControlHitSize,
             height: recordControlHitSize
         )
-        .contentShape(Circle())
+        .contentShape(RoundedRectangle(cornerRadius: usesMessagingPresentation ? 0 : VoiceMetrics.controlSize / 2))
         .gesture(recordingGesture)
         .animation(quickAnimation, value: recordingGestureActive)
         .animation(quickAnimation, value: recorder.state)
@@ -1590,9 +1828,7 @@ struct ChatBarView: View {
 
         player.cleanup()
         isTextFieldFocused = false
-        withAnimation(stateAnimation) {
-            attachmentsExpanded = false
-        }
+        closeAttachments()
 
         recordingGestureActive = true
         recordingPressBeganAt = Date()
@@ -1616,7 +1852,8 @@ struct ChatBarView: View {
     }
 
     private func beginAccessibleLockedRecording() {
-        guard recorder.state == .idle || recorder.state == .failed else {
+        guard state.voiceEnabled, !state.thinking,
+              recorder.state == .idle || recorder.state == .failed else {
             return
         }
 
@@ -1625,9 +1862,7 @@ struct ChatBarView: View {
         }
 
         isTextFieldFocused = false
-        withAnimation(stateAnimation) {
-            attachmentsExpanded = false
-        }
+        closeAttachments()
         pendingLockAfterPreparation = true
 
         recorder.startRecording { started in
@@ -1802,8 +2037,12 @@ struct ChatBarView: View {
     // MARK: - Text / Attachment Actions
 
     private func closeAttachments() {
-        withAnimation(stateAnimation) {
+        if usesMessagingPresentation {
             attachmentsExpanded = false
+        } else {
+            withAnimation(stateAnimation) {
+                attachmentsExpanded = false
+            }
         }
     }
 
@@ -1819,9 +2058,7 @@ struct ChatBarView: View {
             return
         }
 
-        withAnimation(stateAnimation) {
-            attachmentsExpanded = false
-        }
+        closeAttachments()
         DispatchQueue.main.async {
             guard isViewVisible,
                   state.isFocusedTrigger,
@@ -1836,8 +2073,15 @@ struct ChatBarView: View {
     }
 
     private func submitMessage() {
-        guard !state.thinking, !trimmedMessage.isEmpty else { return }
-        onSendText(trimmedMessage)
+        guard !state.thinking else { return }
+        if let photo = attachedPhoto, usesMessagingPresentation {
+            // Preserve the draft and reply until the host accepts the whole message.
+            guard onSendPhoto?(photo, trimmedMessage) == true else { return }
+        } else {
+            guard !trimmedMessage.isEmpty else { return }
+            onSendText(trimmedMessage)
+        }
+        if usesMessagingPresentation { closeAttachments() }
         state.message = ""
         if usesMessagingPresentation {
             UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.65)
@@ -1866,6 +2110,23 @@ struct ChatBarView: View {
 }
 
 // MARK: - Supporting Motion Components
+
+/// Keep the entrance local to the inserted tool strip. The outer dock
+/// never interpolates its measured height or moves a pressed microphone.
+private struct PPDockToolEntrance: ViewModifier {
+    let animation: Animation?
+    @Environment(\.layoutDirection) private var direction
+    @State private var appeared = false
+
+    func body(content: Content) -> some View {
+        let settled = appeared || animation == nil
+        content
+            .opacity(settled ? 1 : 0.45)
+            .offset(x: settled ? 0 : (direction == .rightToLeft ? 6 : -6))
+            .animation(animation, value: appeared)
+            .onAppear { appeared = true }
+    }
+}
 
 private struct PPVoiceActionButtonStyle: ButtonStyle {
     let reduceMotion: Bool
@@ -1939,7 +2200,24 @@ private struct PPVoiceRecordingDot: View {
     }
 }
 
-#Preview {
+#Preview("Modular Dock") {
+    ChatBarView(
+        state: PPNovaChatBarState(),
+        presentation: .messaging,
+        onSendText: { _ in },
+        onCameraTap: {},
+        onVideoTap: {},
+        onContactTap: {},
+        contactEnabled: true,
+        onSendAudio: { _, _ in }
+    )
+    .fixedSize(horizontal: false, vertical: true)
+    .padding(.horizontal, 20)
+    .padding(.vertical, 8)
+    .background(Color.ppBackground)
+}
+
+#Preview("Nova") {
     ChatBarView(
         state: PPNovaChatBarState(),
         onSendText: { _ in },

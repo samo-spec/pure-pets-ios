@@ -1,0 +1,10 @@
+{
+  "sha256": {
+    "chatMessages": "8a4b46dbf38967fa5738591b5e2f2ee1088ca891d67f5253e1b560b83b92ca73",
+    "supportChatLifecycle": "0bc09a4818a45d948c05d5b98e78345c29fffe25118176f532ca7dbf17cd3dfe",
+    "chatMessageEdit": null,
+    "tests/chatMessages.test": "efd5ab367d9befa535415e4ddd9950369f369cdfc241dd63194a023c609a79af",
+    "tests/supportChatLifecycle.test": "c9afa85e99da86a15fd1d208bd0dc8f531358b1926cd1fab1a0e5d564234c03d"
+  },
+  "revision": "cb4c24256c43b62f8e940755f1bd5eb9b0544daa"
+}

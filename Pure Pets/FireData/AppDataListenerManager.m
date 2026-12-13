@@ -445,7 +445,8 @@ static NSString *PPListenerSafeIdentifierString(id obj)
     // ARCHIVE
     // ------------------------------------------------------------
     self.archiveListener =
-    [[db collectionWithPath:@"ArchiveCol"]
+    [[[db collectionWithPath:@"ArchiveCol"]
+      queryWhereField:@"archiveOwnerID" isEqualTo:resolvedUserID]
      addSnapshotListener:^(FIRQuerySnapshot *snapshot, NSError *error) {
 
         if (error) {

@@ -1,0 +1,63 @@
+{
+  "revision": "c036a2f399e03105cda3dc091665aec0bc521f64",
+  "activeHost": "PPMessagingSwiftUIHostController via MessagingScreenVC",
+  "files": [
+    {
+      "file": "MyFrames/PurePetsMessaging/Sources/PurePetsMessagingUI/Components/ConversationPassageRow.swift",
+      "original": "e0987bab6fcc0ee2d18672edb68cfa104e1fdab3615b70e5c1e2d6d167b6c0a0"
+    },
+    {
+      "file": "MyFrames/PurePetsMessaging/Sources/PurePetsMessagingUI/Components/ReplyReferenceView.swift",
+      "original": "255882add49bd3fdb5476f7a65eae0c4c68962121b4c1ce6c60dbc0956df55f7"
+    },
+    {
+      "file": "MyFrames/PurePetsMessaging/Sources/PurePetsMessagingUI/Renderers/ImageMessageView.swift",
+      "original": "40323060594212b7862b15f62809bfbba43129b867b264f9ef980353fbbf842d"
+    },
+    {
+      "file": "MyFrames/PurePetsMessaging/Sources/PurePetsMessagingCore/MessageModels.swift",
+      "original": "4e750c33b1adc06b2a404568d8c6259afb2e7de136c9e637b719765d39e72d44"
+    },
+    {
+      "file": "MyFrames/PurePetsMessaging/Sources/PurePetsMessagingUI/Components/DeliveryStatusView.swift",
+      "original": "c952dafd397806efddbe8c38d22a3b41b3006b94402adccd5f80628e0731c849"
+    },
+    {
+      "file": "Pure Pets/MainApp/NewChats/SwiftUI/PPMessagingScreen.swift",
+      "original": "507ed7c593a2382f156e670d7df7d27d5c382cdf656e0182e686cba6e57a0685"
+    },
+    {
+      "file": "Pure Pets/MainApp/NewChats/SwiftUI/MessagingScreenVC.swift",
+      "original": "9080752e53912c5b9cbf055a59f86d726426732f70500e9ac8e07034b2cdf896"
+    },
+    {
+      "file": "Pure Pets/MainApp/NewChats/ChManager.m",
+      "original": "1ac75d74843eb4ad0d3afa96000ccf051db98cc82e0bded1094a003c5515f595"
+    },
+    {
+      "file": "Pure Pets/MainApp/NewChats/ChManager.h",
+      "original": "fc5b0479d93ed87f1988adf7022bcc693db67dc3e66f41932cee6173189f4141"
+    },
+    {
+      "file": "Pure Pets/MainApp/GEMENI/ChatBarView.swift",
+      "original": "934d98f2a16318c0bac6e6650aaf14915076ff4f15e4246ae92c1a9912b7c3ea"
+    },
+    {
+      "file": "Pure Pets/ar.lproj/Localizable.strings",
+      "original": "794e78d9f826c113b187f2436526f62fcf0c4e30ccd302b929c495fd22730f0e"
+    },
+    {
+      "file": "Pure Pets/en.lproj/Localizable.strings",
+      "original": "05c559acabea513a9db8675bb8ed8e9b2408672f4f0050d978241b1eb6bb78fb"
+    },
+    {
+      "file": "Pure Pets/MainApp/NewChats/ChatMessageModel.m",
+      "original": "f1b2831d7554acda7c1fe665283aace752b7b302952ff4973f966ef45f40911a"
+    },
+    {
+      "file": "Pure Pets/MainApp/NewChats/ChatMessageModel.h",
+      "original": null
+    }
+  ],
+  "note": "Initial inspected working tree contained existing changes. Additional media work was observed while integrating. The digests are reference snapshots, not attribution."
+}

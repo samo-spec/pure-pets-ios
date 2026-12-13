@@ -1,0 +1,92 @@
+{
+  "files": [
+    {
+      "file": "MyFrames/PurePetsMessaging/Sources/PurePetsMessagingUI/Components/ConversationPassageRow.swift",
+      "original": "e0987bab6fcc0ee2d18672edb68cfa104e1fdab3615b70e5c1e2d6d167b6c0a0",
+      "current": "e1b2cb95aa7ae5de9689f463bf3269cc642b022edcee3d1737d30072dc41052e"
+    },
+    {
+      "file": "MyFrames/PurePetsMessaging/Sources/PurePetsMessagingUI/Components/ReplyReferenceView.swift",
+      "original": "255882add49bd3fdb5476f7a65eae0c4c68962121b4c1ce6c60dbc0956df55f7",
+      "current": "b14716745d288273e2aefe17c1a6d0f1a1c0b662d727837407cfb1049a6fb64c"
+    },
+    {
+      "file": "MyFrames/PurePetsMessaging/Sources/PurePetsMessagingUI/Renderers/ImageMessageView.swift",
+      "original": "40323060594212b7862b15f62809bfbba43129b867b264f9ef980353fbbf842d",
+      "current": "b20f2c81b626a5836d22b0b34060785451b9d68c8a56ff4899fadf83fb1d4924"
+    },
+    {
+      "file": "MyFrames/PurePetsMessaging/Sources/PurePetsMessagingCore/MessageModels.swift",
+      "original": "4e750c33b1adc06b2a404568d8c6259afb2e7de136c9e637b719765d39e72d44",
+      "current": "65058a414afc224cc0e11bf69c186540fba4ebef87c302c729bcfcc57321d557"
+    },
+    {
+      "file": "MyFrames/PurePetsMessaging/Sources/PurePetsMessagingUI/Components/DeliveryStatusView.swift",
+      "original": "c952dafd397806efddbe8c38d22a3b41b3006b94402adccd5f80628e0731c849",
+      "current": "a3c4fe1a54c932dda60767f31579607f008b81255756a75e6e922e677d3b0b53"
+    },
+    {
+      "file": "Pure Pets/MainApp/NewChats/SwiftUI/PPMessagingScreen.swift",
+      "original": "507ed7c593a2382f156e670d7df7d27d5c382cdf656e0182e686cba6e57a0685",
+      "current": "b18b7a16c5de72d724c37ac23b54d22502988cc7a97ee26ca785db49d7ccdce0"
+    },
+    {
+      "file": "Pure Pets/MainApp/NewChats/SwiftUI/MessagingScreenVC.swift",
+      "original": "9080752e53912c5b9cbf055a59f86d726426732f70500e9ac8e07034b2cdf896",
+      "current": "905d864b5a78dd449d4eebae10d7b50cbce2426f66a1373d870cabb5af89cb0c"
+    },
+    {
+      "file": "Pure Pets/MainApp/NewChats/ChManager.m",
+      "original": "1ac75d74843eb4ad0d3afa96000ccf051db98cc82e0bded1094a003c5515f595",
+      "current": "a227d363257744687535f9018da1ff1112df5d53e54e61fdc8e8b5771058610e"
+    },
+    {
+      "file": "Pure Pets/MainApp/NewChats/ChManager.h",
+      "original": "fc5b0479d93ed87f1988adf7022bcc693db67dc3e66f41932cee6173189f4141",
+      "current": "1df38b15d2dce46226d7f6dd7a1032acdb78f22365f46e045dd1efb51254b259"
+    },
+    {
+      "file": "Pure Pets/MainApp/GEMENI/ChatBarView.swift",
+      "original": "934d98f2a16318c0bac6e6650aaf14915076ff4f15e4246ae92c1a9912b7c3ea",
+      "current": "cd46429f4d521f77df3e76c3c1316002c461854a8f613f50c3d0edff09a6af83"
+    },
+    {
+      "file": "Pure Pets/ar.lproj/Localizable.strings",
+      "original": "794e78d9f826c113b187f2436526f62fcf0c4e30ccd302b929c495fd22730f0e",
+      "current": "d38b3838f5731924442bf5b29257cf940627aba438f8c4b8739a6b954226d191"
+    },
+    {
+      "file": "Pure Pets/en.lproj/Localizable.strings",
+      "original": "05c559acabea513a9db8675bb8ed8e9b2408672f4f0050d978241b1eb6bb78fb",
+      "current": "8c2c5a65ea5f608d56e6178cdd06b3eb3fafc17d6b3e1a48125d76e3022da682"
+    },
+    {
+      "file": "Pure Pets/MainApp/NewChats/ChatMessageModel.m",
+      "original": "f1b2831d7554acda7c1fe665283aace752b7b302952ff4973f966ef45f40911a",
+      "current": "213a78360a0da5431e8239f8842b28d0815479af6b250c93b17afbb7858639ee"
+    },
+    {
+      "file": "Pure Pets/MainApp/NewChats/ChatMessageModel.h",
+      "original": null,
+      "current": "fc85de77efe10f53ea5d30bcf1146e732af652eb690073fb9af2de0adc147fdc"
+    }
+  ],
+  "summary": [
+    "16\t5\tMyFrames/PurePetsMessaging/Sources/PurePetsMessagingCore/MessageModels.swift",
+    "220\t109\tMyFrames/PurePetsMessaging/Sources/PurePetsMessagingUI/Components/ConversationPassageRow.swift",
+    "10\t1\tMyFrames/PurePetsMessaging/Sources/PurePetsMessagingUI/Components/DeliveryStatusView.swift",
+    "43\t79\tMyFrames/PurePetsMessaging/Sources/PurePetsMessagingUI/Components/ReplyReferenceView.swift",
+    "45\t45\tMyFrames/PurePetsMessaging/Sources/PurePetsMessagingUI/Renderers/ImageMessageView.swift",
+    "618\t292\tPure Pets/MainApp/GEMENI/ChatBarView.swift",
+    "7\t0\tPure Pets/MainApp/NewChats/ChManager.h",
+    "332\t148\tPure Pets/MainApp/NewChats/ChManager.m",
+    "2\t0\tPure Pets/MainApp/NewChats/ChatMessageModel.h",
+    "14\t0\tPure Pets/MainApp/NewChats/ChatMessageModel.m",
+    "311\t82\tPure Pets/MainApp/NewChats/SwiftUI/MessagingScreenVC.swift",
+    "414\t138\tPure Pets/MainApp/NewChats/SwiftUI/PPMessagingScreen.swift",
+    "17\t0\tPure Pets/ar.lproj/Localizable.strings",
+    "17\t0\tPure Pets/en.lproj/Localizable.strings"
+  ],
+  "packageDiff": "d018967b3712d7c2d3e5c7ddb41333e8ca093e69b4322f9ded5cb80783ab7b08",
+  "qualification": "Working-tree totals include previously modified and concurrently changed files. Only the messaging package diff is reproduced separately."
+}

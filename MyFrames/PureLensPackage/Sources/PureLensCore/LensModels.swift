@@ -211,6 +211,118 @@ public enum LensAnimalClassificationTaxonomy {
             || species(for: identifier) != nil
     }
 
+    /// True for a recognized bird identity, including its family and species labels.
+    public static func isBirdIdentity(_ value: String) -> Bool {
+        let normalized = canonicalBirdIdentity(value).replacingOccurrences(of: " ", with: "_")
+        let mappedSpecies = species(for: value) ?? ""
+        return ["bird", "birds", "avian", "aves"].contains(normalized)
+            || animalGroupsByIdentifier[normalized] == "bird"
+            || mappedSpecies.caseInsensitiveCompare("bird") == .orderedSame
+    }
+
+    /// Broad avian labels are useful category hints, but are not precise enough
+    /// to authorize marketplace discovery on their own.
+    public static func isBroadBirdIdentity(_ value: String) -> Bool {
+        let normalized = canonicalBirdIdentity(value)
+        guard !normalized.isEmpty else { return false }
+        return ["bird", "birds", "avian", "aves"].contains(normalized)
+            || birdIdentityParentByChild.values.contains(normalized)
+    }
+
+    /// Treat a broad bird family label and one of its specific descendants as
+    /// the same live subject while the image classifier refines its answer.
+    /// Two different specific species remain incompatible.
+    public static func areCompatibleBirdIdentities(_ lhs: String, _ rhs: String) -> Bool {
+        let left = canonicalBirdIdentity(lhs)
+        let right = canonicalBirdIdentity(rhs)
+        guard !left.isEmpty, !right.isEmpty else { return false }
+        return left == right
+            || isBirdIdentityAncestor(left, of: right)
+            || isBirdIdentityAncestor(right, of: left)
+    }
+
+    public static func isMoreSpecificBirdIdentity(_ candidate: String, than existing: String) -> Bool {
+        let candidateKey = canonicalBirdIdentity(candidate)
+        let existingKey = canonicalBirdIdentity(existing)
+        guard !candidateKey.isEmpty, !existingKey.isEmpty else { return false }
+        return isBirdIdentityAncestor(existingKey, of: candidateKey)
+    }
+
+    private static func isBirdIdentityAncestor(_ ancestor: String, of descendant: String) -> Bool {
+        var next = birdIdentityParentByChild[descendant]
+        var visited = Set<String>()
+        while let parent = next, visited.insert(parent).inserted {
+            if parent == ancestor { return true }
+            next = birdIdentityParentByChild[parent]
+        }
+        return false
+    }
+
+    private static func canonicalBirdIdentity(_ value: String) -> String {
+        let normalized = value.lowercased()
+            .replacingOccurrences(of: "'", with: "")
+            .replacingOccurrences(of: "-", with: " ")
+            .replacingOccurrences(of: "_", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = normalized.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return birdIdentityAliases[key] ?? key
+    }
+
+    private static let birdIdentityAliases: [String: String] = [
+        "budgie": "budgerigar",
+        "african grey": "african grey parrot",
+        "grey parrot": "african grey parrot",
+        "gray parrot": "african grey parrot",
+        "blue and gold macaw": "blue and yellow macaw",
+        "quaker parrot": "monk parakeet",
+        "indian ringneck": "indian ringneck parakeet",
+        "ringneck parakeet": "indian ringneck parakeet",
+        "love bird": "lovebird",
+        "myna": "common myna",
+        "mynah": "common myna",
+        "rock dove": "rock pigeon",
+    ]
+
+    private static let birdIdentityParentByChild: [String: String] = [
+        "african grey parrot": "parrot",
+        "cockatoo": "parrot",
+        "cockatiel": "cockatoo",
+        "parakeet": "parrot",
+        "macaw": "parrot",
+        "conure": "parrot",
+        "lovebird": "parrot",
+        "parrotlet": "parrot",
+        "eclectus parrot": "parrot",
+        "amazon parrot": "parrot",
+        "senegal parrot": "parrot",
+        "caique": "parrot",
+        "lorikeet": "parrot",
+        "lory": "parrot",
+        "budgerigar": "parakeet",
+        "monk parakeet": "parakeet",
+        "indian ringneck parakeet": "parakeet",
+        "peregrine falcon": "falcon",
+        "saker falcon": "falcon",
+        "gyrfalcon": "falcon",
+        "golden eagle": "eagle",
+        "bald eagle": "eagle",
+        "barn owl": "owl",
+        "snowy owl": "owl",
+        "great horned owl": "owl",
+        "red tailed hawk": "hawk",
+        "coopers hawk": "hawk",
+        "blue and yellow macaw": "macaw",
+        "scarlet macaw": "macaw",
+        "hyacinth macaw": "macaw",
+        "zebra finch": "finch",
+        "society finch": "finch",
+        "rock pigeon": "pigeon",
+        "mourning dove": "dove",
+        "ringneck dove": "dove",
+        "mallard": "duck",
+        "muscovy duck": "duck",
+    ]
+
     public static func displayName(for identifier: String) -> String? {
         let normalized = normalize(identifier)
         if let specific = specificAnimalByIdentifier[normalized] {
@@ -338,26 +450,68 @@ public enum LensAnimalClassificationTaxonomy {
         "cockatiel": "bird",
         "parakeet": "bird",
         "budgerigar": "bird",
+        "budgie": "bird",
         "macaw": "bird",
+        "blue_and_gold_macaw": "bird",
+        "blue_and_yellow_macaw": "bird",
+        "scarlet_macaw": "bird",
+        "hyacinth_macaw": "bird",
         "canary": "bird",
         "finch": "bird",
+        "zebra_finch": "bird",
+        "society_finch": "bird",
         "lovebird": "bird",
         "conure": "bird",
+        "parrotlet": "bird",
         "african_grey": "bird",
+        "african_grey_parrot": "bird",
+        "grey_parrot": "bird",
+        "gray_parrot": "bird",
+        "eclectus_parrot": "bird",
+        "amazon_parrot": "bird",
+        "quaker_parrot": "bird",
+        "monk_parakeet": "bird",
+        "indian_ringneck": "bird",
+        "indian_ringneck_parakeet": "bird",
+        "ringneck_parakeet": "bird",
+        "lorikeet": "bird",
+        "lory": "bird",
+        "caique": "bird",
+        "senegal_parrot": "bird",
+        "rosella": "bird",
         "falcon": "bird",
         "peregrine_falcon": "bird",
+        "saker_falcon": "bird",
+        "gyrfalcon": "bird",
         "hawk": "bird",
+        "red_tailed_hawk": "bird",
+        "coopers_hawk": "bird",
         "eagle": "bird",
+        "bald_eagle": "bird",
+        "golden_eagle": "bird",
         "owl": "bird",
         "barn_owl": "bird",
+        "snowy_owl": "bird",
+        "great_horned_owl": "bird",
         "hummingbird": "bird",
         "pigeon": "bird",
+        "rock_pigeon": "bird",
         "dove": "bird",
+        "mourning_dove": "bird",
+        "ringneck_dove": "bird",
         "sparrow": "bird",
+        "java_sparrow": "bird",
+        "mynah": "bird",
+        "myna": "bird",
+        "common_myna": "bird",
         "swan": "bird",
         "peacock": "bird",
+        "peafowl": "bird",
         "duck": "bird",
+        "mallard": "bird",
+        "muscovy_duck": "bird",
         "goose": "bird",
+        "domestic_goose": "bird",
         "chicken": "bird",
         "rooster": "bird",
         "turkey": "bird",
@@ -367,6 +521,7 @@ public enum LensAnimalClassificationTaxonomy {
         "flamingo": "bird",
         "penguin": "bird",
         "ostrich": "bird",
+        "emu": "bird",
 
         "rabbit": "rabbit",
         "bunny": "rabbit",
@@ -513,23 +668,78 @@ public enum LensAnimalClassificationTaxonomy {
         "cockatiel": "Cockatiel",
         "parakeet": "Parakeet",
         "budgerigar": "Budgerigar",
+        "budgie": "Budgerigar",
         "macaw": "Macaw",
+        "blue_and_gold_macaw": "Blue-and-Gold Macaw",
+        "blue_and_yellow_macaw": "Blue-and-Yellow Macaw",
+        "scarlet_macaw": "Scarlet Macaw",
+        "hyacinth_macaw": "Hyacinth Macaw",
         "canary": "Canary",
         "finch": "Finch",
+        "zebra_finch": "Zebra Finch",
+        "society_finch": "Society Finch",
         "lovebird": "Lovebird",
+        "conure": "Conure",
+        "parrotlet": "Parrotlet",
+        "african_grey": "African Grey Parrot",
+        "african_grey_parrot": "African Grey Parrot",
+        "grey_parrot": "African Grey Parrot",
+        "gray_parrot": "African Grey Parrot",
+        "eclectus_parrot": "Eclectus Parrot",
+        "amazon_parrot": "Amazon Parrot",
+        "quaker_parrot": "Quaker Parrot",
+        "monk_parakeet": "Monk Parakeet",
+        "indian_ringneck": "Indian Ringneck Parakeet",
+        "indian_ringneck_parakeet": "Indian Ringneck Parakeet",
+        "ringneck_parakeet": "Indian Ringneck Parakeet",
+        "lorikeet": "Lorikeet",
+        "lory": "Lory",
+        "caique": "Caique",
+        "senegal_parrot": "Senegal Parrot",
+        "rosella": "Rosella",
         "falcon": "Falcon",
         "peregrine_falcon": "Peregrine Falcon",
+        "saker_falcon": "Saker Falcon",
+        "gyrfalcon": "Gyrfalcon",
         "eagle": "Eagle",
+        "bald_eagle": "Bald Eagle",
+        "golden_eagle": "Golden Eagle",
         "owl": "Owl",
+        "barn_owl": "Barn Owl",
+        "snowy_owl": "Snowy Owl",
+        "great_horned_owl": "Great Horned Owl",
+        "hawk": "Hawk",
+        "red_tailed_hawk": "Red-tailed Hawk",
+        "coopers_hawk": "Cooper's Hawk",
         "pigeon": "Pigeon",
+        "rock_pigeon": "Rock Pigeon",
         "dove": "Dove",
+        "mourning_dove": "Mourning Dove",
+        "ringneck_dove": "Ringneck Dove",
         "duck": "Duck",
+        "mallard": "Mallard",
+        "muscovy_duck": "Muscovy Duck",
         "goose": "Goose",
+        "domestic_goose": "Domestic Goose",
         "swan": "Swan",
         "peacock": "Peacock",
+        "peafowl": "Peafowl",
         "chicken": "Chicken",
         "rooster": "Rooster",
         "turkey": "Turkey",
+        "quail": "Quail",
+        "toucan": "Toucan",
+        "pelican": "Pelican",
+        "flamingo": "Flamingo",
+        "penguin": "Penguin",
+        "ostrich": "Ostrich",
+        "emu": "Emu",
+        "hummingbird": "Hummingbird",
+        "sparrow": "Sparrow",
+        "java_sparrow": "Java Sparrow",
+        "mynah": "Common Myna",
+        "myna": "Common Myna",
+        "common_myna": "Common Myna",
 
         "rabbit": "Rabbit",
         "bunny": "Rabbit",
@@ -629,9 +839,27 @@ public enum LensAnimalClassificationTaxonomy {
         "cheetah": "mammal", "leopard": "mammal", "zebra": "mammal", "giraffe": "mammal",
         "panda": "mammal", "koala": "mammal", "kangaroo": "mammal",
 
-        "bird": "bird", "parrot": "bird", "canary": "bird", "cockatiel": "bird",
-        "cockatoo": "bird", "budgerigar": "bird", "falcon": "bird", "eagle": "bird",
-        "owl": "bird", "pigeon": "bird", "dove": "bird", "duck": "bird", "swan": "bird",
+        "bird": "bird", "avian": "bird", "parrot": "bird", "canary": "bird", "cockatiel": "bird",
+        "cockatoo": "bird", "budgerigar": "bird", "budgie": "bird", "parakeet": "bird",
+        "macaw": "bird", "blue_and_gold_macaw": "bird", "blue_and_yellow_macaw": "bird",
+        "scarlet_macaw": "bird", "hyacinth_macaw": "bird", "conure": "bird", "lovebird": "bird",
+        "parrotlet": "bird", "african_grey": "bird", "african_grey_parrot": "bird",
+        "grey_parrot": "bird", "gray_parrot": "bird", "indian_ringneck": "bird",
+        "eclectus_parrot": "bird", "amazon_parrot": "bird", "quaker_parrot": "bird",
+        "monk_parakeet": "bird", "indian_ringneck_parakeet": "bird", "ringneck_parakeet": "bird",
+        "lorikeet": "bird", "lory": "bird", "caique": "bird", "senegal_parrot": "bird",
+        "rosella": "bird", "finch": "bird", "zebra_finch": "bird", "society_finch": "bird",
+        "falcon": "bird", "peregrine_falcon": "bird", "saker_falcon": "bird", "gyrfalcon": "bird",
+        "eagle": "bird", "bald_eagle": "bird", "golden_eagle": "bird",
+        "hawk": "bird", "red_tailed_hawk": "bird", "coopers_hawk": "bird",
+        "owl": "bird", "barn_owl": "bird", "snowy_owl": "bird", "great_horned_owl": "bird",
+        "pigeon": "bird", "rock_pigeon": "bird", "dove": "bird", "mourning_dove": "bird",
+        "ringneck_dove": "bird", "duck": "bird", "mallard": "bird", "muscovy_duck": "bird",
+        "goose": "bird", "domestic_goose": "bird", "swan": "bird", "peacock": "bird",
+        "peafowl": "bird", "chicken": "bird", "rooster": "bird", "turkey": "bird",
+        "quail": "bird", "hummingbird": "bird", "sparrow": "bird", "java_sparrow": "bird",
+        "mynah": "bird", "myna": "bird", "common_myna": "bird", "toucan": "bird",
+        "pelican": "bird", "flamingo": "bird", "penguin": "bird", "ostrich": "bird", "emu": "bird",
 
         "reptile": "reptile", "lizard": "reptile", "chameleon": "reptile", "gecko": "reptile",
         "turtle": "reptile", "tortoise": "reptile", "snake": "reptile", "iguana": "reptile",

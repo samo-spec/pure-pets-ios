@@ -1,0 +1,213 @@
+diff --git a/functions/chatMessages.js b/functions/chatMessages.js
+--- a/functions/chatMessages.js
++++ b/functions/chatMessages.js
+@@ -3,6 +3,7 @@
+ const { onSchedule } = require("firebase-functions/v2/scheduler");
+ const logger = require("firebase-functions/logger");
+ const { admin, db } = require("./firebaseAdmin");
++const { applyMessageEdit } = require("./chatMessageEdit");
+ const { writeAuditLog } = require("./auditLogger");
+ const { createUserCall, requireAuth } = require("./utils");
+ const { requireStaffPermission, staffHasPermission } = require("./staffAuth");
+@@ -1120,6 +1121,7 @@
+       : "unknown";
+     const storedMessage = {
+       ID: input.messageID,
++      ...(sourceApp === "user_ios" && sourcePlatform === "ios" && [0, 1].includes(input.type) ? { editRevision: 0 } : {}),
+       text: input.text,
+       type: input.type,
+       senderID: callerUid,
+@@ -1184,6 +1186,51 @@
+   });
+ }
+ 
++async function editChatMessage(request, authorization) {
++  const { callerUid } = authorization;
++  const data = request.data;
++  const threadId = requiredIdentifier(data.threadId, "threadId");
++  const messageId = requiredIdentifier(data.messageId, "messageId", 200);
++  const threadRef = db.collection("Chats").doc(threadId);
++  const messageRef = threadRef.collection("Messages").doc(messageId);
++  return db.runTransaction(async (transaction) => {
++    const [threadSnapshot, messageSnapshot] = await Promise.all([
++      transaction.get(threadRef), transaction.get(messageRef),
++      revalidateAuthorizationInTransaction(transaction, authorization),
++    ]);
++    const thread = safeObject(threadSnapshot.data());
++    const message = safeObject(messageSnapshot.data());
++    if (!threadSnapshot.exists || !messageSnapshot.exists || message.senderID !== callerUid) {
++      throw new HttpsError("permission-denied", "This message is not available for editing.");
++    }
++    const receiverID = requiredIdentifier(message.receiverID, "receiverID");
++    if (receiverID === callerUid) throw new HttpsError("permission-denied", "Invalid recipient.");
++    assertGeneralThread(thread, callerUid, receiverID);
++    const [receiver, staff, outgoingBlock, incomingBlock] = await Promise.all([
++      transaction.get(db.collection("UsersCol").doc(receiverID)),
++      transaction.get(db.collection("staff_users").doc(receiverID)),
++      transaction.get(chatBlockReference(callerUid, receiverID)),
++      transaction.get(chatBlockReference(receiverID, callerUid)),
++    ]);
++    assertNoActivePeerBlock([outgoingBlock, incomingBlock]);
++    const activeStaff = staff.exists && staffProfileHasActiveChatAccess(staff.data() || {});
++    if (!activeStaff && !(receiver.exists && accountAllowsChat(receiver.data() || {}))) {
++      throw new HttpsError("failed-precondition", "Inactive conversation recipient.");
++    }
++    await revalidateCommunityThreadContext(transaction, thread, callerUid, receiverID);
++    const context = trimmedString(thread.contextType || thread.context_type);
++    if (!authorization.callerIsStaff && activeStaff && context !== "pet_ad" &&
++        !COMMUNITY_CHAT_CONTEXTS[context] && !hasServerChatAuthority(thread) &&
++        trimmedString(thread.createdBy) !== receiverID) {
++      throw new HttpsError("permission-denied", "This conversation cannot be edited.");
++    }
++    return applyMessageEdit({
++      transaction, threadRef, messageRef, thread, message, callerUid, data,
++      source: "chatMessageCommand",
++    });
++  });
++}
++
+ async function markChatMessageDelivered(request, authorization) {
+   const { callerUid } = authorization;
+   const threadID = requiredIdentifier(request.data?.threadId, "threadId");
+@@ -1584,6 +1631,7 @@
+     if (action === "create" || action === "create_or_get") {
+       return createOrGetChatThread(request, authorization);
+     }
++    if (action === "edit") return editChatMessage(request, authorization);
+     if (action === "send") return sendChatMessage(request, authorization);
+     if (action === "mark_delivered") return markChatMessageDelivered(request, authorization);
+     if (action === "mark_read") return markChatMessagesRead(request, authorization);
+diff --git a/functions/supportChatLifecycle.js b/functions/supportChatLifecycle.js
+--- a/functions/supportChatLifecycle.js
++++ b/functions/supportChatLifecycle.js
+@@ -4,6 +4,7 @@
+ const { onSchedule } = require("firebase-functions/v2/scheduler");
+ const { HttpsError, onCall } = require("firebase-functions/v2/https");
+ const { db, admin } = require("./firebaseAdmin");
++const { applyMessageEdit } = require("./chatMessageEdit");
+ const { writeAuditLog } = require("./auditLogger");
+ const { requireStaffPermission, staffHasPermission } = require("./staffAuth");
+ const { requireAuth } = require("./utils");
+@@ -414,6 +415,8 @@
+   const receiverActorKey = fromStaff ? actorKey("user", customerId) : SUPPORT_OFFICIAL_ACTOR_KEY;
+   return removeUndefinedFields({
+     ID: input.messageId,
++    ...(!fromStaff && input.sourceApp === "user_ios" && input.sourcePlatform === "ios" &&
++      [0, 1].includes(input.type) ? { editRevision: 0 } : {}),
+     text: input.text,
+     type: input.type,
+     senderID: senderId,
+@@ -715,6 +718,37 @@
+       currentVersion,
+     });
+   }
++}
++
++async function editCustomerSupportMessage(request) {
++  const authorization = await authorizeSupportParticipant(request);
++  if (authorization.kind !== "customer") {
++    throw new HttpsError("permission-denied", "Only customers can edit their own messages.");
++  }
++  const callerUid = authorization.uid;
++  const data = request.data;
++  const threadId = safeDocumentId(data.threadId, "threadId");
++  const messageId = safeDocumentId(data.messageId, "messageId", 200);
++  const threadRef = db.collection("Chats").doc(threadId);
++  const messageRef = threadRef.collection("Messages").doc(messageId);
++  return db.runTransaction(async (transaction) => {
++    const [threadSnapshot, messageSnapshot] = await Promise.all([
++      transaction.get(threadRef), transaction.get(messageRef),
++      revalidateSupportParticipant(transaction, authorization),
++    ]);
++    const thread = safeObject(threadSnapshot.data());
++    const message = safeObject(messageSnapshot.data());
++    assertSupportParticipant(threadId, thread, authorization);
++    if (!threadSnapshot.exists || !messageSnapshot.exists ||
++        message.senderAuditUid !== callerUid || message.receiverID !== PURE_PETS_OFFICIAL_USER_ID ||
++        TERMINAL_SUPPORT_STATUSES.has(normalizedSupportStatus(thread))) {
++      throw new HttpsError("failed-precondition", "This support message is unavailable for editing.");
++    }
++    return applyMessageEdit({
++      transaction, threadRef, messageRef, thread, message, callerUid, data,
++      source: "supportChatCommand",
++    });
++  });
+ }
+ 
+ async function writeSupportMessage({ callerUid, data, fromStaff }) {
+@@ -965,6 +999,7 @@
+     if (action === "create" || action === "create_or_get") {
+       return createOrGetSupportThread(callerUid, request.data);
+     }
++    if (action === "edit") return editCustomerSupportMessage(request);
+     if (action === "send_customer_message") {
+       return writeSupportMessage({ callerUid, data: request.data, fromStaff: false });
+     }
+diff --git a/functions/chatMessageEdit.js b/functions/chatMessageEdit.js
+new file mode 100644
+--- /dev/null
++++ b/functions/chatMessageEdit.js
+@@ -0,0 +1,63 @@
++"use strict";
++
++const { HttpsError } = require("firebase-functions/v2/https");
++const { admin } = require("./firebaseAdmin");
++const { writeAuditLog } = require("./auditLogger");
++
++// Only the authenticated command handlers may call this helper. They recheck
++// the account and the relevant thread policy inside the same transaction.
++async function applyMessageEdit({
++  transaction, threadRef, messageRef, thread, message, callerUid, data, source,
++}) {
++  const threadId = threadRef.id;
++  const messageId = messageRef.id;
++  const expected = data.expectedRevision;
++  if (message.senderID !== callerUid || message.ID !== messageId) {
++    throw new HttpsError("permission-denied", "Only the sender can edit this message.");
++  }
++  if (message.isDeleted || ![0, 1].includes(message.type) ||
++      !Number.isSafeInteger(message.editRevision) || message.editRevision < 0 ||
++      (Array.isArray(thread.blockedBy) && thread.blockedBy.length > 0)) {
++    throw new HttpsError("failed-precondition", "This message cannot be edited.");
++  }
++  if (typeof data.text !== "string" || !Number.isSafeInteger(expected) || expected < 0 ||
++      expected >= Number.MAX_SAFE_INTEGER) {
++    throw new HttpsError("invalid-argument", "A revision and text are required.");
++  }
++  const text = data.text.trim();
++  if (text.length > 4000 || (!text && message.type === 0)) {
++    throw new HttpsError("invalid-argument", "The edited text is invalid.");
++  }
++  const age = Date.now() - message.timestamp?.toMillis?.();
++  if (!Number.isFinite(age) || age < -5 * 60 * 1000 || age > 15 * 60 * 1000) {
++    throw new HttpsError("failed-precondition", "The edit window has closed.");
++  }
++
++  const editRevision = expected + 1;
++  const result = { ok: true, action: "edit", threadId, messageId, editRevision };
++  // The acknowledgement may have been lost after the original commit.
++  if (message.editRevision === editRevision && message.text === text) return result;
++  if (message.editRevision !== expected || message.text === text) {
++    throw new HttpsError("failed-precondition", "Reload the latest message before editing.");
++  }
++
++  transaction.update(messageRef, {
++    text, isEdited: true, editRevision, editedAt: admin.firestore.FieldValue.serverTimestamp(),
++  });
++  // Preserve ordering, counts, read receipts, support assignment and media.
++  if (thread.lastMessageId === messageId) {
++    transaction.update(threadRef, { lastMessage: text });
++  }
++  await writeAuditLog({
++    userId: callerUid,
++    action: "chat_message_edited",
++    targetCollection: "Chats/" + threadId + "/Messages",
++    targetId: messageId,
++    before: { editRevision: expected },
++    after: { editRevision, type: message.type },
++    metadata: { threadId, source },
++  }, { transaction });
++  return result;
++}
++
++module.exports = { applyMessageEdit };

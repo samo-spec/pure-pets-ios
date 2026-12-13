@@ -1,0 +1,51 @@
+{
+  "platform": "ios",
+  "target": "Pure Pets Users iOS — message conversation bottom composer/input bar, centered on Pure Pets/MainApp/GEMENI/ChatBarView.swift",
+  "domain": "Native UIKit/Objective-C and Swift bridge messaging composer for Pure Pets companion-animal community",
+  "purpose": "Make composing, attaching, recording, sending and understanding message content effortless and unmistakably native while preserving current messaging behavior.",
+  "primaryOutcome": "A user can confidently send text, media, stickers and voice/recorded messages from one expressive, accessible bottom composer without losing drafts or blocking the conversation.",
+  "mode": "redesign",
+  "kind": "redesign",
+  "profile": "OMEGA",
+  "risk": "high",
+  "uncertainty": "high",
+  "budgetMinutes": 120,
+  "constraints": [
+    "Redesign the bottom input bar from first principles with a distinct product identity and a meaningful interaction metaphor; do not merely reskin the existing bar.",
+    "Keep the target strictly to the conversation bottom composer and its directly owned interaction surfaces. Do not redesign the full conversation screen.",
+    "Preserve all existing text, attachment, camera, photo library, file, sticker, voice recording, send, draft, keyboard, focus, and conversation behaviors that actually exist in source.",
+    "Use source-confirmed app typography, color, spacing and motion tokens; no invented brand tokens.",
+    "Keep UIKit/Objective-C primary with existing Swift bridge seams. Do not migrate the screen to SwiftUI.",
+    "Preserve Arabic RTL, English LTR, bidirectional text, VoiceOver, Dynamic Type, Reduce Motion, keyboard and safe-area behavior.",
+    "Use causal, interruptible motion with reduced-motion fallbacks; no decorative loops.",
+    "Do not introduce new backend endpoints, collections, permissions, message formats, or upload paths.",
+    "No deployment or production data changes."
+  ],
+  "preservedContracts": [
+    "Existing message send service and payload shape",
+    "Existing attachment upload and media routing contracts",
+    "Existing audio/voice recording lifecycle and permissions",
+    "Existing sticker and camera/photo picker integrations",
+    "Existing keyboard, input focus, draft retention, and conversation scrolling ownership",
+    "Existing UIKit/Objective-C architecture and localized kLang strings",
+    "Existing user and conversation authorization boundaries"
+  ],
+  "sourceEvidenceIds": [
+    "Pure Pets/MainApp/GEMENI/ChatBarView.swift",
+    "Pure Pets/MainApp/GEMENI/ChatViewController.swift",
+    "Pure Pets/MainApp/GEMENI/ChatViewModel.swift",
+    "Pure Pets/MainApp/GEMENI/ChatMessageCell.swift",
+    "Pure Pets/MainApp/GEMENI/ChatMediaService.swift",
+    "Pure Pets/MainApp/Pure Pets-Bridging-Header.h",
+    "Pure Pets/PPDesignTokens.h",
+    "Pure Pets/ar.lproj/Localizable.strings",
+    "Pure Pets/en.lproj/Localizable.strings"
+  ],
+  "capabilities": {
+    "modelReasoning": true,
+    "imageInspection": false,
+    "renderer": false,
+    "nativeBuild": false,
+    "deviceRuntime": false
+  }
+}

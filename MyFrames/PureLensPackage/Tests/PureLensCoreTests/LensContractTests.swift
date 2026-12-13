@@ -3,6 +3,44 @@ import XCTest
 @testable import PureLensCore
 
 final class LensContractTests: XCTestCase {
+    func testBirdIdentityHierarchyAllowsOnlySafeFamilyRefinement() {
+        XCTAssertTrue(
+            LensAnimalClassificationTaxonomy.areCompatibleBirdIdentities(
+                "Parrot",
+                "Blue-and-Gold Macaw"
+            )
+        )
+        XCTAssertTrue(
+            LensAnimalClassificationTaxonomy.areCompatibleBirdIdentities(
+                "Falcon",
+                "Peregrine Falcon"
+            )
+        )
+        XCTAssertTrue(
+            LensAnimalClassificationTaxonomy.isMoreSpecificBirdIdentity(
+                "Blue-and-Gold Macaw",
+                than: "Parrot"
+            )
+        )
+        XCTAssertFalse(
+            LensAnimalClassificationTaxonomy.areCompatibleBirdIdentities(
+                "Macaw",
+                "Cockatiel"
+            )
+        )
+        XCTAssertFalse(
+            LensAnimalClassificationTaxonomy.isMoreSpecificBirdIdentity(
+                "Cockatiel",
+                than: "Macaw"
+            )
+        )
+        XCTAssertTrue(LensAnimalClassificationTaxonomy.isBroadBirdIdentity("Parrot"))
+        XCTAssertTrue(LensAnimalClassificationTaxonomy.isBroadBirdIdentity("Macaw"))
+        XCTAssertTrue(LensAnimalClassificationTaxonomy.isBroadBirdIdentity("Falcon"))
+        XCTAssertFalse(LensAnimalClassificationTaxonomy.isBroadBirdIdentity("Blue-and-Gold Macaw"))
+        XCTAssertFalse(LensAnimalClassificationTaxonomy.isBroadBirdIdentity("Peregrine Falcon"))
+    }
+
     func testPurePetsEyesContractAllowsZeroPetProfiles() {
         let missing = LensContext(activePetID: "  ")
         let saved = LensContext(activePetID: "pet-123")

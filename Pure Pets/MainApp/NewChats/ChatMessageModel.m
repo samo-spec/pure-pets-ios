@@ -138,6 +138,9 @@ static ChatMessageStatus PPChatMessageStatusFromValue(id value)
         // Lifecycle
         _isDeleted = [dict[@"isDeleted"] ?: dict[@"is_deleted"] boolValue];
         _isEdited  = [dict[@"isEdited"]  ?: dict[@"is_edited"]  boolValue];
+        if (!_isDeleted && [dict[@"editRevision"] isKindOfClass:NSNumber.class]) {
+            _editRevision = dict[@"editRevision"];
+        }
 
         // Reply / Forward
         _replyToMessageID = dict[@"replyTo"] ?: dict[@"reply_to"];
@@ -257,6 +260,7 @@ static ChatMessageStatus PPChatMessageStatusFromValue(id value)
 
     [coder encodeBool:self.isDeleted forKey:@"isDeleted"];
     [coder encodeBool:self.isEdited forKey:@"isEdited"];
+    if (self.editRevision) [coder encodeObject:self.editRevision forKey:@"editRevision"];
 
     [coder encodeObject:self.replyToMessageID forKey:@"replyTo"];
     [coder encodeBool:self.isForwarded forKey:@"isForwarded"];
@@ -306,6 +310,9 @@ static ChatMessageStatus PPChatMessageStatusFromValue(id value)
 
         _isDeleted = [coder decodeBoolForKey:@"isDeleted"];
         _isEdited = [coder decodeBoolForKey:@"isEdited"];
+        if (!_isDeleted && [coder containsValueForKey:@"editRevision"]) {
+            _editRevision = [coder decodeObjectOfClass:NSNumber.class forKey:@"editRevision"];
+        }
 
         _replyToMessageID = [coder decodeObjectOfClass:NSString.class forKey:@"replyTo"];
         _isForwarded = [coder decodeBoolForKey:@"isForwarded"];
@@ -497,6 +504,13 @@ static ChatMessageStatus PPChatMessageStatusFromValue(id value)
 
     if (dict[@"isEdited"]) {
         self.isEdited = [dict[@"isEdited"] boolValue];
+    }
+
+    if (self.isDeleted) {
+        self.editRevision = nil;
+        self.isEdited = NO;
+    } else if ([dict[@"editRevision"] isKindOfClass:NSNumber.class]) {
+        self.editRevision = dict[@"editRevision"];
     }
 
     // Forward / reply

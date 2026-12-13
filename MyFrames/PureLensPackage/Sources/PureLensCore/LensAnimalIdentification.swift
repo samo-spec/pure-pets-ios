@@ -59,9 +59,9 @@ public struct LensAnimalIdentityCandidate: Codable, Equatable, Sendable {
 /// commerce authority; selecting a choice still requires server confirmation.
 private enum LensAnimalCandidatePolicy {
     private static let broadNames: Set<String> = [
-        "animal", "pet", "mammal", "bird", "reptile", "amphibian", "fish",
+        "animal", "pet", "mammal", "bird", "avian", "reptile", "amphibian", "fish",
         "invertebrate", "big cat", "wild cat", "canine", "feline", "cat", "dog",
-        "falcon", "parrot", "eagle", "owl"
+        "falcon", "parrot", "eagle", "owl", "hawk"
     ]
 
     static func choices(
@@ -76,6 +76,7 @@ private enum LensAnimalCandidatePolicy {
             let key = identityKey(candidate.canonicalSpecies)
             guard !key.isEmpty,
                   !broadNames.contains(key),
+                  !LensAnimalClassificationTaxonomy.isBroadBirdIdentity(candidate.canonicalSpecies),
                   candidate.confidence.isFinite,
                   candidate.confidence >= 0.35,
                   identityKey(candidate.commonName) == key,
@@ -138,7 +139,10 @@ public struct LensCommerceScope: Equatable, Sendable {
 
     public init?(result: LensAnimalIdentificationResult) {
         guard result.status == .identified,
-              LensLocalIdentitySpecificity.isSufficientForSupport(species: result.canonicalSpecies),
+              LensLocalIdentitySpecificity.isSufficientForSupport(
+                species: result.canonicalSpecies,
+                breed: result.breed
+              ),
               let id = result.support?.mainKindID,
               id > 0 else { return nil }
         mainKindID = id
@@ -173,7 +177,10 @@ public struct LensAnimalIdentificationResult: Codable, Equatable, Sendable {
 
     public var isSupported: Bool {
         status == .identified
-            && LensLocalIdentitySpecificity.isSufficientForSupport(species: canonicalSpecies)
+            && LensLocalIdentitySpecificity.isSufficientForSupport(
+                species: canonicalSpecies,
+                breed: breed
+            )
             && (support?.mainKindID ?? 0) > 0
     }
 
@@ -282,7 +289,8 @@ public enum LensAnimalIdentificationRouting {
         switch result.status {
         case .identified:
             guard LensLocalIdentitySpecificity.isSufficientForSupport(
-                species: result.canonicalSpecies
+                species: result.canonicalSpecies,
+                breed: result.breed
             ) else { return .uncertain }
             return result.isSupported ? .discovery : .unsupported
         case .uncertain:
@@ -295,9 +303,9 @@ public enum LensAnimalIdentificationRouting {
 public enum LensLocalIdentitySpecificity {
     private static let broadLabels: Set<String> = [
         "", "animal", "animals", "pet", "pets", "creature", "creatures", "organism",
-        "bird", "birds", "mammal", "mammals",
+        "bird", "birds", "avian", "aves", "mammal", "mammals",
         "reptile", "reptiles", "fish", "fishes", "small mammal", "small mammals",
-        "cats", "dogs", "falcons"
+        "cats", "dogs", "falcons", "parrots", "eagles", "owls", "hawks"
     ]
 
     private static let purelyGenericLabels: Set<String> = [
@@ -307,15 +315,41 @@ public enum LensLocalIdentitySpecificity {
     public static func isSufficientForSupport(species: String) -> Bool {
         let normalized = normalize(species)
         return !broadLabels.contains(normalized)
+            && !LensAnimalClassificationTaxonomy.isBroadBirdIdentity(species)
     }
 
     public static func isSufficientForSupport(species: String, breed: String?) -> Bool {
-        if let breed = breed?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !breed.isEmpty,
-           !broadLabels.contains(normalize(breed)) {
+        guard let breed = breed?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !breed.isEmpty else {
+            return isSufficientForSupport(species: species)
+        }
+
+        let speciesIsBird = LensAnimalClassificationTaxonomy.isBirdIdentity(species)
+        let breedIsBird = LensAnimalClassificationTaxonomy.isBirdIdentity(breed)
+        guard speciesIsBird == breedIsBird else { return false }
+        guard !broadLabels.contains(normalize(breed)),
+              !LensAnimalClassificationTaxonomy.isBroadBirdIdentity(breed) else {
+            return false
+        }
+        return true
+    }
+
+    /// Bird identity always requires the selected-frame server verifier. Broad
+    /// non-bird labels also require refinement rather than category-only routing.
+    public static func requiresServerIdentification(species: String, breed: String?) -> Bool {
+        if LensAnimalClassificationTaxonomy.isBirdIdentity(species)
+            || (breed.map(LensAnimalClassificationTaxonomy.isBirdIdentity) ?? false) {
             return true
         }
-        return isSufficientForSupport(species: species)
+        return !isSufficientForSupport(species: species, breed: breed)
+    }
+
+    /// Local category resolution may be used for a specific non-bird identity
+    /// only. It must never turn a bird family or a failed bird verification into
+    /// a commerce authorization.
+    public static func canUseLocalSupportResolution(species: String, breed: String?) -> Bool {
+        guard !requiresServerIdentification(species: species, breed: breed) else { return false }
+        return isSufficientForSupport(species: species, breed: breed)
     }
 
     public static func isCategoryResolvable(species: String) -> Bool {

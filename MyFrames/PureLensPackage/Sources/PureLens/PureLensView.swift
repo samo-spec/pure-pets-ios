@@ -3,6 +3,7 @@ import PureLensCore
 import SwiftUI
 import UIKit
 
+@available(iOS 16.4, *)
 public struct PureLensView: View {
     @StateObject private var store: PureLensStore
     @Environment(\.dismiss) private var dismiss
@@ -72,98 +73,64 @@ public struct PureLensView: View {
     }
 
     private var lensExperience: some View {
-        VStack(spacing: 16) {
-            LensTopNavigation(
-                theme: store.theme,
-                title: store.localized("lens.camera.title"),
-                subtitle: store.localized("lens.camera.subtitle"),
-                closeLabel: store.localized("lens.close"),
-                reduceMotion: reduceMotion,
-                increasedContrast: colorSchemeContrast == .increased,
-                dismiss: dismissFeature
-            )
+        GeometryReader { proxy in
+            let isCompactHeight = proxy.size.height < 560
+            let safeTop = max(proxy.safeAreaInsets.top, isCompactHeight ? 34 : 48)
+            let safeBottom = max(proxy.safeAreaInsets.bottom, 12)
+            let panelBudget = promptBudget(in: proxy.size.height)
+            let reservedTop = safeTop + (isCompactHeight ? 58 : 72)
+            let reservedBottom = panelBudget + safeBottom + (isCompactHeight ? 20 : 24)
 
-            GeometryReader { proxy in
-                // Use the available window, not the device idiom: iPad Split View
-                // and a landscape iPhone can each need the opposite composition.
-                let usesSidePanel = proxy.size.width >= 700
-                    && !dynamicTypeSize.isAccessibilitySize
-                if usesSidePanel {
-                    HStack(alignment: .top, spacing: 20) {
-                        cameraViewport
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        VStack(spacing: 12) {
-                            phaseRail
-                            instructionPanel(maximumHeight: max(0, proxy.size.height - 52), isSidePanel: true)
-                        }
-                            .frame(width: min(380, proxy.size.width * 0.40))
-                    }
-                } else {
-                    VStack(spacing: 12) {
-                        cameraViewport
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        if !dynamicTypeSize.isAccessibilitySize && proxy.size.height >= 320 {
-                            phaseRail
-                        }
-                        instructionPanel(
-                            maximumHeight: promptBudget(in: proxy.size.height),
-                            fillsAvailableHeight: true
-                        )
-                    }
-                }
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 8)
-        .background(store.theme.cameraChrome.ignoresSafeArea())
-    }
-
-    // Keep the camera geometry independent of the semantic phase rail.
-    // The physical camera is never mirrored; only its localized chrome is.
-    private var cameraViewport: some View {
-        LensCameraScene(
-            store: store,
-            reduceMotion: reduceMotion,
-            reduceTransparency: reduceTransparency,
-            differentiateWithoutColor: differentiateWithoutColor
-        )
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(
-                    store.theme.textOnCamera.opacity(colorSchemeContrast == .increased ? 0.42 : 0.16),
-                    lineWidth: 1
+            ZStack {
+                LensCameraScene(
+                    store: store,
+                    reduceMotion: reduceMotion,
+                    differentiateWithoutColor: differentiateWithoutColor,
+                    reservedTopInset: reservedTop,
+                    reservedBottomInset: reservedBottom
                 )
-                .allowsHitTesting(false)
-        }
-    }
+                .frame(width: proxy.size.width, height: proxy.size.height)
+                .ignoresSafeArea()
 
-    private var phaseRail: some View {
-        LensPhaseRail(
-            phase: store.scanPhase,
-            isPaused: store.isCameraInterrupted
-                || store.didDeclineRemoteProcessingForCurrentDetection,
-            theme: store.theme,
-            labels: [
-                store.localized("lens.stage.camera"),
-                store.localized("lens.stage.recognition"),
-                store.localized("lens.stage.discovery")
-            ],
-            accessibilityLabel: store.localized("lens.phase.accessibility"),
-            pausedLabel: store.localized("lens.stage.paused"),
-            increasedContrast: colorSchemeContrast == .increased
+                VStack(spacing: 0) {
+                    LensTopNavigation(
+                        theme: store.theme,
+                        title: store.localized("lens.camera.title"),
+                        subtitle: store.localized("lens.camera.subtitle"),
+                        closeLabel: store.localized("lens.close"),
+                        reduceMotion: reduceMotion,
+                        increasedContrast: colorSchemeContrast == .increased,
+                        dismiss: dismissFeature
+                    )
+                    .frame(maxWidth: 620)
+
+                    Spacer(minLength: 14)
+
+                    instructionPanel(maximumHeight: panelBudget)
+                        .frame(maxWidth: 620)
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, safeTop + 8)
+                .padding(.bottom, safeBottom + 10)
+                .frame(width: proxy.size.width, height: proxy.size.height)
+            }
+            .background(store.theme.cameraChrome)
+            .accessibilityElement(children: .contain)
+        }
+        .ignoresSafeArea()
+        .background(store.theme.cameraChrome.ignoresSafeArea())
+        .animation(
+            reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.88),
+            value: store.scanPhase
         )
-        .padding(.horizontal, 4)
     }
 
     private func promptBudget(in height: CGFloat) -> CGFloat {
         if dynamicTypeSize.isAccessibilitySize {
             return max(0, height * 0.68)
         }
-        // Reserve a constant height throughout live acquisition. Expand only
-        // for recoverable states with choices or actions, never per video frame.
+        // Keep the camera crop stable while acquiring. Recovery states get
+        // extra room for candidate choices and explicit next actions.
         let needsRecovery: Bool
         switch store.scanPhase {
         case .unsupported, .uncertain, .notAnimal, .taxonomyUnavailable, .validationFailed:
@@ -172,22 +139,24 @@ public struct PureLensView: View {
             needsRecovery = store.didDeclineRemoteProcessingForCurrentDetection
                 || store.isCameraInterrupted
         }
-        return max(0, min(height * (needsRecovery ? 0.48 : 0.33), needsRecovery ? 300 : 208))
+        let isCompactHeight = height < 560
+        let fraction = isCompactHeight
+            ? (needsRecovery ? 0.46 : 0.30)
+            : (needsRecovery ? 0.48 : 0.33)
+        let cap: CGFloat = isCompactHeight
+            ? (needsRecovery ? 180 : 132)
+            : (needsRecovery ? 300 : 208)
+        return max(0, min(height * fraction, cap))
     }
 
-    private func instructionPanel(
-        maximumHeight: CGFloat,
-        isSidePanel: Bool = false,
-        fillsAvailableHeight: Bool = false
-    ) -> some View {
+    private func instructionPanel(maximumHeight: CGFloat) -> some View {
         LensBottomPrompt(
             store: store,
             reduceMotion: reduceMotion,
             reduceTransparency: reduceTransparency,
             differentiateWithoutColor: differentiateWithoutColor,
             maximumHeight: max(0, maximumHeight),
-            isSidePanel: isSidePanel,
-            fillsAvailableHeight: fillsAvailableHeight
+            fillsAvailableHeight: false
         )
     }
 
@@ -226,31 +195,31 @@ private struct LensTopNavigation: View {
     let dismiss: () -> Void
 
     var body: some View {
-        HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .center, spacing: 14) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(theme.typography.title2)
                     .foregroundStyle(theme.textOnCamera)
                     .accessibilityAddTraits(.isHeader)
                 Text(subtitle)
                     .font(theme.typography.caption)
-                    .foregroundStyle(theme.textOnCamera.opacity(0.78))
+                    .foregroundStyle(theme.textOnCamera.opacity(increasedContrast ? 0.94 : 0.76))
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
 
-            let buttonShape = RoundedRectangle(cornerRadius: 13, style: .continuous)
+            let buttonShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
             Button(action: dismiss) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(theme.textOnCamera)
                     .frame(width: 44, height: 44)
-                    .background(theme.textOnCamera.opacity(0.10), in: buttonShape)
+                    .background(theme.textOnCamera.opacity(0.09), in: buttonShape)
                     .overlay {
                         buttonShape.stroke(
-                            theme.textOnCamera.opacity(increasedContrast ? 0.50 : 0.18),
+                            theme.textOnCamera.opacity(increasedContrast ? 0.56 : 0.20),
                             lineWidth: 1
                         )
                     }
@@ -260,70 +229,21 @@ private struct LensTopNavigation: View {
             .accessibilityLabel(closeLabel)
             .keyboardShortcut(.cancelAction)
         }
-    }
-}
-
-private struct LensPhaseRail: View {
-    let phase: PureLensScanPhase
-    let isPaused: Bool
-    let theme: PureLensTheme
-    let labels: [String]
-    let accessibilityLabel: String
-    let pausedLabel: String
-    let increasedContrast: Bool
-
-    var body: some View {
-        HStack(spacing: 12) {
-            ForEach(0..<3) { index in
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        Image(systemName: symbol(for: index))
-                            .font(.system(size: 11, weight: .semibold))
-                        Text(labels[index])
-                            .font(theme.typography.captionEmphasized)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .foregroundStyle(
-                        index == currentStage ? theme.textOnCamera
-                            : theme.textOnCamera.opacity(increasedContrast ? 0.82 : 0.68)
-                    )
-                    Capsule()
-                        .fill(index <= currentStage ? accent : theme.textOnCamera.opacity(0.16))
-                        .frame(height: 2)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
+        .background(
+            theme.cameraChrome.opacity(0.84),
+            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(
+                    theme.textOnCamera.opacity(increasedContrast ? 0.48 : 0.14),
+                    lineWidth: 1
+                )
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityLabel)
-        .accessibilityValue(isPaused ? pausedLabel : labels[currentStage])
-    }
-
-    private func symbol(for index: Int) -> String {
-        if isPaused, index == currentStage { return "pause.fill" }
-        if index < currentStage { return "checkmark" }
-        switch index {
-        case 0: return "camera"
-        case 1: return "viewfinder"
-        default: return "square.grid.2x2"
-        }
-    }
-
-    private var currentStage: Int {
-        switch phase {
-        case .searching: return 0
-        case .discovering, .results: return 2
-        default: return 1
-        }
-    }
-
-    private var accent: Color {
-        if isPaused { return theme.warningOnCamera }
-        switch phase {
-        case .unsupported, .uncertain, .taxonomyUnavailable: return theme.warningOnCamera
-        case .validationFailed: return theme.danger
-        default: return theme.recognition
-        }
+        .accessibilityElement(children: .contain)
     }
 }
 

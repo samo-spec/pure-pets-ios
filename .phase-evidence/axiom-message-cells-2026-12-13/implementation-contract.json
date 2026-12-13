@@ -1,0 +1,14 @@
+{
+  "ownership": "Existing native host and message package, UIKit picker, existing thread and message callables. No remote mutation, no test session.",
+  "behavior": [
+    "One send intent, one message identity, independent of media or text input order",
+    "A reply points at a stable server ID even for identical text",
+    "A failed transfer retains the exact photo, caption and reply on the same retry",
+    "Only the sender can change a confirmed message. Removal redacts its quote and media."
+  ],
+  "security": "No direct writes from the app. Edit affordance requires a server revision. Reuse sender eligibility and window. Redact only on confirmation.",
+  "risks": [
+    "No device verification",
+    "Proposed edit handler is separate from the active app"
+  ]
+}

@@ -129,17 +129,20 @@ public struct ImagePayload: Hashable, Codable, Sendable {
   public let thumbnailURL: URL?
   public let dimensions: MediaDimensions
   public let accessibilityDescription: String
+  public let caption: TextPayload?
 
   public init(
     imageURL: URL? = nil,
     thumbnailURL: URL? = nil,
     dimensions: MediaDimensions,
-    accessibilityDescription: String
+    accessibilityDescription: String,
+    caption: TextPayload? = nil
   ) {
     self.imageURL = imageURL
     self.thumbnailURL = thumbnailURL
     self.dimensions = dimensions
     self.accessibilityDescription = accessibilityDescription
+    self.caption = caption
   }
 }
 
@@ -226,10 +229,11 @@ public enum MessagePayload: Hashable, Codable, Sendable {
   }
 
   public var canCopy: Bool {
-    if case .text = self {
-      return true
+    switch self {
+    case .text: true
+    case .image(let image): image.caption?.text.isEmpty == false
+    default: false
     }
-    return false
   }
 
   public var canForward: Bool {
@@ -257,11 +261,18 @@ public struct ReplyReference: Hashable, Codable, Sendable {
   public let senderDisplayName: String
   public let preview: ReplyPreview
 
+  public let imageCaption: String?
+  public let sentAt: Date?
+
   public init(
     messageID: MessageID,
     senderDisplayName: String,
-    preview: ReplyPreview
+    preview: ReplyPreview,
+    imageCaption: String? = nil,
+    sentAt: Date? = nil
   ) {
+    self.imageCaption = imageCaption
+    self.sentAt = sentAt
     self.messageID = messageID
     self.senderDisplayName = senderDisplayName
     self.preview = preview

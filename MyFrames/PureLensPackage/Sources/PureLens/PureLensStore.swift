@@ -269,6 +269,8 @@ final class PureLensStore: ObservableObject {
     func localizedSpecies(_ species: String) -> String {
         let normalized = species
             .lowercased()
+            .replacingOccurrences(of: "'", with: "")
+            .replacingOccurrences(of: "-", with: " ")
             .replacingOccurrences(of: " ", with: "_")
         let key = "lens.species.\(normalized)"
         let value = localized(key)
@@ -790,35 +792,40 @@ final class PureLensStore: ObservableObject {
         camera.setAnalysisEnabled(false)
         scanPhase = .validating
 
-        let isConcreteSpecies = animal.species.lowercased() != "animal"
-        let canResolveDirectly = isConcreteSpecies
-            || discoveryClient.identifyAnimal == nil
-            || configuration.frameUploadPolicy != .selectedFrame
-
-        if canResolveDirectly {
-            pendingLocalAnimal = nil
-            validateLocalSupport(animal, recognition: recognition)
+        let requiresServerIdentity = LensLocalIdentitySpecificity.requiresServerIdentification(
+            species: animal.species,
+            breed: animal.breed
+        )
+        if requiresServerIdentity {
+            guard discoveryClient.identifyAnimal != nil,
+                  configuration.frameUploadPolicy == .selectedFrame else {
+                pendingLocalAnimal = nil
+                markUncertain(animal)
+                return true
+            }
+            camera.setAnalysisEnabled(true)
+            camera.requestFrameCapture(for: recognition)
+            startRepresentativeFrameTimeout()
             return true
         }
 
-        camera.setAnalysisEnabled(true)
-        camera.requestFrameCapture(for: recognition)
-        startRepresentativeFrameTimeout()
+        pendingLocalAnimal = nil
+        validateLocalSupport(animal, recognition: recognition)
         return true
+
     }
 
     private func validateLocalSupport(
         _ animal: DetectedAnimalContext,
         recognition: LensPetRecognition
     ) {
-        let isLocalCandidate = LensLocalIdentitySpecificity.isSufficientForSupport(
+        let isLocalCandidate = LensLocalIdentitySpecificity.canUseLocalSupportResolution(
             species: animal.species,
             breed: animal.breed
-        ) || LensLocalIdentitySpecificity.isSufficientForSupport(
+        ) || LensLocalIdentitySpecificity.canUseLocalSupportResolution(
             species: recognition.species,
             breed: recognition.breed
-        ) || (discoveryClient.resolveAnimalSupport != nil &&
-              LensLocalIdentitySpecificity.isCategoryResolvable(species: animal.species))
+        )
 
         guard isLocalCandidate else {
             markUncertain(animal)
@@ -939,8 +946,10 @@ final class PureLensStore: ObservableObject {
                     "pure_lens_animal_identity_failed",
                     ["errorType": String(reflecting: type(of: error))]
                 )
-                let canResolveLocally = self.discoveryClient.resolveAnimalSupport != nil
-                    || LensLocalIdentitySpecificity.isSufficientForSupport(species: animal.species, breed: animal.breed)
+                let canResolveLocally = LensLocalIdentitySpecificity.canUseLocalSupportResolution(
+                    species: animal.species,
+                    breed: animal.breed
+                )
                 if canResolveLocally {
                     self.validateLocalSupport(animal, recognition: recognition)
                 } else {
@@ -1233,11 +1242,10 @@ final class PureLensStore: ObservableObject {
                let recognition = self.currentRecognition,
                self.animalContext == nil {
                 self.pendingLocalAnimal = nil
-                let canResolveLocally = self.discoveryClient.resolveAnimalSupport != nil
-                    || LensLocalIdentitySpecificity.isSufficientForSupport(
-                        species: pendingLocalAnimal.species,
-                        breed: pendingLocalAnimal.breed
-                    )
+                let canResolveLocally = LensLocalIdentitySpecificity.canUseLocalSupportResolution(
+                    species: pendingLocalAnimal.species,
+                    breed: pendingLocalAnimal.breed
+                )
                 if canResolveLocally {
                     self.validateLocalSupport(pendingLocalAnimal, recognition: recognition)
                 } else {

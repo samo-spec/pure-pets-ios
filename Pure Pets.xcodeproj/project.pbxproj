@@ -915,6 +915,7 @@
 		F33000000000000000000003 /* HomePromotionSpark.json in Resources */ = {isa = PBXBuildFile; fileRef = F34000000000000000000003 /* HomePromotionSpark.json */; };
 		F33000000000000000000004 /* ecg1.json in Resources */ = {isa = PBXBuildFile; fileRef = F34000000000000000000004 /* ecg1.json */; };
 		F3A100022FF3000100F3A002 /* PPHomeSwiftUIMigrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3A100012FF3000100F3A001 /* PPHomeSwiftUIMigrationTests.swift */; };
+		F3A100032FF3000100F3A003 /* PPMessagingRetryReconciliationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3A100042FF3000100F3A004 /* PPMessagingRetryReconciliationTests.swift */; };
 		F3B1D4D374BED117313D69D5 /* PPVaccinationEditorSheet.m in Sources */ = {isa = PBXBuildFile; fileRef = 9B976AF49312A9A364D18D30 /* PPVaccinationEditorSheet.m */; };
 		FA11E7C0A1B2C3D4E5F60002 /* HomeHeroV2View.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA11E7C0A1B2C3D4E5F60001 /* HomeHeroV2View.swift */; };
 /* End PBXBuildFile section */
@@ -2471,6 +2472,7 @@
 		F34000000000000000000003 /* HomePromotionSpark.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = HomePromotionSpark.json; sourceTree = "<group>"; };
 		F34000000000000000000004 /* ecg1.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = ecg1.json; sourceTree = "<group>"; };
 		F3A100012FF3000100F3A001 /* PPHomeSwiftUIMigrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPHomeSwiftUIMigrationTests.swift; sourceTree = "<group>"; };
+		F3A100042FF3000100F3A004 /* PPMessagingRetryReconciliationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPMessagingRetryReconciliationTests.swift; sourceTree = "<group>"; };
 		F56AEC9C060B7F98E8DD47E0 /* Speech.framework */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = wrapper.framework; name = Speech.framework; path = System/Library/Frameworks/Speech.framework; sourceTree = SDKROOT; };
 		F5B6BF9F08404B78BF10F774 /* NovaVoicePermissionManager.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NovaVoicePermissionManager.swift; sourceTree = "<group>"; };
 		FA11E7C0A1B2C3D4E5F60001 /* HomeHeroV2View.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeHeroV2View.swift; sourceTree = "<group>"; };
@@ -4895,6 +4897,7 @@
 				D70719000000000000000001 /* PPVetViewerTests.swift */,
 				A5E200032FF2000100A5E003 /* PPHeroApexMotionTests.swift */,
 				F3A100012FF3000100F3A001 /* PPHomeSwiftUIMigrationTests.swift */,
+				F3A100042FF3000100F3A004 /* PPMessagingRetryReconciliationTests.swift */,
 				C1A0000000000000000000C1 /* PPHomePresentationResolverTests.swift */,
 				B8CA00010000000000000001 /* PPMarketplaceDataViewTests.swift */,
 			);
@@ -6466,6 +6469,7 @@
 				D70719000000000000000002 /* PPVetViewerTests.swift in Sources */,
 				A5E200042FF2000100A5E004 /* PPHeroApexMotionTests.swift in Sources */,
 				F3A100022FF3000100F3A002 /* PPHomeSwiftUIMigrationTests.swift in Sources */,
+				F3A100032FF3000100F3A003 /* PPMessagingRetryReconciliationTests.swift in Sources */,
 				C1A0000000000000000000C2 /* PPHomePresentationResolverTests.swift in Sources */,
 				B8CA00020000000000000002 /* PPMarketplaceDataViewTests.swift in Sources */,
 			);

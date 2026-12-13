@@ -1,0 +1,42 @@
+{
+  "platform": "ios",
+  "target": "Pure Pets Users iOS conversation message cells in ConversationPassageRow",
+  "domain": "Private and support messaging for a pet community",
+  "purpose": "Understand one message, who sent it and what happened to it at a glance. Act on precisely that message.",
+  "primaryOutcome": "Send a photograph and caption as a single message that can be quoted, edited, retried or unsent with confidence.",
+  "mode": "redesign",
+  "kind": "redesign",
+  "profile": "OMEGA",
+  "risk": "high",
+  "uncertainty": "high",
+  "budgetMinutes": 120,
+  "constraints": [
+    "Scope visuals to active iOS message rows. Preserve Modular Dock and header.",
+    "Keep native message actions, existing media, identity and permissions. Require authoritative acceptance of changes.",
+    "Use Beiruti typography, bilingual direction, localized controls, VoiceOver, Dynamic Type and reduced motion.",
+    "Single send for text on a photo, including replies and retry.",
+    "No deploy or device builds."
+  ],
+  "preservedContracts": [
+    "Canonical thread and message IDs",
+    "Existing delivery and upload states",
+    "Existing attachment permissions and upload routing",
+    "Server-authorized unsend",
+    "Composer drafts and reply identity",
+    "Native RTL and accessibility"
+  ],
+  "sourceEvidenceIds": [
+    "Pure Pets/MainApp/NewChats/SwiftUI/MessagingScreenVC.swift",
+    "Pure Pets/MainApp/NewChats/SwiftUI/PPMessagingScreen.swift",
+    "MyFrames/PurePetsMessaging/Sources/PurePetsMessagingUI/Components/ConversationPassageRow.swift",
+    "Pure Pets/MainApp/NewChats/ChManager.m",
+    "Pure Pets/MainApp/GEMENI/ChatBarView.swift"
+  ],
+  "capabilities": {
+    "modelReasoning": true,
+    "imageInspection": true,
+    "renderer": true,
+    "nativeBuild": false,
+    "deviceRuntime": false
+  }
+}

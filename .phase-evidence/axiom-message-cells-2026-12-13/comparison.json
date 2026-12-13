@@ -1,0 +1,17 @@
+{
+  "reviews": [
+    [
+      "01 Correspondence keeps authors visible but repeats headings on short messages",
+      "02 Paired edges clearly expresses ownership. Embedded receipts make every short reply taller."
+    ],
+    [
+      "03 Margin notes consumes needed width for Arabic and accessibility text sizes",
+      "04 Photo first places another person's words over the image. Masks the subject and blurs provenance."
+    ],
+    [
+      "05 Thread line can imply a connection to the nearest row if the original is offscreen",
+      "06 Folded reply puts the referenced source above, the full photo and caption below, one receipt outside and an unobstructed retry."
+    ]
+  ],
+  "limitation": "Six author-rendered 356 x 446 layout studies. Representative text and illustration. Native font metrics and runtime unverified. Sequential review."
+}

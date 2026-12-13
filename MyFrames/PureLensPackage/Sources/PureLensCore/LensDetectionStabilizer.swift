@@ -244,7 +244,11 @@ public struct LensPetRecognition: Codable, Equatable, Identifiable, Sendable {
         case (.none, _), (_, .none):
             return true
         case (.some(let lhs), .some(let rhs)):
-            return Self.normalizedIdentityComponent(lhs) == Self.normalizedIdentityComponent(rhs)
+            if Self.normalizedIdentityComponent(lhs) == Self.normalizedIdentityComponent(rhs) {
+                return true
+            }
+            return Self.normalizedIdentityComponent(species) == "bird" &&
+                LensAnimalClassificationTaxonomy.areCompatibleBirdIdentities(lhs, rhs)
         }
     }
 
@@ -277,16 +281,41 @@ public struct LensPetRecognition: Codable, Equatable, Identifiable, Sendable {
         guard let strongest = recognitions.max(by: { $0.confidence < $1.confidence }) else {
             return nil
         }
-        guard strongest.breed == nil else { return strongest }
 
         let maximumBreedConfidenceGap = 0.20
-        let matchingBreed = recognitions
-            .filter { $0.breed != nil && $0.trackingIdentity == strongest.trackingIdentity }
-            .max(by: { $0.confidence < $1.confidence })
-        if let matchingBreed,
-           strongest.confidence - matchingBreed.confidence <= maximumBreedConfidenceGap {
-            return matchingBreed
+        let compatible = recognitions.filter {
+            $0.trackingIdentity == strongest.trackingIdentity &&
+                strongest.isCompatible(with: $0)
         }
+
+        if strongest.breed == nil {
+            let matchingBreed = compatible
+                .filter { $0.breed != nil }
+                .max(by: { $0.confidence < $1.confidence })
+            if let matchingBreed,
+               strongest.confidence - matchingBreed.confidence <= maximumBreedConfidenceGap {
+                return matchingBreed
+            }
+            return strongest
+        }
+
+        if strongest.species.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "bird",
+           let currentBreed = strongest.breed {
+            let refinedBird = compatible
+                .filter { candidate in
+                    guard let candidateBreed = candidate.breed else { return false }
+                    return LensAnimalClassificationTaxonomy.isMoreSpecificBirdIdentity(
+                        candidateBreed,
+                        than: currentBreed
+                    )
+                }
+                .max(by: { $0.confidence < $1.confidence })
+            if let refinedBird,
+               strongest.confidence - refinedBird.confidence <= maximumBreedConfidenceGap {
+                return refinedBird
+            }
+        }
+
         return strongest
     }
 
@@ -559,13 +588,23 @@ public struct LensDetectionStabilizer: Sendable {
         with current: LensPetRecognition
     ) -> LensPetRecognition {
         let weight = 0.42
-        let preferredBreed = previous.breed ?? current.breed
-        let sourceLabel: String
-        if current.breed != nil || previous.breed == nil {
-            sourceLabel = current.sourceLabel
-        } else {
-            sourceLabel = previous.sourceLabel
-        }
+        let isBirdTrack = previous.species.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "bird" &&
+            current.species.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "bird"
+        let currentRefinesBird: Bool = {
+            guard isBirdTrack,
+                  let previousBreed = previous.breed,
+                  let currentBreed = current.breed else {
+                return false
+            }
+            return LensAnimalClassificationTaxonomy.isMoreSpecificBirdIdentity(
+                currentBreed,
+                than: previousBreed
+            )
+        }()
+        let currentProvidesIdentity = current.breed != nil &&
+            (previous.breed == nil || currentRefinesBird)
+        let preferredBreed = currentProvidesIdentity ? current.breed : (previous.breed ?? current.breed)
+        let sourceLabel = currentProvidesIdentity ? current.sourceLabel : previous.sourceLabel
         return LensPetRecognition(
             breed: preferredBreed,
             species: current.species,
@@ -705,8 +744,12 @@ private enum LensPetLabelParser {
         let key = cleaned.lowercased()
 
         if let species = speciesAliases[key] {
+            let specificAnimal = LensAnimalClassificationTaxonomy.specificAnimal(for: raw)
+            let breedCandidate = specificAnimal.flatMap { specific in
+                specific.caseInsensitiveCompare(species) == .orderedSame ? nil : specific
+            }
             return LensPetRecognition(
-                breed: nil,
+                breed: breedCandidate,
                 species: species,
                 confidence: detection.confidence,
                 boundingBox: detection.boundingBox,
@@ -771,8 +814,10 @@ private enum LensPetLabelParser {
         if pipeParts.count >= 3,
            allowedStructuredCategories.contains(pipeParts[0].lowercased()),
            let species = canonicalPetSpecies(pipeParts[1]) {
-            let breedRaw = pipeParts[2].isEmpty ? nil : pipeParts[2]
-            let breed = (breedRaw?.lowercased() == species.lowercased()) ? nil : breedRaw
+            let explicitBreed = pipeParts[2].isEmpty ? nil : pipeParts[2]
+            let inferredSpecific = LensAnimalClassificationTaxonomy.specificAnimal(for: pipeParts[1])
+            let breedRaw = explicitBreed ?? inferredSpecific
+            let breed = (breedRaw?.caseInsensitiveCompare(species) == .orderedSame) ? nil : breedRaw
             return (
                 category: "Pet",
                 species: species,
@@ -785,8 +830,10 @@ private enum LensPetLabelParser {
             .map { displayText(String($0)) }
         if colonParts.count == 2,
            let species = canonicalPetSpecies(colonParts[0]) {
-            let breedRaw = colonParts[1].isEmpty ? nil : colonParts[1]
-            let breed = (breedRaw?.lowercased() == species.lowercased()) ? nil : breedRaw
+            let explicitBreed = colonParts[1].isEmpty ? nil : colonParts[1]
+            let inferredSpecific = LensAnimalClassificationTaxonomy.specificAnimal(for: colonParts[0])
+            let breedRaw = explicitBreed ?? inferredSpecific
+            let breed = (breedRaw?.caseInsensitiveCompare(species) == .orderedSame) ? nil : breedRaw
             return (
                 category: "Pet",
                 species: species,
@@ -797,7 +844,14 @@ private enum LensPetLabelParser {
     }
 
     private static func canonicalPetSpecies(_ value: String) -> String? {
-        speciesAliases[value.lowercased()]
+        let normalized = value.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        if let alias = speciesAliases[normalized] {
+            return alias
+        }
+        guard let mappedSpecies = LensAnimalClassificationTaxonomy.species(for: value) else {
+            return nil
+        }
+        return speciesAliases[mappedSpecies.lowercased()] ?? mappedSpecies.capitalized
     }
 
     private static func displayText(_ raw: String) -> String {

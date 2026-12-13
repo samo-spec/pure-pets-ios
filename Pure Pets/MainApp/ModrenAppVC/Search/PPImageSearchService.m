@@ -96,7 +96,10 @@ static NSError *PPPureLensDiscoveryError(NSInteger code)
 {
     NSString *normalized = PPPureLensNormalizedText(species);
     NSSet<NSString *> *broadLabels = [NSSet setWithArray:@[
-        @"", @"animal", @"animals", @"pet", @"pets", @"mammal", @"creature"
+        @"", @"animal", @"animals", @"pet", @"pets", @"mammal", @"creature",
+        @"bird", @"birds", @"avian", @"aves", @"parrot", @"parrots", @"macaw",
+        @"falcon", @"eagle", @"owl", @"hawk", @"cockatoo", @"parakeet",
+        @"finch", @"pigeon", @"dove", @"duck"
     ]];
     if ([broadLabels containsObject:normalized]) {
         if (completion) completion(nil, nil);

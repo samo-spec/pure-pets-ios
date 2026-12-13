@@ -564,6 +564,68 @@ final class LensBoundFrameTests: XCTestCase {
         XCTAssertFalse(bound.isValid(for: recognition, at: capturedAt.addingTimeInterval(3.01), maximumAge: 3))
     }
 
+    func testBirdFamilyLabelsRetainTheirSpecificIdentity() throws {
+        for (label, expected) in [
+            ("parrot", "Parrot"),
+            ("canary", "Canary"),
+            ("falcon", "Falcon"),
+            ("hawk", "Hawk"),
+            ("budgie", "Budgerigar"),
+            ("cockatiel", "Cockatiel"),
+            ("african_grey_parrot", "African Grey Parrot"),
+            ("blue_and_gold_macaw", "Blue-and-Gold Macaw"),
+            ("zebra_finch", "Zebra Finch"),
+            ("peregrine_falcon", "Peregrine Falcon"),
+            ("barn_owl", "Barn Owl"),
+            ("mallard", "Mallard"),
+            ("peacock", "Peacock"),
+        ] {
+            let recognition = try XCTUnwrap(
+                LensPetRecognition.parse(detection(label, kind: .animal))
+            )
+            XCTAssertEqual(recognition.species, "Bird", label)
+            XCTAssertEqual(recognition.breed, expected, label)
+        }
+    }
+
+    func testStructuredBirdSpeciesCanBeParsedWithoutAnExplicitFamilyLabel() throws {
+        let recognition = try XCTUnwrap(
+            LensPetRecognition.parse(detection("pet|macaw|", kind: .object))
+        )
+        XCTAssertEqual(recognition.species, "Bird")
+        XCTAssertEqual(recognition.breed, "Macaw")
+    }
+
+    func testBirdFamilyToSpecificSpeciesRefinementKeepsOneStableTrack() {
+        var stabilizer = LensDetectionStabilizer(
+            configuration: .init(requiredStableFrames: 3, lostFrameTolerance: 2)
+        )
+        let family = detection("macaw", kind: .animal)
+        let specific = detection("blue_and_gold_macaw", kind: .animal)
+
+        guard case .stabilizing(_, let firstProgress) = stabilizer.ingest([family]) else {
+            return XCTFail("Expected the first bird frame to begin stabilization")
+        }
+        XCTAssertEqual(firstProgress, 1.0 / 3.0, accuracy: 0.001)
+
+        guard case .stabilizing(_, let secondProgress) = stabilizer.ingest([specific]) else {
+            return XCTFail("A family-to-species refinement must not reset the bird track")
+        }
+        XCTAssertEqual(secondProgress, 2.0 / 3.0, accuracy: 0.001)
+
+        guard case .detected(let recognition) = stabilizer.ingest([family]) else {
+            return XCTFail("Expected the bird track to lock after three compatible frames")
+        }
+        XCTAssertEqual(recognition.species, "Bird")
+        XCTAssertEqual(recognition.breed, "Blue-and-Gold Macaw")
+    }
+
+    func testDifferentSpecificBirdSpeciesDoNotMerge() throws {
+        let macaw = try XCTUnwrap(LensPetRecognition.parse(detection("macaw", kind: .animal)))
+        let cockatiel = try XCTUnwrap(LensPetRecognition.parse(detection("cockatiel", kind: .animal)))
+        XCTAssertFalse(macaw.isCompatible(with: cockatiel))
+    }
+
     private func detection(_ label: String, kind: LensDetectionKind) -> LensLocalDetection {
         LensLocalDetection(
             kind: kind,

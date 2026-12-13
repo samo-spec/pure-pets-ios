@@ -8,6 +8,7 @@ struct DeliveryStatusView: View {
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiate
 
   var body: some View {
     HStack(spacing: 4) {
@@ -19,6 +20,14 @@ struct DeliveryStatusView: View {
         .monospacedDigit()
 
       if case .outgoing(let state) = direction {
+        if case .uploading(let progress) = state {
+          Text(min(max(progress, 0), 1), format: .percent.precision(.fractionLength(0)))
+            .monospacedDigit()
+            .accessibilityHidden(true)
+        }
+        if case .read = state, differentiate {
+          Text(localized("chat_status_read")).accessibilityHidden(true)
+        }
         statusSlot(state)
           .frame(width: 22, height: 16, alignment: .trailing)
           .animation(
@@ -27,7 +36,7 @@ struct DeliveryStatusView: View {
           )
       }
     }
-    .font(Font.ppBeirutiRegular(size: 11, relativeTo: .caption2))
+    .font(Font.ppBeirutiRegular(size: 12, relativeTo: .caption))
     .foregroundStyle(.secondary)
     .accessibilityElement(children: .combine)
   }

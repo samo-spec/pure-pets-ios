@@ -13,11 +13,16 @@ struct MessagingScreenVC: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var languageCode = Language.currentLanguageCode() ?? "en"
     @State private var presentedMedia: PPMessagingMessageSnapshot?
+    @State private var editingMessage: PPMessagingMessageSnapshot?
     @State private var hasPositionedInitially = false
     @State private var isAtLatest = true
     @State private var unseenMessageCount = 0
     @State private var paginationAnchorID: String?
     @State private var highlightedMessageID: String?
+    @State private var highlightRevision = 0
+    @State private var pendingQuoteID: String?
+    @State private var quotePagesRemaining = 0
+    @State private var quotePageStart: String?
     @State private var activeReplyGestureMessageID: String?
     @State private var replyGestureOffset: CGFloat = 0
     @State private var replyGestureActivityToken = 0
@@ -59,18 +64,23 @@ struct MessagingScreenVC: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if state.keyboardIsPresented {
+                    UIApplication.shared.sendAction(
+                        #selector(UIResponder.resignFirstResponder),
+                        to: nil,
+                        from: nil,
+                        for: nil
+                    )
+                }
+            }
 
             composerRegion
         }
         .background {
             MessagingPageBackground(backgroundImage: state.backgroundImage)
                 .ignoresSafeArea()
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            if state.keyboardIsPresented {
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-            }
         }
         .accessibilityAction(named: Text(localized("chat_keyboard_dismiss"))) {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -115,6 +125,13 @@ struct MessagingScreenVC: View {
             }
         }
         .onDisappear { packageAudioCoordinator.stopAll() }
+        .sheet(item: $editingMessage) { message in
+            MessagingEditSheet(original: message, state: state, relay: relay) {
+                editingMessage = nil
+            }
+            .environment(\.layoutDirection, contentDirection)
+            .environment(\.locale, Locale(identifier: languageCode))
+        }
         .fullScreenCover(item: $presentedMedia) { message in
             PPMessagingMediaViewer(message: message) {
                 presentedMedia = nil
@@ -163,6 +180,11 @@ struct MessagingScreenVC: View {
                 },
                 onCancelReply: {
                     relay.request(.composerCancelledReply)
+                },
+                attachedPhoto: state.attachedPhoto,
+                onRemovePhoto: { state.attachedPhoto = nil },
+                onSendPhoto: { image, caption in
+                    relay.onSendPhoto?(image, caption) ?? false
                 }
             )
             // Preserve the composer's intrinsic expanded height so the
@@ -304,49 +326,9 @@ struct MessagingScreenVC: View {
                                     .padding(.vertical, 8)
                             }
 
-                            ConversationPassageRow(
-                                message: PPMessagingAdapter.chatMessage(
-                                    from: message,
-                                    groupPosition: packageGroupPosition(at: index),
-                                    replySource: replySource(for: message),
-                                    audioState: audioState(for: message),
-                                    conversationName: state.conversationName
-                                ),
-                                startsPassage: grouping(at: index) == .single || grouping(at: index) == .first,
-                                audioCoordinator: packageAudioCoordinator,
-                                actions: SmartMessageCell.Actions(
-                                    onReply: { handleMessageAction(.reply, message: message, proxy: proxy) },
-                                    onCopy: { handleMessageAction(.copy, message: message, proxy: proxy) },
-                                    onForward: {},
-                                    onDelete: { handleMessageAction(.unsend, message: message, proxy: proxy) },
-                                    onRetry: { handleMessageAction(.retry, message: message, proxy: proxy) },
-                                    onOpenReply: { _ in handleMessageAction(.openReplySource, message: message, proxy: proxy) },
-                                    onOpenImage: { _ in handleMessageAction(.openMedia, message: message, proxy: proxy) },
-                                    onOpenVideo: { _ in handleMessageAction(.openMedia, message: message, proxy: proxy) },
-                                    onReactionTap: { _ in },
-                                    onUpdateApp: openAppStore,
-                                    canDelete: message.isUnsendEligible(at: unsendEligibilityNow),
-                                    canForward: false
-                                ),
-                                animatesEntrance: message.animatesEntrance,
-                                isHighlighted: highlightedMessageID == message.id,
-                                replyOffset: activeReplyGestureMessageID == message.id
-                                    ? replyGestureOffset
-                                    : 0,
-                                maximumWidth: maximumBubbleWidth(
-                                    for: message,
-                                    availableWidth: availableWidth
-                                ),
-                                contentLayoutDirection: contentDirection
-                            )
-                            // Sender lanes are physical, not semantic: outgoing
-                            // remains on the screen's right edge in both Arabic
-                            // and English. Payload text receives the captured
-                            // locale direction through ConversationPassageRow.
-                            .environment(\.layoutDirection, .leftToRight)
-                            .id(message.id)
-                            .accessibilityIdentifier("pp.messaging.message.\(message.id)")
-                            .padding(.bottom, rowSpacing(after: index))
+                            messageRow(message, at: index, width: availableWidth, proxy: proxy)
+                                .id(message.id)
+                                .accessibilityIdentifier("pp.messaging.message.\(message.id)")
                         }
 
                         if state.isTyping {
@@ -388,15 +370,12 @@ struct MessagingScreenVC: View {
                         }
                 )
                 .overlayPreferenceValue(
-                    SmartMessageReplyRegionPreferenceKey.self
+                    ConversationReplyRegions.self
                 ) { regions in
                     GeometryReader { geometry in
                         PPMessagingTranscriptReplyPanGesture(
                             targets: state.messages.compactMap { message in
-                                let packageID = PPMessagingAdapter.messageID(
-                                    from: message.id
-                                )
-                                guard let anchor = regions[packageID] else {
+                                guard let anchor = regions[message.id] else {
                                     return nil
                                 }
                                 return PPMessagingReplyPanTarget(
@@ -424,7 +403,13 @@ struct MessagingScreenVC: View {
                     positionInitially(using: proxy)
                 }
                 .onChange(of: state.messageRevision) { _ in
+                    if let media = presentedMedia, state.message(withID: media.id)?.isDeleted == true {
+                        presentedMedia = nil
+                    }
                     handleMessageRevision(using: proxy)
+                }
+                .onChange(of: state.connectionInterrupted) { interrupted in
+                    if interrupted { pendingQuoteID = nil }
                 }
                 .onChange(of: state.isTyping) { typing in
                     guard typing, isAtLatest else { return }
@@ -506,6 +491,11 @@ struct MessagingScreenVC: View {
             return
         }
 
+        if let id = pendingQuoteID {
+            if !state.isLoadingOlder { locateQuote(id, using: proxy) }
+            return
+        }
+
         if let anchor = paginationAnchorID,
            state.messages.first?.id != anchor,
            !state.isLoadingOlder {
@@ -537,6 +527,69 @@ struct MessagingScreenVC: View {
         }
     }
 
+    private func messageRow(
+        _ message: PPMessagingMessageSnapshot,
+        at index: Int,
+        width: CGFloat,
+        proxy: ScrollViewProxy
+    ) -> some View {
+        let position = packageGroupPosition(at: index)
+        let starts = position == .isolated || position == .first
+        let ends = position == .isolated || position == .last
+        let spacing: CGFloat = index == state.messages.count - 1 ? 0 : (ends ? 14 : 4)
+        let model = PPMessagingAdapter.chatMessage(
+            from: message,
+            groupPosition: position,
+            replySource: replySource(for: message),
+            audioState: audioState(for: message),
+            conversationName: state.conversationName
+        )
+        let perform: (PPMessagingRowAction) -> Void = {
+            handleMessageAction($0, message: message, proxy: proxy)
+        }
+        let actions = SmartMessageCell.Actions(
+            onReply: { perform(.reply) },
+            onCopy: { perform(.copy) },
+            onDelete: { perform(.unsend) },
+            onRetry: { perform(.retry) },
+            onOpenReply: { _ in perform(.openReplySource) },
+            onOpenImage: { _ in perform(.openMedia) },
+            onOpenVideo: { _ in perform(.openMedia) },
+            onUpdateApp: openAppStore,
+            canDelete: message.isUnsendEligible(at: unsendEligibilityNow),
+            canForward: false
+        )
+        return ConversationPassageRow(
+            message: model,
+            startsPassage: starts,
+            audioCoordinator: packageAudioCoordinator,
+            actions: actions,
+            animatesEntrance: message.animatesEntrance,
+            isHighlighted: highlightedMessageID == message.id,
+            replyOffset: activeReplyGestureMessageID == message.id ? replyGestureOffset : 0,
+            maximumWidth: maximumBubbleWidth(for: message, availableWidth: width),
+            contentLayoutDirection: contentDirection,
+            documentID: message.id,
+            photo: message.isDeleted ? nil : message.localImage,
+            canReply: message.canReply && !state.isConversationBlocked,
+            isUnsending: state.unsendingMessageIDs.contains(message.id),
+            onEdit: editAction(for: message)
+        )
+        .environment(\.layoutDirection, .leftToRight)
+        .padding(.bottom, spacing)
+    }
+
+    private func editAction(for message: PPMessagingMessageSnapshot) -> (() -> Void)? {
+        guard !state.isConversationBlocked, relay.onEdit != nil,
+              message.isEditEligible(at: unsendEligibilityNow) else { return nil }
+        return {
+            guard let current = state.message(withID: message.id),
+                  current.isEditEligible(at: Date()), !state.isConversationBlocked,
+                  !state.unsendingMessageIDs.contains(message.id) else { return }
+            editingMessage = current
+        }
+    }
+
     private func handleMessageAction(
         _ action: PPMessagingRowAction,
         message: PPMessagingMessageSnapshot,
@@ -544,9 +597,14 @@ struct MessagingScreenVC: View {
     ) {
         switch action {
         case .reply:
+            guard !state.isConversationBlocked,
+                  !state.unsendingMessageIDs.contains(message.id),
+                  state.message(withID: message.id)?.canReply == true else { return }
             relay.request(.reply, messageID: message.id)
         case .copy:
-            UIPasteboard.general.string = message.text
+            guard let live = state.message(withID: message.id), !live.isDeleted,
+                  !live.text.isEmpty else { return }
+            UIPasteboard.general.string = live.text
             relay.request(.copy, messageID: message.id)
         case .unsend:
             relay.request(.unsend, messageID: message.id)
@@ -555,28 +613,51 @@ struct MessagingScreenVC: View {
         case .save:
             relay.request(.saveMedia, messageID: message.id)
         case .openMedia:
-            presentedMedia = message
+            guard let live = state.message(withID: message.id), !live.isDeleted else { return }
+            presentedMedia = live
         case .toggleAudio:
             relay.request(.audioToggle, messageID: message.id)
         case .openReplySource:
-            guard let sourceID = message.replyToMessageID,
-                  state.messages.contains(where: { $0.id == sourceID }) else {
-                relay.request(.replyUnavailable, messageID: message.id)
+            guard let sourceID = state.message(withID: message.id)?.replyToMessageID,
+                  sourceID != message.id, !sourceID.isEmpty else { return }
+            pendingQuoteID = sourceID
+            quotePagesRemaining = 3
+            quotePageStart = nil
+            locateQuote(sourceID, using: proxy)
+        }
+    }
+
+    private func locateQuote(_ id: String, using proxy: ScrollViewProxy) {
+        guard state.message(withID: id) != nil else {
+            if state.isLoadingOlder { return }
+            // Limit each tap to three older pages. A missing ID must never
+            // trigger unbounded reads, or fall back to a similar-looking row.
+            guard state.canLoadOlder, !state.connectionInterrupted,
+                  quotePagesRemaining > 0, let first = state.messages.first?.id,
+                  first != quotePageStart else {
+                pendingQuoteID = nil
+                relay.request(.replyUnavailable, messageID: id)
                 return
             }
-            if reduceMotion {
-                proxy.scrollTo(sourceID, anchor: .center)
-            } else {
-                withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.28)) {
-                    proxy.scrollTo(sourceID, anchor: .center)
-                }
+            quotePageStart = first
+            quotePagesRemaining -= 1
+            relay.request(.loadOlder)
+            return
+        }
+        pendingQuoteID = nil
+        paginationAnchorID = nil
+        highlightRevision &+= 1
+        let revision = highlightRevision
+        if reduceMotion {
+            proxy.scrollTo(id, anchor: .center)
+        } else {
+            withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.28)) {
+                proxy.scrollTo(id, anchor: .center)
             }
-            highlightedMessageID = sourceID
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
-                if highlightedMessageID == sourceID {
-                    highlightedMessageID = nil
-                }
-            }
+        }
+        highlightedMessageID = id
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            if highlightRevision == revision { highlightedMessageID = nil }
         }
     }
 
@@ -624,7 +705,7 @@ struct MessagingScreenVC: View {
                 verticalDistance * PPMessagingReplyGestureMetrics.axisBias
 
         if commitsReply,
-           let message = state.messages.first(where: { $0.id == target.messageID }) {
+           let message = state.message(withID: target.messageID) {
             handleMessageAction(.reply, message: message, proxy: proxy)
         }
         settleReplyGesture()
@@ -664,10 +745,11 @@ struct MessagingScreenVC: View {
 
     private func replySource(for message: PPMessagingMessageSnapshot) -> PPMessagingMessageSnapshot? {
         guard let replyID = message.replyToMessageID else { return nil }
-        return state.messages.first(where: { $0.id == replyID })
+        return state.message(withID: replyID)
     }
 
     private func grouping(at index: Int) -> PPMessagingGrouping {
+        guard state.messages.indices.contains(index) else { return .single }
         let message = state.messages[index]
         let previous = index > 0 ? state.messages[index - 1] : nil
         let next = index + 1 < state.messages.count ? state.messages[index + 1] : nil
@@ -707,13 +789,6 @@ struct MessagingScreenVC: View {
         return abs(message.timestamp.timeIntervalSince(other.timestamp)) <= 5 * 60
     }
 
-    private func rowSpacing(after index: Int) -> CGFloat {
-        guard index < state.messages.count - 1 else { return 0 }
-        // A sender change opens a new passage; consecutive thoughts share the
-        // same reading rhythm without another enclosing surface.
-        return grouping(at: index) == .last || grouping(at: index) == .single ? 20 : 0
-    }
-
     private func groupingFamily(
         for message: PPMessagingMessageSnapshot
     ) -> String {
@@ -723,7 +798,7 @@ struct MessagingScreenVC: View {
         if message.replyToMessageID != nil {
             return "reply:\(message.id)"
         }
-        if message.isDeleted { return "text" }
+        if message.isDeleted { return "deleted:\(message.id)" }
         switch message.kind {
         case "image", "video":
             return "media"
@@ -758,7 +833,7 @@ struct MessagingScreenVC: View {
     }
 
     private func needsDateSeparator(at index: Int) -> Bool {
-        guard index > 0 else { return true }
+        guard index > 0, state.messages.indices.contains(index) else { return true }
         return !Calendar.current.isDate(
             state.messages[index].timestamp,
             inSameDayAs: state.messages[index - 1].timestamp
@@ -784,6 +859,160 @@ struct MessagingScreenVC: View {
 
     private func localized(_ key: String) -> String {
         Language.get(key, alter: key) ?? NSLocalizedString(key, comment: "")
+    }
+}
+
+/// Editing never borrows the composer. A draft photo, text and selected
+/// reply remain attached to the next message when this sheet is dismissed.
+private struct MessagingEditSheet: View {
+    let original: PPMessagingMessageSnapshot
+    @ObservedObject var state: PPMessagingScreenState
+    let relay: PPMessagingActionRelay
+    let close: () -> Void
+    @Environment(\.layoutDirection) private var layoutDirection
+    @FocusState private var focused: Bool
+    @State private var draft: String
+    @State private var saving = false
+    @State private var failed = false
+    @State private var now = Date()
+
+    init(original: PPMessagingMessageSnapshot, state: PPMessagingScreenState,
+         relay: PPMessagingActionRelay, close: @escaping () -> Void) {
+        self.original = original
+        self.state = state
+        self.relay = relay
+        self.close = close
+        _draft = State(initialValue: original.text)
+    }
+
+    private var text: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var isPhoto: Bool { original.kind == "image" }
+    private var title: String { localized(isPhoto ? "chat_edit_caption" : "chat_edit_message") }
+    private var live: PPMessagingMessageSnapshot? { state.message(withID: original.id) }
+    private var unavailable: Bool {
+        state.isConversationBlocked || state.unsendingMessageIDs.contains(original.id) ||
+            live?.isEditEligible(at: now) != true || live?.editRevision != original.editRevision
+    }
+    private var errorKey: String? {
+        if saving { return nil }
+        if unavailable { return "chat_edit_unavailable" }
+        if text.utf16.count > 4000 { return "chat_message_too_long" }
+        return failed ? "chat_edit_failed" : nil
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Button(localized("chat.cancel"), action: close)
+                    .foregroundStyle(.secondary)
+                    .disabled(saving)
+                Spacer(minLength: 0)
+                if saving {
+                    ProgressView().accessibilityLabel(localized("chat_edit_saving"))
+                } else {
+                    Button(localized("chat_edit_save"), action: save)
+                        .disabled(unavailable || text == original.text ||
+                            (!isPhoto && text.isEmpty) || text.utf16.count > 4000)
+                }
+            }
+            .font(.ppBeirutiSemiBold(size: 17, relativeTo: .body))
+            .frame(minHeight: 44)
+
+            HStack(spacing: 12) {
+                if isPhoto && live?.isDeleted == false {
+                    Group {
+                        if let photo = original.localImage {
+                            Image(uiImage: photo).resizable().scaledToFill()
+                        } else {
+                            AsyncImage(url: original.thumbnailURL ?? original.mediaURL) { image in
+                                image.resizable().scaledToFill()
+                            } placeholder: {
+                                Image(systemName: "photo")
+                            }
+                        }
+                    }
+                    .frame(width: 52, height: 52)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.ppBeirutiSemiBold(size: 21, relativeTo: .title3))
+                        .accessibilityAddTraits(.isHeader)
+                    Text(original.timestamp, style: .time)
+                        .font(.ppBeirutiRegular(size: 14, relativeTo: .subheadline))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            TextEditor(text: $draft)
+                .font(.ppBeirutiRegular(size: 18, relativeTo: .body))
+                .environment(\.layoutDirection, PurePetsMessageTextDirection.resolve(draft, fallback: layoutDirection))
+                .focused($focused)
+                .disabled(saving || unavailable)
+                .accessibilityLabel(title)
+                .padding(6)
+                .background(Color(uiColor: .systemBackground))
+                .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .strokeBorder(PurePetsMessagingTheme.signal.opacity(focused ? 0.55 : 0.18))
+                        .allowsHitTesting(false)
+                }
+                .onChange(of: draft) { _ in failed = false }
+            if let errorKey {
+                Text(localized(errorKey))
+                    .font(.ppBeirutiMedium(size: 15, relativeTo: .subheadline))
+                    .foregroundStyle(PurePetsMessagingTheme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .tint(PurePetsMessagingTheme.signal)
+        .interactiveDismissDisabled(saving || draft != original.text)
+        .onAppear {
+            if live?.isDeleted != false { close() }
+            else { focused = true }
+        }
+        .onChange(of: live?.isDeleted) { deleted in
+            if deleted != false { close() }
+        }
+        .task {
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 5_000_000_000) }
+                catch { return }
+                now = Date()
+            }
+        }
+        .modifier(MessagingEditorHeight())
+    }
+
+    private func save() {
+        guard !saving, !unavailable, let edit = relay.onEdit else { return }
+        saving = true
+        failed = false
+        edit(original, text) { accepted in
+            saving = false
+            if accepted { close() }
+            else { failed = true }
+        }
+    }
+
+    private func localized(_ key: String) -> String {
+        Language.get(key, alter: key) ?? NSLocalizedString(key, comment: "")
+    }
+}
+
+private struct MessagingEditorHeight: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 16.0, *), !typeSize.isAccessibilitySize {
+            content.presentationDetents([.medium, .large])
+        } else {
+            content
+        }
     }
 }
 

@@ -76,6 +76,8 @@ NS_ASSUME_NONNULL_BEGIN
 // Message lifecycle
 @property (nonatomic, assign) BOOL isDeleted;
 @property (nonatomic, assign) BOOL isEdited;
+/// Only the server can opt a sent message into revision-checked editing.
+@property (nonatomic, strong, nullable) NSNumber *editRevision;
 
 // Reply / Forward (future-proof)
 @property (nonatomic, strong, nullable) NSString *replyToMessageID;

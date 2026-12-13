@@ -1,0 +1,52 @@
+{
+  "kind": "local-source-handoff",
+  "concept": "03 — Modular Dock",
+  "platform": "Pure Pets Users iOS",
+  "status": "APPLIED_LOCALLY_UNCOMMITTED",
+  "head": "c036a2f3",
+  "source": "Pure Pets/MainApp/GEMENI/ChatBarView.swift",
+  "sha256": "934d98f2a16318c0bac6e6650aaf14915076ff4f15e4246ae92c1a9912b7c3ea",
+  "priorWorkingCopyGitBlob": "500eb6fe6cf40298a5541de6e4212d3b2eb28b3b",
+  "continuedFrom": {
+    "file": "checkpoint-inspect.json",
+    "planDigest": "da3ed6b6d7a7190fa4cc79a34561945f66a248f36fc5259af656d3d06d9c1ea1",
+    "verifiedArtifacts": [
+      "behavior-ledger.json",
+      "source-snapshot.json"
+    ],
+    "inspectionRestarted": false
+  },
+  "entry": "MessagingScreenVC.composerRegion → ChatBarView(presentation: .messaging) → messagingModularDock",
+  "locations": {
+    "dock": 548,
+    "writing": 603,
+    "tools": 724,
+    "recording": 834,
+    "preview": 892,
+    "recovery": 980,
+    "motion": 2130,
+    "xcodePreview": 2217
+  },
+  "design": "The text field stays mounted above the attachment strip. The recording control stays anchored until lock or preview. The upper row holds the timer and clipped waveform or the seek track. The host retains keyboard, transcript, and safe area ownership.",
+  "contracts": "The original send, media, sticker completion, reply, voice recorder, player, and authorization owners are retained. Nova uses its own presentation. No transport or deployment changes in this application step.",
+  "visualWork": "Non-native layout study only, 390 pt English light and 320 pt Arabic dark. No claim of a native screenshot or device verification.",
+  "sourceReview": {
+    "gitDiffCheck": "PASS",
+    "axiomAppleSourceAudit": "STATIC_HINT",
+    "observations": [
+      "The existing one-value onChange form supports older iOS targets.",
+      "Repeating animation findings point to PPVoiceRecordingDot in Nova. Messaging uses a static status dot.",
+      "The flagged layout and reply animations are in the assistant branch. The dock scopes animations to individual controls and respects Reduce Motion."
+    ]
+  },
+  "designVerification": "BLOCKED/UNVERIFIED. The saved inspection does not contain the complete comparative portfolio, confirmed phase sequence or independent review. User explicitly selected 03 for local application.",
+  "deviceVerification": "NOT RUN. No Xcode build, typecheck, installed run, or native runtime evidence.",
+  "pendingDeviceReview": [
+    "Repeated attachment toggles with and without keyboard and draft",
+    "Camera, sticker, video and optional contact callbacks",
+    "Reply cancellation and multiline mixed Arabic/English",
+    "Hold, cancel, lock, pause, scrub, discard, send and microphone denial",
+    "VoiceOver, large text and Reduce Motion"
+  ],
+  "targetCertified": false
+}

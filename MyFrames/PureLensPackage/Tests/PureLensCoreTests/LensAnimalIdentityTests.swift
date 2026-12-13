@@ -21,6 +21,25 @@ final class LensAnimalIdentityTests: XCTestCase {
         XCTAssertTrue(result.isSupported)
     }
 
+    func testWildBirdWithoutExplicitCommerceSupportStaysUnsupported() {
+        let result = LensAnimalIdentificationResult(
+            status: .identified,
+            commonName: "Golden Eagle",
+            canonicalSpecies: "golden eagle",
+            scientificName: "Aquila chrysaetos",
+            animalGroup: "bird",
+            breed: nil,
+            speciesConfidence: 0.97,
+            breedConfidence: 0,
+            support: nil
+        )
+
+        XCTAssertTrue(result.isIdentified)
+        XCTAssertFalse(result.isSupported)
+        XCTAssertEqual(LensAnimalIdentificationRouting.destination(for: result), .unsupported)
+        XCTAssertNil(LensCommerceScope(result: result))
+    }
+
     func testUnsupportedAnimalCannotCreateBusinessScope() {
         let result = LensAnimalIdentificationResult(
             status: .identified,
@@ -103,11 +122,60 @@ extension LensAnimalIdentityTests {
         XCTAssertNil(LensAnimalIdentityServiceError.fromServerReason(nil))
     }
 
+    func testBroadBirdFamilyCannotAuthorizeDiscoveryWithoutSpecificRefinement() {
+        let familyOnly = LensAnimalIdentificationResult(
+            status: .identified,
+            commonName: "Macaw",
+            canonicalSpecies: "macaw",
+            animalGroup: "bird",
+            speciesConfidence: 0.97,
+            support: .init(mainKindID: 2, nameEn: "Birds", nameAr: "طيور", matchedBy: "main_kind_species")
+        )
+        let refined = LensAnimalIdentificationResult(
+            status: .identified,
+            commonName: "Blue-and-Gold Macaw",
+            canonicalSpecies: "macaw",
+            animalGroup: "bird",
+            breed: "Blue-and-Gold Macaw",
+            speciesConfidence: 0.97,
+            breedConfidence: 0.94,
+            support: .init(mainKindID: 2, nameEn: "Birds", nameAr: "طيور", matchedBy: "main_kind_species")
+        )
+
+        XCTAssertFalse(familyOnly.isSupported)
+        XCTAssertEqual(LensAnimalIdentificationRouting.destination(for: familyOnly), .uncertain)
+        XCTAssertNil(LensCommerceScope(result: familyOnly))
+
+        XCTAssertTrue(refined.isSupported)
+        XCTAssertEqual(LensAnimalIdentificationRouting.destination(for: refined), .discovery)
+        XCTAssertEqual(LensCommerceScope(result: refined)?.mainKindID, 2)
+    }
+
+    func testAmbiguityCandidatesExcludeBroadBirdFamilies() {
+        let uncertain = LensAnimalIdentificationResult(
+            status: .uncertain,
+            commonName: "Bird",
+            canonicalSpecies: "bird",
+            speciesConfidence: 0.42,
+            candidates: [
+                .init(commonName: "Macaw", canonicalSpecies: "macaw", scientificName: nil, confidence: 0.91),
+                .init(commonName: "Blue-and-Gold Macaw", canonicalSpecies: "blue-and-gold macaw", scientificName: nil, confidence: 0.89),
+                .init(commonName: "Cockatiel", canonicalSpecies: "cockatiel", scientificName: nil, confidence: 0.82),
+            ],
+            support: nil
+        )
+
+        XCTAssertEqual(
+            uncertain.candidates.map(\.canonicalSpecies),
+            ["blue-and-gold macaw", "cockatiel"]
+        )
+    }
+
     func testIdentityRoutingNeverTreatsUnsupportedAsDiscoveryReady() {
         let supported = LensAnimalIdentificationResult(
             status: .identified,
-            commonName: "Falcon",
-            canonicalSpecies: "falcon",
+            commonName: "Peregrine Falcon",
+            canonicalSpecies: "peregrine falcon",
             speciesConfidence: 0.94,
             support: .init(mainKindID: 2, nameEn: "Falcons", nameAr: "صقور", matchedBy: "main_kind_species")
         )
@@ -332,8 +400,36 @@ extension LensAnimalIdentityTests {
         XCTAssertTrue(LensLocalIdentitySpecificity.isSufficientForSupport(species: "Peregrine falcon"))
     }
 
+    func testBirdFamiliesRequireServerIdentityAndCannotUseLocalSupport() {
+        for family in ["Bird", "Parrot", "Macaw", "Falcon", "Hawk", "Eagle", "Owl", "Finch", "Parakeet"] {
+            XCTAssertTrue(
+                LensAnimalClassificationTaxonomy.isBirdIdentity(family),
+                family
+            )
+            XCTAssertTrue(
+                LensLocalIdentitySpecificity.requiresServerIdentification(species: family, breed: nil),
+                family
+            )
+            XCTAssertFalse(
+                LensLocalIdentitySpecificity.canUseLocalSupportResolution(species: family, breed: nil),
+                family
+            )
+            XCTAssertFalse(
+                LensLocalIdentitySpecificity.isSufficientForSupport(species: family),
+                family
+            )
+        }
+
+        XCTAssertFalse(LensLocalIdentitySpecificity.isSufficientForSupport(species: "Bird", breed: "Parrot"))
+        XCTAssertFalse(LensLocalIdentitySpecificity.isSufficientForSupport(species: "Bird", breed: "Macaw"))
+        XCTAssertTrue(LensLocalIdentitySpecificity.isSufficientForSupport(species: "Bird", breed: "Blue-and-Gold Macaw"))
+        XCTAssertTrue(LensLocalIdentitySpecificity.isSufficientForSupport(species: "Bird", breed: "Canary"))
+    }
+
     func testSpecificBreedEnablesSupportForBroaderCategory() {
-        XCTAssertTrue(LensLocalIdentitySpecificity.isSufficientForSupport(species: "Bird", breed: "Parrot"))
+        XCTAssertFalse(LensLocalIdentitySpecificity.isSufficientForSupport(species: "Bird", breed: "Parrot"))
+        XCTAssertFalse(LensLocalIdentitySpecificity.isSufficientForSupport(species: "Bird", breed: "Macaw"))
+        XCTAssertTrue(LensLocalIdentitySpecificity.isSufficientForSupport(species: "Bird", breed: "Blue-and-Gold Macaw"))
         XCTAssertTrue(LensLocalIdentitySpecificity.isSufficientForSupport(species: "Small mammal", breed: "Hamster"))
         XCTAssertTrue(LensLocalIdentitySpecificity.isSufficientForSupport(species: "Fish", breed: "Goldfish"))
         XCTAssertTrue(LensLocalIdentitySpecificity.isSufficientForSupport(species: "Reptile", breed: "Turtle"))

@@ -1,0 +1,17 @@
+{
+  "scope": "Consumer iOS message cells and minimal photo attachment integration. Six non-native studies. Chosen design C6.",
+  "validation": {
+    "checkpoint": true,
+    "artifactCount": 22,
+    "source": "Source checks passed. Approved local handler now applied to Infra. See approved-edit-backend.json for local test results.",
+    "review": [
+      "Local row retention, exact document keys, caption bytes and replyTo carried by the existing image send.",
+      "Reviewed lexical flags. iOS 15-compatible onChange retained. Entry and focus honor reduced motion. Controls use explicit accessible names. Task.sleep suspends asynchronously. Original typing and header behavior untouched."
+    ],
+    "native": "Xcode build/test NOT RUN. Reserved for the user. No production actions."
+  },
+  "remaining": [
+    "Deploy chatMessageCommand and supportChatCommand only with separate approval. Only eligible new iOS messages get a server editRevision.",
+    "Native verification is reserved for the user."
+  ]
+}

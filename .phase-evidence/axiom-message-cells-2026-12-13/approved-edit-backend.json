@@ -1,0 +1,27 @@
+{
+  "branch": "firecore/phase1-hardening-2026-12-08",
+  "patchSha256": "ca71a5a343d03f252e53fba17589bff24815b150dad7ee9c016e06a112214bc6",
+  "scope": "Local backend approval. No Firebase deployment, release, push or Xcode work.",
+  "files": {
+    "functions/chatMessages.js": "43e7f35b409207dbad4ea375c55008004277394e5ca19337aed4585ce858caa1",
+    "functions/supportChatLifecycle.js": "4a6c76fa672359a8b899c51b998a8be0ff45a781e6bc6609662b8678ad47bd26",
+    "functions/chatMessageEdit.js": "f96fd9624a41acc35959449fddaf95d787cf0012687043568cda277abf6d9e88",
+    "functions/tests/chatMessageEdit.test.js": "d0f4b805e7ebb36727f49e4ee2e6c730212c1d5fa2e0eefbaac5426cf50582e8",
+    "functions/package.json": "0ebeac46c5f22f3ac8047c24fea5de64cee45c7cf99c4d7a8b3ae80394a9c412"
+  },
+  "node": "v22.18.0",
+  "checks": {
+    "test:chat-messages": {
+      "command": "node --test tests/chatMessages.test.js tests/chatMessageEdit.test.js",
+      "exitCode": 0,
+      "output": "TAP version 13\n# Subtest: direct edits a caption without detaching the image, reply or receipts\nok 1 - direct edits a caption without detaching the image, reply or receipts\n  ---\n  duration_ms: 20.007208\n  type: 'test'\n  ...\n# Subtest: direct preserves a newer preview and enforces the original sender\nok 2 - direct preserves a newer preview and enforces the original sender\n  ---\n  duration_ms: 4.492708\n  type: 'test'\n  ...\n# Subtest: direct rejects invalid text, stale writes, expired windows and removed messages\nok 3 - direct rejects invalid text, stale writes, expired windows and removed messages\n  ---\n  duration_ms: 2.577666\n  type: 'test'\n  ...\n# Subtest: support edits a caption without detaching the image, reply or receipts\nok 4 - support edits a caption without detaching the image, reply or receipts\n  ---\n  duration_ms: 7.637708\n  type: 'test'\n  ...\n# Subtest: support preserves a newer preview and enforces the original sender\nok 5 - support preserves a newer preview and enforces the original sender\n  ---\n  duration_ms: 0.702\n  type: 'test'\n  ...\n# Subtest: support rejects invalid text, stale writes, expired windows and removed messages\nok 6 - support rejects invalid text, stale writes, expired windows and removed messages\n  ---\n  duration_ms: 2.193333\n  type: 'test'\n  ...\n# Subtest: blocked and suspended accounts cannot change history\nok 7 - blocked and suspended accounts cannot change history\n  ---\n  duration_ms: 3.316667\n  type: 'test'\n  ...\n# Subtest: closed support cases cannot be reopened by an edit\nok 8 - closed support cases cannot be reopened by an edit\n  ---\n  duration_ms: 0.533041\n  type: 'test'\n  ...\n# Subtest: a client-supplied revision cannot enable edits for another platform\nok 9 - a client-supplied revision cannot enable edits for another platform\n  ---\n  duration_ms: 2.38525\n  type: 'test'\n  ...\n# chatMessages tests passed\n# Unsend preview identity tests passed\n# Subtest: tests/chatMessages.test.js\nok 2 - tests/chatMessages.test.js\n  ---\n  duration_ms: 1324.478375\n  type: 'test'\n  ...\n1..10\n# tests 10\n# suites 0\n# pass 10\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 1375.039792\n"
+    },
+    "test:chat-support-lifecycle": {
+      "command": "node tests/supportChatLifecycle.test.js",
+      "exitCode": 0,
+      "output": "Support chat lifecycle tests passed\n"
+    }
+  },
+  "mode": "In-memory fixture tests with no live Firebase writes",
+  "nativeTest": "Not run"
+}

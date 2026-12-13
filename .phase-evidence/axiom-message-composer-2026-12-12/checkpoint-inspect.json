@@ -1,0 +1,113 @@
+{
+  "checkpoint": {
+    "request": {
+      "platform": "ios",
+      "target": "Pure Pets Users iOS — message conversation bottom composer/input bar, centered on Pure Pets/MainApp/GEMENI/ChatBarView.swift",
+      "domain": "Native UIKit/Objective-C and Swift bridge messaging composer for Pure Pets companion-animal community",
+      "purpose": "Make composing, attaching, recording, sending and understanding message content effortless and unmistakably native while preserving current messaging behavior.",
+      "primaryOutcome": "A user can confidently send text, media, stickers and voice/recorded messages from one expressive, accessible bottom composer without losing drafts or blocking the conversation.",
+      "mode": "redesign",
+      "kind": "redesign",
+      "profile": "OMEGA",
+      "risk": "high",
+      "uncertainty": "high",
+      "budgetMinutes": 120,
+      "constraints": [
+        "Redesign the bottom input bar from first principles with a distinct product identity and a meaningful interaction metaphor; do not merely reskin the existing bar.",
+        "Keep the target strictly to the conversation bottom composer and its directly owned interaction surfaces. Do not redesign the full conversation screen.",
+        "Preserve all existing text, attachment, camera, photo library, file, sticker, voice recording, send, draft, keyboard, focus, and conversation behaviors that actually exist in source.",
+        "Use source-confirmed app typography, color, spacing and motion tokens; no invented brand tokens.",
+        "Keep UIKit/Objective-C primary with existing Swift bridge seams. Do not migrate the screen to SwiftUI.",
+        "Preserve Arabic RTL, English LTR, bidirectional text, VoiceOver, Dynamic Type, Reduce Motion, keyboard and safe-area behavior.",
+        "Use causal, interruptible motion with reduced-motion fallbacks; no decorative loops.",
+        "Do not introduce new backend endpoints, collections, permissions, message formats, or upload paths.",
+        "No deployment or production data changes."
+      ],
+      "preservedContracts": [
+        "Existing message send service and payload shape",
+        "Existing attachment upload and media routing contracts",
+        "Existing audio/voice recording lifecycle and permissions",
+        "Existing sticker and camera/photo picker integrations",
+        "Existing keyboard, input focus, draft retention, and conversation scrolling ownership",
+        "Existing UIKit/Objective-C architecture and localized kLang strings",
+        "Existing user and conversation authorization boundaries"
+      ],
+      "sourceEvidenceIds": [
+        "Pure Pets/MainApp/GEMENI/ChatBarView.swift",
+        "Pure Pets/MainApp/GEMENI/ChatViewController.swift",
+        "Pure Pets/MainApp/GEMENI/ChatViewModel.swift",
+        "Pure Pets/MainApp/GEMENI/ChatMessageCell.swift",
+        "Pure Pets/MainApp/GEMENI/ChatMediaService.swift",
+        "Pure Pets/MainApp/Pure Pets-Bridging-Header.h",
+        "Pure Pets/PPDesignTokens.h",
+        "Pure Pets/ar.lproj/Localizable.strings",
+        "Pure Pets/en.lproj/Localizable.strings"
+      ],
+      "capabilities": {
+        "modelReasoning": true,
+        "imageInspection": false,
+        "renderer": false,
+        "nativeBuild": false,
+        "deviceRuntime": false
+      }
+    },
+    "host": {
+      "independentAgents": false
+    },
+    "planDigest": "da3ed6b6d7a7190fa4cc79a34561945f66a248f36fc5259af656d3d06d9c1ea1",
+    "evidenceRoot": "/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/Pure Pets Users IOS/.phase-evidence/axiom-message-composer-2026-12-12",
+    "currentModelTier": "inspection",
+    "modelConfirmedByUser": true,
+    "records": [
+      {
+        "phase": "inspect",
+        "planDigest": "da3ed6b6d7a7190fa4cc79a34561945f66a248f36fc5259af656d3d06d9c1ea1",
+        "modelTier": "inspection",
+        "modelConfirmedByUser": true,
+        "artifacts": [
+          {
+            "role": "source-snapshot",
+            "path": "source-snapshot.json",
+            "sha256": "3c865e134a3a0b61c7c69aeffb15f60670323b4fca056fe115ff9776e345553c"
+          },
+          {
+            "role": "behavior-ledger",
+            "path": "behavior-ledger.json",
+            "sha256": "489675fabf71f4f51d517b80821daf380beb900db6025fe0f21144b24cd55ce8"
+          }
+        ]
+      }
+    ]
+  },
+  "result": {
+    "valid": true,
+    "status": "AWAIT_MODEL_SWITCH",
+    "planDigest": "da3ed6b6d7a7190fa4cc79a34561945f66a248f36fc5259af656d3d06d9c1ea1",
+    "requestDigest": "749eebffbd1b329ad027d1bebd8776f514191eb36141e3c3aabe4a926dbf72f7",
+    "verifiedRecords": 1,
+    "verifiedArtifacts": 2,
+    "candidateIds": [],
+    "conceptDigests": {},
+    "material": true,
+    "nextPhase": {
+      "id": "context",
+      "tier": "highest",
+      "purpose": "Validate inspection against the actual source; resolve missing critical contracts, first-principles task and acceptance criteria.",
+      "required": {
+        "context-validation": 1,
+        "acceptance-criteria": 1
+      },
+      "agent": false
+    },
+    "modelSwitchRequired": true,
+    "readyForImplementationReview": false,
+    "declaredAgentMode": "sequential",
+    "agentIndependenceVerified": false,
+    "modelIdentityVerified": false,
+    "targetCertified": false,
+    "implementationAuthorized": false,
+    "readOnly": true,
+    "errors": [],
+    "proofBoundary": "Current artifact hashes and structural workflow records only. Independent signed native proof and authorization remain separate."
+  }
+}

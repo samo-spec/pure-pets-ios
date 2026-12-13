@@ -3,6 +3,7 @@ import PureLensCore
 import SwiftUI
 import UIKit
 
+@available(iOS 16.4, *)
 @MainActor
 public enum PureLensUIKit {
     public static func makeViewController(module: PureLensModule) -> UIViewController {
@@ -93,6 +94,7 @@ public final class PureLensObjCConfiguration: NSObject {
     }
 }
 
+@available(iOS 16.4, *)
 @objcMembers
 @MainActor
 public final class PureLensViewControllerFactory: NSObject {

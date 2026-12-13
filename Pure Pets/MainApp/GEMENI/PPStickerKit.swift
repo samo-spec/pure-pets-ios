@@ -96,16 +96,6 @@ public final class PPStickerStore: NSObject, ObservableObject {
 
     public override init() {
         super.init()
-        try? FileManager.default.createDirectory(
-            at: cacheDirectory,
-            withIntermediateDirectories: true
-        )
-
-        let cached = loadCachedManifest()
-        if !cached.isEmpty {
-            stickers = cached
-            phase = .ready
-        }
     }
 
     @objc public func warmStickerCache() {
@@ -113,22 +103,29 @@ public final class PPStickerStore: NSObject, ObservableObject {
     }
 
     fileprivate func refreshStickers(force: Bool) {
-        if isRefreshing { return }
-        if hasLoadedRemoteManifest, !force, !stickers.isEmpty {
-            prefetch(stickers)
-            return
-        }
-
-        let cached = loadCachedManifest()
-        if !cached.isEmpty, stickers.isEmpty {
-            stickers = cached
-            phase = .ready
-        } else if stickers.isEmpty {
-            phase = .loading
-        }
+        guard !isRefreshing else { return }
+        if hasLoadedRemoteManifest, !force, !stickers.isEmpty { return }
 
         isRefreshing = true
+        if stickers.isEmpty { phase = .loading }
 
+        // The first gallery presentation must not synchronously read and
+        // decode a disk manifest on the same thread that handles taps.
+        workQueue.async { [weak self] in
+            guard let self else { return }
+            let cached = self.loadCachedManifest()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                if self.stickers.isEmpty, !cached.isEmpty {
+                    self.stickers = cached
+                    self.phase = .ready
+                }
+                self.loadRemoteStickers()
+            }
+        }
+    }
+
+    private func loadRemoteStickers() {
         let folder = Storage.storage().reference().child("stickers")
         listStickerReferences(in: folder) { [weak self] references, error in
             guard let self else { return }
@@ -141,21 +138,24 @@ public final class PPStickerStore: NSObject, ObservableObject {
                 return
             }
 
-            let items = references
-                .filter { self.isSupportedStickerReference($0) }
-                .sorted { $0.fullPath.localizedStandardCompare($1.fullPath) == .orderedAscending }
+            self.workQueue.async { [weak self] in
+                guard let self else { return }
+                let items = references
+                    .filter { self.isSupportedStickerReference($0) }
+                    .sorted { $0.fullPath.localizedStandardCompare($1.fullPath) == .orderedAscending }
 
-            guard !items.isEmpty else {
-                DispatchQueue.main.async {
-                    self.isRefreshing = false
-                    self.stickers = []
-                    self.phase = .empty
-                    self.persistManifest([])
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    guard !items.isEmpty else {
+                        self.isRefreshing = false
+                        self.stickers = []
+                        self.phase = .empty
+                        self.persistManifest([])
+                        return
+                    }
+                    self.resolveDownloadURLs(for: items)
                 }
-                return
             }
-
-            self.resolveDownloadURLs(for: items)
         }
     }
 
@@ -248,7 +248,9 @@ public final class PPStickerStore: NSObject, ObservableObject {
     }
 
     private func prefetch(_ stickers: [PPChatSticker]) {
-        for sticker in stickers {
+        // Visible gallery cells load on demand. Bound speculative work so
+        // opening the sheet cannot enqueue the entire remote catalog at once.
+        for sticker in stickers.prefix(12) {
             imageForSticker(
                 storagePath: sticker.storagePath,
                 downloadURLString: sticker.downloadURLString
@@ -360,11 +362,11 @@ struct PPStickerPickerSheet: View {
         HStack(spacing: PPSpace.sm) {
             VStack(alignment: .leading, spacing: 2.0) {
                 Text(localized("chat_stickers_title"))
-                    .font(.custom("Beiruti-Bold", size: 22.0, relativeTo: .title3))
+                    .font(.ppBeirutiBold(size: 22, relativeTo: .title3))
                     .foregroundStyle(Color.ppTextPrimary)
                     .lineLimit(1)
                 Text(localized("chat_stickers_subtitle"))
-                    .font(.custom("Beiruti-Medium", size: 13.0, relativeTo: .caption))
+                    .font(.ppBeirutiMedium(size: 13, relativeTo: .caption))
                     .foregroundStyle(Color.ppTextSecondary)
                     .lineLimit(2)
             }
@@ -460,7 +462,7 @@ struct PPStickerPickerSheet: View {
             Image(systemName: "wifi.slash")
                 .font(.system(size: 12.0, weight: .semibold))
             Text(localized("chat_stickers_offline_cached"))
-                .font(.custom("Beiruti-Medium", size: 13.0, relativeTo: .caption))
+                .font(.ppBeirutiMedium(size: 13, relativeTo: .caption))
                 .lineLimit(1)
         }
         .foregroundStyle(Color.ppWarning)
@@ -489,10 +491,10 @@ struct PPStickerPickerSheet: View {
 
             VStack(spacing: 4.0) {
                 Text(localized(titleKey))
-                    .font(.custom("Beiruti-Bold", size: 18.0, relativeTo: .headline))
+                    .font(.ppBeirutiBold(size: 18, relativeTo: .headline))
                     .foregroundStyle(Color.ppTextPrimary)
                 Text(localized(subtitleKey))
-                    .font(.custom("Beiruti-Medium", size: 14.0, relativeTo: .subheadline))
+                    .font(.ppBeirutiMedium(size: 14, relativeTo: .subheadline))
                     .foregroundStyle(Color.ppTextSecondary)
                     .multilineTextAlignment(.center)
                     .lineLimit(3)
@@ -518,7 +520,7 @@ struct PPStickerPickerSheet: View {
                 store.refreshStickers(force: true)
             } label: {
                 Label(localized("chat_stickers_retry"), systemImage: "arrow.clockwise")
-                    .font(.custom("Beiruti-Bold", size: 15.0, relativeTo: .body))
+                    .font(.ppBeirutiBold(size: 15, relativeTo: .body))
                     .padding(.horizontal, PPSpace.lg)
                     .frame(height: 44.0)
             }
@@ -741,12 +743,12 @@ struct PPMessageStickerStage: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(copy("chat_stickers_title"))
-                    .font(.custom("Beiruti-Bold", size: 26, relativeTo: .title2))
+                    .font(.ppBeirutiBold(size: 26, relativeTo: .title2))
                     .foregroundStyle(Color.ppTextPrimary)
                     .accessibilityAddTraits(.isHeader)
 
                 Text(copy("chat_sticker_picker_subtitle"))
-                    .font(.custom("Beiruti-Regular", size: 14, relativeTo: .subheadline))
+                    .font(.ppBeirutiRegular(size: 14, relativeTo: .subheadline))
                     .foregroundStyle(Color.ppTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -800,7 +802,7 @@ struct PPMessageStickerStage: View {
                 .accessibilityHidden(true)
 
             TextField(copy("chat_sticker_picker_search"), text: $searchText)
-                .font(.custom("Beiruti-Medium", size: 15, relativeTo: .body))
+                .font(.ppBeirutiMedium(size: 15, relativeTo: .body))
                 .foregroundStyle(Color.ppTextPrimary)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -872,11 +874,11 @@ struct PPMessageStickerStage: View {
                 .accessibilityHidden(true)
 
             Text(copy("chat_sticker_picker_no_results"))
-                .font(.custom("Beiruti-SemiBold", size: 18, relativeTo: .headline))
+                .font(.ppBeirutiSemiBold(size: 18, relativeTo: .headline))
                 .foregroundStyle(Color.ppTextPrimary)
 
             Text(copy("chat_sticker_picker_no_results_detail"))
-                .font(.custom("Beiruti-Regular", size: 14, relativeTo: .subheadline))
+                .font(.ppBeirutiRegular(size: 14, relativeTo: .subheadline))
                 .foregroundStyle(Color.ppTextSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -885,7 +887,7 @@ struct PPMessageStickerStage: View {
                 searchText = ""
             } label: {
                 Text(copy("chat_sticker_picker_clear_search"))
-                    .font(.custom("Beiruti-SemiBold", size: 14, relativeTo: .body))
+                    .font(.ppBeirutiSemiBold(size: 14, relativeTo: .body))
                     .foregroundStyle(Color.ppPrimary)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
@@ -906,7 +908,7 @@ struct PPMessageStickerStage: View {
             Text(copy(store.phase == .offline
                       ? "chat_stickers_offline_cached"
                       : "chat_sticker_stage_retained"))
-                .font(.custom("Beiruti-Medium", size: 13, relativeTo: .caption))
+                .font(.ppBeirutiMedium(size: 13, relativeTo: .caption))
                 .fixedSize(horizontal: false, vertical: true)
 
             Spacer(minLength: 0)
@@ -935,12 +937,12 @@ struct PPMessageStickerStage: View {
             }
 
             Text(copy(emptyTitleKey))
-                .font(.custom("Beiruti-SemiBold", size: 19, relativeTo: .title3))
+                .font(.ppBeirutiSemiBold(size: 19, relativeTo: .title3))
                 .foregroundStyle(Color.ppTextPrimary)
                 .multilineTextAlignment(.center)
 
             Text(copy(emptyDetailKey))
-                .font(.custom("Beiruti-Regular", size: 14, relativeTo: .subheadline))
+                .font(.ppBeirutiRegular(size: 14, relativeTo: .subheadline))
                 .foregroundStyle(Color.ppTextSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -950,7 +952,7 @@ struct PPMessageStickerStage: View {
                     store.refreshStickers(force: true)
                 } label: {
                     Label(copy("chat_stickers_retry"), systemImage: "arrow.clockwise")
-                        .font(.custom("Beiruti-SemiBold", size: 14, relativeTo: .body))
+                        .font(.ppBeirutiSemiBold(size: 14, relativeTo: .body))
                         .foregroundStyle(Color.ppAccentText)
                         .padding(.horizontal, 18)
                         .frame(minHeight: 44)
@@ -1002,7 +1004,7 @@ struct PPMessageStickerStage: View {
                         .accessibilityHidden(true)
 
                     Text(copy("chat_sticker_stage_send_failed_detail"))
-                        .font(.custom("Beiruti-Medium", size: 13, relativeTo: .caption))
+                        .font(.ppBeirutiMedium(size: 13, relativeTo: .caption))
                         .fixedSize(horizontal: false, vertical: true)
 
                     Spacer(minLength: 0)
@@ -1027,11 +1029,11 @@ struct PPMessageStickerStage: View {
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(copy("chat_sticker_picker_selected"))
-                        .font(.custom("Beiruti-Medium", size: 12, relativeTo: .caption))
+                        .font(.ppBeirutiMedium(size: 12, relativeTo: .caption))
                         .foregroundStyle(Color.ppTextSecondary)
 
                     Text(stickerName(sticker))
-                        .font(.custom("Beiruti-SemiBold", size: 15, relativeTo: .subheadline))
+                        .font(.ppBeirutiSemiBold(size: 15, relativeTo: .subheadline))
                         .foregroundStyle(Color.ppTextPrimary)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -1059,7 +1061,7 @@ struct PPMessageStickerStage: View {
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .font(.custom("Beiruti-Bold", size: 15, relativeTo: .headline))
+                    .font(.ppBeirutiBold(size: 15, relativeTo: .headline))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 16)
                     .frame(minWidth: 136, minHeight: 52)
@@ -1241,7 +1243,7 @@ private struct PPStickerGalleryCell: View {
                 .aspectRatio(1, contentMode: .fit)
 
                 Text(name)
-                    .font(.custom("Beiruti-Medium", size: 12, relativeTo: .caption))
+                    .font(.ppBeirutiMedium(size: 12, relativeTo: .caption))
                     .foregroundStyle(isSelected ? Color.ppTextPrimary : Color.ppTextSecondary)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity)

@@ -37,7 +37,6 @@ struct LensResultSheet: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     @State private var selectedCategory: LensDiscoveryCategory = .accessories
-    @State private var guidanceSignalVisible = false
 
     var body: some View {
         ScrollView {
@@ -105,31 +104,24 @@ struct LensResultSheet: View {
             Text(store.remoteProcessingDisclosure)
         }
         .accessibilityAction(.escape, scanAgain)
-        .onAppear {
-            revealGuidanceSignal()
-
-        }
     }
 
-    // MARK: - 1. Holographic Identity Hero Capsule
+    // MARK: - 1. Identified Animal
 
     private var detectionHero: some View {
-        VStack(alignment: .leading, spacing: LensResultMetrics.contentSpacing) {
-            HStack(alignment: .center, spacing: 14) {
-                // Multi-layered species emblem with circular confidence ring
-                speciesEmblemBadge
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top, spacing: 14) {
+                Image(systemName: "pawprint.fill")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(store.theme.brandStrong)
+                    .frame(width: 46, height: 46)
+                    .background(store.theme.brandSoft, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                    .accessibilityHidden(true)
 
-                // Species identification typography
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(store.theme.recognition)
-                            .frame(width: 7, height: 7)
-
-                        Text(store.localized("lens.results.detected"))
-                            .font(store.theme.typography.captionEmphasized)
-                            .foregroundStyle(store.theme.recognition)
-                    }
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(store.localized("lens.results.detected"))
+                        .font(store.theme.typography.captionEmphasized)
+                        .foregroundStyle(store.theme.textSecondary)
 
                     Text(store.localizedAnimalName)
                         .font(store.theme.typography.title2)
@@ -137,137 +129,65 @@ struct LensResultSheet: View {
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
+
+                    if let scientific = store.animalIdentification?.scientificName,
+                       !scientific.isEmpty {
+                        Text(scientific)
+                            .font(store.theme.typography.caption)
+                            .italic()
+                            .foregroundStyle(store.theme.textSecondary)
+                            .environment(\.layoutDirection, .leftToRight)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                Spacer(minLength: 8)
-
-                // High-precision confidence pill
                 if let confidence = store.animalContext?.confidence {
-                    confidencePill(confidence)
+                    VStack(alignment: .trailing, spacing: 3) {
+                        Text("\(Int((confidence * 100).rounded()))%")
+                            .font(store.theme.typography.title2.monospacedDigit())
+                            .foregroundStyle(store.theme.textPrimary)
+                        Text(store.localized("lens.results.confidence_label"))
+                            .font(store.theme.typography.caption2Medium)
+                            .foregroundStyle(store.theme.textSecondary)
+                    }
+                    .accessibilityElement(children: .combine)
                 }
             }
 
-            // Refined Divider
             Rectangle()
                 .fill(store.theme.separator.opacity(separatorOpacity))
                 .frame(height: contrast == .increased ? 1.5 : 1)
                 .accessibilityHidden(true)
 
-            // Live Discovery Status Capsule
             discoveryStatusBar
         }
-        .padding(.vertical, 12)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(store.theme.separator.opacity(separatorOpacity))
-                .frame(height: 1)
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            store.theme.surfaceRaised,
+            in: RoundedRectangle(cornerRadius: LensResultMetrics.cardRadius, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: LensResultMetrics.cardRadius, style: .continuous)
+                .strokeBorder(
+                    store.theme.separator.opacity(contrast == .increased ? 0.90 : 0.58),
+                    lineWidth: contrast == .increased ? 1.5 : 1
+                )
         }
         .accessibilityElement(children: .contain)
     }
 
-    private var speciesEmblemBadge: some View {
-        ZStack {
-            // Ambient soft glow backing
-            Circle()
-                .fill(store.theme.recognition.opacity(0.12))
-                .frame(
-                    width: LensResultMetrics.heroIconSize + 8,
-                    height: LensResultMetrics.heroIconSize + 8
-                )
-
-
-            // Confidence progress arc
-            if let confidence = store.animalContext?.confidence {
-                Circle()
-                    .stroke(store.theme.recognition.opacity(0.20), lineWidth: 3)
-                    .frame(
-                        width: LensResultMetrics.heroIconSize,
-                        height: LensResultMetrics.heroIconSize
-                    )
-
-                Circle()
-                    .trim(from: 0, to: min(max(CGFloat(confidence), 0), 1))
-                    .stroke(
-                        store.theme.recognition,
-                        style: StrokeStyle(lineWidth: 3, lineCap: .round)
-                    )
-                    .rotationEffect(.degrees(-90))
-                    .frame(
-                        width: LensResultMetrics.heroIconSize,
-                        height: LensResultMetrics.heroIconSize
-                    )
-            }
-
-            // Core emblem disc
-            Circle()
-                .fill(store.theme.brandSoft)
-                .frame(
-                    width: LensResultMetrics.heroIconSize - 8,
-                    height: LensResultMetrics.heroIconSize - 8
-                )
-
-            Image(systemName: "pawprint.fill")
-                .font(.system(size: 20, weight: .bold))
-                .foregroundStyle(store.theme.brandStrong)
-        }
-        .frame(
-            width: LensResultMetrics.heroIconSize + 8,
-            height: LensResultMetrics.heroIconSize + 8
-        )
-        .accessibilityHidden(true)
-    }
-
-    private func confidencePill(_ confidence: Double) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: "checkmark.seal.fill")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(store.theme.recognition)
-
-            Text(
-                store.localizedFormat(
-                    "lens.results.confidence",
-                    Int((confidence * 100).rounded())
-                )
-            )
-            .font(store.theme.typography.captionEmphasized.monospacedDigit())
-            .foregroundStyle(store.theme.recognition)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(
-            store.theme.recognition.opacity(contrast == .increased ? 0.22 : 0.10),
-            in: Capsule()
-        )
-        .overlay {
-            Capsule()
-                .stroke(
-                    store.theme.recognition.opacity(contrast == .increased ? 0.60 : 0.25),
-                    lineWidth: contrast == .increased ? 1.5 : 1
-                )
-        }
-    }
-
     private var discoveryStatusBar: some View {
-        HStack(alignment: .center, spacing: 10) {
-            if store.isDiscoveryComplete {
-                Image(
-                    systemName: store.hasDiscoveryFailures
-                        ? "exclamationmark.circle.fill"
-                        : "checkmark.circle.fill"
+        HStack(spacing: 9) {
+            Circle()
+                .fill(
+                    store.isDiscoveryComplete
+                        ? (store.hasDiscoveryFailures ? store.theme.warning : store.theme.recognition)
+                        : store.theme.brandStrong
                 )
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(
-                    store.hasDiscoveryFailures
-                        ? store.theme.warning
-                        : store.theme.recognition
-                )
+                .frame(width: 7, height: 7)
                 .accessibilityHidden(true)
-            } else {
-                ProgressView()
-                    .controlSize(.small)
-                    .tint(store.theme.brandStrong)
-                    .accessibilityHidden(true)
-            }
 
             Text(discoveryStatusText)
                 .font(store.theme.typography.subheadlineEmphasized)
@@ -276,23 +196,21 @@ struct LensResultSheet: View {
             Spacer(minLength: 8)
 
             if totalResultCount > 0 {
-                HStack(spacing: 4) {
-                    Image(systemName: "sparkles")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(store.theme.brandStrong)
-
-                    Text(
-                        store.localizedFormat(
-                            "lens.results.available_count",
-                            totalResultCount
-                        )
+                Text(
+                    store.localizedFormat(
+                        "lens.results.available_count",
+                        totalResultCount
                     )
-                    .font(store.theme.typography.captionEmphasized.monospacedDigit())
-                    .foregroundStyle(store.theme.textSecondary)
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(store.theme.surfaceElevated, in: Capsule())
+                )
+                .font(store.theme.typography.caption.monospacedDigit())
+                .foregroundStyle(store.theme.textSecondary)
+            }
+
+            if !store.isDiscoveryComplete {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(store.theme.brandStrong)
+                    .accessibilityHidden(true)
             }
         }
         .accessibilityElement(children: .combine)
@@ -311,142 +229,62 @@ struct LensResultSheet: View {
 
     private var novaSanctuaryCard: some View {
         Button(action: store.openGuidance) {
-            VStack(alignment: .leading, spacing: 14) {
-                // Header with Nova Sparkle badge & live indicator
-                HStack(alignment: .center, spacing: 12) {
-                    ZStack {
-                        Circle()
-                            .fill(store.theme.brandSoft)
-                            .frame(width: 44, height: 44)
-
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(store.theme.brandStrong)
-                            .scaleEffect(guidanceSignalVisible && !reduceMotion ? 1.08 : 0.96)
-                    }
+            HStack(alignment: .center, spacing: 14) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(store.theme.brandStrong)
+                    .frame(width: 44, height: 44)
+                    .background(store.theme.brandSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .accessibilityHidden(true)
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(store.theme.success)
-                                .frame(width: 6, height: 6)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(store.localized("lens.results.nova.title"))
+                        .font(store.theme.typography.headline)
+                        .foregroundStyle(store.theme.textPrimary)
 
-                            Text(store.localized("lens.results.nova.status"))
-                                .font(store.theme.typography.caption2Medium)
-                                .foregroundStyle(store.theme.textSecondary)
-                        }
-
-                        Text(store.localized("lens.results.nova.title"))
-                            .font(store.theme.typography.headline)
-                            .foregroundStyle(store.theme.textPrimary)
-                    }
-
-                    Spacer(minLength: 8)
-
-                    Image(systemName: store.isRightToLeft ? "chevron.backward" : "chevron.forward")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(store.theme.brandStrong)
-                        .padding(8)
-                        .background(store.theme.brandSoft, in: Circle())
-                        .accessibilityHidden(true)
-                }
-
-                // Subtitle description
-                Text(
-                    store.localizedFormat(
-                        "lens.results.nova.detail",
-                        store.localizedAnimalName
+                    Text(
+                        store.localizedFormat(
+                            "lens.results.nova.detail",
+                            store.localizedAnimalName
+                        )
                     )
-                )
-                .font(store.theme.typography.subheadline)
-                .foregroundStyle(store.theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-                // Quick Contextual Prompt Chips (Preview of Nova's Intelligence)
-                ScrollView(.horizontal) {
-                    HStack(spacing: 8) {
-                        novaPromptChip(title: "🥗 " + store.localized("lens.species.diet_tip"))
-                        novaPromptChip(title: "✂️ " + store.localized("lens.species.care_tip"))
-                        novaPromptChip(title: "🩺 " + store.localized("lens.species.health_tip"))
-                    }
-                    .padding(.horizontal, 1)
-                }
-                .lensScrollIndicatorsHidden()
-
-                // Action Pill & Privacy note
-                HStack(alignment: .center, spacing: 8) {
-                    HStack(spacing: 8) {
-                        Text(store.localized("lens.results.nova.action"))
-                            .font(store.theme.typography.subheadlineEmphasized)
-                            .foregroundStyle(Color.white)
-
-                        if store.isOpeningGuidance {
-                            ProgressView()
-                                .controlSize(.small)
-                                .tint(Color.white)
-                        } else {
-                            Image(systemName: store.isRightToLeft ? "arrow.left" : "arrow.right")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(Color.white)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 40)
-                    .background(
-                        LinearGradient(
-                            colors: [store.theme.brandStrong, store.theme.brandPressed],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        ),
-                        in: Capsule()
-                    )
-
-                    Spacer(minLength: 4)
+                    .font(store.theme.typography.subheadline)
+                    .foregroundStyle(store.theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
 
                     Text(store.localized("lens.results.nova.privacy"))
-                        .font(store.theme.typography.caption2Medium)
+                        .font(store.theme.typography.caption)
                         .foregroundStyle(store.theme.textSecondary)
-                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if store.isOpeningGuidance {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(store.theme.brandStrong)
+                } else {
+                    Image(systemName: store.isRightToLeft ? "chevron.left" : "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(store.theme.textSecondary)
+                        .accessibilityHidden(true)
                 }
             }
-            .padding(18)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 store.theme.surfaceRaised,
-                in: RoundedRectangle(
-                    cornerRadius: LensResultMetrics.cardRadius,
-                    style: .continuous
-                )
+                in: RoundedRectangle(cornerRadius: LensResultMetrics.cardRadius, style: .continuous)
             )
             .overlay {
-                RoundedRectangle(
-                    cornerRadius: LensResultMetrics.cardRadius,
-                    style: .continuous
-                )
-                .stroke(
-                    LinearGradient(
-                        colors: [
-                            store.theme.brandStrong.opacity(contrast == .increased ? 0.65 : 0.30),
-                            Color.purple.opacity(contrast == .increased ? 0.40 : 0.18),
-                            store.theme.brandSignal.opacity(contrast == .increased ? 0.50 : 0.20)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: contrast == .increased ? 1.5 : 1.2
-                )
+                RoundedRectangle(cornerRadius: LensResultMetrics.cardRadius, style: .continuous)
+                    .strokeBorder(
+                        store.theme.separator.opacity(contrast == .increased ? 0.90 : 0.58),
+                        lineWidth: contrast == .increased ? 1.5 : 1
+                    )
             }
-            .shadow(
-                color: Color.black.opacity(0.03),
-                radius: 10,
-                x: 0,
-                y: 3
-            )
+            .contentShape(RoundedRectangle(cornerRadius: LensResultMetrics.cardRadius, style: .continuous))
         }
-        .buttonStyle(
-            LensSpringCardButtonStyle(reduceMotion: reduceMotion)
-        )
+        .buttonStyle(LensSpringCardButtonStyle(reduceMotion: reduceMotion))
         .disabled(!store.canOpenGuidance)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(store.localized("lens.results.nova.title"))
@@ -457,25 +295,6 @@ struct LensResultSheet: View {
             )
         )
         .accessibilityHint(store.localized("lens.results.nova.hint"))
-    }
-
-    private func novaPromptChip(title: String) -> some View {
-        Text(title)
-            .font(store.theme.typography.captionEmphasized)
-            .foregroundStyle(store.theme.textPrimary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(
-                store.theme.surfaceElevated.opacity(0.9),
-                in: Capsule()
-            )
-            .overlay {
-                Capsule()
-                    .stroke(
-                        store.theme.brandStrong.opacity(0.18),
-                        lineWidth: 1
-                    )
-            }
     }
 
     // MARK: - 3. Category Stage & Tactile Segmented Rail
@@ -491,7 +310,7 @@ struct LensResultSheet: View {
 
     private var categoryRail: some View {
         ScrollView(.horizontal) {
-            LazyHStack(spacing: 8) {
+            LazyHStack(spacing: 18) {
                 ForEach(store.discoverySections) { section in
                     LensCategoryTab(
                         section: section,
@@ -566,37 +385,23 @@ struct LensResultSheet: View {
     }
 
     private func activeCategoryHeading(_ section: LensDiscoverySection) -> some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: section.category.lensSymbolName)
-                .font(.system(size: 14, weight: .bold))
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(store.theme.brandStrong)
-                .frame(width: 32, height: 32)
-                .background(store.theme.brandSoft, in: Circle())
                 .accessibilityHidden(true)
 
-            Text(
-                store.localized(
-                    "lens.results.category.\(section.category.rawValue)"
-                )
-            )
-            .font(store.theme.typography.headline)
-            .foregroundStyle(store.theme.textPrimary)
-            .accessibilityAddTraits(.isHeader)
+            Text(store.localized("lens.results.category.\(section.category.rawValue)"))
+                .font(store.theme.typography.headline)
+                .foregroundStyle(store.theme.textPrimary)
+                .accessibilityAddTraits(.isHeader)
 
             Spacer(minLength: 8)
 
             if !section.items.isEmpty {
-                Text(
-                    store.localizedFormat(
-                        "lens.results.category.count",
-                        section.items.count
-                    )
-                )
-                .font(store.theme.typography.captionEmphasized.monospacedDigit())
-                .foregroundStyle(store.theme.textSecondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(store.theme.surfaceRaised, in: Capsule())
+                Text(store.localizedFormat("lens.results.category.count", section.items.count))
+                    .font(store.theme.typography.caption.monospacedDigit())
+                    .foregroundStyle(store.theme.textSecondary)
             }
         }
         .accessibilityElement(children: .combine)
@@ -614,7 +419,6 @@ struct LensResultSheet: View {
                 if let heroItem = items.first {
                     LensDiscoverySpotlightCard(
                         item: heroItem,
-                        animalName: store.localizedAnimalName,
                         isOpening: store.openingItemID == heroItem.id,
                         store: store,
                         openHint: store.localized("lens.results.open.hint"),
@@ -753,22 +557,11 @@ struct LensResultSheet: View {
             .padding(.top, 12)
             .padding(.bottom, 8)
         }
-        .background(
-            store.theme.surfaceElevated
-                .opacity(reduceTransparency ? 1.0 : 0.94)
-                .background(.ultraThinMaterial)
-                .ignoresSafeArea(edges: .bottom)
-        )
+        .background(store.theme.surfaceElevated.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) {
-            LinearGradient(
-                colors: [
-                    store.theme.separator.opacity(contrast == .increased ? 0.6 : 0.25),
-                    Color.clear
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(height: 1)
+            Rectangle()
+                .fill(store.theme.separator.opacity(contrast == .increased ? 0.88 : 0.58))
+                .frame(height: 1)
         }
     }
 
@@ -799,17 +592,6 @@ struct LensResultSheet: View {
         )
     }
 
-    private func revealGuidanceSignal() {
-        guard store.showsGuidanceAction else { return }
-        if reduceMotion {
-            guidanceSignalVisible = true
-        } else {
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.76)) {
-                guidanceSignalVisible = true
-            }
-        }
-    }
-
     private var sheetConsentPresentation: Binding<Bool> {
         Binding(
             get: { store.presentation != nil && store.showsRemoteProcessingConsent },
@@ -831,7 +613,6 @@ struct LensResultSheet: View {
 
 private struct LensDiscoverySpotlightCard: View {
     let item: LensDiscoveryItem
-    let animalName: String
     let isOpening: Bool
     let store: PureLensStore
     let openHint: String
@@ -845,83 +626,48 @@ private struct LensDiscoverySpotlightCard: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 12) {
-                // Hero Image Canvas with Floating Frosted Price Badge & Match Tag
-                ZStack(alignment: .topTrailing) {
-                    LensDiscoveryImage(urlString: item.imageURL, theme: theme)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: LensResultMetrics.spotlightImageHeight)
-                        .clipShape(
-                            RoundedRectangle(
-                                cornerRadius: 18,
-                                style: .continuous
-                            )
-                        )
+            VStack(alignment: .leading, spacing: 14) {
+                LensDiscoveryImage(urlString: item.imageURL, theme: theme)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: LensResultMetrics.spotlightImageHeight)
+                    .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
 
-                    // Floating Glass Price Tag
-                    if let price = item.priceText, !price.isEmpty {
-                        Text(price)
-                            .font(theme.typography.subheadlineEmphasized)
-                            .foregroundStyle(theme.brandStrong)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(
-                                theme.surfaceElevated.opacity(0.92),
-                                in: Capsule()
-                            )
-                            .overlay {
-                                Capsule()
-                                    .stroke(
-                                        theme.brandStrong.opacity(0.28),
-                                        lineWidth: 1
-                                    )
-                            }
-                            .shadow(color: Color.black.opacity(0.08), radius: 6, x: 0, y: 2)
-                            .padding(10)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(item.title)
+                            .font(theme.typography.headline)
+                            .foregroundStyle(theme.textPrimary)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Spacer(minLength: 4)
+
+                        if let price = item.priceText, !price.isEmpty {
+                            Text(price)
+                                .font(theme.typography.subheadlineEmphasized.monospacedDigit())
+                                .foregroundStyle(theme.brandStrong)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
                     }
-
-                    // Top Match Badge (Top Leading)
-                    HStack(spacing: 4) {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 11, weight: .bold))
-                        Text(item.category == .services ? store.localized("lens.results.service.featured") : store.localized("lens.results.match.top"))
-                            .font(theme.typography.captionEmphasized)
-                    }
-                    .foregroundStyle(Color.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(
-                        LinearGradient(
-                            colors: [theme.brandStrong, theme.brandPressed],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        ),
-                        in: Capsule()
-                    )
-                    .padding(10)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                }
-
-                // Item Details & Action Pill
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(item.title)
-                        .font(theme.typography.headline)
-                        .foregroundStyle(theme.textPrimary)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
 
                     if let subtitle = item.subtitle, !subtitle.isEmpty {
                         Text(subtitle)
                             .font(theme.typography.caption)
                             .foregroundStyle(theme.textSecondary)
-                            .lineLimit(1)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
 
-                    // Action Bar
-                    HStack(alignment: .center, spacing: 8) {
-                        Text(isOpening ? openingLabel : (item.category == .services ? store.localized("lens.results.book_service") : store.localized("lens.results.details")))
+                    HStack(spacing: 8) {
+                        Text(isOpening
+                            ? openingLabel
+                            : (item.category == .services
+                                ? store.localized("lens.results.book_service")
+                                : store.localized("lens.results.details")))
                             .font(theme.typography.subheadlineEmphasized)
                             .foregroundStyle(theme.brandStrong)
+
+                        Spacer(minLength: 8)
 
                         if isOpening {
                             ProgressView()
@@ -929,44 +675,32 @@ private struct LensDiscoverySpotlightCard: View {
                                 .tint(theme.brandStrong)
                         } else {
                             Image(systemName: isRightToLeft ? "arrow.up.left" : "arrow.up.right")
-                                .font(.system(size: 12, weight: .bold))
+                                .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(theme.brandStrong)
+                                .accessibilityHidden(true)
                         }
-
-                        Spacer()
                     }
-                    .padding(.top, 4)
+                    .padding(.top, 2)
                 }
-                .padding(.horizontal, 4)
+                .padding(.horizontal, 2)
             }
             .padding(14)
             .background(
                 theme.surfaceRaised,
-                in: RoundedRectangle(
-                    cornerRadius: LensResultMetrics.cardRadius,
-                    style: .continuous
-                )
+                in: RoundedRectangle(cornerRadius: LensResultMetrics.cardRadius, style: .continuous)
             )
             .overlay {
-                RoundedRectangle(
-                    cornerRadius: LensResultMetrics.cardRadius,
-                    style: .continuous
-                )
-                .stroke(
-                    theme.brandStrong.opacity(contrast == .increased ? 0.50 : 0.18),
-                    lineWidth: contrast == .increased ? 1.5 : 1
-                )
+                RoundedRectangle(cornerRadius: LensResultMetrics.cardRadius, style: .continuous)
+                    .strokeBorder(
+                        theme.separator.opacity(contrast == .increased ? 0.90 : 0.58),
+                        lineWidth: contrast == .increased ? 1.5 : 1
+                    )
             }
-            .shadow(
-                color: Color.black.opacity(0.04),
-                radius: 12,
-                x: 0,
-                y: 4
-            )
+            .contentShape(RoundedRectangle(cornerRadius: LensResultMetrics.cardRadius, style: .continuous))
         }
         .buttonStyle(LensSpringCardButtonStyle(reduceMotion: reduceMotion))
         .disabled(isOpening)
-        .opacity(isOpening ? 0.85 : 1)
+        .opacity(isOpening ? 0.82 : 1)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(item.title)
         .accessibilityValue([item.priceText, item.subtitle].compactMap { $0 }.joined(separator: ", "))
@@ -990,126 +724,67 @@ private struct LensDiscoverySculptedCard: View {
     var body: some View {
         Button(action: action) {
             HStack(alignment: .center, spacing: 14) {
-                // Generous Product / Service Imagery
                 LensDiscoveryImage(urlString: item.imageURL, theme: theme)
-                    .frame(
-                        width: LensResultMetrics.sculptedImageSize,
-                        height: LensResultMetrics.sculptedImageSize
-                    )
-                    .clipShape(
-                        RoundedRectangle(
-                            cornerRadius: LensResultMetrics.itemCardRadius - 4,
-                            style: .continuous
-                        )
-                    )
-                    .overlay {
-                        RoundedRectangle(
-                            cornerRadius: LensResultMetrics.itemCardRadius - 4,
-                            style: .continuous
-                        )
-                        .stroke(
-                            theme.separator.opacity(contrast == .increased ? 0.70 : 0.28),
-                            lineWidth: 1
-                        )
-                    }
+                    .frame(width: 104, height: 104)
+                    .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
 
-                // Structured Information
-                VStack(alignment: .leading, spacing: 6) {
-                    // Floating Price Pill (Prominent Top Row)
-                    if let price = item.priceText, !price.isEmpty {
-                        Text(price)
-                            .font(theme.typography.captionEmphasized)
-                            .foregroundStyle(theme.brandStrong)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(
-                                theme.brandSoft,
-                                in: Capsule()
-                            )
-                            .overlay {
-                                Capsule()
-                                    .stroke(
-                                        theme.brandStrong.opacity(contrast == .increased ? 0.45 : 0.16),
-                                        lineWidth: 1
-                                    )
-                            }
-                    }
-
-                    // Product / Service Title
+                VStack(alignment: .leading, spacing: 7) {
                     Text(item.title)
                         .font(theme.typography.subheadlineEmphasized)
                         .foregroundStyle(theme.textPrimary)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    // Subtitle / Brief Context
                     if let subtitle = item.subtitle, !subtitle.isEmpty {
                         Text(subtitle)
-                            .font(theme.typography.caption2Medium)
+                            .font(theme.typography.caption)
                             .foregroundStyle(theme.textSecondary)
-                            .lineLimit(1)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
 
-                    Spacer(minLength: 0)
+                    Spacer(minLength: 3)
 
-                    // Bottom Row: Action Trigger
-                    HStack(alignment: .center, spacing: 6) {
+                    HStack(spacing: 8) {
+                        if let price = item.priceText, !price.isEmpty {
+                            Text(price)
+                                .font(theme.typography.captionEmphasized.monospacedDigit())
+                                .foregroundStyle(theme.brandStrong)
+                        }
+
                         Spacer(minLength: 4)
 
-                        // Circular Action Capsule with Spinner / Directional Arrow
-                        ZStack {
-                            Circle()
-                                .fill(theme.brandSoft)
-                                .frame(
-                                    width: LensResultMetrics.circularActionSize,
-                                    height: LensResultMetrics.circularActionSize
-                                )
-
-                            if isOpening {
-                                ProgressView()
-                                    .controlSize(.small)
-                                    .tint(theme.brandStrong)
-                            } else {
-                                Image(systemName: isRightToLeft ? "arrow.up.left" : "arrow.up.right")
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(theme.brandStrong)
-                            }
+                        if isOpening {
+                            Text(openingLabel)
+                                .font(theme.typography.caption)
+                                .foregroundStyle(theme.textSecondary)
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(theme.brandStrong)
+                        } else {
+                            Image(systemName: isRightToLeft ? "arrow.up.left" : "arrow.up.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(theme.brandStrong)
+                                .accessibilityHidden(true)
                         }
                     }
                 }
-                .frame(minHeight: LensResultMetrics.sculptedImageSize)
+                .frame(minHeight: 104, alignment: .leading)
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 theme.surfaceRaised,
-                in: RoundedRectangle(
-                    cornerRadius: LensResultMetrics.itemCardRadius,
-                    style: .continuous
-                )
+                in: RoundedRectangle(cornerRadius: LensResultMetrics.itemCardRadius, style: .continuous)
             )
             .overlay {
-                RoundedRectangle(
-                    cornerRadius: LensResultMetrics.itemCardRadius,
-                    style: .continuous
-                )
-                .stroke(
-                    theme.separator.opacity(contrast == .increased ? 0.70 : 0.32),
-                    lineWidth: contrast == .increased ? 1.5 : 1
-                )
+                RoundedRectangle(cornerRadius: LensResultMetrics.itemCardRadius, style: .continuous)
+                    .strokeBorder(
+                        theme.separator.opacity(contrast == .increased ? 0.90 : 0.58),
+                        lineWidth: contrast == .increased ? 1.5 : 1
+                    )
             }
-            .shadow(
-                color: Color.black.opacity(0.03),
-                radius: 8,
-                x: 0,
-                y: 3
-            )
-            .contentShape(
-                RoundedRectangle(
-                    cornerRadius: LensResultMetrics.itemCardRadius,
-                    style: .continuous
-                )
-            )
+            .contentShape(RoundedRectangle(cornerRadius: LensResultMetrics.itemCardRadius, style: .continuous))
         }
         .buttonStyle(LensSpringCardButtonStyle(reduceMotion: reduceMotion))
         .disabled(isOpening)
@@ -1142,88 +817,48 @@ private struct LensCategoryTab: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: section.category.lensSymbolName)
-                    .font(.system(size: 13, weight: .bold))
-                    .accessibilityHidden(true)
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(title)
+                        .font(theme.typography.subheadlineEmphasized)
+                        .foregroundStyle(isSelected ? theme.textPrimary : theme.textSecondary)
+                        .lineLimit(1)
 
-                Text(title)
-                    .font(theme.typography.subheadlineEmphasized)
-                    .lineLimit(1)
+                    if section.isLoading {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .tint(theme.brandStrong)
+                            .accessibilityHidden(true)
+                    } else if section.didFail {
+                        Image(systemName: "exclamationmark.circle.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(theme.warning)
+                            .accessibilityHidden(true)
+                    } else if differentiateWithoutColor && isSelected {
+                        Image(systemName: "checkmark")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(theme.textPrimary)
+                            .accessibilityHidden(true)
+                    } else {
+                        Text("\(section.items.count)")
+                            .font(theme.typography.caption.monospacedDigit())
+                            .foregroundStyle(theme.textSecondary)
+                            .accessibilityHidden(true)
+                    }
+                }
 
-                categoryState
+                Rectangle()
+                    .fill(isSelected ? theme.brandStrong : Color.clear)
+                    .frame(height: contrast == .increased ? 3 : 2)
             }
-            .foregroundStyle(isSelected ? Color.white : theme.textSecondary)
-            .padding(.horizontal, 14)
-            .frame(minHeight: LensResultMetrics.categoryTabHeight)
-            .background(tabBackground)
-            .overlay {
-                Capsule()
-                    .stroke(
-                        isSelected
-                            ? theme.brandStrong.opacity(contrast == .increased ? 0.8 : 0.3)
-                            : theme.separator.opacity(contrast == .increased ? 0.8 : 0.35),
-                        lineWidth: contrast == .increased ? 1.5 : 1
-                    )
-            }
-            .shadow(
-                color: isSelected ? theme.brandStrong.opacity(0.32) : Color.clear,
-                radius: 8,
-                x: 0,
-                y: 3
-            )
+            .padding(.horizontal, 4)
+            .frame(minWidth: 78, minHeight: LensResultMetrics.categoryTabHeight + 6)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
         .accessibilityValue(statusText)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-    @ViewBuilder
-    private var tabBackground: some View {
-        if isSelected {
-            Capsule()
-                .fill(
-                    LinearGradient(
-                        colors: [theme.brandStrong, theme.brandPressed],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-        } else {
-            Capsule()
-                .fill(theme.surfaceRaised)
-        }
-    }
-
-    @ViewBuilder
-    private var categoryState: some View {
-        if section.isLoading {
-            ProgressView()
-                .controlSize(.mini)
-                .tint(isSelected ? Color.white : theme.brandStrong)
-                .accessibilityHidden(true)
-        } else if section.didFail {
-            Image(systemName: "exclamationmark.circle.fill")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(theme.warning)
-                .accessibilityHidden(true)
-        } else if differentiateWithoutColor && isSelected {
-            Image(systemName: "checkmark")
-                .font(.caption2.weight(.black))
-                .accessibilityHidden(true)
-        } else {
-            Text("\(section.items.count)")
-                .font(theme.typography.captionEmphasized.monospacedDigit())
-                .foregroundStyle(isSelected ? theme.brandStrong : theme.textSecondary)
-                .padding(.horizontal, 6)
-                .frame(minWidth: 20, minHeight: 20)
-                .background(
-                    isSelected ? Color.white : theme.surfaceElevated,
-                    in: Capsule()
-                )
-                .accessibilityHidden(true)
-        }
     }
 }
 

@@ -1,0 +1,28 @@
+{
+  "modelSwitch": "User confirmed after prior inspection. Host reasoning tier not independently measured.",
+  "evidence": "Six author-rendered 356 x 446 layout studies. Representative text and illustration. Native font metrics and runtime unverified. Sequential review.",
+  "invariants": [
+    "One send intent, one message identity, independent of media or text input order",
+    "A reply points at a stable server ID even for identical text",
+    "A failed transfer retains the exact photo, caption and reply on the same retry",
+    "Only the sender can change a confirmed message. Removal redacts its quote and media."
+  ],
+  "rounds": [
+    [
+      "01 Correspondence keeps authors visible but repeats headings on short messages",
+      "02 Paired edges clearly expresses ownership. Embedded receipts make every short reply taller."
+    ],
+    [
+      "03 Margin notes consumes needed width for Arabic and accessibility text sizes",
+      "04 Photo first places another person's words over the image. Masks the subject and blurs provenance."
+    ],
+    [
+      "05 Thread line can imply a connection to the nearest row if the original is offscreen",
+      "06 Folded reply puts the referenced source above, the full photo and caption below, one receipt outside and an unobstructed retry."
+    ]
+  ],
+  "choice": "06 with 02's joined sender edges. Short text sizes to content. Keep isolated media and quotes on a single adaptive surface. Attach a photo to the current draft before explicit submission.",
+  "layout": "20 pt continuous corners, 6 at sender joins, 4 pt photo mat, 13 pt text inset, 4 pt within a turn, 14 pt between turns. Restrained signal on the quote and confirmation. Keep both physical sender edges while resolving each text block independently.",
+  "interaction": "Inward swipe or native menu to reply. Tap the source to scroll to its exact ID, then one focus pulse. Receiver, failed, pending and unsent affordances depend on authority. Keep edit input isolated from unsent drafts. Send progress follows the actual transfer. Reduce motion drops offsets and springs.",
+  "integration": "Existing native host and message package, UIKit picker, existing thread and message callables. No remote mutation, no test session."
+}

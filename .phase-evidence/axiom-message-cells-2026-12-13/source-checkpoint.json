@@ -1,0 +1,299 @@
+{
+  "checkpoint": {
+    "request": {
+      "platform": "ios",
+      "target": "Pure Pets Users iOS conversation message cells in ConversationPassageRow",
+      "domain": "Private and support messaging for a pet community",
+      "purpose": "Understand one message, who sent it and what happened to it at a glance. Act on precisely that message.",
+      "primaryOutcome": "Send a photograph and caption as a single message that can be quoted, edited, retried or unsent with confidence.",
+      "mode": "redesign",
+      "kind": "redesign",
+      "profile": "OMEGA",
+      "risk": "high",
+      "uncertainty": "high",
+      "budgetMinutes": 120,
+      "constraints": [
+        "Scope visuals to active iOS message rows. Preserve Modular Dock and header.",
+        "Keep native message actions, existing media, identity and permissions. Require authoritative acceptance of changes.",
+        "Use Beiruti typography, bilingual direction, localized controls, VoiceOver, Dynamic Type and reduced motion.",
+        "Single send for text on a photo, including replies and retry.",
+        "No deploy or device builds."
+      ],
+      "preservedContracts": [
+        "Canonical thread and message IDs",
+        "Existing delivery and upload states",
+        "Existing attachment permissions and upload routing",
+        "Server-authorized unsend",
+        "Composer drafts and reply identity",
+        "Native RTL and accessibility"
+      ],
+      "sourceEvidenceIds": [
+        "Pure Pets/MainApp/NewChats/SwiftUI/MessagingScreenVC.swift",
+        "Pure Pets/MainApp/NewChats/SwiftUI/PPMessagingScreen.swift",
+        "MyFrames/PurePetsMessaging/Sources/PurePetsMessagingUI/Components/ConversationPassageRow.swift",
+        "Pure Pets/MainApp/NewChats/ChManager.m",
+        "Pure Pets/MainApp/GEMENI/ChatBarView.swift"
+      ],
+      "capabilities": {
+        "modelReasoning": true,
+        "imageInspection": true,
+        "renderer": true,
+        "nativeBuild": false,
+        "deviceRuntime": false
+      }
+    },
+    "host": {
+      "independentAgents": false
+    },
+    "planDigest": "9ffce161e5a264e7b2bfcb226e57e7cb103f661d841d775297194f9f20eab1f1",
+    "evidenceRoot": "/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/Pure Pets Users IOS/.phase-evidence/axiom-message-cells-2026-12-13",
+    "currentModelTier": "highest",
+    "modelConfirmedByUser": true,
+    "records": [
+      {
+        "phase": "inspect",
+        "planDigest": "9ffce161e5a264e7b2bfcb226e57e7cb103f661d841d775297194f9f20eab1f1",
+        "modelTier": "inspection",
+        "modelConfirmedByUser": true,
+        "artifacts": [
+          {
+            "role": "source-snapshot",
+            "path": "source-snapshot.json",
+            "sha256": "7c6940e1c735037244c51fd41b5943898d20cfe7bf63f05f207674ff12a276e0"
+          },
+          {
+            "role": "behavior-ledger",
+            "path": "behavior-ledger.json",
+            "sha256": "b4a3b51144bbeb37bb27a765d6de4fe17de827b5bf8f783d77b88b237deb0894"
+          }
+        ]
+      },
+      {
+        "phase": "context",
+        "planDigest": "9ffce161e5a264e7b2bfcb226e57e7cb103f661d841d775297194f9f20eab1f1",
+        "modelTier": "highest",
+        "modelConfirmedByUser": true,
+        "artifacts": [
+          {
+            "role": "context-validation",
+            "path": "context-validation.json",
+            "sha256": "c8ed061a1ae3978de48bfdcffb7810d6052deb974a0c78aeafcb98a1716f0f3e"
+          },
+          {
+            "role": "acceptance-criteria",
+            "path": "acceptance-criteria.json",
+            "sha256": "65755c399c962176415dfd3d45737cfaabd844bba830504e14e3e52830cd4df4"
+          }
+        ]
+      },
+      {
+        "phase": "explore",
+        "planDigest": "9ffce161e5a264e7b2bfcb226e57e7cb103f661d841d775297194f9f20eab1f1",
+        "modelTier": "highest",
+        "modelConfirmedByUser": true,
+        "agentMode": "sequential",
+        "fallbackReason": "No independent agent dispatch was authorized. Single-host sequential comparison only.",
+        "artifacts": [
+          {
+            "role": "concept",
+            "path": "concept-1.json",
+            "sha256": "3bf84f4aa6ebe2bdd1687d0c97ab5bea18702de36f3dddb55961501a7c80e9c6",
+            "candidateId": "C1"
+          },
+          {
+            "role": "concept",
+            "path": "concept-2.json",
+            "sha256": "3ee661cf122701fe62bac2de90eac37cf6328eeae463e708f19f9ea736d5f83c",
+            "candidateId": "C2"
+          },
+          {
+            "role": "concept",
+            "path": "concept-3.json",
+            "sha256": "f3b04d98b8edcd34b3bbbf35a64170c50442fd3c3c8eab661a076604b5cd3778",
+            "candidateId": "C3"
+          },
+          {
+            "role": "concept",
+            "path": "concept-4.json",
+            "sha256": "87668490727b2c3718e3ac25abdfe7858152b3b472f68718fed3db9f255da4df",
+            "candidateId": "C4"
+          },
+          {
+            "role": "concept",
+            "path": "concept-5.json",
+            "sha256": "57c127c68c8d75adb4df140ea7d44f0cf9fa8692c000cbefd3fc275a580127d7",
+            "candidateId": "C5"
+          },
+          {
+            "role": "concept",
+            "path": "concept-6.json",
+            "sha256": "b3302fb112ad2c2a1065c8f9b7223cfdb5c2fafd66ad6111446e9f1d97207a23",
+            "candidateId": "C6"
+          }
+        ]
+      },
+      {
+        "phase": "art-direction",
+        "planDigest": "9ffce161e5a264e7b2bfcb226e57e7cb103f661d841d775297194f9f20eab1f1",
+        "modelTier": "highest",
+        "modelConfirmedByUser": true,
+        "artifacts": [
+          {
+            "role": "art-direction",
+            "path": "art-direction.json",
+            "sha256": "33ae4bb09a233e2607d4304d28847911054db3d26cf9f4c9ea9dfc5b9b692e6f"
+          }
+        ]
+      },
+      {
+        "phase": "prototype",
+        "planDigest": "9ffce161e5a264e7b2bfcb226e57e7cb103f661d841d775297194f9f20eab1f1",
+        "modelTier": "highest",
+        "modelConfirmedByUser": true,
+        "artifacts": [
+          {
+            "role": "prototype",
+            "path": "concept-1.png",
+            "sha256": "4bbaa3da2b0371a23c33a9840da89fc73acd91808dfa0083e901a8e54aa834ec",
+            "candidateId": "C1"
+          },
+          {
+            "role": "prototype",
+            "path": "concept-2.png",
+            "sha256": "64b4f85a8eeff8896fbe382e9119e9b48df3990c01d958c86276af31bc8502e2",
+            "candidateId": "C2"
+          },
+          {
+            "role": "prototype",
+            "path": "concept-3.png",
+            "sha256": "8340169f52bf74b53b3a893de1be27a2d6a16b852ea63c421abcee62135bad48",
+            "candidateId": "C3"
+          },
+          {
+            "role": "prototype",
+            "path": "concept-4.png",
+            "sha256": "d746056494ff4a4321b9f810f101821e9cce6ec7d3d6965961b194e1c232ec7d",
+            "candidateId": "C4"
+          },
+          {
+            "role": "prototype",
+            "path": "concept-5.png",
+            "sha256": "5bf7ce25d91a0be50714d783dd2705e3115122d0751d3b23360ffab051ee1d04",
+            "candidateId": "C5"
+          },
+          {
+            "role": "prototype",
+            "path": "concept-6.png",
+            "sha256": "f569228c2cd195a3ee859b12222e6e38e0e7a821524420f0c9490883dd242ffa",
+            "candidateId": "C6"
+          }
+        ]
+      },
+      {
+        "phase": "competition",
+        "planDigest": "9ffce161e5a264e7b2bfcb226e57e7cb103f661d841d775297194f9f20eab1f1",
+        "modelTier": "highest",
+        "modelConfirmedByUser": true,
+        "agentMode": "sequential",
+        "fallbackReason": "No independent agent dispatch was authorized. Single-host sequential comparison only.",
+        "artifacts": [
+          {
+            "role": "comparative-review",
+            "path": "comparison.json",
+            "sha256": "ff828d0dc6ba05b1e99555d86b17a7d9954345369f86120a73cb51f5769c0d4b"
+          }
+        ]
+      },
+      {
+        "phase": "synthesis",
+        "planDigest": "9ffce161e5a264e7b2bfcb226e57e7cb103f661d841d775297194f9f20eab1f1",
+        "modelTier": "highest",
+        "modelConfirmedByUser": true,
+        "artifacts": [
+          {
+            "role": "design-spec",
+            "path": "design-spec.json",
+            "sha256": "52cebcdd505bf62cacfa560d52143780b593397d366386b8456ce8b0fd2f1373"
+          },
+          {
+            "role": "selection-record",
+            "path": "selection-record.json",
+            "sha256": "437734b89b32fa4e9ac4181733a6f3a4a7c816bcaae29523566cdf0018b2e888"
+          }
+        ]
+      },
+      {
+        "phase": "architecture",
+        "planDigest": "9ffce161e5a264e7b2bfcb226e57e7cb103f661d841d775297194f9f20eab1f1",
+        "modelTier": "highest",
+        "modelConfirmedByUser": true,
+        "artifacts": [
+          {
+            "role": "implementation-contract",
+            "path": "implementation-contract.json",
+            "sha256": "7f1e20151d6b18497e89fa51db04c15c9fd6832b389d8b32e4eaecf946636d88"
+          }
+        ]
+      },
+      {
+        "phase": "implementation",
+        "planDigest": "9ffce161e5a264e7b2bfcb226e57e7cb103f661d841d775297194f9f20eab1f1",
+        "modelTier": "highest",
+        "modelConfirmedByUser": true,
+        "artifacts": [
+          {
+            "role": "source-diff",
+            "path": "source-diff.json",
+            "sha256": "e93717ada05d21dac9bf3937454d72312d93221d09b81b685a5796d1873e7aac"
+          }
+        ]
+      }
+    ]
+  },
+  "result": {
+    "valid": true,
+    "status": "AWAIT_MODEL_SWITCH",
+    "planDigest": "9ffce161e5a264e7b2bfcb226e57e7cb103f661d841d775297194f9f20eab1f1",
+    "requestDigest": "08913c1155fb5b9a09f56923f1a6394744bc5e7beae08e5c8816af7f1dbe1d3e",
+    "verifiedRecords": 9,
+    "verifiedArtifacts": 22,
+    "candidateIds": [
+      "C1",
+      "C2",
+      "C3",
+      "C4",
+      "C5",
+      "C6"
+    ],
+    "conceptDigests": {
+      "C1": "d6c7694c97504d1c4b67785d1d014029f37490f42b2dd65e9f325a8426e69d6a",
+      "C2": "ba5c7617c357b98544205baa61b9d04035fbca9355091d903b23e32704636d35",
+      "C3": "992b9bc816dcbe75cb0a56b24645616491d8f833787c276ad64aacb6af20d6cb",
+      "C4": "a4ec0cef7321aec2fc339de9bd511a9e9c9cbbe55e8af183455e2f5814c07b54",
+      "C5": "fa62b180ad78ec7323a9c235dc48b70e55a10b421df61aaf83921ecc7f5fcb76",
+      "C6": "20af3003aefad5d206c0a6603c60d19d9bfa9a2790fc5f2b1a0030a1ffbd6985"
+    },
+    "material": true,
+    "nextPhase": {
+      "id": "execute",
+      "tier": "inspection",
+      "purpose": "Run the already-defined build, tests and runtime capture without making design or code decisions.",
+      "required": {
+        "build-log": 1,
+        "test-log": 1,
+        "runtime-capture": 1
+      },
+      "agent": false
+    },
+    "modelSwitchRequired": true,
+    "readyForImplementationReview": false,
+    "declaredAgentMode": "sequential",
+    "agentIndependenceVerified": false,
+    "modelIdentityVerified": false,
+    "targetCertified": false,
+    "implementationAuthorized": false,
+    "readOnly": true,
+    "errors": [],
+    "proofBoundary": "Current artifact hashes and structural workflow records only. Independent signed native proof and authorization remain separate."
+  }
+}

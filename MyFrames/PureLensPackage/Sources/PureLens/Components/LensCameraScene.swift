@@ -4,33 +4,23 @@ import SwiftUI
 
 struct LensCameraScene: View {
     @ObservedObject var store: PureLensStore
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var footerHeight: CGFloat = 0
     let reduceMotion: Bool
-    let reduceTransparency: Bool
     let differentiateWithoutColor: Bool
+    var reservedTopInset: CGFloat = 0
+    var reservedBottomInset: CGFloat = 0
 
     var body: some View {
         GeometryReader { proxy in
-            let showsFooter = proxy.size.height > 180 && !dynamicTypeSize.isAccessibilitySize
             let reticleRect = mappedAnimalRect(
                 in: proxy.size,
-                footerInset: showsFooter ? max(footerHeight + 24, 72) : 16
+                topInset: reservedTopInset,
+                bottomInset: reservedBottomInset
             )
 
-            ZStack(alignment: .bottomLeading) {
+            ZStack {
                 cameraContent
                     .frame(width: proxy.size.width, height: proxy.size.height)
                     .clipped()
-
-                // Only the lower scrim carries text; the subject stays unobscured.
-                LinearGradient(
-                    colors: [.clear, .clear, store.theme.cameraChrome.opacity(0.82)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
 
                 LensDetectionReticle(
                     rect: reticleRect,
@@ -42,56 +32,14 @@ struct LensCameraScene: View {
                     reduceMotion: reduceMotion,
                     differentiateWithoutColor: differentiateWithoutColor
                 )
-                // Focus taps must reach the existing AVCapture preview.
+                // Focus taps continue to reach the existing AVCapture preview.
                 .allowsHitTesting(false)
-
-                if showsFooter {
-                    cameraCaption
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
-                        .background {
-                            if store.animalContext != nil {
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .fill(store.theme.cameraChrome.opacity(reduceTransparency ? 1 : 0.84))
-                            }
-                        }
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background {
-                            GeometryReader { caption in
-                                Color.clear.preference(
-                                    key: LensCameraCaptionHeightKey.self,
-                                    value: caption.size.height
-                                )
-                            }
-                        }
-                        .allowsHitTesting(false)
-                }
             }
-            .onPreferenceChange(LensCameraCaptionHeightKey.self) { footerHeight = $0 }
+            .frame(width: proxy.size.width, height: proxy.size.height)
             .clipped()
             .accessibilityElement(children: .contain)
         }
         .background(store.theme.cameraChrome)
-    }
-
-    @ViewBuilder
-    private var cameraCaption: some View {
-        if let animal = store.animalContext {
-            LensAnimalIdentityBadge(
-                animal: animal,
-                species: store.localizedIdentityName(fallback: animal.species),
-                confirmedText: store.localized("lens.detector.detected"),
-                theme: store.theme,
-                reduceTransparency: reduceTransparency
-            )
-        } else if store.scanPhase == .searching {
-            Label(store.localized("lens.camera.guide"), systemImage: "viewfinder")
-                .font(store.theme.typography.subheadlineEmphasized)
-                .foregroundStyle(store.theme.textOnCamera)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-        }
     }
 
     @ViewBuilder
@@ -108,23 +56,28 @@ struct LensCameraScene: View {
         }
     }
 
-    private func mappedAnimalRect(in size: CGSize, footerInset: CGFloat) -> CGRect {
-        // Bounds are viewport-relative, so portrait, landscape and split windows
-        // share one geometry contract with no phone-specific top/bottom offsets.
-        let inset = min(24, min(size.width, size.height) * 0.10)
+    private func mappedAnimalRect(
+        in size: CGSize,
+        topInset: CGFloat,
+        bottomInset: CGFloat
+    ) -> CGRect {
+        let horizontalInset = min(24, min(size.width, size.height) * 0.08)
+        let top = min(max(topInset, horizontalInset), max(size.height - horizontalInset, horizontalInset))
+        let bottom = min(max(bottomInset, horizontalInset), max(0, size.height - top - horizontalInset))
         let available = CGRect(
-            x: inset,
-            y: inset,
-            width: max(0, size.width - inset * 2),
-            height: max(0, size.height - inset - min(footerInset, size.height * 0.32))
+            x: horizontalInset,
+            y: top,
+            width: max(0, size.width - horizontalInset * 2),
+            height: max(0, size.height - top - bottom)
         )
-        // Only the stabilizer can nominate a tracking target. Raw Vision boxes
-        // below the acquisition confidence floor provide aiming feedback during searching.
+
+        // Keep a stable focus window while searching; only stabilized tracking
+        // or a high-confidence animal observation can move it.
         guard let normalized = store.liveRecognition?.boundingBox
             ?? store.detections.first(where: { $0.kind == .animal })?.boundingBox
         else {
-            let width = min(available.width * 0.86, 480)
-            let height = min(available.height * 0.82, width * 1.12)
+            let width = min(available.width * 0.68, 440)
+            let height = min(available.height * 0.60, width * 1.05)
             return CGRect(
                 x: available.midX - width / 2,
                 y: available.midY - height / 2,
@@ -133,9 +86,9 @@ struct LensCameraScene: View {
             )
         }
 
-        let mapped = map(normalized, into: size).insetBy(dx: -16, dy: -16)
-        let width = min(max(mapped.width, available.width * 0.48), available.width)
-        let height = min(max(mapped.height, available.height * 0.40), available.height)
+        let mapped = map(normalized, into: size).insetBy(dx: -18, dy: -18)
+        let width = min(max(mapped.width, available.width * 0.38), available.width)
+        let height = min(max(mapped.height, available.height * 0.34), available.height)
         return CGRect(
             x: min(max(mapped.midX - width / 2, available.minX), available.maxX - width),
             y: min(max(mapped.midY - height / 2, available.minY), available.maxY - height),
@@ -161,14 +114,6 @@ struct LensCameraScene: View {
     }
 }
 
-private struct LensCameraCaptionHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
 private struct LensDetectionReticle: View {
     let rect: CGRect
     let phase: PureLensScanPhase
@@ -180,90 +125,51 @@ private struct LensDetectionReticle: View {
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            LensCornerBrackets(cornerLength: min(30, rect.width * 0.14), cornerRadius: 14)
-                .stroke(
-                    accent,
-                    style: StrokeStyle(
-                        lineWidth: differentiateWithoutColor ? 4 : 2.5,
-                        lineCap: .round,
-                        lineJoin: .round,
-                        dash: differentiateWithoutColor && phase == .searching ? [7, 5] : []
-                    )
+            LensCornerBrackets(
+                cornerLength: min(28, rect.width * 0.12),
+                cornerRadius: 13
+            )
+            .stroke(
+                accent,
+                style: StrokeStyle(
+                    lineWidth: differentiateWithoutColor ? 3.5 : 2,
+                    lineCap: .round,
+                    lineJoin: .round,
+                    dash: differentiateWithoutColor && phase == .searching ? [7, 5] : []
                 )
-
+            )
 
             if phase == .candidateFound || phase == .confirming {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .trim(from: 0, to: max(0, min(progress, 1)))
                     .stroke(
                         theme.recognition,
-                        style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
+                        style: StrokeStyle(lineWidth: 2, lineCap: .round)
                     )
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.20), value: progress)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: progress)
             }
 
-            if phase == .validating, !isInterrupted {
-                if reduceMotion {
-                    Image(systemName: "hourglass")
-                        .font(.title2.weight(.semibold))
-                        .foregroundStyle(theme.textOnCamera)
-                } else {
-                    ProgressView()
-                        .tint(theme.recognition)
-                        .controlSize(.large)
-                }
-            }
-
-            if !isInterrupted, phase == .confirmed || phase == .discovering || phase == .results {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 21, weight: .black))
-                    .foregroundStyle(theme.cameraChrome)
-                    .frame(width: 34, height: 34)
-                    .background(theme.recognition, in: Circle())
-                    .overlay { Circle().stroke(Color.white.opacity(0.52), lineWidth: 1) }
+            if phase == .validating && !isInterrupted {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(theme.recognition)
+                    .frame(width: 30, height: 30)
+                    .background(theme.cameraChrome.opacity(0.82), in: Circle())
                     .padding(8)
-                    .transition(.opacity)
-            }
-
-            if !isInterrupted, phase == .unsupported || phase == .uncertain
-                || phase == .notAnimal || phase == .taxonomyUnavailable || phase == .validationFailed {
-                Image(systemName: terminalSymbol)
-                    .font(.system(size: 20, weight: .black))
-                    .foregroundStyle(theme.cameraChrome)
-                    .frame(width: 34, height: 34)
-                    .background(accent, in: Circle())
-                    .overlay { Circle().stroke(Color.white.opacity(0.52), lineWidth: 1) }
-                    .padding(8)
-                    .transition(.opacity)
-            }
-
-            if isInterrupted {
-                Image(systemName: "pause.fill")
-                    .font(.title2.weight(.bold))
-                    .foregroundStyle(theme.warningOnCamera)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: phase)
         .frame(width: rect.width, height: rect.height)
         .position(x: rect.midX, y: rect.midY)
-        .opacity(isInterrupted ? 0.54 : settledOpacity)
-        // Interpolate only the overlay. Animating the preview or its viewport
-        // would resize the live image and make acquisition feel like zooming.
+        .opacity(isInterrupted ? 0.34 : settledOpacity)
+        // Only the reticle moves. The camera preview and its crop remain fixed.
         .animation(
             reduceMotion || isInterrupted
                 ? nil
-                : .spring(response: 0.28, dampingFraction: 1, blendDuration: 0.08),
+                : .spring(response: 0.28, dampingFraction: 0.92),
             value: rect
         )
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: phase)
         .accessibilityHidden(true)
-    }
-
-    private var terminalSymbol: String {
-        switch phase {
-        case .taxonomyUnavailable: return "wifi.exclamationmark"
-        case .uncertain, .notAnimal: return "questionmark"
-        default: return "exclamationmark"
-        }
     }
 
     private var accent: Color {
@@ -328,48 +234,6 @@ private struct LensCornerBrackets: Shape {
         )
         path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY - length))
         return path
-    }
-}
-
-private struct LensAnimalIdentityBadge: View {
-    let animal: DetectedAnimalContext
-    let species: String
-    let confirmedText: String
-    let theme: PureLensTheme
-    let reduceTransparency: Bool
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "checkmark.seal.fill")
-                .font(.title3)
-                .foregroundStyle(theme.recognition)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(confirmedText)
-                    .font(theme.typography.captionEmphasized)
-                    .foregroundStyle(theme.textOnCamera.opacity(0.86))
-                Text(displayName)
-                    .font(theme.typography.headline)
-                    .foregroundStyle(theme.textOnCamera)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Text(animal.confidence, format: .percent.precision(.fractionLength(0)))
-                .font(theme.typography.captionEmphasized.monospacedDigit())
-                .foregroundStyle(theme.textOnCamera)
-                .fixedSize()
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var displayName: String {
-        guard let breed = animal.breed?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !breed.isEmpty,
-              breed.lowercased() != species.lowercased(),
-              breed.lowercased() != animal.species.lowercased()
-        else { return species }
-        return "\(species) · \(breed)"
     }
 }
 

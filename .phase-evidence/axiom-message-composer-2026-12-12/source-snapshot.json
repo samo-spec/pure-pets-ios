@@ -1,0 +1,48 @@
+{
+  "capturedAt": "2026-12-12",
+  "repository": "/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/Pure Pets Users IOS",
+  "branch": "main",
+  "head": "c036a2f399e03105cda3dc091665aec0bc521f64",
+  "targetFiles": [
+    {
+      "path": "Pure Pets/MainApp/GEMENI/ChatBarView.swift",
+      "sha256": "27a260d599102febaff07e738e061d821e9a70b4c1a73bd5e77f8437172acf28",
+      "worktree": "clean"
+    },
+    {
+      "path": "Pure Pets/MainApp/GEMENI/PPNovaSwiftUIChatBarViewController.swift",
+      "sha256": "192b0a6a7529ed3f63659ffef8bd32886606228428135a0c57df820254cb8e94",
+      "worktree": "clean"
+    },
+    {
+      "path": "Pure Pets/MainApp/NewChats/SwiftUI/MessagingScreenVC.swift",
+      "sha256": "71c5225acf1227726fe70766d3102f99f8b1c79cfbe70fb81e5747f7b61d8f3b",
+      "worktree": "clean"
+    },
+    {
+      "path": "Pure Pets/MainApp/GEMENI/PPVoiceMessageHelper.swift",
+      "sha256": "cb11000b3eed68f93476bed2242744b71bb158923938d4f02f330a2968d7f2bb",
+      "worktree": "clean"
+    }
+  ],
+  "unrelatedPreexistingChanges": [
+    "MyFrames/PureLensPackage/Sources/PureLens/Components/LensBottomPrompt.swift",
+    "MyFrames/PureLensPackage/Sources/PureLens/Components/LensCameraScene.swift",
+    "MyFrames/PureLensPackage/Sources/PureLens/Components/LensResultSheet.swift",
+    "MyFrames/PureLensPackage/Sources/PureLens/PureLensStore.swift",
+    "MyFrames/PurePetsPackage/Sources/PurePets/PurePetsView.swift",
+    "MyFrames/PureLensPackage/Sources/PureLens/Resources/ar.lproj/Localizable.strings",
+    "MyFrames/PureLensPackage/Sources/PureLens/Resources/en.lproj/Localizable.strings",
+    "MyFrames/PureLensPackage/Sources/PureLensCore/LensAnimalIdentification.swift",
+    "MyFrames/PureLensPackage/Sources/PureLensCore/LensDetectionStabilizer.swift",
+    "MyFrames/PureLensPackage/Sources/PureLensCore/LensModels.swift",
+    "MyFrames/PureLensPackage/Tests/PureLensCoreTests/LensAnimalIdentityTests.swift",
+    "MyFrames/PureLensPackage/Tests/PureLensCoreTests/LensContractTests.swift",
+    "MyFrames/PureLensPackage/Tests/PureLensCoreTests/LensDetectionStabilizerTests.swift"
+  ],
+  "notes": [
+    "Target composer source files are clean at inspection baseline.",
+    "Unrelated existing changes are preserved and out of scope.",
+    "No source edits performed during inspection."
+  ]
+}

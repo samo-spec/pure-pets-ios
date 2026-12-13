@@ -2,6 +2,7 @@
 import PureLensCore
 import SwiftUI
 
+@available(iOS 16.4, *)
 struct LensBottomPrompt: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
@@ -12,11 +13,10 @@ struct LensBottomPrompt: View {
     let reduceTransparency: Bool
     let differentiateWithoutColor: Bool
     let maximumHeight: CGFloat
-    var isSidePanel: Bool = false
     var fillsAvailableHeight: Bool = false
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: true) {
+        ScrollView(.vertical, showsIndicators: contentHeight + 36 > maximumHeight) {
             promptContent
                 .fixedSize(horizontal: false, vertical: true)
                 .background {
@@ -24,53 +24,91 @@ struct LensBottomPrompt: View {
                         Color.clear.preference(key: LensPromptHeightKey.self, value: proxy.size.height)
                     }
                 }
+                .padding(18)
         }
-        // Compact camera layouts reserve this space so status/copy changes do
-        // not resize the preview and jump its aspect-fill crop while scanning.
         .frame(height: fillsAvailableHeight
             ? max(0, maximumHeight)
-            : min(contentHeight, max(0, maximumHeight)))
+            : min(contentHeight + 36, max(0, maximumHeight)))
+        .scrollBounceBehavior(.basedOnSize)
         .onPreferenceChange(LensPromptHeightKey.self) { contentHeight = $0 }
-        .background(store.theme.cameraChrome)
+        .background(
+            store.theme.surfaceRaised.opacity(reduceTransparency ? 1 : 0.98),
+            in: RoundedRectangle(cornerRadius: 26, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .strokeBorder(
+                    store.theme.separator.opacity(increasedContrast ? 0.88 : 0.58),
+                    lineWidth: increasedContrast ? 1.5 : 1
+                )
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .animation(
+            motionDisabled ? nil : .spring(response: 0.32, dampingFraction: 0.88),
+            value: store.scanPhase
+        )
     }
 
-    private var contentInset: CGFloat { isSidePanel ? 16 : 4 }
-
     private var promptContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: statusSymbol)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(indicatorTint)
-                        .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: statusSymbol)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(indicatorTint)
+                    .frame(width: 34, height: 34)
+                    .background(indicatorTint.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 3) {
                     Text(statusCaption)
-                        .font(store.theme.typography.footnoteEmphasized)
-                        .foregroundStyle(store.theme.textOnCamera.opacity(increasedContrast ? 0.94 : 0.78))
+                        .font(store.theme.typography.captionEmphasized)
+                        .foregroundStyle(store.theme.textSecondary)
+                    Text(promptTitle)
+                        .font(store.theme.typography.headline)
+                        .foregroundStyle(store.theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
 
-                Text(promptTitle)
-                    .font(store.theme.typography.title2)
-                    .foregroundStyle(store.theme.textOnCamera)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-
-                Text(promptDetail)
-                    .font(store.theme.typography.subheadline)
-                    .foregroundStyle(store.theme.textOnCamera.opacity(increasedContrast ? 0.94 : 0.80))
-                    .fixedSize(horizontal: false, vertical: true)
-
-                recognitionProgress
+                if store.scanPhase == .validating || store.scanPhase == .discovering {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(store.theme.brandStrong)
+                        .accessibilityLabel(promptTitle)
+                }
             }
-            .accessibilityElement(children: .combine)
             .accessibilitySortPriority(3)
+
+            Text(promptDetail)
+                .font(store.theme.typography.subheadline)
+                .foregroundStyle(store.theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if let liveBirdHint {
+                HStack(spacing: 8) {
+                    Text(store.localized("lens.prompt.local_hint"))
+                        .font(store.theme.typography.caption)
+                        .foregroundStyle(store.theme.textSecondary)
+                    Text(liveBirdHint)
+                        .font(store.theme.typography.subheadlineEmphasized)
+                        .foregroundStyle(store.theme.brandStrong)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(store.theme.brandSoft, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .accessibilityElement(children: .combine)
+            }
+
+            recognitionProgress
 
             if store.isCameraInterrupted {
                 Label(store.localized("lens.camera.interrupted"), systemImage: "video.slash.fill")
                     .font(store.theme.typography.footnoteEmphasized)
-                    .foregroundStyle(store.theme.warningOnCamera)
+                    .foregroundStyle(store.theme.warning)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -86,7 +124,7 @@ struct LensBottomPrompt: View {
             if store.configuration.showsPrivacyNotice {
                 VStack(alignment: .leading, spacing: 8) {
                     Rectangle()
-                        .fill(store.theme.textOnCamera.opacity(increasedContrast ? 0.32 : 0.12))
+                        .fill(store.theme.separator)
                         .frame(height: 1)
                         .accessibilityHidden(true)
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -95,9 +133,9 @@ struct LensBottomPrompt: View {
                             .accessibilityHidden(true)
                         Text(privacyMessage)
                             .font(store.theme.typography.caption)
+                            .foregroundStyle(store.theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .foregroundStyle(store.theme.textOnCamera.opacity(increasedContrast ? 0.90 : 0.72))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .accessibilityElement(children: .combine)
@@ -105,9 +143,18 @@ struct LensBottomPrompt: View {
             }
         }
         .multilineTextAlignment(.leading)
-        .padding(.horizontal, contentInset)
-        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var liveBirdHint: String? {
+        guard store.scanPhase == .candidateFound || store.scanPhase == .confirming,
+              let recognition = store.liveRecognition,
+              recognition.species.caseInsensitiveCompare("Bird") == .orderedSame,
+              let breed = recognition.breed,
+              !breed.isEmpty else {
+            return nil
+        }
+        return store.localizedIdentityName(fallback: breed)
     }
 
     @ViewBuilder
@@ -116,13 +163,13 @@ struct LensBottomPrompt: View {
             if store.scanPhase == .candidateFound || store.scanPhase == .confirming {
                 ProgressView(value: min(1, max(0, store.detectorProgress)))
                     .progressViewStyle(.linear)
-                    .tint(differentiateWithoutColor ? store.theme.textOnCamera : indicatorTint)
+                    .tint(differentiateWithoutColor ? store.theme.textPrimary : indicatorTint)
                     .animation(motionDisabled ? nil : .easeOut(duration: 0.20), value: store.detectorProgress)
                     .accessibilityLabel(store.localized("lens.detector.stabilizing"))
             } else if (store.scanPhase == .validating || store.scanPhase == .discovering) && !motionDisabled {
                 ProgressView()
                     .progressViewStyle(.linear)
-                    .tint(differentiateWithoutColor ? store.theme.textOnCamera : indicatorTint)
+                    .tint(differentiateWithoutColor ? store.theme.textPrimary : indicatorTint)
                     .accessibilityLabel(promptTitle)
             }
         }
@@ -166,18 +213,18 @@ struct LensBottomPrompt: View {
                 Button(action: store.scanAgain) {
                     Label(store.localized("lens.scan_again"), systemImage: "viewfinder")
                         .font(store.theme.typography.headline)
-                        .foregroundStyle(store.theme.textOnCamera)
+                        .foregroundStyle(store.theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
                         .frame(maxWidth: .infinity, minHeight: 52)
                         .background(
-                            store.theme.textOnCamera.opacity(canResumeConsentedFrame ? 0.04 : 0.10),
+                            store.theme.surfaceElevated,
                             in: RoundedRectangle(cornerRadius: 16, style: .continuous)
                         )
                         .overlay {
                             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(store.theme.textOnCamera.opacity(increasedContrast ? 0.48 : 0.18))
+                                .strokeBorder(store.theme.separator.opacity(increasedContrast ? 0.92 : 0.76))
                         }
                 }
                 .buttonStyle(.plain)
@@ -233,7 +280,7 @@ struct LensBottomPrompt: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .foregroundStyle(store.theme.textOnCamera.opacity(increasedContrast ? 0.94 : 0.80))
+                .foregroundStyle(store.theme.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
                 .accessibilitySortPriority(2.5)
@@ -245,7 +292,7 @@ struct LensBottomPrompt: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(store.localized("lens.identity.possibilities"))
                 .font(store.theme.typography.subheadlineEmphasized)
-                .foregroundStyle(store.theme.textOnCamera)
+                .foregroundStyle(store.theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
 
@@ -257,31 +304,31 @@ struct LensBottomPrompt: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(store.localizedCandidateName(candidate))
                                 .font(store.theme.typography.subheadlineEmphasized)
-                                .foregroundStyle(store.theme.textOnCamera)
+                                .foregroundStyle(store.theme.textPrimary)
                                 .fixedSize(horizontal: false, vertical: true)
                             if let scientific = candidate.scientificName, !scientific.isEmpty {
                                 Text(isolatedScientificName(scientific))
                                     .font(store.theme.typography.caption)
-                                    .foregroundStyle(store.theme.textOnCamera.opacity(increasedContrast ? 0.94 : 0.80))
+                                    .foregroundStyle(store.theme.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: "chevron.forward")
+                        Image(systemName: store.isRightToLeft ? "chevron.left" : "chevron.right")
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(store.theme.textOnCamera.opacity(0.72))
+                            .foregroundStyle(store.theme.textSecondary)
                             .accessibilityHidden(true)
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 12)
                     .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                     .background(
-                        store.theme.textOnCamera.opacity(0.07),
+                        store.theme.surfaceElevated,
                         in: RoundedRectangle(cornerRadius: 16, style: .continuous)
                     )
                     .overlay {
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(store.theme.textOnCamera.opacity(increasedContrast ? 0.45 : 0.13))
+                            .strokeBorder(store.theme.separator.opacity(increasedContrast ? 0.90 : 0.72))
                     }
                     .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
@@ -293,7 +340,7 @@ struct LensBottomPrompt: View {
             Button(action: store.rejectIdentityCandidates) {
                 Text(store.localized("lens.identity.none"))
                     .font(store.theme.typography.subheadlineEmphasized)
-                    .foregroundStyle(store.theme.textOnCamera)
+                    .foregroundStyle(store.theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.vertical, 10)
                     .frame(maxWidth: .infinity, minHeight: 48)
@@ -349,13 +396,13 @@ struct LensBottomPrompt: View {
 
     private var indicatorTint: Color {
         if store.didDeclineRemoteProcessingForCurrentDetection || store.isCameraInterrupted {
-            return store.theme.textOnCamera
+            return store.theme.textPrimary
         }
         switch store.scanPhase {
         case .unsupported, .uncertain, .taxonomyUnavailable:
-            return store.theme.warningOnCamera
+            return store.theme.warning
         case .notAnimal:
-            return store.theme.textOnCamera
+            return store.theme.textPrimary
         case .validationFailed:
             return store.theme.danger
         default:

@@ -1,0 +1,5 @@
+{
+  "activeRow": "ConversationPassageRow, separate from the SmartMessageCell renderer",
+  "owner": "iOS host maps Objective-C ChatMessageModel snapshots to the Swift package. Photo sending goes through ChManager.",
+  "transport": "Existing direct and support send formats accept caption and replyTo on type 1. Editing requires an additional server action."
+}

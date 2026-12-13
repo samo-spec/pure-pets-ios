@@ -1,0 +1,210 @@
+{
+  "row": {
+    "classification": "STATIC_HINT",
+    "targetCertified": false,
+    "scope": "Bounded lexical hints; optional Swift compiler parse-only validation does not typecheck, link, build, or prove native runtime behavior.",
+    "language": "swiftui",
+    "findings": [
+      {
+        "id": "deprecated-onchange-signature",
+        "severity": "medium",
+        "line": 89,
+        "classification": "STATIC_HINT",
+        "message": "The single-parameter onChange closure is deprecated; take the zero-parameter or (oldValue, newValue) form so the previous value is explicit."
+      }
+    ],
+    "findingIds": [
+      "deprecated-onchange-signature"
+    ],
+    "requiresStructuredAnalysis": true,
+    "requiresBuildVerification": true,
+    "requiresNativeRuntimeVerification": true,
+    "limitations": [
+      "Lexical matching cannot resolve types, macros, availability deployment context, or runtime ownership.",
+      "A finding is a review hint, while absence of a finding is not certification evidence."
+    ],
+    "readOnly": true
+  },
+  "img": {
+    "classification": "STATIC_HINT",
+    "targetCertified": false,
+    "scope": "Bounded lexical hints; optional Swift compiler parse-only validation does not typecheck, link, build, or prove native runtime behavior.",
+    "language": "swiftui",
+    "findings": [],
+    "findingIds": [],
+    "requiresStructuredAnalysis": true,
+    "requiresBuildVerification": true,
+    "requiresNativeRuntimeVerification": true,
+    "limitations": [
+      "Lexical matching cannot resolve types, macros, availability deployment context, or runtime ownership.",
+      "A finding is a review hint, while absence of a finding is not certification evidence."
+    ],
+    "readOnly": true
+  },
+  "ref": {
+    "classification": "STATIC_HINT",
+    "targetCertified": false,
+    "scope": "Bounded lexical hints; optional Swift compiler parse-only validation does not typecheck, link, build, or prove native runtime behavior.",
+    "language": "swiftui",
+    "findings": [],
+    "findingIds": [],
+    "requiresStructuredAnalysis": true,
+    "requiresBuildVerification": true,
+    "requiresNativeRuntimeVerification": true,
+    "limitations": [
+      "Lexical matching cannot resolve types, macros, availability deployment context, or runtime ownership.",
+      "A finding is a review hint, while absence of a finding is not certification evidence."
+    ],
+    "readOnly": true
+  },
+  "delivery": {
+    "classification": "STATIC_HINT",
+    "targetCertified": false,
+    "scope": "Bounded lexical hints; optional Swift compiler parse-only validation does not typecheck, link, build, or prove native runtime behavior.",
+    "language": "swiftui",
+    "findings": [
+      {
+        "id": "reduce-motion-missing",
+        "severity": "high",
+        "line": 48,
+        "classification": "STATIC_HINT",
+        "message": "Meaningful motion API usage has no explicit Reduce Motion path; preserve equivalent state and feedback with gentler or non-spatial treatment."
+      },
+      {
+        "id": "animated-layout-mutation",
+        "severity": "medium",
+        "line": 32,
+        "classification": "STATIC_HINT",
+        "message": "Frame, bounds, constraint, or layout mutation appears animation-driven; require measured performance and prefer transform/opacity when behavior permits."
+      }
+    ],
+    "findingIds": [
+      "reduce-motion-missing",
+      "animated-layout-mutation"
+    ],
+    "requiresStructuredAnalysis": true,
+    "requiresBuildVerification": true,
+    "requiresNativeRuntimeVerification": true,
+    "limitations": [
+      "Lexical matching cannot resolve types, macros, availability deployment context, or runtime ownership.",
+      "A finding is a review hint, while absence of a finding is not certification evidence."
+    ],
+    "readOnly": true
+  },
+  "bar": {
+    "classification": "STATIC_HINT",
+    "targetCertified": false,
+    "scope": "Bounded lexical hints; optional Swift compiler parse-only validation does not typecheck, link, build, or prove native runtime behavior.",
+    "language": "swiftui",
+    "findings": [
+      {
+        "id": "reduce-motion-missing",
+        "severity": "high",
+        "line": 43,
+        "classification": "STATIC_HINT",
+        "message": "Meaningful motion API usage has no explicit Reduce Motion path; preserve equivalent state and feedback with gentler or non-spatial treatment."
+      },
+      {
+        "id": "animated-layout-mutation",
+        "severity": "medium",
+        "line": 43,
+        "classification": "STATIC_HINT",
+        "message": "Frame, bounds, constraint, or layout mutation appears animation-driven; require measured performance and prefer transform/opacity when behavior permits."
+      },
+      {
+        "id": "accessibility-name-missing",
+        "severity": "high",
+        "line": 144,
+        "classification": "STATIC_HINT",
+        "message": "Image-only interactive control lacks a visible accessibility name."
+      }
+    ],
+    "findingIds": [
+      "reduce-motion-missing",
+      "animated-layout-mutation",
+      "accessibility-name-missing"
+    ],
+    "requiresStructuredAnalysis": true,
+    "requiresBuildVerification": true,
+    "requiresNativeRuntimeVerification": true,
+    "limitations": [
+      "Lexical matching cannot resolve types, macros, availability deployment context, or runtime ownership.",
+      "A finding is a review hint, while absence of a finding is not certification evidence."
+    ],
+    "readOnly": true
+  },
+  "host": {
+    "classification": "STATIC_HINT",
+    "targetCertified": false,
+    "scope": "Bounded lexical hints; optional Swift compiler parse-only validation does not typecheck, link, build, or prove native runtime behavior.",
+    "language": "swiftui",
+    "findings": [],
+    "findingIds": [],
+    "requiresStructuredAnalysis": true,
+    "requiresBuildVerification": true,
+    "requiresNativeRuntimeVerification": true,
+    "limitations": [
+      "Lexical matching cannot resolve types, macros, availability deployment context, or runtime ownership.",
+      "A finding is a review hint, while absence of a finding is not certification evidence."
+    ],
+    "readOnly": true
+  },
+  "vc": {
+    "classification": "STATIC_HINT",
+    "targetCertified": false,
+    "scope": "Bounded lexical hints; optional Swift compiler parse-only validation does not typecheck, link, build, or prove native runtime behavior.",
+    "language": "swiftui",
+    "findings": [
+      {
+        "id": "deprecated-onchange-signature",
+        "severity": "medium",
+        "line": 121,
+        "classification": "STATIC_HINT",
+        "message": "The single-parameter onChange closure is deprecated; take the zero-parameter or (oldValue, newValue) form so the previous value is explicit."
+      },
+      {
+        "id": "broad-animation",
+        "severity": "high",
+        "line": 1047,
+        "classification": "STATIC_HINT",
+        "message": "Animation is not scoped to an explicit value."
+      },
+      {
+        "id": "reduce-motion-missing",
+        "severity": "high",
+        "line": 221,
+        "classification": "STATIC_HINT",
+        "message": "Meaningful motion API usage has no explicit Reduce Motion path; preserve equivalent state and feedback with gentler or non-spatial treatment."
+      },
+      {
+        "id": "main-thread-blocking",
+        "severity": "high",
+        "line": 115,
+        "classification": "STATIC_HINT",
+        "message": "Potential synchronous I/O, sleep, or wait appears in reachable UI source."
+      },
+      {
+        "id": "gesture-only-essential-action",
+        "severity": "high",
+        "line": 68,
+        "classification": "STATIC_HINT",
+        "message": "An essential action appears gesture-only without a semantic or accessibility equivalent."
+      }
+    ],
+    "findingIds": [
+      "deprecated-onchange-signature",
+      "broad-animation",
+      "reduce-motion-missing",
+      "main-thread-blocking",
+      "gesture-only-essential-action"
+    ],
+    "requiresStructuredAnalysis": true,
+    "requiresBuildVerification": true,
+    "requiresNativeRuntimeVerification": true,
+    "limitations": [
+      "Lexical matching cannot resolve types, macros, availability deployment context, or runtime ownership.",
+      "A finding is a review hint, while absence of a finding is not certification evidence."
+    ],
+    "readOnly": true
+  }
+}

@@ -142,7 +142,7 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
     private var isOpeningParticipantStories = false
     // Prevent repeated attachment taps from stacking UIKit media pickers.
     private var isPresentingMediaPicker = false
-    private var unsendingMessageIDs = Set<String>()
+    private var pickerThreadID: String?
     private var pendingMessageRetries: [String: () -> Void] = [:]
     private var retryingMessageIDs = Set<String>()
     private weak var containingNavigationController: UINavigationController?
@@ -179,6 +179,7 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             guard let self = self else { return }
             self.stopConversationActivityObservation()
             if self.chatThread?.id != thread.id {
+                if self.chatThread != nil { self.screenState.resetMessageDrafts() }
                 self.pendingMessageRetries.removeAll()
                 self.retryingMessageIDs.removeAll()
             }
@@ -386,6 +387,37 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         relay.delegate = delegate
         relay.onSendText = { [weak self] text in
             self?.sendTextThroughExistingPipeline(text)
+        }
+        relay.onEdit = { [weak self] original, text, completion in
+            guard let self, let thread = self.chatThread, !thread.id.isEmpty,
+                  !self.screenState.isConversationBlocked,
+                  !self.screenState.unsendingMessageIDs.contains(original.id),
+                  let live = self.screenState.message(withID: original.id),
+                  live.isEditEligible(at: Date()), live.senderID == original.senderID,
+                  live.senderID == UserManager.shared().currentUser?.id,
+                  let revision = live.editRevision, revision == original.editRevision,
+                  live.text == original.text, text.utf16.count <= 4000,
+                  live.kind == "image" || !text.isEmpty else {
+                completion(false)
+                return
+            }
+            let threadID = thread.id
+            ChManager.shared().editMessage(
+                id: live.id, threadID: threadID, text: text, expectedRevision: revision
+            ) { [weak self] error in
+                guard let self, self.chatThread?.id == threadID else {
+                    completion(false)
+                    return
+                }
+                // The listener owns the body, quote and Edited mark. A lost
+                // response after a confirmed write must not overwrite them.
+                let current = self.screenState.message(withID: live.id)
+                let alreadyConfirmed = current?.editRevision == revision + 1 && current?.text == text
+                completion(error == nil || alreadyConfirmed)
+            }
+        }
+        relay.onSendPhoto = { [weak self] image, caption in
+            self?.sendImageThroughExistingPipeline(image, caption: caption) ?? false
         }
         relay.onSendAudio = { [weak self] url, duration in
             self?.sendAudioThroughExistingPipeline(url: url, duration: duration)
@@ -780,6 +812,12 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
                     canLoadOlder: canLoadOlder,
                     animated: initialLoadCompleted
                 )
+                // A server echo may precede the completion callback. Release
+                // retained retry state for every confirmed outgoing message type.
+                self.reconcileConfirmedOutgoingMessageRetries(
+                    in: payloads,
+                    currentUserID: currentUserID
+                )
                 let participantID = self.screenState.participantID.trimmingCharacters(in: .whitespacesAndNewlines)
                 ChManager.shared().markMessagesAsRead(inThread: threadID, fromUser: participantID)
             }
@@ -1000,7 +1038,9 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
 
     private func beginReply(messageID: String?) {
         guard let messageID,
-              let message = screenState.message(withID: messageID) else {
+              !screenState.isConversationBlocked,
+              let message = screenState.message(withID: messageID), message.canReply,
+              !screenState.unsendingMessageIDs.contains(messageID) else {
             PPHUD.showInfo(ppLocalized("chat_reply_unavailable"))
             return
         }
@@ -1015,7 +1055,7 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
               message.isUnsendEligible(at: Date()),
               let thread = chatThread,
               !thread.id.isEmpty,
-              !unsendingMessageIDs.contains(messageID),
+              !screenState.unsendingMessageIDs.contains(messageID),
               viewIfLoaded?.window != nil else {
             PPHUD.showInfo(ppLocalized("chat_unsend_failed"))
             return
@@ -1023,11 +1063,12 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
 
         PPAlertHelper.showConfirmation(
             in: self,
-            title: ppLocalized("chat_unsend_title"),
+            title: ppLocalized(message.kind == "image" && !message.text.isEmpty
+                ? "chat_unsend_photo_caption" : "chat_unsend_title"),
             subtitle: ppLocalized("chat_unsend_confirmation"),
             confirmButton: ppLocalized("chat_unsend"),
             cancelButton: ppLocalized("chat.cancel"),
-            icon: UIImage(systemName: "trash"),
+            icon: UIImage(systemName: "arrow.uturn.backward"),
             confirmBlock: { [weak self] _, didConfirm in
                 guard didConfirm else { return }
                 self?.unsendMessage(
@@ -1040,24 +1081,29 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
     }
 
     private func unsendMessage(messageID: String, threadID: String) {
-        guard !unsendingMessageIDs.contains(messageID) else { return }
-        unsendingMessageIDs.insert(messageID)
-        PPHUD.showLoading()
+        guard chatThread?.id == threadID,
+              !screenState.unsendingMessageIDs.contains(messageID),
+              let current = screenState.message(withID: messageID),
+              current.isUnsendEligible(at: Date()) else {
+            PPHUD.showInfo(ppLocalized("chat_unsend_window_expired_message"))
+            return
+        }
+        screenState.unsendingMessageIDs.insert(messageID)
 
         ChManager.shared().unsendMessage(
             withID: messageID,
             threadID: threadID
         ) { [weak self] error in
             self?.onMain {
-                guard let self else { return }
-                self.unsendingMessageIDs.remove(messageID)
-                PPHUD.dismiss()
+                guard let self, self.chatThread?.id == threadID else { return }
+                self.screenState.unsendingMessageIDs.remove(messageID)
 
-                if error != nil {
+                if error != nil, self.screenState.message(withID: messageID)?.isDeleted != true {
                     PPHUD.showError(self.ppLocalized("chat_unsend_failed"))
                     return
                 }
 
+                self.pendingMessageRetries.removeValue(forKey: messageID)
                 self.screenState.markMessageUnsent(messageID: messageID)
                 PPHUD.showSuccess(self.ppLocalized("chat_unsend_success"))
             }
@@ -1375,6 +1421,7 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
                 self.screenState.isBlockedByMe = blocked
                 self.screenState.isConversationBlocked = !blockedBy.isEmpty
                 if blocked {
+                    self.screenState.attachedPhoto = nil
                     self.screenState.clearReplyComposer()
                     self.screenState.composerState.message = ""
                     UIApplication.shared.sendAction(
@@ -1482,6 +1529,7 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             "isLocalPending": message.isLocalPending,
             "transferProgress": message.transferProgress,
             "isDeleted": message.isDeleted,
+            "isEdited": message.isEdited,
             "isOutgoing": message.senderID == currentUserID,
             "canUnsend": PPMessagingSwiftUIHostController.canUnsend(
                 message: message,
@@ -1490,7 +1538,10 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             )
         ]
 
-        if let replyToMessageID = message.replyToMessageID {
+        if let revision = message.editRevision, !message.isDeleted {
+            payload["editRevision"] = revision
+        }
+        if !message.isDeleted, let replyToMessageID = message.replyToMessageID {
             payload["replyToMessageID"] = replyToMessageID
         }
         let localImage: UIImage? = message.localImage
@@ -1664,6 +1715,17 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             self.onMain {
                 self.retryingMessageIDs.remove(message.id)
                 if let error {
+                    if self.screenState.isServerConfirmedOutgoingMessage(messageID: message.id) {
+                        self.pendingMessageRetries.removeValue(forKey: message.id)
+                        self.retryingMessageIDs.remove(message.id)
+                        self.screenState.clearFailure(messageID: message.id)
+                        self.screenState.markMessageSent(messageID: message.id)
+                        self.screenState.clearReplyComposer()
+                        NSLog("[ChatSticker] Ignored late transport failure after server confirmation — id=%@", message.id)
+                        completion(.success(()))
+                        return
+                    }
+
                     let nsError = error as NSError
                     NSLog(
                         "[ChatSticker] Send failed — id=%@ domain=%@ code=%ld",
@@ -1700,7 +1762,10 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
     }
 
     private func sendAudioThroughExistingPipeline(url: URL, duration: Double) {
-        guard let thread = chatThread, !thread.id.isEmpty else { return }
+        guard let thread = chatThread, !thread.id.isEmpty else {
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
         let threadID = thread.id
         // Storage authorization binds uploaded_by to Firebase Auth, not the
         // cached UserModel identifier. ChManager normalizes message senders
@@ -1709,26 +1774,41 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         let receiverID = Self.outgoingReceiverID(for: thread, senderID: senderID)
         guard !senderID.isEmpty, !receiverID.isEmpty, senderID != receiverID else {
             NSLog("[Chat] Refusing outgoing audio message without a valid sender/receiver identity")
-            return
-        }
-
-        let audioData: Data
-        do {
-            audioData = try Data(contentsOf: url, options: .mappedIfSafe)
-        } catch {
-            NSLog("[ChatMedia] Audio file read failed — domain=%@ code=%ld",
-                  (error as NSError).domain, (error as NSError).code)
+            try? FileManager.default.removeItem(at: url)
             PPHUD.showInfo(ppLocalized("chat_message_failed_title"))
             return
         }
-        guard !audioData.isEmpty, audioData.count < 50 * 1024 * 1024 else {
-            NSLog("[ChatMedia] Audio payload is empty or exceeds the 50 MiB upload limit")
+
+        guard url.isFileURL,
+              let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = attributes[.size] as? NSNumber else {
+            NSLog("[ChatMedia] Audio file is unavailable for upload")
+            try? FileManager.default.removeItem(at: url)
+            PPHUD.showInfo(ppLocalized("chat_message_failed_title"))
+            return
+        }
+        let audioFileSize = size.intValue
+        guard audioFileSize > 0, audioFileSize < 50 * 1024 * 1024 else {
+            NSLog("[ChatMedia] Audio file is empty or exceeds the 50 MiB upload limit")
+            try? FileManager.default.removeItem(at: url)
             PPHUD.showInfo(ppLocalized("chat_message_failed_title"))
             return
         }
 
         let messageID = UUID().uuidString
         let replyToMessageID = screenState.composerReplyMessageID
+        let message = ChatMessageModel()
+        message.id = messageID
+        message.text = ""
+        message.senderID = senderID
+        message.receiverID = receiverID
+        message.timestamp = Date()
+        message.messageType = .audio
+        message.fileSize = audioFileSize
+        message.mediaDuration = duration
+        message.mimeType = "audio/m4a"
+        message.replyToMessageID = replyToMessageID
+
         screenState.appendOptimisticAudio(
             messageID: messageID,
             duration: duration,
@@ -1738,32 +1818,22 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         screenState.clearReplyComposer()
 
         let retry: () -> Void = { [weak self] in
-            self?.uploadAudioData(
-                audioData,
-                messageID: messageID,
-                duration: duration,
-                threadID: threadID,
-                senderID: senderID,
-                receiverID: receiverID,
-                replyToMessageID: replyToMessageID
-            )
+            self?.uploadAudioFile(url, message: message, threadID: threadID)
         }
         pendingMessageRetries[messageID] = retry
         retry()
     }
 
-    private func uploadAudioData(
-        _ audioData: Data,
-        messageID: String,
-        duration: Double,
-        threadID: String,
-        senderID: String,
-        receiverID: String,
-        replyToMessageID: String?
+    private func uploadAudioFile(
+        _ audioURL: URL,
+        message: ChatMessageModel,
+        threadID: String
     ) {
-        let uploadAttemptID = UUID().uuidString
+        let messageID = message.id
+        let senderID = message.senderID
+        let fileSize = message.fileSize
         let audioReference = Storage.storage().reference()
-            .child("Chats/\(threadID)/media/audio/\(messageID).\(uploadAttemptID).m4a")
+            .child("Chats/\(threadID)/media/audio/\(messageID).m4a")
         let metadata = StorageMetadata()
         metadata.contentType = "audio/m4a"
         metadata.customMetadata = [
@@ -1773,51 +1843,116 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             "media_type": "audio"
         ]
 
-        audioReference.putData(audioData, metadata: metadata) { [weak self] _, uploadError in
+        let resolveExistingOrUploadedObject: () -> Void = { [weak self] in
             guard let self else { return }
-            guard uploadError == nil else {
-                self.finishOutgoingSend(messageID: messageID, error: uploadError)
-                return
-            }
-
             audioReference.downloadURL { [weak self] downloadURL, downloadError in
                 guard let self else { return }
                 guard downloadError == nil, let downloadURL else {
-                    self.finishOutgoingSend(messageID: messageID, error: downloadError)
+                    let failure = downloadError ?? NSError(
+                        domain: "PPChatMedia",
+                        code: 502,
+                        userInfo: [NSLocalizedDescriptionKey: self.ppLocalized("chat_message_failed_title")]
+                    )
+                    self.finishOutgoingSend(messageID: messageID, error: failure)
                     return
                 }
 
-                let message = ChatMessageModel()
-                message.id = messageID
-                message.text = ""
-                message.senderID = senderID
-                message.receiverID = receiverID
-                message.timestamp = Date()
-                message.messageType = .audio
                 message.fileURL = downloadURL.absoluteString
-                message.fileSize = audioData.count
-                message.mediaDuration = duration
-                message.mimeType = "audio/m4a"
-                message.replyToMessageID = replyToMessageID
+                self.sendMessageModel(
+                    message,
+                    threadID: threadID,
+                    senderID: senderID,
+                    cleanupURL: audioURL
+                )
+            }
+        }
 
-                self.sendMessageModel(message, threadID: threadID, senderID: senderID)
+        // Reuse a completed upload after a timeout or a lost callable response.
+        // The stable path is bound to this message ID. Retries reuse its
+        // existing URL instead of creating a second object for the same message.
+        audioReference.getMetadata { [weak self] existingMetadata, metadataError in
+            guard let self else { return }
+            if let existingMetadata {
+                let custom = existingMetadata.customMetadata ?? [:]
+                let matchesMessageIdentity =
+                    custom["uploaded_by"] == senderID &&
+                    custom["thread_id"] == threadID &&
+                    custom["message_id"] == messageID &&
+                    custom["media_type"] == "audio" &&
+                    existingMetadata.contentType == "audio/m4a" &&
+                    existingMetadata.size == Int64(fileSize)
+
+                guard matchesMessageIdentity else {
+                    self.finishOutgoingSend(
+                        messageID: messageID,
+                        error: NSError(
+                            domain: "PPChatMedia",
+                            code: 409,
+                            userInfo: [NSLocalizedDescriptionKey: "This message ID is already bound to a different media upload."]
+                        )
+                    )
+                    return
+                }
+
+                if let existingURL = message.fileURL, !existingURL.isEmpty {
+                    let existingReference = Storage.storage().reference(forURL: existingURL)
+                    if existingReference.fullPath == audioReference.fullPath &&
+                       existingReference.bucket == audioReference.bucket {
+                        self.sendMessageModel(
+                            message,
+                            threadID: threadID,
+                            senderID: senderID,
+                            cleanupURL: audioURL
+                        )
+                        return
+                    }
+                }
+
+                resolveExistingOrUploadedObject()
+                return
+            }
+
+            let storageError = metadataError as NSError?
+            guard storageError?.code == StorageErrorCode.objectNotFound.rawValue else {
+                let failure = metadataError ?? NSError(
+                    domain: "PPChatMedia",
+                    code: 500,
+                    userInfo: [NSLocalizedDescriptionKey: self.ppLocalized("chat_message_failed_title")]
+                )
+                self.finishOutgoingSend(messageID: messageID, error: failure)
+                return
+            }
+
+            audioReference.putFile(from: audioURL, metadata: metadata) { [weak self] _, uploadError in
+                guard let self else { return }
+                guard uploadError == nil else {
+                    self.finishOutgoingSend(messageID: messageID, error: uploadError)
+                    return
+                }
+                resolveExistingOrUploadedObject()
             }
         }
     }
 
-    private func sendImageThroughExistingPipeline(_ image: UIImage) {
-        guard let thread = chatThread, !thread.id.isEmpty else { return }
+    private func sendImageThroughExistingPipeline(_ image: UIImage, caption: String) -> Bool {
+        guard screenState.attachedPhoto === image, !screenState.isConversationBlocked,
+              let thread = chatThread, !thread.id.isEmpty else { return false }
+        guard caption.utf16.count <= 4000 else {
+            PPHUD.showInfo(ppLocalized("chat_message_too_long"))
+            return false
+        }
         let threadID = thread.id
-        let senderID = UserManager.shared().currentUser?.id ?? ""
+        // Storage metadata and the chat callable both authenticate with Firebase.
+        let senderID = Auth.auth().currentUser?.uid.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let receiverID = Self.outgoingReceiverID(for: thread, senderID: senderID)
         guard !senderID.isEmpty, !receiverID.isEmpty, senderID != receiverID else {
-            NSLog("[Chat] Refusing outgoing image message without a valid sender/receiver identity")
-            return
+            PPHUD.showError(ppLocalized("chat_message_failed_title"))
+            return false
         }
 
         let message = ChatMessageModel()
         message.id = UUID().uuidString
-        message.text = ""
+        message.text = caption
         message.senderID = senderID
         message.receiverID = receiverID
         message.timestamp = Date()
@@ -1828,9 +1963,11 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         let replyToMessageID = screenState.composerReplyMessageID
         message.replyToMessageID = replyToMessageID
 
+        screenState.attachedPhoto = nil
         screenState.appendOptimisticImage(
             messageID: message.id,
             image: image,
+            caption: caption,
             senderID: senderID,
             replyToMessageID: replyToMessageID
         )
@@ -1840,12 +1977,13 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             self?.uploadImage(image, message: message, threadID: threadID)
         }
         uploadImage(image, message: message, threadID: threadID)
+        return true
     }
 
     private func sendVideoThroughExistingPipeline(_ videoURL: URL) {
         guard let thread = chatThread, !thread.id.isEmpty else { return }
         let threadID = thread.id
-        let senderID = UserManager.shared().currentUser?.id ?? ""
+        let senderID = Auth.auth().currentUser?.uid.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let receiverID = Self.outgoingReceiverID(for: thread, senderID: senderID)
         guard !senderID.isEmpty, !receiverID.isEmpty, senderID != receiverID else {
             NSLog("[Chat] Refusing outgoing video message without a valid sender/receiver identity")
@@ -1853,52 +1991,78 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         }
 
         let messageID = UUID().uuidString
-        let retryableVideoURL: URL
-        do {
-            retryableVideoURL = try makeRetryableVideoCopy(from: videoURL, messageID: messageID)
-        } catch {
-            NSLog("[ChatMedia] Could not preserve selected video for upload/retry — domain=%@ code=%ld",
-                  (error as NSError).domain, (error as NSError).code)
-            PPHUD.showInfo(ppLocalized("chat_message_failed_title"))
-            return
+        // Videos can be large. Preserve the picker URL off the main thread;
+        // publish the optimistic row only after the retryable copy exists.
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            let retryableVideoURL: URL
+            do {
+                retryableVideoURL = try self.makeRetryableVideoCopy(from: videoURL, messageID: messageID)
+            } catch {
+                NSLog("[ChatMedia] Could not preserve selected video for upload/retry — domain=%@ code=%ld",
+                      (error as NSError).domain, (error as NSError).code)
+                self.onMain { [weak self] in
+                    guard let self, self.viewIfLoaded?.window != nil else { return }
+                    PPHUD.showInfo(self.ppLocalized("chat_message_failed_title"))
+                }
+                return
+            }
+
+            self.onMain { [weak self] in
+                guard let self, self.chatThread?.id == threadID else {
+                    try? FileManager.default.removeItem(at: retryableVideoURL)
+                    return
+                }
+
+                let message = ChatMessageModel()
+                message.id = messageID
+                message.text = ""
+                message.senderID = senderID
+                message.receiverID = receiverID
+                message.timestamp = Date()
+                message.messageType = .video
+                message.localVideoURL = retryableVideoURL
+                let replyToMessageID = self.screenState.composerReplyMessageID
+                message.replyToMessageID = replyToMessageID
+
+                self.screenState.appendOptimisticVideo(
+                    messageID: message.id,
+                    videoURL: retryableVideoURL,
+                    senderID: senderID,
+                    replyToMessageID: replyToMessageID
+                )
+                self.screenState.clearReplyComposer()
+
+                self.pendingMessageRetries[message.id] = { [weak self] in
+                    self?.uploadVideo(retryableVideoURL, message: message, threadID: threadID)
+                }
+                self.uploadVideo(retryableVideoURL, message: message, threadID: threadID)
+            }
         }
-
-        let message = ChatMessageModel()
-        message.id = messageID
-        message.text = ""
-        message.senderID = senderID
-        message.receiverID = receiverID
-        message.timestamp = Date()
-        message.messageType = .video
-        message.localVideoURL = retryableVideoURL
-        let replyToMessageID = screenState.composerReplyMessageID
-        message.replyToMessageID = replyToMessageID
-
-        screenState.appendOptimisticVideo(
-            messageID: message.id,
-            videoURL: retryableVideoURL,
-            senderID: senderID,
-            replyToMessageID: replyToMessageID
-        )
-        screenState.clearReplyComposer()
-
-        pendingMessageRetries[message.id] = { [weak self] in
-            self?.uploadVideo(retryableVideoURL, message: message, threadID: threadID)
-        }
-        uploadVideo(retryableVideoURL, message: message, threadID: threadID)
     }
 
     private func sendMessageModel(
         _ message: ChatMessageModel,
         threadID: String,
-        senderID: String
+        senderID: String,
+        cleanupURL: URL? = nil
     ) {
         ChManager.shared().sendMessage(
             message,
             inThread: threadID,
             senderID: senderID
         ) { [weak self] error in
-            self?.finishOutgoingSend(messageID: message.id, error: error)
+            guard let self else {
+                if let cleanupURL {
+                    try? FileManager.default.removeItem(at: cleanupURL)
+                }
+                return
+            }
+            self.finishOutgoingSend(
+                messageID: message.id,
+                error: error,
+                cleanupURL: error == nil ? cleanupURL : nil
+            )
         }
     }
 
@@ -1911,9 +2075,13 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             image,
             message: message,
             inThread: threadID,
-            progress: { _ in }
+            progress: { [weak self] progress in
+                guard let self, self.chatThread?.id == threadID else { return }
+                self.screenState.updateImageProgress(messageID: message.id, progress: Double(progress))
+            }
         ) { [weak self] error in
-            self?.finishOutgoingSend(messageID: message.id, error: error)
+            guard let self, self.chatThread?.id == threadID else { return }
+            self.finishOutgoingSend(messageID: message.id, error: error)
         }
     }
 
@@ -1967,6 +2135,15 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             self.retryingMessageIDs.remove(messageID)
 
             if let error {
+                if self.screenState.isServerConfirmedOutgoingMessage(messageID: messageID) {
+                    self.pendingMessageRetries.removeValue(forKey: messageID)
+                    self.retryingMessageIDs.remove(messageID)
+                    self.screenState.clearFailure(messageID: messageID)
+                    self.screenState.markMessageSent(messageID: messageID)
+                    NSLog("[ChatSend] Ignored late transport failure after server confirmation — id=%@", messageID)
+                    return
+                }
+
                 let nsError = error as NSError
                 NSLog(
                     "[ChatSend] Failed — id=%@ domain=%@ code=%ld",
@@ -1990,12 +2167,18 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
     }
 
     private func retryFailedMessage(messageID: String?) {
-        guard let messageID,
+        guard let messageID, !screenState.isConversationBlocked,
+              let message = screenState.message(withID: messageID),
+              message.isOutgoing, !message.isDeleted, message.failureText != nil,
               let retry = pendingMessageRetries[messageID] else {
             PPHUD.showInfo(ppLocalized("chat_retry_unavailable"))
             return
         }
         guard !retryingMessageIDs.contains(messageID) else { return }
+        if message.kind == "image", Auth.auth().currentUser?.uid != message.senderID {
+            PPHUD.showInfo(ppLocalized("chat_retry_unavailable"))
+            return
+        }
 
         retryingMessageIDs.insert(messageID)
         screenState.clearFailure(messageID: messageID)
@@ -2021,6 +2204,7 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             }
 
             self.isPresentingMediaPicker = true
+            self.pickerThreadID = self.chatThread?.id
             let picker = UIImagePickerController()
             picker.delegate = self
             picker.sourceType = .photoLibrary
@@ -2030,6 +2214,7 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
                 // A failed UIKit presentation must not permanently lock the
                 // attachment controls.
                 if picker?.presentingViewController == nil {
+                    self.pickerThreadID = nil
                     self.isPresentingMediaPicker = false
                 }
             }
@@ -2042,18 +2227,26 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
     ) {
         let selectedImage = info[.originalImage] as? UIImage
         let selectedVideoURL = info[.mediaURL] as? URL
+        let threadID = pickerThreadID
+        pickerThreadID = nil
         picker.dismiss(animated: true) { [weak self] in
-            self?.isPresentingMediaPicker = false
+            guard let self else { return }
+            self.isPresentingMediaPicker = false
+            guard let selectedImage, let threadID, self.chatThread?.id == threadID,
+                  !self.screenState.isConversationBlocked else { return }
+            self.screenState.attachedPhoto = selectedImage
+            self.screenState.composerState.isFocusedTrigger = true
         }
 
-        if let selectedImage {
-            sendImageThroughExistingPipeline(selectedImage)
-        } else if let selectedVideoURL {
+        // Start copying a temporary movie while its picker URL is still valid.
+        if selectedImage == nil, let selectedVideoURL, let threadID,
+           chatThread?.id == threadID, !screenState.isConversationBlocked {
             sendVideoThroughExistingPipeline(selectedVideoURL)
         }
     }
 
     public func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+        pickerThreadID = nil
         picker.dismiss(animated: true) { [weak self] in
             self?.isPresentingMediaPicker = false
         }
@@ -2088,13 +2281,33 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         animated: Bool
     ) {
         onMain { [weak self] in
-            self?.screenState.apply(
+            guard let self else { return }
+            self.screenState.apply(
                 payloads: payloads,
                 currentUserID: currentUserID,
                 initialLoadCompleted: initialLoadCompleted,
                 canLoadOlder: canLoadOlder,
                 animated: animated
             )
+            self.reconcileConfirmedOutgoingMessageRetries(
+                in: payloads,
+                currentUserID: currentUserID
+            )
+        }
+    }
+
+    private func reconcileConfirmedOutgoingMessageRetries(
+        in payloads: [[String: Any]],
+        currentUserID: String
+    ) {
+        guard !currentUserID.isEmpty else { return }
+        for payload in payloads {
+            guard let messageID = payload.ppString("id"),
+                  payload.ppString("senderID") == currentUserID,
+                  payload.ppInt("status") > 0,
+                  !payload.ppBool("isLocalPending") else { continue }
+            pendingMessageRetries.removeValue(forKey: messageID)
+            retryingMessageIDs.remove(messageID)
         }
     }
 
@@ -2297,11 +2510,30 @@ final class PPMessagingScreenState: ObservableObject {
     @Published private(set) var audioPlaying = false
     @Published private(set) var audioLoading = false
 
+    @Published var unsendingMessageIDs = Set<String>()
+    @Published var attachedPhoto: UIImage?
     let composerState = PPNovaChatBarState()
     private(set) var composerReplyMessageID: String?
 
     private var failedMessages: [String: String] = [:]
     private var knownMessageIDs = Set<String>()
+    private var awaitingSnapshot = Set<String>()
+    // Rebuilt when a page arrives. Status-only replacements keep their index.
+    private var indexByMessageID: [String: Int] = [:]
+
+    func resetMessageDrafts() {
+        attachedPhoto = nil
+        unsendingMessageIDs.removeAll()
+        clearReplyComposer()
+        composerState.message = ""
+        awaitingSnapshot.removeAll()
+        indexByMessageID.removeAll()
+        failedMessages.removeAll()
+        knownMessageIDs.removeAll()
+        messages.removeAll()
+        didResolveUnreadBoundary = false
+        unreadBoundaryMessageID = nil
+    }
     private var requestedInitialUnreadCount = 0
     private var didResolveUnreadBoundary = false
 
@@ -2312,10 +2544,31 @@ final class PPMessagingScreenState: ObservableObject {
         canLoadOlder: Bool,
         animated: Bool
     ) {
-        let previousIDs = messages.map(\.id)
-        let previousLastID = previousIDs.last
+        // A read receipt or another user's message can arrive mid-upload.
+        // Keep this thread's local rows until their own server documents appear.
+        let previousLastID = messages.last(where: { !awaitingSnapshot.contains($0.id) })?.id
         let incomingIDs = payloads.compactMap { $0.ppString("id") }
         let incomingLastID = incomingIDs.last
+        for id in incomingIDs where awaitingSnapshot.remove(id) != nil {
+            failedMessages.removeValue(forKey: id)
+        }
+
+        // A confirmed outgoing server document is authoritative even if a
+        // previous retry path already removed its awaitingSnapshot marker.
+        let confirmedOutgoingIDs = payloads.compactMap { payload -> String? in
+            guard let id = payload.ppString("id"),
+                  payload.ppString("senderID") == currentUserID,
+                  payload.ppInt("status") > 0 else { return nil }
+            return id
+        }
+        for id in confirmedOutgoingIDs {
+            awaitingSnapshot.remove(id)
+            failedMessages.removeValue(forKey: id)
+        }
+
+        let localRows = messages.filter {
+            awaitingSnapshot.contains($0.id) && $0.senderID == currentUserID
+        }
         let isInitialApplication = knownMessageIDs.isEmpty && messages.isEmpty
         let isTailUpdate = previousLastID == nil || previousLastID != incomingLastID
 
@@ -2328,6 +2581,7 @@ final class PPMessagingScreenState: ObservableObject {
             appendedIDs = Set(incomingIDs)
         }
 
+        appendedIDs.subtract(knownMessageIDs)
         let snapshots = payloads.map { payload -> PPMessagingMessageSnapshot in
             let messageID = payload.ppString("id") ?? "unknown-\(payload.count)"
             return PPMessagingMessageSnapshot(
@@ -2338,7 +2592,18 @@ final class PPMessagingScreenState: ObservableObject {
             )
         }
 
-        messages = snapshots
+        let merged = localRows.isEmpty ? snapshots : (snapshots + localRows).sorted { $0.timestamp < $1.timestamp }
+        indexByMessageID.removeAll(keepingCapacity: true)
+        for (index, message) in merged.enumerated() { indexByMessageID[message.id] = index }
+        messages = merged
+        if let replyID = composerReplyMessageID, let source = message(withID: replyID) {
+            if source.isDeleted {
+                clearReplyComposer()
+            } else {
+                let preview = replyPreviewText(for: source)
+                if composerState.replySubtitle != preview { composerState.replySubtitle = preview }
+            }
+        }
         self.initialLoadCompleted = initialLoadCompleted
         self.isLoading = !connectionInterrupted && !initialLoadCompleted && snapshots.isEmpty
         self.canLoadOlder = canLoadOlder
@@ -2356,7 +2621,10 @@ final class PPMessagingScreenState: ObservableObject {
     }
 
     func markMessageUnsent(messageID: String) {
+        if composerReplyMessageID == messageID { clearReplyComposer() }
+        awaitingSnapshot.remove(messageID)
         failedMessages.removeValue(forKey: messageID)
+        latestAppendedCount = 0
         messages = messages.map {
             guard $0.id == messageID else { return $0 }
             return $0.withUnsent()
@@ -2576,7 +2844,14 @@ final class PPMessagingScreenState: ObservableObject {
     }
 
     func message(withID messageID: String) -> PPMessagingMessageSnapshot? {
-        messages.first { $0.id == messageID }
+        guard let index = indexByMessageID[messageID], messages.indices.contains(index),
+              messages[index].id == messageID else { return nil }
+        return messages[index]
+    }
+
+    func isServerConfirmedOutgoingMessage(messageID: String) -> Bool {
+        guard let existing = message(withID: messageID) else { return false }
+        return existing.isOutgoing && !existing.isLocalPending && existing.status > 0
     }
 
     func beginReply(to message: PPMessagingMessageSnapshot) {
@@ -2636,7 +2911,9 @@ final class PPMessagingScreenState: ObservableObject {
             failureText: nil,
             animatesEntrance: true
         )
+        indexByMessageID[messageID] = messages.count
         messages.append(snapshot)
+        awaitingSnapshot.insert(messageID)
         knownMessageIDs.insert(messageID)
         latestAppendedCount = 1
         latestAppendContainsOutgoing = true
@@ -2673,7 +2950,9 @@ final class PPMessagingScreenState: ObservableObject {
             failureText: nil,
             animatesEntrance: true
         )
+        indexByMessageID[messageID] = messages.count
         messages.append(snapshot)
+        awaitingSnapshot.insert(messageID)
         knownMessageIDs.insert(messageID)
         latestAppendedCount = 1
         latestAppendContainsOutgoing = true
@@ -2683,6 +2962,7 @@ final class PPMessagingScreenState: ObservableObject {
     func appendOptimisticImage(
         messageID: String,
         image: UIImage,
+        caption: String,
         senderID: String,
         replyToMessageID: String?
     ) {
@@ -2690,10 +2970,11 @@ final class PPMessagingScreenState: ObservableObject {
 
         var payload: [String: Any] = [
             "id": messageID,
-            "text": "",
+            "text": caption,
             "senderID": senderID,
             "timestamp": Date(),
             "kind": "image",
+            "isUploading": true,
             "status": 0,
             "localImage": image,
             "mediaWidth": Double(image.size.width),
@@ -2711,7 +2992,9 @@ final class PPMessagingScreenState: ObservableObject {
             failureText: nil,
             animatesEntrance: true
         )
+        indexByMessageID[messageID] = messages.count
         messages.append(snapshot)
+        awaitingSnapshot.insert(messageID)
         knownMessageIDs.insert(messageID)
         latestAppendedCount = 1
         latestAppendContainsOutgoing = true
@@ -2747,7 +3030,9 @@ final class PPMessagingScreenState: ObservableObject {
             failureText: nil,
             animatesEntrance: true
         )
+        indexByMessageID[messageID] = messages.count
         messages.append(snapshot)
+        awaitingSnapshot.insert(messageID)
         knownMessageIDs.insert(messageID)
         latestAppendedCount = 1
         latestAppendContainsOutgoing = true
@@ -2784,22 +3069,37 @@ final class PPMessagingScreenState: ObservableObject {
             failureText: nil,
             animatesEntrance: true
         )
+        indexByMessageID[messageID] = messages.count
         messages.append(snapshot)
+        awaitingSnapshot.insert(messageID)
         knownMessageIDs.insert(messageID)
         latestAppendedCount = 1
         latestAppendContainsOutgoing = true
         messageRevision &+= 1
     }
 
+    func updateImageProgress(messageID: String, progress: Double) {
+        guard let index = indexByMessageID[messageID], messages.indices.contains(index),
+              messages[index].id == messageID, messages[index].isUploading, messages[index].failureText == nil else { return }
+        // Coalesce Storage callbacks without animating or scrolling the transcript.
+        let value = min(max(progress, 0), 1)
+        guard value == 1 || value - messages[index].transferProgress >= 0.025 else { return }
+        messages[index] = messages[index].withImageProgress(value)
+    }
+
     func markMessageSent(messageID: String) {
+        latestAppendedCount = 0
         messages = messages.map {
-            guard $0.id == messageID else { return $0 }
-            return $0.withDelivery(status: 1, isLocalPending: false)
+            guard $0.id == messageID, !$0.isDeleted, $0.isLocalPending else { return $0 }
+            return $0.withDelivery(status: max($0.status, 1), isLocalPending: false)
         }
         messageRevision &+= 1
     }
 
     func setFailure(messageID: String, message: String) {
+        if let existing = self.message(withID: messageID),
+           existing.isDeleted || (!existing.isLocalPending && existing.status > 0) { return }
+        latestAppendedCount = 0
         failedMessages[messageID] = message
         messages = messages.map {
             guard $0.id == messageID else { return $0 }
@@ -2809,10 +3109,11 @@ final class PPMessagingScreenState: ObservableObject {
     }
 
     func clearFailure(messageID: String) {
+        latestAppendedCount = 0
         failedMessages.removeValue(forKey: messageID)
         messages = messages.map {
             guard $0.id == messageID else { return $0 }
-            return $0.withFailure(nil)
+            return $0.kind == "image" ? $0.withImageProgress(0) : $0.withFailure(nil)
         }
         messageRevision &+= 1
     }
@@ -2863,6 +3164,7 @@ final class PPMessagingScreenState: ObservableObject {
 
         switch message.kind {
         case "image":
+            if !message.text.isEmpty { return String(message.text.prefix(240)) }
             return (Language.get("chat_reply_image", alter: "chat_reply_image") ?? NSLocalizedString("chat_reply_image", comment: ""))
         case "video":
             return (Language.get("chat_reply_video", alter: "chat_reply_video") ?? NSLocalizedString("chat_reply_video", comment: ""))
@@ -2900,6 +3202,8 @@ struct PPMessagingMessageSnapshot: Identifiable {
     let isLocalPending: Bool
     let transferProgress: Double
     let isDeleted: Bool
+    let isEdited: Bool
+    let editRevision: Int?
     let replyToMessageID: String?
     let isOutgoing: Bool
     let canUnsend: Bool
@@ -2938,6 +3242,8 @@ struct PPMessagingMessageSnapshot: Identifiable {
         isLocalPending = payload.ppBool("isLocalPending")
         transferProgress = min(max(payload.ppDouble("transferProgress"), 0), 1)
         isDeleted = payload.ppBool("isDeleted")
+        isEdited = payload.ppBool("isEdited") && !isDeleted
+        editRevision = (payload["editRevision"] as? NSNumber)?.intValue
         replyToMessageID = payload.ppString("replyToMessageID")
         isOutgoing = payload.ppBool("isOutgoing") || senderID == currentUserID
         canUnsend = payload.ppBool("canUnsend")
@@ -2950,6 +3256,7 @@ struct PPMessagingMessageSnapshot: Identifiable {
         failureText: String?,
         status: Int? = nil,
         isLocalPending: Bool? = nil,
+        imageProgress: Double? = nil,
         unsent: Bool = false
     ) {
         id = source.id
@@ -2966,15 +3273,22 @@ struct PPMessagingMessageSnapshot: Identifiable {
         mediaWidth = unsent ? 0 : source.mediaWidth
         mediaHeight = unsent ? 0 : source.mediaHeight
         waveformSamples = unsent ? [] : source.waveformSamples
-        isUploading = unsent ? false : source.isUploading
+        isUploading = !unsent && failureText == nil && isLocalPending != false &&
+            (imageProgress != nil || source.isUploading)
         self.isLocalPending = unsent ? false : (isLocalPending ?? source.isLocalPending)
-        transferProgress = unsent ? 0 : source.transferProgress
+        transferProgress = unsent ? 0 : (imageProgress ?? source.transferProgress)
         isDeleted = unsent || source.isDeleted
+        isEdited = !isDeleted && source.isEdited
+        editRevision = isDeleted ? nil : source.editRevision
         replyToMessageID = unsent ? nil : source.replyToMessageID
         isOutgoing = source.isOutgoing
         canUnsend = unsent ? false : source.canUnsend
         self.failureText = unsent ? nil : failureText
         animatesEntrance = false
+    }
+
+    func withImageProgress(_ progress: Double) -> Self {
+        Self(copying: self, failureText: nil, imageProgress: progress)
     }
 
     func withFailure(_ failureText: String?) -> Self {
@@ -3012,8 +3326,21 @@ struct PPMessagingMessageSnapshot: Identifiable {
         )
     }
 
+    var canReply: Bool {
+        !id.isEmpty && id.utf16.count <= 128 && !id.hasPrefix("unknown-") && !isDeleted &&
+            !isUploading && !isLocalPending && failureText == nil
+    }
+
+    func isEditEligible(at now: Date) -> Bool {
+        // Old servers do not supply a revision. Never offer a dead Edit action.
+        guard let editRevision, editRevision >= 0, editRevision < Int.max,
+              kind == "text" || kind == "image" else { return false }
+        return isUnsendEligible(at: now)
+    }
+
     func isUnsendEligible(at now: Date) -> Bool {
-        guard canUnsend, isOutgoing, !isDeleted else { return false }
+        guard canUnsend, isOutgoing, !isDeleted, !isUploading, !isLocalPending,
+              failureText == nil, !id.isEmpty, !id.hasPrefix("unknown-") else { return false }
         let age = now.timeIntervalSince(timestamp)
         return age <= PPMessagingUnsendPolicy.window &&
             age >= -PPMessagingUnsendPolicy.clockSkewTolerance
@@ -3048,6 +3375,8 @@ private extension Dictionary where Key == String, Value == Any {
 final class PPMessagingActionRelay {
     weak var delegate: PPMessagingSwiftUIHostControllerDelegate?
     var onSendText: ((String) -> Void)?
+    var onSendPhoto: ((UIImage, String) -> Bool)?
+    var onEdit: ((PPMessagingMessageSnapshot, String, @escaping (Bool) -> Void) -> Void)?
     var onSendAudio: ((URL, Double) -> Void)?
     var onCameraTap: (() -> Void)?
     var onVideoTap: (() -> Void)?
@@ -3065,26 +3394,26 @@ final class PPMessagingActionRelay {
     }
 
     func sendAudio(url: URL, duration: Double) {
-        if let delegate {
-            delegate.messagingHostDidSendAudio(url, duration: duration)
+        if let onSendAudio {
+            onSendAudio(url, duration)
         } else {
-            onSendAudio?(url, duration)
+            delegate?.messagingHostDidSendAudio(url, duration: duration)
         }
     }
 
     func tapCamera() {
-        if let delegate {
-            delegate.messagingHostDidTapPhoto()
+        if let onCameraTap {
+            onCameraTap()
         } else {
-            onCameraTap?()
+            delegate?.messagingHostDidTapPhoto()
         }
     }
 
     func tapVideo() {
-        if let delegate {
-            delegate.messagingHostDidTapVideo()
+        if let onVideoTap {
+            onVideoTap()
         } else {
-            onVideoTap?()
+            delegate?.messagingHostDidTapVideo()
         }
     }
 
@@ -3105,12 +3434,8 @@ final class PPMessagingActionRelay {
         messageID: String,
         completion: @escaping (Result<Void, Error>) -> Void
     ) {
-        if let delegate {
-            delegate.messagingHostDidSelectSticker(sticker)
-            completion(.success(()))
-            return
-        }
-
+        // Only the transport callback can confirm a sticker send. The legacy
+        // delegate has no completion and must not acknowledge a send early.
         guard let onStickerSelected else {
             completion(.failure(PPMessagingStickerSendError.handlerUnavailable))
             return
@@ -3736,131 +4061,278 @@ struct PPMessagingHeader: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var expanded = false
     @State private var expandedDetailsHeight: CGFloat = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 8) {
-                Button { relay.request(.close) } label: {
-                    Image(systemName: "chevron.backward")
-                        .font(.system(size: 18, weight: .medium))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+            HStack(alignment: .center, spacing: 10) {
+                headerActionButton(
+                    symbol: "chevron.backward",
+                    label: localized("Back"),
+                    identifier: "pp.messaging.header.back"
+                ) {
+                    relay.request(.close)
                 }
-                .accessibilityLabel(localized("Back"))
 
-                Button {
-                    onExpansionChanged(!expanded)
-                    withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.9)) {
-                        expanded.toggle()
-                    }
-                    UISelectionFeedbackGenerator().selectionChanged()
-                } label: {
-                    HStack(spacing: 12) {
-                        PPMessagingAvatar(
-                            name: state.conversationName,
-                            urlString: state.avatarURLString,
-                            isOnline: state.isOnline,
-                            usesSupportLogo: state.usesSupportLogo
-                        )
-                        .frame(width: 46, height: 46)
-                        .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(state.conversationName.isEmpty ? localized("Chat") : state.conversationName)
-                                .font(.ppBeirutiBold(size: 24, relativeTo: .title2))
-                                .fixedSize(horizontal: false, vertical: true)
-                                .multilineTextAlignment(.leading)
-                            Text(headerPresence)
-                                .font(.ppBeirutiMedium(size: 13, relativeTo: .caption))
-                                .foregroundStyle(Color.ppTextSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .multilineTextAlignment(.leading)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 10, weight: .semibold))
-                            .rotationEffect(.degrees(expanded ? 180 : 0))
-                            .accessibilityHidden(true)
-                    }
-                    .padding(.vertical, 8)
-                    .contentShape(Rectangle())
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityValue(localized(expanded ? "chat_header_expanded" : "chat_header_collapsed"))
-                .accessibilityHint(localized(expanded ? "chat_header_collapse_hint" : "chat_header_expand_hint"))
-                .accessibilityIdentifier("pp.messaging.identity")
+                identityRail
 
-                Button { relay.request(.more) } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 19, weight: .semibold))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                headerActionButton(
+                    symbol: "ellipsis",
+                    label: localized("chat_header_more_accessibility"),
+                    identifier: "pp.messaging.header.more"
+                ) {
+                    relay.request(.more)
                 }
-                .accessibilityLabel(localized("chat_header_more_accessibility"))
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
 
             if expanded {
-                ScrollView(.vertical) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        trustLabel
-                        ForEach(reputationMetrics) { metric in
-                            Text(metric.value + " · " + metric.label)
-                                .foregroundStyle(Color.ppTextSecondary)
-                        }
-                        if !state.isSupportThread {
-                            Button { relay.request(.profile) } label: {
-                                Label(localized("chat_header_view_stories"), systemImage: "person.crop.circle")
-                                    .frame(minHeight: 44)
-                            }
-                            Button { relay.request(.report) } label: {
-                                Label(localized("chat.report"), systemImage: "shield")
-                                    .frame(minHeight: 44)
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 12)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .background {
-                        GeometryReader { detailsProxy in
-                            Color.clear.preference(
-                                key: PPMessagingHeaderDetailsHeightPreferenceKey.self,
-                                value: detailsProxy.size.height
-                            )
-                        }
-                    }
-                }
-                // A single trust line should not reserve an entire scroll pane.
-                // Long profiles still scroll within the existing accessible cap.
-                .frame(height: min(expandedDetailsHeight, dynamicTypeSize.isAccessibilitySize ? 180 : 148))
-                .onPreferenceChange(PPMessagingHeaderDetailsHeightPreferenceKey.self) { height in
-                    guard height.isFinite, height > 0 else { return }
-                    let fittedHeight = height.rounded(.up)
-                    guard expandedDetailsHeight != fittedHeight else { return }
-                    expandedDetailsHeight = fittedHeight
-                }
-                .font(.ppBeirutiMedium(size: 16, relativeTo: .body))
-                .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                expandedDetails
             }
 
             if let context = headerContext {
-                Button { relay.request(.context, messageID: context.backendID) } label: {
-                    contextDetail(context)
-                        .padding(.horizontal, 24)
-                        .padding(.vertical, 12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityIdentifier("pp.messaging.context")
+                contextRail(context)
             }
-            Rectangle().fill(Color.ppSurfaceBorder).frame(height: 1)
+
+            Rectangle()
+                .fill(PPMessagingPalette.hairline)
+                .frame(height: 1)
         }
-        .foregroundStyle(Color.ppTextPrimary)
-        .background(Color.ppBackground)
+        .foregroundStyle(PPMessagingPalette.primaryText)
+        .background(PPMessagingPalette.canvas)
         .buttonStyle(.plain)
+    }
+
+    private var displayConversationName: String {
+        state.conversationName.isEmpty ? localized("Chat") : state.conversationName
+    }
+
+    private var presenceTint: Color {
+        if state.isTyping { return PPMessagingPalette.highlight }
+        if state.isOnline { return PPMessagingPalette.online }
+        return PPMessagingPalette.secondaryText.opacity(0.72)
+    }
+
+    private var identityRail: some View {
+        Button(action: toggleExpansion) {
+            HStack(spacing: 11) {
+                PPMessagingAvatar(
+                    name: displayConversationName,
+                    urlString: state.avatarURLString,
+                    isOnline: state.isOnline || state.isTyping,
+                    usesSupportLogo: state.usesSupportLogo
+                )
+                .frame(width: 48, height: 48)
+                .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(displayConversationName)
+                        .font(.ppBeirutiBold(size: 20, relativeTo: .title3))
+                        .foregroundStyle(PPMessagingPalette.primaryText)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .environment(
+                            \.layoutDirection,
+                            PurePetsMessageTextDirection.resolve(displayConversationName, fallback: layoutDirection)
+                        )
+
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(presenceTint)
+                            .frame(width: 6, height: 6)
+                            .accessibilityHidden(true)
+                        Text(headerPresence)
+                            .font(.ppBeirutiMedium(size: 13, relativeTo: .caption))
+                            .foregroundStyle(state.isTyping ? PPMessagingPalette.highlight : PPMessagingPalette.secondaryText)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .environment(
+                                \.layoutDirection,
+                                PurePetsMessageTextDirection.resolve(headerPresence, fallback: layoutDirection)
+                            )
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(PPMessagingPalette.secondaryText)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 64)
+            .background(
+                PPMessagingPalette.sheetSurface,
+                in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(PPMessagingPalette.controlStroke, lineWidth: 0.8)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(displayConversationName), \(headerPresence)")
+        .accessibilityValue(localized(expanded ? "chat_header_expanded" : "chat_header_collapsed"))
+        .accessibilityHint(localized(expanded ? "chat_header_collapse_hint" : "chat_header_expand_hint"))
+        .accessibilityIdentifier("pp.messaging.identity")
+    }
+
+    private var expandedDetails: some View {
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 10) {
+                trustLabel
+
+                if !reputationMetrics.isEmpty {
+                    HStack(spacing: 10) {
+                        ForEach(reputationMetrics) { metric in
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(metric.value)
+                                    .font(.ppBeirutiBold(size: 16, relativeTo: .headline))
+                                    .foregroundStyle(PPMessagingPalette.primaryText)
+                                Text(metric.label)
+                                    .font(.ppBeirutiRegular(size: 12, relativeTo: .caption))
+                                    .foregroundStyle(PPMessagingPalette.secondaryText)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .padding(12)
+                    .background(
+                        PPMessagingPalette.controlSurface,
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    )
+                }
+
+                if !state.isSupportThread {
+                    if dynamicTypeSize.isAccessibilitySize {
+                        VStack(spacing: 8) {
+                            profileActionButton
+                            reportActionButton
+                        }
+                    } else {
+                        HStack(spacing: 8) {
+                            profileActionButton
+                            reportActionButton
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .fixedSize(horizontal: false, vertical: true)
+            .background {
+                GeometryReader { detailsProxy in
+                    Color.clear.preference(
+                        key: PPMessagingHeaderDetailsHeightPreferenceKey.self,
+                        value: detailsProxy.size.height
+                    )
+                }
+            }
+        }
+        .frame(height: min(expandedDetailsHeight, dynamicTypeSize.isAccessibilitySize ? 216 : 168))
+        .onPreferenceChange(PPMessagingHeaderDetailsHeightPreferenceKey.self) { height in
+            guard height.isFinite, height > 0 else { return }
+            let fittedHeight = height.rounded(.up)
+            guard expandedDetailsHeight != fittedHeight else { return }
+            expandedDetailsHeight = fittedHeight
+        }
+        .font(.ppBeirutiMedium(size: 15, relativeTo: .body))
+        .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+    }
+
+    private var profileActionButton: some View {
+        Button { relay.request(.profile) } label: {
+            Label(localized("chat_header_view_stories"), systemImage: "person.crop.circle")
+                .font(.ppBeirutiSemiBold(size: 14, relativeTo: .subheadline))
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .background(
+            PPMessagingPalette.controlSurface,
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
+    }
+
+    private var reportActionButton: some View {
+        Button { relay.request(.report) } label: {
+            Label(localized("chat.report"), systemImage: "shield")
+                .font(.ppBeirutiSemiBold(size: 14, relativeTo: .subheadline))
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .background(
+            PPMessagingPalette.controlSurface,
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
+    }
+
+    private func headerActionButton(
+        symbol: String,
+        label: String,
+        identifier: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(PPMessagingPalette.primaryText)
+                .frame(width: 44, height: 44)
+                .background(
+                    PPMessagingPalette.controlSurface,
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(PPMessagingPalette.controlStroke, lineWidth: 0.8)
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(identifier)
+    }
+
+    private func toggleExpansion() {
+        let next = !expanded
+        onExpansionChanged(next)
+        if reduceMotion {
+            expanded = next
+        } else {
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                expanded = next
+            }
+        }
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
+    private func contextRail(_ context: SpearConversationContext) -> some View {
+        Button {
+            relay.request(.context, messageID: context.backendID)
+        } label: {
+            contextDetail(context)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    PPMessagingPalette.sheetSurface,
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(PPMessagingPalette.controlStroke, lineWidth: 0.8)
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .frame(minHeight: 48)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+        .accessibilityIdentifier("pp.messaging.context")
     }
 
     private var headerPresence: String {
@@ -3883,44 +4355,103 @@ struct PPMessagingHeader: View {
             HStack(spacing: 12) {
                 if let url = value.thumbnailURL {
                     PPMessagingRemoteImage(localImage: nil, url: url, contentMode: .fill)
-                        .frame(width: 40, height: 40)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .frame(width: 42, height: 42)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .accessibilityHidden(true)
                 }
-                contextLine(title: value.title, detail: value.detail, symbol: value.symbolSystemName ?? "pawprint", action: value.actionTitle)
+                contextLine(
+                    eyebrow: value.eyebrow,
+                    title: value.title,
+                    detail: value.detail,
+                    symbol: value.thumbnailURL == nil ? (value.symbolSystemName ?? "pawprint") : nil,
+                    action: value.actionTitle
+                )
             }
         case .order(let value):
             VStack(alignment: .leading, spacing: 8) {
-                contextLine(title: value.title, detail: value.detail, symbol: "shippingbox", action: value.actionTitle)
+                contextLine(
+                    eyebrow: value.eyebrow,
+                    title: value.title,
+                    detail: value.detail,
+                    symbol: "shippingbox",
+                    action: value.actionTitle
+                )
                 if expanded, let progress = value.progress {
                     ProgressView(value: progress)
-                        .tint(Color.ppPrimary)
+                        .tint(PPMessagingPalette.highlight)
+                        .padding(.leading, 48)
                         .accessibilityLabel(value.title)
                         .accessibilityValue(Text(progress, format: .percent))
                 }
             }
         case .support(let value):
-            contextLine(title: value.title, detail: value.detail, symbol: "lifepreserver", action: value.actionTitle)
+            contextLine(
+                eyebrow: value.eyebrow,
+                title: value.title,
+                detail: value.detail,
+                symbol: "lifepreserver",
+                action: value.actionTitle
+            )
         }
     }
 
-    private func contextLine(title: String, detail: String, symbol: String, action: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Image(systemName: symbol).accessibilityHidden(true)
+    private func contextLine(
+        eyebrow: String?,
+        title: String,
+        detail: String,
+        symbol: String?,
+        action: String
+    ) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(PPMessagingPalette.highlight)
+                    .frame(width: 36, height: 36)
+                    .background(
+                        PPMessagingPalette.controlSurface,
+                        in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    )
+                    .accessibilityHidden(true)
+            }
+
             VStack(alignment: .leading, spacing: 2) {
+                if let eyebrow, !eyebrow.isEmpty {
+                    Text(eyebrow)
+                        .font(.ppBeirutiMedium(size: 11, relativeTo: .caption))
+                        .foregroundStyle(PPMessagingPalette.secondaryText)
+                        .lineLimit(1)
+                        .environment(
+                            \.layoutDirection,
+                            PurePetsMessageTextDirection.resolve(eyebrow, fallback: layoutDirection)
+                        )
+                }
                 Text(title)
                     .font(.ppBeirutiSemiBold(size: 15, relativeTo: .subheadline))
+                    .foregroundStyle(PPMessagingPalette.primaryText)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                     .fixedSize(horizontal: false, vertical: true)
+                    .environment(
+                        \.layoutDirection,
+                        PurePetsMessageTextDirection.resolve(title, fallback: layoutDirection)
+                    )
                 if expanded, !detail.isEmpty {
                     Text(detail)
-                        .font(.ppBeirutiRegular(size: 14, relativeTo: .subheadline))
-                        .foregroundStyle(Color.ppTextSecondary)
+                        .font(.ppBeirutiRegular(size: 13, relativeTo: .caption))
+                        .foregroundStyle(PPMessagingPalette.secondaryText)
+                        .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
+                        .environment(
+                            \.layoutDirection,
+                            PurePetsMessageTextDirection.resolve(detail, fallback: layoutDirection)
+                        )
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "arrow.up.forward")
-                .font(.system(size: 12, weight: .medium))
+
+            Image(systemName: "chevron.forward")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(PPMessagingPalette.secondaryText)
                 .accessibilityHidden(true)
         }
         .multilineTextAlignment(.leading)
@@ -4117,38 +4648,25 @@ private struct PPMessagingAvatar: View {
     let isOnline: Bool
     let usesSupportLogo: Bool
 
+    private let avatarShape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
             Group {
                 if usesSupportLogo || urlString == "purepets://support-logo" || urlString.hasPrefix("purepets://") {
                     ZStack {
-                        Circle()
-                            .fill(
-                                LinearGradient(
-                                    colors: [
-                                        Color(uiColor: .secondarySystemBackground),
-                                        Color(uiColor: .systemBackground)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                        Circle()
-                            .strokeBorder(
-                                Color(uiColor: .separator).opacity(0.35),
-                                lineWidth: 1
-                            )
+                        avatarShape.fill(PPMessagingPalette.avatarLogoSurface)
                         if let image = UIImage(named: "newlogo") {
                             Image(uiImage: image)
                                 .resizable()
                                 .scaledToFit()
-                                .padding(5)
+                                .padding(6)
                         } else {
                             Image(systemName: "lifepreserver.fill")
                                 .resizable()
                                 .scaledToFit()
-                                .foregroundStyle(Color.ppPrimary)
-                                .padding(6)
+                                .foregroundStyle(PPMessagingPalette.highlight)
+                                .padding(8)
                         }
                     }
                 } else if let url = URL(string: urlString), !urlString.isEmpty {
@@ -4163,36 +4681,19 @@ private struct PPMessagingAvatar: View {
                     avatarFallback
                 }
             }
-            .frame(width: 46, height: 46)
-            .clipShape(Circle())
+            .frame(width: 48, height: 48)
+            .clipShape(avatarShape)
             .overlay {
-                Circle()
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                PPMessagingPalette.highlight.opacity(0.30),
-                                PPMessagingPalette.avatarStroke,
-                                Color.white.opacity(0.22)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1
-                    )
+                avatarShape.strokeBorder(PPMessagingPalette.avatarStroke, lineWidth: 0.8)
             }
-            .shadow(
-                color: PPMessagingPalette.shadow.opacity(0.18),
-                radius: 6,
-                y: 3
-            )
 
             if isOnline {
                 Circle()
                     .fill(PPMessagingPalette.online)
-                    .frame(width: 12, height: 12)
+                    .frame(width: 10, height: 10)
                     .overlay {
                         Circle()
-                            .stroke(Color(PPMessagingPalette.canvasUIColor), lineWidth: 2.5)
+                            .stroke(PPMessagingPalette.canvas, lineWidth: 2)
                     }
                     .accessibilityHidden(true)
             }
@@ -4201,14 +4702,10 @@ private struct PPMessagingAvatar: View {
 
     private var avatarFallback: some View {
         ZStack {
-            LinearGradient(
-                colors: [PPMessagingPalette.avatarTop, PPMessagingPalette.avatarBottom],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+            avatarShape.fill(PPMessagingPalette.avatarTop)
             Text(initials)
-                .font(.custom("Beiruti-Bold", size: 17, relativeTo: .headline))
-                .foregroundColor(PPMessagingPalette.primaryText)
+                .font(.ppBeirutiBold(size: 18, relativeTo: .headline))
+                .foregroundStyle(PPMessagingPalette.primaryText)
         }
     }
 
@@ -4601,7 +5098,8 @@ enum PPMessagingAdapter {
         let payload = messagePayload(from: snapshot, audioState: audioState)
 
         let replyRef: ReplyReference? = {
-            guard let replyID = snapshot.replyToMessageID else { return nil }
+            guard !snapshot.isDeleted, let replyID = snapshot.replyToMessageID,
+                  !replyID.isEmpty, replyID != snapshot.id else { return nil }
             let preview: ReplyPreview
             if let src = replySource {
                 if src.isDeleted {
@@ -4615,7 +5113,7 @@ enum PPMessagingAdapter {
                         preview = .sticker(
                             description: (Language.get("chat_reply_sticker", alter: "chat_reply_sticker") ?? NSLocalizedString("chat_reply_sticker", comment: ""))
                         )
-                    default: preview = .text(src.text)
+                    default: preview = .text(String(src.text.prefix(240)))
                     }
                 }
             } else {
@@ -4627,8 +5125,13 @@ enum PPMessagingAdapter {
                     source.isOutgoing
                         ? (Language.get("chat_reply_sender_you", alter: "chat_reply_sender_you") ?? NSLocalizedString("chat_reply_sender_you", comment: ""))
                         : displayNameForIncomingReply(conversationName: conversationName)
-                } ?? displayNameForIncomingReply(conversationName: conversationName),
-                preview: preview
+                } ?? "",
+                preview: preview,
+                imageCaption: replySource.flatMap { source in
+                    guard !source.isDeleted, source.kind == "image", !source.text.isEmpty else { return nil }
+                    return String(source.text.prefix(240))
+                },
+                sentAt: replySource?.timestamp
             )
         }()
 
@@ -4679,7 +5182,7 @@ enum PPMessagingAdapter {
 
         switch snapshot.kind {
         case "text":
-            return .text(TextPayload(text: snapshot.text))
+            return .text(TextPayload(text: snapshot.text, isEdited: snapshot.isEdited))
 
         case "image":
             return .image(ImagePayload(
@@ -4689,7 +5192,9 @@ enum PPMessagingAdapter {
                     width: max(snapshot.mediaWidth, 200),
                     height: max(snapshot.mediaHeight, 200)
                 ),
-                accessibilityDescription: (Language.get("chat_reply_image", alter: "chat_reply_image") ?? NSLocalizedString("chat_reply_image", comment: ""))
+                accessibilityDescription: (Language.get("chat_reply_image", alter: "chat_reply_image") ?? NSLocalizedString("chat_reply_image", comment: "")),
+                caption: snapshot.text.isEmpty && !snapshot.isEdited
+                    ? nil : TextPayload(text: snapshot.text, isEdited: snapshot.isEdited)
             ))
 
         case "video":
@@ -4738,7 +5243,7 @@ enum PPMessagingAdapter {
             ))
 
         default:
-            return .text(TextPayload(text: snapshot.text))
+            return .text(TextPayload(text: snapshot.text, isEdited: snapshot.isEdited))
         }
     }
 }

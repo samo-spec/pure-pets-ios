@@ -116,6 +116,13 @@ typedef void (^ChMessageObservationCompletion)(NSArray<ChatMessageModel *> *mess
 - (void)deleteChatThreadWithID:(NSString *)threadID
                     completion:(void (^)(NSError * _Nullable error))completion;
 
+- (void)editMessageWithID:(NSString *)messageID
+                 threadID:(NSString *)threadID
+                     text:(NSString *)text
+         expectedRevision:(NSInteger)expectedRevision
+               completion:(void (^)(NSError * _Nullable error))completion
+    NS_SWIFT_NAME(editMessage(id:threadID:text:expectedRevision:completion:));
+
 /// Redacts a sender-owned message through the audited backend lifecycle.
 - (void)unsendMessageWithID:(NSString *)messageID
                    threadID:(NSString *)threadID

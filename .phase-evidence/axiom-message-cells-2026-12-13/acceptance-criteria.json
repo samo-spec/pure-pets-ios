@@ -1,0 +1,15 @@
+{
+  "contract": [
+    "One send intent, one message identity, independent of media or text input order",
+    "A reply points at a stable server ID even for identical text",
+    "A failed transfer retains the exact photo, caption and reply on the same retry",
+    "Only the sender can change a confirmed message. Removal redacts its quote and media."
+  ],
+  "review": [
+    "Photo first and text first, cancellation and retry",
+    "Missing, deleted and duplicate-content quotes",
+    "VoiceOver, Arabic, English, large text, light and dark",
+    "Sender, elapsed window and unavailable edit service",
+    "Retain original conversation screen and composer"
+  ]
+}

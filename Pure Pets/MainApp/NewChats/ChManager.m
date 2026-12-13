@@ -28,6 +28,7 @@ static NSString * const kPPMessagesPrivacyPreferenceKey = @"messagesPrivacyValue
 #import "ChManager.h"
 #import "PPChatFeedbackManager.h"
 #import <UIKit/UIKit.h>
+#import <math.h>
 #import "PPOverlayCoordinator.h"
 #import "UserManager.h"
 #import "UserModel.h"
@@ -70,6 +71,186 @@ static NSString *PPSupportTrimmedString(id value) {
         return @"";
     }
     return [(NSString *)value stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+}
+
+static NSError *PPChatMediaStorageError(NSInteger code, NSString *message) {
+    return [NSError errorWithDomain:@"PPChatMedia"
+                               code:code
+                           userInfo:@{NSLocalizedDescriptionKey: message ?: @"Chat media could not be reused or uploaded."}];
+}
+
+static BOOL PPChatStorageObjectNotFound(NSError *error) {
+    return error && error.code == FIRStorageErrorCodeObjectNotFound;
+}
+
+static FIRStorageReference *PPChatStorageReferenceForURL(NSString *URLString) {
+    NSString *candidateURL = PPSupportTrimmedString(URLString);
+    if (candidateURL.length == 0) return nil;
+    @try {
+        return [[FIRStorage storage] referenceForURL:candidateURL];
+    } @catch (__unused NSException *exception) {
+        return nil;
+    }
+}
+
+static BOOL PPChatStorageURLMatchesReference(NSString *URLString, FIRStorageReference *reference) {
+    if (!reference) return NO;
+    FIRStorageReference *candidate = PPChatStorageReferenceForURL(URLString);
+    return candidate &&
+           [candidate.fullPath isEqualToString:reference.fullPath] &&
+           [candidate.bucket isEqualToString:reference.bucket];
+}
+
+// Mirrors the server's canonical message-object identity and also accepts
+// legacy per-attempt suffixes (messageID.attempt.ext) for safe recovery.
+static BOOL PPChatStorageReferenceBelongsToMessage(
+    FIRStorageReference *reference,
+    NSString *threadID,
+    NSString *messageID
+) {
+    if (!reference || threadID.length == 0 || messageID.length == 0) return NO;
+
+    NSString *expectedBucket = [[[FIRStorage storage] reference] bucket] ?: @"";
+    if (expectedBucket.length > 0 && ![reference.bucket isEqualToString:expectedBucket]) return NO;
+
+    NSString *threadPrefix = [NSString stringWithFormat:@"Chats/%@/", threadID];
+    NSString *fileNamePrefix = [NSString stringWithFormat:@"%@.", messageID];
+    NSString *fullPath = reference.fullPath ?: @"";
+    NSString *fileName = fullPath.lastPathComponent ?: @"";
+    return [fullPath hasPrefix:threadPrefix] && [fileName hasPrefix:fileNamePrefix];
+}
+
+static BOOL PPChatStorageReferenceMatchesStickerPath(
+    FIRStorageReference *reference,
+    NSString *storagePath
+) {
+    NSString *expectedPath = PPSupportTrimmedString(storagePath);
+    if (!reference || expectedPath.length == 0) return NO;
+    if (![expectedPath hasPrefix:@"stickers/"] && ![expectedPath hasPrefix:@"sticker/"]) return NO;
+
+    NSString *expectedBucket = [[[FIRStorage storage] reference] bucket] ?: @"";
+    return (expectedBucket.length == 0 || [reference.bucket isEqualToString:expectedBucket]) &&
+           [reference.fullPath isEqualToString:expectedPath];
+}
+
+static BOOL PPChatMediaMetadataMatches(FIRStorageMetadata *stored,
+                                       NSString *senderID,
+                                       NSString *threadID,
+                                       NSString *messageID,
+                                       NSString *mediaType,
+                                       NSString *contentType,
+                                       int64_t expectedSize) {
+    if (!stored || expectedSize <= 0) return NO;
+    NSDictionary *custom = stored.customMetadata ?: @{};
+    int64_t storedSize = stored.size;
+    return [PPSupportTrimmedString(custom[@"uploaded_by"]) isEqualToString:senderID] &&
+           [PPSupportTrimmedString(custom[@"thread_id"]) isEqualToString:threadID] &&
+           [PPSupportTrimmedString(custom[@"message_id"]) isEqualToString:messageID] &&
+           [PPSupportTrimmedString(custom[@"media_type"]) isEqualToString:mediaType] &&
+           [PPSupportTrimmedString(stored.contentType) isEqualToString:contentType] &&
+           // A stable message path may only be reused for the exact same
+           // bytes. Matching owner/path metadata alone can hide a stale or
+           // replaced object and silently attach the wrong media to a retry.
+           storedSize == expectedSize &&
+           storedSize < 50 * 1024 * 1024;
+}
+
+// Stable client-side media identity per chat message. A retry first resolves
+// the existing object and reuses its URL; it uploads only when the path is absent.
+static void PPResolveOrUploadChatMedia(FIRStorageReference *reference,
+                                       NSData * _Nullable data,
+                                       NSURL * _Nullable fileURL,
+                                       FIRStorageMetadata *metadata,
+                                       int64_t expectedSize,
+                                       NSString *senderID,
+                                       NSString *threadID,
+                                       NSString *messageID,
+                                       NSString *mediaType,
+                                       NSString * _Nullable existingDownloadURL,
+                                       void (^ _Nullable progress)(CGFloat),
+                                       void (^completion)(NSURL * _Nullable URL, NSError * _Nullable error)) {
+    if (!reference || !metadata || expectedSize <= 0 || senderID.length == 0 ||
+        threadID.length == 0 || messageID.length == 0 || !completion ||
+        ((data == nil) == (fileURL == nil))) {
+        completion(nil, PPChatMediaStorageError(400, @"Invalid chat media upload parameters."));
+        return;
+    }
+
+    [reference metadataWithCompletion:^(FIRStorageMetadata * _Nullable existing, NSError * _Nullable metadataError) {
+        if (existing) {
+            if (!PPChatMediaMetadataMatches(existing, senderID, threadID, messageID,
+                                             mediaType, metadata.contentType, expectedSize)) {
+#if DEBUG
+                NSLog(@"[ChatMediaUpload] stage=metadata_identity_conflict media=%@ expectedBytes=%lld storedBytes=%lld",
+                      mediaType, expectedSize, existing.size);
+#endif
+                completion(nil, PPChatMediaStorageError(409, @"The message media identity is already bound to a different upload."));
+                return;
+            }
+            if (PPChatStorageURLMatchesReference(existingDownloadURL, reference)) {
+                completion([NSURL URLWithString:existingDownloadURL], nil);
+                return;
+            }
+            [reference downloadURLWithCompletion:^(NSURL * _Nullable URL, NSError * _Nullable error) {
+                completion(URL, error ?: (URL ? nil : PPChatMediaStorageError(502, @"The existing media URL is unavailable.")));
+            }];
+            return;
+        }
+
+        if (!PPChatStorageObjectNotFound(metadataError)) {
+#if DEBUG
+            NSLog(@"[ChatMediaUpload] stage=metadata_lookup media=%@ domain=%@ code=%ld",
+                  mediaType, metadataError.domain ?: @"", (long)metadataError.code);
+#endif
+            completion(nil, metadataError ?: PPChatMediaStorageError(500, @"The existing media object could not be verified."));
+            return;
+        }
+
+        FIRStorageUploadTask *task = data
+            ? [reference putData:data metadata:metadata]
+            : [reference putFile:fileURL metadata:metadata];
+
+        [task observeStatus:FIRStorageTaskStatusProgress handler:^(FIRStorageTaskSnapshot *snapshot) {
+            if (!progress || snapshot.progress.totalUnitCount <= 0) return;
+            CGFloat value = (CGFloat)snapshot.progress.completedUnitCount /
+                            (CGFloat)snapshot.progress.totalUnitCount;
+            progress(value);
+        }];
+
+        [task observeStatus:FIRStorageTaskStatusFailure handler:^(FIRStorageTaskSnapshot *snapshot) {
+#if DEBUG
+            NSLog(@"[ChatMediaUpload] stage=upload media=%@ domain=%@ code=%ld",
+                  mediaType, snapshot.error.domain ?: @"", (long)snapshot.error.code);
+#endif
+            completion(nil, snapshot.error ?: PPChatMediaStorageError(500, @"Chat media upload failed."));
+        }];
+
+        [task observeStatus:FIRStorageTaskStatusSuccess handler:^(__unused FIRStorageTaskSnapshot *snapshot) {
+            [reference downloadURLWithCompletion:^(NSURL * _Nullable URL, NSError * _Nullable error) {
+#if DEBUG
+                if (error) {
+                    NSLog(@"[ChatMediaUpload] stage=download_url media=%@ domain=%@ code=%ld",
+                          mediaType, error.domain ?: @"", (long)error.code);
+                }
+#endif
+                completion(URL, error ?: (URL ? nil : PPChatMediaStorageError(502, @"The uploaded media URL is unavailable.")));
+            }];
+        }];
+    }];
+}
+
+static BOOL PPChatFunctionErrorIsDefinitive(NSError *error) {
+    if (!error || ![error.domain isEqualToString:@"com.firebase.functions"]) return NO;
+    switch ((FIRFunctionsErrorCode)error.code) {
+        case FIRFunctionsErrorCodeInvalidArgument:
+        case FIRFunctionsErrorCodeNotFound:
+        case FIRFunctionsErrorCodePermissionDenied:
+        case FIRFunctionsErrorCodeFailedPrecondition:
+        case FIRFunctionsErrorCodeUnauthenticated:
+            return YES;
+        default:
+            return NO;
+    }
 }
 
 static UserModel *PPSupportUserFromConfig(NSDictionary *config) {
@@ -479,6 +660,169 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
 }
 
 
+- (void)pp_reconcileOutgoingMediaFailureForMessage:(ChatMessageModel *)msg
+                                             threadID:(NSString *)threadID
+                                              senderID:(NSString *)senderID
+                                                 error:(NSError *)originalError
+                                           completion:(void (^)(NSError * _Nullable error))completion {
+    BOOL isSticker = msg.isStickerMessage &&
+        msg.fileURL.length > 0 &&
+        msg.stickerStoragePath.length > 0;
+    BOOL isUploadedChatMedia = !isSticker &&
+        (msg.isImageMessage || msg.isVideoMessage || msg.isAudioMessage) &&
+        msg.fileURL.length > 0;
+
+    if ((!isUploadedChatMedia && !isSticker) || threadID.length == 0 || msg.ID.length == 0) {
+        if (completion) completion(originalError);
+        return;
+    }
+
+    FIRFirestore *db = self.firestore ?: [FIRFirestore firestore];
+    FIRDocumentReference *messageReference =
+        [[[[db collectionWithPath:@"Chats"] documentWithPath:threadID]
+          collectionWithPath:@"Messages"] documentWithPath:msg.ID];
+
+    [messageReference getDocumentWithSource:FIRFirestoreSourceServer
+                                 completion:^(FIRDocumentSnapshot * _Nullable snapshot,
+                                              NSError * _Nullable readError) {
+        if (readError || !snapshot) {
+            // A failed server read is ambiguous. Never delete media on that basis.
+            if (completion) completion(originalError);
+            return;
+        }
+
+        if (snapshot.exists) {
+            NSDictionary *stored = snapshot.data ?: @{};
+            NSString *storedFileURL = PPSupportTrimmedString(stored[@"fileURL"]);
+            FIRStorageReference *storedReference = PPChatStorageReferenceForURL(storedFileURL);
+            FIRStorageReference *currentReference = PPChatStorageReferenceForURL(msg.fileURL);
+
+            NSString *storedReplyID = PPSupportTrimmedString(stored[@"replyToMessageID"]);
+            NSString *messageReplyID = PPSupportTrimmedString(msg.replyToMessageID);
+            NSString *storedMimeType = PPSupportTrimmedString(stored[@"mimeType"]);
+            NSString *messageMimeType = PPSupportTrimmedString(msg.mimeType);
+            NSNumber *storedFileSize = [stored[@"fileSize"] isKindOfClass:NSNumber.class]
+                ? stored[@"fileSize"] : nil;
+            NSNumber *storedDuration = [stored[@"mediaDuration"] isKindOfClass:NSNumber.class]
+                ? stored[@"mediaDuration"] : nil;
+            NSNumber *storedWidth = [stored[@"mediaWidth"] isKindOfClass:NSNumber.class]
+                ? stored[@"mediaWidth"] : nil;
+            NSNumber *storedHeight = [stored[@"mediaHeight"] isKindOfClass:NSNumber.class]
+                ? stored[@"mediaHeight"] : nil;
+            NSArray *storedWaveform = [stored[@"waveform"] isKindOfClass:NSArray.class]
+                ? stored[@"waveform"] : @[];
+            NSString *storedMediaThreadID = PPSupportTrimmedString(stored[@"mediaThreadId"]);
+
+            BOOL sameBaseMessage =
+                [PPSupportTrimmedString(stored[@"senderID"]) isEqualToString:senderID] &&
+                [PPSupportTrimmedString(stored[@"receiverID"]) isEqualToString:msg.receiverID] &&
+                [PPSupportTrimmedString(stored[@"text"]) isEqualToString:msg.text ?: @""] &&
+                [stored[@"type"] integerValue] == msg.messageType &&
+                [storedReplyID isEqualToString:messageReplyID];
+
+            BOOL sameMimeType = messageMimeType.length == 0 ||
+                [storedMimeType isEqualToString:messageMimeType];
+            BOOL sameFileSize = isSticker || msg.fileSize <= 0 ||
+                (storedFileSize && storedFileSize.longLongValue == msg.fileSize);
+            BOOL sameDuration = msg.mediaDuration <= 0 ||
+                (storedDuration && fabs(storedDuration.doubleValue - msg.mediaDuration) < 0.01);
+            BOOL sameDimensions = isSticker ||
+                ((msg.mediaWidth <= 0 || (storedWidth && fabs(storedWidth.doubleValue - msg.mediaWidth) < 0.5)) &&
+                 (msg.mediaHeight <= 0 || (storedHeight && fabs(storedHeight.doubleValue - msg.mediaHeight) < 0.5)));
+            NSArray *messageWaveform = msg.waveformSamples ?: @[];
+            BOOL sameWaveform = messageWaveform.count == 0 ||
+                [storedWaveform isEqualToArray:messageWaveform];
+
+            BOOL sameFileObject = NO;
+            if (isSticker) {
+                NSString *storedStickerPath = PPSupportTrimmedString(stored[@"stickerStoragePath"]);
+                sameFileObject =
+                    [storedStickerPath isEqualToString:PPSupportTrimmedString(msg.stickerStoragePath)] &&
+                    PPChatStorageReferenceMatchesStickerPath(storedReference, storedStickerPath) &&
+                    PPChatStorageReferenceMatchesStickerPath(currentReference, storedStickerPath) &&
+                    [storedReference.bucket isEqualToString:currentReference.bucket];
+            } else {
+                sameFileObject =
+                    PPChatStorageReferenceBelongsToMessage(storedReference, threadID, msg.ID) &&
+                    PPChatStorageReferenceBelongsToMessage(currentReference, threadID, msg.ID) &&
+                    [storedReference.bucket isEqualToString:currentReference.bucket] &&
+                    (storedMediaThreadID.length == 0 || [storedMediaThreadID isEqualToString:threadID]);
+            }
+
+            BOOL sameMessage = sameBaseMessage &&
+                sameMimeType &&
+                sameFileSize &&
+                sameDuration &&
+                sameDimensions &&
+                sameWaveform &&
+                sameFileObject;
+
+            if (sameMessage) {
+                // The server document is authoritative. Restore its URL when
+                // an older retry uploaded a second attempt object for this ID.
+                msg.fileURL = storedFileURL;
+                msg.isUploading = NO;
+                msg.transferProgress = 1.0;
+                msg.status = ChatMessageStatusSent;
+                [[NSNotificationCenter defaultCenter] postNotificationName:@"forceReloadThreads" object:nil];
+
+                BOOL hasOrphanedRetryObject = isUploadedChatMedia &&
+                    currentReference && storedReference &&
+                    [currentReference.bucket isEqualToString:storedReference.bucket] &&
+                    ![currentReference.fullPath isEqualToString:storedReference.fullPath];
+                if (hasOrphanedRetryObject) {
+                    [currentReference deleteWithCompletion:^(NSError * _Nullable deleteError) {
+                        if (deleteError && !PPChatStorageObjectNotFound(deleteError)) {
+                            NSLog(@"[ChatMediaCleanup] Could not remove superseded retry object — code=%ld domain=%@",
+                                  (long)deleteError.code, deleteError.domain ?: @"");
+                        }
+                    }];
+                }
+
+                NSLog(@"[ChatSend] Reconciled committed %@ message after callable failure — id=%@",
+                      isSticker ? @"sticker" : @"media", msg.ID);
+                if (completion) completion(nil);
+            } else if (completion) {
+                completion(originalError);
+            }
+            return;
+        }
+
+        if (!PPChatFunctionErrorIsDefinitive(originalError)) {
+            // Network/deadline/internal failures may have committed after the
+            // client lost its response. Preserve the object for a safe retry.
+            if (completion) completion(originalError);
+            return;
+        }
+
+        if (!isUploadedChatMedia) {
+            if (completion) completion(originalError);
+            return;
+        }
+
+        FIRStorageReference *mediaReference = PPChatStorageReferenceForURL(msg.fileURL);
+        if (!mediaReference) {
+            if (completion) completion(originalError);
+            return;
+        }
+
+        // A definitive server rejection plus a server-confirmed absent message
+        // is the only case where eager orphan cleanup is safe.
+        [mediaReference deleteWithCompletion:^(NSError * _Nullable deleteError) {
+            BOOL objectRemoved = !deleteError || PPChatStorageObjectNotFound(deleteError);
+            if (objectRemoved) {
+                msg.fileURL = nil;
+                msg.isUploading = NO;
+                msg.transferProgress = 0;
+            } else {
+                NSLog(@"[ChatMediaCleanup] Could not remove rejected upload — code=%ld domain=%@",
+                      (long)deleteError.code, deleteError.domain ?: @"");
+            }
+            if (completion) completion(originalError);
+        }];
+    }];
+}
+
 - (void)sendMessage:(ChatMessageModel *)msg
            inThread:(NSString *)threadID
            senderID:(NSString *)senderID
@@ -547,7 +891,11 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
             NSLog(@"❌ [ChatSend] Callable failed — code=%ld domain=%@",
                   (long)error.code,
                   error.domain ?: @"");
-            if (completion) completion(error);
+            [self pp_reconcileOutgoingMediaFailureForMessage:msg
+                                                       threadID:threadID
+                                                        senderID:resolvedSenderID
+                                                           error:error
+                                                     completion:completion];
             return;
         }
 
@@ -1679,202 +2027,159 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
               completion:(void (^)(NSError * _Nullable error))completion
 {
     if (!image || !msg || !threadID.length) {
-        if (completion) {
-            completion([NSError errorWithDomain:@"ChManager"
-                                            code:400
-                                        userInfo:@{NSLocalizedDescriptionKey:
-                                                   kLang(@"chat_invalid_image_parameters")}]);
-        }
+        if (completion) completion(PPChatMediaStorageError(400, kLang(@"chat_message_failed_title")));
         return;
     }
 
+    NSString *senderID = [FIRAuth auth].currentUser.uid ?: @"";
+    if (senderID.length == 0) {
+        if (completion) completion(PPChatMediaStorageError(401, kLang(@"chat_message_failed_title")));
+        return;
+    }
+    if (!msg.ID.length) msg.ID = NSUUID.UUID.UUIDString;
+    msg.senderID = senderID;
     msg.isUploading = YES;
     msg.transferProgress = 0;
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSData *imageData = UIImageJPEGRepresentation(image, 0.82);
-        if (!imageData) {
-            if (completion) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    completion([NSError errorWithDomain:@"ChManager"
-                                                    code:500
-                                                userInfo:@{NSLocalizedDescriptionKey:
-                                                           kLang(@"chat_image_encoding_failed")}]);
-                });
-            }
+        if (!imageData || imageData.length == 0 || imageData.length >= 50 * 1024 * 1024) {
+            NSError *encodingError = PPChatMediaStorageError(500, kLang(@"chat_image_encoding_failed"));
+            dispatch_async(dispatch_get_main_queue(), ^{
+                msg.isUploading = NO;
+                msg.transferProgress = 0;
+                if (completion) completion(encodingError);
+            });
             return;
         }
 
-        NSString *uploadAttemptID = NSUUID.UUID.UUIDString;
-        FIRStorageReference *ref =
-            [[[FIRStorage storage] reference]
-              child:[NSString stringWithFormat:@"Chats/%@/media/images/%@.%@.jpg", threadID, msg.ID, uploadAttemptID]];
-
+        NSString *objectPath = [NSString stringWithFormat:@"Chats/%@/media/images/%@.jpg", threadID, msg.ID];
+        FIRStorageReference *reference = [[[FIRStorage storage] reference] child:objectPath];
         FIRStorageMetadata *metadata = [FIRStorageMetadata new];
         metadata.contentType = @"image/jpeg";
         metadata.customMetadata = @{
-            @"uploaded_by": [FIRAuth auth].currentUser.uid ?: @"",
-            @"thread_id": threadID ?: @"",
-            @"message_id": msg.ID ?: @"",
+            @"uploaded_by": senderID,
+            @"thread_id": threadID,
+            @"message_id": msg.ID,
             @"media_type": @"image"
         };
         msg.mimeType = metadata.contentType;
-        FIRStorageUploadTask *task =
-            [ref putData:imageData metadata:metadata];
+        if (msg.fileSize <= 0) {
+            msg.fileSize = (long long)imageData.length;
+        }
 
-        // 🔁 PROGRESS
-        [task observeStatus:FIRStorageTaskStatusProgress
-                    handler:^(FIRStorageTaskSnapshot *snap) {
-            if (snap.progress.totalUnitCount <= 0) return;
-
-            CGFloat p =
-                (CGFloat)snap.progress.completedUnitCount /
-                (CGFloat)snap.progress.totalUnitCount;
-
-            msg.transferProgress = p;
-
-            if (progress) {
+        PPResolveOrUploadChatMedia(
+            reference, imageData, nil, metadata, (int64_t)imageData.length,
+            senderID, threadID, msg.ID, @"image", msg.fileURL,
+            ^(CGFloat value) {
                 dispatch_async(dispatch_get_main_queue(), ^{
-                    progress(p);
+                    msg.transferProgress = value;
+                    if (progress) progress(value);
                 });
-            }
-        }];
-
-        // ❌ FAILURE
-        [task observeStatus:FIRStorageTaskStatusFailure
-                    handler:^(FIRStorageTaskSnapshot *snap) {
-
-            msg.isUploading = NO;
-            if (completion) {
+            },
+            ^(NSURL * _Nullable URL, NSError * _Nullable error) {
                 dispatch_async(dispatch_get_main_queue(), ^{
-                    completion(snap.error ?: [NSError errorWithDomain:@"ChManager"
-                                                                 code:500
-                                                             userInfo:nil]);
-                });
-            }
-        }];
-
-        // ✅ SUCCESS
-        [task observeStatus:FIRStorageTaskStatusSuccess
-                    handler:^(__unused FIRStorageTaskSnapshot *snap) {
-
-            [ref downloadURLWithCompletion:^(NSURL *URL, NSError *error) {
-
-                if (error || !URL) {
-                    if (completion) {
-                        dispatch_async(dispatch_get_main_queue(), ^{
-                            completion(error);
-                        });
+                    if (error || !URL) {
+                        msg.isUploading = NO;
+                        msg.transferProgress = 0;
+                        if (completion) completion(error ?: PPChatMediaStorageError(502, kLang(@"chat_message_failed_title")));
+                        return;
                     }
+
+                    msg.fileURL = URL.absoluteString;
+                    msg.isUploading = NO;
+                    msg.transferProgress = 1.0;
+                    [self sendMessage:msg
+                             inThread:threadID
+                             senderID:senderID
+                           completion:completion];
+                });
+            }
+        );
+    });
+}
+
+// Send a video message through the stable per-message media upload pipeline.
+- (void)sendVideoMessage:(NSURL *)videoURL
+                 message:(ChatMessageModel *)msg
+                inThread:(NSString *)threadID
+              completion:(void (^)(NSError * _Nullable error))completion
+{
+    if (!videoURL || !msg || threadID.length == 0) {
+        if (completion) completion(PPChatMediaStorageError(400, kLang(@"chat_message_failed_title")));
+        return;
+    }
+
+    NSString *senderID = [FIRAuth auth].currentUser.uid ?: @"";
+    if (senderID.length == 0) {
+        if (completion) completion(PPChatMediaStorageError(401, kLang(@"chat_message_failed_title")));
+        return;
+    }
+    if (!videoURL.isFileURL ||
+        ![[NSFileManager defaultManager] fileExistsAtPath:videoURL.path]) {
+        if (completion) completion(PPChatMediaStorageError(500, kLang(@"chat_message_failed_title")));
+        return;
+    }
+
+    NSError *attributesError = nil;
+    NSDictionary *attributes = [[NSFileManager defaultManager] attributesOfItemAtPath:videoURL.path
+                                                                                 error:&attributesError];
+    int64_t expectedSize = [attributes[NSFileSize] longLongValue];
+    if (attributesError || expectedSize <= 0 || expectedSize >= 50 * 1024 * 1024) {
+        if (completion) completion(attributesError ?: PPChatMediaStorageError(413, kLang(@"chat_message_failed_title")));
+        return;
+    }
+
+    if (!msg.ID.length) msg.ID = NSUUID.UUID.UUIDString;
+    msg.senderID = senderID;
+    msg.fileSize = (NSInteger)expectedSize;
+
+    NSString *sourceExtension = videoURL.pathExtension.lowercaseString;
+    BOOL isQuickTime = [sourceExtension isEqualToString:@"mov"];
+    NSString *storageExtension = isQuickTime ? @"mov" : @"mp4";
+    NSString *contentType = isQuickTime ? @"video/quicktime" : @"video/mp4";
+    NSString *objectPath = [NSString stringWithFormat:@"Chats/%@/media/videos/%@.%@", threadID, msg.ID, storageExtension];
+    FIRStorageReference *reference = [[[FIRStorage storage] reference] child:objectPath];
+
+    msg.isUploading = YES;
+    msg.transferProgress = 0;
+    FIRStorageMetadata *metadata = [FIRStorageMetadata new];
+    metadata.contentType = contentType;
+    metadata.customMetadata = @{
+        @"uploaded_by": senderID,
+        @"thread_id": threadID,
+        @"message_id": msg.ID,
+        @"media_type": @"video"
+    };
+    msg.mimeType = contentType;
+
+    PPResolveOrUploadChatMedia(
+        reference, nil, videoURL, metadata, expectedSize,
+        senderID, threadID, msg.ID, @"video", msg.fileURL,
+        ^(CGFloat value) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                msg.transferProgress = value;
+            });
+        },
+        ^(NSURL * _Nullable URL, NSError * _Nullable error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (error || !URL) {
+                    msg.isUploading = NO;
+                    msg.transferProgress = 0;
+                    if (completion) completion(error ?: PPChatMediaStorageError(502, kLang(@"chat_message_failed_title")));
                     return;
                 }
 
                 msg.fileURL = URL.absoluteString;
                 msg.isUploading = NO;
                 msg.transferProgress = 1.0;
-
                 [self sendMessage:msg
                          inThread:threadID
-                         senderID:msg.senderID
-                       completion:^(NSError * _Nullable error) {
-
-                    if (completion) {
-                        dispatch_async(dispatch_get_main_queue(), ^{
-                            completion(error);
-                        });
-                    }
-                }];
-            }];
-        }];
-    });
-}
-
-// Send a video message: uploads thumbnail (if any), then video, then writes to Firestore
-- (void)sendVideoMessage:(NSURL *)videoURL
-                 message:(ChatMessageModel *)msg
-                inThread:(NSString *)threadID
-              completion:(void (^)(NSError * _Nullable error))completion
-{
-    NSLog(@"🎬 [VideoSend] START id=%@", msg.ID);
-
-    if (!videoURL || !msg || threadID.length == 0 || msg.senderID.length == 0) {
-        NSError *err =
-            [NSError errorWithDomain:@"ChManager"
-                                code:400
-                            userInfo:@{NSLocalizedDescriptionKey:
-                                       kLang(@"chat_invalid_video_parameters")}];
-        if (completion) completion(err);
-        return;
-    }
-
-    NSData *videoData = [NSData dataWithContentsOfURL:videoURL];
-    if (!videoData) {
-        NSError *err =
-            [NSError errorWithDomain:@"ChManager"
-                                code:500
-                            userInfo:@{NSLocalizedDescriptionKey:
-                                       kLang(@"chat_video_read_failed")}];
-        if (completion) completion(err);
-        return;
-    }
-
-    NSString *sourceExtension = videoURL.pathExtension.lowercaseString;
-    BOOL isQuickTime = [sourceExtension isEqualToString:@"mov"];
-    NSString *storageExtension = isQuickTime ? @"mov" : @"mp4";
-    NSString *contentType = isQuickTime ? @"video/quicktime" : @"video/mp4";
-    NSString *uploadAttemptID = NSUUID.UUID.UUIDString;
-    FIRStorageReference *videoRef =
-        [[[FIRStorage storage] reference]
-          child:[NSString stringWithFormat:@"Chats/%@/media/videos/%@.%@.%@", threadID, msg.ID, uploadAttemptID, storageExtension]];
-
-    msg.isUploading = YES;
-    msg.transferProgress = 0;
-
-    FIRStorageMetadata *metadata = [FIRStorageMetadata new];
-    metadata.contentType = contentType;
-    metadata.customMetadata = @{
-        @"uploaded_by": [FIRAuth auth].currentUser.uid ?: @"",
-        @"thread_id": threadID ?: @"",
-        @"message_id": msg.ID ?: @"",
-        @"media_type": @"video"
-    };
-    msg.mimeType = metadata.contentType;
-    FIRStorageUploadTask *task =
-        [videoRef putData:videoData metadata:metadata];
-
-    [task observeStatus:FIRStorageTaskStatusProgress handler:^(FIRStorageTaskSnapshot *snap) {
-        msg.transferProgress =
-            (CGFloat)snap.progress.completedUnitCount /
-            (CGFloat)snap.progress.totalUnitCount;
-    }];
-
-    [task observeStatus:FIRStorageTaskStatusFailure handler:^(FIRStorageTaskSnapshot *snap) {
-        msg.isUploading = NO;
-        if (completion) completion(snap.error);
-    }];
-
-    [task observeStatus:FIRStorageTaskStatusSuccess handler:^(FIRStorageTaskSnapshot *snap) {
-
-        [videoRef downloadURLWithCompletion:^(NSURL *URL, NSError *error) {
-
-            if (error || !URL) {
-                if (completion) completion(error);
-                return;
-            }
-
-            msg.fileURL = URL.absoluteString;
-            msg.isUploading = NO;
-            msg.transferProgress = 1.0;
-
-            [self sendMessage:msg
-                     inThread:threadID
-                     senderID:msg.senderID
-                   completion:^(NSError * _Nullable error) {
-
-                if (completion) completion(error);
-            }];
-        }];
-    }];
+                         senderID:senderID
+                       completion:completion];
+            });
+        }
+    );
 }
 
 + (CGFloat)heightForMessage:(NSString *)text onController:(UIViewController *)cont {
@@ -2233,6 +2538,35 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
                                completion:^(__unused NSDictionary * _Nullable data,
                                             NSError * _Nullable error) {
         if (completion) completion(error);
+    }];
+}
+
+- (void)editMessageWithID:(NSString *)messageID
+                 threadID:(NSString *)threadID
+                     text:(NSString *)text
+         expectedRevision:(NSInteger)expectedRevision
+               completion:(void (^)(NSError * _Nullable error))completion
+{
+    if (!threadID.length || !messageID.length || expectedRevision < 0 || text.length > 4000) {
+        if (completion) completion([NSError errorWithDomain:@"ChManager" code:400 userInfo:nil]);
+        return;
+    }
+
+    [self pp_invokeChatCommandForThreadID:threadID
+                                   action:@"edit"
+                                  payload:@{@"messageId": messageID, @"text": text ?: @"",
+                                            @"expectedRevision": @(expectedRevision)}
+                               completion:^(NSDictionary * _Nullable result, NSError * _Nullable error) {
+        if (error) {
+            if (completion) completion(error);
+            return;
+        }
+        BOOL accepted = [result[@"ok"] boolValue] &&
+            [result[@"messageId"] isEqual:messageID] &&
+            [result[@"threadId"] isEqual:threadID] &&
+            [result[@"editRevision"] integerValue] == expectedRevision + 1;
+        if (completion) completion(accepted ? nil :
+            [NSError errorWithDomain:@"ChManager" code:409 userInfo:nil]);
     }];
 }
 

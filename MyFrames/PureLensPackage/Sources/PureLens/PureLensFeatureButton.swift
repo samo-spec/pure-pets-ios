@@ -6,6 +6,7 @@ import SwiftUI
 /// The host owns the label and styling, so this button can live in a home card,
 /// toolbar, Pet Profile, marketplace surface, tab, or any future feature area.
 /// Entry placement never changes the profile-independent scanner eligibility.
+@available(iOS 16.4, *)
 public struct PureLensFeatureButton<Label: View>: View {
     private let module: PureLensModule
     private let label: () -> Label
@@ -35,10 +36,14 @@ public struct PureLensFeatureButton<Label: View>: View {
 
 #if DEBUG
 #Preview("Pure Pets Eyes feature button") {
-    PureLensFeatureButton(module: .demo(localeIdentifier: "en")) {
-        Label("Pure Pets Eyes", systemImage: "camera.viewfinder")
+    if #available(iOS 16.4, *) {
+        PureLensFeatureButton(module: .demo(localeIdentifier: "en")) {
+            Label("Pure Pets Eyes", systemImage: "camera.viewfinder")
+        }
+        .buttonStyle(.borderedProminent)
+    } else {
+        // Fallback on earlier versions
     }
-    .buttonStyle(.borderedProminent)
 }
 #endif
 

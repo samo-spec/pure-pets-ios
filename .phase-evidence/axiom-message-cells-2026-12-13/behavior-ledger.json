@@ -1,0 +1,17 @@
+{
+  "original": [
+    "Text send and immediate separate photo upload",
+    "Exact replyTo carried through the model, loaded quote jump, sender-only unsend",
+    "Local retry closures, queued, upload, sent, delivered and read",
+    "Photo payload discarded local preview and text",
+    "No callable edit branch in either backend command"
+  ],
+  "preserved": [
+    "Canonical thread and message IDs",
+    "Existing delivery and upload states",
+    "Existing attachment permissions and upload routing",
+    "Server-authorized unsend",
+    "Composer drafts and reply identity",
+    "Native RTL and accessibility"
+  ]
+}

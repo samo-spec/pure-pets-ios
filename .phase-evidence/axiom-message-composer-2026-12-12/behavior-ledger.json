@@ -1,0 +1,51 @@
+{
+  "schema": "axiom-behavior-ledger-v1",
+  "target": "Pure Pets Users iOS — NewChats/SwiftUI/MessagingScreenVC.swift bottom composer, implemented by shared ChatBarView.swift messaging presentation",
+  "actualCallsite": "MessagingScreenVC.composerRegion instantiates ChatBarView(presentation: .messaging), wires relay for text, camera, video, contact, sticker selection/send, audio send, reply cancellation. Conversation blocked state replaces composer with blocked notice.",
+  "sourceOwnership": {
+    "presentation": "ChatBarView owns composer layout, input state presentation, attachment stage, sticker sheet presentation, recorder/player presentation and motion.",
+    "state": "PPNovaChatBarState owns message draft, thinking, focus trigger, reply title/subtitle and voice capability.",
+    "host": "MessagingScreenVC owns transcript, composer region, keyboard/scroll integration, blocked state and PPMessagingActionRelay.",
+    "transport": "PPMessagingActionRelay delegates all message/media actions to existing host. ChatBarView must not own transport.",
+    "audio": "PPVoiceRecorderController owns permission, AVAudioRecorder lifecycle, interruption, temporary file ownership and final URL handoff.",
+    "bridge": "PPNovaSwiftUIChatBarViewController bridges SwiftUI composer actions to Objective-C Nova assistant host; avoid breaking its ObjC selectors/delegate."
+  },
+  "preservedBehavior": [
+    "Text draft binding, submit, trimmed text, send state/thinking",
+    "Camera, video and contact actions through relay",
+    "Attachment expansion and collapse before presenting UIKit picker",
+    "Sticker gallery with loading, empty, offline, failure, selection, send pending, send success/failure and exactly-once send",
+    "Voice recording permission preparation, active recording, drag-to-cancel, drag-to-lock, pause/resume, preview, commit URL, min/max duration, interruption and cleanup",
+    "Reply preview and cancel callback",
+    "RTL-aware horizontal drag semantics and mixed-direction message text",
+    "Keyboard focus trigger, keyboard dismissal, dynamic height and transcript geometry",
+    "Blocked conversation prevents composer interaction",
+    "Existing accessibility labels, identifiers, haptics and Reduce Motion handling"
+  ],
+  "currentDesignDiagnosis": {
+    "composition": "Horizontal composer row: leading plus toggle, expanding text field, trailing send or mic action; attachment options expand into a separate row above.",
+    "visualLanguage": "Quiet surface, subtle borders, Beiruti typography, SF Symbols, small brand accent; mostly conventional chat composer metaphor.",
+    "interaction": "Plus expands tools; send appears when nonempty; mic uses press/drag gestures for cancel/lock and locked preview workflow.",
+    "risk": "Composer presentation has multiple state-specific layouts, attachment stage fixed 120pt (180pt at accessibility text sizes), mic action matched-geometry handoff, and dynamic-height interplay with transcript. Any redesign must protect intrinsic measurement and keyboard scroll anchoring."
+  },
+  "nativeContracts": {
+    "architecture": "SwiftUI ChatBarView embedded in UIKit conversation host. Do not convert entire host.",
+    "designTokens": "PPDesignTokens.h defines 8pt spacing grid, 12/16/18/22/32/42 corner radii, Beiruti typography scale, 44pt minimum touch targets and motion durations.",
+    "locale": "MessagingScreenVC drives environment layoutDirection and Locale based on active language; input text resolves its own bidirectional direction.",
+    "accessibility": "Dynamic Type, Reduce Motion, VoiceOver button actions, minimum 44pt hit targets and semantic accessibility identifiers.",
+    "color": "Use existing PPMessagingPalette and Color.pp* semantic tokens; do not invent a new unrelated brand palette."
+  },
+  "targetFiles": [
+    "Pure Pets/MainApp/GEMENI/ChatBarView.swift",
+    "Pure Pets/MainApp/NewChats/SwiftUI/MessagingScreenVC.swift",
+    "Pure Pets/MainApp/GEMENI/PPVoiceMessageHelper.swift",
+    "Pure Pets/MainApp/GEMENI/PPNovaSwiftUIChatBarViewController.swift"
+  ],
+  "constraints": [
+    "No backend or transport changes",
+    "No new dependencies",
+    "Do not touch unrelated PureLens worktree modifications",
+    "Do not run iOS build/test except user-owned Xcode GUI connected physical device",
+    "Actual rendered prototypes are mandatory under AXIOM for material redesign; no renderer currently observed"
+  ]
+}
