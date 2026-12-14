@@ -98,6 +98,8 @@ typedef void (^ChMessageObservationCompletion)(NSArray<ChatMessageModel *> *mess
 - (void)checkUserAvailabilityForUser:(NSString *)toUserID
                           completion:(void (^)(BOOL available, NSString * _Nullable reason))completion;
 - (void)openSupportChatFromController:(UIViewController *)controller;
+- (void)openSupportChatFromController:(UIViewController *)controller
+                  initialInquiryDraft:(nullable NSString *)initialInquiryDraft;
 // In ChManager.h or .m
 - (void)startListeningForThreadMessages:(NSArray<ChatThreadModel *> *)threads;
 

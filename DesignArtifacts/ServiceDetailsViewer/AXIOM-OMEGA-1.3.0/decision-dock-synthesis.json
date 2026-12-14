@@ -1,0 +1,15 @@
+{
+  "structuralSignature": {
+    "informationTopology": "Service identity and image lead; one integrated Offer Passport groups price, service type and provider identity; description and reviews follow.",
+    "dominantRegion": "The service photograph anchors recognition while the integrated Offer Passport anchors price and provider trust as one decision object.",
+    "navigationFocusModel": "One vertical reading path and exactly one persistent contact action; no secondary navigation or duplicate provider CTA.",
+    "disclosureStrategy": "Price, type and provider identity are visible together; long description and reviews remain in the lower reading path.",
+    "signatureInteraction": "A single fixed contact action reflects existing authentication, service-live and contact-data states; the provider row carries identity but no competing sign-in action.",
+    "motionModel": "Only the icon and label crossfade inside fixed button geometry; Reduce Motion presents the same final state instantly.",
+    "stateRecoveryModel": "PPServiceViewerStore owns all states; provider retry remains beside provider identity, while the single dock never implies call success before the phone handoff completes.",
+    "adaptationModel": "Phone stacks the integrated passport beneath the image; iPad moves the same passport and dock into one decision rail beside the service content."
+  },
+  "composition": "Service identity, image, one integrated Offer Passport (price + service type + provider identity), continuous description/reviews, and one fixed contact dock.",
+  "interaction": "One contact action only. Signed-out, provider-loading, service-unavailable, missing-contact and call-ready states are represented by that same control. No second sign-in button inside the provider card.",
+  "rationale": "Decision Dock is the strongest base after six comparable static renders. Its winning synthesis uses the Service Manifest's compact reflow but turns the price, type and provider identity into one Offer Passport, then retains exactly one persistent contact action. Offer Ledger loses because price dominates too early; Service Portrait is too close to the current image-first layout; Trust Dossier overweights provider data that is gated for guests; Chaptered Brief adds navigation cost; the standalone Manifest risks an administrative form. This remains provisional until native source, accessibility and runtime evidence exist."
+}

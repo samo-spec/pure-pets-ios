@@ -540,6 +540,7 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
 
 - (void)pp_openSupportChatWithUser:(UserModel *)supportUser
                          customerID:(NSString *)customerID
+                 initialInquiryDraft:(nullable NSString *)initialInquiryDraft
                     fromController:(UIViewController *)controller
 {
     if (!supportUser || supportUser.ID.length == 0 || customerID.length == 0 || !controller) {
@@ -588,7 +589,20 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
             thread.otherUser = supportUser;
 
             dispatch_async(dispatch_get_main_queue(), ^{
-                [PPOverlayCoordinator pp_openChatThread:thread fromVC:strongController];
+                NSString *draft = PPSupportTrimmedString(initialInquiryDraft);
+                if (draft.length > 0) {
+                    BOOL didPresent = [PPOverlayCoordinator pp_openChatThread:thread
+                                                             supportInquiryDraft:draft
+                                                                          fromVC:strongController];
+                    if (!didPresent) {
+                        PPSupportPresentUnavailableAlert(
+                            strongController,
+                            kLang(@"pp_support_open_failed") ?: @"Could not open support chat right now."
+                        );
+                    }
+                } else {
+                    [PPOverlayCoordinator pp_openChatThread:thread fromVC:strongController];
+                }
             });
         }];
     }];
@@ -623,6 +637,12 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
 
 - (void)openSupportChatFromController:(UIViewController *)controller
 {
+    [self openSupportChatFromController:controller initialInquiryDraft:nil];
+}
+
+- (void)openSupportChatFromController:(UIViewController *)controller
+                  initialInquiryDraft:(nullable NSString *)initialInquiryDraft
+{
     if (!controller) {
         return;
     }
@@ -655,7 +675,11 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
             return;
         }
 
-        [self pp_openSupportChatWithUser:supportUser customerID:customerID fromController:controller];
+        NSString *safeDraft = PPSupportTrimmedString(initialInquiryDraft);
+        [self pp_openSupportChatWithUser:supportUser
+                              customerID:customerID
+                      initialInquiryDraft:safeDraft
+                         fromController:controller];
     }];
 }
 

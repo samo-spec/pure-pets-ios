@@ -2245,11 +2245,18 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
 
 - (void)openSupportChatFromViewController:(UIViewController *)viewController
 {
+    [self openSupportChatFromViewController:viewController initialInquiry:@""];
+}
+
+- (void)openSupportChatFromViewController:(UIViewController *)viewController
+                           initialInquiry:(NSString *)initialInquiry
+{
     if (!UserManager.sharedManager.isUserLoggedIn) {
         [UserManager showPromptOnTopController];
         return;
     }
-    [ChManager.sharedManager openSupportChatFromController:viewController];
+    [ChManager.sharedManager openSupportChatFromController:viewController
+                                      initialInquiryDraft:initialInquiry ?: @""];
 }
 
 - (void)requestSupportCallFromViewController:(UIViewController *)viewController

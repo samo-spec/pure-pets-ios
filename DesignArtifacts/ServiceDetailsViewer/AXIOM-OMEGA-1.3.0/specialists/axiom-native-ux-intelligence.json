@@ -1,0 +1,86 @@
+{
+  "specialistId": "axiom-native-ux-intelligence",
+  "title": "Native UX Intelligence",
+  "requestSha256": "bf48538e11f300d011057a66e02bf65f91d8b1f1a69f53cc2a8f5c8c00c571f2",
+  "criteria": [
+    {
+      "id": "task-navigation",
+      "passed": true,
+      "observation": "The task is one service reading path ending in a single existing contact action.",
+      "sourceEvidenceIds": [
+        "ServiceViewerViewController.swift",
+        "PPServiceViewerScreen.swift",
+        "PPServiceViewerComponents.swift",
+        "PPServiceViewerStore.swift",
+        "PPServiceViewerModels.swift",
+        "PurePets-DesignSystem.swift",
+        "ar.lproj/Localizable.strings",
+        "en.lproj/Localizable.strings"
+      ]
+    },
+    {
+      "id": "async-recovery",
+      "passed": true,
+      "observation": "Service, provider and review failures have source-owned retry and cached-state behavior.",
+      "sourceEvidenceIds": [
+        "ServiceViewerViewController.swift",
+        "PPServiceViewerScreen.swift",
+        "PPServiceViewerComponents.swift",
+        "PPServiceViewerStore.swift",
+        "PPServiceViewerModels.swift",
+        "PurePets-DesignSystem.swift",
+        "ar.lproj/Localizable.strings",
+        "en.lproj/Localizable.strings"
+      ]
+    },
+    {
+      "id": "focus-ime",
+      "passed": true,
+      "observation": "The review composer already owns keyboard focus, error focus, dismissal and submit recovery.",
+      "sourceEvidenceIds": [
+        "ServiceViewerViewController.swift",
+        "PPServiceViewerScreen.swift",
+        "PPServiceViewerComponents.swift",
+        "PPServiceViewerStore.swift",
+        "PPServiceViewerModels.swift",
+        "PurePets-DesignSystem.swift",
+        "ar.lproj/Localizable.strings",
+        "en.lproj/Localizable.strings"
+      ]
+    },
+    {
+      "id": "assistive-technology",
+      "passed": false,
+      "observation": "VoiceOver traversal, announcements and action discoverability have not been exercised on device.",
+      "sourceEvidenceIds": [
+        "ServiceViewerViewController.swift",
+        "PPServiceViewerScreen.swift",
+        "PPServiceViewerComponents.swift",
+        "PPServiceViewerStore.swift",
+        "PPServiceViewerModels.swift",
+        "PurePets-DesignSystem.swift",
+        "ar.lproj/Localizable.strings",
+        "en.lproj/Localizable.strings"
+      ]
+    },
+    {
+      "id": "adaptive-rtl",
+      "passed": false,
+      "observation": "RTL/LTR and AX5 geometry are source-informed but not captured or device-tested.",
+      "sourceEvidenceIds": [
+        "ServiceViewerViewController.swift",
+        "PPServiceViewerScreen.swift",
+        "PPServiceViewerComponents.swift",
+        "PPServiceViewerStore.swift",
+        "PPServiceViewerModels.swift",
+        "PurePets-DesignSystem.swift",
+        "ar.lproj/Localizable.strings",
+        "en.lproj/Localizable.strings"
+      ]
+    }
+  ],
+  "openDefects": [
+    "VoiceOver and switch-control behavior is unverified.",
+    "RTL/LTR and Dynamic Type AX5 runtime evidence is missing."
+  ]
+}

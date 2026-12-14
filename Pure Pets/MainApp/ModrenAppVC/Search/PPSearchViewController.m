@@ -31,6 +31,9 @@
 #import "PPImageSearchService.h"
 #import "PPNovaChatViewController.h"
 #import "PPHomeHelper.h"
+#import "PPDesignTokens.h"
+#import "PPPetProfile.h"
+#import "PPPetProfileManager.h"
 #import <PhotosUI/PhotosUI.h>
 
 #if __has_include(<Lottie/Lottie.h>)
@@ -71,9 +74,11 @@ static NSInteger const kPPSearchMinimumQueryLength = 2;
 static NSInteger const kPPSearchSegmentIconTag = 9101;
 static NSInteger const kPPSearchSegmentTitleTag = 9102;
 static NSInteger const kPPSearchSegmentCountTag = 9103;
-static NSInteger const kPPSearchScopeRailTag = 9104;
 static CGFloat const kPPSearchControlHeight = 56.0;
 static NSTimeInterval const kPPSearchDebounceDelay = 0.22;
+static NSTimeInterval const kPPSearchDiscoveryRotationInterval = 7.2;
+// Written by HomeStore; this is the active home pet, not merely the default pet.
+static NSString * const kPPSearchSelectedPetDefaultsKey = @"pp.home.selectedPetID.v2";
 static BOOL const kPPImageSearchUseLegacyLoadingCAAnimations = YES;
 static NSString * const kPPImageSearchLoadingLottiePath = @"LottieAnimations/Shop.json";
 
@@ -207,8 +212,169 @@ static NSDictionary *PPImageSearchRetintedLottieJSON(NSDictionary *jsonDict, UIC
 @implementation PPSearchRankedResult
 @end
 
+// A single VoiceOver target for each scope or example. Selection uses the
+// icon's existing space so a long category name never shifts on tap.
+@interface PPSearchChoiceButton : UIButton
+@property (nonatomic, strong) UILabel *nameLabel;
+@property (nonatomic, strong) UIImageView *symbolView;
+@property (nonatomic, strong) UIColor *symbolTint;
+@property (nonatomic, strong) UIImage *symbol;
+@property (nonatomic, assign) NSUInteger contentGeneration;
+- (instancetype)initWithExample:(BOOL)example;
+- (void)showSymbol:(NSString *)name tint:(UIColor *)tint;
+- (void)applyExampleTitle:(NSString *)title
+                  symbol:(NSString *)symbol
+                    tint:(UIColor *)tint
+      accessibilityValue:(nullable NSString *)accessibilityValue
+                animated:(BOOL)animated
+                   delay:(NSTimeInterval)delay;
+@end
+
+@implementation PPSearchChoiceButton
+
+- (instancetype)initWithExample:(BOOL)example
+{
+    self = [super initWithFrame:CGRectZero];
+    if (!self) return nil;
+    self.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    self.isAccessibilityElement = YES;
+    self.accessibilityTraits = UIAccessibilityTraitButton;
+    PPApplyContinuousCorners(self, PPCorner16);
+
+    _symbolView = [UIImageView new];
+    _symbolView.contentMode = UIViewContentModeCenter;
+    PPApplyContinuousCorners(_symbolView, PPCornerSmall);
+    _nameLabel = [UILabel new];
+    _nameLabel.numberOfLines = 0;
+    _nameLabel.textAlignment = Language.alignmentForCurrentLanguage;
+    _nameLabel.textColor = UIColor.ppTextPrimary;
+    CGFloat size = example ? PPFontHeadline : PPFontCallout;
+    UIFont *base = [GM boldFontWithSize:size] ?: [UIFont boldSystemFontOfSize:size];
+    _nameLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody]
+                       scaledFontForFont:base];
+    _nameLabel.adjustsFontForContentSizeCategory = YES;
+    [_nameLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+
+    UIStackView *line = [[UIStackView alloc] initWithArrangedSubviews:@[_symbolView, _nameLabel]];
+    line.translatesAutoresizingMaskIntoConstraints = NO;
+    line.userInteractionEnabled = NO;
+    line.semanticContentAttribute = self.semanticContentAttribute;
+    line.alignment = UIStackViewAlignmentCenter;
+    line.spacing = example ? PPSpaceMD : PPSpaceSM;
+    if (example) {
+        UIImage *arrow = [[UIImage systemImageNamed:@"arrow.up.left"] imageFlippedForRightToLeftLayoutDirection];
+        UIImageView *accessory = [[UIImageView alloc] initWithImage:arrow];
+        accessory.tintColor = UIColor.ppAccentText;
+        accessory.contentMode = UIViewContentModeCenter;
+        [line addArrangedSubview:accessory];
+        [accessory.widthAnchor constraintEqualToConstant:PPSpaceXL].active = YES;
+    }
+    [self addSubview:line];
+    CGFloat inset = example ? PPSpaceMD : PPSpaceSM;
+    CGFloat rowHeight = example ? 60 : kPPSearchControlHeight;
+    NSLayoutConstraint *preferredHeight = [self.heightAnchor constraintEqualToConstant:rowHeight];
+    preferredHeight.priority = UILayoutPriorityDefaultLow;
+    [NSLayoutConstraint activateConstraints:@[
+        preferredHeight,
+        [self.heightAnchor constraintGreaterThanOrEqualToConstant:rowHeight],
+        [_symbolView.widthAnchor constraintEqualToConstant:PPButtonHeightXS],
+        [_symbolView.heightAnchor constraintEqualToAnchor:_symbolView.widthAnchor],
+        [line.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:inset],
+        [line.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-inset],
+        [line.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+        [line.topAnchor constraintGreaterThanOrEqualToAnchor:self.topAnchor constant:PPSpaceSM]
+    ]];
+    return self;
+}
+
+- (void)showSymbol:(NSString *)name tint:(UIColor *)tint
+{
+    self.symbol = [UIImage systemImageNamed:name];
+    self.symbolTint = tint;
+    [self refreshAppearance];
+}
+
+- (void)applyExampleTitle:(NSString *)title
+                  symbol:(NSString *)symbol
+                    tint:(UIColor *)tint
+      accessibilityValue:(nullable NSString *)accessibilityValue
+                animated:(BOOL)animated
+                   delay:(NSTimeInterval)delay
+{
+    NSString *safeTitle = title ?: @"";
+    void (^applyContent)(void) = ^{
+        self.nameLabel.text = safeTitle;
+        self.accessibilityLabel = safeTitle;
+        self.accessibilityValue = accessibilityValue;
+        [self showSymbol:symbol tint:tint];
+    };
+
+    NSUInteger generation = ++self.contentGeneration;
+    if (!animated || UIAccessibilityIsReduceMotionEnabled() || UIAccessibilityIsVoiceOverRunning() || UIAccessibilityIsSwitchControlRunning()) {
+        [self.nameLabel.layer removeAllAnimations];
+        [self.symbolView.layer removeAllAnimations];
+        self.nameLabel.alpha = 1.0;
+        self.symbolView.alpha = 1.0;
+        self.nameLabel.transform = CGAffineTransformIdentity;
+        self.symbolView.transform = CGAffineTransformIdentity;
+        applyContent();
+        return;
+    }
+
+    [UIView animateWithDuration:0.14
+                          delay:delay
+                        options:UIViewAnimationOptionBeginFromCurrentState |
+                                UIViewAnimationOptionAllowUserInteraction |
+                                UIViewAnimationOptionCurveEaseOut
+                     animations:^{
+        self.nameLabel.alpha = 0.0;
+        self.symbolView.alpha = 0.0;
+        self.nameLabel.transform = CGAffineTransformMakeTranslation(0.0, 3.0);
+        self.symbolView.transform = CGAffineTransformMakeTranslation(0.0, 3.0);
+    } completion:^(__unused BOOL finished) {
+        if (generation != self.contentGeneration) return;
+        applyContent();
+        [UIView animateWithDuration:0.22
+                              delay:0.0
+                            options:UIViewAnimationOptionBeginFromCurrentState |
+                                    UIViewAnimationOptionAllowUserInteraction |
+                                    UIViewAnimationOptionCurveEaseOut
+                         animations:^{
+            self.nameLabel.alpha = 1.0;
+            self.symbolView.alpha = 1.0;
+            self.nameLabel.transform = CGAffineTransformIdentity;
+            self.symbolView.transform = CGAffineTransformIdentity;
+        } completion:nil];
+    }];
+}
+
+- (void)setSelected:(BOOL)selected
+{
+    [super setSelected:selected];
+    [self refreshAppearance];
+}
+
+- (void)setHighlighted:(BOOL)highlighted
+{
+    [super setHighlighted:highlighted];
+    self.alpha = highlighted ? 0.68 : 1;
+}
+
+- (void)refreshAppearance
+{
+    UIColor *tint = self.isSelected ? UIColor.ppAccentText : self.symbolTint;
+    self.symbolView.image = self.isSelected ? [UIImage systemImageNamed:@"checkmark.circle.fill"] : self.symbol;
+    self.symbolView.tintColor = tint;
+    self.symbolView.backgroundColor = [tint colorWithAlphaComponent:0.10];
+    self.backgroundColor = self.isSelected ? UIColor.ppSoftRose : UIColor.clearColor;
+    self.accessibilityTraits = UIAccessibilityTraitButton | (self.isSelected ? UIAccessibilityTraitSelected : 0);
+}
+
+@end
+
 @interface PPSearchViewController ()
 <UITextFieldDelegate,
+UIGestureRecognizerDelegate,
 UICollectionViewDelegate,
 UICollectionViewDelegateFlowLayout,
 PPPinterestLayoutDelegate,
@@ -243,6 +409,7 @@ PHPickerViewControllerDelegate>
 @property (nonatomic, strong) UILabel *heroTitleLabel;
 @property (nonatomic, strong) UILabel *heroSubtitleLabel;
 @property (nonatomic, strong) UIScrollView *segmentScrollView;
+@property (nonatomic, strong) UIButton *scopeMenuButton;
 @property (nonatomic, strong) UIStackView *segmentButtonsStackView;
 @property (nonatomic, copy) NSArray<UIButton *> *segmentButtons;
 @property (nonatomic, strong) UIStackView *metaStackView;
@@ -257,17 +424,34 @@ PHPickerViewControllerDelegate>
 @property (nonatomic, strong) UIView *segmentGlassView;
 @property (nonatomic, strong) UIButton *searchSourceRetryButton;
 @property (nonatomic, assign) NSInteger lastRevealedSegment;
+@property (nonatomic, weak) UIButton *scopeToKeepVisible;
 @property (nonatomic, assign) BOOL searchCachePartial;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, PPUniversalCellViewModel *> *resultModelsByIdentity;
 
-@property (nonatomic, strong) UIView *emptyStateView;
+@property (nonatomic, strong) UIScrollView *emptyStateView;
+@property (nonatomic, strong) UIStackView *emptyContentStack;
+@property (nonatomic, copy) NSArray<UIStackView *> *scopeRows;
+@property (nonatomic, copy) NSArray<PPSearchChoiceButton *> *discoveryScopes;
+@property (nonatomic, strong) UILabel *examplesHeading;
+@property (nonatomic, strong) UILabel *examplesContextLabel;
+@property (nonatomic, strong) UIButton *examplesShuffleButton;
+@property (nonatomic, strong) UIButton *showAllMatchesButton;
 @property (nonatomic, strong) UIImageView *emptyStateIconView;
 @property (nonatomic, strong) UILabel *emptyTitleLabel;
 @property (nonatomic, strong) UILabel *emptySubtitleLabel;
 @property (nonatomic, strong) UIStackView *discoveryActionsStack;
-@property (nonatomic, copy) NSArray<UIButton *> *discoveryButtons;
+@property (nonatomic, copy) NSArray<PPSearchChoiceButton *> *discoveryButtons;
 @property (nonatomic, strong) UIButton *searchRecoveryButton;
-@property (nonatomic, strong) NSArray<NSString *> *discoveryQueries;
+@property (nonatomic, copy) NSArray<NSDictionary *> *discoverySuggestionPool;
+@property (nonatomic, copy) NSArray<NSDictionary *> *discoveryVisibleSuggestions;
+@property (nonatomic, copy) NSArray<NSString *> *lastDiscoveryPageIdentifiers;
+@property (nonatomic, assign) NSInteger lastDiscoveryPageSegment;
+@property (nonatomic, strong) NSTimer *discoveryRotationTimer;
+@property (nonatomic, strong, nullable) PPPetProfile *discoveryPetProfile;
+@property (nonatomic, strong, nullable) PPPetProfile *activePetProfile;
+@property (nonatomic, assign) NSInteger activePetCategoryID;
+@property (nonatomic, assign) NSInteger discoveryPoolGeneration;
+@property (nonatomic, assign) NSInteger petProfileRequestGeneration;
 @property (nonatomic, assign) BOOL imageSearchFailed;
 @property (nonatomic, strong) UIView *searchProgressTrack;
 @property (nonatomic, strong) CALayer *searchProgressSegment;
@@ -298,6 +482,7 @@ PHPickerViewControllerDelegate>
 @property (nonatomic, copy) NSArray<NSDictionary *> *imageSearchRawResults;
 @property (nonatomic, copy) NSArray<PPUniversalCellViewModel *> *imageSearchAllResults;
 @property (nonatomic, strong) dispatch_queue_t searchQueue;
+@property (nonatomic, strong) dispatch_queue_t discoveryQueue;
 @property (nonatomic, copy, nullable) dispatch_block_t pendingDebounceBlock;
 @property (nonatomic, assign) BOOL pendingSearchFieldFocus;
 @property (nonatomic, assign) BOOL previousIQKeyboardManagerEnabled;
@@ -306,8 +491,8 @@ PHPickerViewControllerDelegate>
 
 @property (nonatomic, strong) NSLayoutConstraint *segmentRowTopExpandedConstraint;
 @property (nonatomic, strong) NSLayoutConstraint *segmentRowTopCollapsedConstraint;
-@property (nonatomic, strong) NSLayoutConstraint *heroBottomConstraint;
-@property (nonatomic, strong) NSLayoutConstraint *searchBarBottomConstraint;
+@property (nonatomic, strong) NSLayoutConstraint *resultsTopConstraint;
+@property (nonatomic, strong) NSLayoutConstraint *discoveryTopConstraint;
 @property (nonatomic, strong) NSLayoutConstraint *emptyStateCenterYConstraint;
 @property (nonatomic, assign) BOOL isHeroCollapsed;
 @property (nonatomic, strong) UIButton *heroCollapseToggleButton;
@@ -330,6 +515,11 @@ PHPickerViewControllerDelegate>
     self.lastRevealedSegment = NSNotFound;
     self.resultModelsByIdentity = [NSMutableDictionary dictionary];
     self.searchQueue = dispatch_queue_create("com.purepets.search.controller", DISPATCH_QUEUE_SERIAL);
+    self.discoveryQueue = dispatch_queue_create("com.purepets.search.discovery", DISPATCH_QUEUE_SERIAL);
+    self.discoverySuggestionPool = @[];
+    self.discoveryVisibleSuggestions = @[];
+    self.lastDiscoveryPageIdentifiers = @[];
+    self.lastDiscoveryPageSegment = NSIntegerMin;
 
     [self setupBackdrop];
     [self setupNavigation];
@@ -343,18 +533,23 @@ PHPickerViewControllerDelegate>
     [self setupImageSearchLoadingState];
     [self pp_updateSearchLayering];
     [self warmUpSearchCacheIfNeeded];
+    [self pp_refreshSelectedPetProfile];
     [self updateHeaderStateAnimated:NO];
     [self updateEmptyState];
     [self pp_setRootBottomNavigationHidden:YES animated:NO];
 
     UITapGestureRecognizer *dismissTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(pp_dismissKeyboard)];
     dismissTap.cancelsTouchesInView = NO;
+    dismissTap.delegate = self;
     [self.view addGestureRecognizer:dismissTap];
 
-    self.pendingSearchFieldFocus = NO;
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_searchMotionSettingsChanged) name:UIAccessibilityReduceMotionStatusDidChangeNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_searchMotionSettingsChanged) name:UIApplicationDidBecomeActiveNotification object:nil];
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_searchMotionSettingsChanged) name:UIApplicationWillResignActiveNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_stopDiscoveryRotationTimer) name:UIApplicationWillResignActiveNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_searchMotionSettingsChanged) name:UIAccessibilityVoiceOverStatusDidChangeNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_searchMotionSettingsChanged) name:UIAccessibilityReduceMotionStatusDidChangeNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_searchMotionSettingsChanged) name:UIAccessibilitySwitchControlStatusDidChangeNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_refreshSelectedPetProfile) name:PPPetProfileManagerDidChangeNotification object:nil];
 }
 
 - (void)viewDidAppear:(BOOL)animated
@@ -369,6 +564,7 @@ PHPickerViewControllerDelegate>
     [[NovaAmbientAssistantCoordinator sharedCoordinator] screenDidAppearInViewController:self
                                                                                  screen:@"search"];
     [self pp_activatePendingSearchFieldFocusIfPossible];
+    [self pp_updateDiscoveryRotationTimer];
     if (self.imageSearchLoadingVisible) {
         [self pp_startImageSearchLoadingAnimations];
     }
@@ -389,6 +585,7 @@ PHPickerViewControllerDelegate>
 {
     [super viewWillDisappear:animated];
     self.searchPresentationVisible = NO;
+    [self pp_stopDiscoveryRotationTimer];
     [self pp_updateSearchProgress];
     [[self pp_searchTextField] resignFirstResponder];
     [[NovaAmbientAssistantCoordinator sharedCoordinator] hideNova];
@@ -424,9 +621,18 @@ PHPickerViewControllerDelegate>
 - (void)viewDidLayoutSubviews
 {
     [super viewDidLayoutSubviews];
+    [self pp_updateScopeColumns];
     [self pp_updateSearchProgress];
     [self pp_updateSearchLayering];
-    if (self.lastRevealedSegment == NSNotFound) [self pp_updateSegmentButtonsSelectionAnimated:NO];
+    if (!self.heroCardView.hidden && self.lastRevealedSegment == NSNotFound) {
+        [self pp_updateSegmentButtonsSelectionAnimated:NO];
+    }
+    UIButton *scope = self.scopeToKeepVisible;
+    self.scopeToKeepVisible = nil;
+    if (scope && !self.heroCardView.hidden && scope.tag == self.selectedSearchSegment &&
+        !self.segmentScrollView.isTracking && !self.segmentScrollView.isDecelerating) {
+        [self pp_scrollSegmentButtonIntoView:scope animated:NO];
+    }
 }
 
 - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection
@@ -435,6 +641,7 @@ PHPickerViewControllerDelegate>
     if (previousTraitCollection &&
         ![previousTraitCollection.preferredContentSizeCategory isEqualToString:self.traitCollection.preferredContentSizeCategory]) {
         self.pinterestLayout.columnCount = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory) ? 1 : 0;
+        self.lastRevealedSegment = NSNotFound;
         [self.collectionView.collectionViewLayout invalidateLayout];
     }
     if (@available(iOS 13.0, *)) {
@@ -452,6 +659,7 @@ PHPickerViewControllerDelegate>
 
 - (void)dealloc
 {
+    [self pp_stopDiscoveryRotationTimer];
     if (self.pendingDebounceBlock) {
         dispatch_block_cancel(self.pendingDebounceBlock);
         self.pendingDebounceBlock = nil;
@@ -853,6 +1061,16 @@ PHPickerViewControllerDelegate>
     [self.view endEditing:YES];
 }
 
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch
+{
+    // Let the field handle caret positioning and let search buttons own focus changes.
+    if ([touch.view isDescendantOfView:self.collectionView]) return YES;
+    for (UIView *view = touch.view; view && view != self.view; view = view.superview) {
+        if ([view isKindOfClass:UIControl.class]) return NO;
+    }
+    return YES;
+}
+
 - (void)setupSearch
 {
     UIView *container = [UIView new];
@@ -860,10 +1078,12 @@ PHPickerViewControllerDelegate>
     container.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     container.backgroundColor = UIColor.ppBackground;
 
-    UIView *chrome = [UIView new];
+    UIControl *chrome = [UIControl new];
     chrome.translatesAutoresizingMaskIntoConstraints = NO;
     chrome.backgroundColor = UIColor.ppSurface;
-    chrome.layer.cornerRadius = 18.0;
+    chrome.isAccessibilityElement = NO;
+    [chrome addTarget:self action:@selector(focusSearchField) forControlEvents:UIControlEventTouchUpInside];
+    chrome.layer.cornerRadius = PPCornerMedium;
     chrome.layer.cornerCurve = kCACornerCurveContinuous;
     chrome.layer.borderWidth = 1.0;
     [chrome pp_setBorderColor:UIColor.ppSurfaceBorder];
@@ -904,11 +1124,6 @@ PHPickerViewControllerDelegate>
     UIImageSymbolConfiguration *cameraConfig = [UIImageSymbolConfiguration configurationWithPointSize:23 weight:UIImageSymbolWeightMedium];
     [camera setImage:[UIImage systemImageNamed:@"camera.viewfinder" withConfiguration:cameraConfig] forState:UIControlStateNormal];
     camera.tintColor = UIColor.ppAccentText;
-    camera.backgroundColor = [UIColor.ppAccentText colorWithAlphaComponent:0.075];
-    camera.layer.cornerRadius = 12.0;
-    camera.layer.cornerCurve = kCACornerCurveContinuous;
-    camera.layer.borderWidth = 1.0;
-    [camera pp_setBorderColor:[UIColor.ppAccentText colorWithAlphaComponent:0.12]];
     camera.accessibilityLabel = kLang(@"ImageSearchButtonAccessibilityLabel");
     camera.accessibilityHint = kLang(@"ImageSearchButtonAccessibilityHint");
     camera.accessibilityIdentifier = @"pp.search.photo";
@@ -942,16 +1157,16 @@ PHPickerViewControllerDelegate>
         [icon.heightAnchor constraintEqualToConstant:22],
         [field.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:10],
         [field.trailingAnchor constraintEqualToAnchor:divider.leadingAnchor constant:-8],
-        [field.topAnchor constraintEqualToAnchor:chrome.topAnchor constant:8],
-        [field.bottomAnchor constraintEqualToAnchor:chrome.bottomAnchor constant:-8],
+        [field.topAnchor constraintEqualToAnchor:chrome.topAnchor constant:PPSpaceXS],
+        [field.bottomAnchor constraintEqualToAnchor:chrome.bottomAnchor constant:-PPSpaceXS],
         [divider.trailingAnchor constraintEqualToAnchor:camera.leadingAnchor],
         [divider.centerYAnchor constraintEqualToAnchor:chrome.centerYAnchor],
         [divider.widthAnchor constraintEqualToConstant:1],
         [divider.heightAnchor constraintEqualToConstant:26],
         [camera.trailingAnchor constraintEqualToAnchor:chrome.trailingAnchor constant:-4],
         [camera.centerYAnchor constraintEqualToAnchor:chrome.centerYAnchor],
-        [camera.widthAnchor constraintEqualToConstant:44],
-        [camera.heightAnchor constraintEqualToConstant:44]
+        [camera.widthAnchor constraintEqualToConstant:48],
+        [camera.heightAnchor constraintEqualToConstant:48]
     ]];
     self.searchBarContainerView = container;
     self.searchFieldChromeView = chrome;
@@ -1037,16 +1252,55 @@ PHPickerViewControllerDelegate>
 
 - (void)pp_applyPremiumHeroBackgroundStyle
 {
-    [self.searchFieldChromeView pp_setBorderColor:(self.searchTextField.isFirstResponder
-                                                  ? UIColor.ppAccentText : UIColor.ppSurfaceBorder)];
+    BOOL focused = self.searchTextField.isFirstResponder;
+    self.searchFieldIconView.tintColor = focused ? UIColor.ppAccentText : UIColor.ppTextSecondary;
+    [self.searchFieldChromeView pp_setBorderColor:focused ? UIColor.ppAccentText : UIColor.ppSurfaceBorder];
+}
+
+- (UIButton *)pp_makeScopeMenuButton
+{
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    [button setImage:[UIImage systemImageNamed:@"line.3.horizontal.decrease.circle"] forState:UIControlStateNormal];
+    button.tintColor = UIColor.ppTextPrimary;
+    button.backgroundColor = UIColor.ppSurface;
+    PPApplyContinuousCorners(button, PPCornerSmall);
+    button.accessibilityLabel = kLang(@"AllCategories");
+    button.accessibilityIdentifier = @"pp.search.categories";
+    button.showsMenuAsPrimaryAction = YES;
+    [button.widthAnchor constraintEqualToConstant:PPTouchTargetMin].active = YES;
+    [button.heightAnchor constraintEqualToConstant:PPTouchTargetMin].active = YES;
+
+    // Resolve the live badges when the menu opens, including after a partial retry.
+    __weak typeof(self) weakSelf = self;
+    UIDeferredMenuElement *choices = [UIDeferredMenuElement elementWithUncachedProvider:^(void (^completion)(NSArray<UIMenuElement *> *)) {
+        NSMutableArray<UIAction *> *items = [NSMutableArray array];
+        for (UIButton *scope in weakSelf.segmentButtons) {
+            NSString *title = scope.accessibilityLabel;
+            UILabel *count = [weakSelf pp_segmentCountLabelForButton:scope];
+            if (!count.hidden && count.text.length) {
+                title = [NSString stringWithFormat:@"%@ (%@)", title, count.text];
+            }
+            UIAction *action = [UIAction actionWithTitle:title image:[weakSelf pp_segmentIconViewForButton:scope].image
+                                              identifier:nil handler:^(__unused UIAction *action) {
+                [weakSelf segmentBadgeTapped:scope];
+            }];
+            action.state = scope.isSelected ? UIMenuElementStateOn : UIMenuElementStateOff;
+            [items addObject:action];
+        }
+        completion(items);
+    }];
+    button.menu = [UIMenu menuWithChildren:@[choices]];
+    return button;
 }
 
 - (void)setupHeroHeader
 {
-    // A single persistent scope rail, with measured counts rather than
-    // decorative pills. At large text sizes it scrolls instead of shrinking.
-    UIView *header = [UIView new];
+    // Give the result filters their own vertical overflow at very large text sizes.
+    UIScrollView *header = [UIScrollView new];
     header.translatesAutoresizingMaskIntoConstraints = NO;
+    header.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    header.directionalLockEnabled = YES;
+    header.delaysContentTouches = NO;
     header.backgroundColor = UIColor.ppBackground;
     header.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     UIScrollView *scroller = [UIScrollView new];
@@ -1065,7 +1319,7 @@ PHPickerViewControllerDelegate>
     rail.axis = UILayoutConstraintAxisHorizontal;
     rail.alignment = UIStackViewAlignmentFill;
     rail.distribution = UIStackViewDistributionFill;
-    rail.spacing = 7;
+    rail.spacing = PPSpaceXS;
     rail.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     [scroller addSubview:rail];
 
@@ -1122,7 +1376,12 @@ PHPickerViewControllerDelegate>
     retryHeight.active = YES;
     retry.hidden = YES;
     self.searchSourceRetryButton = retry;
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[scroller,seam,track,status,retry]];
+    self.scopeMenuButton = [self pp_makeScopeMenuButton];
+    UIStackView *filters = [[UIStackView alloc] initWithArrangedSubviews:@[scroller, self.scopeMenuButton]];
+    filters.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    filters.alignment = UIStackViewAlignmentCenter;
+    filters.spacing = PPSpaceSM;
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[filters,seam,track,status,retry]];
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 4;
@@ -1131,16 +1390,26 @@ PHPickerViewControllerDelegate>
 
     NSLayoutConstraint *equalWidth = [rail.widthAnchor constraintEqualToAnchor:scroller.frameLayoutGuide.widthAnchor];
     equalWidth.priority = UILayoutPriorityDefaultHigh;
+    NSLayoutConstraint *fitHeader = [header.heightAnchor constraintEqualToAnchor:stack.heightAnchor constant:PPSpaceXS];
+    fitHeader.priority = UILayoutPriorityDefaultHigh - 1;
+    NSLayoutConstraint *headerLimit = [header.heightAnchor constraintLessThanOrEqualToAnchor:self.view.safeAreaLayoutGuide.heightAnchor multiplier:0.32];
+    headerLimit.priority = 998;
+    NSLayoutConstraint *fitRail = [scroller.heightAnchor constraintEqualToConstant:PPButtonHeightMD];
+    fitRail.priority = UILayoutPriorityDefaultLow;
     NSLayoutConstraint *trackHeight = [track.heightAnchor constraintEqualToConstant:3];
     trackHeight.priority = 999; // UIStackView may collapse a hidden track.
     [NSLayoutConstraint activateConstraints:@[
         [header.topAnchor constraintEqualToAnchor:self.searchBarContainerView.bottomAnchor],
         [header.leadingAnchor constraintEqualToAnchor:self.searchBarContainerView.leadingAnchor],
         [header.trailingAnchor constraintEqualToAnchor:self.searchBarContainerView.trailingAnchor],
-        [stack.topAnchor constraintEqualToAnchor:header.topAnchor],
-        [stack.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:kPPSearchHorizontalInset],
-        [stack.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-kPPSearchHorizontalInset],
-        [stack.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-4],
+        [stack.topAnchor constraintEqualToAnchor:header.contentLayoutGuide.topAnchor],
+        [stack.leadingAnchor constraintEqualToAnchor:header.contentLayoutGuide.leadingAnchor constant:kPPSearchHorizontalInset],
+        [stack.trailingAnchor constraintEqualToAnchor:header.contentLayoutGuide.trailingAnchor constant:-kPPSearchHorizontalInset],
+        [stack.bottomAnchor constraintEqualToAnchor:header.contentLayoutGuide.bottomAnchor constant:-PPSpaceXS],
+        [stack.widthAnchor constraintEqualToAnchor:header.frameLayoutGuide.widthAnchor constant:-2*kPPSearchHorizontalInset],
+        [header.heightAnchor constraintGreaterThanOrEqualToConstant:PPTouchTargetMin],
+        headerLimit,
+        fitHeader,
         [seam.heightAnchor constraintEqualToConstant:1.0 / MAX(UIScreen.mainScreen.scale,1)],
         trackHeight,
         [rail.topAnchor constraintEqualToAnchor:scroller.contentLayoutGuide.topAnchor],
@@ -1149,10 +1418,11 @@ PHPickerViewControllerDelegate>
         [rail.trailingAnchor constraintEqualToAnchor:scroller.contentLayoutGuide.trailingAnchor],
         [rail.heightAnchor constraintEqualToAnchor:scroller.frameLayoutGuide.heightAnchor],
         [rail.widthAnchor constraintGreaterThanOrEqualToAnchor:scroller.frameLayoutGuide.widthAnchor],
-        [scroller.heightAnchor constraintGreaterThanOrEqualToConstant:48],
+        [scroller.heightAnchor constraintGreaterThanOrEqualToConstant:PPButtonHeightMD],
+        fitRail,
         equalWidth
     ]];
-    self.heroCardView = header; // Compatibility anchor for existing collection layout.
+    self.heroCardView = header;
     self.segmentScrollView = scroller;
     self.segmentButtonsStackView = rail;
     self.segmentButtons = buttons.copy;
@@ -1186,8 +1456,14 @@ PHPickerViewControllerDelegate>
     if (@available(iOS 15.0, *)) bottom = self.view.keyboardLayoutGuide.topAnchor;
     NSLayoutConstraint *bottomConstraint = [collection.bottomAnchor constraintEqualToAnchor:bottom];
     bottomConstraint.priority = 999;
+    self.resultsTopConstraint = [collection.topAnchor constraintEqualToAnchor:self.heroCardView.bottomAnchor constant:PPSpaceSM];
+    self.discoveryTopConstraint = [collection.topAnchor constraintEqualToAnchor:self.searchBarContainerView.bottomAnchor];
+    // Let the filters scroll before they consume the last reachable result row.
+    NSLayoutConstraint *minimumViewport = [collection.heightAnchor constraintGreaterThanOrEqualToConstant:kPPSearchControlHeight];
+    minimumViewport.priority = 997;
     [NSLayoutConstraint activateConstraints:@[
-        [collection.topAnchor constraintEqualToAnchor:self.heroCardView.bottomAnchor constant:8],
+        self.resultsTopConstraint,
+        minimumViewport,
         [collection.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
         [collection.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
         [collection.heightAnchor constraintGreaterThanOrEqualToConstant:0],
@@ -1273,89 +1549,204 @@ PHPickerViewControllerDelegate>
     [self pp_updateSegmentButtonsSelectionAnimated:NO];
 }
 
+- (UIStackView *)pp_discoveryGroup
+{
+    UIStackView *group = [UIStackView new];
+    group.axis = UILayoutConstraintAxisVertical;
+    group.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    group.backgroundColor = UIColor.ppSurface;
+    group.layoutMarginsRelativeArrangement = YES;
+    group.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(PPSpaceSM, PPSpaceSM, PPSpaceSM, PPSpaceSM);
+    PPApplyContinuousCorners(group, PPCornerCard);
+    return group;
+}
+
+- (UIStackView *)pp_makeDiscoveryActions
+{
+    UIStackView *categories = [self pp_discoveryGroup];
+    NSMutableArray<PPSearchChoiceButton *> *scopes = [NSMutableArray array];
+    NSMutableArray<UIStackView *> *rows = [NSMutableArray array];
+    for (NSDictionary *descriptor in [self pp_searchSegmentDescriptors]) {
+        PPSearchChoiceButton *scope = [[PPSearchChoiceButton alloc] initWithExample:NO];
+        scope.tag = [descriptor[@"segment"] integerValue];
+        scope.nameLabel.text = descriptor[@"title"];
+        scope.accessibilityLabel = scope.nameLabel.text;
+        scope.accessibilityHint = kLang(@"a11y_search_segment");
+        [scope showSymbol:descriptor[@"icon"] tint:descriptor[@"tint"]];
+        [scope addTarget:self action:@selector(segmentBadgeTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [scopes addObject:scope];
+        if (scope.tag == PPSearchSegmentAll) {
+            [categories addArrangedSubview:scope];
+            [categories setCustomSpacing:PPSpaceXS afterView:scope];
+            continue;
+        }
+        if (!rows.count || rows.lastObject.arrangedSubviews.count == 2) {
+            UIStackView *pair = [UIStackView new];
+            pair.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+            pair.spacing = PPSpaceXS;
+            pair.distribution = UIStackViewDistributionFillEqually;
+            [categories addArrangedSubview:pair];
+            [rows addObject:pair];
+        }
+        [rows.lastObject addArrangedSubview:scope];
+    }
+    self.scopeRows = rows.copy;
+    self.discoveryScopes = scopes.copy;
+
+    UILabel *heading = [UILabel new];
+    heading.textColor = UIColor.ppTextPrimary;
+    heading.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle3]
+                    scaledFontForFont:([GM boldFontWithSize:PPFontTitle3] ?: [UIFont boldSystemFontOfSize:20])];
+    heading.adjustsFontForContentSizeCategory = YES;
+    heading.textAlignment = Language.alignmentForCurrentLanguage;
+    heading.numberOfLines = 0;
+    heading.accessibilityTraits = UIAccessibilityTraitHeader;
+    self.examplesHeading = heading;
+
+    UIStackView *headingRow = [UIStackView new];
+    headingRow.axis = UILayoutConstraintAxisHorizontal;
+    headingRow.alignment = UIStackViewAlignmentCenter;
+    headingRow.spacing = PPSpaceSM;
+    headingRow.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    [heading setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [heading setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [headingRow addArrangedSubview:heading];
+
+    UIButton *shuffle = [UIButton buttonWithType:UIButtonTypeSystem];
+    UIImageSymbolConfiguration *shuffleConfig = [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightSemibold];
+    [shuffle setImage:[UIImage systemImageNamed:@"shuffle" withConfiguration:shuffleConfig] forState:UIControlStateNormal];
+    shuffle.tintColor = UIColor.ppAccentText;
+    shuffle.accessibilityLabel = kLang(@"SearchDockShuffleExamples");
+    shuffle.accessibilityHint = kLang(@"SearchDockShuffleExamplesHint");
+    shuffle.accessibilityIdentifier = @"pp.search.shuffleSuggestions";
+    [shuffle addTarget:self action:@selector(pp_shuffleDiscoverySuggestions) forControlEvents:UIControlEventTouchUpInside];
+    [shuffle.widthAnchor constraintEqualToConstant:PPButtonHeightLG].active = YES;
+    [shuffle.heightAnchor constraintEqualToConstant:PPButtonHeightLG].active = YES;
+    [headingRow addArrangedSubview:shuffle];
+    self.examplesShuffleButton = shuffle;
+
+    UILabel *context = [UILabel new];
+    context.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleCaption1]
+                    scaledFontForFont:([GM MidFontWithSize:PPFontCaption1] ?: [UIFont systemFontOfSize:12])];
+    context.adjustsFontForContentSizeCategory = YES;
+    context.textColor = UIColor.ppTextSecondary;
+    context.textAlignment = Language.alignmentForCurrentLanguage;
+    context.numberOfLines = 1;
+    context.lineBreakMode = NSLineBreakByTruncatingTail;
+    context.isAccessibilityElement = YES;
+    context.accessibilityIdentifier = @"pp.search.exampleContext";
+    context.hidden = YES;
+    self.examplesContextLabel = context;
+
+    UIStackView *headingBlock = [[UIStackView alloc] initWithArrangedSubviews:@[headingRow, context]];
+    headingBlock.axis = UILayoutConstraintAxisVertical;
+    headingBlock.spacing = PPSpaceXS;
+    headingBlock.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+
+    UIStackView *examples = [self pp_discoveryGroup];
+    examples.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(PPSpaceXS, PPSpaceXS, PPSpaceXS, PPSpaceXS);
+    NSMutableArray<PPSearchChoiceButton *> *buttons = [NSMutableArray array];
+    for (NSInteger index = 0; index < 3; index++) {
+        if (index > 0) {
+            UIView *separator = [UIView new];
+            separator.backgroundColor = UIColor.ppSurfaceBorder;
+            [separator.heightAnchor constraintEqualToConstant:1 / MAX(UIScreen.mainScreen.scale, 1)].active = YES;
+            [examples addArrangedSubview:separator];
+        }
+        PPSearchChoiceButton *button = [[PPSearchChoiceButton alloc] initWithExample:YES];
+        button.tag = index;
+        button.accessibilityIdentifier = [NSString stringWithFormat:@"pp.search.example.%ld", (long)index];
+        button.accessibilityHint = kLang(@"SearchDockExampleHint");
+        [button addTarget:self action:@selector(pp_searchExampleTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [examples addArrangedSubview:button];
+        [buttons addObject:button];
+    }
+    self.discoveryButtons = buttons.copy;
+    UIStackView *actions = [[UIStackView alloc] initWithArrangedSubviews:@[categories, headingBlock, examples]];
+    actions.axis = UILayoutConstraintAxisVertical;
+    actions.spacing = PPSpaceSM;
+    [actions setCustomSpacing:PPSpaceXL afterView:categories];
+    return actions;
+}
+
+- (void)pp_updateScopeColumns
+{
+    CGFloat width = CGRectGetWidth(self.emptyStateView.bounds);
+    if (width <= 0 || !self.heroCardView.hidden) return;
+    // Allow two lines for names such as the Arabic veterinary category.
+    CGFloat column = (width - 2 * (kPPSearchHorizontalInset + PPSpaceSM) - PPSpaceXS) / 2;
+    CGFloat labelWidth = column - PPButtonHeightXS - 3 * PPSpaceSM;
+    BOOL single = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory)
+        || labelWidth < 5 * self.discoveryScopes.firstObject.nameLabel.font.pointSize;
+    UILayoutConstraintAxis axis = single ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+    for (UIStackView *row in self.scopeRows) {
+        if (row.axis == axis) continue;
+        row.axis = axis;
+        row.distribution = single ? UIStackViewDistributionFill : UIStackViewDistributionFillEqually;
+    }
+}
+
+- (UIButton *)pp_recoveryButtonWithAction:(SEL)action identifier:(NSString *)identifier
+{
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    button.tintColor = UIColor.ppAccentText;
+    button.backgroundColor = UIColor.ppSurface;
+    PPApplyContinuousCorners(button, PPCorner16);
+    button.contentEdgeInsets = UIEdgeInsetsMake(PPSpaceMD, PPSpaceBase, PPSpaceMD, PPSpaceBase);
+    button.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody]
+                              scaledFontForFont:([GM boldFontWithSize:PPFontHeadline] ?: [UIFont boldSystemFontOfSize:17])];
+    button.titleLabel.adjustsFontForContentSizeCategory = YES;
+    button.titleLabel.numberOfLines = 0;
+    button.titleLabel.textAlignment = NSTextAlignmentCenter;
+    button.accessibilityIdentifier = identifier;
+    NSLayoutConstraint *height = [button.heightAnchor constraintGreaterThanOrEqualToConstant:PPButtonHeightLG];
+    height.priority = 999;
+    height.active = YES;
+    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    return button;
+}
+
 - (void)setupEmptyState
 {
-    // Idle discovery and empty/recovery share one scrollable, accessible
-    // surface. Nothing claims these examples are popular or in stock.
     UIScrollView *scroll = [UIScrollView new];
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
     scroll.backgroundColor = UIColor.ppBackground;
     scroll.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
     scroll.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
+    scroll.alwaysBounceVertical = YES;
     scroll.hidden = YES;
     scroll.accessibilityIdentifier = @"pp.search.recovery";
-    UIStackView *content = [[UIStackView alloc] init];
+    UIStackView *content = [UIStackView new];
     content.translatesAutoresizingMaskIntoConstraints = NO;
     content.axis = UILayoutConstraintAxisVertical;
-    content.alignment = UIStackViewAlignmentFill;
-    content.spacing = 10;
+    content.spacing = PPSpaceMD;
     UILabel *title = [UILabel new];
     title.numberOfLines = 0;
-    title.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle1]
-                  scaledFontForFont:([GM boldFontWithSize:27] ?: [UIFont boldSystemFontOfSize:27])];
+    title.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle2]
+                  scaledFontForFont:([GM boldFontWithSize:PPFontTitle2] ?: [UIFont boldSystemFontOfSize:22])];
     title.adjustsFontForContentSizeCategory = YES;
     title.textColor = UIColor.ppTextPrimary;
-    title.textAlignment = NSTextAlignmentNatural;
+    title.textAlignment = Language.alignmentForCurrentLanguage;
     title.accessibilityTraits = UIAccessibilityTraitHeader;
     UILabel *subtitle = [UILabel new];
     subtitle.numberOfLines = 0;
     subtitle.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody]
-                     scaledFontForFont:([GM MidFontWithSize:16] ?: [UIFont systemFontOfSize:16])];
+                     scaledFontForFont:([GM MidFontWithSize:PPFontBody] ?: [UIFont systemFontOfSize:16])];
     subtitle.adjustsFontForContentSizeCategory = YES;
     subtitle.textColor = UIColor.ppTextSecondary;
-    subtitle.textAlignment = NSTextAlignmentNatural;
+    subtitle.textAlignment = Language.alignmentForCurrentLanguage;
     [content addArrangedSubview:title];
     [content addArrangedSubview:subtitle];
-    [content setCustomSpacing:24 afterView:subtitle];
-
-    UIStackView *actions = [[UIStackView alloc] init];
-    actions.axis = UILayoutConstraintAxisVertical;
-    actions.alignment = UIStackViewAlignmentFill;
-    actions.spacing = 8;
-    UILabel *examples = [UILabel new];
-    examples.text = kLang(@"SearchDockExamples");
-    examples.textColor = UIColor.ppTextSecondary;
-    examples.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote]
-                     scaledFontForFont:([GM MidFontWithSize:14] ?: [UIFont systemFontOfSize:14])];
-    examples.adjustsFontForContentSizeCategory = YES;
-    examples.numberOfLines = 0;
-    examples.accessibilityTraits = UIAccessibilityTraitHeader;
-    [actions addArrangedSubview:examples];
-    NSMutableArray<UIButton *> *buttons = [NSMutableArray array];
-    for (NSInteger index=0; index<3; index++) {
-        UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
-        button.tag = index;
-        button.tintColor = UIColor.ppTextPrimary;
-        button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
-        button.contentEdgeInsets = UIEdgeInsetsMake(10, 14, 10, 14);
-        button.backgroundColor = UIColor.ppSurface;
-        button.layer.cornerRadius = 10;
-        button.layer.cornerCurve = kCACornerCurveContinuous;
-        button.layer.borderWidth = 1;
-        [button pp_setBorderColor:UIColor.ppSurfaceBorder];
-        button.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody]
-                                  scaledFontForFont:([GM MidFontWithSize:16] ?: [UIFont systemFontOfSize:16])];
-        button.titleLabel.adjustsFontForContentSizeCategory = YES;
-        button.titleLabel.numberOfLines = 0;
-        button.accessibilityIdentifier = [NSString stringWithFormat:@"pp.search.example.%ld",(long)index];
-        [button.heightAnchor constraintGreaterThanOrEqualToConstant:48].active = YES;
-        [button addTarget:self action:@selector(pp_searchExampleTapped:) forControlEvents:UIControlEventTouchUpInside];
-        [actions addArrangedSubview:button];
-        [buttons addObject:button];
-    }
-    [content addArrangedSubview:actions];
-    UIButton *recovery = [UIButton buttonWithType:UIButtonTypeSystem];
-    recovery.tintColor = UIColor.ppAccentText;
-    recovery.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
-    recovery.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody]
-                                scaledFontForFont:([GM boldFontWithSize:17] ?: [UIFont boldSystemFontOfSize:17])];
-    recovery.titleLabel.adjustsFontForContentSizeCategory = YES;
-    recovery.titleLabel.numberOfLines = 0;
-    recovery.accessibilityIdentifier = @"pp.search.recoveryAction";
-    [recovery.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
-    [recovery addTarget:self action:@selector(pp_searchRecoveryTapped) forControlEvents:UIControlEventTouchUpInside];
-    [content addArrangedSubview:recovery];
-
+    self.discoveryActionsStack = [self pp_makeDiscoveryActions];
+    self.showAllMatchesButton = [self pp_recoveryButtonWithAction:@selector(pp_showAllMatches)
+                                                     identifier:@"pp.search.showAll"];
+    [self.showAllMatchesButton setTitle:kLang(@"SearchDockShowAllMatches") forState:UIControlStateNormal];
+    self.showAllMatchesButton.backgroundColor = UIColor.ppSoftRose;
+    self.showAllMatchesButton.tintColor = UIColor.ppTextPrimary;
+    self.searchRecoveryButton = [self pp_recoveryButtonWithAction:@selector(pp_searchRecoveryTapped)
+                                                      identifier:@"pp.search.recoveryAction"];
+    [content addArrangedSubview:self.showAllMatchesButton];
+    [content addArrangedSubview:self.searchRecoveryButton];
     [scroll addSubview:content];
     [self.view addSubview:scroll];
     UILayoutGuide *guide = scroll.contentLayoutGuide;
@@ -1364,47 +1755,721 @@ PHPickerViewControllerDelegate>
         [scroll.leadingAnchor constraintEqualToAnchor:self.collectionView.leadingAnchor],
         [scroll.trailingAnchor constraintEqualToAnchor:self.collectionView.trailingAnchor],
         [scroll.bottomAnchor constraintEqualToAnchor:self.collectionView.bottomAnchor],
-        [content.topAnchor constraintEqualToAnchor:guide.topAnchor constant:24],
+        [content.topAnchor constraintEqualToAnchor:guide.topAnchor constant:PPSpaceBase],
         [content.leadingAnchor constraintEqualToAnchor:guide.leadingAnchor constant:kPPSearchHorizontalInset],
         [content.trailingAnchor constraintEqualToAnchor:guide.trailingAnchor constant:-kPPSearchHorizontalInset],
-        [content.bottomAnchor constraintEqualToAnchor:guide.bottomAnchor constant:-24],
+        [content.bottomAnchor constraintEqualToAnchor:guide.bottomAnchor constant:-PPSpaceXL],
         [content.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-2*kPPSearchHorizontalInset]
     ]];
     self.emptyStateView = scroll;
+    self.emptyContentStack = content;
     self.emptyTitleLabel = title;
     self.emptySubtitleLabel = subtitle;
-    self.discoveryActionsStack = actions;
-    self.discoveryButtons = buttons.copy;
-    self.searchRecoveryButton = recovery;
+}
+
+- (NSDictionary *)pp_discoveryCandidateWithIdentifier:(NSString *)identifier
+                                                title:(NSString *)title
+                                                query:(NSString *)query
+                                              segment:(PPSearchSegment)segment
+{
+    return @{
+        @"identifier": identifier ?: @"",
+        @"title": title ?: @"",
+        @"query": query ?: @"",
+        @"segment": @(segment),
+        @"available": @NO
+    };
+}
+
+- (NSArray<NSDictionary *> *)pp_generalDiscoveryCandidates
+{
+    return @[
+        [self pp_discoveryCandidateWithIdentifier:@"general.food" title:kLang(@"SearchDockGenericFood") query:kLang(@"SearchDockQueryFood") segment:PPSearchSegmentFood],
+        [self pp_discoveryCandidateWithIdentifier:@"general.treats" title:kLang(@"SearchDockGenericTreats") query:kLang(@"SearchDockQueryTreats") segment:PPSearchSegmentFood],
+        [self pp_discoveryCandidateWithIdentifier:@"general.wet-food" title:kLang(@"SearchDockGenericWetFood") query:kLang(@"SearchDockQueryWetFood") segment:PPSearchSegmentFood],
+        [self pp_discoveryCandidateWithIdentifier:@"general.dry-food" title:kLang(@"SearchDockGenericDryFood") query:kLang(@"SearchDockQueryDryFood") segment:PPSearchSegmentFood],
+        [self pp_discoveryCandidateWithIdentifier:@"general.toys" title:kLang(@"SearchDockGenericToys") query:kLang(@"SearchDockQueryToys") segment:PPSearchSegmentAccessories],
+        [self pp_discoveryCandidateWithIdentifier:@"general.litter" title:kLang(@"SearchDockGenericLitter") query:kLang(@"SearchDockQueryLitter") segment:PPSearchSegmentAccessories],
+        [self pp_discoveryCandidateWithIdentifier:@"general.collar" title:kLang(@"SearchDockGenericCollar") query:kLang(@"SearchDockQueryCollar") segment:PPSearchSegmentAccessories],
+        [self pp_discoveryCandidateWithIdentifier:@"general.carrier" title:kLang(@"SearchDockGenericCarrier") query:kLang(@"SearchDockQueryCarrier") segment:PPSearchSegmentAccessories],
+        [self pp_discoveryCandidateWithIdentifier:@"general.listings" title:kLang(@"SearchDockGenericListings") query:kLang(@"SearchDockQueryPets") segment:PPSearchSegmentAds],
+        [self pp_discoveryCandidateWithIdentifier:@"general.adoption" title:kLang(@"SearchDockGenericAdoption") query:kLang(@"SearchDockQueryAdoption") segment:PPSearchSegmentAds],
+        [self pp_discoveryCandidateWithIdentifier:@"general.lost-found" title:kLang(@"SearchDockGenericLostFound") query:kLang(@"SearchDockQueryLost") segment:PPSearchSegmentAds],
+        [self pp_discoveryCandidateWithIdentifier:@"general.for-sale" title:kLang(@"SearchDockGenericForSale") query:kLang(@"SearchDockQueryForSale") segment:PPSearchSegmentAds],
+        [self pp_discoveryCandidateWithIdentifier:@"general.vet" title:kLang(@"SearchDockGenericVet") query:kLang(@"SearchDockQueryVet") segment:PPSearchSegmentVeterinary],
+        [self pp_discoveryCandidateWithIdentifier:@"general.clinic" title:kLang(@"SearchDockGenericClinic") query:kLang(@"SearchDockQueryClinic") segment:PPSearchSegmentVeterinary],
+        [self pp_discoveryCandidateWithIdentifier:@"general.home-visit" title:kLang(@"SearchDockGenericHomeVisit") query:kLang(@"SearchDockQueryHomeVisit") segment:PPSearchSegmentVeterinary],
+        [self pp_discoveryCandidateWithIdentifier:@"general.vaccination" title:kLang(@"SearchDockGenericVaccination") query:kLang(@"SearchDockQueryVaccination") segment:PPSearchSegmentVeterinary],
+        [self pp_discoveryCandidateWithIdentifier:@"general.grooming" title:kLang(@"SearchDockGenericGrooming") query:kLang(@"SearchDockQueryGrooming") segment:PPSearchSegmentServices],
+        [self pp_discoveryCandidateWithIdentifier:@"general.training" title:kLang(@"SearchDockGenericTraining") query:kLang(@"SearchDockQueryTraining") segment:PPSearchSegmentServices],
+        [self pp_discoveryCandidateWithIdentifier:@"general.boarding" title:kLang(@"SearchDockGenericBoarding") query:kLang(@"SearchDockQueryBoarding") segment:PPSearchSegmentServices],
+        [self pp_discoveryCandidateWithIdentifier:@"general.walking" title:kLang(@"SearchDockGenericWalking") query:kLang(@"SearchDockQueryWalking") segment:PPSearchSegmentServices],
+        [self pp_discoveryCandidateWithIdentifier:@"general.medicine" title:kLang(@"SearchDockGenericMedicine") query:kLang(@"SearchDockQueryMedicine") segment:PPSearchSegmentMedicines],
+        [self pp_discoveryCandidateWithIdentifier:@"general.flea" title:kLang(@"SearchDockGenericFlea") query:kLang(@"SearchDockQueryFlea") segment:PPSearchSegmentMedicines],
+        [self pp_discoveryCandidateWithIdentifier:@"general.vitamins" title:kLang(@"SearchDockGenericVitamins") query:kLang(@"SearchDockQueryVitamin") segment:PPSearchSegmentMedicines],
+        [self pp_discoveryCandidateWithIdentifier:@"general.parasite" title:kLang(@"SearchDockGenericParasite") query:kLang(@"SearchDockQueryParasite") segment:PPSearchSegmentMedicines]
+    ];
+}
+
+- (NSString *)pp_petSpeciesKeyForProfile:(PPPetProfile *)pet
+{
+    NSString *rawName = [pet.categoryName isKindOfClass:NSString.class] ? pet.categoryName : @"";
+    NSString *normalized = [PPSearchHelper pp_normalizedSearchString:rawName];
+    if ([normalized containsString:@"cat"] || [normalized containsString:@"feline"] || [normalized containsString:@"قط"]) return @"cat";
+    if ([normalized containsString:@"dog"] || [normalized containsString:@"canine"] || [normalized containsString:@"كلب"] || [normalized containsString:@"كلاب"]) return @"dog";
+    if ([normalized containsString:@"bird"] || [normalized containsString:@"avian"] || [normalized containsString:@"طير"] || [normalized containsString:@"طيور"]) return @"bird";
+    if ([normalized containsString:@"fish"] || [normalized containsString:@"سمك"] || [normalized containsString:@"أسماك"] || [normalized containsString:@"اسماك"]) return @"fish";
+    if ([normalized containsString:@"rabbit"] || [normalized containsString:@"أرنب"] || [normalized containsString:@"ارنب"] || [normalized containsString:@"أرانب"] || [normalized containsString:@"ارانب"]) return @"rabbit";
+    if ([normalized containsString:@"camel"] || [normalized containsString:@"جمل"] || [normalized containsString:@"جمال"] || [normalized containsString:@"إبل"] || [normalized containsString:@"ابل"]) return @"camel";
+    if ([normalized containsString:@"horse"] || [normalized containsString:@"حصان"] || [normalized containsString:@"خيل"]) return @"horse";
+    if ([normalized containsString:@"sheep"] || [normalized containsString:@"غنم"] || [normalized containsString:@"أغنام"] || [normalized containsString:@"اغنام"] || [normalized containsString:@"خروف"]) return @"sheep";
+    if ([normalized containsString:@"deer"] || [normalized containsString:@"غزال"]) return @"deer";
+    if ([normalized containsString:@"falcon"] || [normalized containsString:@"صقر"] || [normalized containsString:@"صقور"]) return @"falcon";
+    return @"other";
+}
+
+- (NSString *)pp_petSpeciesNameForProfile:(PPPetProfile *)pet
+{
+    NSString *key = [self pp_petSpeciesKeyForProfile:pet];
+    NSDictionary<NSString *, NSString *> *localizationKeys = @{
+        @"cat": @"SearchDockSpeciesCats",
+        @"dog": @"SearchDockSpeciesDogs",
+        @"bird": @"SearchDockSpeciesBirds",
+        @"fish": @"SearchDockSpeciesFish",
+        @"rabbit": @"SearchDockSpeciesRabbits",
+        @"camel": @"SearchDockSpeciesCamels",
+        @"horse": @"SearchDockSpeciesHorses",
+        @"sheep": @"SearchDockSpeciesSheep",
+        @"deer": @"SearchDockSpeciesDeer",
+        @"falcon": @"SearchDockSpeciesFalcons"
+    };
+    NSString *localizedKey = localizationKeys[key];
+    NSString *localizedName = localizedKey.length ? kLang(localizedKey) : nil;
+    if (localizedName.length > 0) return localizedName;
+    if (pet.categoryName.length > 0) return pet.categoryName;
+    return kLang(@"SearchDockSpeciesPets");
+}
+
+- (NSString *)pp_petContextTextForProfile:(PPPetProfile *)pet
+{
+    if (!pet) return @"";
+    NSString *petName = [pet.name stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSString *breed = [pet.breed stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSString *species = [self pp_petSpeciesNameForProfile:pet];
+    NSString *descriptor = species;
+    if (breed.length > 0) {
+        UIUserInterfaceLayoutDirection direction =
+            [UIView userInterfaceLayoutDirectionForSemanticContentAttribute:Language.semanticAttributeForCurrentLanguage];
+        descriptor = direction == UIUserInterfaceLayoutDirectionRightToLeft
+            ? [NSString stringWithFormat:kLang(@"SearchDockPetDescriptorFormat"), species, breed]
+            : [NSString stringWithFormat:kLang(@"SearchDockPetDescriptorFormat"), breed, species];
+    }
+    if (petName.length > 0 && breed.length > 0) {
+        return [NSString stringWithFormat:kLang(@"SearchDockPetContextFormat"), petName, descriptor];
+    }
+    if (petName.length > 0) {
+        return [NSString stringWithFormat:kLang(@"SearchDockPetContextNameFormat"), petName];
+    }
+    return [NSString stringWithFormat:kLang(@"SearchDockPetContextSpeciesFormat"), descriptor];
+}
+
+- (PetCategory)pp_petAdCategoryForProfile:(PPPetProfile *)pet
+{
+    NSString *speciesKey = [self pp_petSpeciesKeyForProfile:pet];
+    if ([speciesKey isEqualToString:@"cat"]) return PetCategoryCats;
+    if ([speciesKey isEqualToString:@"dog"]) return PetCategoryDogs;
+    if ([speciesKey isEqualToString:@"bird"]) return PetCategoryBirds;
+    if ([speciesKey isEqualToString:@"fish"]) return PetCategoryFish;
+    if ([speciesKey isEqualToString:@"camel"]) return PetCategoryCamel;
+    if ([speciesKey isEqualToString:@"horse"]) return PetCategoryHorse;
+    if ([speciesKey isEqualToString:@"sheep"]) return PetCategorySheep;
+    if ([speciesKey isEqualToString:@"deer"]) return PetCategoryDeer;
+    if ([speciesKey isEqualToString:@"falcon"]) return PetCategoryFalcon;
+    return PetCategoryUnknown;
+}
+
+- (NSArray<NSDictionary *> *)pp_petDiscoveryCandidatesForProfile:(PPPetProfile *)pet
+{
+    if (!pet) return [self pp_generalDiscoveryCandidates];
+
+    NSString *species = [self pp_petSpeciesNameForProfile:pet];
+    NSString *speciesKey = [self pp_petSpeciesKeyForProfile:pet];
+    NSMutableArray<NSDictionary *> *candidates = [NSMutableArray array];
+
+    if (([speciesKey isEqualToString:@"cat"] || [speciesKey isEqualToString:@"dog"]) && pet.ageInMonths > 0) {
+        NSString *stage = nil;
+        NSString *query = nil;
+        if (pet.ageInMonths < 12) {
+            stage = kLang([speciesKey isEqualToString:@"cat"] ? @"SearchDockPetStageKitten" : @"SearchDockPetStagePuppy");
+            query = kLang([speciesKey isEqualToString:@"cat"] ? @"SearchDockQueryKittenFood" : @"SearchDockQueryPuppyFood");
+        } else if (pet.ageInMonths >= 84) {
+            stage = kLang(@"SearchDockPetStageSenior");
+            query = kLang(@"SearchDockQuerySeniorFood");
+        }
+        if (stage.length > 0 && query.length > 0) {
+            [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.food.age-stage"
+                                                                       title:[NSString stringWithFormat:kLang(@"SearchDockPetAgeFoodFormat"), stage]
+                                                                       query:query
+                                                                     segment:PPSearchSegmentFood]];
+        }
+    }
+
+    [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.food"
+                                                               title:[NSString stringWithFormat:kLang(@"SearchDockPetFoodFormat"), species]
+                                                               query:kLang(@"SearchDockQueryFood")
+                                                             segment:PPSearchSegmentFood]];
+    [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.treats"
+                                                               title:[NSString stringWithFormat:kLang(@"SearchDockPetTreatsFormat"), species]
+                                                               query:kLang(@"SearchDockQueryTreats")
+                                                             segment:PPSearchSegmentFood]];
+    [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.wet-food"
+                                                               title:[NSString stringWithFormat:kLang(@"SearchDockPetWetFoodFormat"), species]
+                                                               query:kLang(@"SearchDockQueryWetFood")
+                                                             segment:PPSearchSegmentFood]];
+    [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.dry-food"
+                                                               title:[NSString stringWithFormat:kLang(@"SearchDockPetDryFoodFormat"), species]
+                                                               query:kLang(@"SearchDockQueryDryFood")
+                                                             segment:PPSearchSegmentFood]];
+
+    [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.toys"
+                                                               title:[NSString stringWithFormat:kLang(@"SearchDockPetToysFormat"), species]
+                                                               query:kLang(@"SearchDockQueryToys")
+                                                             segment:PPSearchSegmentAccessories]];
+    if ([speciesKey isEqualToString:@"cat"]) {
+        [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.litter"
+                                                                   title:[NSString stringWithFormat:kLang(@"SearchDockPetLitterFormat"), species]
+                                                                   query:kLang(@"SearchDockQueryLitter")
+                                                                 segment:PPSearchSegmentAccessories]];
+    } else if ([speciesKey isEqualToString:@"dog"]) {
+        [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.collar"
+                                                                   title:[NSString stringWithFormat:kLang(@"SearchDockPetCollarFormat"), species]
+                                                                   query:kLang(@"SearchDockQueryCollar")
+                                                                 segment:PPSearchSegmentAccessories]];
+    } else if ([speciesKey isEqualToString:@"bird"]) {
+        [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.cage"
+                                                                   title:[NSString stringWithFormat:kLang(@"SearchDockPetCageFormat"), species]
+                                                                   query:kLang(@"SearchDockQueryCage")
+                                                                 segment:PPSearchSegmentAccessories]];
+    } else if ([speciesKey isEqualToString:@"fish"]) {
+        [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.aquarium"
+                                                                   title:[NSString stringWithFormat:kLang(@"SearchDockPetAquariumFormat"), species]
+                                                                   query:kLang(@"SearchDockQueryAquarium")
+                                                                 segment:PPSearchSegmentAccessories]];
+    } else if ([speciesKey isEqualToString:@"rabbit"]) {
+        [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.bedding"
+                                                                   title:[NSString stringWithFormat:kLang(@"SearchDockPetBeddingFormat"), species]
+                                                                   query:kLang(@"SearchDockQueryBedding")
+                                                                 segment:PPSearchSegmentAccessories]];
+    } else {
+        [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.accessories"
+                                                                   title:[NSString stringWithFormat:kLang(@"SearchDockPetAccessoriesFormat"), species]
+                                                                   query:kLang(@"SearchDockQueryAccessories")
+                                                                 segment:PPSearchSegmentAccessories]];
+    }
+    [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.carrier"
+                                                               title:[NSString stringWithFormat:kLang(@"SearchDockPetCarrierFormat"), species]
+                                                               query:kLang(@"SearchDockQueryCarrier")
+                                                             segment:PPSearchSegmentAccessories]];
+    [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.accessories"
+                                                               title:[NSString stringWithFormat:kLang(@"SearchDockPetAccessoriesFormat"), species]
+                                                               query:kLang(@"SearchDockQueryAccessories")
+                                                             segment:PPSearchSegmentAccessories]];
+
+    [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.vet"
+                                                               title:[NSString stringWithFormat:kLang(@"SearchDockPetVetFormat"), species]
+                                                               query:kLang(@"SearchDockQueryVet")
+                                                             segment:PPSearchSegmentVeterinary]];
+    [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.clinic"
+                                                               title:[NSString stringWithFormat:kLang(@"SearchDockPetClinicFormat"), species]
+                                                               query:kLang(@"SearchDockQueryClinic")
+                                                             segment:PPSearchSegmentVeterinary]];
+    [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.home-visit"
+                                                               title:[NSString stringWithFormat:kLang(@"SearchDockPetHomeVisitFormat"), species]
+                                                               query:kLang(@"SearchDockQueryHomeVisit")
+                                                             segment:PPSearchSegmentVeterinary]];
+    [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.vaccination"
+                                                               title:[NSString stringWithFormat:kLang(@"SearchDockPetVaccinationFormat"), species]
+                                                               query:kLang(@"SearchDockQueryVaccination")
+                                                             segment:PPSearchSegmentVeterinary]];
+
+    [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.grooming"
+                                                               title:[NSString stringWithFormat:kLang(@"SearchDockPetGroomingFormat"), species]
+                                                               query:kLang(@"SearchDockQueryGrooming")
+                                                             segment:PPSearchSegmentServices]];
+    [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.training"
+                                                               title:[NSString stringWithFormat:kLang(@"SearchDockPetTrainingFormat"), species]
+                                                               query:kLang(@"SearchDockQueryTraining")
+                                                             segment:PPSearchSegmentServices]];
+    [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.boarding"
+                                                               title:[NSString stringWithFormat:kLang(@"SearchDockPetBoardingFormat"), species]
+                                                               query:kLang(@"SearchDockQueryBoarding")
+                                                             segment:PPSearchSegmentServices]];
+    [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.walking"
+                                                               title:[NSString stringWithFormat:kLang(@"SearchDockPetWalkingFormat"), species]
+                                                               query:kLang(@"SearchDockQueryWalking")
+                                                             segment:PPSearchSegmentServices]];
+
+    [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.medicine"
+                                                               title:[NSString stringWithFormat:kLang(@"SearchDockPetMedicineFormat"), species]
+                                                               query:kLang(@"SearchDockQueryMedicine")
+                                                             segment:PPSearchSegmentMedicines]];
+    [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.flea"
+                                                               title:[NSString stringWithFormat:kLang(@"SearchDockPetFleaFormat"), species]
+                                                               query:kLang(@"SearchDockQueryFlea")
+                                                             segment:PPSearchSegmentMedicines]];
+    [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.vitamins"
+                                                               title:[NSString stringWithFormat:kLang(@"SearchDockPetVitaminFormat"), species]
+                                                               query:kLang(@"SearchDockQueryVitamin")
+                                                             segment:PPSearchSegmentMedicines]];
+    [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.parasite"
+                                                               title:[NSString stringWithFormat:kLang(@"SearchDockPetParasiteFormat"), species]
+                                                               query:kLang(@"SearchDockQueryParasite")
+                                                             segment:PPSearchSegmentMedicines]];
+
+    PetCategory adCategory = [self pp_petAdCategoryForProfile:pet];
+    NSString *listingQuery = adCategory == PetCategoryUnknown ? species : kLang(@"SearchDockQueryPets");
+    [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.listings"
+                                                               title:[NSString stringWithFormat:kLang(@"SearchDockPetListingsFormat"), species]
+                                                               query:listingQuery
+                                                             segment:PPSearchSegmentAds]];
+    [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.adoption"
+                                                               title:[NSString stringWithFormat:kLang(@"SearchDockPetAdoptionFormat"), species]
+                                                               query:kLang(@"SearchDockQueryAdoption")
+                                                             segment:PPSearchSegmentAds]];
+    [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.lost-found"
+                                                               title:[NSString stringWithFormat:kLang(@"SearchDockPetLostFoundFormat"), species]
+                                                               query:kLang(@"SearchDockQueryLost")
+                                                             segment:PPSearchSegmentAds]];
+    [candidates addObject:[self pp_discoveryCandidateWithIdentifier:@"pet.for-sale"
+                                                               title:[NSString stringWithFormat:kLang(@"SearchDockPetForSaleFormat"), species]
+                                                               query:kLang(@"SearchDockQueryForSale")
+                                                             segment:PPSearchSegmentAds]];
+
+    return candidates.copy;
+}
+
+- (void)pp_refreshSelectedPetProfile
+{
+    if (![NSThread isMainThread]) {
+        __weak typeof(self) weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf pp_refreshSelectedPetProfile];
+        });
+        return;
+    }
+
+    PPPetProfileManager *manager = [PPPetProfileManager sharedManager];
+    NSString *ownerUID = manager.resolvedUID;
+    NSInteger generation = ++self.petProfileRequestGeneration;
+    if (ownerUID.length == 0) {
+        self.discoveryPetProfile = nil;
+        self.lastDiscoveryPageSegment = NSIntegerMin;
+        [self pp_refreshDiscoverySuggestionPool];
+        return;
+    }
+
+    NSString *selectedPetID = [[NSUserDefaults standardUserDefaults] stringForKey:kPPSearchSelectedPetDefaultsKey];
+    __weak typeof(self) weakSelf = self;
+    [manager fetchPetProfilesForCurrentUserWithCompletion:^(NSArray<PPPetProfile *> * _Nullable pets, NSError * _Nullable error) {
+        (void)error;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf || generation != strongSelf.petProfileRequestGeneration ||
+                ![ownerUID isEqualToString:manager.resolvedUID]) return;
+
+            PPPetProfile *selected = nil;
+            if (selectedPetID.length > 0) {
+                for (PPPetProfile *pet in pets ?: @[]) {
+                    if ([pet.petID isEqualToString:selectedPetID]) {
+                        selected = pet;
+                        break;
+                    }
+                }
+            }
+            if (!selected) {
+                for (PPPetProfile *pet in pets ?: @[]) {
+                    if (pet.isDefaultPet) {
+                        selected = pet;
+                        break;
+                    }
+                }
+            }
+            if (!selected) selected = pets.firstObject;
+            strongSelf.discoveryPetProfile = selected;
+            strongSelf.lastDiscoveryPageSegment = NSIntegerMin;
+            [strongSelf pp_refreshDiscoverySuggestionPool];
+        });
+    }];
+}
+
+- (BOOL)pp_array:(NSArray<NSString *> *)values containsPetProfile:(PPPetProfile *)pet
+{
+    if (values.count == 0 || !pet) return NO;
+    NSMutableArray<NSString *> *terms = [NSMutableArray array];
+    NSString *localizedSpecies = [self pp_petSpeciesNameForProfile:pet];
+    if (localizedSpecies.length > 0) [terms addObject:localizedSpecies];
+    if (pet.categoryName.length > 0) [terms addObject:pet.categoryName];
+    NSDictionary<NSString *, NSString *> *englishSpecies = @{
+        @"cat": @"cats", @"dog": @"dogs", @"bird": @"birds", @"fish": @"fish",
+        @"rabbit": @"rabbits", @"camel": @"camels", @"horse": @"horses",
+        @"sheep": @"sheep", @"deer": @"deer", @"falcon": @"falcons"
+    };
+    NSString *englishTerm = englishSpecies[[self pp_petSpeciesKeyForProfile:pet]];
+    if (englishTerm.length > 0) [terms addObject:englishTerm];
+
+    for (NSString *value in values) {
+        NSString *normalizedValue = [PPSearchHelper pp_normalizedSearchString:value ?: @""];
+        if (normalizedValue.length == 0) continue;
+        if ([normalizedValue isEqualToString:@"all"] || [normalizedValue isEqualToString:@"all pets"] || [normalizedValue containsString:@"كل الحيوانات"]) return YES;
+        for (NSString *term in terms) {
+            NSString *normalizedTerm = [PPSearchHelper pp_normalizedSearchString:term];
+            if (normalizedTerm.length == 0) continue;
+            if ([normalizedValue containsString:normalizedTerm] || [normalizedTerm containsString:normalizedValue]) return YES;
+        }
+    }
+    return NO;
+}
+
+- (BOOL)pp_object:(id)object matchesPetProfile:(PPPetProfile *)pet
+{
+    if (!pet || pet.categoryId <= 0) return YES;
+
+    if ([object isKindOfClass:PetAccessory.class]) {
+        return [(PetAccessory *)object matchesMainCategoryID:pet.categoryId];
+    }
+
+    if ([object isKindOfClass:ServiceModel.class]) {
+        ServiceModel *service = (ServiceModel *)object;
+        if (service.isAllCategories) return YES;
+        if (service.petMainKindID == pet.categoryId) return YES;
+        if (service.petMainCategoryIDs.count > 0) {
+            return [service.petMainCategoryIDs containsObject:@(pet.categoryId)];
+        }
+        if (service.targetCategories.count > 0) {
+            return [self pp_array:service.targetCategories containsPetProfile:pet];
+        }
+        if (service.petMainKindID > 0) return NO;
+        return YES;
+    }
+
+    if ([object isKindOfClass:VetModel.class]) {
+        VetModel *vet = (VetModel *)object;
+        if (vet.petMainKindID == pet.categoryId) return YES;
+        if (vet.supportedKindIDs.count > 0) {
+            return [vet.supportedKindIDs containsObject:@(pet.categoryId)];
+        }
+        if (vet.petMainKindID > 0) return NO;
+        if (vet.animalTypes.count > 0) {
+            return [self pp_array:vet.animalTypes containsPetProfile:pet];
+        }
+        return YES;
+    }
+
+    if ([object isKindOfClass:PetAd.class]) {
+        PetAd *ad = (PetAd *)object;
+        PetCategory expected = [self pp_petAdCategoryForProfile:pet];
+        return expected == PetCategoryUnknown || ad.category == PetCategoryUnknown || ad.category == expected;
+    }
+
+    return YES;
+}
+
+- (BOOL)pp_discoveryCandidate:(NSDictionary *)candidate
+            hasMatchesInItems:(NSArray<id> *)items
+                   petProfile:(nullable PPPetProfile *)pet
+{
+    NSString *query = [candidate[@"query"] isKindOfClass:NSString.class] ? candidate[@"query"] : @"";
+    NSString *normalizedQuery = [PPSearchHelper pp_normalizedSearchString:query];
+    if (normalizedQuery.length < kPPSearchMinimumQueryLength) return NO;
+
+    PPSearchSegment segment = (PPSearchSegment)[candidate[@"segment"] integerValue];
+    for (id object in items) {
+        if (![self object:object belongsToSegment:segment]) continue;
+        if (pet && pet.categoryId > 0 && ![self pp_object:object matchesPetProfile:pet]) continue;
+        NSString *searchableText = [SearchCacheManager searchableTextForObject:object] ?: @"";
+        PPSearchScore score = [PPSearchHelper pp_scoreForText:searchableText normalizedQuery:normalizedQuery];
+        if (score.matched) return YES;
+    }
+    return NO;
+}
+
+- (void)pp_refreshDiscoverySuggestionPool
+{
+    PPPetProfile *pet = self.discoveryPetProfile;
+    NSArray<NSDictionary *> *candidates = pet ? [self pp_petDiscoveryCandidatesForProfile:pet] : [self pp_generalDiscoveryCandidates];
+    if (candidates.count == 0) candidates = [self pp_generalDiscoveryCandidates];
+    NSArray<id> *items = [[SearchCacheManager shared] cachedSearchableItems] ?: @[];
+    NSInteger generation = ++self.discoveryPoolGeneration;
+
+    if (items.count == 0) {
+        NSMutableArray<NSDictionary *> *ready = [NSMutableArray arrayWithCapacity:candidates.count];
+        for (NSDictionary *candidate in candidates) {
+            NSMutableDictionary *entry = candidate.mutableCopy;
+            entry[@"available"] = @YES;
+            [ready addObject:entry.copy];
+        }
+        self.discoverySuggestionPool = ready.copy;
+        self.lastDiscoveryPageSegment = NSIntegerMin;
+        [self pp_updateDiscoveryExamplesAnimated:self.searchPresentationVisible && self.discoveryActionsStack.superview != nil];
+        [self pp_updateDiscoveryRotationTimer];
+        return;
+    }
+
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(self.discoveryQueue, ^{
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        NSMutableArray<NSDictionary *> *ready = [NSMutableArray arrayWithCapacity:candidates.count];
+        for (NSDictionary *candidate in candidates) {
+            NSMutableDictionary *entry = candidate.mutableCopy;
+            entry[@"available"] = @([strongSelf pp_discoveryCandidate:candidate hasMatchesInItems:items petProfile:pet]);
+            [ready addObject:entry.copy];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (generation != strongSelf.discoveryPoolGeneration) return;
+            strongSelf.discoverySuggestionPool = ready.copy;
+            strongSelf.lastDiscoveryPageSegment = NSIntegerMin;
+            [strongSelf pp_updateDiscoveryExamplesAnimated:strongSelf.searchPresentationVisible &&
+                strongSelf.discoveryActionsStack.superview != nil];
+            [strongSelf pp_updateDiscoveryRotationTimer];
+        });
+    });
+}
+
+- (void)pp_shuffleDiscoveryCandidates:(NSMutableArray<NSDictionary *> *)candidates
+{
+    if (candidates.count < 2) return;
+    for (NSUInteger index = candidates.count; index > 1; index--) {
+        NSUInteger other = arc4random_uniform((uint32_t)index);
+        [candidates exchangeObjectAtIndex:index - 1 withObjectAtIndex:other];
+    }
+}
+
+- (NSArray<NSDictionary *> *)pp_nextDiscoveryPage
+{
+    NSArray<NSDictionary *> *pool = self.discoverySuggestionPool.count > 0
+        ? self.discoverySuggestionPool : [self pp_generalDiscoveryCandidates];
+    NSMutableArray<NSDictionary *> *scoped = [NSMutableArray array];
+    for (NSDictionary *candidate in pool) {
+        PPSearchSegment segment = (PPSearchSegment)[candidate[@"segment"] integerValue];
+        if (self.selectedSearchSegment == PPSearchSegmentAll || segment == self.selectedSearchSegment) {
+            [scoped addObject:candidate];
+        }
+    }
+    if (scoped.count == 0) {
+        for (NSDictionary *candidate in [self pp_generalDiscoveryCandidates]) {
+            if (self.selectedSearchSegment == PPSearchSegmentAll ||
+                [candidate[@"segment"] integerValue] == self.selectedSearchSegment) {
+                [scoped addObject:candidate];
+            }
+        }
+    }
+
+    NSMutableArray<NSDictionary *> *preferred = [NSMutableArray array];
+    NSMutableArray<NSDictionary *> *fallback = [NSMutableArray array];
+    for (NSDictionary *candidate in scoped) {
+        if ([candidate[@"available"] boolValue]) [preferred addObject:candidate];
+        else [fallback addObject:candidate];
+    }
+    [self pp_shuffleDiscoveryCandidates:preferred];
+    [self pp_shuffleDiscoveryCandidates:fallback];
+
+    NSMutableArray<NSDictionary *> *page = [NSMutableArray arrayWithCapacity:3];
+    NSMutableSet<NSString *> *usedIdentifiers = [NSMutableSet set];
+    NSMutableSet<NSNumber *> *usedSegments = [NSMutableSet set];
+
+    if (self.selectedSearchSegment == PPSearchSegmentAll) {
+        for (NSArray<NSDictionary *> *group in @[preferred, fallback]) {
+            for (NSDictionary *candidate in group) {
+                NSNumber *segment = candidate[@"segment"];
+                NSString *identifier = candidate[@"identifier"];
+                if ([usedSegments containsObject:segment] || [usedIdentifiers containsObject:identifier]) continue;
+                [page addObject:candidate];
+                [usedSegments addObject:segment];
+                [usedIdentifiers addObject:identifier];
+                if (page.count == 3) break;
+            }
+            if (page.count == 3) break;
+        }
+    }
+
+    for (NSArray<NSDictionary *> *group in @[preferred, fallback]) {
+        for (NSDictionary *candidate in group) {
+            NSString *identifier = candidate[@"identifier"];
+            if ([usedIdentifiers containsObject:identifier]) continue;
+            [page addObject:candidate];
+            [usedIdentifiers addObject:identifier];
+            if (page.count == 3) break;
+        }
+        if (page.count == 3) break;
+    }
+
+    if (page.count < 3) {
+        for (NSDictionary *candidate in scoped) {
+            NSString *identifier = candidate[@"identifier"];
+            if ([usedIdentifiers containsObject:identifier]) continue;
+            [page addObject:candidate];
+            [usedIdentifiers addObject:identifier];
+            if (page.count == 3) break;
+        }
+    }
+
+    if (page.count == 3 && scoped.count > 3) {
+        NSMutableArray<NSString *> *identifiers = [NSMutableArray array];
+        for (NSDictionary *candidate in page) [identifiers addObject:candidate[@"identifier"]];
+        if ([identifiers isEqualToArray:self.lastDiscoveryPageIdentifiers]) {
+            for (NSDictionary *candidate in scoped) {
+                NSString *identifier = candidate[@"identifier"];
+                if ([usedIdentifiers containsObject:identifier]) continue;
+                page[2] = candidate;
+                break;
+            }
+        }
+    }
+    return page.copy;
+}
+
+- (void)pp_applyDiscoveryPage:(NSArray<NSDictionary *> *)page animated:(BOOL)animated
+{
+    if (page.count == 0) return;
+    self.discoveryVisibleSuggestions = page.copy;
+    NSMutableArray<NSString *> *identifiers = [NSMutableArray arrayWithCapacity:page.count];
+    for (NSDictionary *candidate in page) [identifiers addObject:candidate[@"identifier"]];
+    self.lastDiscoveryPageIdentifiers = identifiers.copy;
+    self.lastDiscoveryPageSegment = self.selectedSearchSegment;
+
+    NSArray<NSDictionary *> *descriptors = [self pp_searchSegmentDescriptors];
+    for (NSUInteger index = 0; index < self.discoveryButtons.count; index++) {
+        PPSearchChoiceButton *button = self.discoveryButtons[index];
+        if (index >= page.count) {
+            button.hidden = YES;
+            continue;
+        }
+        button.hidden = NO;
+        NSDictionary *candidate = page[index];
+        PPSearchSegment segment = (PPSearchSegment)[candidate[@"segment"] integerValue];
+        NSDictionary *segmentDescriptor = nil;
+        for (NSDictionary *descriptor in descriptors) {
+            if ([descriptor[@"segment"] integerValue] == segment) {
+                segmentDescriptor = descriptor;
+                break;
+            }
+        }
+        NSString *title = candidate[@"title"] ?: @"";
+        NSString *routeTitle = segmentDescriptor[@"title"] ?: [self selectedSegmentTitle];
+        [button applyExampleTitle:title
+                           symbol:segmentDescriptor[@"icon"] ?: @"magnifyingglass"
+                             tint:segmentDescriptor[@"tint"] ?: UIColor.ppAccentText
+               accessibilityValue:routeTitle
+                         animated:animated
+                            delay:(NSTimeInterval)index * 0.055];
+        button.accessibilityHint = self.discoveryPetProfile
+            ? kLang(@"SearchDockPetExampleHint") : kLang(@"SearchDockExampleHint");
+    }
+}
+
+- (void)pp_updateDiscoveryExamplesAnimated:(BOOL)animated
+{
+    BOOL all = self.selectedSearchSegment == PPSearchSegmentAll;
+    self.examplesHeading.text = all ? kLang(@"SearchDockExamples")
+        : [NSString stringWithFormat:kLang(@"SearchDockScopeExamplesFormat"), [self selectedSegmentTitle]];
+
+    NSString *context = [self pp_petContextTextForProfile:self.discoveryPetProfile];
+    self.examplesContextLabel.text = context;
+    self.examplesContextLabel.hidden = context.length == 0;
+    self.examplesContextLabel.accessibilityLabel = context;
+
+    if (self.lastDiscoveryPageSegment != self.selectedSearchSegment ||
+        self.discoveryVisibleSuggestions.count != self.discoveryButtons.count) {
+        [self pp_rotateDiscoverySuggestionsAnimated:animated];
+    }
+    [self pp_updateDiscoveryRotationTimer];
 }
 
 - (void)pp_updateDiscoveryExamples
 {
-    NSArray<NSString *> *keys;
-    switch (self.selectedSearchSegment) {
-        case PPSearchSegmentAccessories: keys = @[@"SearchUniversalExampleCollar",@"SearchDockExampleLitter",@"SearchDockExampleToys"]; break;
-        case PPSearchSegmentFood: keys = @[@"SearchDockExampleFood",@"SearchUniversalExampleDogFood",@"SearchUniversalExampleTreats"]; break;
-        case PPSearchSegmentMedicines: keys = @[@"SearchUniversalExampleMedicine",@"SearchUniversalExampleVitamins",@"SearchUniversalExampleFlea"]; break;
-        case PPSearchSegmentVeterinary: keys = @[@"SearchUniversalExampleVet",@"SearchUniversalExampleClinic",@"SearchUniversalExampleHomeVisit"]; break;
-        case PPSearchSegmentServices: keys = @[@"SearchDockExampleGrooming",@"SearchDockExampleBoarding",@"SearchDockExampleTraining"]; break;
-        case PPSearchSegmentAll: keys = @[@"SearchDockExampleFood",@"SearchDockExampleCats",@"SearchUniversalExampleVet"]; break;
-        default: keys = @[@"SearchDockExampleCats",@"SearchDockExampleDogs",@"SearchDockExampleBirds"]; break;
+    [self pp_updateDiscoveryExamplesAnimated:NO];
+}
+
+- (void)pp_rotateDiscoverySuggestionsAnimated:(BOOL)animated
+{
+    NSArray<NSDictionary *> *page = [self pp_nextDiscoveryPage];
+    [self pp_applyDiscoveryPage:page animated:animated];
+}
+
+- (void)pp_shuffleDiscoverySuggestions
+{
+    if (self.discoveryActionsStack.superview == nil) return;
+    [self pp_rotateDiscoverySuggestionsAnimated:YES];
+    [PPFunc triggerLightHaptic];
+}
+
+- (void)pp_updateDiscoveryRotationTimer
+{
+    NSUInteger scopedCount = 0;
+    for (NSDictionary *candidate in self.discoverySuggestionPool) {
+        if (self.selectedSearchSegment == PPSearchSegmentAll ||
+            [candidate[@"segment"] integerValue] == self.selectedSearchSegment) scopedCount++;
     }
-    NSMutableArray<NSString *> *queries = [NSMutableArray arrayWithCapacity:keys.count];
-    for (NSUInteger index=0; index<keys.count; index++) {
-        NSString *query = kLang(keys[index]) ?: @"";
-        [queries addObject:query];
-        UIButton *button = self.discoveryButtons[index];
-        [button setTitle:query forState:UIControlStateNormal];
-        button.accessibilityLabel = query;
+    BOOL shouldRun =
+        self.searchPresentationVisible &&
+        self.discoveryActionsStack.superview != nil &&
+        !self.emptyStateView.hidden &&
+        !self.searchTextField.isFirstResponder &&
+        !self.isSearching &&
+        !self.imageSearchLoadingVisible &&
+        !self.imageSearchFailed &&
+        scopedCount >= 3 &&
+        UIApplication.sharedApplication.applicationState == UIApplicationStateActive &&
+        !UIAccessibilityIsReduceMotionEnabled() &&
+        !UIAccessibilityIsVoiceOverRunning() &&
+        !UIAccessibilityIsSwitchControlRunning();
+
+    if (!shouldRun) {
+        [self pp_stopDiscoveryRotationTimer];
+        return;
     }
-    self.discoveryQueries = queries.copy;
+    if (self.discoveryRotationTimer) return;
+
+    __weak typeof(self) weakSelf = self;
+    NSTimer *timer = [NSTimer timerWithTimeInterval:kPPSearchDiscoveryRotationInterval
+                                            repeats:YES
+                                              block:^(__unused NSTimer *firedTimer) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) {
+            [firedTimer invalidate];
+            return;
+        }
+        if (strongSelf.emptyStateView.isTracking || strongSelf.emptyStateView.isDecelerating) return;
+        for (PPSearchChoiceButton *button in strongSelf.discoveryButtons) {
+            if (button.highlighted) return;
+        }
+        [strongSelf pp_rotateDiscoverySuggestionsAnimated:YES];
+    }];
+    self.discoveryRotationTimer = timer;
+    [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];
+}
+
+- (void)pp_stopDiscoveryRotationTimer
+{
+    [self.discoveryRotationTimer invalidate];
+    self.discoveryRotationTimer = nil;
 }
 
 - (void)pp_searchExampleTapped:(UIButton *)button
 {
-    if (button.tag < 0 || (NSUInteger)button.tag >= self.discoveryQueries.count) return;
-    self.searchTextField.text = self.discoveryQueries[(NSUInteger)button.tag];
+    if (button.tag < 0 || (NSUInteger)button.tag >= self.discoveryVisibleSuggestions.count) return;
+    NSDictionary *suggestion = self.discoveryVisibleSuggestions[(NSUInteger)button.tag];
+    NSString *query = [suggestion[@"query"] isKindOfClass:NSString.class] ? suggestion[@"query"] : @"";
+    if (query.length < kPPSearchMinimumQueryLength) return;
+
+    self.activePetProfile = self.discoveryPetProfile;
+    self.activePetCategoryID = self.activePetProfile.categoryId;
+    self.selectedSearchSegment = (PPSearchSegment)[suggestion[@"segment"] integerValue];
+    [self pp_updateSegmentButtonsSelectionAnimated:YES];
+    [self pp_stopDiscoveryRotationTimer];
+
+    self.searchTextField.text = query;
     [self searchTextFieldEditingChanged:self.searchTextField];
     [self.searchTextField resignFirstResponder];
     [PPFunc triggerLightHaptic];
@@ -1416,9 +2481,19 @@ PHPickerViewControllerDelegate>
         [self didTapImageSearchButton];
         return;
     }
-    self.searchTextField.text = @"";
-    [self resetSearchState];
-    [self.searchTextField becomeFirstResponder];
+    if (self.searchTextField.isFirstResponder || [self.searchTextField becomeFirstResponder]) {
+        [self.searchTextField selectAll:nil];
+    }
+}
+
+- (void)pp_showAllMatches
+{
+    for (UIButton *scope in self.segmentButtons) {
+        if (scope.tag == PPSearchSegmentAll) {
+            [self segmentBadgeTapped:scope];
+            break;
+        }
+    }
 }
 
 - (void)setupImageSearchLoadingState
@@ -1472,7 +2547,6 @@ PHPickerViewControllerDelegate>
 - (void)searchTextFieldEditingChanged:(UITextField *)textField
 {
     [[NovaAmbientAssistantCoordinator sharedCoordinator] userDidBeginTyping];
-    [self pp_updateSearchPlaceholderVisibility];
     [self handleSearchQueryUpdateWithRawText:textField.text];
 }
 
@@ -1481,7 +2555,7 @@ PHPickerViewControllerDelegate>
     (void)textField;
     [self resetSearchState];
     dispatch_async(dispatch_get_main_queue(), ^{
-        [self pp_updateSearchPlaceholderVisibility];
+        if (self.heroCardView.hidden && self.searchTextField.text.length == 0) self.emptySubtitleLabel.hidden = YES;
         [self pp_updateSegmentButtonsSelectionAnimated:YES];
     });
     return YES;
@@ -1496,6 +2570,7 @@ PHPickerViewControllerDelegate>
 - (void)textFieldDidBeginEditing:(UITextField *)textField
 {
     (void)textField;
+    [self pp_stopDiscoveryRotationTimer];
     [self setHeroCollapsed:YES animated:YES];
     [self pp_applyPremiumHeroBackgroundStyle];
     [[NovaAmbientAssistantCoordinator sharedCoordinator] searchDidFocus];
@@ -1509,6 +2584,7 @@ PHPickerViewControllerDelegate>
     if (self.lastQuery.length < kPPSearchMinimumQueryLength) {
         [self setHeroCollapsed:NO animated:YES];
     }
+    [self pp_updateDiscoveryRotationTimer];
 }
 
 #pragma mark - Search Flow
@@ -1517,7 +2593,12 @@ PHPickerViewControllerDelegate>
 {
     // A query joins this same warm-up, rather than searching an empty cache
     // and mistaking an in-flight network request for zero matches.
-    [[SearchCacheManager shared] warmUpCacheIfNeeded:nil];
+    __weak typeof(self) weakSelf = self;
+    [[SearchCacheManager shared] warmUpCacheIfNeeded:^{
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf pp_refreshDiscoverySuggestionPool];
+        });
+    }];
 }
 
 - (void)pp_retryIncompleteSearchSources
@@ -1569,7 +2650,8 @@ PHPickerViewControllerDelegate>
         return;
     }
 
-    BOOL reuseSkeletons = self.isSearching && ![self pp_isImageSearchMode] && self.lastQuery.length >= kPPSearchMinimumQueryLength;
+    // A source retry keeps real cards visible. Never reuse those for a different query.
+    BOOL reuseSkeletons = self.isSearching && self.results.firstObject.isSkeleton;
     if ([self pp_isImageSearchMode]) {
         self.imageSearchRequestGeneration += 1;
         [self pp_clearImageSearchState];
@@ -1728,6 +2810,8 @@ PHPickerViewControllerDelegate>
 
     self.currentSearchRequestID += 1;
     self.imageSearchRequestGeneration += 1;
+    self.activePetProfile = nil;
+    self.activePetCategoryID = 0;
     self.lastQuery = nil;
     self.imageSearchFailed = NO;
     [self pp_clearImageSearchState];
@@ -1776,12 +2860,19 @@ PHPickerViewControllerDelegate>
     if (self.selectedSearchSegment != segment) {
         self.selectedSearchSegment = segment;
         [self pp_updateSegmentButtonsSelectionAnimated:YES];
-        if (!self.isSearching) [self applySegmentFilter];
+        // During a partial retry, any retained cards still belong to the last
+        // completed query. Filter that snapshot immediately as the scope changes.
+        if (!self.isSearching || self.searchCachePartial) [self applySegmentFilter];
         [[NovaAmbientAssistantCoordinator sharedCoordinator] categoryDidOpen:[self selectedSegmentTitle]];
-    } else {
+    } else if ([sender isDescendantOfView:self.segmentScrollView]) {
         [self pp_scrollSegmentButtonIntoView:sender animated:YES];
     }
 
+    if (self.discoveryActionsStack.superview != nil) {
+        self.lastDiscoveryPageSegment = NSIntegerMin;
+        [self pp_updateDiscoveryExamplesAnimated:YES];
+    }
+    [self pp_updateDiscoveryRotationTimer];
     [PPFunc triggerLightHaptic];
 }
 
@@ -1799,9 +2890,10 @@ PHPickerViewControllerDelegate>
 
     NSMutableArray<id> *filteredItems = [NSMutableArray array];
     for (id obj in self.allSearchResults) {
-        if ([self object:obj belongsToSegment:selectedIndex]) {
-            [filteredItems addObject:obj];
-        }
+        if (![self object:obj belongsToSegment:selectedIndex]) continue;
+        if (self.activePetProfile && self.activePetCategoryID > 0 &&
+            ![self pp_object:obj matchesPetProfile:self.activePetProfile]) continue;
+        [filteredItems addObject:obj];
     }
 
     [self buildViewModelsFromResults:filteredItems];
@@ -1831,10 +2923,14 @@ PHPickerViewControllerDelegate>
 
 - (void)updateSegmentBadgesWithItems:(NSArray<id> *)items
 {
+    [self pp_preserveVisibleScopeBeforeCountChange];
     for (UIButton *button in self.segmentButtons) {
         NSInteger count = 0;
         for (id obj in items) {
-            if ([self object:obj belongsToSegment:(PPSearchSegment)button.tag]) count++;
+            if (![self object:obj belongsToSegment:(PPSearchSegment)button.tag]) continue;
+            if (self.activePetProfile && self.activePetCategoryID > 0 &&
+                ![self pp_object:obj matchesPetProfile:self.activePetProfile]) continue;
+            count++;
         }
         [self pp_updateBadge:[self pp_segmentCountLabelForButton:button] count:count];
     }
@@ -1916,10 +3012,19 @@ PHPickerViewControllerDelegate>
         status = kLang(@"ImageSearchHeroBadge");
     } else if (photo || hasQuery) {
         NSString *count = [NSString stringWithFormat:kLang(@"SearchHeroResultsCountFormat"),(long)self.results.count];
-        status = [NSString stringWithFormat:@"%@ · %@", photo ? kLang(@"ImageSearchHeroBadge") : [self selectedSegmentTitle],count];
+        NSString *scope = [self selectedSegmentTitle];
+        if (!photo && self.activePetProfile) {
+            NSString *petContext = self.activePetProfile.name.length > 0
+                ? self.activePetProfile.name : [self pp_petSpeciesNameForProfile:self.activePetProfile];
+            scope = [NSString stringWithFormat:kLang(@"SearchDockScopePetFormat"), scope, petContext];
+        }
+        status = [NSString stringWithFormat:@"%@ · %@", photo ? kLang(@"ImageSearchHeroBadge") : scope,count];
     }
     BOOL partial = !photo && hasQuery && !self.isSearching && self.searchCachePartial;
-    if (partial) status = [NSString stringWithFormat:@"%@ · %@", status, kLang(@"SearchUniversalPartialResults")];
+    if (partial) {
+        NSString *hint = kLang(@"SearchUniversalPartialResults");
+        status = self.results.count ? [NSString stringWithFormat:@"%@ · %@", status, hint] : hint;
+    }
     self.searchSourceRetryButton.hidden = !partial;
     self.heroTitleLabel.text = status;
     self.heroTitleLabel.hidden = status.length == 0;
@@ -1930,6 +3035,7 @@ PHPickerViewControllerDelegate>
 - (void)pp_searchMotionSettingsChanged
 {
     [self pp_updateSearchProgress];
+    [self pp_updateDiscoveryRotationTimer];
 }
 
 - (void)pp_updateSearchProgress
@@ -1970,6 +3076,30 @@ PHPickerViewControllerDelegate>
     [segment addAnimation:sweep forKey:@"pp.search.activity"];
 }
 
+- (void)pp_setDiscoveryVisible:(BOOL)visible
+{
+    if (visible == (self.discoveryActionsStack.superview != nil)) return;
+    self.heroCardView.hidden = visible;
+    if (visible) {
+        self.resultsTopConstraint.active = NO;
+        self.discoveryTopConstraint.active = YES;
+        [self.emptyContentStack addArrangedSubview:self.discoveryActionsStack];
+    } else {
+        [self.discoveryActionsStack removeFromSuperview];
+        self.discoveryTopConstraint.active = NO;
+        self.resultsTopConstraint.active = YES;
+        self.lastRevealedSegment = NSNotFound;
+    }
+    // Only the current presentation exposes the stable scope identifiers.
+    for (UIButton *scope in self.segmentButtons) {
+        scope.accessibilityIdentifier = visible ? nil : [NSString stringWithFormat:@"pp.search.scope.%ld", (long)scope.tag];
+    }
+    for (UIButton *scope in self.discoveryScopes) {
+        scope.accessibilityIdentifier = visible ? [NSString stringWithFormat:@"pp.search.scope.%ld", (long)scope.tag] : nil;
+    }
+    self.emptyStateView.contentOffset = CGPointZero;
+}
+
 - (void)updateEmptyState
 {
     BOOL photo = [self pp_isImageSearchMode];
@@ -1979,24 +3109,40 @@ PHPickerViewControllerDelegate>
     BOOL noResults = !loading && (photo || query) && self.results.count == 0;
     BOOL failed = !loading && self.imageSearchFailed;
     BOOL visible = idle || noResults || failed;
-    self.discoveryActionsStack.hidden = !idle;
+    BOOL otherMatches = noResults && self.selectedSearchSegment != PPSearchSegmentAll &&
+        (photo ? self.imageSearchAllResults.count : self.allSearchResults.count) > 0;
+
+    [self pp_setDiscoveryVisible:idle];
+    self.showAllMatchesButton.hidden = !otherMatches;
     self.searchRecoveryButton.hidden = idle || !visible;
     if (idle) {
         self.emptyTitleLabel.text = kLang(@"SearchDockIdleTitle");
-        self.emptySubtitleLabel.text = kLang(@"SearchDockIdleSubtitle");
+        NSUInteger length = [self normalizedQueryFromRawString:self.searchTextField.text].length;
+        BOOL shortQuery = length > 0 && length < kPPSearchMinimumQueryLength;
+        self.emptySubtitleLabel.text = shortQuery ? kLang(@"SearchDockShortQuery") : nil;
         [self pp_updateDiscoveryExamples];
     } else if (failed) {
         self.emptyTitleLabel.text = kLang(@"SearchDockPhotoErrorTitle");
         self.emptySubtitleLabel.text = kLang(@"ImageSearchError");
         [self.searchRecoveryButton setTitle:kLang(@"ImageSearchChoosePhoto") forState:UIControlStateNormal];
     } else if (noResults) {
-        self.emptyTitleLabel.text = kLang(photo ? @"ImageSearchNoResultsTitle" : @"SearchNoResultsTitle");
-        self.emptySubtitleLabel.text = kLang(photo ? @"ImageSearchNoResultsSubtitle" :
-            (self.searchCachePartial ? @"SearchUniversalPartialResults" : @"SearchDockNoMatchesHint"));
-        [self.searchRecoveryButton setTitle:kLang(photo ? @"ImageSearchSourceTitle" : @"SearchDockChangeQuery") forState:UIControlStateNormal];
+        if (!photo && self.searchCachePartial) {
+            self.emptyTitleLabel.text = kLang(@"SearchDockIncompleteTitle");
+            self.emptySubtitleLabel.text = kLang(otherMatches ? @"SearchDockOtherMatches" : @"SearchDockIncompleteHint");
+        } else if (otherMatches) {
+            self.emptyTitleLabel.text = kLang(@"SearchDockScopeEmpty");
+            self.emptySubtitleLabel.text = kLang(@"SearchDockOtherMatches");
+        } else {
+            self.emptyTitleLabel.text = kLang(photo ? @"ImageSearchNoResultsTitle" : @"SearchNoResultsTitle");
+            self.emptySubtitleLabel.text = kLang(photo ? @"ImageSearchNoResultsSubtitle" : @"SearchDockNoMatchesHint");
+        }
+        [self.searchRecoveryButton setTitle:kLang(photo ? @"ImageSearchSourceTitle" : @"SearchDockChangeQuery")
+                                  forState:UIControlStateNormal];
     }
+    self.emptySubtitleLabel.hidden = self.emptySubtitleLabel.text.length == 0;
     self.collectionView.hidden = visible || (photo && loading);
     [self setEmptyStateVisible:visible animated:NO];
+    [self pp_updateDiscoveryRotationTimer];
     if (noResults || failed) [[NovaAmbientAssistantCoordinator sharedCoordinator] emptyStateDidAppear];
 }
 
@@ -2065,17 +3211,33 @@ PHPickerViewControllerDelegate>
     label.textColor = UIColor.ppTextSecondary;
     label.textAlignment = NSTextAlignmentCenter;
     label.isAccessibilityElement = NO;
-    label.text = @" ";
-    label.alpha = 0;
+    label.hidden = YES;
+    [label setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh + 1 forAxis:UILayoutConstraintAxisHorizontal];
     return label;
+}
+
+- (void)pp_preserveVisibleScopeBeforeCountChange
+{
+    UIScrollView *rail = self.segmentScrollView;
+    if (self.heroCardView.hidden || rail.isTracking || rail.isDecelerating) return;
+    for (UIButton *button in self.segmentButtons) {
+        if (button.tag != self.selectedSearchSegment) continue;
+        CGRect frame = [button convertRect:button.bounds toView:rail];
+        if (!CGRectIsEmpty(frame) && CGRectContainsRect(rail.bounds, frame)) {
+            self.scopeToKeepVisible = button;
+            [self.view setNeedsLayout];
+        }
+        break;
+    }
 }
 
 - (void)pp_hideAllBadges
 {
+    [self pp_preserveVisibleScopeBeforeCountChange];
     for (UIButton *button in self.segmentButtons) {
         UILabel *badge = [self pp_segmentCountLabelForButton:button];
-        badge.text = @" ";
-        badge.alpha = 0;
+        badge.text = nil;
+        badge.hidden = YES;
         button.accessibilityValue = nil;
     }
 }
@@ -2088,7 +3250,7 @@ PHPickerViewControllerDelegate>
     UIButton *button = (UIButton *)parent;
     NSString *value = [NSNumberFormatter localizedStringFromNumber:@(count) numberStyle:NSNumberFormatterDecimalStyle];
     badge.text = value;
-    badge.alpha = 1;
+    badge.hidden = NO;
     button.accessibilityValue = value;
 }
 
@@ -2262,21 +3424,30 @@ PHPickerViewControllerDelegate>
     }
 }
 
-- (void)pp_updateSearchPlaceholderVisibility
+- (void)setSelectedSearchSegment:(PPSearchSegment)selectedSearchSegment
 {
-    // UITextField owns its native attributed placeholder.
+    if (_selectedSearchSegment == selectedSearchSegment) return;
+    _selectedSearchSegment = selectedSearchSegment;
+    if (!self.searchTextField) return;
+    NSString *placeholder = selectedSearchSegment == PPSearchSegmentAll
+        ? [self pp_modernSearchPlaceholderText]
+        : [NSString stringWithFormat:kLang(@"SearchDockScopedPlaceholder"), [self selectedSegmentTitle]];
+    if ([self.searchTextField.attributedPlaceholder.string isEqualToString:placeholder]) return;
+    self.searchTextField.attributedPlaceholder = [[NSAttributedString alloc] initWithString:placeholder
+        attributes:@{NSForegroundColorAttributeName:UIColor.ppTextSecondary}];
+    self.searchTextField.accessibilityLabel = placeholder;
 }
 
 - (NSArray<NSDictionary<NSString *, id> *> *)pp_searchSegmentDescriptors
 {
     return @[
-        @{@"title": kLang(@"All") ?: @"All", @"icon": @"square.grid.2x2", @"segment": @(PPSearchSegmentAll)},
-        @{@"title": kLang(@"Accessories") ?: @"Accessories", @"icon": @"shippingbox", @"segment": @(PPSearchSegmentAccessories)},
-        @{@"title": kLang(@"Ads") ?: @"Ads", @"icon": @"pawprint", @"segment": @(PPSearchSegmentAds)},
-        @{@"title": kLang(@"Food") ?: @"Food", @"icon": @"fork.knife", @"segment": @(PPSearchSegmentFood)},
-        @{@"title": kLang(@"pet_care_medicines") ?: @"Medicines", @"icon": @"pills", @"segment": @(PPSearchSegmentMedicines)},
-        @{@"title": kLang(@"SearchUniversalVeterinary") ?: @"Veterinary", @"icon": @"stethoscope", @"segment": @(PPSearchSegmentVeterinary)},
-        @{@"title": kLang(@"services") ?: @"Services", @"icon": @"heart.text.square", @"segment": @(PPSearchSegmentServices)}
+        @{@"title": kLang(@"All"), @"icon": @"square.grid.2x2", @"segment": @(PPSearchSegmentAll), @"tint": UIColor.ppAccentText},
+        @{@"title": kLang(@"Accessories"), @"icon": @"shippingbox", @"segment": @(PPSearchSegmentAccessories), @"tint": UIColor.ppQuickActionShopping},
+        @{@"title": kLang(@"Ads"), @"icon": @"pawprint.fill", @"segment": @(PPSearchSegmentAds), @"tint": UIColor.ppQuickActionAnimals},
+        @{@"title": kLang(@"Food"), @"icon": @"fork.knife", @"segment": @(PPSearchSegmentFood), @"tint": UIColor.ppQuickActionFood},
+        @{@"title": kLang(@"pet_care_medicines"), @"icon": @"pills", @"segment": @(PPSearchSegmentMedicines), @"tint": UIColor.ppQuickActionCommunity},
+        @{@"title": kLang(@"SearchUniversalVeterinary"), @"icon": @"stethoscope", @"segment": @(PPSearchSegmentVeterinary), @"tint": UIColor.ppQuickActionServices},
+        @{@"title": kLang(@"services"), @"icon": @"heart.text.square", @"segment": @(PPSearchSegmentServices), @"tint": UIColor.ppQuickActionAdoption}
     ];
 }
 
@@ -2304,6 +3475,8 @@ PHPickerViewControllerDelegate>
     UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:iconName
         withConfiguration:[UIImageSymbolConfiguration configurationWithTextStyle:UIFontTextStyleSubheadline scale:UIImageSymbolScaleSmall]]];
     icon.tag = kPPSearchSegmentIconTag;
+    icon.highlightedImage = [UIImage systemImageNamed:@"checkmark.circle.fill"
+        withConfiguration:[UIImageSymbolConfiguration configurationWithTextStyle:UIFontTextStyleSubheadline scale:UIImageSymbolScaleSmall]];
     icon.contentMode = UIViewContentModeScaleAspectFit;
     icon.tintColor = UIColor.ppTextSecondary;
     icon.isAccessibilityElement = NO;
@@ -2315,19 +3488,12 @@ PHPickerViewControllerDelegate>
     headline.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     UIStackView *labels = [[UIStackView alloc] initWithArrangedSubviews:@[headline,count]];
     labels.translatesAutoresizingMaskIntoConstraints = NO;
-    labels.axis = UILayoutConstraintAxisVertical;
+    labels.axis = UILayoutConstraintAxisHorizontal;
+    labels.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
     labels.alignment = UIStackViewAlignmentCenter;
-    labels.spacing = 2;
+    labels.spacing = PPSpaceMDHalf;
     labels.userInteractionEnabled = NO;
-    UIView *indicator = [UIView new];
-    indicator.translatesAutoresizingMaskIntoConstraints = NO;
-    indicator.tag = kPPSearchScopeRailTag;
-    indicator.backgroundColor = UIColor.ppAccentText;
-    indicator.layer.cornerRadius = 1.5;
-    indicator.alpha = 0;
-    indicator.userInteractionEnabled = NO;
     [button addSubview:labels];
-    [button addSubview:indicator];
     button.layer.cornerRadius = 14.0;
     button.layer.cornerCurve = kCACornerCurveContinuous;
     button.layer.borderWidth = 0.0;
@@ -2335,23 +3501,18 @@ PHPickerViewControllerDelegate>
     button.backgroundColor = UIColor.clearColor;
     [button pp_setBorderColor:UIColor.clearColor];
     [NSLayoutConstraint activateConstraints:@[
-        [button.widthAnchor constraintGreaterThanOrEqualToConstant:64],
+        [button.widthAnchor constraintGreaterThanOrEqualToConstant:56],
         [button.heightAnchor constraintGreaterThanOrEqualToConstant:44],
         [labels.topAnchor constraintGreaterThanOrEqualToAnchor:button.topAnchor constant:5],
         [labels.bottomAnchor constraintLessThanOrEqualToAnchor:button.bottomAnchor constant:-5],
         [labels.centerYAnchor constraintEqualToAnchor:button.centerYAnchor],
         [labels.centerXAnchor constraintEqualToAnchor:button.centerXAnchor],
         [labels.leadingAnchor constraintGreaterThanOrEqualToAnchor:button.leadingAnchor constant:12],
-        [labels.trailingAnchor constraintLessThanOrEqualToAnchor:button.trailingAnchor constant:-12],
-        [indicator.centerXAnchor constraintEqualToAnchor:button.centerXAnchor],
-        [indicator.bottomAnchor constraintEqualToAnchor:button.bottomAnchor],
-        [indicator.widthAnchor constraintEqualToAnchor:headline.widthAnchor],
-        [indicator.heightAnchor constraintEqualToConstant:2]
+        [labels.trailingAnchor constraintLessThanOrEqualToAnchor:button.trailingAnchor constant:-PPSpaceMD]
     ]];
     button.isAccessibilityElement = YES;
     button.accessibilityLabel = title;
     button.accessibilityTraits = UIAccessibilityTraitButton;
-    button.accessibilityIdentifier = [NSString stringWithFormat:@"pp.search.scope.%ld",(long)segment];
     [button addTarget:self action:@selector(segmentBadgeTapped:) forControlEvents:UIControlEventTouchUpInside];
     return button;
 }
@@ -2404,6 +3565,17 @@ PHPickerViewControllerDelegate>
 
 - (void)pp_updateSegmentButtonsSelectionAnimated:(BOOL)animated
 {
+    for (PPSearchChoiceButton *scope in self.discoveryScopes) {
+        BOOL selected = scope.tag == self.selectedSearchSegment;
+        if (scope.isSelected == selected) continue;
+        if (animated && self.heroCardView.hidden && !UIAccessibilityIsReduceMotionEnabled()) {
+            [UIView animateWithDuration:PPAnimDurationFast delay:0
+                                options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
+                             animations:^{ scope.selected = selected; } completion:nil];
+        } else {
+            scope.selected = selected;
+        }
+    }
     __block UIButton *selectedButton = nil;
     [self.segmentButtons enumerateObjectsUsingBlock:^(UIButton * _Nonnull button, __unused NSUInteger idx, __unused BOOL * _Nonnull stop) {
         PPSearchSegment segment = (PPSearchSegment)button.tag;
@@ -2416,7 +3588,8 @@ PHPickerViewControllerDelegate>
 
     // Only selection changes reveal a scope. Repeated status updates must not
     // pull the rail away while the user is browsing the other categories.
-    if (selectedButton != nil && self.lastRevealedSegment != selectedButton.tag &&
+    self.scopeMenuButton.accessibilityValue = selectedButton.accessibilityLabel;
+    if (!self.heroCardView.hidden && selectedButton != nil && self.lastRevealedSegment != selectedButton.tag &&
         selectedButton.bounds.size.width > 0 && self.segmentScrollView.bounds.size.width > 0) {
         self.lastRevealedSegment = selectedButton.tag;
         [self pp_scrollSegmentButtonIntoView:selectedButton animated:animated];
@@ -2426,17 +3599,18 @@ PHPickerViewControllerDelegate>
 - (void)pp_applySegmentButton:(UIButton *)button selected:(BOOL)selected animated:(BOOL)animated
 {
     UILabel *name = [self pp_segmentTitleLabelForButton:button];
-    UIView *rail = [button viewWithTag:kPPSearchScopeRailTag];
+    button.selected = selected;
     button.accessibilityTraits = UIAccessibilityTraitButton | (selected ? UIAccessibilityTraitSelected : 0);
     UIImageView *icon = [self pp_segmentIconViewForButton:button];
-    name.textColor = selected ? UIColor.ppAccentText : UIColor.ppTextSecondary;
-    icon.tintColor = name.textColor;
-    UIColor *selectedFill = [UIColor.ppAccentText colorWithAlphaComponent:0.10];
+    name.textColor = selected ? UIColor.ppTextPrimary : UIColor.ppTextSecondary;
+    icon.highlighted = selected;
+    icon.tintColor = selected ? UIColor.ppAccentText : UIColor.ppTextSecondary;
+    [self pp_segmentCountLabelForButton:button].textColor = name.textColor;
+    UIColor *selectedFill = UIColor.ppSoftRose;
     void (^changes)(void) = ^{
         button.backgroundColor = selected ? selectedFill : UIColor.clearColor;
         [button pp_setBorderColor:UIColor.clearColor];
         button.layer.borderWidth = 0.0;
-        rail.alpha = 0.0; // Selection is carried by the borderless capsule, not an underline.
     };
     if (!animated || UIAccessibilityIsReduceMotionEnabled()) changes();
     else [UIView animateWithDuration:0.20 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction animations:changes completion:nil];
@@ -3182,6 +4356,8 @@ PHPickerViewControllerDelegate>
     self.imageSearchRequestGeneration = generation;
     self.currentSearchRequestID += 1;
     self.lastImageSearchImage = image;
+    self.activePetProfile = nil;
+    self.activePetCategoryID = 0;
     self.selectedSearchSegment = PPSearchSegmentAll;
     self.searchCachePartial = NO;
     [self.resultModelsByIdentity removeAllObjects];
@@ -3192,7 +4368,6 @@ PHPickerViewControllerDelegate>
     }
     self.lastQuery = nil;
     self.searchTextField.text = @"";
-    [self pp_updateSearchPlaceholderVisibility];
 
     self.imageSearchResultRefs = @[];
     self.imageSearchRawResults = @[];
@@ -3396,6 +4571,7 @@ PHPickerViewControllerDelegate>
 - (void)pp_updateImageSearchSegmentBadgesWithRefs:(NSArray<NSDictionary *> *)refs
 {
     (void)refs;
+    [self pp_preserveVisibleScopeBeforeCountChange];
     // Count the deduplicated renderable models rather than raw provider refs.
     for (UIButton *button in self.segmentButtons) {
         NSInteger count = 0;

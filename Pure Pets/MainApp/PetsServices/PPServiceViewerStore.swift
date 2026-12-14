@@ -81,6 +81,13 @@ public final class PPServiceViewerStore: ObservableObject {
     private var lastReviewDocument: DocumentSnapshot?
     private var ownReviewReadGeneration = UUID()
     private var reviewsReadGeneration = UUID()
+    private var ownerReadGeneration = UUID()
+    private var publicOwnerID: String?
+    private var publicOwnerProfile: UserModel?
+    private var privateOwnerUID: String?
+    private var privateOwnerProfile: UserModel?
+    private var privateOwnerContactAllowed = false
+    private var ownerResolvedID: String?
 
     public init(service: ServiceModel? = nil) {
         self.service = service
@@ -94,6 +101,13 @@ public final class PPServiceViewerStore: ObservableObject {
         if changed {
             stop()
             owner = nil
+            publicOwnerProfile = nil
+            publicOwnerID = nil
+            privateOwnerProfile = nil
+            privateOwnerUID = nil
+            privateOwnerContactAllowed = false
+            ownerResolvedID = nil
+            ownerErrorKey = nil
             ownerContactAllowed = false
             ownReviewChecked = false
             reviews = []
@@ -142,6 +156,16 @@ public final class PPServiceViewerStore: ObservableObject {
         isLoadingOwner = false
         isLoadingReviews = false
         ownReviewReadGeneration = UUID()
+        ownerReadGeneration = UUID()
+        privateOwnerProfile = nil
+        privateOwnerUID = nil
+        privateOwnerContactAllowed = false
+        publicOwnerID = nil
+        ownerResolvedID = nil
+        owner = publicOwnerProfile
+        ownerContactAllowed = false
+        ownerErrorKey = nil
+        // In-flight reads are invalidated; private provider data is never retained across stop.
         // An in-flight review retains its own completion; it is never replayed here.
     }
 
@@ -194,11 +218,21 @@ public final class PPServiceViewerStore: ObservableObject {
                     self.serviceErrorKey = nil
                     self.isServiceCached = document?.metadata.isFromCache == true
                     if previousOwnerID != self.service?.serviceOwnerID {
+                        self.publicOwnerProfile = nil
+                        self.publicOwnerID = nil
+                        self.privateOwnerProfile = nil
+                        self.privateOwnerUID = nil
+                        self.privateOwnerContactAllowed = false
+                        self.ownerResolvedID = nil
+                        self.ownerReadGeneration = UUID()
                         self.owner = nil
                         self.isLoadingOwner = false
                         self.ownerContactAllowed = false
-                        self.loadOwnerIfNeeded()
+                        self.ownerErrorKey = nil
                     }
+                    // Resolve the public identity for guests too; private contact
+                    // data is fetched separately only for a verified signed-in actor.
+                    self.loadOwnerIfNeeded()
                     self.rebuildSnapshot()
                 }
             }
@@ -211,8 +245,14 @@ public final class PPServiceViewerStore: ObservableObject {
         if previous != uid {
             lifetime.profile?.remove()
             lifetime.profile = nil
-            owner = nil
+            privateOwnerProfile = nil
+            privateOwnerUID = nil
+            privateOwnerContactAllowed = false
+            ownerResolvedID = nil
+            ownerReadGeneration = UUID()
+            owner = publicOwnerProfile
             isLoadingOwner = false
+            ownerErrorKey = nil
             ownerContactAllowed = false
             ownReviewChecked = false
             reviewerAllowed = false
@@ -252,35 +292,114 @@ public final class PPServiceViewerStore: ObservableObject {
     func retryOwner() { loadOwnerIfNeeded(force: true) }
 
     private func loadOwnerIfNeeded(force: Bool = false) {
-        guard let service, isSignedIn else { return }
-        let ownerID = service.serviceOwnerID ?? ""
+        guard let service else { return }
+        let ownerID = (service.serviceOwnerID ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !ownerID.isEmpty else {
-            ownerErrorKey = "service_view_provider_unavailable"
+            ownerReadGeneration = UUID()
+            publicOwnerID = nil
+            publicOwnerProfile = nil
+            privateOwnerUID = nil
+            privateOwnerProfile = nil
+            privateOwnerContactAllowed = false
+            ownerResolvedID = nil
+            owner = nil
+            isLoadingOwner = false
             ownerContactAllowed = false
+            ownerErrorKey = "service_view_provider_unavailable"
             rebuildSnapshot()
             return
         }
-        guard !isLoadingOwner, force || owner == nil else { return }
-        isLoadingOwner = true
-        ownerContactAllowed = false
-        rebuildSnapshot()
-        ownerErrorKey = nil
+
+        let requestingUID = isSignedIn ? actorID : nil
+        if !force {
+            guard !isLoadingOwner else { return }
+            if ownerResolvedID == ownerID,
+               (!isSignedIn || privateOwnerUID == requestingUID) {
+                return
+            }
+        }
+
         let requestGeneration = generation
-        let requestingUID = actorID
-        Firestore.firestore().collection("UsersCol").document(ownerID).getDocument(source: .server) { [weak self] document, error in
+        let readGeneration = UUID()
+        ownerReadGeneration = readGeneration
+        isLoadingOwner = true
+        ownerErrorKey = nil
+        owner = privateOwnerProfile ?? publicOwnerProfile
+        ownerContactAllowed = privateOwnerProfile != nil && privateOwnerContactAllowed
+        rebuildSnapshot()
+
+        let finishLookup = { [weak self] in
+            guard let self, self.active, self.generation == requestGeneration,
+                  self.ownerReadGeneration == readGeneration,
+                  self.service?.serviceOwnerID == ownerID else { return }
+            self.isLoadingOwner = false
+            self.owner = self.privateOwnerProfile ?? self.publicOwnerProfile
+            self.ownerContactAllowed = self.privateOwnerProfile != nil && self.privateOwnerContactAllowed
+            if self.owner == nil {
+                self.ownerErrorKey = "service_view_provider_unavailable"
+            } else if self.privateOwnerProfile != nil && !self.privateOwnerContactAllowed {
+                self.ownerErrorKey = "service_note_provider_inactive"
+            } else {
+                self.ownerErrorKey = nil
+            }
+            self.ownerResolvedID = ownerID
+            self.rebuildSnapshot()
+        }
+
+        let loadPrivateContact = { [weak self] in
+            guard let self else { return }
+            guard let requestingUID else {
+                finishLookup()
+                return
+            }
+
+            Firestore.firestore().collection("UsersCol").document(ownerID).getDocument(source: .server) {
+                [weak self] document, error in
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.active, self.generation == requestGeneration,
+                          self.ownerReadGeneration == readGeneration,
+                          self.service?.serviceOwnerID == ownerID,
+                          self.actorID == requestingUID,
+                          Auth.auth().currentUser?.uid == requestingUID,
+                          Auth.auth().currentUser?.isAnonymous == false else { return }
+
+                    self.privateOwnerUID = requestingUID
+                    if error == nil, let data = document?.data(), document?.exists == true {
+                        self.privateOwnerProfile = UserModel(dict: data)
+                        self.privateOwnerContactAllowed = Self.accountCanAct(data)
+                    } else {
+                        // Keep the public identity when private contact data is absent
+                        // or unreadable. Never turn a contact failure into identity loss.
+                        self.privateOwnerProfile = nil
+                        self.privateOwnerContactAllowed = false
+                    }
+                    finishLookup()
+                }
+            }
+        }
+
+        if !force, publicOwnerID == ownerID {
+            loadPrivateContact()
+            return
+        }
+
+        // PublicUserProfiles is the guest-safe identity projection. It intentionally
+        // contains no phone number; contact details remain behind the signed-in UsersCol read.
+        UserManager.shared().fetchPublicProfile(uid: ownerID) { [weak self] profile, _ in
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.active, self.generation == requestGeneration,
-                      self.actorID == requestingUID, Auth.auth().currentUser?.uid == requestingUID,
+                      self.ownerReadGeneration == readGeneration,
                       self.service?.serviceOwnerID == ownerID else { return }
-                self.isLoadingOwner = false
-                guard error == nil, let data = document?.data(), document?.exists == true else {
-                    self.ownerErrorKey = "service_view_provider_unavailable"
-                    return
+
+                self.publicOwnerID = ownerID
+                if let profile, let fields = profile as? [String: Any] {
+                    self.publicOwnerProfile = UserModel(dict: fields)
+                } else {
+                    self.publicOwnerProfile = nil
                 }
-                self.owner = UserModel(dict: data)
-                self.ownerContactAllowed = Self.accountCanAct(data)
-                self.ownerErrorKey = self.ownerContactAllowed ? nil : "service_note_provider_inactive"
+                self.owner = self.privateOwnerProfile ?? self.publicOwnerProfile
                 self.rebuildSnapshot()
+                loadPrivateContact()
             }
         }
     }

@@ -1,0 +1,10 @@
+{
+  "kind": "external-comparison",
+  "product": "PetBacker",
+  "source": "https://www.petbacker.com/help-center/pet-parents/how-does-petbacker-work",
+  "sourceTitle": "How does PetBacker work?",
+  "observed": "PetBacker describes provider skills, location, availability, provider profiles, customer reviews, quotations and messaging before a hire decision; it also emphasizes using platform messaging and payment flows for safety.",
+  "usefulTransfer": "Separate the offer's facts from the provider's identity and customer feedback, and make the next communication action explicit.",
+  "notTransferable": "Do not add provider location, skills, quotations, chat, booking, escrow or secure payments because these are not present in the current Pure Pets service-viewer contract.",
+  "implication": "A single contact action is appropriate, but it must be honest about the fact that the existing action opens the phone dialer rather than an in-app booking or chat."
+}

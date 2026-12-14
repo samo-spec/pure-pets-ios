@@ -1,0 +1,337 @@
+{
+  "runId": "service-details-viewer-axiom-omega-1.3.0-2026-12-13",
+  "context": {
+    "runId": "service-details-viewer-axiom-omega-1.3.0-2026-12-13",
+    "target": "Pure Pets Users iOS — Service Details Viewer",
+    "sourceRevision": "6767c35f7bd0fce9e320962de1b168b1c77d6455",
+    "purpose": "Understand a pet service, evaluate provider trust and offer facts, then make one valid contact attempt.",
+    "constraints": [
+      "Preserve UIKit/SwiftUI/store ownership.",
+      "No Firestore, auth, provider eligibility, review, navigation or schema changes.",
+      "Arabic-first RTL, English LTR, Beiruti and semantic Pure Pets tokens.",
+      "No Xcode build/test or device launch during agent work."
+    ],
+    "currentFinding": "The existing screen has a second provider-card sign-in action in addition to the persistent contact action.",
+    "decision": "Provisional visual winner: Decision Dock + Offer Passport, pending native implementation and runtime evidence."
+  },
+  "concepts": [
+    {
+      "id": "offer-ledger",
+      "round": 1,
+      "hypothesis": "Price and service type first let pet owners understand the offer before reading its description.",
+      "mechanism": "Price Ledger Decision Band",
+      "cost": "Price dominance can push the service image and provider proof lower in the first viewport.",
+      "falsifier": "Reject if users misidentify the service or mixed-script currency wrapping slows comprehension.",
+      "path": [
+        "service identity",
+        "price and type ledger",
+        "service image",
+        "provider proof",
+        "single contact action"
+      ]
+    },
+    {
+      "id": "service-portrait",
+      "round": 1,
+      "hypothesis": "An image-led opening gives pet owners immediate visual context before evaluating the offer.",
+      "mechanism": "Editorial Service Portrait",
+      "cost": "Large imagery delays price and provider facts on compact screens.",
+      "falsifier": "Reject if missing or slow images delay comprehension or push decision facts below the fold.",
+      "path": [
+        "service image",
+        "category and title",
+        "price facts",
+        "provider identity",
+        "contact action"
+      ]
+    },
+    {
+      "id": "trust-dossier",
+      "round": 2,
+      "hypothesis": "Provider identity and its actual verification state can support confidence before contact.",
+      "mechanism": "Provider Trust Dossier",
+      "cost": "Provider-first ordering overweights identity and depends on signed-in owner data.",
+      "falsifier": "Reject if guests lose service context or verification is mistaken for a quality guarantee.",
+      "path": [
+        "service identity",
+        "provider verification",
+        "offer facts",
+        "service image",
+        "contact action"
+      ]
+    },
+    {
+      "id": "chaptered-brief",
+      "round": 2,
+      "hypothesis": "Explicit overview, provider and reviews destinations can help users who know which evidence they need.",
+      "mechanism": "Anchored Chapter Navigation",
+      "cost": "A section rail adds navigation complexity and hides content behind chapters.",
+      "falsifier": "Reject if users miss hidden sections or selected chapter state drifts from scroll position.",
+      "path": [
+        "overview chapter",
+        "provider chapter",
+        "reviews chapter",
+        "return to contact action"
+      ]
+    },
+    {
+      "id": "decision-dock",
+      "round": 3,
+      "hypothesis": "One persistent contact surface that reflects authentication and service eligibility removes duplicate actions and uncertainty.",
+      "mechanism": "Single State Contact Dock",
+      "cost": "The dock can become crowded if it repeats too much price context or wraps at AX5.",
+      "falsifier": "Reject if ineligible services remain tappable or users misread disabled and loading states.",
+      "path": [
+        "service identity",
+        "image and offer passport",
+        "provider proof",
+        "single persistent contact action",
+        "phone handoff"
+      ]
+    },
+    {
+      "id": "service-manifest",
+      "round": 3,
+      "hypothesis": "A compact structured manifest makes existing price, type and provider facts scannable without a generic card wall.",
+      "mechanism": "Structured Offer Manifest",
+      "cost": "A specification-sheet grid can feel administrative and strain long Arabic labels.",
+      "falsifier": "Reject if Arabic labels truncate or mixed-script values misalign at compact widths.",
+      "path": [
+        "compact service identity",
+        "facts grid",
+        "provider row",
+        "description and reviews",
+        "contact action"
+      ]
+    }
+  ],
+  "findings": [
+    [
+      "product.task",
+      15,
+      "minor",
+      "The task is clear: inspect the service offer, assess provider identity and make one valid contact attempt; current signed-out UI repeats entry points.",
+      [
+        "brief"
+      ]
+    ],
+    [
+      "product.context",
+      20,
+      "none",
+      "The source baseline identifies UIKit presentation, SwiftUI composition, store ownership and existing service-viewer integration boundaries.",
+      [
+        "source"
+      ]
+    ],
+    [
+      "product.data",
+      20,
+      "none",
+      "Only current price, type, optional date, image, provider identity, verification and review fields are used; no new booking data is assumed.",
+      [
+        "source"
+      ]
+    ],
+    [
+      "product.constraints",
+      20,
+      "none",
+      "The mission explicitly preserves Firestore paths, provider eligibility, review transactions, authentication, navigation and lifecycle behavior.",
+      [
+        "brief"
+      ]
+    ],
+    [
+      "product.outcome",
+      15,
+      "minor",
+      "The desired outcome is a truthful provider contact attempt; the current provider card duplicates the persistent sign-in/contact path.",
+      [
+        "brief"
+      ]
+    ],
+    [
+      "invention.divergence",
+      20,
+      "none",
+      "Six candidates vary their information topology, dominant region, navigation focus, disclosure, interaction, motion, recovery and adaptation mechanisms.",
+      [
+        "concepts"
+      ]
+    ],
+    [
+      "invention.mechanism",
+      20,
+      "none",
+      "Six distinct product mechanisms were explored across three rounds, including ledger, portrait, dossier, chapters, dock and manifest.",
+      [
+        "concepts"
+      ]
+    ],
+    [
+      "invention.specificity",
+      20,
+      "none",
+      "Each mechanism is grounded in pet-service pricing, service type, provider verification, contact eligibility and the existing phone handoff.",
+      [
+        "concepts"
+      ]
+    ],
+    [
+      "invention.feasibility",
+      15,
+      "minor",
+      "The selected composition fits existing SwiftUI components and PPServiceViewerStore callbacks, but native integration and Xcode verification remain open.",
+      [
+        "source"
+      ]
+    ],
+    [
+      "invention.falsification",
+      20,
+      "none",
+      "Every candidate has an explicit rejection test covering scan cost, image latency, provider gating, chapter overhead or Arabic reflow.",
+      [
+        "concepts"
+      ]
+    ],
+    [
+      "visual.hierarchy",
+      15,
+      "minor",
+      "Static prototype places service identity, one image, one integrated Offer Passport and one primary contact action in a clear reading path.",
+      [
+        "capture-decision-dock"
+      ]
+    ],
+    [
+      "visual.composition",
+      15,
+      "minor",
+      "The selected prototype consolidates price, type and provider identity into one surface and avoids separate stacked facts/provider cards.",
+      [
+        "capture-decision-dock"
+      ]
+    ],
+    [
+      "visual.typography",
+      15,
+      "minor",
+      "The static prototype renders project Beiruti typography with the source service-title and price hierarchy; AX5 remains unverified.",
+      [
+        "capture-decision-dock"
+      ]
+    ],
+    [
+      "visual.material",
+      15,
+      "minor",
+      "The static prototype uses canonical Pure Pets light semantic tokens with restrained brand color; native dark appearance is not captured.",
+      [
+        "capture-decision-dock"
+      ]
+    ],
+    [
+      "visual.adaptation",
+      15,
+      "minor",
+      "The selected composition has 390-point and 360-point static viewport renders; native iPad and Dynamic Type adaptation remain unverified.",
+      [
+        "capture-decision-dock",
+        "capture-decision-dock-compact"
+      ]
+    ],
+    [
+      "interaction.ownership",
+      20,
+      "none",
+      "PPServiceViewerStore remains the sole async/business state owner while ServiceViewerViewController retains UIKit presentation and navigation.",
+      [
+        "source"
+      ]
+    ],
+    [
+      "native.api",
+      20,
+      "none",
+      "The target already uses SwiftUI hosted by UIKit; the proposed changes remain inside existing SwiftUI screen components and callbacks.",
+      [
+        "source"
+      ]
+    ],
+    [
+      "native.identity",
+      20,
+      "none",
+      "The source defines semantic light/dark colors, Beiruti typography, spacing and corner tokens used by the selected design direction.",
+      [
+        "source"
+      ]
+    ],
+    [
+      "motion.purpose",
+      15,
+      "minor",
+      "A fixed-geometry contact label transition communicates changing eligibility; the concept includes an instant Reduce Motion equivalent.",
+      [
+        "concepts"
+      ]
+    ],
+    [
+      "motion.mechanics",
+      15,
+      "minor",
+      "The existing press style uses a short spring and removes scale animation under Reduce Motion; the proposed state transition is not implemented.",
+      [
+        "source"
+      ]
+    ],
+    [
+      "engineering.architecture",
+      20,
+      "none",
+      "The redesign requires no store, controller, Firestore, auth, schema, dependency or permission changes; existing state owners remain intact.",
+      [
+        "source"
+      ]
+    ]
+  ],
+  "captures": [
+    {
+      "id": "capture-decision-dock",
+      "path": "captures/decision-dock.png",
+      "viewport": "860x1688"
+    },
+    {
+      "id": "capture-decision-dock-compact",
+      "path": "captures/decision-dock-compact-viewport.png",
+      "viewport": "960x1688"
+    },
+    {
+      "id": "capture-offer-ledger",
+      "path": "captures/offer-ledger.png",
+      "viewport": "860x1688"
+    },
+    {
+      "id": "capture-service-portrait",
+      "path": "captures/service-portrait.png",
+      "viewport": "860x1688"
+    },
+    {
+      "id": "capture-trust-dossier",
+      "path": "captures/trust-dossier.png",
+      "viewport": "860x1688"
+    },
+    {
+      "id": "capture-chaptered-brief",
+      "path": "captures/chaptered-brief.png",
+      "viewport": "860x1688"
+    },
+    {
+      "id": "capture-service-manifest",
+      "path": "captures/service-manifest.png",
+      "viewport": "860x1688"
+    }
+  ]
+}

@@ -1,0 +1,270 @@
+{
+  "valid": true,
+  "domain": "Consumer pet-service discovery, provider trust and direct contact",
+  "pairs": [
+    {
+      "conceptA": "offer-ledger",
+      "conceptB": "service-portrait",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "offer-ledger",
+      "conceptB": "trust-dossier",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "offer-ledger",
+      "conceptB": "chaptered-brief",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "offer-ledger",
+      "conceptB": "decision-dock",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "offer-ledger",
+      "conceptB": "service-manifest",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "service-portrait",
+      "conceptB": "trust-dossier",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "service-portrait",
+      "conceptB": "chaptered-brief",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "service-portrait",
+      "conceptB": "decision-dock",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "service-portrait",
+      "conceptB": "service-manifest",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "trust-dossier",
+      "conceptB": "chaptered-brief",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "trust-dossier",
+      "conceptB": "decision-dock",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "trust-dossier",
+      "conceptB": "service-manifest",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "chaptered-brief",
+      "conceptB": "decision-dock",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "chaptered-brief",
+      "conceptB": "service-manifest",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    },
+    {
+      "conceptA": "decision-dock",
+      "conceptB": "service-manifest",
+      "changedFields": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ],
+      "sharedMechanisms": [],
+      "distinct": true,
+      "reason": "STRUCTURALLY_DIVERGENT"
+    }
+  ],
+  "structuralDiversitySatisfied": true,
+  "marketNoveltyVerified": false,
+  "limitations": [
+    "Comparisons are between supplied concepts, not against market products or art history.",
+    "Synonymic or paraphrased descriptions can evade textual matching; independent semantic and rendered review is required."
+  ],
+  "targetCertified": false,
+  "errors": [],
+  "readOnly": true
+}

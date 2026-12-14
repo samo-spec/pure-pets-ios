@@ -2,9 +2,7 @@
 //  PPAlertHelper.m
 //  Pure Pets
 //
-//  Reinvented from absolute first principles for iPhone & iPad.
-//  Category-defining Apple modal architecture, unified reading axis,
-//  zero geometric clipping flaws, hardware keyboard & pointer support.
+//  Shared modal presentation for status, decisions, prompts and verification.
 //
 
 #import "PPAlertHelper.h"
@@ -13,16 +11,10 @@
 #import "GM.h"
 #import "PPDesignTokens.h"
 #import "PPFirebaseSessionBridge.h"
-#import <AudioToolbox/AudioToolbox.h>
+#import "PPThemeRefresh.h"
 #import <math.h>
 
-#ifndef PrimaryTextClr
-#define PrimaryTextClr (AppPrimaryTextClr ?: UIColor.labelColor)
-#endif
-
-#ifndef SeconderyTextClr
-#define SeconderyTextClr (AppSecondaryTextClr ?: UIColor.secondaryLabelColor)
-#endif
+static const NSUInteger PPAlertCodeLength = 6;
 
 #ifndef PPFontBold
 #define PPFontBold(size) ([Styling respondsToSelector:@selector(fontBold:)] ? [Styling fontBold:(size)] : ([GM boldFontWithSize:(size)] ?: [UIFont systemFontOfSize:(size) weight:UIFontWeightBold]))
@@ -125,7 +117,22 @@ static NSString *PPAlertTrimmedText(NSString *value) {
 
 @end
 
-// MARK: - ORION Decision Surface
+// MARK: - Action presentation
+
+// Keep the existing semantic hue while increasing contrast against the alert surface.
+static UIColor *PPAlertSymbolInk(UIColor *color) {
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        UIColor *resolved = [color resolvedColorWithTraitCollection:traits];
+        CGFloat r, g, b, a;
+        if (![resolved getRed:&r green:&g blue:&b alpha:&a]) return resolved;
+        BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+        CGFloat mix = dark ? 0.22 : 0.30;
+        CGFloat offset = dark ? mix : 0;
+        return [UIColor colorWithRed:r * (1 - mix) + offset
+                               green:g * (1 - mix) + offset
+                                blue:b * (1 - mix) + offset alpha:a];
+    }];
+}
 
 static UIColor *PPAlertActionForeground(UIColor *background) {
     return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
@@ -148,7 +155,7 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
 @implementation PPAlertDecisionButton
 - (void)setHighlighted:(BOOL)highlighted {
     [super setHighlighted:highlighted];
-    self.alpha = highlighted ? 0.76 : 1.0;
+    self.alpha = highlighted && self.enabled ? 0.72 : 1.0;
 }
 - (CGSize)intrinsicContentSize {
     CGSize size = [super intrinsicContentSize];
@@ -193,13 +200,17 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
 @property (nonatomic, strong) UILabel *subtitleLabel;
 @property (nonatomic, strong) UIView *inputContainerView;
 @property (nonatomic, strong) UITextField *textField;
-@property (nonatomic, strong) UILabel *footnoteLabel;
+@property (nonatomic, strong) UIStackView *headingStack;
+@property (nonatomic, strong) UIStackView *cardStack;
+@property (nonatomic, strong) UIStackView *scrollStack;
+@property (nonatomic, strong) UIStackView *actionPanel;
 @property (nonatomic, strong) UIStackView *buttonStackView;
-@property (nonatomic, strong) NSLayoutConstraint *cardCenterYConstraint;
+@property (nonatomic, strong) UIStackView *codeProgress;
+@property (nonatomic, assign) NSInteger defaultActionIndex;
 @property (nonatomic, strong) UIScrollView *contentScrollView;
 
 @property (nonatomic, strong) PPAlertAppearance *appearance;
-@property (nonatomic, assign) BOOL didPreparePresentation;
+@property (nonatomic, assign) BOOL readyForActions;
 @property (nonatomic, assign) BOOL didRunPresentation;
 @property (nonatomic, assign) BOOL isDismissingAlert;
 @property (nonatomic, assign) CGSize lastContentViewportSize;
@@ -262,8 +273,24 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
     _alertTitle = PPAlertSanitizedText(title, titleFallbackKey);
     _alertSubtitle = PPAlertSanitizedText(subtitle, @"SomethingWentWrong");
     _appearance = [PPAlertAppearance appearanceForType:type];
+    // A caller may have filtered out every unavailable option.
+    _actionItems = actions.count ? [actions copy] :
+        @[[PPAlertActionItem itemWithTitle:kLang(@"OK") style:PPAlertActionStyleCancel completion:nil simpleCompletion:nil]];
+    _defaultActionIndex = NSNotFound;
+    NSUInteger primaryCount = 0;
+    BOOL hasDestructive = NO;
+    for (NSUInteger i = 0; i < _actionItems.count; i++) {
+        PPAlertActionStyle style = _actionItems[i].style;
+        if (style == PPAlertActionStyleDestructive) hasDestructive = YES;
+        if (style == PPAlertActionStylePrimary) {
+            _defaultActionIndex = i;
+            primaryCount++;
+        }
+    }
+    // Never infer a default from the last row of a list of alternatives.
+    if (primaryCount != 1) _defaultActionIndex = NSNotFound;
+    if (hasDestructive && !primaryCount) _appearance = [PPAlertAppearance appearanceForType:PPAlertTypeError];
     _iconImage = icon ?: [UIImage systemImageNamed:_appearance.iconSystemName];
-    _actionItems = actions ?: @[];
     _textPlaceholder = placeholder;
     _initialText = initialText;
     _secureEntry = secureEntry;
@@ -276,7 +303,7 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
     self.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
 
     [self buildHierarchy];
-    [self applyStyling];
+    [self updateInputAppearance];
     [self buildActions];
     [self preparePresentationState];
     return self;
@@ -286,12 +313,12 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
     [NSNotificationCenter.defaultCenter removeObserver:self];
 }
 
-#pragma mark - First-Principles Hierarchy Construction
+#pragma mark - Alert layout
 
 - (void)buildHierarchy {
-    // A single quiet decision surface; no full-screen blur or duplicate badge.
     self.accessibilityViewIsModal = YES;
-    self.dimmingView = [[UIView alloc] init];
+    self.accessibilityIdentifier = @"pp.alert";
+    self.dimmingView = [UIView new];
     self.dimmingView.translatesAutoresizingMaskIntoConstraints = NO;
     self.dimmingView.backgroundColor = [UIColor colorWithWhite:0 alpha:0.46];
     self.dimmingView.isAccessibilityElement = NO;
@@ -303,127 +330,46 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
     [dismissButton addTarget:self action:@selector(backgroundTapped) forControlEvents:UIControlEventTouchUpInside];
     [self addSubview:dismissButton];
 
-    self.cardContainerView = [[UIView alloc] init];
+    self.cardContainerView = [UIView new];
     self.cardContainerView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.cardContainerView.backgroundColor = AppForgroundColr ?: UIColor.secondarySystemBackgroundColor;
-    self.cardContainerView.layer.cornerRadius = 26;
-    self.cardContainerView.layer.cornerCurve = kCACornerCurveContinuous;
+    self.cardContainerView.backgroundColor = UIColor.ppSurface;
+    PPApplyContinuousCorners(self.cardContainerView, PPCornerHero);
     self.cardContainerView.clipsToBounds = YES;
-    self.cardContainerView.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
+    self.cardContainerView.semanticContentAttribute = self.semanticContentAttribute;
     [self addSubview:self.cardContainerView];
 
-    self.contentScrollView = [[UIScrollView alloc] init];
-    self.contentScrollView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.contentScrollView.alwaysBounceVertical = NO;
-    self.contentScrollView.showsHorizontalScrollIndicator = NO;
-    self.contentScrollView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
+    self.contentScrollView = [UIScrollView new];
     self.contentScrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
-    [self.cardContainerView addSubview:self.contentScrollView];
+    self.contentScrollView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
+    self.contentScrollView.showsHorizontalScrollIndicator = NO;
 
-    UIStackView *content = [[UIStackView alloc] init];
-    content.translatesAutoresizingMaskIntoConstraints = NO;
-    content.axis = UILayoutConstraintAxisVertical;
-    content.alignment = UIStackViewAlignmentFill;
-    content.spacing = 12;
-    content.semanticContentAttribute = self.cardContainerView.semanticContentAttribute;
-    [self.contentScrollView addSubview:content];
+    UIStackView *message = [self messageStack];
+    self.actionPanel = [self makeActionPanel];
+    // Start with everything reachable in a single viewport. After measuring the
+    // actual buttons, the panel can sit below the scroller without moving the field.
+    self.scrollStack = [[UIStackView alloc] initWithArrangedSubviews:@[message, self.actionPanel]];
+    self.scrollStack.translatesAutoresizingMaskIntoConstraints = NO;
+    self.scrollStack.axis = UILayoutConstraintAxisVertical;
+    [self.contentScrollView addSubview:self.scrollStack];
 
-    // One semantic anchor, on the reading edge in both Arabic and English.
-    UIView *symbolRow = [[UIView alloc] init];
-    self.badgeView = [[UIView alloc] init];
-    self.badgeView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.badgeView.layer.cornerRadius = 14;
-    self.badgeView.layer.cornerCurve = kCACornerCurveContinuous;
-    self.badgeView.isAccessibilityElement = NO;
-    [symbolRow addSubview:self.badgeView];
-    self.iconView = [[UIImageView alloc] initWithImage:self.iconImage];
-    self.iconView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.iconView.contentMode = UIViewContentModeScaleAspectFit;
-    self.iconView.isAccessibilityElement = NO;
-    [self.badgeView addSubview:self.iconView];
-    [content addArrangedSubview:symbolRow];
-
-    self.titleLabel = [[UILabel alloc] init];
-    self.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle2] scaledFontForFont:PPFontBold(25)];
-    self.titleLabel.textColor = PrimaryTextClr;
-    self.titleLabel.adjustsFontForContentSizeCategory = YES;
-    self.titleLabel.numberOfLines = 0;
-    self.titleLabel.textAlignment = Language.alignmentForCurrentLanguage;
-    self.titleLabel.text = self.alertTitle;
-    self.titleLabel.accessibilityTraits |= UIAccessibilityTraitHeader;
-    [content addArrangedSubview:self.titleLabel];
-
-    self.subtitleLabel = [[UILabel alloc] init];
-    self.subtitleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody] scaledFontForFont:PPFontRegular(16)];
-    self.subtitleLabel.textColor = SeconderyTextClr;
-    self.subtitleLabel.adjustsFontForContentSizeCategory = YES;
-    self.subtitleLabel.numberOfLines = 0;
-    self.subtitleLabel.textAlignment = Language.alignmentForCurrentLanguage;
-    self.subtitleLabel.text = self.alertSubtitle;
-    self.subtitleLabel.hidden = self.alertSubtitle.length == 0;
-    [content addArrangedSubview:self.subtitleLabel];
-
-    self.inputContainerView = [[UIView alloc] init];
-    self.inputContainerView.backgroundColor = AppBackgroundClr ?: UIColor.systemBackgroundColor;
-    self.inputContainerView.layer.cornerRadius = 14;
-    self.inputContainerView.layer.cornerCurve = kCACornerCurveContinuous;
-    self.inputContainerView.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
-    self.inputContainerView.hidden = self.type != PPAlertTypeTextInput;
-    [content addArrangedSubview:self.inputContainerView];
-
-    self.textField = [[UITextField alloc] init];
-    self.textField.translatesAutoresizingMaskIntoConstraints = NO;
-    self.textField.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody] scaledFontForFont:PPFontMedium(16)];
-    self.textField.textColor = PrimaryTextClr;
-    self.textField.tintColor = AppPrimaryClr;
-    self.textField.placeholder = self.textPlaceholder ?: @"";
-    self.textField.accessibilityLabel = self.textPlaceholder.length ? self.textPlaceholder : self.alertTitle;
-    self.textField.text = self.initialText ?: @"";
-    self.textField.secureTextEntry = self.secureEntry;
-    self.textField.keyboardType = self.keyboardType;
-    if (self.verificationCode) {
-        self.textField.textContentType = UITextContentTypeOneTimeCode;
-        self.textField.autocorrectionType = UITextAutocorrectionTypeNo;
-        self.textField.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
-        self.textField.textAlignment = NSTextAlignmentCenter;
-        self.textField.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle2] scaledFontForFont:[UIFont monospacedDigitSystemFontOfSize:25 weight:UIFontWeightMedium]];
-    }
-    self.textField.returnKeyType = UIReturnKeyDone;
-    self.textField.clearButtonMode = UITextFieldViewModeWhileEditing;
-    self.textField.borderStyle = UITextBorderStyleNone;
-    self.textField.textAlignment = self.verificationCode ? NSTextAlignmentCenter : Language.alignmentForCurrentLanguage;
-    self.textField.adjustsFontForContentSizeCategory = YES;
-    self.textField.delegate = self;
-    [self.textField addTarget:self action:@selector(textFieldDidChange:) forControlEvents:UIControlEventEditingChanged];
-    [self.inputContainerView addSubview:self.textField];
-
-    self.footnoteLabel = [[UILabel alloc] init];
-    self.footnoteLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote] scaledFontForFont:PPFontRegular(13)];
-    self.footnoteLabel.textColor = SeconderyTextClr;
-    self.footnoteLabel.adjustsFontForContentSizeCategory = YES;
-    self.footnoteLabel.numberOfLines = 0;
-    self.footnoteLabel.textAlignment = Language.alignmentForCurrentLanguage;
-    self.footnoteLabel.hidden = YES;
-    [content addArrangedSubview:self.footnoteLabel];
-
-    self.buttonStackView = [[UIStackView alloc] init];
-    self.buttonStackView.axis = UILayoutConstraintAxisVertical;
-    self.buttonStackView.spacing = 8;
-    self.buttonStackView.distribution = UIStackViewDistributionFill;
-    self.buttonStackView.semanticContentAttribute = self.cardContainerView.semanticContentAttribute;
-    [content addArrangedSubview:self.buttonStackView];
-    [content setCustomSpacing:16 afterView:self.titleLabel];
-    [content setCustomSpacing:20 afterView:self.subtitleLabel];
+    self.cardStack = [[UIStackView alloc] initWithArrangedSubviews:@[self.contentScrollView]];
+    self.cardStack.translatesAutoresizingMaskIntoConstraints = NO;
+    self.cardStack.axis = UILayoutConstraintAxisVertical;
+    [self.cardContainerView addSubview:self.cardStack];
 
     UILayoutGuide *safe = self.safeAreaLayoutGuide;
-    self.cardCenterYConstraint = [self.cardContainerView.centerYAnchor constraintEqualToAnchor:safe.centerYAnchor];
-    self.cardCenterYConstraint.priority = UILayoutPriorityDefaultHigh;
-    NSLayoutConstraint *width = [self.cardContainerView.widthAnchor constraintEqualToConstant:UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? 440 : 366];
-    width.priority = 999;
-    NSLayoutConstraint *naturalHeight = [self.contentScrollView.heightAnchor constraintEqualToAnchor:self.contentScrollView.contentLayoutGuide.heightAnchor];
-    naturalHeight.priority = 998;
-    UILayoutGuide *frame = self.contentScrollView.frameLayoutGuide;
     UILayoutGuide *body = self.contentScrollView.contentLayoutGuide;
+    UILayoutGuide *frame = self.contentScrollView.frameLayoutGuide;
+    UIView *card = self.cardContainerView;
+    CGFloat preferredWidth = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? 440 : 366;
+    NSLayoutConstraint *width = [card.widthAnchor constraintEqualToConstant:preferredWidth];
+    width.priority = 999;
+    NSLayoutConstraint *center = [card.centerYAnchor constraintEqualToAnchor:safe.centerYAnchor];
+    center.priority = UILayoutPriorityDefaultLow;
+    NSLayoutConstraint *fit = [frame.heightAnchor constraintEqualToAnchor:body.heightAnchor];
+    fit.priority = UILayoutPriorityDefaultHigh - 1;
+    NSLayoutConstraint *keyboard = [card.bottomAnchor constraintLessThanOrEqualToAnchor:self.keyboardLayoutGuide.topAnchor constant:-PPSpaceMD];
+    keyboard.priority = 999;
     [NSLayoutConstraint activateConstraints:@[
         [self.dimmingView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
         [self.dimmingView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
@@ -433,71 +379,211 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
         [dismissButton.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
         [dismissButton.topAnchor constraintEqualToAnchor:self.topAnchor],
         [dismissButton.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
-        [self.cardContainerView.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
-        self.cardCenterYConstraint, width,
-        [self.cardContainerView.leadingAnchor constraintGreaterThanOrEqualToAnchor:safe.leadingAnchor constant:20],
-        [self.cardContainerView.trailingAnchor constraintLessThanOrEqualToAnchor:safe.trailingAnchor constant:-20],
-        [self.cardContainerView.topAnchor constraintGreaterThanOrEqualToAnchor:safe.topAnchor constant:12],
-        [self.cardContainerView.bottomAnchor constraintLessThanOrEqualToAnchor:safe.bottomAnchor constant:-12],
-        [self.cardContainerView.bottomAnchor constraintLessThanOrEqualToAnchor:self.keyboardLayoutGuide.topAnchor constant:-12],
-        [self.contentScrollView.leadingAnchor constraintEqualToAnchor:self.cardContainerView.leadingAnchor],
-        [self.contentScrollView.trailingAnchor constraintEqualToAnchor:self.cardContainerView.trailingAnchor],
-        [self.contentScrollView.topAnchor constraintEqualToAnchor:self.cardContainerView.topAnchor],
-        [self.contentScrollView.bottomAnchor constraintEqualToAnchor:self.cardContainerView.bottomAnchor],
-        naturalHeight,
+        [card.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
+        center, width, fit, keyboard,
+        [card.leadingAnchor constraintGreaterThanOrEqualToAnchor:safe.leadingAnchor constant:PPSpaceLG],
+        [card.trailingAnchor constraintLessThanOrEqualToAnchor:safe.trailingAnchor constant:-PPSpaceLG],
+        [card.topAnchor constraintGreaterThanOrEqualToAnchor:safe.topAnchor constant:PPSpaceMD],
+        [card.bottomAnchor constraintLessThanOrEqualToAnchor:safe.bottomAnchor constant:-PPSpaceMD],
+        [self.cardStack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor],
+        [self.cardStack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor],
+        [self.cardStack.topAnchor constraintEqualToAnchor:card.topAnchor],
+        [self.cardStack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor],
+        [frame.heightAnchor constraintGreaterThanOrEqualToConstant:PPTouchTargetMin],
         [body.widthAnchor constraintEqualToAnchor:frame.widthAnchor],
-        [content.leadingAnchor constraintEqualToAnchor:body.leadingAnchor constant:24],
-        [content.trailingAnchor constraintEqualToAnchor:body.trailingAnchor constant:-24],
-        [content.topAnchor constraintEqualToAnchor:body.topAnchor constant:24],
-        [content.bottomAnchor constraintEqualToAnchor:body.bottomAnchor constant:-24],
-        [self.badgeView.leadingAnchor constraintEqualToAnchor:symbolRow.leadingAnchor],
-        [self.badgeView.topAnchor constraintEqualToAnchor:symbolRow.topAnchor],
-        [self.badgeView.bottomAnchor constraintEqualToAnchor:symbolRow.bottomAnchor],
-        [self.badgeView.widthAnchor constraintEqualToConstant:44],
-        [self.badgeView.heightAnchor constraintEqualToConstant:44],
+        [self.scrollStack.leadingAnchor constraintEqualToAnchor:body.leadingAnchor],
+        [self.scrollStack.trailingAnchor constraintEqualToAnchor:body.trailingAnchor],
+        [self.scrollStack.topAnchor constraintEqualToAnchor:body.topAnchor],
+        [self.scrollStack.bottomAnchor constraintEqualToAnchor:body.bottomAnchor]
+    ]];
+}
+
+- (UIStackView *)messageStack {
+    self.badgeView = [UIView new];
+    PPApplyContinuousCorners(self.badgeView, PPCorner16);
+    self.badgeView.backgroundColor = self.appearance.badgeBackgroundColor;
+    self.badgeView.isAccessibilityElement = NO;
+    self.iconView = [[UIImageView alloc] initWithImage:self.iconImage];
+    self.iconView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.iconView.contentMode = UIViewContentModeScaleAspectFit;
+    self.iconView.tintColor = PPAlertSymbolInk(self.appearance.badgeForegroundColor);
+    self.iconView.isAccessibilityElement = NO;
+    [self.badgeView addSubview:self.iconView];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.badgeView.widthAnchor constraintEqualToConstant:PPTouchTargetMin],
+        [self.badgeView.heightAnchor constraintEqualToAnchor:self.badgeView.widthAnchor],
         [self.iconView.centerXAnchor constraintEqualToAnchor:self.badgeView.centerXAnchor],
         [self.iconView.centerYAnchor constraintEqualToAnchor:self.badgeView.centerYAnchor],
-        [self.iconView.widthAnchor constraintEqualToConstant:23],
-        [self.iconView.heightAnchor constraintEqualToConstant:23],
-        [self.textField.leadingAnchor constraintEqualToAnchor:self.inputContainerView.leadingAnchor constant:14],
-        [self.textField.trailingAnchor constraintEqualToAnchor:self.inputContainerView.trailingAnchor constant:-14],
-        [self.textField.topAnchor constraintEqualToAnchor:self.inputContainerView.topAnchor constant:(self.type == PPAlertTypeTextInput ? 12 : 0)],
-        [self.textField.bottomAnchor constraintEqualToAnchor:self.inputContainerView.bottomAnchor constant:(self.type == PPAlertTypeTextInput ? -12 : 0)]
+        [self.iconView.widthAnchor constraintEqualToConstant:PPSpaceXL],
+        [self.iconView.heightAnchor constraintEqualToAnchor:self.iconView.widthAnchor]
     ]];
-    // Hidden arranged input views must be allowed to collapse without conflicts.
-    [self.textField setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisVertical];
-    for (UILabel *label in @[self.titleLabel, self.subtitleLabel, self.footnoteLabel]) {
+
+    self.titleLabel = [UILabel new];
+    self.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle2] scaledFontForFont:PPFontBold(PPFontTitle2)];
+    self.titleLabel.textColor = UIColor.ppTextPrimary;
+    self.titleLabel.text = self.alertTitle;
+    self.titleLabel.accessibilityTraits |= UIAccessibilityTraitHeader;
+    self.titleLabel.accessibilityIdentifier = @"pp.alert.title";
+
+    self.subtitleLabel = [UILabel new];
+    self.subtitleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody] scaledFontForFont:PPFontRegular(PPFontBody)];
+    self.subtitleLabel.textColor = UIColor.ppTextSecondary;
+    self.subtitleLabel.text = self.alertSubtitle;
+    self.subtitleLabel.hidden = self.alertSubtitle.length == 0;
+    self.subtitleLabel.accessibilityIdentifier = @"pp.alert.message";
+    for (UILabel *label in @[self.titleLabel, self.subtitleLabel]) {
+        label.adjustsFontForContentSizeCategory = YES;
+        label.numberOfLines = 0;
+        label.textAlignment = Language.alignmentForCurrentLanguage;
         [label setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
     }
+
+    self.headingStack = [[UIStackView alloc] initWithArrangedSubviews:@[self.badgeView, self.titleLabel]];
+    self.headingStack.spacing = PPSpaceMD;
+    self.headingStack.semanticContentAttribute = self.semanticContentAttribute;
+    self.headingStack.alignment = UIStackViewAlignmentCenter;
+    UIStackView *message = [[UIStackView alloc] initWithArrangedSubviews:@[self.headingStack, self.subtitleLabel]];
+    message.axis = UILayoutConstraintAxisVertical;
+    message.spacing = PPSpaceMD;
+    message.layoutMarginsRelativeArrangement = YES;
+    message.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(PPSpaceXL, PPSpaceXL, PPSpaceXL, PPSpaceXL);
+    if (self.type == PPAlertTypeTextInput) {
+        [message addArrangedSubview:[self makeInputView]];
+        [message setCustomSpacing:PPSpaceBase afterView:self.subtitleLabel];
+    }
+    return message;
+}
+
+- (UIView *)makeInputView {
+    UIControl *input = [UIControl new];
+    input.isAccessibilityElement = NO;
+    [input addTarget:self action:@selector(focusInput) forControlEvents:UIControlEventTouchUpInside];
+    self.inputContainerView = input;
+    self.inputContainerView.backgroundColor = UIColor.ppBackground;
+    PPApplyContinuousCorners(self.inputContainerView, PPCorner16);
+    self.textField = [UITextField new];
+    self.textField.translatesAutoresizingMaskIntoConstraints = NO;
+    self.textField.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody] scaledFontForFont:PPFontMedium(PPFontBody)];
+    self.textField.textColor = UIColor.ppTextPrimary;
+    self.textField.tintColor = UIColor.ppAccentText;
+    self.textField.placeholder = self.textPlaceholder;
+    self.textField.accessibilityLabel = self.textPlaceholder.length ? self.textPlaceholder : self.alertTitle;
+    self.textField.accessibilityIdentifier = @"pp.alert.input";
+    self.textField.secureTextEntry = self.secureEntry;
+    self.textField.text = self.initialText ?: @"";
+    self.textField.keyboardType = self.keyboardType;
+    self.textField.returnKeyType = UIReturnKeyDone;
+    self.textField.clearButtonMode = UITextFieldViewModeWhileEditing;
+    self.textField.textAlignment = Language.alignmentForCurrentLanguage;
+    self.textField.adjustsFontForContentSizeCategory = YES;
+    self.textField.delegate = self;
+    [self.textField setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [self.textField setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
+    [self.inputContainerView addSubview:self.textField];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.inputContainerView.heightAnchor constraintGreaterThanOrEqualToConstant:PPButtonHeightLG],
+        [self.textField.leadingAnchor constraintEqualToAnchor:self.inputContainerView.leadingAnchor constant:PPSpaceBase],
+        [self.textField.trailingAnchor constraintEqualToAnchor:self.inputContainerView.trailingAnchor constant:-PPSpaceBase],
+        [self.textField.heightAnchor constraintGreaterThanOrEqualToConstant:PPTouchTargetMin],
+        [self.textField.topAnchor constraintEqualToAnchor:self.inputContainerView.topAnchor constant:PPSpaceSM],
+        [self.textField.bottomAnchor constraintEqualToAnchor:self.inputContainerView.bottomAnchor constant:-PPSpaceSM]
+    ]];
+    return self.inputContainerView;
+}
+
+- (UIStackView *)makeActionPanel {
+    UIView *rule = [UIView new];
+    rule.backgroundColor = UIColor.ppSurfaceBorder;
+    [rule.heightAnchor constraintEqualToConstant:1.0 / UIScreen.mainScreen.scale].active = YES;
+    self.buttonStackView = [UIStackView new];
+    self.buttonStackView.axis = UILayoutConstraintAxisVertical;
+    self.buttonStackView.spacing = PPSpaceSM;
+    self.buttonStackView.semanticContentAttribute = self.semanticContentAttribute;
+    self.buttonStackView.layoutMarginsRelativeArrangement = YES;
+    self.buttonStackView.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(PPSpaceBase, PPSpaceBase, PPSpaceBase, PPSpaceBase);
+    UIStackView *panel = [[UIStackView alloc] initWithArrangedSubviews:@[rule, self.buttonStackView]];
+    panel.axis = UILayoutConstraintAxisVertical;
+    panel.backgroundColor = UIColor.ppBackground;
+    return panel;
 }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    CGFloat width = CGRectGetWidth(self.cardContainerView.bounds) - 48;
-    BOOL vertical = self.verificationCode || self.actionItems.count != 2 || UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
-    for (UIButton *button in self.buttonStackView.arrangedSubviews) {
-        CGFloat required = [button.currentTitle sizeWithAttributes:@{NSFontAttributeName:button.titleLabel.font}].width + 32;
-        if (required > (width - 8) / 2) vertical = YES;
+    CGFloat width = CGRectGetWidth(self.cardContainerView.bounds);
+    if (width <= 0) return;
+    BOOL large = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
+    CGFloat titleWidth = width - 2 * PPSpaceXL - PPTouchTargetMin - self.headingStack.spacing;
+    CGFloat titleHeight = [self.titleLabel sizeThatFits:CGSizeMake(MAX(1, titleWidth), CGFLOAT_MAX)].height;
+    BOOL stacked = large || titleHeight > ceil(self.titleLabel.font.lineHeight * 2);
+    UILayoutConstraintAxis headingAxis = stacked ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+    if (self.headingStack.axis != headingAxis) {
+        self.headingStack.axis = headingAxis;
+        self.headingStack.alignment = stacked ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
     }
-    UILayoutConstraintAxis axis = vertical ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+
+    CGFloat half = (width - 2 * PPSpaceBase - self.buttonStackView.spacing) / 2;
+    BOOL pair = !large && self.actionItems.count == 2;
+    if (pair) {
+        for (UIButton *button in self.buttonStackView.arrangedSubviews) {
+            CGFloat textWidth = [button.currentTitle sizeWithAttributes:@{NSFontAttributeName:button.titleLabel.font}].width;
+            if (self.actionItems[button.tag].style == PPAlertActionStyleDestructive ||
+                [button.currentTitle containsString:@"\n"] || ceil(textWidth) + 2 * PPSpaceBase > half) {
+                pair = NO;
+                break;
+            }
+        }
+    }
+    UILayoutConstraintAxis axis = pair ? UILayoutConstraintAxisHorizontal : UILayoutConstraintAxisVertical;
     if (self.buttonStackView.axis != axis) {
         self.buttonStackView.axis = axis;
-        self.buttonStackView.distribution = vertical ? UIStackViewDistributionFill : UIStackViewDistributionFillEqually;
+        self.buttonStackView.distribution = pair ? UIStackViewDistributionFillEqually : UIStackViewDistributionFill;
     }
-    self.inputContainerView.layer.borderColor = [[SeconderyTextClr colorWithAlphaComponent:0.30] resolvedColorWithTraitCollection:self.traitCollection].CGColor;
+
+    if (self.isDismissingAlert) return;
+    [self.cardContainerView layoutIfNeeded];
+    CGRect safe = self.safeAreaLayoutGuide.layoutFrame;
+    CGFloat bottom = MIN(CGRectGetMaxY(safe), CGRectGetMinY(self.keyboardLayoutGuide.layoutFrame));
+    CGFloat available = bottom - CGRectGetMinY(safe) - 2 * PPSpaceMD;
+    CGFloat panelHeight = CGRectGetHeight(self.actionPanel.bounds);
+    CGFloat readable = MAX(2 * PPButtonHeightLG, CGRectGetHeight(self.inputContainerView.bounds) + 2 * PPSpaceXL);
+    BOOL pin = panelHeight > 0 && available - panelHeight >= readable;
+    UIStackView *owner = pin ? self.cardStack : self.scrollStack;
+    if (self.actionPanel.superview != owner) {
+        [self.actionPanel removeFromSuperview];
+        [owner addArrangedSubview:self.actionPanel];
+        [self setNeedsLayout];
+    }
     CGSize viewport = self.contentScrollView.bounds.size;
     if (!CGSizeEqualToSize(viewport, self.lastContentViewportSize)) {
         self.lastContentViewportSize = viewport;
-        if (self.textField.isFirstResponder && !self.isDismissingAlert) {
-            CGRect field = [self.textField convertRect:self.textField.bounds toView:self.contentScrollView];
-            [self.contentScrollView scrollRectToVisible:CGRectInset(field, 0, -8) animated:NO];
-        }
+        [self revealFocusedInput];
     }
 }
 
-- (void)applyStyling {
-    self.badgeView.backgroundColor = self.appearance.badgeBackgroundColor;
-    self.iconView.tintColor = self.appearance.badgeForegroundColor;
+- (void)focusInput {
+    if (!self.isDismissingAlert) [self.textField becomeFirstResponder];
+}
+
+- (void)revealFocusedInput {
+    if (!self.textField.isFirstResponder || self.isDismissingAlert) return;
+    CGRect field = [self.inputContainerView convertRect:self.inputContainerView.bounds toView:self.contentScrollView];
+    [self.contentScrollView scrollRectToVisible:CGRectInset(field, 0, -PPSpaceSM) animated:NO];
+}
+
+- (void)updateInputAppearance {
+    if (!self.inputContainerView) return;
+    BOOL focused = self.textField.isFirstResponder;
+    self.inputContainerView.layer.borderWidth = focused ? PPSpaceXXS : 1.0;
+    [self.inputContainerView pp_setBorderColor:focused ? UIColor.ppAccentText : UIColor.ppSurfaceBorder];
+}
+
+- (void)textFieldDidBeginEditing:(UITextField *)textField {
+    [self updateInputAppearance];
+    [self revealFocusedInput];
+}
+
+- (void)textFieldDidEndEditing:(UITextField *)textField {
+    [self updateInputAppearance];
 }
 
 #pragma mark - Action Buttons & iPad Pointer Interactions
@@ -505,11 +591,19 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
 - (void)buildActions {
     for (NSInteger idx = 0; idx < self.actionItems.count; idx += 1) {
         PPAlertActionItem *item = self.actionItems[idx];
-        UIButton *button = [self actionButtonForItem:item];
+        UIButton *button = [self actionButtonForItem:item atIndex:idx];
         button.tag = idx;
+        button.accessibilityIdentifier = [NSString stringWithFormat:@"pp.alert.action.%ld", (long)idx];
         [button addTarget:self action:@selector(actionButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
         [self.buttonStackView addArrangedSubview:button];
-        [button.heightAnchor constraintGreaterThanOrEqualToConstant:52.0].active = YES;
+        // The old, pinned panel can briefly exceed a resized window before it moves.
+        NSLayoutConstraint *target = [button.heightAnchor constraintGreaterThanOrEqualToConstant:PPButtonHeightLG];
+        target.priority = 999;
+        target.active = YES;
+        if (idx > 0 && item.style == PPAlertActionStyleCancel &&
+            self.actionItems[idx - 1].style == PPAlertActionStyleDestructive) {
+            [self.buttonStackView setCustomSpacing:PPSpaceBase afterView:self.buttonStackView.arrangedSubviews[idx - 1]];
+        }
 
         // iPad Pointer Hover Integration
         if (@available(iOS 13.4, *)) {
@@ -519,59 +613,61 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
     }
 }
 
-- (UIButton *)actionButtonForItem:(PPAlertActionItem *)item {
+- (UIButton *)actionButtonForItem:(PPAlertActionItem *)item atIndex:(NSInteger)index {
     UIButton *button = [[PPAlertDecisionButton alloc] initWithFrame:CGRectZero];
     button.translatesAutoresizingMaskIntoConstraints = NO;
-    button.layer.cornerRadius = 15;
-    button.layer.cornerCurve = kCACornerCurveContinuous;
-    BOOL emphasized = item.style == PPAlertActionStylePrimary || item.style == PPAlertActionStyleDestructive;
-    button.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleHeadline] scaledFontForFont:emphasized ? PPFontBold(17) : PPFontMedium(16)];
+    PPApplyContinuousCorners(button, PPCorner16);
+    BOOL destructive = item.style == PPAlertActionStyleDestructive;
+    BOOL primary = index == self.defaultActionIndex;
+    UIFont *font = (primary || destructive) ? PPFontBold(PPFontHeadline) : PPFontMedium(PPFontHeadline);
+    button.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleHeadline] scaledFontForFont:font];
     button.titleLabel.adjustsFontForContentSizeCategory = YES;
     button.titleLabel.numberOfLines = 0;
     button.titleLabel.textAlignment = NSTextAlignmentCenter;
     button.titleLabel.lineBreakMode = NSLineBreakByWordWrapping;
-    button.contentEdgeInsets = UIEdgeInsetsMake(12, 14, 12, 14);
+    button.contentEdgeInsets = UIEdgeInsetsMake(PPSpaceMD, PPSpaceBase, PPSpaceMD, PPSpaceBase);
     [button setTitle:item.title forState:UIControlStateNormal];
-    NSUInteger primaryCount = 0;
-    for (PPAlertActionItem *candidate in self.actionItems) {
-        if (candidate.style == PPAlertActionStylePrimary || candidate.style == PPAlertActionStyleDestructive) primaryCount++;
+    [button setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh + 1 forAxis:UILayoutConstraintAxisVertical];
+
+    UIColor *ink = UIColor.ppTextPrimary;
+    if (primary) {
+        button.backgroundColor = UIColor.ppAccentText;
+        ink = PPAlertActionForeground(button.backgroundColor);
+    } else if (item.style != PPAlertActionStyleCancel) {
+        button.backgroundColor = UIColor.ppSurface;
+        button.layer.borderWidth = 1;
+        UIColor *border = UIColor.ppSurfaceBorder;
+        if (destructive) {
+            ink = PPAlertSymbolInk(UIColor.ppError);
+            border = [ink colorWithAlphaComponent:0.32];
+        }
+        [button pp_setBorderColor:border];
     }
-    if (emphasized && primaryCount == 1) {
-        UIColor *fill = item.style == PPAlertActionStyleDestructive ? [UIColor ppError] : (AppPrimaryClr ?: UIColor.systemBlueColor);
-        button.backgroundColor = fill;
-        [button setTitleColor:PPAlertActionForeground(fill) forState:UIControlStateNormal];
-    } else {
-        button.backgroundColor = AppBackgroundClr ?: UIColor.secondarySystemBackgroundColor;
-        [button setTitleColor:item.style == PPAlertActionStyleDestructive ? [UIColor ppError] : PrimaryTextClr forState:UIControlStateNormal];
-    }
+    [button setTitleColor:ink forState:UIControlStateNormal];
+    [button setTitleColor:UIColor.ppTextSecondary forState:UIControlStateDisabled];
     return button;
 }
 
-#pragma mark - Hardware Keyboard Support (iPad & Simulators)
+#pragma mark - Hardware keyboard
 
 - (BOOL)canBecomeFirstResponder {
     return YES;
 }
 
 - (NSArray<UIKeyCommand *> *)keyCommands {
-    return @[
-        [UIKeyCommand keyCommandWithInput:@"\r"
-                            modifierFlags:0
-                                   action:@selector(pp_keyboardConfirmAction)],
-        [UIKeyCommand keyCommandWithInput:UIKeyInputEscape
-                            modifierFlags:0
-                                   action:@selector(pp_keyboardCancelAction)]
-    ];
+    NSMutableArray<UIKeyCommand *> *commands = [NSMutableArray array];
+    if (self.defaultActionIndex != NSNotFound) {
+        [commands addObject:[UIKeyCommand keyCommandWithInput:@"\r" modifierFlags:0 action:@selector(pp_keyboardConfirmAction)]];
+    }
+    if (self.shouldDismissOnBackgroundTap) {
+        [commands addObject:[UIKeyCommand keyCommandWithInput:UIKeyInputEscape modifierFlags:0 action:@selector(pp_keyboardCancelAction)]];
+    }
+    return commands;
 }
 
 - (void)pp_keyboardConfirmAction {
-    for (NSInteger i = (NSInteger)self.actionItems.count - 1; i >= 0; i--) {
-        PPAlertActionItem *item = self.actionItems[i];
-        if (item.style == PPAlertActionStylePrimary || item.style == PPAlertActionStyleDestructive) {
-            [self handleActionIndex:i];
-            return;
-        }
-    }
+    if (self.defaultActionIndex == NSNotFound || self.textField.markedTextRange) return;
+    [self handleActionIndex:self.defaultActionIndex];
 }
 
 - (void)pp_keyboardCancelAction {
@@ -591,36 +687,76 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
 
 #pragma mark - Keyboard Management
 
+- (void)configureVerificationCode {
+    self.verificationCode = YES;
+    self.textField.textContentType = UITextContentTypeOneTimeCode;
+    self.textField.autocorrectionType = UITextAutocorrectionTypeNo;
+    self.textField.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
+    self.textField.textAlignment = NSTextAlignmentCenter;
+    self.textField.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle2] scaledFontForFont:[UIFont monospacedDigitSystemFontOfSize:PPFontTitle2 weight:UIFontWeightMedium]];
+    self.autoFocusTextField = YES;
+
+    // The field owns the digits and AutoFill. These marks only show progress.
+    UIStackView *progress = [UIStackView new];
+    progress.translatesAutoresizingMaskIntoConstraints = NO;
+    progress.distribution = UIStackViewDistributionFillEqually;
+    progress.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
+    progress.userInteractionEnabled = NO;
+    progress.accessibilityElementsHidden = YES;
+    progress.spacing = PPSpaceXS;
+    for (NSUInteger index = 0; index < PPAlertCodeLength; index++) {
+        UIView *mark = [UIView new];
+        mark.layer.cornerRadius = 1;
+        [progress addArrangedSubview:mark];
+    }
+    [self.inputContainerView addSubview:progress];
+    [NSLayoutConstraint activateConstraints:@[
+        [progress.leadingAnchor constraintEqualToAnchor:self.inputContainerView.leadingAnchor constant:PPSpaceBase],
+        [progress.trailingAnchor constraintEqualToAnchor:self.inputContainerView.trailingAnchor constant:-PPSpaceBase],
+        [progress.bottomAnchor constraintEqualToAnchor:self.inputContainerView.bottomAnchor constant:-PPSpaceMDHalf],
+        [progress.heightAnchor constraintEqualToConstant:PPSpaceXXS]
+    ]];
+    self.codeProgress = progress;
+    [self.textField addTarget:self action:@selector(textFieldDidChange:) forControlEvents:UIControlEventEditingChanged];
+    [self textFieldDidChange:self.textField];
+}
+
 - (void)textFieldDidChange:(UITextField *)textField {
-    if (!self.verificationCode) return;
+    if (textField.markedTextRange) return;
     NSMutableString *digits = [NSMutableString string];
-    for (NSUInteger i = 0; i < textField.text.length && digits.length < 6; i++) {
-        unichar c = [textField.text characterAtIndex:i];
+    NSString *raw = textField.text;
+    for (NSUInteger i = 0; i < raw.length && digits.length < PPAlertCodeLength; i++) {
+        unichar c = [raw characterAtIndex:i];
         if (c >= 0x0660 && c <= 0x0669) c = c - 0x0660 + '0';
         if (c >= 0x06F0 && c <= 0x06F9) c = c - 0x06F0 + '0';
         if (c >= '0' && c <= '9') [digits appendFormat:@"%C", c];
     }
-    textField.text = digits;
-    for (UIButton *button in self.buttonStackView.arrangedSubviews) {
-        if (self.actionItems[button.tag].style == PPAlertActionStylePrimary) {
-            button.enabled = digits.length == 6;
-            button.alpha = button.enabled ? 1.0 : 0.45;
-        }
+    if (![raw isEqualToString:digits]) textField.text = digits;
+    NSArray<UIView *> *marks = self.codeProgress.arrangedSubviews;
+    for (NSUInteger i = 0; i < marks.count; i++) {
+        marks[i].backgroundColor = i < digits.length ? UIColor.ppAccentText : UIColor.ppSurfaceBorder;
+    }
+    if (self.defaultActionIndex != NSNotFound) {
+        UIButton *confirm = (UIButton *)self.buttonStackView.arrangedSubviews[self.defaultActionIndex];
+        confirm.enabled = digits.length == PPAlertCodeLength;
+        confirm.backgroundColor = confirm.enabled ? UIColor.ppAccentText : UIColor.ppSurfaceBorder;
     }
 }
 
 - (BOOL)textFieldShouldReturn:(UITextField *)textField {
-    [textField resignFirstResponder];
-    [self pp_keyboardConfirmAction];
-    return YES;
+    if (textField.markedTextRange) return NO;
+    if (self.defaultActionIndex == NSNotFound) {
+        [textField resignFirstResponder];
+        [self becomeFirstResponder];
+    } else {
+        [self pp_keyboardConfirmAction];
+    }
+    return NO;
 }
 
 #pragma mark - Presentation & Dismissal Lifecycle
 
 - (void)preparePresentationState {
-    if (self.didPreparePresentation) return;
-    self.didPreparePresentation = YES;
-
     self.dimmingView.alpha = 0.0;
     self.cardContainerView.alpha = 0.0;
 
@@ -664,10 +800,10 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
         [self.bottomAnchor constraintEqualToAnchor:window.bottomAnchor]
     ]];
 
-    [self layoutIfNeeded];
+    [window layoutIfNeeded];
     [self becomeFirstResponder];
 
-    // Trigger Authentic Apple Semantic Haptic Feedback
+    // Match feedback to the message, independently of button styling.
     if (@available(iOS 10.0, *)) {
         UINotificationFeedbackGenerator *feedback = [[UINotificationFeedbackGenerator alloc] init];
         switch (self.type) {
@@ -685,39 +821,30 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
         }
     }
 
-    // Spring Animation Presentation
-    if (UIAccessibilityIsReduceMotionEnabled()) {
+    BOOL reduce = UIAccessibilityIsReduceMotionEnabled();
+    if (reduce) self.cardContainerView.transform = CGAffineTransformIdentity;
+    [UIView animateWithDuration:reduce ? 0.18 : PPAnimDurationNormal
+                          delay:0
+                        options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{
+        self.dimmingView.alpha = 1;
+        self.cardContainerView.alpha = 1;
         self.cardContainerView.transform = CGAffineTransformIdentity;
-        [UIView animateWithDuration:0.18 animations:^{
-            self.dimmingView.alpha = 1.0;
-            self.cardContainerView.alpha = 1.0;
-        } completion:^(BOOL finished) {
-            if (self.isDismissingAlert || !self.window) return;
-            if (self.type == PPAlertTypeTextInput && self.autoFocusTextField) {
-                [self.textField becomeFirstResponder];
-            } else {
-                UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, self.titleLabel);
-            }
-        }];
-    } else {
-        [UIView animateWithDuration:0.32
-                              delay:0.0
-             usingSpringWithDamping:0.92
-              initialSpringVelocity:0.0
-                            options:UIViewAnimationOptionCurveEaseOut
-                         animations:^{
-            self.dimmingView.alpha = 1.0;
-            self.cardContainerView.alpha = 1.0;
-            self.cardContainerView.transform = CGAffineTransformIdentity;
-        } completion:^(BOOL finished) {
-            if (self.isDismissingAlert || !self.window) return;
-            if (self.type == PPAlertTypeTextInput && self.autoFocusTextField) {
-                [self.textField becomeFirstResponder];
-            } else {
-                UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, self.titleLabel);
-            }
-        }];
-    }
+    } completion:^(__unused BOOL finished) {
+        if (self.isDismissingAlert || !self.window) return;
+        self.readyForActions = YES;
+        if (self.textField.isFirstResponder) return;
+        if (self.autoFocusTextField && [self.textField becomeFirstResponder]) return;
+        UIView *first = self.alertTitle.length ? self.titleLabel : self.subtitleLabel;
+        UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, first.hidden ? nil : first);
+    }];
+}
+
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit = [super hitTest:point withEvent:event];
+    // Consume a second tap on the opener while the card or backdrop is in transition.
+    if (hit && (!self.readyForActions || self.isDismissingAlert)) return self;
+    return hit;
 }
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
@@ -734,34 +861,23 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
     [self endEditing:YES];
     [self resignFirstResponder];
 
-    if (UIAccessibilityIsReduceMotionEnabled()) {
-        self.cardContainerView.transform = CGAffineTransformIdentity;
-        [UIView animateWithDuration:0.15 animations:^{
-            self.dimmingView.alpha = 0.0;
-            self.cardContainerView.alpha = 0.0;
-        } completion:^(BOOL finished) {
-            [self removeFromSuperview];
-            UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, nil);
-            if (completion) completion();
-        }];
-    } else {
-        [UIView animateWithDuration:0.22
-                              delay:0.0
-                            options:UIViewAnimationOptionCurveEaseIn
-                         animations:^{
-            self.dimmingView.alpha = 0.0;
-            self.cardContainerView.alpha = 0.0;
-            self.cardContainerView.transform = CGAffineTransformMakeTranslation(0, 5);
-        } completion:^(BOOL finished) {
-            [self removeFromSuperview];
-            UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, nil);
-            if (completion) completion();
-        }];
-    }
+    BOOL reduce = UIAccessibilityIsReduceMotionEnabled();
+    [UIView animateWithDuration:reduce ? PPAnimDurationFast : 0.18
+                          delay:0
+                        options:UIViewAnimationOptionCurveEaseIn | UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{
+        self.dimmingView.alpha = 0;
+        self.cardContainerView.alpha = 0;
+        if (!reduce) self.cardContainerView.transform = CGAffineTransformMakeTranslation(0, PPSpaceXS);
+    } completion:^(__unused BOOL finished) {
+        [self removeFromSuperview];
+        UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, nil);
+        if (completion) completion();
+    }];
 }
 
 - (void)backgroundTapped {
-    if (self.isDismissingAlert || !self.shouldDismissOnBackgroundTap) return;
+    if (!self.readyForActions || self.isDismissingAlert || !self.shouldDismissOnBackgroundTap) return;
 
     for (NSInteger idx = 0; idx < self.actionItems.count; idx += 1) {
         if (self.actionItems[idx].style == PPAlertActionStyleCancel) {
@@ -773,13 +889,13 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
 }
 
 - (BOOL)accessibilityPerformEscape {
-    if (!self.shouldDismissOnBackgroundTap || self.isDismissingAlert) return NO;
+    if (!self.readyForActions || !self.shouldDismissOnBackgroundTap || self.isDismissingAlert) return NO;
     [self backgroundTapped];
     return YES;
 }
 
 - (void)actionButtonTapped:(UIButton *)sender {
-    if (self.isDismissingAlert) return;
+    if (!self.readyForActions || self.isDismissingAlert || !sender.enabled) return;
     if (@available(iOS 10.0, *)) {
         UIImpactFeedbackGenerator *impact = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
         [impact impactOccurred];
@@ -788,10 +904,11 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
 }
 
 - (void)handleActionIndex:(NSInteger)idx {
-    if (self.isDismissingAlert || idx < 0 || idx >= self.actionItems.count) return;
+    if (!self.readyForActions || self.isDismissingAlert || idx < 0 || idx >= self.actionItems.count) return;
     PPAlertActionItem *item = self.actionItems[idx];
     NSString *inputText = PPAlertTrimmedText(self.textField.text);
-    if (self.verificationCode && item.style == PPAlertActionStylePrimary && inputText.length != 6) return;
+    if (self.verificationCode && item.style == PPAlertActionStylePrimary &&
+        (self.textField.markedTextRange || inputText.length != PPAlertCodeLength)) return;
 
     [self dismissWithCompletion:^{
         if (item.completion) {
@@ -806,6 +923,12 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
 
 // MARK: - PPAlertHelper Facade Implementation
 
+static PPAlertActionStyle PPAlertStyleForAction(UIAlertActionStyle style, PPAlertActionStyle fallback) {
+    if (style == UIAlertActionStyleDestructive) return PPAlertActionStyleDestructive;
+    if (style == UIAlertActionStyleCancel) return PPAlertActionStyleCancel;
+    return fallback;
+}
+
 @implementation PPAlertHelper
 
 + (void)showVerificationCodeIn:(UIViewController *)vc title:(NSString *)title subtitle:(NSString *)subtitle placeholder:(NSString *)placeholder confirm:(NSString *)confirm cancel:(NSString *)cancel completion:(void (^)(NSString * _Nullable))completion {
@@ -814,15 +937,8 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
         [PPAlertActionItem itemWithTitle:cancel style:PPAlertActionStyleCancel completion:nil simpleCompletion:^{ if (completion) completion(nil); }]
     ];
     PPAlert *alert = [[PPAlert alloc] initWithType:PPAlertTypeTextInput title:title subtitle:subtitle icon:[UIImage systemImageNamed:@"shield.checkered"] actions:actions placeholder:placeholder initialText:nil secureEntry:NO keyboardType:UIKeyboardTypeNumberPad shouldDismissOnBackgroundTap:NO];
-    alert.verificationCode = YES;
-    alert.textField.textContentType = UITextContentTypeOneTimeCode;
-    alert.textField.autocorrectionType = UITextAutocorrectionTypeNo;
-    alert.textField.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
-    alert.textField.textAlignment = NSTextAlignmentCenter;
-    alert.textField.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle2] scaledFontForFont:[UIFont monospacedDigitSystemFontOfSize:25 weight:UIFontWeightMedium]];
-    alert.autoFocusTextField = YES;
+    [alert configureVerificationCode];
     [alert showInViewController:vc];
-    [alert textFieldDidChange:alert.textField];
 }
 
 
@@ -867,22 +983,27 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
              title:(NSString *)title
           subtitle:(NSString * _Nullable)subtitle
         completion:(void (^ _Nullable)(void))completion {
-    PPAlert *alert = [[PPAlert alloc] initWithType:PPAlertTypeError
-                                             title:title
-                                          subtitle:subtitle ?: @""
-                                              icon:nil
-                                      confirmTitle:kLang(@"OK") ?: @"OK"
-                                       cancelTitle:nil
-                                     confirmAction:^(__unused NSString * _Nullable text, __unused BOOL didConfirm) {
-        if (completion) completion();
-    } cancelAction:completion];
+    PPAlertActionItem *acknowledge = [PPAlertActionItem itemWithTitle:kLang(@"OK")
+                                                               style:PPAlertActionStylePrimary
+                                                          completion:nil
+                                                    simpleCompletion:completion];
+    PPAlert *alert = [[PPAlert alloc] initWithType:PPAlertTypeError title:title subtitle:subtitle ?: @""
+                                              icon:nil actions:@[acknowledge] placeholder:nil initialText:nil
+                                       secureEntry:NO keyboardType:UIKeyboardTypeDefault shouldDismissOnBackgroundTap:NO];
     [alert showInViewController:vc];
 }
 
 + (void)showErrorIn:(UIViewController * _Nullable)vc
               title:(NSString *)title
            subtitle:(NSString * _Nullable)subtitle {
-    [self showFailIn:vc title:title subtitle:subtitle completion:nil];
+    [self showErrorIn:vc title:title subtitle:subtitle completion:nil];
+}
+
++ (void)showErrorIn:(UIViewController * _Nullable)vc
+              title:(NSString *)title
+           subtitle:(NSString * _Nullable)subtitle
+         completion:(void (^ _Nullable)(void))completion {
+    [self showFailIn:vc title:title subtitle:subtitle completion:completion];
 }
 
 + (void)showWarningIn:(UIViewController * _Nullable)vc
@@ -1019,9 +1140,9 @@ static UIColor *PPAlertActionForeground(UIColor *background) {
                         tertiaryBlock:(PPAlertSimpleActionBlock _Nullable)tertiaryBlock {
     NSMutableArray<PPAlertActionItem *> *actions = [NSMutableArray array];
 
-    PPAlertActionStyle pStyle = (primaryStyle == UIAlertActionStyleDestructive) ? PPAlertActionStyleDestructive : PPAlertActionStylePrimary;
-    PPAlertActionStyle sStyle = (secondaryStyle == UIAlertActionStyleDestructive) ? PPAlertActionStyleDestructive : PPAlertActionStyleSecondary;
-    PPAlertActionStyle tStyle = (tertiaryStyle == UIAlertActionStyleCancel) ? PPAlertActionStyleCancel : PPAlertActionStyleSecondary;
+    PPAlertActionStyle pStyle = PPAlertStyleForAction(primaryStyle, PPAlertActionStylePrimary);
+    PPAlertActionStyle sStyle = PPAlertStyleForAction(secondaryStyle, PPAlertActionStyleSecondary);
+    PPAlertActionStyle tStyle = PPAlertStyleForAction(tertiaryStyle, PPAlertActionStyleSecondary);
 
     if (primaryTitle.length) {
         [actions addObject:[PPAlertActionItem itemWithTitle:primaryTitle style:pStyle completion:nil simpleCompletion:primaryBlock]];

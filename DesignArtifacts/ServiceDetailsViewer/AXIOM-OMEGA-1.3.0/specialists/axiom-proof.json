@@ -1,0 +1,86 @@
+{
+  "specialistId": "axiom-proof",
+  "title": "Independent Proof",
+  "requestSha256": "bf48538e11f300d011057a66e02bf65f91d8b1f1a69f53cc2a8f5c8c00c571f2",
+  "criteria": [
+    {
+      "id": "artifact-integrity",
+      "passed": true,
+      "observation": "Source and design artifact hashes were recorded on the connected Mac.",
+      "sourceEvidenceIds": [
+        "ServiceViewerViewController.swift",
+        "PPServiceViewerScreen.swift",
+        "PPServiceViewerComponents.swift",
+        "PPServiceViewerStore.swift",
+        "PPServiceViewerModels.swift",
+        "PurePets-DesignSystem.swift",
+        "ar.lproj/Localizable.strings",
+        "en.lproj/Localizable.strings"
+      ]
+    },
+    {
+      "id": "target-binding",
+      "passed": true,
+      "observation": "The repository, target paths and current commit are recorded.",
+      "sourceEvidenceIds": [
+        "ServiceViewerViewController.swift",
+        "PPServiceViewerScreen.swift",
+        "PPServiceViewerComponents.swift",
+        "PPServiceViewerStore.swift",
+        "PPServiceViewerModels.swift",
+        "PurePets-DesignSystem.swift",
+        "ar.lproj/Localizable.strings",
+        "en.lproj/Localizable.strings"
+      ]
+    },
+    {
+      "id": "attester-independence",
+      "passed": false,
+      "observation": "All specialist lenses were executed sequentially by one host model; no independent agents or signed reviewers were available.",
+      "sourceEvidenceIds": [
+        "ServiceViewerViewController.swift",
+        "PPServiceViewerScreen.swift",
+        "PPServiceViewerComponents.swift",
+        "PPServiceViewerStore.swift",
+        "PPServiceViewerModels.swift",
+        "PurePets-DesignSystem.swift",
+        "ar.lproj/Localizable.strings",
+        "en.lproj/Localizable.strings"
+      ]
+    },
+    {
+      "id": "freshness",
+      "passed": true,
+      "observation": "The source baseline is bound to the inspected current revision.",
+      "sourceEvidenceIds": [
+        "ServiceViewerViewController.swift",
+        "PPServiceViewerScreen.swift",
+        "PPServiceViewerComponents.swift",
+        "PPServiceViewerStore.swift",
+        "PPServiceViewerModels.swift",
+        "PurePets-DesignSystem.swift",
+        "ar.lproj/Localizable.strings",
+        "en.lproj/Localizable.strings"
+      ]
+    },
+    {
+      "id": "zero-open-defects",
+      "passed": false,
+      "observation": "Renderer, build, device, accessibility and performance evidence are still open.",
+      "sourceEvidenceIds": [
+        "ServiceViewerViewController.swift",
+        "PPServiceViewerScreen.swift",
+        "PPServiceViewerComponents.swift",
+        "PPServiceViewerStore.swift",
+        "PPServiceViewerModels.swift",
+        "PurePets-DesignSystem.swift",
+        "ar.lproj/Localizable.strings",
+        "en.lproj/Localizable.strings"
+      ]
+    }
+  ],
+  "openDefects": [
+    "No independent signed reviewer attestations.",
+    "Native runtime and visual proof are absent."
+  ]
+}

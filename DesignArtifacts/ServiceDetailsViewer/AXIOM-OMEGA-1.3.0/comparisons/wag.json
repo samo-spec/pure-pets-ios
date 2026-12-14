@@ -1,0 +1,10 @@
+{
+  "kind": "external-comparison",
+  "product": "Wag!",
+  "source": "https://support.wagwalking.com/what-kind-of-services-can-i-book-through-wag-pp-rJh9EZSmq",
+  "sourceTitle": "What kind of services can I book through Wag!?",
+  "observed": "Wag describes service-specific pricing, caregiver profiles, verified parent reviews, background checks, booking preferences, service updates and communication channels.",
+  "usefulTransfer": "Keep the service's own price/type facts and provider proof legible as separate decision inputs; avoid making contact availability look like provider verification.",
+  "notTransferable": "Do not add scheduling, caregiver matching, in-app messaging, GPS tracking, secure payments, background checks or post-service report cards: none are supported by this screen's current source model.",
+  "implication": "The contact dock must reflect only current auth, live-service and phone-contact eligibility; it must not imply a booking or protected payment flow."
+}

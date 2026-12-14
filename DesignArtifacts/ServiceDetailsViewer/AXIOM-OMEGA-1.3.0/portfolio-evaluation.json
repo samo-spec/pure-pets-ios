@@ -1,0 +1,106 @@
+{
+  "valid": false,
+  "strategy": {
+    "id": "4fe08d81d99372592c2c26bd4ca9f7bbf1c8b2e0ee34cfd2aab7b7d0e01fba71",
+    "tier": "SOVEREIGN",
+    "budgetStatus": "WITHIN_DECLARED_BUDGET",
+    "creativeLenses": [
+      "first-principles",
+      "category-invention",
+      "cross-domain-transfer",
+      "art-direction",
+      "optical-composition",
+      "typography",
+      "signature-interaction",
+      "native-craft",
+      "accessibility",
+      "adversarial-critique"
+    ],
+    "profile": "adaptive-invention",
+    "minimumConcepts": 6,
+    "maximumConcepts": 10,
+    "maximumRounds": 4,
+    "minimumRounds": 3,
+    "supremeRequired": true,
+    "maximumCorrectionPasses": 3,
+    "batchSize": 2,
+    "structuralDifferenceMinimum": 2,
+    "operators": [
+      "first-principles",
+      "counterfactual",
+      "cross-domain",
+      "spatial-behavioral",
+      "adversarial",
+      "synthesis"
+    ],
+    "hardGates": [
+      "usefulness",
+      "productSpecificity",
+      "discoverability",
+      "accessibilityAndRtl",
+      "implementationFeasibility",
+      "preservedContracts",
+      "recovery",
+      "meaningfulMotion"
+    ],
+    "stopPolicy": "Challenge the first viable direction against distinct task mechanisms and the creative lenses. Converge only with substantive comparative tradeoffs and diminished value; report unresolved gates at budget bounds."
+  },
+  "portfolioSha256": "8052ec16d5dea73fbc569a109b0ac69e2435d914e9499587defdce56d4f04289",
+  "eligibleConceptIds": [],
+  "selectedConceptId": null,
+  "readyForImplementation": false,
+  "nextAction": "REVISE_OR_DIVERGE",
+  "creativeQuality": {
+    "status": "BLOCKED/UNVERIFIED",
+    "readyForPrototype": false,
+    "metrics": {
+      "controls": 3,
+      "contrastPairs": 5,
+      "lensCoverage": 3,
+      "distinctJourneys": 6
+    },
+    "issues": [
+      "Packet must bind the selected concept and declared source evidence",
+      "Missing, duplicate or unresolved lens: category-invention",
+      "Missing, duplicate or unresolved lens: cross-domain-transfer",
+      "Missing, duplicate or unresolved lens: art-direction",
+      "Missing, duplicate or unresolved lens: optical-composition",
+      "Missing, duplicate or unresolved lens: typography",
+      "Missing, duplicate or unresolved lens: signature-interaction",
+      "Missing, duplicate or unresolved lens: accessibility"
+    ],
+    "sourceEvidenceResolved": false,
+    "reviewerProvenanceVerified": false,
+    "renderedQualityVerified": false,
+    "targetCertified": false,
+    "limitations": "Declared journey topology, design geometry, colors and findings only; not observed pixels, independent review, actual native layout or artistic excellence."
+  },
+  "supremeAssessment": {
+    "valid": false,
+    "status": "BLOCKED/UNVERIFIED",
+    "errors": [
+      "Packet required"
+    ],
+    "readyForReview": false,
+    "targetCertified": false
+  },
+  "convergence": {
+    "diminished": true,
+    "atBudget": false,
+    "unresolvedQuestions": [
+      "Native candidate captures are missing; the renderer is unavailable in this host. VoiceOver, AX5, RTL/LTR, dark mode, interruption and physical performance remain unverified."
+    ]
+  },
+  "conventionalPatternHints": [],
+  "selectionBasis": "Independent comparative judgment plus non-negotiable product/native gates; no numeric artistic ranking.",
+  "executionGate": "ADVISORY_ONLY",
+  "judgmentProvenanceVerified": false,
+  "sourceEvidenceResolved": false,
+  "implementationAuthorized": false,
+  "proofBoundary": "ADVISORY_MODEL_OR_HUMAN_DECISIONS_AND_STRUCTURAL_FEASIBILITY_NOT_ARTISTIC_OR_RUNTIME_CERTIFICATION",
+  "targetCertified": false,
+  "errors": [
+    "Packet required"
+  ],
+  "readOnly": true
+}

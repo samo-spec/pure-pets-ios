@@ -336,6 +336,7 @@ struct PPMarketplaceDataViewScreen: View {
                     }
                     .onChange(of: store.isReplacingContext) { isReplacing in
                         if isReplacing {
+                            store.dismissQuickFilterMenu()
                             retainedScrollContentHeight = max(
                                 retainedScrollContentHeight,
                                 proxy.size.height
@@ -348,6 +349,7 @@ struct PPMarketplaceDataViewScreen: View {
                         }
                     }
                     .onChange(of: store.currentSection.rawValue) { _ in
+                        store.dismissQuickFilterMenu()
                         seamDriver.resetScroll()
                         dockIsPinned = false
                         seamDriver.triggerPulse()
@@ -364,6 +366,13 @@ struct PPMarketplaceDataViewScreen: View {
             }
             .overlay(alignment: .bottom) {
                 bottomNavigationFade
+            }
+            .overlayPreferenceValue(PPMarketplaceQuickFilterAnchorKey.self) { anchors in
+                PPMarketplaceQuickFilterOverlay(
+                    store: store,
+                    anchors: anchors,
+                    motionIsDisabled: contentMotionIsDisabled
+                )
             }
         }
         .background {
@@ -409,6 +418,7 @@ struct PPMarketplaceDataViewScreen: View {
         }
         .onDisappear {
             endScrollGestureIfNeeded()
+            store.dismissQuickFilterMenu()
             retainedScrollContentHeight = 0
             store.cancelMarketplacePrefetch()
         }

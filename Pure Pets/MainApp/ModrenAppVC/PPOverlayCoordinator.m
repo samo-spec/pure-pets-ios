@@ -213,6 +213,55 @@
     [self pp_openChatThread:thread petAdContext:nil fromVC:vc];
 }
 
++ (BOOL)pp_openChatThread:(ChatThreadModel *)thread
+      supportInquiryDraft:(nullable NSString *)supportInquiryDraft
+                   fromVC:(UIViewController *)vc
+{
+    if (!PPIsUserLoggedIn) {
+        [UserManager showPromptOnTopController];
+        return NO;
+    }
+    if (!thread) return NO;
+
+    if (!vc) vc = [AppMgr topViewController];
+    if (!vc) return NO;
+
+    UIViewController *presenter = [self pp_resolvedPresenterFrom:vc];
+    if (![self pp_canPresentFrom:presenter]) {
+        UIViewController *topPresenter =
+            [self pp_resolvedPresenterFrom:[AppMgr topViewController]];
+        if ([self pp_canPresentFrom:topPresenter]) {
+            presenter = topPresenter;
+        } else {
+            while (presenter.presentedViewController &&
+                   !presenter.presentedViewController.isBeingDismissed) {
+                presenter = presenter.presentedViewController;
+            }
+        }
+    }
+    if (!presenter || presenter.isBeingDismissed) {
+        presenter = [AppMgr topViewController];
+    }
+    if (!presenter || presenter.isBeingDismissed) return NO;
+
+    PPMessagingSwiftUIHostController *chat =
+        [[PPMessagingSwiftUIHostController alloc] init];
+    NSString *draft = [(supportInquiryDraft ?: @"") stringByTrimmingCharactersInSet:
+        NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (draft.length > 0) {
+        [chat configureWithChatThread:thread supportInquiryDraft:draft];
+    } else {
+        [chat configureWithChatThread:thread];
+    }
+
+    PPNavigationController *nav =
+        [[PPNavigationController alloc] initWithRootViewController:chat];
+    nav.modalPresentationStyle = UIModalPresentationFullScreen;
+    nav.modalPresentationCapturesStatusBarAppearance = YES;
+    [presenter presentViewController:nav animated:YES completion:nil];
+    return YES;
+}
+
 
 + (BOOL)pp_openChatThread:(ChatThreadModel *)thread
              petAdContext:(nullable PetAd *)petAd

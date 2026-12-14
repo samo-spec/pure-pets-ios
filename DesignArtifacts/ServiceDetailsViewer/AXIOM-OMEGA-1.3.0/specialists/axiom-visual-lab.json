@@ -1,0 +1,86 @@
+{
+  "specialistId": "axiom-visual-lab",
+  "title": "Visual Lab",
+  "requestSha256": "bf48538e11f300d011057a66e02bf65f91d8b1f1a69f53cc2a8f5c8c00c571f2",
+  "criteria": [
+    {
+      "id": "actual-render",
+      "passed": false,
+      "observation": "No real native candidate render or baseline capture was produced.",
+      "sourceEvidenceIds": [
+        "ServiceViewerViewController.swift",
+        "PPServiceViewerScreen.swift",
+        "PPServiceViewerComponents.swift",
+        "PPServiceViewerStore.swift",
+        "PPServiceViewerModels.swift",
+        "PurePets-DesignSystem.swift",
+        "ar.lproj/Localizable.strings",
+        "en.lproj/Localizable.strings"
+      ]
+    },
+    {
+      "id": "appearance-pair",
+      "passed": false,
+      "observation": "No light/dark capture pair exists.",
+      "sourceEvidenceIds": [
+        "ServiceViewerViewController.swift",
+        "PPServiceViewerScreen.swift",
+        "PPServiceViewerComponents.swift",
+        "PPServiceViewerStore.swift",
+        "PPServiceViewerModels.swift",
+        "PurePets-DesignSystem.swift",
+        "ar.lproj/Localizable.strings",
+        "en.lproj/Localizable.strings"
+      ]
+    },
+    {
+      "id": "locale-size-matrix",
+      "passed": false,
+      "observation": "No RTL/LTR and Dynamic Type capture matrix exists.",
+      "sourceEvidenceIds": [
+        "ServiceViewerViewController.swift",
+        "PPServiceViewerScreen.swift",
+        "PPServiceViewerComponents.swift",
+        "PPServiceViewerStore.swift",
+        "PPServiceViewerModels.swift",
+        "PurePets-DesignSystem.swift",
+        "ar.lproj/Localizable.strings",
+        "en.lproj/Localizable.strings"
+      ]
+    },
+    {
+      "id": "pixel-regions",
+      "passed": false,
+      "observation": "No rendered pixels are available for region critique.",
+      "sourceEvidenceIds": [
+        "ServiceViewerViewController.swift",
+        "PPServiceViewerScreen.swift",
+        "PPServiceViewerComponents.swift",
+        "PPServiceViewerStore.swift",
+        "PPServiceViewerModels.swift",
+        "PurePets-DesignSystem.swift",
+        "ar.lproj/Localizable.strings",
+        "en.lproj/Localizable.strings"
+      ]
+    },
+    {
+      "id": "capture-provenance",
+      "passed": false,
+      "observation": "No device-origin capture or host-bound capture manifest exists.",
+      "sourceEvidenceIds": [
+        "ServiceViewerViewController.swift",
+        "PPServiceViewerScreen.swift",
+        "PPServiceViewerComponents.swift",
+        "PPServiceViewerStore.swift",
+        "PPServiceViewerModels.swift",
+        "PurePets-DesignSystem.swift",
+        "ar.lproj/Localizable.strings",
+        "en.lproj/Localizable.strings"
+      ]
+    }
+  ],
+  "openDefects": [
+    "Native renderer/capture capability unavailable in this session.",
+    "All pixel-level judgements remain unverified."
+  ]
+}

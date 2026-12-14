@@ -355,10 +355,120 @@ final class PPOrderDetailsMissionControlStore: ObservableObject {
     }
 
     func chatWithSupport() {
-        guard let presenter else { return }
+        dismissSheetThen { [weak self] in
+            self?.activeSheet = .supportConversationComposer
+        }
+    }
+
+    func startSupportConversation(
+        selectedItemIDs: Set<String>,
+        wholeOrder: Bool,
+        reasonTitle: String,
+        notes: String
+    ) {
+        guard state.isAuthorized, !state.orderID.isEmpty else {
+            notice = PPOrderMissionNotice(
+                title: PPOrderMissionText("Error"),
+                message: PPOrderMissionText("order_mission_permission_denied"),
+                isError: true
+            )
+            return
+        }
+        guard let presenter else {
+            notice = PPOrderMissionNotice(
+                title: PPOrderMissionText("Error"),
+                message: PPOrderMissionText("order_mission_action_unavailable"),
+                isError: true
+            )
+            return
+        }
+
+        let selectedItems = wholeOrder
+            ? []
+            : state.items.filter { selectedItemIDs.contains($0.id) }
+        guard wholeOrder || !selectedItems.isEmpty else {
+            notice = PPOrderMissionNotice(
+                title: PPOrderMissionText("Error"),
+                message: PPOrderMissionText("order_support_conversation_select_product_error"),
+                isError: true
+            )
+            return
+        }
+
+        let safeReason = String(
+            reasonTitle.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120)
+        )
+        guard !safeReason.isEmpty else { return }
+
+        let orderReference = state.reference.isEmpty
+            ? state.orderID
+            : state.reference
+        let safeOrderReference = String(
+            orderReference.replacingOccurrences(of: "\n", with: " ").prefix(120)
+        )
+        var lines = [
+            PPOrderMissionText("order_support_conversation_draft_intro"),
+            "\(PPOrderMissionText("order_support_conversation_order_label")): \(safeOrderReference)",
+            "\(PPOrderMissionText("order_support_conversation_scope_label")): \(PPOrderMissionText(wholeOrder ? "order_support_conversation_entire_order" : "order_support_conversation_selected_products"))"
+        ]
+        if !state.statusTitle.isEmpty {
+            lines.append(
+                "\(PPOrderMissionText("order_support_conversation_status_label")): \(state.statusTitle)"
+            )
+        }
+
+        if !selectedItems.isEmpty {
+            lines.append(PPOrderMissionText("order_support_conversation_products_label"))
+            for item in selectedItems.prefix(8) {
+                let normalizedName = (item.name.isEmpty
+                    ? PPOrderMissionText("order_item")
+                    : item.name
+                ).replacingOccurrences(of: "\n", with: " ")
+                let name = String(normalizedName.prefix(120))
+                let normalizedOptions = item.optionsSummary
+                    .replacingOccurrences(of: "\n", with: " ")
+                let options = String(normalizedOptions.prefix(80))
+                let sku = String(
+                    item.sku.replacingOccurrences(of: "\n", with: " ").prefix(64)
+                )
+                let quantity = String(
+                    format: PPOrderMissionText("order_mission_quantity_format"),
+                    item.quantity
+                )
+                let optionSuffix = options.isEmpty ? "" : " — \(options)"
+                let skuSuffix = sku.isEmpty ? "" : " · SKU \(sku)"
+                lines.append("• \(name) · \(quantity)\(optionSuffix)\(skuSuffix)")
+            }
+            if selectedItems.count > 8 {
+                lines.append(
+                    String(
+                        format: PPOrderMissionText("order_support_conversation_more_products_format"),
+                        selectedItems.count - 8
+                    )
+                )
+            }
+        }
+
+        lines.append(
+            "\(PPOrderMissionText("order_support_conversation_reason_label")): \(safeReason)"
+        )
+
+        let safeNotes = String(
+            notes.trimmingCharacters(in: .whitespacesAndNewlines).prefix(800)
+        )
+        if !safeNotes.isEmpty {
+            lines.append(
+                "\(PPOrderMissionText("order_support_conversation_message_label")):\n\(safeNotes)"
+            )
+        }
+
+        let initialInquiry = lines.joined(separator: "\n\n")
         dismissSheetThen { [weak self, weak presenter] in
             guard let self, let presenter else { return }
-            self.bridge.openSupportChat(from: presenter)
+            self.bridge.openSupportChat(
+                from: presenter,
+                initialInquiry: initialInquiry
+            )
         }
     }
 

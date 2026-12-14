@@ -1,0 +1,86 @@
+{
+  "specialistId": "axiom-studio",
+  "title": "Native Studio",
+  "requestSha256": "bf48538e11f300d011057a66e02bf65f91d8b1f1a69f53cc2a8f5c8c00c571f2",
+  "criteria": [
+    {
+      "id": "native-source",
+      "passed": true,
+      "observation": "The existing SwiftUI/UIKit integration seam is source-confirmed.",
+      "sourceEvidenceIds": [
+        "ServiceViewerViewController.swift",
+        "PPServiceViewerScreen.swift",
+        "PPServiceViewerComponents.swift",
+        "PPServiceViewerStore.swift",
+        "PPServiceViewerModels.swift",
+        "PurePets-DesignSystem.swift",
+        "ar.lproj/Localizable.strings",
+        "en.lproj/Localizable.strings"
+      ]
+    },
+    {
+      "id": "component-integration",
+      "passed": true,
+      "observation": "The design reuses the existing service components, remote image and store callbacks.",
+      "sourceEvidenceIds": [
+        "ServiceViewerViewController.swift",
+        "PPServiceViewerScreen.swift",
+        "PPServiceViewerComponents.swift",
+        "PPServiceViewerStore.swift",
+        "PPServiceViewerModels.swift",
+        "PurePets-DesignSystem.swift",
+        "ar.lproj/Localizable.strings",
+        "en.lproj/Localizable.strings"
+      ]
+    },
+    {
+      "id": "state-coverage",
+      "passed": false,
+      "observation": "Proposed contact state coverage is specified but not rendered or runtime-tested.",
+      "sourceEvidenceIds": [
+        "ServiceViewerViewController.swift",
+        "PPServiceViewerScreen.swift",
+        "PPServiceViewerComponents.swift",
+        "PPServiceViewerStore.swift",
+        "PPServiceViewerModels.swift",
+        "PurePets-DesignSystem.swift",
+        "ar.lproj/Localizable.strings",
+        "en.lproj/Localizable.strings"
+      ]
+    },
+    {
+      "id": "build-test",
+      "passed": false,
+      "observation": "No Xcode build or test was executed; this remains user-owned.",
+      "sourceEvidenceIds": [
+        "ServiceViewerViewController.swift",
+        "PPServiceViewerScreen.swift",
+        "PPServiceViewerComponents.swift",
+        "PPServiceViewerStore.swift",
+        "PPServiceViewerModels.swift",
+        "PurePets-DesignSystem.swift",
+        "ar.lproj/Localizable.strings",
+        "en.lproj/Localizable.strings"
+      ]
+    },
+    {
+      "id": "performance",
+      "passed": false,
+      "observation": "No memory, scrolling, image or frame-time profile exists.",
+      "sourceEvidenceIds": [
+        "ServiceViewerViewController.swift",
+        "PPServiceViewerScreen.swift",
+        "PPServiceViewerComponents.swift",
+        "PPServiceViewerStore.swift",
+        "PPServiceViewerModels.swift",
+        "PurePets-DesignSystem.swift",
+        "ar.lproj/Localizable.strings",
+        "en.lproj/Localizable.strings"
+      ]
+    }
+  ],
+  "openDefects": [
+    "No build/test receipt by design.",
+    "Native performance proof is outstanding."
+  ]
+}

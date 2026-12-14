@@ -647,6 +647,7 @@ enum PPOrderMissionSheet: Identifiable {
     case requests
     case request(PPOrderMissionRequest)
     case support
+    case supportConversationComposer
     case composer(PPOrderMissionAction)
     case addresses
     case fulfillment(PPOrderMissionFulfillment)
@@ -657,6 +658,7 @@ enum PPOrderMissionSheet: Identifiable {
         case .requests: return "requests"
         case let .request(request): return "request-\(request.id)"
         case .support: return "support"
+        case .supportConversationComposer: return "support-conversation-composer"
         case let .composer(action): return "composer-\(action.id)"
         case .addresses: return "addresses"
         case let .fulfillment(fulfillment):

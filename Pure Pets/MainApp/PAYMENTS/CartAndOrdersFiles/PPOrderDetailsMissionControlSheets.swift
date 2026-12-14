@@ -25,6 +25,8 @@ struct PPOrderMissionSheetRoot: View {
                 )
             case .support:
                 PPOrderMissionSupportSheet(store: store)
+            case .supportConversationComposer:
+                PPOrderMissionSupportConversationSheet(store: store)
             case let .composer(action):
                 PPOrderMissionComposerSheet(action: action, store: store)
             case .addresses:
@@ -720,9 +722,11 @@ private struct PPOrderMissionSupportSheet: View {
                         action: store.presentSupportComposer
                     )
                     PPOrderMissionSupportOption(
-                        title: PPOrderMissionText("cart_support_chat"),
+                        title: PPOrderMissionText(
+                            "order_support_conversation_start_title"
+                        ),
                         subtitle: PPOrderMissionText(
-                            "order_mission_support_chat_hint"
+                            "order_support_conversation_start_subtitle"
                         ),
                         symbol: "message",
                         action: store.chatWithSupport
@@ -751,6 +755,542 @@ private struct PPOrderMissionSupportSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+@available(iOS 17.0, *)
+private struct PPOrderMissionSupportConversationSheet: View {
+    @ObservedObject var store: PPOrderDetailsMissionControlStore
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.layoutDirection) private var layoutDirection
+
+    @State private var isWholeOrderSelected = true
+    @State private var selectedItemIDs: Set<String> = []
+    @State private var selectedReasonCode: String?
+    @State private var message = ""
+
+    private var reasons: [PPOrderMissionReason] {
+        [
+            PPOrderMissionReason(dictionary: [
+                "code": "order_question",
+                "title": PPOrderMissionText("order_reason_order_question_title"),
+                "subtitle": PPOrderMissionText("order_reason_order_question_subtitle")
+            ]),
+            PPOrderMissionReason(dictionary: [
+                "code": "missing_item",
+                "title": PPOrderMissionText("order_reason_missing_item_title"),
+                "subtitle": PPOrderMissionText("order_reason_missing_item_subtitle")
+            ]),
+            PPOrderMissionReason(dictionary: [
+                "code": "damaged_item",
+                "title": PPOrderMissionText("order_reason_damaged_item_title"),
+                "subtitle": PPOrderMissionText("order_reason_damaged_item_subtitle")
+            ]),
+            PPOrderMissionReason(dictionary: [
+                "code": "wrong_item",
+                "title": PPOrderMissionText("order_reason_wrong_item_title"),
+                "subtitle": PPOrderMissionText("order_reason_wrong_item_subtitle")
+            ]),
+            PPOrderMissionReason(dictionary: [
+                "code": "delivery_update",
+                "title": PPOrderMissionText("order_reason_delivery_update_title"),
+                "subtitle": PPOrderMissionText("order_reason_delivery_update_subtitle")
+            ]),
+            PPOrderMissionReason(dictionary: [
+                "code": "billing_question",
+                "title": PPOrderMissionText("order_reason_billing_question_title"),
+                "subtitle": PPOrderMissionText("order_reason_billing_question_subtitle")
+            ]),
+            PPOrderMissionReason(dictionary: [
+                "code": "return_refund_question",
+                "title": PPOrderMissionText("order_support_conversation_reason_return_title"),
+                "subtitle": PPOrderMissionText("order_support_conversation_reason_return_subtitle")
+            ]),
+            PPOrderMissionReason(dictionary: [
+                "code": "other",
+                "title": PPOrderMissionText("order_reason_other_title"),
+                "subtitle": PPOrderMissionText("order_reason_other_subtitle")
+            ])
+        ]
+    }
+
+    private var orderReference: String {
+        store.state.reference.isEmpty
+            ? store.state.orderID
+            : store.state.reference
+    }
+
+    private var selectedReason: PPOrderMissionReason? {
+        reasons.first { $0.code == selectedReasonCode }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: PPSpace.lg) {
+                    Text(PPOrderMissionText("order_support_conversation_subtitle"))
+                        .font(PPOrderMissionTypography.body())
+                        .foregroundStyle(Color.ppTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    orderSummary
+
+                    productSelectionSection
+
+                    reasonSection
+
+                    messageSection
+
+                    if selectedReasonCode == "return_refund_question" {
+                        PPOrderMissionInlineNotice(
+                            symbol: "info.circle",
+                            text: PPOrderMissionText(
+                                "order_support_conversation_return_notice"
+                            ),
+                            color: Color.ppWarning
+                        )
+                    }
+                }
+                .frame(maxWidth: 680)
+                .padding(PPSpace.base)
+                .frame(maxWidth: .infinity)
+            }
+            .background(Color.ppBackground)
+            .navigationTitle(
+                PPOrderMissionText("order_support_conversation_title")
+            )
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(PPOrderMissionText("cancel")) {
+                        dismiss()
+                    }
+                    .font(PPOrderMissionTypography.callout())
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                actionBar
+            }
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var orderSummary: some View {
+        HStack(alignment: .center, spacing: PPSpace.md) {
+            VStack(alignment: .leading, spacing: PPSpace.xs) {
+                Text(PPOrderMissionText("order_support_conversation_order_label"))
+                    .font(PPOrderMissionTypography.caption())
+                    .foregroundStyle(Color.ppTextSecondary)
+
+                Text(orderReference)
+                    .font(PPOrderMissionTypography.headline())
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .environment(\.layoutDirection, .leftToRight)
+                    .textSelection(.enabled)
+            }
+
+            Spacer(minLength: PPSpace.sm)
+
+            if !store.state.statusTitle.isEmpty {
+                Text(store.state.statusTitle)
+                    .font(PPOrderMissionTypography.caption())
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(PPSpace.base)
+        .modifier(PPOrderMissionGlassCard(accent: Color.ppPrimary, emphasis: true))
+        .accessibilityElement(children: .combine)
+    }
+
+    private var productSelectionSection: some View {
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
+            sectionHeading(
+                PPOrderMissionText("order_support_conversation_products_title")
+            )
+
+            Button {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+                    isWholeOrderSelected = true
+                    selectedItemIDs.removeAll()
+                }
+            } label: {
+                HStack(spacing: PPSpace.md) {
+                    Image(
+                        systemName: isWholeOrderSelected
+                            ? "checkmark.circle.fill"
+                            : "circle"
+                    )
+                    .font(.system(size: 21, weight: .semibold))
+                    .foregroundStyle(
+                        isWholeOrderSelected
+                            ? Color.ppPrimary
+                            : Color.ppTextTertiary
+                    )
+                    .accessibilityHidden(true)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(PPOrderMissionText("order_support_conversation_entire_order"))
+                            .font(PPOrderMissionTypography.callout())
+                            .foregroundStyle(Color.ppTextPrimary)
+                        Text(PPOrderMissionText("order_support_conversation_entire_order_hint"))
+                            .font(PPOrderMissionTypography.caption())
+                            .foregroundStyle(Color.ppTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer(minLength: 0)
+                }
+                .padding(PPSpace.md)
+                .frame(minHeight: 64)
+                .background(
+                    isWholeOrderSelected
+                        ? Color.ppPrimary.opacity(0.08)
+                        : Color.ppSecondarySurface,
+                    in: RoundedRectangle(
+                        cornerRadius: PPCorner.small,
+                        style: .continuous
+                    )
+                )
+                .overlay(
+                    RoundedRectangle(
+                        cornerRadius: PPCorner.small,
+                        style: .continuous
+                    )
+                    .stroke(
+                        isWholeOrderSelected
+                            ? Color.ppPrimary.opacity(0.38)
+                            : Color.ppSurfaceBorder,
+                        lineWidth: isWholeOrderSelected ? 1.2 : 0.7
+                    )
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(
+                PPOrderMissionText("order_support_conversation_entire_order")
+            )
+            .accessibilityAddTraits(
+                isWholeOrderSelected ? .isSelected : []
+            )
+
+            if store.state.items.isEmpty {
+                PPOrderMissionInlineEmpty(
+                    symbol: "shippingbox",
+                    title: PPOrderMissionText("order_details_no_items")
+                )
+            } else {
+                LazyVStack(spacing: PPSpace.sm) {
+                    ForEach(store.state.items) { item in
+                        let isSelected = !isWholeOrderSelected &&
+                            selectedItemIDs.contains(item.id)
+
+                        Button {
+                            toggleProduct(item)
+                        } label: {
+                            PPOrderMissionSupportProductRow(
+                                item: item,
+                                isSelected: isSelected,
+                                dynamicTypeSize: dynamicTypeSize
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(
+                            [
+                                item.name,
+                                String(
+                                    format: PPOrderMissionText(
+                                        "order_mission_quantity_format"
+                                    ),
+                                    item.quantity
+                                ),
+                                item.optionsSummary
+                            ]
+                            .filter { !$0.isEmpty }
+                            .joined(separator: ", ")
+                        )
+                        .accessibilityAddTraits(
+                            isSelected ? .isSelected : []
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private var reasonSection: some View {
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
+            sectionHeading(
+                PPOrderMissionText("order_support_conversation_reason_title")
+            )
+
+            VStack(spacing: PPSpace.sm) {
+                ForEach(reasons) { reason in
+                    Button {
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                            selectedReasonCode = reason.code
+                        }
+                    } label: {
+                        PPOrderMissionReasonRow(
+                            reason: reason,
+                            isSelected: reason.code == selectedReasonCode
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(reason.title)
+                    .accessibilityHint(reason.subtitle)
+                    .accessibilityAddTraits(
+                        reason.code == selectedReasonCode ? .isSelected : []
+                    )
+                }
+            }
+        }
+    }
+
+    private var messageSection: some View {
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
+            sectionHeading(
+                PPOrderMissionText("order_support_conversation_message_title")
+            )
+
+            TextField(
+                PPOrderMissionText(
+                    "order_support_conversation_message_placeholder"
+                ),
+                text: $message,
+                axis: .vertical
+            )
+            .font(PPOrderMissionTypography.body())
+            .foregroundStyle(Color.ppTextPrimary)
+            .lineLimit(4...6)
+            .textInputAutocapitalization(.sentences)
+            .padding(PPSpace.md)
+            .frame(minHeight: 112, alignment: .topLeading)
+            .background(
+                Color.ppSecondarySurface,
+                in: RoundedRectangle(
+                    cornerRadius: PPCorner.small,
+                    style: .continuous
+                )
+            )
+            .overlay(
+                RoundedRectangle(
+                    cornerRadius: PPCorner.small,
+                    style: .continuous
+                )
+                .stroke(Color.ppSurfaceBorder, lineWidth: 0.7)
+            )
+            .accessibilityLabel(
+                PPOrderMissionText("order_support_conversation_message_title")
+            )
+            .onChange(of: message) { _, value in
+                if value.count > 800 {
+                    message = String(value.prefix(800))
+                }
+            }
+        }
+    }
+
+    private var actionBar: some View {
+        VStack(spacing: PPSpace.sm) {
+            Text(PPOrderMissionText("order_support_conversation_context_note"))
+                .font(PPOrderMissionTypography.caption())
+                .foregroundStyle(Color.ppTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 680, alignment: .leading)
+
+            Button {
+                guard let selectedReason else { return }
+                store.startSupportConversation(
+                    selectedItemIDs: selectedItemIDs,
+                    wholeOrder: isWholeOrderSelected,
+                    reasonTitle: selectedReason.title,
+                    notes: message
+                )
+            } label: {
+                HStack(spacing: PPSpace.md) {
+                    Text(PPOrderMissionText("order_support_conversation_continue"))
+                        .font(PPOrderMissionTypography.headline())
+                    Spacer(minLength: 0)
+                    Image(
+                        systemName: layoutDirection == .rightToLeft
+                            ? "arrow.left"
+                            : "arrow.right"
+                    )
+                    .font(.system(size: 15, weight: .bold))
+                    .accessibilityHidden(true)
+                }
+                .foregroundStyle(Color.white)
+                .padding(.horizontal, PPSpace.lg)
+                .frame(maxWidth: 680, minHeight: 54)
+                .background(
+                    Color.ppPrimary,
+                    in: RoundedRectangle(
+                        cornerRadius: PPCorner.medium,
+                        style: .continuous
+                    )
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(selectedReason == nil)
+            .opacity(selectedReason == nil ? 0.52 : 1)
+            .accessibilityHint(
+                selectedReason == nil
+                    ? PPOrderMissionText("order_support_conversation_choose_reason_hint")
+                    : PPOrderMissionText("order_support_conversation_context_note")
+            )
+        }
+        .padding(.horizontal, PPSpace.base)
+        .padding(.top, PPSpace.md)
+        .padding(.bottom, PPSpace.sm)
+        .frame(maxWidth: .infinity)
+        .background(.regularMaterial)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Color.ppSurfaceBorder)
+                .frame(height: 0.7)
+        }
+    }
+
+    private func sectionHeading(_ title: String) -> some View {
+        Text(title)
+            .font(PPOrderMissionTypography.headline())
+            .foregroundStyle(Color.ppTextPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func toggleProduct(_ item: PPOrderMissionItem) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+            if isWholeOrderSelected {
+                isWholeOrderSelected = false
+                selectedItemIDs = [item.id]
+            } else if selectedItemIDs.contains(item.id) {
+                selectedItemIDs.remove(item.id)
+                if selectedItemIDs.isEmpty {
+                    isWholeOrderSelected = true
+                }
+            } else {
+                selectedItemIDs.insert(item.id)
+            }
+        }
+    }
+}
+
+@available(iOS 17.0, *)
+private struct PPOrderMissionSupportProductRow: View {
+    let item: PPOrderMissionItem
+    let isSelected: Bool
+    let dynamicTypeSize: DynamicTypeSize
+
+    var body: some View {
+        HStack(spacing: PPSpace.md) {
+            productImage
+
+            VStack(alignment: .leading, spacing: PPSpace.xs) {
+                Text(item.name)
+                    .font(PPOrderMissionTypography.callout())
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if !item.optionsSummary.isEmpty {
+                    Text(item.optionsSummary)
+                        .font(PPOrderMissionTypography.caption())
+                        .foregroundStyle(Color.ppTextSecondary)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Text(
+                    String(
+                        format: PPOrderMissionText("order_mission_quantity_format"),
+                        item.quantity
+                    )
+                )
+                .font(PPOrderMissionTypography.caption())
+                .foregroundStyle(Color.ppTextSecondary)
+            }
+
+            Spacer(minLength: PPSpace.sm)
+
+            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 21, weight: .semibold))
+                .foregroundStyle(
+                    isSelected ? Color.ppPrimary : Color.ppTextTertiary
+                )
+                .accessibilityHidden(true)
+        }
+        .padding(PPSpace.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            isSelected
+                ? Color.ppPrimary.opacity(0.07)
+                : Color.ppSecondarySurface,
+            in: RoundedRectangle(
+                cornerRadius: PPCorner.small,
+                style: .continuous
+            )
+        )
+        .overlay(
+            RoundedRectangle(
+                cornerRadius: PPCorner.small,
+                style: .continuous
+            )
+            .stroke(
+                isSelected
+                    ? Color.ppPrimary.opacity(0.36)
+                    : Color.ppSurfaceBorder,
+                lineWidth: isSelected ? 1.1 : 0.7
+            )
+        )
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private var productImage: some View {
+        if item.imageURL.isEmpty {
+            Image(systemName: "shippingbox")
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(Color.ppTextTertiary)
+                .frame(width: 58, height: 58)
+                .background(Color.ppSecondarySurface)
+                .clipShape(
+                    RoundedRectangle(
+                        cornerRadius: PPCorner.small,
+                        style: .continuous
+                    )
+                )
+                .accessibilityHidden(true)
+        } else {
+            AppRemoteImage(
+                urlString: item.imageURL,
+                cacheKey: item.itemID.isEmpty ? item.id : item.itemID,
+                displaySize: CGSize(width: 58, height: 58),
+                contentMode: .fill,
+                showsRetryAction: false
+            )
+            .frame(width: 58, height: 58)
+            .background(Color.ppSecondarySurface)
+            .clipShape(
+                RoundedRectangle(
+                    cornerRadius: PPCorner.small,
+                    style: .continuous
+                )
+            )
+            .accessibilityHidden(true)
+        }
     }
 }
 

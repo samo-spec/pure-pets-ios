@@ -109,17 +109,13 @@ public struct PPServiceViewerScreen: View {
     }
 
     private func decision(_ snapshot: PPServiceViewerSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: PPSpace.lg) {
-            PPServiceViewerFacts(snapshot: snapshot)
-            PPServiceViewerProvider(
-                snapshot: snapshot,
-                isLoading: store.isLoadingOwner,
-                isSignedIn: store.isSignedIn,
-                error: store.ownerError,
-                onRetry: store.retryOwner,
-                onSignIn: { store.onRequestSignIn?() }
-            )
-        }
+        PPServiceViewerOfferPassport(
+            snapshot: snapshot,
+            isLoading: store.isLoadingOwner,
+            isSignedIn: store.isSignedIn,
+            error: store.ownerError,
+            onRetry: store.retryOwner
+        )
     }
 
     private func details(_ snapshot: PPServiceViewerSnapshot) -> some View {

@@ -22,6 +22,24 @@
 @property (nonatomic, strong, nullable) NSDate *subscriptionEndDate;
 @end
 
+static NSString *PPServiceOwnerIDFromDictionary(NSDictionary *dictionary) {
+    NSString *canonical = [dictionary[@"serviceOwnerID"] isKindOfClass:NSString.class]
+        ? [dictionary[@"serviceOwnerID"] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
+        : @"";
+    if (canonical.length > 0) return canonical;
+
+    // Infra content-report ownership resolution recognizes these historical UID aliases.
+    // Accept one unambiguous legacy value only; conflicting identifiers fail closed.
+    NSMutableSet<NSString *> *legacyOwners = [NSMutableSet set];
+    for (NSString *key in @[@"serviceOwnerId", @"ownerID", @"ownerId", @"userID", @"userId", @"uid"]) {
+        id value = dictionary[key];
+        if (![value isKindOfClass:NSString.class]) continue;
+        NSString *candidate = [(NSString *)value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (candidate.length > 0) [legacyOwners addObject:candidate];
+    }
+    return legacyOwners.count == 1 ? legacyOwners.anyObject : @"";
+}
+
 @implementation ServiceModel
 
 #pragma mark - Date Helper
@@ -212,7 +230,7 @@
 - (void)parseFromDictionary:(NSDictionary *)dict documentID:(NSString *)documentID {
     // Identity
     _serviceID      = documentID ?: @"";
-    _serviceOwnerID = [dict[@"serviceOwnerID"] isKindOfClass:NSString.class] ? dict[@"serviceOwnerID"] : @"";
+    _serviceOwnerID = PPServiceOwnerIDFromDictionary(dict);
     _title          = [dict[@"title"] isKindOfClass:NSString.class] ? dict[@"title"] : @"";
     _searchTitle    = [dict[@"searchTitle"] isKindOfClass:NSString.class] ? dict[@"searchTitle"] : @"";
     _desc           = [dict[@"description"] isKindOfClass:NSString.class] ? dict[@"description"] : @"";
@@ -325,7 +343,8 @@
         @"title", @"searchTitle", @"description", @"price", @"currency",
         @"category", @"categoryID", @"petMainKindID", @"type", @"serviceType",
         @"petMainCategoryIDs", @"isAllCategories", @"targetCategories", @"categories", @"categoryIDs",
-        @"imageURL", @"blurHash", @"serviceOwnerID", @"isAvailable",
+        @"imageURL", @"blurHash", @"serviceOwnerID", @"serviceOwnerId",
+        @"ownerID", @"ownerId", @"userID", @"userId", @"uid", @"isAvailable",
         @"availableDate", @"timestamp", @"createdAt", @"updatedAt",
         @"isDisabled", @"isBlocked", @"isDeleted", @"verificationStatus",
         @"subscriptionType", @"subscriptionPlan", @"subscriptionStatus",

@@ -76,6 +76,9 @@ typedef void (^PPOrderMissionListResult)(NSArray<NSDictionary *> *items, NSError
     NS_SWIFT_NAME(openAddressEditor(from:));
 - (void)openSupportChatFromViewController:(UIViewController *)viewController
     NS_SWIFT_NAME(openSupportChat(from:));
+- (void)openSupportChatFromViewController:(UIViewController *)viewController
+                           initialInquiry:(NSString *)initialInquiry
+    NS_SWIFT_NAME(openSupportChat(from:initialInquiry:));
 - (void)requestSupportCallFromViewController:(UIViewController *)viewController
     NS_SWIFT_NAME(requestSupportCall(from:));
 

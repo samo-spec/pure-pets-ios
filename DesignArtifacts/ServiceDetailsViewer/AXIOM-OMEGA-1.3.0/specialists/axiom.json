@@ -1,0 +1,86 @@
+{
+  "specialistId": "axiom",
+  "title": "Orchestration",
+  "requestSha256": "bf48538e11f300d011057a66e02bf65f91d8b1f1a69f53cc2a8f5c8c00c571f2",
+  "criteria": [
+    {
+      "id": "scope-ownership",
+      "passed": true,
+      "observation": "UIKit controller, SwiftUI screen and store ownership are explicitly identified in source.",
+      "sourceEvidenceIds": [
+        "ServiceViewerViewController.swift",
+        "PPServiceViewerScreen.swift",
+        "PPServiceViewerComponents.swift",
+        "PPServiceViewerStore.swift",
+        "PPServiceViewerModels.swift",
+        "PurePets-DesignSystem.swift",
+        "ar.lproj/Localizable.strings",
+        "en.lproj/Localizable.strings"
+      ]
+    },
+    {
+      "id": "source-baseline",
+      "passed": true,
+      "observation": "Target source paths and current git revision were inspected and SHA-256 recorded.",
+      "sourceEvidenceIds": [
+        "ServiceViewerViewController.swift",
+        "PPServiceViewerScreen.swift",
+        "PPServiceViewerComponents.swift",
+        "PPServiceViewerStore.swift",
+        "PPServiceViewerModels.swift",
+        "PurePets-DesignSystem.swift",
+        "ar.lproj/Localizable.strings",
+        "en.lproj/Localizable.strings"
+      ]
+    },
+    {
+      "id": "omega-plan",
+      "passed": true,
+      "observation": "OMEGA strategy and six-concept, three-round bounds were accepted by AXIOM 1.3.0.",
+      "sourceEvidenceIds": [
+        "ServiceViewerViewController.swift",
+        "PPServiceViewerScreen.swift",
+        "PPServiceViewerComponents.swift",
+        "PPServiceViewerStore.swift",
+        "PPServiceViewerModels.swift",
+        "PurePets-DesignSystem.swift",
+        "ar.lproj/Localizable.strings",
+        "en.lproj/Localizable.strings"
+      ]
+    },
+    {
+      "id": "defect-convergence",
+      "passed": false,
+      "observation": "Actual native renders, runtime trials and the 1,000-point evidence bundle are not available.",
+      "sourceEvidenceIds": [
+        "ServiceViewerViewController.swift",
+        "PPServiceViewerScreen.swift",
+        "PPServiceViewerComponents.swift",
+        "PPServiceViewerStore.swift",
+        "PPServiceViewerModels.swift",
+        "PurePets-DesignSystem.swift",
+        "ar.lproj/Localizable.strings",
+        "en.lproj/Localizable.strings"
+      ]
+    },
+    {
+      "id": "handoff",
+      "passed": false,
+      "observation": "Implementation and native verification remain incomplete.",
+      "sourceEvidenceIds": [
+        "ServiceViewerViewController.swift",
+        "PPServiceViewerScreen.swift",
+        "PPServiceViewerComponents.swift",
+        "PPServiceViewerStore.swift",
+        "PPServiceViewerModels.swift",
+        "PurePets-DesignSystem.swift",
+        "ar.lproj/Localizable.strings",
+        "en.lproj/Localizable.strings"
+      ]
+    }
+  ],
+  "openDefects": [
+    "Native prototype comparison is blocked by the missing renderer.",
+    "The design selection is provisional, not implementation-authorized."
+  ]
+}

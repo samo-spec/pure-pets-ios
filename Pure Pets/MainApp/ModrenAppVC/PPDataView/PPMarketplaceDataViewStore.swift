@@ -289,6 +289,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     @Published private(set) var contentPresentationIntent: PPMarketplaceContentTransitionIntent = .initial
     @Published var layout: PPMarketplaceLayout
     @Published var activeSheet: PPMarketplaceSheet?
+    @Published var activeQuickFilterMenuID: String?
     @Published var filterDraft: PPFilterState?
     @Published private(set) var filterPreviewCount = 0
     @Published private(set) var categoryDraftMainKindID = 0
@@ -621,6 +622,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     }
 
     func selectSection(_ descriptor: PPMarketplaceSectionDescriptor) {
+        dismissQuickFilterMenu()
         guard !isReplacingContext else { return }
         // A deliberate tab choice wins, including returning to empty Ads.
         allowsEmptyAdsFallback = false
@@ -666,6 +668,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     }
 
     func selectMainKind(_ choice: PPMarketplaceMainKindChoice) {
+        dismissQuickFilterMenu()
         guard !isReplacingContext,
               choice.id != currentMainKindID else { return }
         allowsEmptyAdsFallback = true
@@ -678,6 +681,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     }
 
     func selectSubKind(_ choice: PPMarketplaceSubKindChoice) {
+        dismissQuickFilterMenu()
         guard !isReplacingContext,
               choice.id != currentSubKindID else { return }
         allowsEmptyAdsFallback = true
@@ -689,6 +693,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     }
 
     func selectLayout(_ newLayout: PPMarketplaceLayout) {
+        dismissQuickFilterMenu()
         guard !isReplacingContext, layout != newLayout else { return }
         setContentTransitionIntent(.refinement)
         cancelMarketplacePrefetch()
@@ -700,7 +705,45 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         contentRevision &+= 1
     }
 
+    func toggleQuickFilterMenu(for filterID: String) {
+        let isProviderMenu = filterID == "provider"
+            && bridge.sectionSupportsProviderFilter(currentSection)
+            && !providerOptions.isEmpty
+        let isGroupMenu = currentFilterState.groups.contains(where: { $0.filterID == filterID })
+        let isTaxonomyMenu = filterID == "main-kind" || filterID == "sub-kind"
+        let isLayoutMenu = filterID == "layout"
+        guard !isReplacingContext,
+              isProviderMenu || isGroupMenu || isTaxonomyMenu || isLayoutMenu else {
+            return
+        }
+        activeQuickFilterMenuID = activeQuickFilterMenuID == filterID ? nil : filterID
+    }
+
+    func dismissQuickFilterMenu() {
+        guard activeQuickFilterMenuID != nil else { return }
+        activeQuickFilterMenuID = nil
+    }
+
+    func quickFilterOptions(for filterID: String) -> [PPFilterOption] {
+        guard let group = currentFilterState.groups.first(where: { $0.filterID == filterID }) else {
+            return []
+        }
+        guard filterID == PPFilterIDMedicineCategory else {
+            return group.options
+        }
+
+        let medicineGroup = currentFilterState.value(forFilterID: PPFilterIDMedicineGroup)
+        if medicineGroup == PPFilterMedicineGroup.veterinaryMedicines.rawValue {
+            return group.options.filter { $0.value == 0 || (1...12).contains($0.value) }
+        }
+        if medicineGroup == PPFilterMedicineGroup.petCare.rawValue {
+            return group.options.filter { $0.value == 0 || (13...22).contains($0.value) }
+        }
+        return group.options
+    }
+
     func beginFilterEditing() {
+        dismissQuickFilterMenu()
         guard !isReplacingContext else { return }
         filterDraft = currentFilterState.copy() as? PPFilterState
         updateFilterPreview()
@@ -708,6 +751,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     }
 
     func beginCategoryEditing() {
+        dismissQuickFilterMenu()
         guard !isReplacingContext else { return }
         categoryDraftMainKindID = bridge.currentMainKindID
         categoryDraftSubKindID = bridge.currentSubKindID
@@ -851,6 +895,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     }
 
     func applyQuickFilter(groupID: String, value: Int) {
+        dismissQuickFilterMenu()
         guard !isReplacingContext,
               let state = currentFilterState.copy() as? PPFilterState,
               let group = state.groups.first(where: { $0.filterID == groupID }),
@@ -882,6 +927,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     }
 
     func clearAllFilters() {
+        dismissQuickFilterMenu()
         guard !isReplacingContext,
               let state = currentFilterState.copy() as? PPFilterState else {
             return
@@ -896,6 +942,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     }
 
     func presentProviderFilter() {
+        dismissQuickFilterMenu()
         guard !isReplacingContext,
               bridge.sectionSupportsProviderFilter(currentSection),
               !providerOptions.isEmpty else {
@@ -905,6 +952,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     }
 
     func selectProvider(_ providerID: String?) {
+        dismissQuickFilterMenu()
         guard !isReplacingContext else { return }
         guard selectedProviderID != providerID else {
             activeSheet = nil

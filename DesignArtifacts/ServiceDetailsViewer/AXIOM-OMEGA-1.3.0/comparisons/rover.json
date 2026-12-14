@@ -1,0 +1,10 @@
+{
+  "kind": "external-comparison",
+  "product": "Rover",
+  "source": "https://www.rover.com/pet-sitting/",
+  "sourceTitle": "Pet Sitting Near Me: Find The Best Pet Sitters",
+  "observed": "Rover's public pet-sitting page foregrounds trusted sitter profiles, background checks, verified reviews, profile experience, scheduling duration and meet-and-greet expectations.",
+  "usefulTransfer": "Keep provider identity, verification and real review evidence close enough to the service decision that a pet owner can assess confidence before contacting.",
+  "notTransferable": "Do not import Rover's background-check claims, guarantee, sitter experience years, booking calendar, repeat booking rate or meet-and-greet capability: the Pure Pets viewer source does not expose those fields or contracts.",
+  "implication": "The provider row should be a trust identity surface, not an invented guarantee. Reviews should remain visibly reachable and accurately sourced."
+}

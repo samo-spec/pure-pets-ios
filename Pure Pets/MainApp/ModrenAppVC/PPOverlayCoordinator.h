@@ -41,6 +41,9 @@ NS_ASSUME_NONNULL_BEGIN
 + (BOOL)pp_canPresentFrom:(nullable UIViewController *)presenter;
 + (void)pp_openChatThread:(ChatThreadModel *)thread fromVC:(UIViewController *)vc;
 + (BOOL)pp_openChatThread:(ChatThreadModel *)thread
+      supportInquiryDraft:(nullable NSString *)supportInquiryDraft
+                   fromVC:(UIViewController *)vc;
++ (BOOL)pp_openChatThread:(ChatThreadModel *)thread
              petAdContext:(nullable PetAd *)petAd
                    fromVC:(UIViewController *)vc;
 + (BOOL)pp_openChatThread:(ChatThreadModel *)thread

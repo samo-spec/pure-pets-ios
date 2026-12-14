@@ -54,36 +54,24 @@ struct PPServiceViewerTopBar: View {
 
 struct PPServiceViewerIntroduction: View {
     let snapshot: PPServiceViewerSnapshot
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: PPSpace.lg) {
-            HStack(alignment: .top, spacing: PPSpace.md) {
-                VStack(alignment: .leading, spacing: PPSpace.sm) {
-                    if !snapshot.category.isEmpty {
-                        Text(snapshot.category)
-                            .font(PPAccessoryTypography.subheadlineBold)
-                            .foregroundStyle(Color.ppAccentText)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    Text(snapshot.title)
-                        .font(Font.custom("Beiruti-Bold", size: 36, relativeTo: .largeTitle))
-                        .foregroundStyle(Color.ppTextPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                if !dynamicTypeSize.isAccessibilitySize {
-                    Image(systemName: snapshot.symbol)
-                        .font(.system(size: 24, weight: .regular))
+            VStack(alignment: .leading, spacing: PPSpace.sm) {
+                if !snapshot.category.isEmpty {
+                    Text(snapshot.category)
+                        .font(PPAccessoryTypography.subheadlineBold)
                         .foregroundStyle(Color.ppAccentText)
-                        .frame(width: 56, height: 56)
-                        .background(Color.ppSoftRose, in: RoundedRectangle(cornerRadius: PPCorner.medium))
-                        .accessibilityHidden(true)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+
+                Text(snapshot.title)
+                    .font(Font.custom("Beiruti-Bold", size: 36, relativeTo: .largeTitle))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             HStack(alignment: .firstTextBaseline, spacing: PPSpace.sm) {
                 Image(systemName: snapshot.isLive ? "checkmark.circle" : "pause.circle")
@@ -118,6 +106,44 @@ struct PPServiceViewerIntroduction: View {
     }
 }
 
+struct PPServiceViewerOfferPassport: View {
+    let snapshot: PPServiceViewerSnapshot
+    let isLoading: Bool
+    let isSignedIn: Bool
+    let error: String?
+    let onRetry: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PPSpace.lg) {
+            PPServiceViewerFacts(snapshot: snapshot)
+
+            Rectangle()
+                .fill(Color.ppSurfaceBorder)
+                .frame(height: 1)
+                .accessibilityHidden(true)
+
+            PPServiceViewerProvider(
+                snapshot: snapshot,
+                isLoading: isLoading,
+                isSignedIn: isSignedIn,
+                error: error,
+                onRetry: onRetry
+            )
+        }
+        .padding(PPSpace.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            Color.ppSecondarySurface,
+            in: RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
+                .strokeBorder(Color.ppSurfaceBorder, lineWidth: 1)
+        }
+        .multilineTextAlignment(.leading)
+    }
+}
+
 struct PPServiceViewerFacts: View {
     let snapshot: PPServiceViewerSnapshot
 
@@ -142,9 +168,7 @@ struct PPServiceViewerFacts: View {
                 fact(PPServiceViewerL10n.text("service_view_available_date"), value: date)
             }
         }
-        .padding(PPSpace.base)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
         .multilineTextAlignment(.leading)
     }
 
@@ -168,7 +192,6 @@ struct PPServiceViewerProvider: View {
     let isSignedIn: Bool
     let error: String?
     let onRetry: () -> Void
-    let onSignIn: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: PPSpace.base) {
@@ -212,14 +235,6 @@ struct PPServiceViewerProvider: View {
                     .font(PPAccessoryTypography.callout)
                     .foregroundStyle(Color.ppTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Button(action: onSignIn) {
-                    Text(PPServiceViewerL10n.text("service_note_sign_in"))
-                        .font(PPAccessoryTypography.calloutBold)
-                        .frame(minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .foregroundStyle(Color.ppAccentText)
-                .buttonStyle(PPServiceViewerPressStyle())
             } else if !snapshot.hasContact {
                 Text(PPServiceViewerL10n.text("service_view_provider_contact_pending"))
                     .font(PPAccessoryTypography.callout)
@@ -227,13 +242,7 @@ struct PPServiceViewerProvider: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(PPSpace.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: PPCorner.card))
-        .overlay {
-            RoundedRectangle(cornerRadius: PPCorner.card)
-                .stroke(Color.ppSurfaceBorder, lineWidth: 1)
-        }
         .multilineTextAlignment(.leading)
     }
 

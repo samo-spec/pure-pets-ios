@@ -1,0 +1,120 @@
+{
+  "schema": "axiom.service-viewer.behavior-ledger/1",
+  "target": "Pure Pets Users iOS — Service Details Viewer",
+  "sourceRevision": "6767c35f7bd0fce9e320962de1b168b1c77d6455",
+  "owners": {
+    "navigation": "ServiceViewerViewController",
+    "state": "PPServiceViewerStore",
+    "view": "PPServiceViewerScreen",
+    "components": "PPServiceViewerComponents"
+  },
+  "behaviors": [
+    {
+      "id": "open-close",
+      "trigger": "Open service detail from existing navigation flow",
+      "owner": "ServiceViewerViewController",
+      "contract": "Controller owns presentation and close/pop/dismiss; no competing navigation owner."
+    },
+    {
+      "id": "service-live-listener",
+      "trigger": "Screen appears or refreshes",
+      "owner": "PPServiceViewerStore",
+      "contract": "Existing serviceOffers listener and service model mapping remain unchanged; stale request generations are rejected."
+    },
+    {
+      "id": "cached-offline",
+      "trigger": "Network/service fetch unavailable while cached service exists",
+      "owner": "PPServiceViewerStore + PPServiceViewerScreen",
+      "contract": "Cached service remains readable with the existing cached-details notice and refresh recovery."
+    },
+    {
+      "id": "service-error",
+      "trigger": "Service load fails or service is missing",
+      "owner": "PPServiceViewerStore + PPServiceViewerScreen",
+      "contract": "Existing error/missing state and refresh action remain available."
+    },
+    {
+      "id": "provider-load",
+      "trigger": "Signed-in user has a service detail open",
+      "owner": "PPServiceViewerStore",
+      "contract": "Existing provider user-document fetch and eligibility checks determine provider identity and contact availability."
+    },
+    {
+      "id": "provider-retry",
+      "trigger": "Provider fetch fails",
+      "owner": "PPServiceViewerStore + PPServiceViewerComponents",
+      "contract": "Existing retryOwner path remains inline with provider identity; no new network call."
+    },
+    {
+      "id": "guest-contact",
+      "trigger": "Signed-out user taps the persistent contact action",
+      "owner": "PPServiceViewerStore",
+      "contract": "Existing callProvider path requests sign-in; provider identity remains gated according to current behavior."
+    },
+    {
+      "id": "contact-eligibility",
+      "trigger": "Signed-in user taps contact",
+      "owner": "PPServiceViewerStore + PPServiceViewerActionBar",
+      "contract": "Call remains gated by live service, owner identity and contact availability; unavailable states stay disabled."
+    },
+    {
+      "id": "phone-handoff",
+      "trigger": "Contact is eligible",
+      "owner": "PPServiceViewerStore",
+      "contract": "Existing tel URL handoff and error banner remain unchanged; do not add booking or chat."
+    },
+    {
+      "id": "share",
+      "trigger": "User taps share",
+      "owner": "PPServiceViewerStore + ServiceViewerViewController",
+      "contract": "Existing share payload and UIKit presentation remain unchanged."
+    },
+    {
+      "id": "reviews-live",
+      "trigger": "Service details load",
+      "owner": "PPServiceViewerStore",
+      "contract": "Existing reviews listener, compatibility read and pagination remain unchanged."
+    },
+    {
+      "id": "review-compose",
+      "trigger": "User taps write/edit review",
+      "owner": "PPServiceViewerStore + PPServiceViewerReviewComposer",
+      "contract": "Existing sign-in gate, validation, one-review transaction, draft retention, retry and success announcement remain unchanged."
+    },
+    {
+      "id": "review-pagination",
+      "trigger": "User requests more reviews",
+      "owner": "PPServiceViewerStore",
+      "contract": "Existing cursor and load-more behavior remain unchanged."
+    },
+    {
+      "id": "language-change",
+      "trigger": "PPLanguageDidChangeNotification",
+      "owner": "PPServiceViewerScreen + PPServiceViewerStore",
+      "contract": "Current locale and layout direction refresh without replacing the screen or listeners."
+    },
+    {
+      "id": "lifecycle",
+      "trigger": "Appear, disappear, active and background",
+      "owner": "PPServiceViewerScreen + PPServiceViewerStore",
+      "contract": "Existing load/stop lifecycle and stale-result protection remain unchanged."
+    }
+  ],
+  "proposedChangeBoundary": {
+    "allowed": [
+      "PPServiceViewerComponents.swift",
+      "PPServiceViewerScreen.swift"
+    ],
+    "unchanged": [
+      "ServiceViewerViewController.swift",
+      "PPServiceViewerStore.swift",
+      "PPServiceViewerModels.swift",
+      "Firestore paths and payloads",
+      "authentication and provider eligibility"
+    ],
+    "backendChanges": false,
+    "schemaChanges": false,
+    "dependenciesAdded": false,
+    "permissionsAdded": false
+  }
+}

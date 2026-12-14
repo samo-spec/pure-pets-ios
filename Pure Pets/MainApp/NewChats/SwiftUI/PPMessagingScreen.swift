@@ -170,10 +170,21 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         configure(with: thread, petAdContext: nil, accessoryContext: accessoryContext)
     }
 
+    @objc(configureWithChatThread:supportInquiryDraft:)
+    public func configure(with thread: ChatThreadModel, supportInquiryDraft: String?) {
+        configure(
+            with: thread,
+            petAdContext: nil,
+            accessoryContext: nil,
+            supportInquiryDraft: supportInquiryDraft
+        )
+    }
+
     public func configure(
         with thread: ChatThreadModel,
         petAdContext: PetAd?,
-        accessoryContext: PetAccessory?
+        accessoryContext: PetAccessory?,
+        supportInquiryDraft: String? = nil
     ) {
         onMain { [weak self] in
             guard let self = self else { return }
@@ -192,6 +203,13 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
                 petAdContext: petAdContext,
                 accessoryContext: accessoryContext
             )
+
+            if let supportInquiryDraft {
+                self.prepareSupportOrderInquiry(
+                    supportInquiryDraft,
+                    thread: thread
+                )
+            }
 
             // Support keeps its canonical routing context. An ad or product belongs to this
             // presentation and the editable inquiry, not the shared support model.
@@ -341,6 +359,34 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             ]
             PPMessagingContextCache.set(payload, for: thread.id)
         }
+    }
+
+    private func prepareSupportOrderInquiry(
+        _ rawDraft: String,
+        thread: ChatThreadModel
+    ) {
+        guard ChatThreadModel.isSupportThread(thread), !thread.id.isEmpty else {
+            return
+        }
+
+        let draft = rawDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !draft.isEmpty, draft.utf16.count <= 4000 else { return }
+
+        let inquiryKey = "\(thread.id)/order/\(draft.hashValue)"
+        guard preparedSupportInquiryKey != inquiryKey else { return }
+        preparedSupportInquiryKey = inquiryKey
+
+        let composer = screenState.composerState
+        guard composer.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !composer.hasReply,
+              !composer.thinking,
+              screenState.composerReplyMessageID == nil else {
+            return
+        }
+
+        // Order/product details are editable message content only. The support
+        // thread keeps its canonical customer identity and support context.
+        composer.message = draft
     }
 
     private func prepareSupportPetAdInquiry(for ad: PetAd, threadID: String) {

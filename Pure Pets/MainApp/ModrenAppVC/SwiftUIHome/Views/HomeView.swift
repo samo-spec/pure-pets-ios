@@ -2809,14 +2809,18 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
 
     private var primaryInk: Color { .white }
 
-    private var primaryPanelShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: 2, style: .continuous)
+    private var primaryPanelBorder: Color {
+        primaryInk.opacity(contrast == .increased ? 0.92 : 0.22)
     }
 
-    // Match the banner's side inset to the living hero's lower breathing room.
+    private var primaryPanelShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
+    }
+
+    // Keep the red panel clearly nested within the hero's outer surface.
     // The inset stays external to the clipping shape so the panel remains a
     // single clean continuous surface with no internal geometry changes.
-    private let primaryPanelInset: CGFloat = PPSpace.sm
+    private let primaryPanelInset: CGFloat = PPSpace.md
 
     /// An opaque, deterministic gradient. It never shares a timeline or an
     /// entrance/pet-selection animation transaction with the emblem.
@@ -2986,6 +2990,14 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
             .background { primaryPanelBackground }
             .clipShape(primaryPanelShape)
+            .overlay {
+                primaryPanelShape.strokeBorder(
+                    primaryPanelBorder,
+                    lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast)
+                )
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
             .contentShape(primaryPanelShape)
         }
         .buttonStyle(HomeCardPressStyle())

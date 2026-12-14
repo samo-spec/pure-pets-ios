@@ -1,0 +1,101 @@
+{
+  "domain": "Consumer pet-service discovery, provider trust and direct contact",
+  "concepts": [
+    {
+      "id": "offer-ledger",
+      "signature": {
+        "informationTopology": "Service identity leads into a compact price, type and available-date ledger before the image, provider and long-form explanation.",
+        "dominantRegion": "The price value is the strongest typographic anchor inside a restrained decision ledger.",
+        "navigationFocusModel": "One vertical reading path with the existing persistent bottom contact action and no secondary navigation.",
+        "disclosureStrategy": "All currently available price and service facts appear immediately; description and reviews remain in the lower reading path.",
+        "signatureInteraction": "The bottom contact action remains fixed while the offer ledger exposes the price and service facts without requiring a second CTA.",
+        "motionModel": "No scroll-linked motion; only short state feedback for the live/contact label and the existing pressed control response.",
+        "stateRecoveryModel": "Owner loading and retry stay with the provider row; the fixed action reflects authentication, loading, unavailable and contact-ready states.",
+        "adaptationModel": "Phone uses a compact vertical ledger; iPad moves the ledger into a fixed-width decision column beside service content."
+      },
+      "mechanisms": [
+        "The price, type and availability can be scanned before committing attention to the description."
+      ]
+    },
+    {
+      "id": "service-portrait",
+      "signature": {
+        "informationTopology": "The service image is the opening evidence; category, title and live state follow, then offer facts, provider and reviews.",
+        "dominantRegion": "A single wide service photograph dominates the first viewport without text overlaid on uncertain image content.",
+        "navigationFocusModel": "A familiar vertical scroll with one persistent contact action and no tab or gesture navigation.",
+        "disclosureStrategy": "Image and identity are immediate; price and provider are disclosed directly beneath the visual anchor.",
+        "signatureInteraction": "The image's stable frame reserves space while the existing remote image loader resolves or falls back.",
+        "motionModel": "Image appearance uses opacity only; no zoom, parallax or color extraction.",
+        "stateRecoveryModel": "BlurHash/placeholder and fixed image geometry prevent layout jumps; existing owner and service retries remain in place.",
+        "adaptationModel": "Image aspect ratio scales with viewport; on iPad it becomes a bounded editorial column rather than an oversized banner."
+      },
+      "mechanisms": [
+        "Reject it if the service image is absent, generic, low quality or pushes price and provider proof below the useful first viewport."
+      ]
+    },
+    {
+      "id": "trust-dossier",
+      "signature": {
+        "informationTopology": "Service title is followed by the provider identity and verified state, then price, service type, image, description and reviews.",
+        "dominantRegion": "The provider identity and verified status become the dominant confidence anchor rather than the service price.",
+        "navigationFocusModel": "One vertical dossier with the existing bottom contact action as the only primary action.",
+        "disclosureStrategy": "Provider identity is shown only under the current signed-in rules; guests receive the existing sign-in explanation and one persistent sign-in action.",
+        "signatureInteraction": "Provider verification is grouped with the identity it qualifies, while contact eligibility remains a separate state.",
+        "motionModel": "No credential animation; verification is static and only loading/error content changes.",
+        "stateRecoveryModel": "Owner fetch, retry, signed-out, inactive and missing-contact states remain explicit and owned by the current store.",
+        "adaptationModel": "On compact phones the provider dossier is a full-width row; on iPad it can occupy a secondary trust column."
+      },
+      "mechanisms": [
+        "Reject it if signed-out users see too little service context, or if verification is mistaken for a guarantee of quality."
+      ]
+    },
+    {
+      "id": "chaptered-brief",
+      "signature": {
+        "informationTopology": "The page is divided into overview, provider and reviews chapters selected through a visible section rail.",
+        "dominantRegion": "The active chapter heading and its content occupy the viewport while a small section index provides orientation.",
+        "navigationFocusModel": "A visible three-part section selector moves the user among anchored sections within the same service screen.",
+        "disclosureStrategy": "Overview, provider and reviews are progressively exposed through explicit section navigation rather than one long scroll.",
+        "signatureInteraction": "A section rail jumps to named anchors and updates its selected state as the user moves through the content.",
+        "motionModel": "Short native scroll-to-anchor movement with a Reduce Motion instant-jump equivalent.",
+        "stateRecoveryModel": "Each chapter retains its source data; failures remain local to the service, owner or reviews owner with the existing retry callbacks.",
+        "adaptationModel": "On iPhone the section rail scrolls horizontally; on iPad it becomes a persistent side index beside the selected chapter."
+      },
+      "mechanisms": [
+        "Reject it if users overlook content hidden behind sections, if scroll position and selected chapter drift, or if the section rail competes with the contact action."
+      ]
+    },
+    {
+      "id": "decision-dock",
+      "signature": {
+        "informationTopology": "Service identity and image lead; offer facts follow; provider trust sits immediately before the long description and reviews.",
+        "dominantRegion": "The fixed bottom action dock is the stable decision anchor; service content remains the dominant reading surface.",
+        "navigationFocusModel": "One vertical scroll and exactly one persistent contact action; no duplicate provider-card CTA or parallel contact entry point.",
+        "disclosureStrategy": "Service facts and provider identity remain in the scroll; contact eligibility is summarized only in the persistent action.",
+        "signatureInteraction": "A single price-aware contact dock changes its label and enabled state across signed-out, loading, unavailable and call-ready states without changing geometry.",
+        "motionModel": "Only the icon/label state crossfades within a fixed button frame; Reduce Motion removes the transition and keeps the final state identical.",
+        "stateRecoveryModel": "The store owns all action states; provider retry remains beside provider information, while the dock never claims success before the phone handoff completes.",
+        "adaptationModel": "Phone uses a full-width bottom dock; iPad moves the same dock into the bottom of the decision column without duplicating actions."
+      },
+      "mechanisms": [
+        "Reject it if the price context makes the bottom bar too dense, if the disabled states are unclear, or if any auth/service state becomes tappable incorrectly."
+      ]
+    },
+    {
+      "id": "service-manifest",
+      "signature": {
+        "informationTopology": "A compact service identity header opens a single structured manifest containing price, type, date and provider; narrative description and reviews follow.",
+        "dominantRegion": "A structured facts panel acts as the central object, with the service image reduced to a supporting thumbnail or side image.",
+        "navigationFocusModel": "One continuous reading path; the manifest itself is non-interactive and the contact action remains fixed.",
+        "disclosureStrategy": "All existing decision facts are visible together in a compact manifest; only long description and review list extend the page.",
+        "signatureInteraction": "The facts panel reflows from a two-column grid to a single column without changing semantic order.",
+        "motionModel": "No decorative movement; only layout reflow at viewport changes and the standard pressed state.",
+        "stateRecoveryModel": "Missing optional values disappear instead of leaving empty cells; provider loading and review errors remain in their current sections.",
+        "adaptationModel": "iPhone stacks facts into a single column; iPad lays the manifest beside the service image and provider summary."
+      },
+      "mechanisms": [
+        "Reject it if the compact facts panel resembles a generic settings form or if long Arabic labels destroy the grid's alignment."
+      ]
+    }
+  ]
+}

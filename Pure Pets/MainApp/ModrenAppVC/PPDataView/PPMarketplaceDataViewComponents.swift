@@ -1137,74 +1137,56 @@ struct PPMarketplaceHero: View {
     }
 
     private var mainKindMenu: some View {
-        Menu {
-            ForEach(store.mainKindChoices) { choice in
-                Button {
-                    store.applyMainKindShortcut(choice)
-                } label: {
-                    if choice.id == store.currentMainKindID {
-                        Label {
-                            Text(choice.title)
-                                .font(.custom("Beiruti-Medium", size: 15, relativeTo: .body))
-                        } icon: {
-                            Image(systemName: "checkmark")
-                        }
-                    } else {
-                        Text(choice.title)
-                            .font(.custom("Beiruti-Medium", size: 15, relativeTo: .body))
-                    }
-                }
-            }
+        Button {
+            store.toggleQuickFilterMenu(for: "main-kind")
         } label: {
             categoryMenuLabel(
                 text: store.currentMainKindTitle,
                 primary: true
             )
         }
+        .buttonStyle(.plain)
+        .disabled(store.isReplacingContext)
         .accessibilityLabel(PPMarketplaceText.formatted(
             "marketplace_category_main_kind_format",
             store.currentMainKindTitle
         ))
+        .accessibilityValue(store.currentMainKindTitle)
         .accessibilityAddTraits(.isHeader)
         .accessibilityHint(
             PPMarketplaceText.localized("marketplace_category_main_kind_hint")
         )
         .accessibilityIdentifier("pp.marketplace.category.main-kind")
+        .anchorPreference(
+            key: PPMarketplaceQuickFilterAnchorKey.self,
+            value: .bounds
+        ) { ["main-kind": $0] }
     }
 
     private var subKindMenu: some View {
-        Menu {
-            ForEach(store.subKindChoices) { choice in
-                Button {
-                    store.applySubKindShortcut(choice)
-                } label: {
-                    if choice.id == store.currentSubKindID {
-                        Label {
-                            Text(choice.title)
-                                .font(.custom("Beiruti-Medium", size: 15, relativeTo: .body))
-                        } icon: {
-                            Image(systemName: "checkmark")
-                        }
-                    } else {
-                        Text(choice.title)
-                            .font(.custom("Beiruti-Medium", size: 15, relativeTo: .body))
-                    }
-                }
-            }
+        Button {
+            store.toggleQuickFilterMenu(for: "sub-kind")
         } label: {
             categoryMenuLabel(
                 text: store.currentSubKindTitle,
                 primary: false
             )
         }
+        .buttonStyle(.plain)
+        .disabled(store.isReplacingContext)
         .accessibilityLabel(PPMarketplaceText.formatted(
             "marketplace_category_subkind_format",
             store.currentSubKindTitle
         ))
+        .accessibilityValue(store.currentSubKindTitle)
         .accessibilityHint(
             PPMarketplaceText.localized("marketplace_category_subkind_hint")
         )
         .accessibilityIdentifier("pp.marketplace.category.subkind")
+        .anchorPreference(
+            key: PPMarketplaceQuickFilterAnchorKey.self,
+            value: .bounds
+        ) { ["sub-kind": $0] }
     }
 
     private func categoryMenuLabel(
@@ -1400,6 +1382,571 @@ private struct PPMarketplaceSmartContextPill: View {
     }
 }
 
+private enum PPMarketplaceMenuTypography {
+    // Matches PPSearchChoiceButton: GM.boldFontWithSize(PPFontHeadline).
+    // GM resolves to Beiruti-Bold at the requested size + 1pt.
+    static let option = Font.custom("Beiruti-Bold", size: 17, relativeTo: .body)
+    static let rail = Font.custom("Beiruti-Bold", size: 16, relativeTo: .body)
+    static let supporting = Font.custom("Beiruti-Medium", size: 16, relativeTo: .body)
+}
+
+private struct PPMarketplaceQuickChoice: Identifiable {
+    let id: String
+    let title: String
+    let iconName: String
+}
+
+@available(iOS 15.0, *)
+private struct PPMarketplaceQuickChoicePopover: View {
+    let menuID: String
+    let menuTitle: String
+    let options: [PPMarketplaceQuickChoice]
+    let selectedID: String
+    let accent: UIColor
+    let select: (String) -> Void
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private let cornerRadius: CGFloat = 28
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            LazyVStack(spacing: 0) {
+                ForEach(options) { option in
+                    let isSelected = option.id == selectedID
+                    Button {
+                        select(option.id)
+                    } label: {
+                        HStack(spacing: PPSpace.md) {
+                            Image(systemName: option.iconName)
+                                .font(.system(size: 17, weight: .medium))
+                                .foregroundStyle(Color.ppTextPrimary)
+                                .frame(width: 22)
+                                .accessibilityHidden(true)
+
+                            Text(option.title)
+                                .font(PPMarketplaceMenuTypography.option)
+                                .foregroundStyle(Color.ppTextPrimary)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            Spacer(minLength: PPSpace.sm)
+
+                            if isSelected {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 17, weight: .semibold))
+                                    .foregroundStyle(Color(uiColor: accent))
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .padding(.horizontal, PPSpace.base)
+                        .frame(minHeight: dynamicTypeSize.isAccessibilitySize ? 68 : 58)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(option.title)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    .accessibilityIdentifier(
+                        "pp.marketplace.quick-choice-menu.\(menuID).option.\(option.id)"
+                    )
+                }
+            }
+            .padding(.vertical, 8)
+        }
+        .background {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .fill(reduceTransparency ? Color.ppSurface : Color.ppSurface.opacity(0.92))
+                .overlay {
+                    if !reduceTransparency {
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .fill(.regularMaterial)
+                            .opacity(0.42)
+                    }
+                }
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .strokeBorder(
+                    Color.ppSeparator.opacity(contrast == .increased ? 1 : 0.52),
+                    lineWidth: contrast == .increased ? 1.5 : 1
+                )
+        }
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .shadow(
+            color: contrast == .increased ? .clear : Color.black.opacity(0.13),
+            radius: 22,
+            y: 11
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(menuTitle)
+        .accessibilityIdentifier("pp.marketplace.quick-choice-menu.\(menuID)")
+    }
+}
+
+@available(iOS 15.0, *)
+struct PPMarketplaceQuickFilterAnchorKey: PreferenceKey {
+    static var defaultValue: [String: Anchor<CGRect>] = [:]
+
+    static func reduce(
+        value: inout [String: Anchor<CGRect>],
+        nextValue: () -> [String: Anchor<CGRect>]
+    ) {
+        value.merge(nextValue()) { _, next in next }
+    }
+}
+
+@available(iOS 15.0, *)
+struct PPMarketplaceQuickFilterOverlay: View {
+    @ObservedObject var store: PPMarketplaceDataViewStore
+    let anchors: [String: Anchor<CGRect>]
+    let motionIsDisabled: Bool
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        GeometryReader { proxy in
+            if let filterID = store.activeQuickFilterMenuID,
+               let anchor = anchors[filterID] {
+                let anchorRect = proxy[anchor]
+
+                if filterID == "main-kind" {
+                    let options = store.mainKindChoices.map {
+                        PPMarketplaceQuickChoice(
+                            id: String($0.id),
+                            title: $0.title,
+                            iconName: "pawprint.fill"
+                        )
+                    }
+                    quickChoicePopover(
+                        menuID: filterID,
+                        menuTitle: store.currentMainKindTitle,
+                        options: options,
+                        selectedID: String(store.currentMainKindID),
+                        anchorRect: anchorRect,
+                        containerSize: proxy.size
+                    ) { value in
+                        guard let id = Int(value),
+                              let choice = store.mainKindChoices.first(where: { $0.id == id }) else {
+                            return
+                        }
+                        store.dismissQuickFilterMenu()
+                        store.applyMainKindShortcut(choice)
+                    }
+                } else if filterID == "sub-kind" {
+                    let options = store.subKindChoices.map {
+                        PPMarketplaceQuickChoice(
+                            id: String($0.id),
+                            title: $0.title,
+                            iconName: "tag.fill"
+                        )
+                    }
+                    quickChoicePopover(
+                        menuID: filterID,
+                        menuTitle: store.currentSubKindTitle,
+                        options: options,
+                        selectedID: String(store.currentSubKindID),
+                        anchorRect: anchorRect,
+                        containerSize: proxy.size
+                    ) { value in
+                        guard let id = Int(value),
+                              let choice = store.subKindChoices.first(where: { $0.id == id }) else {
+                            return
+                        }
+                        store.dismissQuickFilterMenu()
+                        store.applySubKindShortcut(choice)
+                    }
+                } else if filterID == "layout" {
+                    let options = PPMarketplaceLayout.allCases.map {
+                        PPMarketplaceQuickChoice(
+                            id: String($0.rawValue),
+                            title: PPMarketplaceText.localized($0.titleKey),
+                            iconName: $0.iconName
+                        )
+                    }
+                    quickChoicePopover(
+                        menuID: filterID,
+                        menuTitle: PPMarketplaceText.localized(store.layout.titleKey),
+                        options: options,
+                        selectedID: String(store.layout.rawValue),
+                        anchorRect: anchorRect,
+                        containerSize: proxy.size
+                    ) { value in
+                        guard let rawValue = Int(value),
+                              let layout = PPMarketplaceLayout(rawValue: rawValue) else {
+                            return
+                        }
+                        store.selectLayout(layout)
+                    }
+                } else if filterID == "provider", !store.providerOptions.isEmpty {
+                    let menuSize = resolvedMenuSize(
+                        optionCount: store.providerOptions.count + 1,
+                        containerSize: proxy.size
+                    )
+                    let center = menuCenter(
+                        anchor: anchorRect,
+                        menuSize: menuSize,
+                        containerSize: proxy.size
+                    )
+
+                    ZStack(alignment: .topLeading) {
+                        dismissalSurface
+                        PPMarketplaceProviderQuickFilterPopover(store: store)
+                            .frame(width: menuSize.width, height: menuSize.height)
+                            .position(x: center.x, y: center.y)
+                            .transition(.opacity.combined(with: .scale(scale: 0.985, anchor: .top)))
+                            .zIndex(1)
+                    }
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .animation(
+                        motionIsDisabled ? nil : .easeOut(duration: 0.16),
+                        value: store.activeQuickFilterMenuID
+                    )
+                } else if let group = store.currentFilterState.groups.first(where: { $0.filterID == filterID }) {
+                    let options = store.quickFilterOptions(for: filterID)
+                    if !options.isEmpty {
+                        let menuSize = resolvedMenuSize(
+                            optionCount: options.count,
+                            containerSize: proxy.size
+                        )
+                        let center = menuCenter(
+                            anchor: anchorRect,
+                            menuSize: menuSize,
+                            containerSize: proxy.size
+                        )
+
+                        ZStack(alignment: .topLeading) {
+                            dismissalSurface
+                            PPMarketplaceQuickFilterPopover(
+                                groupID: filterID,
+                                groupTitle: group.title,
+                                options: options,
+                                selectedValue: group.selectedValue,
+                                fallbackIcon: group.chipIconName ?? "slider.horizontal.3",
+                                accent: store.accentColor,
+                                select: { value in
+                                    store.applyQuickFilter(groupID: filterID, value: value)
+                                }
+                            )
+                            .frame(width: menuSize.width, height: menuSize.height)
+                            .position(x: center.x, y: center.y)
+                            .transition(.opacity.combined(with: .scale(scale: 0.985, anchor: .top)))
+                            .zIndex(1)
+                        }
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .animation(
+                            motionIsDisabled ? nil : .easeOut(duration: 0.16),
+                            value: store.activeQuickFilterMenuID
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func quickChoicePopover(
+        menuID: String,
+        menuTitle: String,
+        options: [PPMarketplaceQuickChoice],
+        selectedID: String,
+        anchorRect: CGRect,
+        containerSize: CGSize,
+        select: @escaping (String) -> Void
+    ) -> some View {
+        let menuSize = resolvedMenuSize(
+            optionCount: options.count,
+            containerSize: containerSize
+        )
+        let center = menuCenter(
+            anchor: anchorRect,
+            menuSize: menuSize,
+            containerSize: containerSize
+        )
+
+        ZStack(alignment: .topLeading) {
+            dismissalSurface
+            PPMarketplaceQuickChoicePopover(
+                menuID: menuID,
+                menuTitle: menuTitle,
+                options: options,
+                selectedID: selectedID,
+                accent: store.accentColor,
+                select: select
+            )
+            .frame(width: menuSize.width, height: menuSize.height)
+            .position(x: center.x, y: center.y)
+            .transition(.opacity.combined(with: .scale(scale: 0.985, anchor: .top)))
+            .zIndex(1)
+        }
+        .frame(width: containerSize.width, height: containerSize.height)
+        .animation(
+            motionIsDisabled ? nil : .easeOut(duration: 0.16),
+            value: store.activeQuickFilterMenuID
+        )
+    }
+
+    private var dismissalSurface: some View {
+        Color.black.opacity(0.001)
+            .contentShape(Rectangle())
+            .ignoresSafeArea()
+            .onTapGesture {
+                store.dismissQuickFilterMenu()
+            }
+            .accessibilityHidden(true)
+    }
+
+    private func resolvedMenuSize(
+        optionCount: Int,
+        containerSize: CGSize
+    ) -> CGSize {
+        let availableWidth = max(0, containerSize.width - 24)
+        let preferredWidth = max(196, containerSize.width * 0.62)
+        let width = min(340, min(preferredWidth, availableWidth))
+        let rowHeight: CGFloat = dynamicTypeSize.isAccessibilitySize ? 68 : 58
+        let desiredHeight = CGFloat(optionCount) * rowHeight + 16
+        let maximumHeight = max(120, min(containerSize.height - 24, 480))
+        return CGSize(width: width, height: min(desiredHeight, maximumHeight))
+    }
+
+    private func menuCenter(
+        anchor: CGRect,
+        menuSize: CGSize,
+        containerSize: CGSize
+    ) -> CGPoint {
+        let halfWidth = menuSize.width / 2
+        let minimumX = halfWidth + 12
+        let maximumX = max(minimumX, containerSize.width - halfWidth - 12)
+        let proposedX = store.isRightToLeft
+            ? anchor.minX - halfWidth - 8
+            : anchor.maxX + halfWidth + 8
+        let x = min(max(proposedX, minimumX), maximumX)
+
+        let halfHeight = menuSize.height / 2
+        let minimumY = halfHeight + 12
+        let maximumY = max(minimumY, containerSize.height - halfHeight - 12)
+        let below = anchor.maxY + halfHeight + 8
+        let above = anchor.minY - halfHeight - 8
+        let proposedY = below <= maximumY
+            ? below
+            : (above >= minimumY ? above : containerSize.height / 2)
+        let y = min(max(proposedY, minimumY), maximumY)
+
+        return CGPoint(x: x, y: y)
+    }
+}
+
+@available(iOS 15.0, *)
+private struct PPMarketplaceQuickFilterPopover: View {
+    let groupID: String
+    let groupTitle: String
+    let options: [PPFilterOption]
+    let selectedValue: Int
+    let fallbackIcon: String
+    let accent: UIColor
+    let select: (Int) -> Void
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private let cornerRadius: CGFloat = 28
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            LazyVStack(spacing: 0) {
+                ForEach(options, id: \.value) { option in
+                    optionRow(option)
+                }
+            }
+            .padding(.vertical, 8)
+        }
+        .background {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .fill(reduceTransparency ? Color.ppSurface : Color.ppSurface.opacity(0.92))
+                .overlay {
+                    if !reduceTransparency {
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .fill(.regularMaterial)
+                            .opacity(0.42)
+                    }
+                }
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .strokeBorder(
+                    Color.ppSeparator.opacity(contrast == .increased ? 1 : 0.52),
+                    lineWidth: contrast == .increased ? 1.5 : 1
+                )
+        }
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .shadow(
+            color: contrast == .increased ? .clear : Color.black.opacity(0.13),
+            radius: 22,
+            y: 11
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(groupTitle)
+        .accessibilityIdentifier("pp.marketplace.quick-filter-menu.\(groupID)")
+    }
+
+    private func optionRow(_ option: PPFilterOption) -> some View {
+        let isSelected = option.value == selectedValue
+
+        return Button {
+            select(option.value)
+        } label: {
+            HStack(spacing: PPSpace.md) {
+                Image(systemName: resolvedIcon(for: option))
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .frame(width: 22)
+                    .accessibilityHidden(true)
+
+                Text(option.title)
+                    .font(PPMarketplaceMenuTypography.option)
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Spacer(minLength: PPSpace.sm)
+
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Color(uiColor: accent))
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, PPSpace.base)
+            .frame(minHeight: dynamicTypeSize.isAccessibilitySize ? 68 : 58)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(option.title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier(
+            "pp.marketplace.quick-filter-menu.\(groupID).option.\(option.value)"
+        )
+    }
+
+    private func resolvedIcon(for option: PPFilterOption) -> String {
+        guard let icon = option.iconName, !icon.isEmpty else {
+            return fallbackIcon
+        }
+        return icon
+    }
+}
+
+@available(iOS 15.0, *)
+private struct PPMarketplaceProviderQuickFilterPopover: View {
+    @ObservedObject var store: PPMarketplaceDataViewStore
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private let cornerRadius: CGFloat = 28
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            LazyVStack(spacing: 0) {
+                providerRow(
+                    id: nil,
+                    title: PPMarketplaceText.localized("marketplace_all_providers"),
+                    icon: "square.grid.2x2.fill"
+                )
+
+                ForEach(store.providerOptions, id: \.providerID) { provider in
+                    providerRow(
+                        id: provider.providerID,
+                        title: provider.title,
+                        icon: "storefront.fill"
+                    )
+                }
+            }
+            .padding(.vertical, 8)
+        }
+        .background {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .fill(reduceTransparency ? Color.ppSurface : Color.ppSurface.opacity(0.92))
+                .overlay {
+                    if !reduceTransparency {
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .fill(.regularMaterial)
+                            .opacity(0.42)
+                    }
+                }
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .strokeBorder(
+                    Color.ppSeparator.opacity(contrast == .increased ? 1 : 0.52),
+                    lineWidth: contrast == .increased ? 1.5 : 1
+                )
+        }
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .shadow(
+            color: contrast == .increased ? .clear : Color.black.opacity(0.13),
+            radius: 22,
+            y: 11
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(PPMarketplaceText.localized("marketplace_providers_title"))
+        .accessibilityIdentifier("pp.marketplace.quick-filter-menu.provider")
+    }
+
+    private func providerRow(
+        id: String?,
+        title: String,
+        icon: String
+    ) -> some View {
+        let isSelected = store.selectedProviderID == id
+        let optionID = id ?? "all"
+
+        return Button {
+            store.selectProvider(id)
+        } label: {
+            HStack(spacing: PPSpace.md) {
+                Image(systemName: icon)
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .frame(width: 22)
+                    .accessibilityHidden(true)
+
+                Text(title)
+                    .font(PPMarketplaceMenuTypography.option)
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Spacer(minLength: PPSpace.sm)
+
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Color(uiColor: store.accentColor))
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, PPSpace.base)
+            .frame(minHeight: dynamicTypeSize.isAccessibilitySize ? 68 : 58)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("pp.marketplace.quick-filter-menu.provider.option.\(optionID)")
+    }
+}
+
 @available(iOS 15.0, *)
 struct PPMarketplaceCurrentDock: View {
     @ObservedObject var store: PPMarketplaceDataViewStore
@@ -1415,7 +1962,6 @@ struct PPMarketplaceCurrentDock: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
-    @Namespace private var sectionSelection
     @State private var lastRefinementSignature = ""
 
     var body: some View {
@@ -1439,35 +1985,20 @@ struct PPMarketplaceCurrentDock: View {
     private var sectionRail: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: PPSpace.md) {
+                HStack(spacing: PPSpace.xs) {
                     ForEach(store.sections) { descriptor in
                         let selected = descriptor.rawValue == store.currentSection.rawValue
                         Button {
                             store.selectSection(descriptor)
                         } label: {
-                            HStack(spacing: PPSpace.xs) {
-                                Image(systemName: descriptor.iconName)
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .accessibilityHidden(true)
-                                Text(PPMarketplaceText.localized(descriptor.titleKey))
-                                    .font(selected ? HomeFont.bold(16) : HomeFont.medium(16))
-                                    .lineLimit(1)
-                                    .fixedSize(horizontal: true, vertical: false)
-                            }
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(PPMarketplaceText.localized(descriptor.titleKey))
-                            .foregroundStyle(selected ? Color(uiColor: store.accentColor) : Color.ppTextSecondary)
-                            .padding(.horizontal, PPSpace.sm)
-                            .padding(.vertical, PPSpace.sm)
-                            .frame(minHeight: 48)
-                            .overlay(alignment: .bottom) {
-                                if selected {
-                                    sectionSelectionIndicator
-                                }
-                            }
-                            .contentShape(Rectangle())
+                            PPMarketplaceRefinementLabel(
+                                icon: descriptor.iconName,
+                                title: PPMarketplaceText.localized(descriptor.titleKey),
+                                selected: selected,
+                                accent: Color(uiColor: store.accentColor)
+                            )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PPMarketplacePressStyle(reduceMotion: interactionMotionIsDisabled))
                         .disabled(store.isReplacingContext)
                         .accessibilityLabel(PPMarketplaceText.localized(descriptor.titleKey))
                         .accessibilityHint(PPMarketplaceText.localized("marketplace_section_select_hint"))
@@ -1478,7 +2009,7 @@ struct PPMarketplaceCurrentDock: View {
                 }
                 .padding(.leading, horizontalInset)
                 .padding(.trailing, PPSpace.xs)
-                // Keep the committed selection response local and gently damped.
+                .padding(.vertical, PPSpace.xxs)
                 .animation(
                     reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
                         ? nil
@@ -1492,12 +2023,6 @@ struct PPMarketplaceCurrentDock: View {
                     }
                 }
             }
-            .background(alignment: .bottom) {
-                Rectangle()
-                    .fill(Color.ppSeparator.opacity(contrast == .increased ? 0.9 : 0.28))
-                    .frame(height: 1)
-                    .accessibilityHidden(true)
-            }
             .onAppear {
                 DispatchQueue.main.async {
                     revealSelectedSection(using: proxy, animated: false)
@@ -1507,33 +2032,6 @@ struct PPMarketplaceCurrentDock: View {
                 revealSelectedSection(using: proxy, animated: !interactionMotionIsDisabled)
             }
         }
-    }
-
-    @ViewBuilder
-    private var sectionSelectionIndicator: some View {
-        if reduceMotion
-            || switchControlEnabled
-            || voiceOverEnabled
-            || scenePhase != .active {
-            sectionSelectionMark
-        } else {
-            sectionSelectionMark
-                .matchedGeometryEffect(
-                    id: "marketplace.section.selection",
-                    in: sectionSelection
-                )
-        }
-    }
-
-    private var sectionSelectionMark: some View {
-        Capsule(style: .continuous)
-            .fill(
-                contrast == .increased
-                    ? Color.ppTextPrimary
-                    : Color(uiColor: store.accentColor)
-            )
-            .frame(height: 3)
-            .accessibilityHidden(true)
     }
 
     private var actionRail: some View {
@@ -1616,82 +2114,54 @@ struct PPMarketplaceCurrentDock: View {
                         .accessibilityHidden(true)
 
                     ForEach(store.currentFilterState.groups, id: \.filterID) { group in
-                        if group.filterID == PPFilterIDMedicineCategory {
-                            medicineCategoryMenu(group: group)
-                        } else {
-                            Menu {
-                                ForEach(group.options, id: \.value) { option in
-                                    Button {
-                                        store.applyQuickFilter(groupID: group.filterID, value: option.value)
-                                    } label: {
-                                        if option.value == group.selectedValue {
-                                            Label {
-                                                Text(option.title)
-                                                    .font(.custom("Beiruti-Medium", size: 15, relativeTo: .body))
-                                            } icon: {
-                                                Image(systemName: "checkmark")
-                                            }
-                                        } else {
-                                            Text(option.title)
-                                                .font(.custom("Beiruti-Medium", size: 15, relativeTo: .body))
-                                        }
-                                    }
-                                }
-                            } label: {
-                                PPMarketplaceRefinementLabel(
-                                    icon: activeIconName(for: group),
-                                    title: filterChipTitle(group),
-                                    selected: group.isActive(),
-                                    accent: Color(uiColor: store.accentColor)
-                                )
-                            }
-                            .disabled(store.isReplacingContext)
-                            .accessibilityLabel(group.title)
-                            .accessibilityValue(filterChipTitle(group))
-                            .accessibilityIdentifier("pp.marketplace.filter.\(group.filterID)")
-                            .id(refinementRailID(for: group))
-                        }
+                        quickFilterButton(group: group)
                     }
 
                     if store.bridge.sectionSupportsProviderFilter(store.currentSection),
                        !store.providerOptions.isEmpty {
-                        Button(action: store.presentProviderFilter) {
+                        Button {
+                            store.toggleQuickFilterMenu(for: "provider")
+                        } label: {
                             PPMarketplaceRefinementLabel(
                                 icon: "storefront.fill",
                                 title: selectedProviderTitle,
                                 selected: store.selectedProviderID != nil,
+                                isMenuPresented: store.activeQuickFilterMenuID == "provider",
                                 accent: Color(uiColor: store.accentColor)
                             )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PPMarketplacePressStyle(reduceMotion: interactionMotionIsDisabled))
                         .disabled(store.isReplacingContext)
                         .accessibilityLabel(PPMarketplaceText.localized("dataview_filter_by_provider"))
                         .accessibilityValue(selectedProviderTitle)
                         .accessibilityIdentifier("pp.marketplace.provider")
+                        .anchorPreference(
+                            key: PPMarketplaceQuickFilterAnchorKey.self,
+                            value: .bounds
+                        ) { ["provider": $0] }
                         .id("refinement-provider")
                     }
 
-                    Menu {
-                        ForEach(PPMarketplaceLayout.allCases) { layout in
-                            Button {
-                                store.selectLayout(layout)
-                            } label: {
-                                Label(
-                                    PPMarketplaceText.localized(layout.titleKey),
-                                    systemImage: layout == store.layout ? "checkmark" : layout.iconName
-                                )
-                            }
-                        }
+                    Button {
+                        store.toggleQuickFilterMenu(for: "layout")
                     } label: {
                         PPMarketplaceRefinementLabel(
                             icon: store.layout.iconName,
                             title: PPMarketplaceText.localized(store.layout.titleKey),
                             selected: false,
+                            isMenuPresented: store.activeQuickFilterMenuID == "layout",
                             accent: Color(uiColor: store.accentColor)
                         )
                     }
+                    .buttonStyle(PPMarketplacePressStyle(reduceMotion: interactionMotionIsDisabled))
                     .disabled(store.isReplacingContext)
+                    .accessibilityLabel(PPMarketplaceText.localized(store.layout.titleKey))
+                    .accessibilityValue(PPMarketplaceText.localized(store.layout.titleKey))
                     .accessibilityIdentifier("pp.marketplace.layout")
+                    .anchorPreference(
+                        key: PPMarketplaceQuickFilterAnchorKey.self,
+                        value: .bounds
+                    ) { ["layout": $0] }
                     .id("refinement-layout")
                 }
                 .padding(.horizontal, 2)
@@ -1849,108 +2319,30 @@ struct PPMarketplaceCurrentDock: View {
         return group.chipIconName ?? "slider.horizontal.3"
     }
 
-    @ViewBuilder
-    private func medicineCategoryMenu(group: PPFilterGroup) -> some View {
-        let currentGroupValue = store.currentFilterState.value(forFilterID: PPFilterIDMedicineGroup)
-        let visibleOptions: [PPFilterOption] = {
-            if currentGroupValue == PPFilterMedicineGroup.veterinaryMedicines.rawValue {
-                return group.options.filter { $0.value == 0 || ($0.value >= 1 && $0.value <= 12) }
-            } else if currentGroupValue == PPFilterMedicineGroup.petCare.rawValue {
-                return group.options.filter { $0.value == 0 || ($0.value >= 13 && $0.value <= 22) }
-            }
-            return group.options
-        }()
+    private func quickFilterButton(group: PPFilterGroup) -> some View {
+        let filterID = group.filterID
+        let menuIsPresented = store.activeQuickFilterMenuID == filterID
 
-        Menu {
-            if currentGroupValue == PPFilterMedicineGroup.all.rawValue {
-                if let allOption = group.options.first(where: { $0.value == 0 }) {
-                    Button {
-                        store.applyQuickFilter(groupID: group.filterID, value: 0)
-                    } label: {
-                        if group.selectedValue == 0 {
-                            Label {
-                                Text(allOption.title)
-                                    .font(.custom("Beiruti-Medium", size: 15, relativeTo: .body))
-                            } icon: {
-                                Image(systemName: "checkmark")
-                            }
-                        } else {
-                            Text(allOption.title)
-                                .font(.custom("Beiruti-Medium", size: 15, relativeTo: .body))
-                        }
-                    }
-                }
-
-                Section(PPMarketplaceText.localized("MedicineCare_Group_Medicines")) {
-                    ForEach(group.options.filter { $0.value >= 1 && $0.value <= 12 }, id: \.value) { option in
-                        Button {
-                            store.applyQuickFilter(groupID: group.filterID, value: option.value)
-                        } label: {
-                            if option.value == group.selectedValue {
-                                Label {
-                                    Text(option.title)
-                                        .font(.custom("Beiruti-Medium", size: 15, relativeTo: .body))
-                                } icon: {
-                                    Image(systemName: "checkmark")
-                                }
-                            } else {
-                                Text(option.title)
-                                    .font(.custom("Beiruti-Medium", size: 15, relativeTo: .body))
-                            }
-                        }
-                    }
-                }
-
-                Section(PPMarketplaceText.localized("MedicineCare_Group_Care")) {
-                    ForEach(group.options.filter { $0.value >= 13 && $0.value <= 22 }, id: \.value) { option in
-                        Button {
-                            store.applyQuickFilter(groupID: group.filterID, value: option.value)
-                        } label: {
-                            if option.value == group.selectedValue {
-                                Label {
-                                    Text(option.title)
-                                        .font(.custom("Beiruti-Medium", size: 15, relativeTo: .body))
-                                } icon: {
-                                    Image(systemName: "checkmark")
-                                }
-                            } else {
-                                Text(option.title)
-                                    .font(.custom("Beiruti-Medium", size: 15, relativeTo: .body))
-                            }
-                        }
-                    }
-                }
-            } else {
-                ForEach(visibleOptions, id: \.value) { option in
-                    Button {
-                        store.applyQuickFilter(groupID: group.filterID, value: option.value)
-                    } label: {
-                        if option.value == group.selectedValue {
-                            Label {
-                                Text(option.title)
-                                    .font(.custom("Beiruti-Medium", size: 15, relativeTo: .body))
-                            } icon: {
-                                Image(systemName: "checkmark")
-                            }
-                        } else {
-                            Text(option.title)
-                                .font(.custom("Beiruti-Medium", size: 15, relativeTo: .body))
-                        }
-                    }
-                }
-            }
+        return Button {
+            store.toggleQuickFilterMenu(for: filterID)
         } label: {
             PPMarketplaceRefinementLabel(
                 icon: activeIconName(for: group),
                 title: filterChipTitle(group),
                 selected: group.isActive(),
+                isMenuPresented: menuIsPresented,
                 accent: Color(uiColor: store.accentColor)
             )
         }
+        .buttonStyle(PPMarketplacePressStyle(reduceMotion: interactionMotionIsDisabled))
         .disabled(store.isReplacingContext)
         .accessibilityLabel(group.title)
         .accessibilityValue(filterChipTitle(group))
-        .accessibilityIdentifier("pp.marketplace.filter.\(group.filterID)")
+        .accessibilityIdentifier("pp.marketplace.filter.\(filterID)")
+        .anchorPreference(
+            key: PPMarketplaceQuickFilterAnchorKey.self,
+            value: .bounds
+        ) { [filterID: $0] }
         .id(refinementRailID(for: group))
     }
 
@@ -1976,6 +2368,7 @@ private struct PPMarketplaceRefinementLabel: View {
     let icon: String
     let title: String
     let selected: Bool
+    var isMenuPresented = false
     var accent: Color = Color.ppPrimary
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -1987,50 +2380,51 @@ private struct PPMarketplaceRefinementLabel: View {
 
     var body: some View {
         HStack(spacing: PPSpace.xs) {
-            Image(systemName: selected ? "checkmark" : icon)
+            Image(systemName: selected ? "checkmark.circle.fill" : icon)
                 .id(selected ? "selected-checkmark" : icon)
                 .transition(.opacity)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: selected ? 16 : 15, weight: .semibold))
                 .accessibilityHidden(true)
+
             Text(title)
                 .id(title)
                 .transition(.opacity)
-                .font(selected ? HomeFont.bold(14) : HomeFont.medium(14))
+                .font(PPMarketplaceMenuTypography.rail)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
-            Image(systemName: "chevron.down")
-                .font(.system(size: 8, weight: .bold))
-                .opacity(0.7)
-                .accessibilityHidden(true)
         }
-        .foregroundStyle(selected ? accent : Color.ppTextPrimary)
-        .padding(.horizontal, PPSpace.sm)
+        .foregroundStyle(isEmphasized ? accent : Color.ppTextPrimary)
+        .padding(.horizontal, PPSpace.md)
         .padding(.vertical, PPSpace.sm)
-        .frame(minHeight: 44)
-        .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? 240 : nil)
+        .frame(minHeight: 46)
+        .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? 260 : nil)
         .background(
-            selected ? accent.opacity(0.08) : Color.clear,
-            in: RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
+            isEmphasized ? accent.opacity(0.10) : Color.ppSurface.opacity(0.82),
+            in: Capsule(style: .continuous)
         )
         .overlay {
-            RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
+            Capsule(style: .continuous)
                 .strokeBorder(
                     contrast == .increased
                         ? Color.ppTextPrimary
-                        : Color.clear,
-                    lineWidth: contrast == .increased ? 1 : 0.5
+                        : (isEmphasized ? accent.opacity(0.28) : Color.ppSeparator.opacity(0.42)),
+                    lineWidth: contrast == .increased ? 1.5 : 0.8
                 )
         }
-        .contentShape(Rectangle())
+        .contentShape(Capsule(style: .continuous))
         .animation(
             motionIsDisabled ? nil : .easeInOut(duration: 0.16),
             value: transitionKey
         )
     }
 
+    private var isEmphasized: Bool {
+        selected || isMenuPresented
+    }
+
     private var transitionKey: String {
-        "\(selected)|\(icon)|\(title)"
+        "\(selected)|\(isMenuPresented)|\(icon)|\(title)"
     }
 
     private var motionIsDisabled: Bool {

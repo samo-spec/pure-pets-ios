@@ -1,0 +1,2750 @@
+{
+  "request": {
+    "platform": "ios",
+    "profile": "OMEGA",
+    "target": "Pure Pets Users iOS — Service Details Viewer",
+    "domain": "Consumer pet-service discovery, provider trust and direct contact",
+    "purpose": "Help a pet owner understand a service, assess provider trust, price and availability, and choose a safe next action.",
+    "primaryOutcome": "Make a confident service decision and contact the provider when the existing account and service rules allow it.",
+    "mode": "redesign",
+    "kind": "redesign",
+    "risk": "medium",
+    "uncertainty": "high",
+    "budgetMinutes": 90,
+    "constraints": [
+      "Target only Pure Pets Users iOS Service Details Viewer.",
+      "Preserve ServiceViewerViewController UIKit host and PPServiceViewerScreen SwiftUI presentation owner.",
+      "Preserve existing service, provider, review, auth, contact, share and listener behavior; no backend/schema changes.",
+      "Arabic-first RTL, English LTR, mixed-script correctness.",
+      "Use source-verified Pure Pets tokens, Beiruti typography and existing image components.",
+      "No new dependencies or permissions.",
+      "Do not run Xcode build/test or simulator. Xcode build/test remains user-owned."
+    ],
+    "preservedContracts": [
+      "One UIKit presentation/navigation owner.",
+      "One PPServiceViewerStore state and async owner.",
+      "Existing serviceOffers and reviews Firestore listeners, legacy read and pagination.",
+      "Existing provider account eligibility and contact authorization.",
+      "Authentication-gated, live-service-gated and contact-data-gated calling.",
+      "Existing review transaction, validation, sign-in, retry, draft and success behavior.",
+      "Share, close, cached/offline, localization refresh and listener lifecycle."
+    ],
+    "sourceEvidenceIds": [
+      "ServiceViewerViewController.swift",
+      "PPServiceViewerScreen.swift",
+      "PPServiceViewerComponents.swift",
+      "PPServiceViewerStore.swift",
+      "PPServiceViewerModels.swift",
+      "PurePets-DesignSystem.swift",
+      "ar.lproj/Localizable.strings",
+      "en.lproj/Localizable.strings",
+      "Pure Pets.xcscheme"
+    ],
+    "capabilities": {
+      "modelReasoning": true,
+      "imageInspection": true,
+      "renderer": false,
+      "nativeBuild": false,
+      "deviceRuntime": false,
+      "independentReviewer": false
+    }
+  },
+  "concepts": [
+    {
+      "id": "offer-ledger",
+      "name": "Offer Ledger",
+      "round": 1,
+      "composition": "A price-first offer sheet places the service facts ahead of the hero image, optimizing for a quick cost/type/availability decision.",
+      "artDirection": "Typographic editorial pricing with a quiet warm facts surface; the rose brand color appears only on availability and the primary action.",
+      "interaction": "The persistent contact action stays in one place while the price facts are scanned near the top.",
+      "colorMaterial": "The offer is the decision object; the image is supporting proof, not the page's entire identity.",
+      "antiGenericity": {
+        "productSpecificSignals": [
+          "Service-specific price, localized service type and optional available date are treated as decision facts rather than generic metadata.",
+          "Provider identity, verified status and contact eligibility are kept distinct because the current service store enforces different account and contact states.",
+          "The contact action remains tied to the pet-service provider and the existing authentication and live-service gates."
+        ],
+        "rejectedMotifs": [
+          "decorative paw-pattern backgrounds",
+          "unverified trust badges",
+          "invented booking calendars",
+          "hidden gesture-only contact"
+        ]
+      },
+      "structuralSignature": {
+        "informationTopology": "Service identity leads into a compact price, type and available-date ledger before the image, provider and long-form explanation.",
+        "dominantRegion": "The price value is the strongest typographic anchor inside a restrained decision ledger.",
+        "navigationFocusModel": "One vertical reading path with the existing persistent bottom contact action and no secondary navigation.",
+        "disclosureStrategy": "All currently available price and service facts appear immediately; description and reviews remain in the lower reading path.",
+        "signatureInteraction": "The bottom contact action remains fixed while the offer ledger exposes the price and service facts without requiring a second CTA.",
+        "motionModel": "No scroll-linked motion; only short state feedback for the live/contact label and the existing pressed control response.",
+        "stateRecoveryModel": "Owner loading and retry stay with the provider row; the fixed action reflects authentication, loading, unavailable and contact-ready states.",
+        "adaptationModel": "Phone uses a compact vertical ledger; iPad moves the ledger into a fixed-width decision column beside service content."
+      },
+      "invention": {
+        "hypothesis": "The price, type and availability can be scanned before committing attention to the description.",
+        "counterfactual": "Remove the conventional listing-page order and test whether this topology makes the next confident decision faster without hiding the service identity or provider eligibility.",
+        "crossDomainTransfer": "The ledger borrows the scan hierarchy of a well-designed invoice, but unlike an invoice it must preserve emotional service imagery and provider trust.",
+        "falsificationTest": "Reject it if users misidentify the service because the image arrives too late, or if mixed Arabic/Latin currency wrapping causes price misreading.",
+        "mechanisms": [
+          {
+            "id": "offer-ledger-mechanism",
+            "userBenefit": "The price, type and availability can be scanned before committing attention to the description.",
+            "nativePrimitive": "SwiftUI native VStack, HStack, ScrollView, safeAreaInset and Button; existing PPAccessoryRemoteImageView for remote media.",
+            "integrationSeam": "PPServiceViewerScreen.details/decision and PPServiceViewerComponents; no store, Firestore, UIKit host or schema changes.",
+            "stateOwner": "PPServiceViewerStore remains the only owner of service, provider, auth, contact and review state; SwiftUI stores only ephemeral presentation state.",
+            "navigationOwner": "ServiceViewerViewController remains the only UIKit navigation and presentation owner; PPServiceViewerScreen owns the existing SwiftUI composition.",
+            "availability": "Uses only fields and callbacks already exposed by PPServiceViewerSnapshot, PPServiceViewerStore and the current localization catalog.",
+            "fallback": "Omit unavailable optional facts; preserve current placeholders, provider retry, service retry, cached-state notice and disabled contact states.",
+            "validation": "Compare the same service, 390×844 viewport, Arabic RTL and English LTR; inspect signed-out, provider-loading, unavailable, image-failure and long-title states.",
+            "sourceEvidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "requiresNewBackend": false,
+            "incompatibleWith": []
+          }
+        ],
+        "feasibility": {
+          "status": "feasible",
+          "deploymentCompatibility": "Fits the existing iOS 15+ SwiftUI screen hosted by the current UIKit controller; avoid iOS 16-only layout APIs.",
+          "performance": "No new image requests, effects, timers or dependencies; retain the existing cached remote image component and lazy review rows.",
+          "stateAndConcurrency": "No second async owner; all live updates and generation guards remain in PPServiceViewerStore.",
+          "accessibilityAndRtl": "Use logical leading/trailing layout, Beiruti relative typography, 44-point actions, explicit labels and Reduce Motion; actual AX5 and VoiceOver behavior remains unverified.",
+          "rollback": "Revert only the scoped PPServiceViewerScreen and PPServiceViewerComponents diff; do not touch the store, controller, schema or unrelated working-tree files."
+        }
+      }
+    },
+    {
+      "id": "service-portrait",
+      "name": "Service Portrait",
+      "round": 1,
+      "composition": "An image-led service portrait gives the pet owner immediate visual context before asking them to read the offer details.",
+      "artDirection": "A calm editorial crop with generous but controlled image scale, clean typography and no gradient text overlay.",
+      "interaction": "The image frame reserves its final geometry while loading so the title and action never jump.",
+      "colorMaterial": "The service photograph is a source-backed piece of context; no invented gallery, media controls or decorative image carousel.",
+      "antiGenericity": {
+        "productSpecificSignals": [
+          "Service-specific price, localized service type and optional available date are treated as decision facts rather than generic metadata.",
+          "Provider identity, verified status and contact eligibility are kept distinct because the current service store enforces different account and contact states.",
+          "The contact action remains tied to the pet-service provider and the existing authentication and live-service gates."
+        ],
+        "rejectedMotifs": [
+          "decorative paw-pattern backgrounds",
+          "unverified trust badges",
+          "invented booking calendars",
+          "hidden gesture-only contact"
+        ]
+      },
+      "structuralSignature": {
+        "informationTopology": "The service image is the opening evidence; category, title and live state follow, then offer facts, provider and reviews.",
+        "dominantRegion": "A single wide service photograph dominates the first viewport without text overlaid on uncertain image content.",
+        "navigationFocusModel": "A familiar vertical scroll with one persistent contact action and no tab or gesture navigation.",
+        "disclosureStrategy": "Image and identity are immediate; price and provider are disclosed directly beneath the visual anchor.",
+        "signatureInteraction": "The image's stable frame reserves space while the existing remote image loader resolves or falls back.",
+        "motionModel": "Image appearance uses opacity only; no zoom, parallax or color extraction.",
+        "stateRecoveryModel": "BlurHash/placeholder and fixed image geometry prevent layout jumps; existing owner and service retries remain in place.",
+        "adaptationModel": "Image aspect ratio scales with viewport; on iPad it becomes a bounded editorial column rather than an oversized banner."
+      },
+      "invention": {
+        "hypothesis": "A stable image-led opening gives pet owners immediate visual context before they evaluate price, provider identity and the longer service description.",
+        "counterfactual": "Remove the conventional listing-page order and test whether this topology makes the next confident decision faster without hiding the service identity or provider eligibility.",
+        "crossDomainTransfer": "The opening frame borrows editorial portrait hierarchy from magazine design, but the image must never obscure transactional facts or provider trust.",
+        "falsificationTest": "Reject this concept if image loading delays comprehension, a missing image leaves an empty hero, or price and provider proof move below the useful first viewport.",
+        "mechanisms": [
+          {
+            "id": "service-portrait-mechanism",
+            "userBenefit": "Reject it if the service image is absent, generic, low quality or pushes price and provider proof below the useful first viewport.",
+            "nativePrimitive": "SwiftUI native VStack, HStack, ScrollView, safeAreaInset and Button; existing PPAccessoryRemoteImageView for remote media.",
+            "integrationSeam": "PPServiceViewerScreen.details/decision and PPServiceViewerComponents; no store, Firestore, UIKit host or schema changes.",
+            "stateOwner": "PPServiceViewerStore remains the only owner of service, provider, auth, contact and review state; SwiftUI stores only ephemeral presentation state.",
+            "navigationOwner": "ServiceViewerViewController remains the only UIKit navigation and presentation owner; PPServiceViewerScreen owns the existing SwiftUI composition.",
+            "availability": "Uses only fields and callbacks already exposed by PPServiceViewerSnapshot, PPServiceViewerStore and the current localization catalog.",
+            "fallback": "Omit unavailable optional facts; preserve current placeholders, provider retry, service retry, cached-state notice and disabled contact states.",
+            "validation": "Compare the same service, 390×844 viewport, Arabic RTL and English LTR; inspect signed-out, provider-loading, unavailable, image-failure and long-title states.",
+            "sourceEvidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "requiresNewBackend": false,
+            "incompatibleWith": []
+          }
+        ],
+        "feasibility": {
+          "status": "feasible",
+          "deploymentCompatibility": "Fits the existing iOS 15+ SwiftUI screen hosted by the current UIKit controller; avoid iOS 16-only layout APIs.",
+          "performance": "No new image requests, effects, timers or dependencies; retain the existing cached remote image component and lazy review rows.",
+          "stateAndConcurrency": "No second async owner; all live updates and generation guards remain in PPServiceViewerStore.",
+          "accessibilityAndRtl": "Use logical leading/trailing layout, Beiruti relative typography, 44-point actions, explicit labels and Reduce Motion; actual AX5 and VoiceOver behavior remains unverified.",
+          "rollback": "Revert only the scoped PPServiceViewerScreen and PPServiceViewerComponents diff; do not touch the store, controller, schema or unrelated working-tree files."
+        }
+      }
+    },
+    {
+      "id": "trust-dossier",
+      "name": "Provider Dossier",
+      "round": 2,
+      "composition": "A trust-first dossier lets a pet owner evaluate who provides the service before studying the price or description.",
+      "artDirection": "A restrained identity plate with avatar, name and the existing verified indicator; no new reputation claims or metrics.",
+      "interaction": "Verification stays attached to the provider name, while the contact action stays in the fixed bottom bar.",
+      "colorMaterial": "Trust is a first-class part of pet-care decisions, but the screen must never imply that a verified account guarantees service quality.",
+      "antiGenericity": {
+        "productSpecificSignals": [
+          "Service-specific price, localized service type and optional available date are treated as decision facts rather than generic metadata.",
+          "Provider identity, verified status and contact eligibility are kept distinct because the current service store enforces different account and contact states.",
+          "The contact action remains tied to the pet-service provider and the existing authentication and live-service gates."
+        ],
+        "rejectedMotifs": [
+          "decorative paw-pattern backgrounds",
+          "unverified trust badges",
+          "invented booking calendars",
+          "hidden gesture-only contact"
+        ]
+      },
+      "structuralSignature": {
+        "informationTopology": "Service title is followed by the provider identity and verified state, then price, service type, image, description and reviews.",
+        "dominantRegion": "The provider identity and verified status become the dominant confidence anchor rather than the service price.",
+        "navigationFocusModel": "One vertical dossier with the existing bottom contact action as the only primary action.",
+        "disclosureStrategy": "Provider identity is shown only under the current signed-in rules; guests receive the existing sign-in explanation and one persistent sign-in action.",
+        "signatureInteraction": "Provider verification is grouped with the identity it qualifies, while contact eligibility remains a separate state.",
+        "motionModel": "No credential animation; verification is static and only loading/error content changes.",
+        "stateRecoveryModel": "Owner fetch, retry, signed-out, inactive and missing-contact states remain explicit and owned by the current store.",
+        "adaptationModel": "On compact phones the provider dossier is a full-width row; on iPad it can occupy a secondary trust column."
+      },
+      "invention": {
+        "hypothesis": "Presenting the provider identity and its actual verification state early helps pet owners judge who offers the service before they decide to make contact.",
+        "counterfactual": "Remove the conventional listing-page order and test whether this topology makes the next confident decision faster without hiding the service identity or provider eligibility.",
+        "crossDomainTransfer": "The dossier borrows provenance-first structure from credential records, while preserving the distinction between account verification and actual service quality.",
+        "falsificationTest": "Reject this concept if provider data latency blocks service understanding or if users mistake an account badge for a guarantee of care quality.",
+        "mechanisms": [
+          {
+            "id": "trust-dossier-mechanism",
+            "userBenefit": "Reject it if signed-out users see too little service context, or if verification is mistaken for a guarantee of quality.",
+            "nativePrimitive": "SwiftUI native VStack, HStack, ScrollView, safeAreaInset and Button; existing PPAccessoryRemoteImageView for remote media.",
+            "integrationSeam": "PPServiceViewerScreen.details/decision and PPServiceViewerComponents; no store, Firestore, UIKit host or schema changes.",
+            "stateOwner": "PPServiceViewerStore remains the only owner of service, provider, auth, contact and review state; SwiftUI stores only ephemeral presentation state.",
+            "navigationOwner": "ServiceViewerViewController remains the only UIKit navigation and presentation owner; PPServiceViewerScreen owns the existing SwiftUI composition.",
+            "availability": "Uses only fields and callbacks already exposed by PPServiceViewerSnapshot, PPServiceViewerStore and the current localization catalog.",
+            "fallback": "Omit unavailable optional facts; preserve current placeholders, provider retry, service retry, cached-state notice and disabled contact states.",
+            "validation": "Compare the same service, 390×844 viewport, Arabic RTL and English LTR; inspect signed-out, provider-loading, unavailable, image-failure and long-title states.",
+            "sourceEvidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "requiresNewBackend": false,
+            "incompatibleWith": []
+          }
+        ],
+        "feasibility": {
+          "status": "risky",
+          "deploymentCompatibility": "Fits the existing iOS 15+ SwiftUI screen hosted by the current UIKit controller; avoid iOS 16-only layout APIs.",
+          "performance": "No new image requests, effects, timers or dependencies; retain the existing cached remote image component and lazy review rows.",
+          "stateAndConcurrency": "No second async owner; all live updates and generation guards remain in PPServiceViewerStore.",
+          "accessibilityAndRtl": "Use logical leading/trailing layout, Beiruti relative typography, 44-point actions, explicit labels and Reduce Motion; actual AX5 and VoiceOver behavior remains unverified.",
+          "rollback": "Revert only the scoped PPServiceViewerScreen and PPServiceViewerComponents diff; do not touch the store, controller, schema or unrelated working-tree files."
+        }
+      }
+    },
+    {
+      "id": "chaptered-brief",
+      "name": "Chaptered Brief",
+      "round": 2,
+      "composition": "A chaptered brief replaces one long page with three explicit destinations so users can move directly to service, provider or reviews.",
+      "artDirection": "Editorial chapter markers with clear text labels; the selected state uses a restrained brand underline rather than decorative pills.",
+      "interaction": "Visible section navigation lets users jump to provider and reviews without relying on hidden swipes.",
+      "colorMaterial": "This is a service-detail document structure, not a generic tabbed dashboard; it must preserve the one-screen service identity and one action.",
+      "antiGenericity": {
+        "productSpecificSignals": [
+          "Service-specific price, localized service type and optional available date are treated as decision facts rather than generic metadata.",
+          "Provider identity, verified status and contact eligibility are kept distinct because the current service store enforces different account and contact states.",
+          "The contact action remains tied to the pet-service provider and the existing authentication and live-service gates."
+        ],
+        "rejectedMotifs": [
+          "decorative paw-pattern backgrounds",
+          "unverified trust badges",
+          "invented booking calendars",
+          "hidden gesture-only contact"
+        ]
+      },
+      "structuralSignature": {
+        "informationTopology": "The page is divided into overview, provider and reviews chapters selected through a visible section rail.",
+        "dominantRegion": "The active chapter heading and its content occupy the viewport while a small section index provides orientation.",
+        "navigationFocusModel": "A visible three-part section selector moves the user among anchored sections within the same service screen.",
+        "disclosureStrategy": "Overview, provider and reviews are progressively exposed through explicit section navigation rather than one long scroll.",
+        "signatureInteraction": "A section rail jumps to named anchors and updates its selected state as the user moves through the content.",
+        "motionModel": "Short native scroll-to-anchor movement with a Reduce Motion instant-jump equivalent.",
+        "stateRecoveryModel": "Each chapter retains its source data; failures remain local to the service, owner or reviews owner with the existing retry callbacks.",
+        "adaptationModel": "On iPhone the section rail scrolls horizontally; on iPad it becomes a persistent side index beside the selected chapter."
+      },
+      "invention": {
+        "hypothesis": "Explicit overview, provider and reviews destinations can shorten navigation for users who already know which evidence they need to inspect.",
+        "counterfactual": "Remove the conventional listing-page order and test whether this topology makes the next confident decision faster without hiding the service identity or provider eligibility.",
+        "crossDomainTransfer": "The chapter index borrows long-document navigation from reading applications, but a service decision should remain immediately legible without learning new navigation.",
+        "falsificationTest": "Reject this concept if people overlook hidden sections, selected chapters drift from scroll position, or the index competes with the contact action.",
+        "mechanisms": [
+          {
+            "id": "chaptered-brief-mechanism",
+            "userBenefit": "Reject it if users overlook content hidden behind sections, if scroll position and selected chapter drift, or if the section rail competes with the contact action.",
+            "nativePrimitive": "SwiftUI native VStack, HStack, ScrollView, safeAreaInset and Button; existing PPAccessoryRemoteImageView for remote media.",
+            "integrationSeam": "PPServiceViewerScreen.details/decision and PPServiceViewerComponents; no store, Firestore, UIKit host or schema changes.",
+            "stateOwner": "PPServiceViewerStore remains the only owner of service, provider, auth, contact and review state; SwiftUI stores only ephemeral presentation state.",
+            "navigationOwner": "ServiceViewerViewController remains the only UIKit navigation and presentation owner; PPServiceViewerScreen owns the existing SwiftUI composition.",
+            "availability": "Uses only fields and callbacks already exposed by PPServiceViewerSnapshot, PPServiceViewerStore and the current localization catalog.",
+            "fallback": "Omit unavailable optional facts; preserve current placeholders, provider retry, service retry, cached-state notice and disabled contact states.",
+            "validation": "Compare the same service, 390×844 viewport, Arabic RTL and English LTR; inspect signed-out, provider-loading, unavailable, image-failure and long-title states.",
+            "sourceEvidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "requiresNewBackend": false,
+            "incompatibleWith": []
+          }
+        ],
+        "feasibility": {
+          "status": "risky",
+          "deploymentCompatibility": "Fits the existing iOS 15+ SwiftUI screen hosted by the current UIKit controller; avoid iOS 16-only layout APIs.",
+          "performance": "No new image requests, effects, timers or dependencies; retain the existing cached remote image component and lazy review rows.",
+          "stateAndConcurrency": "No second async owner; all live updates and generation guards remain in PPServiceViewerStore.",
+          "accessibilityAndRtl": "Use logical leading/trailing layout, Beiruti relative typography, 44-point actions, explicit labels and Reduce Motion; actual AX5 and VoiceOver behavior remains unverified.",
+          "rollback": "Revert only the scoped PPServiceViewerScreen and PPServiceViewerComponents diff; do not touch the store, controller, schema or unrelated working-tree files."
+        }
+      }
+    },
+    {
+      "id": "decision-dock",
+      "name": "Decision Dock",
+      "round": 3,
+      "composition": "Service identity, image, one integrated Offer Passport (price + service type + provider identity), continuous description/reviews, and one fixed contact dock.",
+      "artDirection": "A signature low-noise action surface with one brand-colored button, a compact price context and an unbroken content canvas.",
+      "interaction": "One contact action only. Signed-out, provider-loading, service-unavailable, missing-contact and call-ready states are represented by that same control. No second sign-in button inside the provider card.",
+      "colorMaterial": "The mechanism is specific to a pet-service offer where trust and contact eligibility are separate from the service description.",
+      "antiGenericity": {
+        "productSpecificSignals": [
+          "Service-specific price, localized service type and optional available date are treated as decision facts rather than generic metadata.",
+          "Provider identity, verified status and contact eligibility are kept distinct because the current service store enforces different account and contact states.",
+          "The contact action remains tied to the pet-service provider and the existing authentication and live-service gates."
+        ],
+        "rejectedMotifs": [
+          "decorative paw-pattern backgrounds",
+          "unverified trust badges",
+          "invented booking calendars",
+          "hidden gesture-only contact"
+        ]
+      },
+      "structuralSignature": {
+        "informationTopology": "Service identity and image lead; one integrated Offer Passport groups price, service type and provider identity; description and reviews follow.",
+        "dominantRegion": "The service photograph anchors recognition while the integrated Offer Passport anchors price and provider trust as one decision object.",
+        "navigationFocusModel": "One vertical reading path and exactly one persistent contact action; no secondary navigation or duplicate provider CTA.",
+        "disclosureStrategy": "Price, type and provider identity are visible together; long description and reviews remain in the lower reading path.",
+        "signatureInteraction": "A single fixed contact action reflects existing authentication, service-live and contact-data states; the provider row carries identity but no competing sign-in action.",
+        "motionModel": "Only the icon and label crossfade inside fixed button geometry; Reduce Motion presents the same final state instantly.",
+        "stateRecoveryModel": "PPServiceViewerStore owns all states; provider retry remains beside provider identity, while the single dock never implies call success before the phone handoff completes.",
+        "adaptationModel": "Phone stacks the integrated passport beneath the image; iPad moves the same passport and dock into one decision rail beside the service content."
+      },
+      "invention": {
+        "hypothesis": "A single persistent contact surface that truthfully reflects authentication, provider loading and service availability removes duplicate actions and reduces uncertainty at the moment of contact.",
+        "counterfactual": "Remove the conventional listing-page order and test whether this topology makes the next confident decision faster without hiding the service identity or provider eligibility.",
+        "mechanisms": [
+          {
+            "id": "decision-dock-mechanism",
+            "userBenefit": "Reject it if the price context makes the bottom bar too dense, if the disabled states are unclear, or if any auth/service state becomes tappable incorrectly.",
+            "nativePrimitive": "SwiftUI native VStack, HStack, ScrollView, safeAreaInset and Button; existing PPAccessoryRemoteImageView for remote media.",
+            "integrationSeam": "PPServiceViewerScreen.details/decision and PPServiceViewerComponents; no store, Firestore, UIKit host or schema changes.",
+            "stateOwner": "PPServiceViewerStore remains the only owner of service, provider, auth, contact and review state; SwiftUI stores only ephemeral presentation state.",
+            "navigationOwner": "ServiceViewerViewController remains the only UIKit navigation and presentation owner; PPServiceViewerScreen owns the existing SwiftUI composition.",
+            "availability": "Uses only fields and callbacks already exposed by PPServiceViewerSnapshot, PPServiceViewerStore and the current localization catalog.",
+            "fallback": "Omit unavailable optional facts; preserve current placeholders, provider retry, service retry, cached-state notice and disabled contact states.",
+            "validation": "Compare the same service, 390×844 viewport, Arabic RTL and English LTR; inspect signed-out, provider-loading, unavailable, image-failure and long-title states.",
+            "sourceEvidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "requiresNewBackend": false,
+            "incompatibleWith": []
+          }
+        ],
+        "feasibility": {
+          "status": "feasible",
+          "deploymentCompatibility": "Fits the existing iOS 15+ SwiftUI screen hosted by the current UIKit controller; avoid iOS 16-only layout APIs.",
+          "performance": "No new image requests, effects, timers or dependencies; retain the existing cached remote image component and lazy review rows.",
+          "stateAndConcurrency": "No second async owner; all live updates and generation guards remain in PPServiceViewerStore.",
+          "accessibilityAndRtl": "Use logical leading/trailing layout, Beiruti relative typography, 44-point actions, explicit labels and Reduce Motion; actual AX5 and VoiceOver behavior remains unverified.",
+          "rollback": "Revert only the scoped PPServiceViewerScreen and PPServiceViewerComponents diff; do not touch the store, controller, schema or unrelated working-tree files."
+        },
+        "crossDomainTransfer": "The dock borrows stable state feedback from transaction terminals, but a phone handoff is not a booking confirmation and must never imply one.",
+        "falsificationTest": "Reject this concept if price context crowds the action, a disabled state is misunderstood, or any ineligible service can still trigger a call."
+      }
+    },
+    {
+      "id": "service-manifest",
+      "name": "Service Manifest",
+      "round": 3,
+      "composition": "A service manifest treats the listing as a compact specification rather than a stack of unrelated cards, improving scanability.",
+      "artDirection": "A quiet technical editorial sheet with hairline dividers, strong numeric hierarchy and no card-wall treatment.",
+      "interaction": "The manifest reflows as a whole at width changes; no per-row carousel, hidden gesture or expandable mystery control.",
+      "colorMaterial": "The manifest uses the actual service fields only: price, type, available date, image, provider, description and reviews.",
+      "antiGenericity": {
+        "productSpecificSignals": [
+          "Service-specific price, localized service type and optional available date are treated as decision facts rather than generic metadata.",
+          "Provider identity, verified status and contact eligibility are kept distinct because the current service store enforces different account and contact states.",
+          "The contact action remains tied to the pet-service provider and the existing authentication and live-service gates."
+        ],
+        "rejectedMotifs": [
+          "decorative paw-pattern backgrounds",
+          "unverified trust badges",
+          "invented booking calendars",
+          "hidden gesture-only contact"
+        ]
+      },
+      "structuralSignature": {
+        "informationTopology": "A compact service identity header opens a single structured manifest containing price, type, date and provider; narrative description and reviews follow.",
+        "dominantRegion": "A structured facts panel acts as the central object, with the service image reduced to a supporting thumbnail or side image.",
+        "navigationFocusModel": "One continuous reading path; the manifest itself is non-interactive and the contact action remains fixed.",
+        "disclosureStrategy": "All existing decision facts are visible together in a compact manifest; only long description and review list extend the page.",
+        "signatureInteraction": "The facts panel reflows from a two-column grid to a single column without changing semantic order.",
+        "motionModel": "No decorative movement; only layout reflow at viewport changes and the standard pressed state.",
+        "stateRecoveryModel": "Missing optional values disappear instead of leaving empty cells; provider loading and review errors remain in their current sections.",
+        "adaptationModel": "iPhone stacks facts into a single column; iPad lays the manifest beside the service image and provider summary."
+      },
+      "invention": {
+        "hypothesis": "A compact structured manifest makes the existing price, service type, optional date and provider facts scannable without turning the screen into a generic card grid.",
+        "counterfactual": "Remove the conventional listing-page order and test whether this topology makes the next confident decision faster without hiding the service identity or provider eligibility.",
+        "crossDomainTransfer": "The manifest borrows specification-sheet clarity from product documentation, adapted to a service where provider trust and availability remain human decisions.",
+        "falsificationTest": "Reject this concept if the fact grid truncates long Arabic labels, misaligns mixed-script values, or feels like an administrative form.",
+        "mechanisms": [
+          {
+            "id": "service-manifest-mechanism",
+            "userBenefit": "Reject it if the compact facts panel resembles a generic settings form or if long Arabic labels destroy the grid's alignment.",
+            "nativePrimitive": "SwiftUI native VStack, HStack, ScrollView, safeAreaInset and Button; existing PPAccessoryRemoteImageView for remote media.",
+            "integrationSeam": "PPServiceViewerScreen.details/decision and PPServiceViewerComponents; no store, Firestore, UIKit host or schema changes.",
+            "stateOwner": "PPServiceViewerStore remains the only owner of service, provider, auth, contact and review state; SwiftUI stores only ephemeral presentation state.",
+            "navigationOwner": "ServiceViewerViewController remains the only UIKit navigation and presentation owner; PPServiceViewerScreen owns the existing SwiftUI composition.",
+            "availability": "Uses only fields and callbacks already exposed by PPServiceViewerSnapshot, PPServiceViewerStore and the current localization catalog.",
+            "fallback": "Omit unavailable optional facts; preserve current placeholders, provider retry, service retry, cached-state notice and disabled contact states.",
+            "validation": "Compare the same service, 390×844 viewport, Arabic RTL and English LTR; inspect signed-out, provider-loading, unavailable, image-failure and long-title states.",
+            "sourceEvidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "requiresNewBackend": false,
+            "incompatibleWith": []
+          }
+        ],
+        "feasibility": {
+          "status": "feasible",
+          "deploymentCompatibility": "Fits the existing iOS 15+ SwiftUI screen hosted by the current UIKit controller; avoid iOS 16-only layout APIs.",
+          "performance": "No new image requests, effects, timers or dependencies; retain the existing cached remote image component and lazy review rows.",
+          "stateAndConcurrency": "No second async owner; all live updates and generation guards remain in PPServiceViewerStore.",
+          "accessibilityAndRtl": "Use logical leading/trailing layout, Beiruti relative typography, 44-point actions, explicit labels and Reduce Motion; actual AX5 and VoiceOver behavior remains unverified.",
+          "rollback": "Revert only the scoped PPServiceViewerScreen and PPServiceViewerComponents diff; do not touch the store, controller, schema or unrelated working-tree files."
+        }
+      }
+    }
+  ],
+  "selection": {
+    "creativeAuthorId": "AXIOM OMEGA 1.3.0 — current host-model concept pass",
+    "assessmentReviewerId": "AXIOM OMEGA 1.3.0 — separate sequential adversarial critique pass",
+    "implementationOwnerId": "Pure Pets Users iOS — existing native screen owner",
+    "criteriaFrozenBeforeConcepts": true,
+    "assessments": [
+      {
+        "conceptId": "offer-ledger",
+        "dimensions": {
+          "taskClarity": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "productDnaFit": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "informationArchitecture": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "visualHierarchy": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "typographyCraft": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "colorMaterialIconography": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "nativeAppleBehavior": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "interactionDelight": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "accessibilityRtlResilience": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "reachableStateCompleteness": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "motionMeaning": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "animationCraft": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "performanceFeasibility": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "migrationSafety": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "antiGenericity": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "longTermProductLeverage": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          }
+        }
+      },
+      {
+        "conceptId": "service-portrait",
+        "dimensions": {
+          "taskClarity": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "productDnaFit": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "informationArchitecture": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "visualHierarchy": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "typographyCraft": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "colorMaterialIconography": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "nativeAppleBehavior": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "interactionDelight": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "accessibilityRtlResilience": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "reachableStateCompleteness": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "motionMeaning": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "animationCraft": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "performanceFeasibility": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "migrationSafety": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "antiGenericity": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "longTermProductLeverage": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          }
+        }
+      },
+      {
+        "conceptId": "trust-dossier",
+        "dimensions": {
+          "taskClarity": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "productDnaFit": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "informationArchitecture": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "visualHierarchy": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "typographyCraft": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "colorMaterialIconography": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "nativeAppleBehavior": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "interactionDelight": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "accessibilityRtlResilience": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "reachableStateCompleteness": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "motionMeaning": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "animationCraft": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "performanceFeasibility": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "migrationSafety": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "antiGenericity": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "longTermProductLeverage": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          }
+        }
+      },
+      {
+        "conceptId": "chaptered-brief",
+        "dimensions": {
+          "taskClarity": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "productDnaFit": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "informationArchitecture": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "visualHierarchy": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "typographyCraft": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "colorMaterialIconography": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "nativeAppleBehavior": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "interactionDelight": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "accessibilityRtlResilience": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "reachableStateCompleteness": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "motionMeaning": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "animationCraft": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "performanceFeasibility": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "migrationSafety": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "antiGenericity": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "longTermProductLeverage": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          }
+        }
+      },
+      {
+        "conceptId": "decision-dock",
+        "dimensions": {
+          "taskClarity": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "productDnaFit": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "informationArchitecture": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "visualHierarchy": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "typographyCraft": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "colorMaterialIconography": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "nativeAppleBehavior": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "interactionDelight": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "accessibilityRtlResilience": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "reachableStateCompleteness": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "motionMeaning": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "animationCraft": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "performanceFeasibility": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "migrationSafety": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "antiGenericity": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "longTermProductLeverage": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          }
+        }
+      },
+      {
+        "conceptId": "service-manifest",
+        "dimensions": {
+          "taskClarity": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "productDnaFit": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "informationArchitecture": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "visualHierarchy": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "typographyCraft": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "colorMaterialIconography": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "nativeAppleBehavior": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "interactionDelight": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "accessibilityRtlResilience": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "reachableStateCompleteness": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "motionMeaning": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "animationCraft": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "performanceFeasibility": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "migrationSafety": {
+            "status": "pass",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ],
+            "observation": "The proposed task model is compatible with the inspected service-viewer source, current Pure Pets domain data and the preserved UIKit/SwiftUI/store ownership."
+          },
+          "antiGenericity": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          },
+          "longTermProductLeverage": {
+            "status": "unverified",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift",
+              "PurePets-DesignSystem.swift",
+              "ar.lproj/Localizable.strings",
+              "en.lproj/Localizable.strings",
+              "Pure Pets.xcscheme"
+            ],
+            "observation": "Not established without a real native render or runtime observation at matching content, Arabic RTL and English LTR, dark/light appearance and large text."
+          }
+        }
+      }
+    ],
+    "selectedConceptId": "decision-dock",
+    "rejectedConcepts": [
+      {
+        "conceptId": "offer-ledger",
+        "rationale": "Fast price scanning is valuable, but making price the dominant opening anchor can underweight the pet-care imagery and provider trust that establish service context."
+      },
+      {
+        "conceptId": "service-portrait",
+        "rationale": "Strong emotional context, but the image-first hierarchy risks hiding the price and provider proof on compact screens or when the image fails."
+      },
+      {
+        "conceptId": "trust-dossier",
+        "rationale": "Trust-first ordering overweights provider identity and can delay service understanding, especially while signed-out privacy gating hides provider details."
+      },
+      {
+        "conceptId": "chaptered-brief",
+        "rationale": "Section navigation adds a second navigation model and hides content behind chapters without evidence that users need this complexity."
+      },
+      {
+        "conceptId": "service-manifest",
+        "rationale": "The specification-sheet structure scans well but risks turning a warm pet-care decision into an admin-like data form and may break under long Arabic labels."
+      }
+    ],
+    "rationale": "Decision Dock is the strongest base after six comparable static renders. Its winning synthesis uses the Service Manifest's compact reflow but turns the price, type and provider identity into one Offer Passport, then retains exactly one persistent contact action. Offer Ledger loses because price dominates too early; Service Portrait is too close to the current image-first layout; Trust Dossier overweights provider data that is gated for guests; Chaptered Brief adds navigation cost; the standalone Manifest risks an administrative form. This remains provisional until native source, accessibility and runtime evidence exist."
+  },
+  "explorationLog": [
+    {
+      "round": 1,
+      "conceptIds": [
+        "offer-ledger",
+        "service-portrait"
+      ],
+      "marginalValue": "high",
+      "unresolvedQuestions": [
+        "Need matching native renders to test whether price-first or image-first improves first-viewport comprehension in Arabic and English."
+      ],
+      "rationale": "The first round tested the two most different opening priorities: transactional facts first versus visual service context first."
+    },
+    {
+      "round": 2,
+      "conceptIds": [
+        "trust-dossier",
+        "chaptered-brief"
+      ],
+      "marginalValue": "high",
+      "unresolvedQuestions": [
+        "Need actual task observations to determine whether provider trust should precede offer facts and whether chapter navigation is worth its extra interaction."
+      ],
+      "rationale": "The second round challenged the reading path by moving provider proof forward and by replacing continuous scrolling with explicit chapters."
+    },
+    {
+      "round": 3,
+      "conceptIds": [
+        "decision-dock",
+        "service-manifest"
+      ],
+      "marginalValue": "low",
+      "unresolvedQuestions": [
+        "Native candidate captures are missing; the renderer is unavailable in this host. VoiceOver, AX5, RTL/LTR, dark mode, interruption and physical performance remain unverified."
+      ],
+      "rationale": "The final round stripped the screen back to one contact action and compared a stable decision dock with a compact service manifest. Remaining uncertainty is now evidence-dependent rather than a need for another cosmetic variant."
+    }
+  ],
+  "qualityPacket": {
+    "conceptId": "decision-dock",
+    "evidenceIds": [
+      "ServiceViewerViewController.swift",
+      "PPServiceViewerScreen.swift",
+      "PPServiceViewerComponents.swift",
+      "PPServiceViewerStore.swift",
+      "PPServiceViewerModels.swift",
+      "PurePets-DesignSystem.swift",
+      "ar.lproj/Localizable.strings",
+      "en.lproj/Localizable.strings",
+      "Pure Pets.xcscheme"
+    ],
+    "lensFindings": {
+      "first-principles": {
+        "status": "pass",
+        "evidenceIds": [
+          "ServiceViewerViewController.swift",
+          "PPServiceViewerScreen.swift",
+          "PPServiceViewerComponents.swift"
+        ],
+        "observation": "The primary decision is a truthful contact attempt, not a booking or a purchase."
+      },
+      "category-invention": {
+        "status": "unverified",
+        "evidenceIds": [
+          "ServiceViewerViewController.swift",
+          "PPServiceViewerScreen.swift",
+          "PPServiceViewerComponents.swift",
+          "PPServiceViewerStore.swift"
+        ],
+        "observation": "External marketplace patterns inform trust and pricing but cannot be copied as unsupported booking or payment features."
+      },
+      "cross-domain-transfer": {
+        "status": "unverified",
+        "evidenceIds": [
+          "ServiceViewerViewController.swift",
+          "PPServiceViewerScreen.swift",
+          "PPServiceViewerComponents.swift",
+          "PPServiceViewerStore.swift",
+          "PPServiceViewerModels.swift"
+        ],
+        "observation": "The concept transfers a stable stateful control, not a decorative animation."
+      },
+      "art-direction": {
+        "status": "unverified",
+        "evidenceIds": [
+          "ServiceViewerViewController.swift",
+          "PPServiceViewerScreen.swift",
+          "PPServiceViewerComponents.swift",
+          "PPServiceViewerStore.swift",
+          "PPServiceViewerModels.swift",
+          "PurePets-DesignSystem.swift"
+        ],
+        "observation": "The visual system remains unverified until a real candidate render is inspected."
+      },
+      "optical-composition": {
+        "status": "unverified",
+        "evidenceIds": [
+          "ServiceViewerViewController.swift",
+          "PPServiceViewerScreen.swift",
+          "PPServiceViewerComponents.swift",
+          "PPServiceViewerStore.swift",
+          "PPServiceViewerModels.swift",
+          "PurePets-DesignSystem.swift",
+          "ar.lproj/Localizable.strings"
+        ],
+        "observation": "Optical hierarchy cannot be confirmed from source alone."
+      },
+      "typography": {
+        "status": "unverified",
+        "evidenceIds": [
+          "ServiceViewerViewController.swift",
+          "PPServiceViewerScreen.swift",
+          "PPServiceViewerComponents.swift",
+          "PPServiceViewerStore.swift",
+          "PPServiceViewerModels.swift",
+          "PurePets-DesignSystem.swift",
+          "ar.lproj/Localizable.strings",
+          "en.lproj/Localizable.strings"
+        ],
+        "observation": "Beiruti and semantic tokens are source-backed; actual glyph fit remains unverified."
+      },
+      "signature-interaction": {
+        "status": "unverified",
+        "evidenceIds": [
+          "ServiceViewerViewController.swift",
+          "PPServiceViewerScreen.swift",
+          "PPServiceViewerComponents.swift",
+          "PPServiceViewerStore.swift",
+          "PPServiceViewerModels.swift",
+          "PurePets-DesignSystem.swift",
+          "ar.lproj/Localizable.strings",
+          "en.lproj/Localizable.strings",
+          "Pure Pets.xcscheme"
+        ],
+        "observation": "The stateful dock has a causal benefit but requires interruption and state testing."
+      },
+      "native-craft": {
+        "status": "pass",
+        "evidenceIds": [
+          "ServiceViewerViewController.swift",
+          "PPServiceViewerScreen.swift",
+          "PPServiceViewerComponents.swift"
+        ],
+        "observation": "The current SwiftUI and UIKit ownership chain is preserved."
+      },
+      "accessibility": {
+        "status": "unverified",
+        "evidenceIds": [
+          "ServiceViewerViewController.swift",
+          "PPServiceViewerScreen.swift",
+          "PPServiceViewerComponents.swift",
+          "PPServiceViewerStore.swift"
+        ],
+        "observation": "RTL, VoiceOver and AX5 need actual capture and device observation."
+      },
+      "adversarial-critique": {
+        "status": "pass",
+        "evidenceIds": [
+          "ServiceViewerViewController.swift",
+          "PPServiceViewerScreen.swift",
+          "PPServiceViewerComponents.swift",
+          "PPServiceViewerStore.swift",
+          "PPServiceViewerModels.swift"
+        ],
+        "observation": "Signed-out, stale owner, unavailable service and call failure are explicit adversarial cases."
+      }
+    },
+    "journeys": [
+      {
+        "conceptId": "offer-ledger",
+        "nodes": [
+          {
+            "id": "entry",
+            "role": "entry",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift"
+            ]
+          },
+          {
+            "id": "context-1",
+            "role": "context",
+            "evidenceIds": [
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "task-2",
+            "role": "task",
+            "evidenceIds": [
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "detail-3",
+            "role": "detail",
+            "evidenceIds": [
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "action",
+            "role": "action",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "recovery",
+            "role": "recovery",
+            "evidenceIds": [
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "completion",
+            "role": "completion",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "entry",
+            "to": "context-1",
+            "type": "progress"
+          },
+          {
+            "from": "context-1",
+            "to": "task-2",
+            "type": "progress"
+          },
+          {
+            "from": "task-2",
+            "to": "detail-3",
+            "type": "progress"
+          },
+          {
+            "from": "detail-3",
+            "to": "action",
+            "type": "progress"
+          },
+          {
+            "from": "action",
+            "to": "recovery",
+            "type": "failure"
+          },
+          {
+            "from": "recovery",
+            "to": "action",
+            "type": "retry"
+          },
+          {
+            "from": "action",
+            "to": "completion",
+            "type": "success"
+          }
+        ]
+      },
+      {
+        "conceptId": "service-portrait",
+        "nodes": [
+          {
+            "id": "entry",
+            "role": "entry",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift"
+            ]
+          },
+          {
+            "id": "detail-1",
+            "role": "detail",
+            "evidenceIds": [
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "context-2",
+            "role": "context",
+            "evidenceIds": [
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "task-3",
+            "role": "task",
+            "evidenceIds": [
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "action",
+            "role": "action",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "recovery",
+            "role": "recovery",
+            "evidenceIds": [
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "completion",
+            "role": "completion",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "entry",
+            "to": "detail-1",
+            "type": "progress"
+          },
+          {
+            "from": "detail-1",
+            "to": "context-2",
+            "type": "progress"
+          },
+          {
+            "from": "context-2",
+            "to": "task-3",
+            "type": "progress"
+          },
+          {
+            "from": "task-3",
+            "to": "action",
+            "type": "progress"
+          },
+          {
+            "from": "action",
+            "to": "recovery",
+            "type": "failure"
+          },
+          {
+            "from": "recovery",
+            "to": "action",
+            "type": "retry"
+          },
+          {
+            "from": "action",
+            "to": "completion",
+            "type": "success"
+          }
+        ]
+      },
+      {
+        "conceptId": "trust-dossier",
+        "nodes": [
+          {
+            "id": "entry",
+            "role": "entry",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift"
+            ]
+          },
+          {
+            "id": "context-1",
+            "role": "context",
+            "evidenceIds": [
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "detail-2",
+            "role": "detail",
+            "evidenceIds": [
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "task-3",
+            "role": "task",
+            "evidenceIds": [
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "action",
+            "role": "action",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "recovery",
+            "role": "recovery",
+            "evidenceIds": [
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "completion",
+            "role": "completion",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "entry",
+            "to": "context-1",
+            "type": "progress"
+          },
+          {
+            "from": "context-1",
+            "to": "detail-2",
+            "type": "progress"
+          },
+          {
+            "from": "detail-2",
+            "to": "task-3",
+            "type": "progress"
+          },
+          {
+            "from": "task-3",
+            "to": "action",
+            "type": "progress"
+          },
+          {
+            "from": "action",
+            "to": "recovery",
+            "type": "failure"
+          },
+          {
+            "from": "recovery",
+            "to": "action",
+            "type": "retry"
+          },
+          {
+            "from": "action",
+            "to": "completion",
+            "type": "success"
+          }
+        ]
+      },
+      {
+        "conceptId": "chaptered-brief",
+        "nodes": [
+          {
+            "id": "entry",
+            "role": "entry",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift"
+            ]
+          },
+          {
+            "id": "task-1",
+            "role": "task",
+            "evidenceIds": [
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "context-2",
+            "role": "context",
+            "evidenceIds": [
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "detail-3",
+            "role": "detail",
+            "evidenceIds": [
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "action",
+            "role": "action",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "recovery",
+            "role": "recovery",
+            "evidenceIds": [
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "completion",
+            "role": "completion",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "entry",
+            "to": "task-1",
+            "type": "progress"
+          },
+          {
+            "from": "task-1",
+            "to": "context-2",
+            "type": "progress"
+          },
+          {
+            "from": "context-2",
+            "to": "detail-3",
+            "type": "progress"
+          },
+          {
+            "from": "detail-3",
+            "to": "action",
+            "type": "progress"
+          },
+          {
+            "from": "action",
+            "to": "recovery",
+            "type": "failure"
+          },
+          {
+            "from": "recovery",
+            "to": "action",
+            "type": "retry"
+          },
+          {
+            "from": "action",
+            "to": "completion",
+            "type": "success"
+          }
+        ]
+      },
+      {
+        "conceptId": "decision-dock",
+        "nodes": [
+          {
+            "id": "entry",
+            "role": "entry",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift"
+            ]
+          },
+          {
+            "id": "detail-1",
+            "role": "detail",
+            "evidenceIds": [
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "task-2",
+            "role": "task",
+            "evidenceIds": [
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "context-3",
+            "role": "context",
+            "evidenceIds": [
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "action",
+            "role": "action",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "recovery",
+            "role": "recovery",
+            "evidenceIds": [
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "completion",
+            "role": "completion",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "entry",
+            "to": "detail-1",
+            "type": "progress"
+          },
+          {
+            "from": "detail-1",
+            "to": "task-2",
+            "type": "progress"
+          },
+          {
+            "from": "task-2",
+            "to": "context-3",
+            "type": "progress"
+          },
+          {
+            "from": "context-3",
+            "to": "action",
+            "type": "progress"
+          },
+          {
+            "from": "action",
+            "to": "recovery",
+            "type": "failure"
+          },
+          {
+            "from": "recovery",
+            "to": "action",
+            "type": "retry"
+          },
+          {
+            "from": "action",
+            "to": "completion",
+            "type": "success"
+          }
+        ]
+      },
+      {
+        "conceptId": "service-manifest",
+        "nodes": [
+          {
+            "id": "entry",
+            "role": "entry",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift"
+            ]
+          },
+          {
+            "id": "task-1",
+            "role": "task",
+            "evidenceIds": [
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "detail-2",
+            "role": "detail",
+            "evidenceIds": [
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "context-3",
+            "role": "context",
+            "evidenceIds": [
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "action",
+            "role": "action",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift",
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "recovery",
+            "role": "recovery",
+            "evidenceIds": [
+              "PPServiceViewerComponents.swift",
+              "PPServiceViewerStore.swift",
+              "PPServiceViewerModels.swift"
+            ]
+          },
+          {
+            "id": "completion",
+            "role": "completion",
+            "evidenceIds": [
+              "ServiceViewerViewController.swift",
+              "PPServiceViewerScreen.swift"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "entry",
+            "to": "task-1",
+            "type": "progress"
+          },
+          {
+            "from": "task-1",
+            "to": "detail-2",
+            "type": "progress"
+          },
+          {
+            "from": "detail-2",
+            "to": "context-3",
+            "type": "progress"
+          },
+          {
+            "from": "context-3",
+            "to": "action",
+            "type": "progress"
+          },
+          {
+            "from": "action",
+            "to": "recovery",
+            "type": "failure"
+          },
+          {
+            "from": "recovery",
+            "to": "action",
+            "type": "retry"
+          },
+          {
+            "from": "action",
+            "to": "completion",
+            "type": "success"
+          }
+        ]
+      }
+    ],
+    "composition": {
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "controls": [
+        {
+          "id": "back",
+          "role": "secondary",
+          "x": 16,
+          "y": 8,
+          "width": 44,
+          "height": 44
+        },
+        {
+          "id": "share",
+          "role": "secondary",
+          "x": 330,
+          "y": 8,
+          "width": 44,
+          "height": 44
+        },
+        {
+          "id": "contact-primary",
+          "role": "primary",
+          "x": 20,
+          "y": 770,
+          "width": 350,
+          "height": 58
+        }
+      ],
+      "textPairs": [
+        {
+          "id": "primary-on-background",
+          "foreground": "#2A1D21",
+          "background": "#F8F8F9",
+          "large": false
+        },
+        {
+          "id": "secondary-on-background",
+          "foreground": "#75666B",
+          "background": "#F8F8F9",
+          "large": false
+        },
+        {
+          "id": "accent-on-surface",
+          "foreground": "#CB2654",
+          "background": "#FFFFFF",
+          "large": false
+        },
+        {
+          "id": "white-on-primary",
+          "foreground": "#FFFFFF",
+          "background": "#CB2654",
+          "large": false
+        },
+        {
+          "id": "primary-on-warm-surface",
+          "foreground": "#2A1D21",
+          "background": "#F7F1ED",
+          "large": false
+        }
+      ]
+    }
+  }
+}
