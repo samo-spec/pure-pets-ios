@@ -18,6 +18,7 @@ struct PPHubTopTabsView: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var selectionNamespace
 
     var body: some View {
         Group {
@@ -77,10 +78,19 @@ struct PPHubTopTabsView: View {
                     icon(for: item, selected: isSelected)
                     title(for: item, selected: isSelected)
                         .multilineTextAlignment(.center)
-                    Capsule()
-                        .fill(isSelected ? Color.ppAccentText : Color.clear)
-                        .frame(width: 28, height: 3)
-                        .accessibilityHidden(true)
+                    Group {
+                        if isSelected && !reduceMotion {
+                            Capsule()
+                                .fill(Color.ppAccentText)
+                                .frame(width: 28, height: 3)
+                                .matchedGeometryEffect(id: "notificationsHub.selectedTab", in: selectionNamespace)
+                        } else {
+                            Capsule()
+                                .fill(isSelected ? Color.ppAccentText : Color.clear)
+                                .frame(width: 28, height: 3)
+                        }
+                    }
+                    .accessibilityHidden(true)
                 }
                 .padding(.top, PPSpace.sm)
                 .frame(maxWidth: .infinity, minHeight: PPHubMetrics.touchTargetMin)
@@ -91,7 +101,6 @@ struct PPHubTopTabsView: View {
         .accessibilityIdentifier("notificationsHub.tab.\(item.id)")
         .accessibilityLabel(item.title)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: isSelected)
     }
 
     private func icon(for item: PPHubTopTabItem, selected: Bool) -> some View {

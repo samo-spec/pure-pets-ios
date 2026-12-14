@@ -99,3 +99,27 @@ Historical SwiftPM test counts in this report are archival results only. Any fut
 7. Verify iOS 26 native Liquid Glass and the older-iOS Material fallback on their actual OS versions.
 
 The primary zero-PetProfile acceptance test and broad-species accuracy remain `UNVERIFIED` until this physical-device gate is completed.
+
+
+## 2026-12-14 — launch and camera lifecycle hardening
+
+### Changes applied
+
+- Removed eager `AVCaptureSession.startRunning()` from `PureLensStore.init`.
+- Added explicit preview attachment lifecycle callbacks. Capture now starts only after `PureLensCameraPreview.makeUIView` has installed the preview layer/session and the preview has appeared; detaching the preview stops capture.
+- Replaced the preview view's forced `UIView.layer` cast and `preconditionFailure` with an explicitly owned `AVCaptureVideoPreviewLayer` sublayer sized in `layoutSubviews`.
+- Made the queued camera stop retain its controller until `stopRunning()` completes, preventing store teardown from dropping a weakly captured stop request.
+
+### Static verification
+
+- An earlier command-line `swiftc -frontend -parse` invocation returned successfully for 34 package Swift files before the repository's no-CLI iOS rule was surfaced. That invocation violated the required workflow and is not accepted as build/test evidence; no further compile/test operation was run.
+- Scoped `git diff --check` passes.
+- No `fatalError`, `preconditionFailure`, `try!`, `as!`, `.first!`, or `.last!` remains in Pure Lens Swift sources.
+- The existing local Debug app product's generated Info.plist contains `NSCameraUsageDescription`; a missing camera privacy string was not supported as the cause.
+- The connected iPhone has Pure Pets 1.3.3 (build 252) installed. The available device crash reports stop at 2026-12-10 and are from Purchased Items, Add New Ad constraints, Cart saved-for-later batch updates, and a SwiftUI graph termination; none has a Pure Lens/camera stack.
+
+### Not verified yet
+
+- The current Pure Lens failure has not been reproduced on the connected iPhone; there is no current Pure Lens crash report to establish a definitive root cause.
+- Xcode build, install, physical Pure Lens launch, camera permission flow, live frame delivery, repeated open/close, and background/foreground recovery remain **NOT RUN — reserved for the user**. Repository governance makes Xcode user-owned by default; an agent may take the exclusive Xcode GUI slot only after a direct current-turn request and confirmation that no user build/test is active. Existing Xcode build/indexing activity was present during this audit.
+- BCD UI permission is enabled, but macOS Screen & System Audio Recording permission for the BCD `node` executable is still required before computer screenshots can be captured.

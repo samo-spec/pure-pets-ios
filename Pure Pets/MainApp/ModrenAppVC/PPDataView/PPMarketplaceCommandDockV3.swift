@@ -923,9 +923,20 @@ struct PPMarketplaceCommandDockV3: View {
                 if selected && differentiateWithoutColor {
                     Image(systemName: "checkmark")
                         .font(.system(size: 10, weight: .bold))
+                        .transition(
+                            interactionMotionIsDisabled
+                                ? .identity
+                                : .opacity.combined(with: .scale(scale: 0.82))
+                        )
                         .accessibilityHidden(true)
                 }
             }
+            .animation(
+                interactionMotionIsDisabled
+                    ? nil
+                    : .spring(response: 0.28, dampingFraction: 0.88),
+                value: selected
+            )
             .foregroundStyle(selected ? Color(uiColor: store.accentColor) : Color.ppTextSecondary)
             .padding(.horizontal, sectionHorizontalInset)
             .frame(minHeight: PPMarketplaceCommandDockV3Metrics.sectionHeight)

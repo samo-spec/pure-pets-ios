@@ -106,14 +106,37 @@ final class PPNotificationsInboxStore: ObservableObject {
     // MARK: Formatting
 
     func metaText(for item: PPNotificationInboxItem) -> String {
-        var dateText = ""
+        var components: [String] = []
+        if !item.categoryTitle.isEmpty {
+            components.append(item.categoryTitle)
+        }
+
+        let meta = PPHubPayload.safeDictionary(item.payload["meta"])
+        let orderReference = PPHubPayload.orderReference(fromPayload: item.payload, meta: meta)
+        if !orderReference.isEmpty {
+            components.append(PPHubPayload.bidiIsolate(orderReference))
+        }
+
         if let timestamp = item.timestamp {
-            dateText = dateFormatter.string(from: timestamp)
+            let dateText = dateFormatter.string(from: timestamp)
+            if !dateText.isEmpty { components.append(dateText) }
         }
-        if !dateText.isEmpty, !item.categoryTitle.isEmpty {
-            return "\(item.categoryTitle) • \(dateText)"
+        return components.joined(separator: " • ")
+    }
+
+    func accessibilityHint(for item: PPNotificationInboxItem) -> String {
+        switch PPHubPayload.destination(for: item.payload, title: item.title, subtitle: item.subtitle) {
+        case .community:
+            return PPHubText("notifications_inbox_open_community_hint")
+        case .chat:
+            return PPHubText("chat_notification_accessibility_hint")
+        case .chats:
+            return PPHubText("notifications_inbox_open_chats_hint")
+        case .order:
+            return PPHubText("view_order_status")
+        case .unavailable:
+            return PPHubText("notifications_inbox_destination_unavailable")
         }
-        return item.categoryTitle.isEmpty ? dateText : item.categoryTitle
     }
 
     // MARK: Language
@@ -223,8 +246,8 @@ final class PPNotificationsInboxStore: ObservableObject {
         payloads
             .map { entry in
                 let payload = entry.payload
-                let rawTitle = PPHubPayload.trimmed(payload["title"])
-                let rawBody = PPHubPayload.trimmed(payload["body"])
+                let rawTitle = PPHubPayload.firstStringAcrossPayload(payload, keys: ["title"])
+                let rawBody = PPHubPayload.firstStringAcrossPayload(payload, keys: ["body", "message"])
 
                 var title = PPHubPayload.localizedTitle(
                     rawTitle: rawTitle,
@@ -241,10 +264,13 @@ final class PPNotificationsInboxStore: ObservableObject {
                     payload: payload
                 )
                 if subtitle.isEmpty {
-                    subtitle = PPHubPayload.trimmed(payload["message"] ?? payload["status"])
+                    subtitle = PPHubPayload.firstStringAcrossPayload(
+                        payload,
+                        keys: ["message", "status", "description", "detail"]
+                    )
                 }
 
-                let identifier = PPHubPayload.trimmed(payload["notificationId"])
+                let identifier = PPHubPayload.firstStringAcrossPayload(payload, keys: ["notificationId"])
                 let documentID = PPHubPayload.trimmed(entry.documentID)
 
                 return PPNotificationInboxItem(
@@ -309,29 +335,24 @@ final class PPNotificationsInboxStore: ObservableObject {
     // MARK: Selection
 
     func select(_ item: PPNotificationInboxItem) {
+        let destination = PPHubPayload.destination(
+            for: item.payload,
+            title: item.title,
+            subtitle: item.subtitle
+        )
         markItemReadIfNeeded(item)
 
-        let payload = item.payload
-        let meta = PPHubPayload.safeDictionary(payload["meta"])
-        let threadID = PPHubPayload.threadID(from: payload)
-        let orderID = PPHubPayload.orderID(from: payload)
-        let type = PPHubPayload.notificationType(payload, meta)
-        let route = PPHubPayload.firstString(in: payload, keys: ["route"]).lowercased().isEmpty
-            ? PPHubPayload.firstString(in: meta, keys: ["route"]).lowercased()
-            : PPHubPayload.firstString(in: payload, keys: ["route"]).lowercased()
+        print("PPLAB NotificationsHub select | destination=\(String(describing: destination))")
 
-        print(
-            "PPLAB NotificationsHub select start | type=\(type) "
-                + "hasOrder=\(!orderID.isEmpty) hasThread=\(!threadID.isEmpty)"
-        )
+        switch destination {
+        case let .community(route, applicationID):
+            guard let host = hostViewController else {
+                PPHUD.showInfo(PPHubText("notifications_inbox_destination_unavailable"))
+                return
+            }
 
-        if route == "community" || route.hasPrefix("community/") {
-            guard let host = hostViewController else { return }
             let controller = PPCommunityViewController()
             controller.initialRoute = route
-            let applicationID = PPHubPayload.firstString(in: payload, keys: ["applicationId", "applicationID"]).isEmpty
-                ? PPHubPayload.firstString(in: meta, keys: ["applicationId", "applicationID"])
-                : PPHubPayload.firstString(in: payload, keys: ["applicationId", "applicationID"])
             controller.initialApplicationID = applicationID
             if let navigationController = host.navigationController {
                 navigationController.pushViewController(controller, animated: true)
@@ -340,42 +361,59 @@ final class PPNotificationsInboxStore: ObservableObject {
                 navigationController.modalPresentationStyle = .fullScreen
                 host.present(navigationController, animated: true)
             }
-            return
-        }
 
-        if !threadID.isEmpty || type == "chat" {
-            guard let host = hostViewController else { return }
-            ChNotificationRouter.shared().handleChatNotification(payload, from: host)
-            return
-        }
-
-        if orderID.isEmpty, !type.hasPrefix("order") {
-            return
-        }
-
-        if orderID.isEmpty {
-            PPHUD.showInfo(PPHubText("notifications_inbox_empty_subtitle"))
-            return
-        }
-
-        let orderRef = Firestore.firestore().collection("Orders").document(orderID)
-        orderRef.getDocument { [weak self] snapshot, error in
-            guard let self else { return }
-            MainActor.assumeIsolated {
-                guard error == nil, let snapshot, snapshot.exists else {
-                    PPHUD.showError(PPHubText("order_support_unavailable_no_order"))
-                    return
-                }
-
-                let order: PPOrder? = PPOrder(from: snapshot)
-                guard let order else {
-                    PPHUD.showError(PPHubText("order_support_unavailable_no_order"))
-                    return
-                }
-
-                let detailsVC = PPOrderDetailsRouter.controller(with: order)
-                self.hostViewController?.navigationController?.pushViewController(detailsVC, animated: true)
+        case .chat:
+            guard let host = hostViewController else {
+                PPHUD.showInfo(PPHubText("notifications_inbox_destination_unavailable"))
+                return
             }
+            let routingPayload = PPHubPayload.chatRoutingPayload(from: item.payload)
+            ChNotificationRouter.shared().handleChatNotification(routingPayload, from: host)
+
+        case .chats:
+            guard let hub = hostViewController as? PPNotificationsHubViewController else {
+                PPHUD.showInfo(PPHubText("notifications_inbox_destination_unavailable"))
+                return
+            }
+            hub.pp_showChats()
+            PPHUD.showInfo(PPHubText("notifications_inbox_chat_fallback_message"))
+
+        case let .order(orderID):
+            guard let host = hostViewController else {
+                PPHUD.showError(PPHubText("order_support_unavailable_no_order"))
+                return
+            }
+
+            let orderRef = Firestore.firestore().collection("Orders").document(orderID)
+            orderRef.getDocument { [weak host] snapshot, error in
+                MainActor.assumeIsolated {
+                    guard let host else {
+                        PPHUD.showError(PPHubText("order_support_unavailable_no_order"))
+                        return
+                    }
+                    guard error == nil, let snapshot, snapshot.exists else {
+                        PPHUD.showError(PPHubText("order_support_unavailable_no_order"))
+                        return
+                    }
+
+                    guard let order = PPOrder(from: snapshot) else {
+                        PPHUD.showError(PPHubText("order_support_unavailable_no_order"))
+                        return
+                    }
+
+                    let detailsVC = PPOrderDetailsRouter.controller(with: order)
+                    if let navigationController = host.navigationController {
+                        navigationController.pushViewController(detailsVC, animated: true)
+                    } else {
+                        let navigationController = PPNavigationController(rootViewController: detailsVC)
+                        navigationController.modalPresentationStyle = .fullScreen
+                        host.present(navigationController, animated: true)
+                    }
+                }
+            }
+
+        case .unavailable:
+            PPHUD.showInfo(PPHubText("notifications_inbox_destination_unavailable"))
         }
     }
 }

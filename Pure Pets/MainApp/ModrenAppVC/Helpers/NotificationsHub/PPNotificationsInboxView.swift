@@ -112,6 +112,7 @@ struct PPNotificationsInboxView: View {
                     .accessibilityValue(
                         item.isRead ? "" : PPHubText("notifications_inbox_accessibility_new")
                     )
+                    .accessibilityHint(store.accessibilityHint(for: item))
                     .accessibilityIdentifier("notificationsHub.notification.\(item.id)")
 
                     if item.id != section.items.last?.id {
@@ -174,37 +175,28 @@ private struct PPNotificationInboxRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            VStack(spacing: PPSpace.sm) {
-                if !item.isRead {
-                    Circle()
-                        .fill(Color.ppPrimary)
-                        .frame(width: 8, height: 8)
-                        .accessibilityHidden(true)
-                }
-
+            ZStack(alignment: .topTrailing) {
                 Image(systemName: "chevron.forward")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Color.ppTextSecondary.opacity(0.58))
                     .accessibilityHidden(true)
+
+                if !item.isRead {
+                    Circle()
+                        .fill(Color.ppPrimary)
+                        .frame(width: 8, height: 8)
+                        .offset(x: 3, y: -3)
+                        .accessibilityHidden(true)
+                }
             }
+            .frame(minWidth: 14, minHeight: 16)
             .padding(.top, PPSpace.xs)
         }
         .padding(.horizontal, PPSpace.sm)
         .padding(.vertical, PPSpace.md)
         .background {
-            if !item.isRead {
-                RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
-                    .fill(Color.ppPrimary.opacity(0.045))
-            }
-        }
-        .overlay(alignment: .leading) {
-            if !item.isRead {
-                Capsule()
-                    .fill(Color.ppPrimary)
-                    .frame(width: 3, height: 34)
-                    .padding(.leading, 2)
-                    .accessibilityHidden(true)
-            }
+            RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
+                .fill(Color.ppPrimary.opacity(item.isRead ? 0 : 0.045))
         }
         .contentShape(Rectangle())
     }
@@ -215,7 +207,7 @@ private struct PPNotificationInboxRow: View {
             .foregroundStyle(item.accentColor)
             .frame(width: 44, height: 44)
             .background {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: PPHubMetrics.iconContainerCorner, style: .continuous)
                     .fill(item.accentColor.opacity(0.13))
             }
             .accessibilityHidden(true)
@@ -228,10 +220,10 @@ private struct PPNotificationInboxRowStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.992 : 1.0)
-            .opacity(configuration.isPressed ? 0.88 : 1.0)
+            .scaleEffect(configuration.isPressed ? 0.986 : 1.0)
+            .opacity(configuration.isPressed ? 0.93 : 1.0)
             .animation(
-                reduceMotion ? nil : .easeOut(duration: configuration.isPressed ? 0.10 : 0.18),
+                reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.82),
                 value: configuration.isPressed
             )
     }

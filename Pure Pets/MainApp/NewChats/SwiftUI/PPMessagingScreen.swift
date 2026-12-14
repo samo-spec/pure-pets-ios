@@ -131,6 +131,21 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
     private var launchPetAdContext: PetAd?
     private var launchAccessoryContext: PetAccessory?
     private var preparedSupportInquiryKey: String?
+
+    // A resumed chat asks the server for its current topic. Never infer a topic
+    // from message text, prior UI state or a delayed client-side snapshot.
+    private struct OutgoingSupportContext: Sendable {
+        var topic: String?
+        var continuesTopic = false
+
+        func makeMessage() -> ChatMessageModel {
+            let message = ChatMessageModel()
+            message.outgoingSupportTopic = topic
+            message.continuesSupportTopic = continuesTopic
+            return message
+        }
+    }
+    private var outgoingSupport = OutgoingSupportContext()
     private var messagePageLimit = 50
     private var messageObservationGeneration = 0
     private var conversationActivityGeneration = 0
@@ -197,6 +212,13 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             self.chatThread = thread
             self.launchPetAdContext = petAdContext
             self.launchAccessoryContext = accessoryContext
+            let isSupport = ChatThreadModel.isSupportThread(thread)
+            self.outgoingSupport = OutgoingSupportContext(
+                topic: isSupport ? thread.launchSupportTopic : nil,
+                continuesTopic: isSupport && !thread.startsSupportInquiry &&
+                    thread.launchSupportTopic == nil && supportInquiryDraft == nil &&
+                    petAdContext == nil && accessoryContext == nil
+            )
             self.screenState.configure(
                 thread: thread,
                 isModal: false,
@@ -384,7 +406,7 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             return
         }
 
-        // Order/product details are editable message content only. The support
+        // General, order and product drafts stay editable until Send. The support
         // thread keeps its canonical customer identity and support context.
         composer.message = draft
     }
@@ -1635,7 +1657,7 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             return
         }
 
-        let message = ChatMessageModel()
+        let message = outgoingSupport.makeMessage()
         message.id = UUID().uuidString
         message.text = text
         message.senderID = senderID
@@ -1699,7 +1721,7 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             return
         }
 
-        let message = ChatMessageModel()
+        let message = outgoingSupport.makeMessage()
         message.id = messageID
         message.text = ""
         message.senderID = senderID
@@ -1843,7 +1865,7 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
 
         let messageID = UUID().uuidString
         let replyToMessageID = screenState.composerReplyMessageID
-        let message = ChatMessageModel()
+        let message = outgoingSupport.makeMessage()
         message.id = messageID
         message.text = ""
         message.senderID = senderID
@@ -1996,7 +2018,7 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             return false
         }
 
-        let message = ChatMessageModel()
+        let message = outgoingSupport.makeMessage()
         message.id = UUID().uuidString
         message.text = caption
         message.senderID = senderID
@@ -2037,6 +2059,7 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         }
 
         let messageID = UUID().uuidString
+        let supportContext = outgoingSupport
         // Videos can be large. Preserve the picker URL off the main thread;
         // publish the optimistic row only after the retryable copy exists.
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -2060,7 +2083,7 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
                     return
                 }
 
-                let message = ChatMessageModel()
+                let message = supportContext.makeMessage()
                 message.id = messageID
                 message.text = ""
                 message.senderID = senderID

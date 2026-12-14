@@ -100,6 +100,12 @@ typedef void (^ChMessageObservationCompletion)(NSArray<ChatMessageModel *> *mess
 - (void)openSupportChatFromController:(UIViewController *)controller;
 - (void)openSupportChatFromController:(UIViewController *)controller
                   initialInquiryDraft:(nullable NSString *)initialInquiryDraft;
+/// A topic is attached only to outgoing messages from this presentation.
+- (void)openSupportChatFromController:(UIViewController *)controller
+                  initialInquiryDraft:(nullable NSString *)initialInquiryDraft
+                          generalTopic:(nullable NSString *)topic
+                            canPresent:(BOOL (^ _Nullable)(void))canPresent
+                            completion:(void (^ _Nullable)(BOOL presented))completion;
 // In ChManager.h or .m
 - (void)startListeningForThreadMessages:(NSArray<ChatThreadModel *> *)threads;
 

@@ -20,5 +20,8 @@ assert "PPHubChildControllerView(controller: model.chatsController)" in hub
 assert "PPHubChildControllerView(controller: model.remindersController)" in hub
 assert ".environment(\\.layoutDirection, layoutDirection)" in hub
 assert "accessibilityReduceMotion" in hub and "accessibilityReduceMotion" in tabs
+assert "UIAccessibility.isReduceMotionEnabled" in hub
+assert "matchedGeometryEffect" in tabs and "notificationsHub.selectedTab" in tabs
+assert "spring(response: 0.34, dampingFraction: 0.90)" in hub
 assert '.accessibilityHint(PPHubText("empty_retry_button"))' not in hub
 print("PASS: notification hub chrome source contract")

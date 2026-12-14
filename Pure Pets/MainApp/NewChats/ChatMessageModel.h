@@ -29,6 +29,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) NSString *receiverID;
 @property (nonatomic, strong) NSDate *timestamp;
 
+/// Optional, captured when a customer starts a general support message.
+@property (nonatomic, copy, nullable) NSString *outgoingSupportTopic;
+@property (nonatomic, assign) BOOL continuesSupportTopic;
+
 // Nova Product integration
 @property (nonatomic, copy, nullable) NSArray<PetAccessory *> *novaProducts;
 @property (nonatomic, copy, nullable) NSArray<NSDictionary<NSString *, id> *> *novaOptions;

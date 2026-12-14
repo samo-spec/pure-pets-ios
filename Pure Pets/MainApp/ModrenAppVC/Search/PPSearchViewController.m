@@ -452,6 +452,8 @@ PHPickerViewControllerDelegate>
 @property (nonatomic, assign) NSInteger activePetCategoryID;
 @property (nonatomic, assign) NSInteger discoveryPoolGeneration;
 @property (nonatomic, assign) NSInteger petProfileRequestGeneration;
+@property (nonatomic, copy) NSString *lastRequestedSelectedPetID;
+@property (nonatomic, copy) NSString *lastRequestedPetOwnerUID;
 @property (nonatomic, assign) BOOL imageSearchFailed;
 @property (nonatomic, strong) UIView *searchProgressTrack;
 @property (nonatomic, strong) CALayer *searchProgressSegment;
@@ -496,6 +498,13 @@ PHPickerViewControllerDelegate>
 @property (nonatomic, strong) NSLayoutConstraint *emptyStateCenterYConstraint;
 @property (nonatomic, assign) BOOL isHeroCollapsed;
 @property (nonatomic, strong) UIButton *heroCollapseToggleButton;
+
+- (void)pp_refreshSelectedPetProfile;
+- (void)pp_refreshSelectedPetProfileIfSelectionChanged;
+- (void)pp_updateDiscoveryRotationTimer;
+- (void)pp_stopDiscoveryRotationTimer;
+- (void)pp_applicationWillResignActive:(NSNotification *)notification;
+- (void)pp_profileManagerDidChange:(NSNotification *)notification;
 
 @end
 
@@ -545,11 +554,11 @@ PHPickerViewControllerDelegate>
 
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_searchMotionSettingsChanged) name:UIAccessibilityReduceMotionStatusDidChangeNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_searchMotionSettingsChanged) name:UIApplicationDidBecomeActiveNotification object:nil];
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_stopDiscoveryRotationTimer) name:UIApplicationWillResignActiveNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_applicationWillResignActive:) name:UIApplicationWillResignActiveNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_searchMotionSettingsChanged) name:UIAccessibilityVoiceOverStatusDidChangeNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_searchMotionSettingsChanged) name:UIAccessibilityReduceMotionStatusDidChangeNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_searchMotionSettingsChanged) name:UIAccessibilitySwitchControlStatusDidChangeNotification object:nil];
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_refreshSelectedPetProfile) name:PPPetProfileManagerDidChangeNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pp_profileManagerDidChange:) name:PPPetProfileManagerDidChangeNotification object:nil];
 }
 
 - (void)viewDidAppear:(BOOL)animated
@@ -563,6 +572,7 @@ PHPickerViewControllerDelegate>
     [self animateHeroIfNeeded];
     [[NovaAmbientAssistantCoordinator sharedCoordinator] screenDidAppearInViewController:self
                                                                                  screen:@"search"];
+    [self pp_refreshSelectedPetProfileIfSelectionChanged];
     [self pp_activatePendingSearchFieldFocusIfPossible];
     [self pp_updateDiscoveryRotationTimer];
     if (self.imageSearchLoadingVisible) {
@@ -2048,6 +2058,17 @@ PHPickerViewControllerDelegate>
     return candidates.copy;
 }
 
+- (void)pp_refreshSelectedPetProfileIfSelectionChanged
+{
+    PPPetProfileManager *manager = [PPPetProfileManager sharedManager];
+    NSString *ownerUID = manager.resolvedUID ?: @"";
+    NSString *selectedPetID = [[NSUserDefaults standardUserDefaults] stringForKey:kPPSearchSelectedPetDefaultsKey] ?: @"";
+    if (![self.lastRequestedSelectedPetID isEqualToString:selectedPetID] ||
+        ![self.lastRequestedPetOwnerUID isEqualToString:ownerUID]) {
+        [self pp_refreshSelectedPetProfile];
+    }
+}
+
 - (void)pp_refreshSelectedPetProfile
 {
     if (![NSThread isMainThread]) {
@@ -2059,16 +2080,22 @@ PHPickerViewControllerDelegate>
     }
 
     PPPetProfileManager *manager = [PPPetProfileManager sharedManager];
-    NSString *ownerUID = manager.resolvedUID;
+    NSString *ownerUID = manager.resolvedUID ?: @"";
+    NSString *selectedPetID = [[NSUserDefaults standardUserDefaults] stringForKey:kPPSearchSelectedPetDefaultsKey] ?: @"";
+    self.lastRequestedSelectedPetID = selectedPetID;
+    self.lastRequestedPetOwnerUID = ownerUID;
     NSInteger generation = ++self.petProfileRequestGeneration;
     if (ownerUID.length == 0) {
         self.discoveryPetProfile = nil;
+        if (self.activePetProfile) {
+            self.activePetProfile = nil;
+            self.activePetCategoryID = 0;
+            if (self.lastQuery.length >= kPPSearchMinimumQueryLength) [self applySegmentFilter];
+        }
         self.lastDiscoveryPageSegment = NSIntegerMin;
         [self pp_refreshDiscoverySuggestionPool];
         return;
     }
-
-    NSString *selectedPetID = [[NSUserDefaults standardUserDefaults] stringForKey:kPPSearchSelectedPetDefaultsKey];
     __weak typeof(self) weakSelf = self;
     [manager fetchPetProfilesForCurrentUserWithCompletion:^(NSArray<PPPetProfile *> * _Nullable pets, NSError * _Nullable error) {
         (void)error;
@@ -2096,6 +2123,13 @@ PHPickerViewControllerDelegate>
             }
             if (!selected) selected = pets.firstObject;
             strongSelf.discoveryPetProfile = selected;
+            if (strongSelf.activePetProfile) {
+                strongSelf.activePetProfile = selected;
+                strongSelf.activePetCategoryID = selected.categoryId;
+                if (strongSelf.lastQuery.length >= kPPSearchMinimumQueryLength) {
+                    [strongSelf applySegmentFilter];
+                }
+            }
             strongSelf.lastDiscoveryPageSegment = NSIntegerMin;
             [strongSelf pp_refreshDiscoverySuggestionPool];
         });
@@ -3036,6 +3070,18 @@ PHPickerViewControllerDelegate>
 {
     [self pp_updateSearchProgress];
     [self pp_updateDiscoveryRotationTimer];
+}
+
+- (void)pp_applicationWillResignActive:(NSNotification *)notification
+{
+    (void)notification;
+    [self pp_stopDiscoveryRotationTimer];
+}
+
+- (void)pp_profileManagerDidChange:(NSNotification *)notification
+{
+    (void)notification;
+    [self pp_refreshSelectedPetProfile];
 }
 
 - (void)pp_updateSearchProgress

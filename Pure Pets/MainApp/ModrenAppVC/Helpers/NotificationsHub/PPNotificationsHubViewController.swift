@@ -204,7 +204,7 @@ struct PPNotificationsHubView: View {
                     if reduceMotion {
                         model.select(tab)
                     } else {
-                        withAnimation(.easeInOut(duration: 0.26)) {
+                        withAnimation(.spring(response: 0.34, dampingFraction: 0.90)) {
                             model.select(tab)
                         }
                     }
@@ -293,15 +293,10 @@ final class PPNotificationsHubViewController: UIViewController {
 
         let hosting = UIHostingController(rootView: PPNotificationsHubView(model: model))
         hosting.view.backgroundColor = .clear
-        hosting.view.translatesAutoresizingMaskIntoConstraints = false
+        hosting.view.frame = view.bounds
+        hosting.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addChild(hosting)
         view.addSubview(hosting.view)
-        NSLayoutConstraint.activate([
-            hosting.view.topAnchor.constraint(equalTo: view.topAnchor),
-            hosting.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            hosting.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            hosting.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
-        ])
         hosting.didMove(toParent: self)
         hostingController = hosting
 
@@ -337,7 +332,23 @@ final class PPNotificationsHubViewController: UIViewController {
     }
 
     @objc func pp_showNotificationsInbox() {
-        model.select(.notifications)
+        if UIAccessibility.isReduceMotionEnabled {
+            model.select(.notifications)
+        } else {
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.90)) {
+                model.select(.notifications)
+            }
+        }
+    }
+
+    @objc func pp_showChats() {
+        if UIAccessibility.isReduceMotionEnabled {
+            model.select(.chats)
+        } else {
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.90)) {
+                model.select(.chats)
+            }
+        }
     }
 
     // MARK: Chrome
@@ -345,8 +356,6 @@ final class PPNotificationsHubViewController: UIViewController {
     private func applyNavigationItems() {
         navigationItem.title = nil
         navigationItem.titleView = nil
-        navigationItem.leftBarButtonItem = nil
-        navigationItem.rightBarButtonItem = nil
     }
 
     /// The root tab controller owns the floating Command Deck clearance. Reading

@@ -51,31 +51,31 @@ final class LensPreviewView: UIView {
     var onOrientationChange: ((UIInterfaceOrientation) -> Void)?
     var onFocus: ((CGPoint) -> Void)?
 
+    // Own the preview layer explicitly instead of assuming UIView.layer was
+    // created with a particular subclass. This keeps preview setup recoverable
+    // and removes a process-terminating cast from the feature's launch path.
+    let previewLayer = AVCaptureVideoPreviewLayer()
+
     override init(frame: CGRect) {
         super.init(frame: frame)
-        let tap = UITapGestureRecognizer(target: self, action: #selector(handleFocusTap(_:)))
-        addGestureRecognizer(tap)
+        installPreviewLayerAndFocusGesture()
     }
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
+        installPreviewLayerAndFocusGesture()
+    }
+
+    private func installPreviewLayerAndFocusGesture() {
+        previewLayer.videoGravity = .resizeAspectFill
+        layer.addSublayer(previewLayer)
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleFocusTap(_:)))
         addGestureRecognizer(tap)
     }
 
-    override class var layerClass: AnyClass {
-        AVCaptureVideoPreviewLayer.self
-    }
-
-    var previewLayer: AVCaptureVideoPreviewLayer {
-        guard let layer = layer as? AVCaptureVideoPreviewLayer else {
-            preconditionFailure("LensPreviewView must use AVCaptureVideoPreviewLayer")
-        }
-        return layer
-    }
-
     override func layoutSubviews() {
         super.layoutSubviews()
+        previewLayer.frame = bounds
         updateOrientation()
     }
 

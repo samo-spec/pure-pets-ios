@@ -14,6 +14,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, copy) NSString *ID;
 
+/// Presentation only. Never serialized or restored from the shared thread.
+@property (nonatomic, copy, nullable) NSString *launchSupportTopic;
+@property (nonatomic, assign) BOOL startsSupportInquiry;
+
 #pragma mark - Firestore-backed fields (SOURCE OF TRUTH)
 
 @property (nonatomic, copy) NSArray<NSString *> *memberIDs;

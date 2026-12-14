@@ -111,9 +111,12 @@ final class PureLensCameraController: NSObject, @unchecked Sendable {
     }
 
     func stop() {
-        sessionQueue.async { [weak self] in
-            guard let self, self.session.isRunning else { return }
-            self.session.stopRunning()
+        // Retain the controller until the queued stop has completed. The store
+        // can be released immediately after dismissal; a weak capture here could
+        // otherwise drop the stop request while the capture session is still live.
+        sessionQueue.async { [self] in
+            guard session.isRunning else { return }
+            session.stopRunning()
         }
     }
 

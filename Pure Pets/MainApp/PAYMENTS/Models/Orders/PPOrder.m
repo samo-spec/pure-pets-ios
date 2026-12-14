@@ -401,7 +401,7 @@ static BOOL PPOrderIsUncapturedQIBCheckoutCancellation(PPOrder *order)
 
 @implementation PPOrder
 
-+ (instancetype)orderFromSnapshot:(FIRDocumentSnapshot *)snapshot
++ (nullable instancetype)orderFromSnapshot:(FIRDocumentSnapshot *)snapshot
 {
     if (!snapshot || !snapshot.exists || ![snapshot.data isKindOfClass:NSDictionary.class]) {
         return nil;

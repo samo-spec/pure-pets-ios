@@ -2727,6 +2727,12 @@
 "notifications_inbox_category_chat" = "الدردشات";
 "notifications_inbox_category_orders" = "الطلبات";
 "notifications_inbox_category_updates" = "التحديثات";
+"notifications_inbox_chat_new_message_title" = "رسالة جديدة";
+"notifications_inbox_chat_new_message_body" = "لديك رسالة جديدة في محادثتك. افتح المحادثة لقراءتها والرد عليها.";
+"notifications_inbox_chat_fallback_message" = "تعذر تحديد المحادثة المقصودة، لذلك فتحنا قائمة محادثاتك.";
+"notifications_inbox_destination_unavailable" = "لا يتوفر رابط لفتح هذا التحديث حاليًا.";
+"notifications_inbox_open_chats_hint" = "يفتح قائمة محادثاتك.";
+"notifications_inbox_open_community_hint" = "يفتح صفحة المجتمع المرتبطة بهذا التحديث.";
 "notifications_inbox_customer_delivery_requested_title" = "طلبك جاهز";
 "notifications_inbox_customer_delivery_requested_body" = "تم تجهيز طلبك للشحن، وسيتم تعيين مندوب توصيل قريبًا.";
 "notifications_inbox_customer_delivery_assigned_title" = "تم تعيين مندوب التوصيل";
@@ -3942,7 +3948,7 @@
 "user_menu_orders_subtitle" = "تابع سجل الطلبات وحالة التنفيذ.";
 "user_menu_production_subtitle" = "افتح مساحة إدارة الإنتاج.";
 "user_menu_settings_subtitle" = "اللغة والمظهر والخصوصية وأدوات الحساب.";
-"user_menu_support_subtitle" = "تواصل مع الدعم الفني في بيور بيتس.";
+"user_menu_support_subtitle" = "اسأل بيورا أو تواصل مع فريق الدعم.";
 "user_menu_logout_subtitle" = "مغادرة هذا الحساب على هذا الجهاز.";
 "a11y_tab_user_menu" = "تبويب قائمة المستخدم";
 "a11y_tab_user_menu_hint" = "فتح الملف الشخصي والطلبات والإعدادات والدعم";
@@ -7076,3 +7082,22 @@
 "SearchDockPetParasiteFormat" = "العناية بالطفيليات لـ %@";
 "SearchDockPetForSaleFormat" = "حيوانات للبيع من فئة %@";
 "SearchDockScopePetFormat" = "%@ · %@";
+
+/* General support */
+"support_hub_title" = "الدعم";
+"support_hub_heading" = "كيف نقدر نساعدك؟";
+"support_hub_intro" = "اكتب سؤالك أو افتح محادثتك مع فريق الدعم مباشرة.";
+"support_hub_question" = "سؤالك (اختياري)";
+"support_hub_topic" = "الموضوع · %@";
+"support_hub_general" = "استفسار عام";
+"support_hub_app" = "استخدام التطبيق";
+"support_hub_account" = "حسابي";
+"support_hub_feedback" = "اقتراح أو ملاحظة";
+"support_hub_team" = "افتح المحادثة مع فريق الدعم";
+"support_hub_pura" = "اسأل بيورا · مساعد الذكاء الاصطناعي";
+"support_hub_orders" = "مساعدة بخصوص طلب";
+"support_hub_contact" = "التواصل وموقعنا";
+"support_hub_opening" = "جارٍ فتح المحادثة…";
+"support_hub_notice" = "تقدر تعدّل سؤالك في المحادثة. لن يُرسل شيء حتى تضغط على إرسال.";
+"support_hub_review" = "راجع سؤالك قبل التواصل مع الدعم";
+"support_hub_review_hint" = "راجع سؤالك قبل الإرسال. لن نشارك محادثتك مع بيورا مع فريق الدعم.";

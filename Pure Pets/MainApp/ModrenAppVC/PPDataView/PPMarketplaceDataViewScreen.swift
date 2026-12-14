@@ -985,12 +985,23 @@ private struct PPMarketplaceContent: View {
         reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
     }
 
+    private var catalogCardTransition: AnyTransition {
+        guard !contentMotionIsDisabled else { return .identity }
+        return .asymmetric(
+            insertion: .opacity
+                .combined(with: .offset(y: 10))
+                .combined(with: .scale(scale: 0.985, anchor: .top)),
+            removal: .opacity
+                .combined(with: .scale(scale: 0.995, anchor: .top))
+        )
+    }
+
     private var contentRevisionAnimation: Animation {
         switch store.contentPresentationIntent {
         case .sectionChange(_), .navigation(_):
             return .spring(response: 0.34, dampingFraction: 0.90)
         case .refinement:
-            return .easeInOut(duration: 0.20)
+            return .spring(response: 0.30, dampingFraction: 0.90)
         case .initial:
             return .easeOut(duration: 0.18)
         }
@@ -1021,7 +1032,16 @@ private struct PPMarketplaceContent: View {
                     .combined(with: .scale(scale: 0.997, anchor: .top))
             )
         case .refinement:
-            return .opacity.combined(with: .scale(scale: 0.994, anchor: .top))
+            // A category/filter change should feel like the same catalog
+            // resolving into a new state, not a hard replacement.
+            return .asymmetric(
+                insertion: .opacity
+                    .combined(with: .offset(y: 12))
+                    .combined(with: .scale(scale: 0.985, anchor: .top)),
+                removal: .opacity
+                    .combined(with: .offset(y: -4))
+                    .combined(with: .scale(scale: 0.995, anchor: .top))
+            )
         case .initial:
             return .opacity
         }
@@ -1042,6 +1062,7 @@ private struct PPMarketplaceContent: View {
                         layout: .compact,
                         bridge: store.bridge
                     )
+                    .transition(catalogCardTransition)
                     .onAppear {
                         store.prefetchMarketplaceImages(after: record, targetSize: thumbnailSize)
                     }
@@ -1057,6 +1078,7 @@ private struct PPMarketplaceContent: View {
                         layout: .showcase,
                         bridge: store.bridge
                     )
+                    .transition(catalogCardTransition)
                     .onAppear {
                         store.prefetchMarketplaceImages(after: record, targetSize: thumbnailSize)
                     }
@@ -1076,6 +1098,7 @@ private struct PPMarketplaceContent: View {
                             layout: .mosaic,
                             bridge: store.bridge
                         )
+                        .transition(catalogCardTransition)
                         .onAppear {
                             store.prefetchMarketplaceImages(after: record, targetSize: thumbnailSize)
                         }
@@ -1146,6 +1169,7 @@ private struct PPMarketplaceContent: View {
                             layout: .pinterest,
                             bridge: store.bridge
                         )
+                        .transition(catalogCardTransition)
                         .accessibilitySortPriority(-Double(item.sourceIndex))
                         .onAppear {
                             store.prefetchMarketplaceImages(after: item.record, targetSize: thumbnailSize)

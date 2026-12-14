@@ -542,8 +542,12 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
                          customerID:(NSString *)customerID
                  initialInquiryDraft:(nullable NSString *)initialInquiryDraft
                     fromController:(UIViewController *)controller
+                       generalTopic:(nullable NSString *)topic
+                         canPresent:(BOOL (^ _Nullable)(void))canPresent
+                         completion:(void (^ _Nullable)(BOOL presented))completion
 {
     if (!supportUser || supportUser.ID.length == 0 || customerID.length == 0 || !controller) {
+        if (completion) completion(NO);
         return;
     }
 
@@ -552,9 +556,14 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
 
     [self pp_openSupportChatViaCloudFunctionWithCustomerID:customerID completion:^(NSString * _Nullable threadId, NSError * _Nullable error) {
         UIViewController *strongController = weakController;
-        if (!strongController) return;
+        if (!strongController || ![[FIRAuth auth].currentUser.uid isEqualToString:customerID] ||
+            (canPresent && !canPresent())) {
+            if (completion) completion(NO);
+            return;
+        }
 
-        if (error || !threadId.length) {
+        if (error || ![threadId isEqualToString:[ChatThreadModel canonicalSupportThreadIDForCustomerID:customerID]]) {
+            if (completion) completion(NO);
             NSLog(@"❌ [SupportChat] Failed to create support thread: %@", error.localizedDescription ?: @"unknown error");
             NSString *message = error ? [PPFirebaseSessionBridge publicMessageForError:error fallbackKey:@"pp_support_open_failed"] : (kLang(@"pp_support_open_failed") ?: @"Could not open support chat right now.");
             PPSupportPresentUnavailableAlert(strongController, message);
@@ -565,7 +574,13 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
         FIRFirestore *db = weakSelf.firestore ?: [FIRFirestore firestore];
         FIRDocumentReference *threadRef = [[db collectionWithPath:@"Chats"] documentWithPath:threadId];
         [threadRef getDocumentWithCompletion:^(FIRDocumentSnapshot * _Nullable snapshot, NSError * _Nullable readError) {
+            if (![[FIRAuth auth].currentUser.uid isEqualToString:customerID] ||
+                (canPresent && !canPresent())) {
+                if (completion) completion(NO);
+                return;
+            }
             if (readError || !snapshot.exists) {
+                if (completion) completion(NO);
                 NSLog(@"❌ [SupportChat] Failed to read support thread after creation: %@", readError.localizedDescription);
                 NSString *message = readError
                     ? [PPFirebaseSessionBridge publicMessageForError:readError fallbackKey:@"pp_support_open_failed"]
@@ -576,6 +591,7 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
 
             NSDictionary *threadData = snapshot.data ?: @{};
             if (!PPSupportThreadDataCanAcceptCustomerMessage(threadData, customerID, PURE_PETS_OFFICIAL_USER_ID)) {
+                if (completion) completion(NO);
                 NSLog(@"❌ [SupportChat] Server-created thread is missing canonical participants");
                 PPSupportPresentUnavailableAlert(
                     strongController,
@@ -587,13 +603,21 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
             ChatThreadModel *thread = [[ChatThreadModel alloc] initWithDictionary:snapshot.data];
             thread.ID = snapshot.documentID;
             thread.otherUser = supportUser;
+            thread.startsSupportInquiry = YES;
+            thread.launchSupportTopic = topic;
 
             dispatch_async(dispatch_get_main_queue(), ^{
+                if (![[FIRAuth auth].currentUser.uid isEqualToString:customerID] ||
+                    (canPresent && !canPresent())) {
+                    if (completion) completion(NO);
+                    return;
+                }
                 NSString *draft = PPSupportTrimmedString(initialInquiryDraft);
-                if (draft.length > 0) {
+                if (draft.length > 0 || topic.length > 0) {
                     BOOL didPresent = [PPOverlayCoordinator pp_openChatThread:thread
                                                              supportInquiryDraft:draft
                                                                           fromVC:strongController];
+                    if (completion) completion(didPresent);
                     if (!didPresent) {
                         PPSupportPresentUnavailableAlert(
                             strongController,
@@ -602,6 +626,7 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
                     }
                 } else {
                     [PPOverlayCoordinator pp_openChatThread:thread fromVC:strongController];
+                    if (completion) completion(YES);
                 }
             });
         }];
@@ -643,11 +668,24 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
 - (void)openSupportChatFromController:(UIViewController *)controller
                   initialInquiryDraft:(nullable NSString *)initialInquiryDraft
 {
-    if (!controller) {
+    [self openSupportChatFromController:controller initialInquiryDraft:initialInquiryDraft
+                          generalTopic:nil canPresent:nil completion:nil];
+}
+
+- (void)openSupportChatFromController:(UIViewController *)controller
+                  initialInquiryDraft:(nullable NSString *)initialInquiryDraft
+                          generalTopic:(nullable NSString *)topic
+                            canPresent:(BOOL (^ _Nullable)(void))canPresent
+                            completion:(void (^ _Nullable)(BOOL presented))completion
+{
+    if (!controller || (canPresent && !canPresent())) {
+        if (completion) completion(NO);
         return;
     }
 
-    if (![FIRAuth auth].currentUser) {
+    NSString *customerID = [FIRAuth auth].currentUser.uid;
+    if (!customerID.length) {
+        if (completion) completion(NO);
         [UserManager showPromptOnTopController];
         return;
     }
@@ -656,7 +694,12 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
     FIRDocumentReference *supportRef = [[db collectionWithPath:@"CommerceConfig"] documentWithPath:@"supportChat"];
 
     [supportRef getDocumentWithCompletion:^(FIRDocumentSnapshot *snapshot, NSError *error) {
+        if (![[FIRAuth auth].currentUser.uid isEqualToString:customerID] || (canPresent && !canPresent())) {
+            if (completion) completion(NO);
+            return;
+        }
         if (error) {
+            if (completion) completion(NO);
             NSLog(@"❌ [SupportChat] Failed to load support config: %@", error.localizedDescription);
             PPSupportPresentUnavailableAlert(controller, [PPFirebaseSessionBridge publicMessageForError:error fallbackKey:@"pp_support_config_failed"]);
             return;
@@ -664,14 +707,9 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
 
         UserModel *supportUser = PPSupportUserFromConfig(snapshot.data ?: @{});
         if (!supportUser) {
+            if (completion) completion(NO);
             NSLog(@"❌ [SupportChat] Missing supportUserId in CommerceConfig/supportChat");
             PPSupportPresentUnavailableAlert(controller, kLang(@"pp_support_config_failed"));
-            return;
-        }
-
-        NSString *customerID = [FIRAuth auth].currentUser.uid ?: @"";
-        if (customerID.length == 0) {
-            [UserManager showPromptOnTopController];
             return;
         }
 
@@ -679,7 +717,10 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
         [self pp_openSupportChatWithUser:supportUser
                               customerID:customerID
                       initialInquiryDraft:safeDraft
-                         fromController:controller];
+                         fromController:controller
+                           generalTopic:topic
+                             canPresent:canPresent
+                             completion:completion];
     }];
 }
 
@@ -896,6 +937,11 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
     }
 
     BOOL isSupportMessage = [resolvedReceiverID isEqualToString:PURE_PETS_OFFICIAL_USER_ID];
+    if (isSupportMessage && msg.outgoingSupportTopic.length) {
+        serverMessage[@"supportTopic"] = msg.outgoingSupportTopic;
+    } else if (isSupportMessage && msg.continuesSupportTopic) {
+        serverMessage[@"continueSupportTopic"] = @YES;
+    }
     NSDictionary *payload = @{
         @"action": isSupportMessage ? @"send_customer_message" : @"send",
         @"threadId": threadID,

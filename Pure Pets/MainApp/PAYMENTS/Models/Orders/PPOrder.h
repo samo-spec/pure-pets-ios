@@ -87,7 +87,7 @@ typedef NS_ENUM(NSInteger, PPOrderStatus) {
 
 - (NSDictionary *)firestoreData;
 
-+ (instancetype)orderFromSnapshot:(FIRDocumentSnapshot *)snapshot;
++ (nullable instancetype)orderFromSnapshot:(FIRDocumentSnapshot *)snapshot;
 + (PPOrderStatus)statusFromRawValue:(nullable id)value;
 + (NSString *)normalizedStatusFromRawValue:(nullable id)value;
 + (NSString *)normalizedPaymentMethodFromRawValue:(nullable id)value provider:(nullable id)provider;

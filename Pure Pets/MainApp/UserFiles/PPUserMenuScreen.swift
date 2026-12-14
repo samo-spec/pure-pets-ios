@@ -2349,7 +2349,7 @@ struct PPUserMenuPhoneView: View {
 
                 PPActivityMenuRow(
                     icon: "person.crop.circle.badge.questionmark",
-                    titleKey: "supprot",
+                    titleKey: "support_hub_title",
                     subtitleKey: "user_menu_support_subtitle",
                     tint: Color.ppCareAccent,
                     grouped: true,
@@ -2734,7 +2734,7 @@ struct PPUserMenuPadView: View {
 
             PPActivityMenuRow(
                 icon: "person.crop.circle.badge.questionmark",
-                titleKey: "supprot",
+                titleKey: "support_hub_title",
                 subtitleKey: "user_menu_support_subtitle",
                 tint: Color.ppCareAccent
             ) {

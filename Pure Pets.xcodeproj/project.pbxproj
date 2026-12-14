@@ -327,6 +327,7 @@
 		F25082F52DB647250082FF75 /* ItemModel.m in Sources */ = {isa = PBXBuildFile; fileRef = F25082F42DB647250082FF75 /* ItemModel.m */; };
 		F251008F2F73C2D8008F6AFE /* FirebaseMLModelDownloader in Frameworks */ = {isa = PBXBuildFile; productRef = F251008E2F73C2D8008F6AFE /* FirebaseMLModelDownloader */; };
 		F25373D72E32E3D200CD93E7 /* LeaveFeedbackViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = F25373D62E32E3C300CD93E7 /* LeaveFeedbackViewController.m */; };
+		A88691C82B39401D94EE3461 /* PPGeneralSupportViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = A88691C82B39401D94EE3462 /* PPGeneralSupportViewController.m */; };
 		F256E4E42FE0C70C004E1E2E /* PPUserMenuViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = F256E4E32FE0C70C004E1E2E /* PPUserMenuViewController.m */; };
 		F256E4E62FE0C70C004E1E2E /* PPUserMenuScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = F256E4E52FE0C70C004E1E2E /* PPUserMenuScreen.swift */; };
 		8FE123FD5C2C4FACA6573A8B /* PPPublicProfileOmegaPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B1E1F7DD02A4772B2DC6CFF /* PPPublicProfileOmegaPreview.swift */; };
@@ -1516,6 +1517,8 @@
 		F25373D52E32E3B400CD93E7 /* LeaveFeedbackViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LeaveFeedbackViewController.h; sourceTree = "<group>"; };
 		F25373D62E32E3C300CD93E7 /* LeaveFeedbackViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LeaveFeedbackViewController.m; sourceTree = "<group>"; };
 		F256E4E22FE0C70C004E1E2E /* PPUserMenuViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PPUserMenuViewController.h; sourceTree = "<group>"; };
+		A88691C82B39401D94EE3462 /* PPGeneralSupportViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PPGeneralSupportViewController.m; sourceTree = "<group>"; };
+		A88691C82B39401D94EE3463 /* PPGeneralSupportViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PPGeneralSupportViewController.h; sourceTree = "<group>"; };
 		F256E4E32FE0C70C004E1E2E /* PPUserMenuViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PPUserMenuViewController.m; sourceTree = "<group>"; };
 		F256E4E52FE0C70C004E1E2E /* PPUserMenuScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPUserMenuScreen.swift; sourceTree = "<group>"; };
 		4B1E1F7DD02A4772B2DC6CFF /* PPPublicProfileOmegaPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPPublicProfileOmegaPreview.swift; sourceTree = "<group>"; };
@@ -3439,6 +3442,8 @@
 			children = (
 				F256E4E22FE0C70C004E1E2E /* PPUserMenuViewController.h */,
 				F256E4E32FE0C70C004E1E2E /* PPUserMenuViewController.m */,
+				A88691C82B39401D94EE3463 /* PPGeneralSupportViewController.h */,
+				A88691C82B39401D94EE3462 /* PPGeneralSupportViewController.m */,
 				F256E4E52FE0C70C004E1E2E /* PPUserMenuScreen.swift */,
 				4B1E1F7DD02A4772B2DC6CFF /* PPPublicProfileOmegaPreview.swift */,
 				F256E4F02FE0C70C004E1E2E /* PPMyAdsNextGenView.swift */,
@@ -5718,6 +5723,7 @@
 				F2449C4C2D0F169B00DB6BBC /* subKindItemsModel.m in Sources */,
 				F27FC1702C52F63B007B855C /* selectTableViewCell.m in Sources */,
 				F256E4E42FE0C70C004E1E2E /* PPUserMenuViewController.m in Sources */,
+				A88691C82B39401D94EE3461 /* PPGeneralSupportViewController.m in Sources */,
 				F256E4E62FE0C70C004E1E2E /* PPUserMenuScreen.swift in Sources */,
 				8FE123FD5C2C4FACA6573A8B /* PPPublicProfileOmegaPreview.swift in Sources */,
 				F256E4F12FE0C70C004E1E2E /* PPMyAdsNextGenView.swift in Sources */,

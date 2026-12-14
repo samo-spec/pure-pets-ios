@@ -83,6 +83,7 @@ final class PureLensStore: ObservableObject {
     private var sessionGeneration = UUID()
     private var imageSearchGeneration: UUID?
     private var hasStarted = false
+    private var isCameraPreviewAttached = false
     private var isAppActive = true
     private var hasRemoteProcessingConsent: Bool
 
@@ -156,8 +157,10 @@ final class PureLensStore: ObservableObject {
         } else {
             switch AVCaptureDevice.authorizationStatus(for: .video) {
             case .authorized:
+                // Defer session startup until the SwiftUI feature is mounted.
+                // This lets the preview layer attach before AVCaptureSession begins
+                // delivering frames and keeps side effects out of StateObject init.
                 cameraAuthorization = .authorized
-                camera.start()
             case .denied:
                 cameraAuthorization = .denied
             case .restricted:
@@ -375,6 +378,18 @@ final class PureLensStore: ObservableObject {
         return task
     }
 
+    func cameraPreviewDidAppear() {
+        guard !configuration.isDemoMode else { return }
+        isCameraPreviewAttached = true
+        resumeCameraIfNeeded()
+    }
+
+    func cameraPreviewDidDisappear() {
+        guard !configuration.isDemoMode else { return }
+        isCameraPreviewAttached = false
+        pauseCamera()
+    }
+
     func pauseCamera() {
         guard !configuration.isDemoMode else { return }
         camera.stop()
@@ -382,6 +397,7 @@ final class PureLensStore: ObservableObject {
 
     func resumeCameraIfNeeded() {
         guard hasStarted,
+              isCameraPreviewAttached,
               isAppActive,
               !configuration.isDemoMode,
               !isOpeningGuidance,

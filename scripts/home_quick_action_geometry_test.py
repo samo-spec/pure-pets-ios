@@ -24,24 +24,23 @@ class GeometryContract(unittest.TestCase):
             self.assertIn("cornerRadius: HomeVisualTokens.quickActionCorner", section)
             self.assertIn("cornerRadius: HomeVisualTokens.quickActionIconCorner", section)
 
-        shop = block(
-            ZONES,
-            "private struct PPExploreDestinationTile: View",
-            "/// Lightweight, asset-free shop illustration.",
-        )
-        self.assertIn(
-            "cornerRadius: featured ? HomeVisualTokens.featuredShopCorner : HomeVisualTokens.quickActionCorner",
-            shop,
-        )
-        self.assertIn("style: .continuous", shop)
-        self.assertIn("static let featuredShopCorner: CGFloat = 36", HOME)
         launcher = block(
             ZONES,
             "struct PPHomeEcosystemLauncher: View",
             "private struct HomeDestinationLine: View",
         )
-        self.assertIn('if let shop = destinations.first(where: { $0.id == "shop" })', launcher)
-        self.assertIn("featured: true", launcher)
+        self.assertIn("RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)", launcher)
+        self.assertEqual(launcher.count(".clipShape(shape)"), 1)
+        self.assertIn("shape.strokeBorder(rule, lineWidth: ruleWidth)", launcher)
+        self.assertIn("minimumSplitWidth: CGFloat = 355", launcher)
+        self.assertIn("shopFraction: CGFloat = 0.37", launcher)
+        self.assertIn("viewportWidth - 2 * HomeVisualTokens.contentHorizontalMargin", launcher)
+        self.assertIn(".frame(width: shopWidth)", launcher)
+        self.assertIn("rowHeight: CGFloat = 60", launcher)
+        self.assertIn("minHeight: Metrics.rowHeight", launcher)
+        self.assertIn(".overlay(alignment: .trailing)", launcher)
+        self.assertIn(".padding(.leading, isPet ? 0 : inset + Metrics.iconSide + gap)", launcher)
+
     def test_marketplace_seam_has_no_blurred_glow(self):
         dock = block(MARKET, "private struct PPMarketplaceLiveDockBackgroundContent: View", "// MARK: - Reusable Top Deck Horizon Separator")
         self.assertNotIn(".blur(", dock)

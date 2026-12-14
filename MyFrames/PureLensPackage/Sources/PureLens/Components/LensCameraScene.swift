@@ -51,6 +51,15 @@ struct LensCameraScene: View {
                 .accessibilityHidden(true)
         } else {
             PureLensCameraPreview(camera: store.camera)
+                // Start capture only after makeUIView has installed the preview
+                // layer and attached the session. The store task may resolve
+                // camera authorization before or after this appearance callback.
+                .onAppear {
+                    store.cameraPreviewDidAppear()
+                }
+                .onDisappear {
+                    store.cameraPreviewDidDisappear()
+                }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(store.localized("lens.camera.accessibility"))
         }

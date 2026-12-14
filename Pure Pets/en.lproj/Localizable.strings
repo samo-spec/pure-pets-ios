@@ -2738,6 +2738,12 @@
 "notifications_inbox_category_chat" = "Chats";
 "notifications_inbox_category_orders" = "Orders";
 "notifications_inbox_category_updates" = "Updates";
+"notifications_inbox_chat_new_message_title" = "New message";
+"notifications_inbox_chat_new_message_body" = "You have a new message in your conversation. Open it to read and reply.";
+"notifications_inbox_chat_fallback_message" = "We couldn't identify the conversation, so we opened your chats.";
+"notifications_inbox_destination_unavailable" = "This update doesn't have an available destination right now.";
+"notifications_inbox_open_chats_hint" = "Opens your conversations.";
+"notifications_inbox_open_community_hint" = "Opens the community page related to this update.";
 "notifications_inbox_customer_delivery_requested_title" = "Your Order Is Ready";
 "notifications_inbox_customer_delivery_requested_body" = "Your order is packed and ready for shipment. A delivery partner will be assigned shortly.";
 "notifications_inbox_customer_delivery_assigned_title" = "Delivery Partner Assigned";
@@ -3966,7 +3972,7 @@
 "user_menu_orders_subtitle" = "Track order history and fulfillment.";
 "user_menu_production_subtitle" = "Open your production workspace.";
 "user_menu_settings_subtitle" = "Language, appearance, privacy, and account tools.";
-"user_menu_support_subtitle" = "Contact Pure Pets technical support.";
+"user_menu_support_subtitle" = "Ask PURA or talk to the support team.";
 "user_menu_logout_subtitle" = "Leave this account on this device.";
 "a11y_tab_user_menu" = "User menu tab";
 "a11y_tab_user_menu_hint" = "Open profile, orders, settings, and support";
@@ -7091,3 +7097,22 @@
 "SearchDockPetParasiteFormat" = "Parasite care for %@";
 "SearchDockPetForSaleFormat" = "Pets for sale: %@";
 "SearchDockScopePetFormat" = "%@ · %@";
+
+/* General support */
+"support_hub_title" = "Support";
+"support_hub_heading" = "How can we help?";
+"support_hub_intro" = "Write a question or open your chat with the team right away.";
+"support_hub_question" = "Your question (optional)";
+"support_hub_topic" = "Topic · %@";
+"support_hub_general" = "General help";
+"support_hub_app" = "Using the app";
+"support_hub_account" = "My account";
+"support_hub_feedback" = "Feedback";
+"support_hub_team" = "Open team chat";
+"support_hub_pura" = "Ask PURA · AI assistant";
+"support_hub_orders" = "Help with an order";
+"support_hub_contact" = "Contact & directions";
+"support_hub_opening" = "Opening chat…";
+"support_hub_notice" = "You can edit your question in chat. Nothing is sent until you tap Send.";
+"support_hub_review" = "Review with the support team";
+"support_hub_review_hint" = "Review your question before sending. Your PURA conversation stays private.";

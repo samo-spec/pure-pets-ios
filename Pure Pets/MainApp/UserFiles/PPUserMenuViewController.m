@@ -18,7 +18,7 @@
 #import "OrderHistoryViewController.h"
 #import "PurchasedItemsViewController.h"
 #import "MyItemsViewController.h"
-#import "CompanyLocationVC.h"
+#import "PPGeneralSupportViewController.h"
 #import "LeaveFeedbackViewController.h"
 #import "MainController.h"
 #import "PPUserSigningManager.h"
@@ -286,7 +286,8 @@
             break;
         }
         case PPUserMenuActionTypeSupport: {
-            CompanyLocationVC *vc = [CompanyLocationVC new];
+            PPGeneralSupportViewController *vc = [PPGeneralSupportViewController new];
+            vc.hidesBottomBarWhenPushed = YES;
             [self.navigationController pushViewController:vc animated:YES];
             break;
         }

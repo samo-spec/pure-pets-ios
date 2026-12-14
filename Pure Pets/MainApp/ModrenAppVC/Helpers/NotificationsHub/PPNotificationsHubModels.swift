@@ -165,6 +165,14 @@ enum PPNotificationsInboxState: Equatable {
     case error
 }
 
+enum PPHubNotificationDestination {
+    case community(route: String, applicationID: String)
+    case chat(threadID: String)
+    case chats
+    case order(orderID: String)
+    case unavailable
+}
+
 // MARK: - Payload normalisation
 
 /// Direct port of the `PPHub*` file-static helpers. Keeping them in one
@@ -229,6 +237,31 @@ enum PPHubPayload {
         return ""
     }
 
+    private static func payloadLayers(_ payload: [String: Any]) -> [[String: Any]] {
+        let safePayload = safeDictionary(payload)
+        return [
+            safePayload,
+            safeDictionary(safePayload["meta"]),
+            safeDictionary(safePayload["data"])
+        ]
+    }
+
+    static func firstStringAcrossPayload(_ payload: [String: Any], keys: [String]) -> String {
+        for source in payloadLayers(payload) {
+            let value = firstString(in: source, keys: keys)
+            if !value.isEmpty { return value }
+        }
+        return ""
+    }
+
+    static func firstScalarAcrossPayload(_ payload: [String: Any], keys: [String]) -> String {
+        for source in payloadLayers(payload) {
+            let value = firstScalar(in: source, keys: keys)
+            if !value.isEmpty { return value }
+        }
+        return ""
+    }
+
     static func stringEquals(_ lhs: String?, _ rhs: String) -> Bool {
         trimmed(lhs).compare(trimmed(rhs), options: .caseInsensitive) == .orderedSame
     }
@@ -240,19 +273,132 @@ enum PPHubPayload {
     // MARK: Identifiers
 
     static func orderID(from payload: [String: Any]) -> String {
-        let safePayload = safeDictionary(payload)
-        let meta = safeDictionary(safePayload["meta"])
-        let keys = ["orderId", "orderID", "parentOrderId", "parentOrderID"]
-        let orderID = firstScalar(in: safePayload, keys: keys)
-        if orderID.isEmpty {
-            return firstScalar(in: meta, keys: keys)
-        }
-        return orderID
+        firstScalarAcrossPayload(
+            payload,
+            keys: ["orderId", "orderID", "parentOrderId", "parentOrderID"]
+        )
     }
 
     static func threadID(from payload: [String: Any]) -> String {
-        let value = trimmed(payload["threadID"])
-        return value.isEmpty ? trimmed(payload["threadId"]) : value
+        firstScalarAcrossPayload(
+            payload,
+            keys: ["conversationId", "conversationID", "threadID", "threadId", "chatId", "chatID"]
+        )
+    }
+
+    static func routeValue(from payload: [String: Any]) -> String {
+        firstStringAcrossPayload(payload, keys: ["route"]).lowercased()
+    }
+
+    static func applicationID(from payload: [String: Any]) -> String {
+        firstScalarAcrossPayload(payload, keys: ["applicationId", "applicationID"])
+    }
+
+    /// The Objective-C chat router reads the root payload and meta, but not
+    /// the nested data dictionary. Flatten only known routing fields so an
+    /// inbox tap follows the same conversation ID precedence as AppDelegate.
+    static func chatRoutingPayload(from payload: [String: Any]) -> [String: Any] {
+        var normalized = payload
+        let data = safeDictionary(payload["data"])
+        let routingKeys = [
+            "conversationId", "conversationID", "threadID", "threadId", "chatId", "chatID",
+            "type", "notificationType", "eventType", "route"
+        ]
+        for key in routingKeys where scalarString(normalized[key]).isEmpty {
+            if let value = data[key] {
+                normalized[key] = value
+            }
+        }
+
+        // Canonicalize to the exact ID selected by the inbox's root -> meta -> data precedence.
+        let resolvedThreadID = threadID(from: payload)
+        if !resolvedThreadID.isEmpty {
+            normalized["conversationId"] = resolvedThreadID
+        }
+        return normalized
+    }
+
+    static func isChatNotification(
+        _ payload: [String: Any],
+        title: String = "",
+        body: String = ""
+    ) -> Bool {
+        let typeCandidates = notificationTypeCandidates(payload)
+        let hasChatType = typeCandidates.contains { $0 == "chat" || $0.hasPrefix("chat_") }
+        let route = routeValue(from: payload)
+        if !threadID(from: payload).isEmpty || hasChatType || route == "chat" {
+            return true
+        }
+
+        let orderPrefixes = [
+            "order", "customer_order", "customer_payment",
+            "customer_delivery", "customer_fulfillment", "customer_stock"
+        ]
+        let hasOrderType = typeCandidates.contains { candidate in
+            orderPrefixes.contains(where: { candidate.hasPrefix($0) })
+        }
+        let hasCommunityType = typeCandidates.contains("community")
+        if !orderID(from: payload).isEmpty
+            || hasOrderType
+            || hasCommunityType
+            || route == "order"
+            || route == "orders"
+            || route.hasPrefix("order_details")
+            || route == "community"
+            || route.hasPrefix("community/") {
+            return false
+        }
+
+        let localizedChatCopy = [
+            "New Message", "New message", "رسالة جديدة",
+            PPHubText("New Message"), PPHubText("NewMessage")
+        ]
+        if localizedChatCopy.contains(where: { stringEquals(title, $0) }) {
+            return true
+        }
+        return title.isEmpty && localizedChatCopy.contains(where: { stringEquals(body, $0) })
+    }
+
+    static func isOrderNotification(_ payload: [String: Any]) -> Bool {
+        let route = routeValue(from: payload)
+        let orderPrefixes = [
+            "order", "customer_order", "customer_payment",
+            "customer_delivery", "customer_fulfillment", "customer_stock"
+        ]
+        let hasOrderType = notificationTypeCandidates(payload).contains { candidate in
+            orderPrefixes.contains(where: { candidate.hasPrefix($0) })
+        }
+        return !orderID(from: payload).isEmpty
+            || hasOrderType
+            || route == "order"
+            || route == "orders"
+            || route.hasPrefix("order_details")
+    }
+
+    static func destination(
+        for payload: [String: Any],
+        title: String,
+        subtitle: String
+    ) -> PPHubNotificationDestination {
+        let route = routeValue(from: payload)
+        let hasCommunityType = notificationTypeCandidates(payload).contains("community")
+        let normalizedRoute = route.isEmpty && hasCommunityType ? "community" : route
+
+        if normalizedRoute == "community" || normalizedRoute.hasPrefix("community/") {
+            return .community(route: normalizedRoute, applicationID: applicationID(from: payload))
+        }
+
+        if isChatNotification(payload, title: title, body: subtitle) {
+            let threadID = threadID(from: payload)
+            return threadID.isEmpty ? .chats : .chat(threadID: threadID)
+        }
+
+        if isOrderNotification(payload) {
+            let orderID = orderID(from: payload)
+            return orderID.isEmpty ? .unavailable : .order(orderID: orderID)
+        }
+
+        return .unavailable
     }
 
     // MARK: Localised value lookup
@@ -279,18 +425,20 @@ enum PPHubPayload {
     // MARK: Audience filtering
 
     /// Pro/driver-only traffic must never surface in the consumer inbox.
+    /// Audience and target-app fields may be nested in meta or data.
     static func isProviderOnlyNotification(_ payload: [String: Any]) -> Bool {
-        let safePayload = safeDictionary(payload)
-        let type = firstString(in: safePayload, keys: ["notificationType", "type"]).lowercased()
-        let route = trimmed(safePayload["route"]).lowercased()
-        let targetAppID = firstString(in: safePayload, keys: ["targetApp", "targetAppId", "appId"]).lowercased()
-        let audience = trimmed(safePayload["audience"]).lowercased()
-        let customerOrderID = orderID(from: safePayload)
+        let route = routeValue(from: payload)
+        let typeValues = notificationTypeCandidates(payload)
+        let targetAppID = firstStringAcrossPayload(
+            payload,
+            keys: ["targetApp", "targetAppId", "appId"]
+        ).lowercased()
+        let audience = firstStringAcrossPayload(payload, keys: ["audience"]).lowercased()
+        let customerOrderID = orderID(from: payload)
 
         return targetAppID == "pro_ios"
             || audience == "delivery_providers"
-            || type.hasPrefix("drivers_delivery_")
-            || type == "provider_new_fulfillment"
+            || typeValues.contains(where: { $0.hasPrefix("drivers_delivery_") || $0 == "provider_new_fulfillment" })
             || (route == "fulfillment_order" && customerOrderID.isEmpty)
     }
 
@@ -325,17 +473,18 @@ enum PPHubPayload {
         return "#\(safeReference)"
     }
 
+    static func bidiIsolate(_ value: String) -> String {
+        let safeValue = trimmed(value)
+        guard !safeValue.isEmpty else { return "" }
+        return "\u{2068}\(safeValue)\u{2069}"
+    }
+
     static func orderReference(fromPayload payload: [String: Any], meta: [String: Any]) -> String {
-        var reference = firstScalar(
-            in: meta,
-            keys: ["orderReference", "orderNumber", "parentOrderNumber", "orderId", "parentOrderId"]
-        )
-        if reference.isEmpty {
-            reference = firstScalar(
-                in: payload,
-                keys: ["orderReference", "orderNumber", "orderId", "parentOrderNumber", "parentOrderId"]
-            )
-        }
+        let keys = ["orderReference", "orderNumber", "parentOrderNumber", "orderId", "orderID", "parentOrderId", "parentOrderID"]
+        let metadataReference = firstScalar(in: meta, keys: keys)
+        let reference = metadataReference.isEmpty
+            ? firstScalarAcrossPayload(payload, keys: keys)
+            : metadataReference
         return displayOrderReference(reference)
     }
 
@@ -369,95 +518,153 @@ enum PPHubPayload {
 
     // MARK: Type & status
 
-    static func notificationType(_ payload: [String: Any], _ meta: [String: Any]) -> String {
-        var type = firstString(in: payload, keys: ["notificationType", "type", "key", "eventKey", "route"])
-        if type.isEmpty {
-            type = firstString(in: meta, keys: ["notificationType", "type", "key", "eventKey", "route"])
+    private static func notificationTypeCandidates(_ payload: [String: Any]) -> [String] {
+        let keys = ["notificationType", "type", "key", "eventKey", "eventType"]
+        var candidates: [String] = []
+        for source in payloadLayers(payload) {
+            for key in keys {
+                let rawValue = firstString(in: source, keys: [key])
+                let normalized = rawValue
+                    .lowercased()
+                    .replacingOccurrences(of: ".", with: "_")
+                    .replacingOccurrences(of: "-", with: "_")
+                if !normalized.isEmpty, !candidates.contains(normalized) {
+                    candidates.append(normalized)
+                }
+            }
         }
-        return type.lowercased()
+        return candidates
+    }
+
+    static func notificationType(_ payload: [String: Any], _ meta: [String: Any]) -> String {
+        let candidates = notificationTypeCandidates(payload)
+        let genericTypes = ["notification", "update", "system", "general", "app_notification"]
+        return candidates.first(where: { !genericTypes.contains($0) })
+            ?? candidates.first
+            ?? routeValue(from: payload)
     }
 
     static func notificationStatus(_ payload: [String: Any], _ meta: [String: Any]) -> String {
-        var status = firstString(
-            in: payload,
-            keys: ["status", "fulfillmentStatus", "toStatus", "paymentStatus", "deliveryStatus"]
+        firstStringAcrossPayload(
+            payload,
+            keys: ["status", "fulfillmentStatus", "toStatus", "paymentStatus", "deliveryStatus", "eventStatus"]
         )
-        if status.isEmpty {
-            status = firstString(
-                in: meta,
-                keys: ["status", "fulfillmentStatus", "toStatus", "paymentStatus", "deliveryStatus"]
-            )
-        }
-        return status.lowercased()
+        .lowercased()
+        .replacingOccurrences(of: ".", with: "_")
+        .replacingOccurrences(of: "-", with: "_")
     }
 
     private static func isOrderStatusType(_ type: String) -> Bool {
-        type == "order_status" || (type.hasPrefix("order") && type != "order_payment_status")
+        type == "order_status"
+            || type == "customer_order_status"
+            || type == "customer_payment_status"
+            || (type.hasPrefix("order") && type != "order_payment_status")
+    }
+
+    private static func orderFulfillmentSuffix(type: String, status: String) -> String {
+        let supported = [
+            "accepted", "rejected", "preparing", "ready", "delivery_requested",
+            "delivery_assigned", "awaiting_handover", "handed_over", "completed",
+            "cancelled", "failed", "returned"
+        ]
+
+        for prefix in ["order_fulfillment_", "customer_fulfillment_"] where type.hasPrefix(prefix) {
+            let suffix = String(type.dropFirst(prefix.count))
+            if supported.contains(suffix) { return suffix }
+        }
+
+        if type == "order_fulfillment"
+            || type == "customer_fulfillment"
+            || type == "customer_fulfillment_status" {
+            return supported.contains(status) ? status : ""
+        }
+        return ""
+    }
+
+    static func orderFulfillmentTitleKey(type: String, status: String) -> String {
+        let suffix = orderFulfillmentSuffix(type: type, status: status)
+        return suffix.isEmpty ? "" : "notifications_inbox_order_fulfillment_\(suffix)_title"
+    }
+
+    static func orderFulfillmentBodyKey(type: String, status: String) -> String {
+        let suffix = orderFulfillmentSuffix(type: type, status: status)
+        return suffix.isEmpty ? "" : "notifications_inbox_order_fulfillment_\(suffix)_body"
     }
 
     // MARK: Customer delivery keys
 
-    static func customerDeliveryTitleKey(type: String, rawTitle: String, rawBody: String) -> String {
-        if type == "customer_delivery_requested" || stringEquals(rawTitle, "Your Order Is Ready") {
+    static func customerDeliveryTitleKey(
+        type: String,
+        rawTitle: String,
+        rawBody: String,
+        status: String = ""
+    ) -> String {
+        let eventType = (type == "customer_delivery" || type == "customer_delivery_status") && !status.isEmpty
+            ? "customer_delivery_\(status)"
+            : type
+        if eventType == "customer_delivery_requested" || stringEquals(rawTitle, "Your Order Is Ready") {
             return "notifications_inbox_customer_delivery_requested_title"
         }
-        if type == "customer_delivery_assigned" || stringEquals(rawTitle, "Delivery Partner Assigned") {
+        if eventType == "customer_delivery_assigned" || stringEquals(rawTitle, "Delivery Partner Assigned") {
             return "notifications_inbox_customer_delivery_assigned_title"
         }
-        if type == "customer_delivery_on_the_way" || stringEquals(rawTitle, "Your Order Is On the Way") {
+        if eventType == "customer_delivery_on_the_way" || stringEquals(rawTitle, "Your Order Is On the Way") {
             return "notifications_inbox_customer_delivery_on_the_way_title"
         }
-        if type == "customer_delivery_delivered" || stringEquals(rawTitle, "Order Delivered") {
+        if eventType == "customer_delivery_delivered" || stringEquals(rawTitle, "Order Delivered") {
             return "notifications_inbox_customer_delivery_delivered_title"
         }
-        if type == "customer_delivery_completed" || stringEquals(rawTitle, "Order Completed") {
+        if eventType == "customer_delivery_completed" || stringEquals(rawTitle, "Order Completed") {
             return "notifications_inbox_customer_delivery_completed_title"
         }
-        if type == "customer_delivery_cancelled"
+        if eventType == "customer_delivery_cancelled"
             || stringEquals(rawBody, "The delivery for your order has been cancelled. Please contact support if you need assistance.") {
             return "notifications_inbox_customer_delivery_update_title"
         }
-        if type == "customer_delivery_failed"
+        if eventType == "customer_delivery_failed"
             || stringEquals(rawBody, "We were unable to complete your delivery. Our team will review the order and update you shortly.") {
             return "notifications_inbox_customer_delivery_update_title"
         }
-        if type == "customer_delivery_delayed"
+        if eventType == "customer_delivery_delayed"
             || stringEquals(rawBody, "Your delivery needs a little more time. Our team is reviewing the order and will update you shortly.") {
             return "notifications_inbox_customer_delivery_update_title"
         }
         return ""
     }
 
-    static func customerDeliveryBodyKey(type: String, rawBody: String) -> String {
-        if type == "customer_delivery_requested"
+    static func customerDeliveryBodyKey(type: String, rawBody: String, status: String = "") -> String {
+        let eventType = (type == "customer_delivery" || type == "customer_delivery_status") && !status.isEmpty
+            ? "customer_delivery_\(status)"
+            : type
+        if eventType == "customer_delivery_requested"
             || stringEquals(rawBody, "Your order is packed and ready for shipment. A delivery partner will be assigned shortly.") {
             return "notifications_inbox_customer_delivery_requested_body"
         }
-        if type == "customer_delivery_assigned"
+        if eventType == "customer_delivery_assigned"
             || stringEquals(rawBody, "A delivery partner has been assigned to your order and will collect it shortly.") {
             return "notifications_inbox_customer_delivery_assigned_body"
         }
-        if type == "customer_delivery_on_the_way"
+        if eventType == "customer_delivery_on_the_way"
             || stringEquals(rawBody, "Your order has been collected and is now on its way to you.") {
             return "notifications_inbox_customer_delivery_on_the_way_body"
         }
-        if type == "customer_delivery_delivered"
+        if eventType == "customer_delivery_delivered"
             || stringEquals(rawBody, "Your order has been delivered successfully. Thank you for choosing Pure Pets.") {
             return "notifications_inbox_customer_delivery_delivered_body"
         }
-        if type == "customer_delivery_completed"
+        if eventType == "customer_delivery_completed"
             || stringEquals(rawBody, "Your order has been completed successfully. Thank you for shopping with Pure Pets.") {
             return "notifications_inbox_customer_delivery_completed_body"
         }
-        if type == "customer_delivery_cancelled"
+        if eventType == "customer_delivery_cancelled"
             || stringEquals(rawBody, "The delivery for your order has been cancelled. Please contact support if you need assistance.") {
             return "notifications_inbox_customer_delivery_cancelled_body"
         }
-        if type == "customer_delivery_failed"
+        if eventType == "customer_delivery_failed"
             || stringEquals(rawBody, "We were unable to complete your delivery. Our team will review the order and update you shortly.") {
             return "notifications_inbox_customer_delivery_failed_body"
         }
-        if type == "customer_delivery_delayed"
+        if eventType == "customer_delivery_delayed"
             || stringEquals(rawBody, "Your delivery needs a little more time. Our team is reviewing the order and will update you shortly.") {
             return "notifications_inbox_customer_delivery_delayed_body"
         }
@@ -540,21 +747,21 @@ enum PPHubPayload {
     static func localizedTitle(rawTitle: String, rawBody: String, payload: [String: Any]) -> String {
         let safePayload = safeDictionary(payload)
         let meta = safeDictionary(safePayload["meta"])
+        let data = safeDictionary(safePayload["data"])
         let type = notificationType(safePayload, meta)
         let status = notificationStatus(safePayload, meta)
 
-        var titleKey = firstString(in: safePayload, keys: ["titleLocalizationKey", "titleKey", "titleLocKey"])
-        if titleKey.isEmpty {
-            titleKey = firstString(in: meta, keys: ["titleLocalizationKey", "titleKey", "titleLocKey"])
-        }
+        let titleKey = firstStringAcrossPayload(
+            safePayload,
+            keys: ["titleLocalizationKey", "titleKey", "titleLocKey"]
+        )
         if !titleKey.isEmpty { return PPHubText(titleKey) }
 
         let arKeys = ["titleAr", "title_ar", "arTitle", "titleArabic", "title_arabic"]
         let enKeys = ["titleEn", "title_en", "enTitle", "titleEnglish", "title_english"]
         var localized = localizedValue(in: safePayload, arKeys: arKeys, enKeys: enKeys)
-        if localized.isEmpty {
-            localized = localizedValue(in: meta, arKeys: arKeys, enKeys: enKeys)
-        }
+        if localized.isEmpty { localized = localizedValue(in: meta, arKeys: arKeys, enKeys: enKeys) }
+        if localized.isEmpty { localized = localizedValue(in: data, arKeys: arKeys, enKeys: enKeys) }
         if !localized.isEmpty { return localized }
 
         for key in ["localizedTitle", "titleLocalized", "titleI18n", "title_i18n", "titleMap"] {
@@ -562,10 +769,29 @@ enum PPHubPayload {
             if !localized.isEmpty { return localized }
             localized = localizedNestedValue(meta[key])
             if !localized.isEmpty { return localized }
+            localized = localizedNestedValue(data[key])
+            if !localized.isEmpty { return localized }
         }
 
-        let customerDeliveryKey = customerDeliveryTitleKey(type: type, rawTitle: rawTitle, rawBody: rawBody)
+        let genericChatCopy = [
+            "New Message", "New message", "رسالة جديدة",
+            PPHubText("New Message"), PPHubText("NewMessage")
+        ]
+        let hasGenericChatTitle = rawTitle.isEmpty || genericChatCopy.contains { stringEquals(rawTitle, $0) }
+        if isChatNotification(safePayload, title: rawTitle, body: rawBody), hasGenericChatTitle {
+            return PPHubText("notifications_inbox_chat_new_message_title")
+        }
+
+        let customerDeliveryKey = customerDeliveryTitleKey(
+            type: type,
+            rawTitle: rawTitle,
+            rawBody: rawBody,
+            status: status
+        )
         if !customerDeliveryKey.isEmpty { return PPHubText(customerDeliveryKey) }
+
+        let fulfillmentKey = orderFulfillmentTitleKey(type: type, status: status)
+        if !fulfillmentKey.isEmpty { return PPHubText(fulfillmentKey) }
 
         let orderStatusKey = orderStatusTitleKey(type: type, status: status, rawTitle: rawTitle)
         if !orderStatusKey.isEmpty { return PPHubText(orderStatusKey) }
@@ -586,19 +812,14 @@ enum PPHubPayload {
             || type == "fulfillment_order"
             || status == "new_request"
             || stringHasPrefix(rawTitle, "New Order ") {
-            var orderReference = firstScalar(
-                in: meta,
+            var orderReference = firstScalarAcrossPayload(
+                safePayload,
                 keys: ["orderNumber", "parentOrderNumber", "orderReference", "orderId", "parentOrderId"]
             )
-            if orderReference.isEmpty {
-                orderReference = firstScalar(in: safePayload, keys: ["orderNumber", "orderReference", "orderId"])
-            }
-            if orderReference.isEmpty {
-                orderReference = self.orderReference(fromTitle: rawTitle)
-            }
+            if orderReference.isEmpty { orderReference = self.orderReference(fromTitle: rawTitle) }
             return orderReference.isEmpty
                 ? PPHubText("notifications_inbox_new_order_title")
-                : PPHubFormat("notifications_inbox_new_order_title_format", orderReference)
+                : PPHubFormat("notifications_inbox_new_order_title_format", bidiIsolate(orderReference))
         }
 
         return trimmed(rawTitle)
@@ -607,21 +828,21 @@ enum PPHubPayload {
     static func localizedBody(rawBody: String, rawTitle: String, payload: [String: Any]) -> String {
         let safePayload = safeDictionary(payload)
         let meta = safeDictionary(safePayload["meta"])
+        let data = safeDictionary(safePayload["data"])
         let type = notificationType(safePayload, meta)
         let status = notificationStatus(safePayload, meta)
 
-        var bodyKey = firstString(in: safePayload, keys: ["bodyLocalizationKey", "bodyKey", "bodyLocKey"])
-        if bodyKey.isEmpty {
-            bodyKey = firstString(in: meta, keys: ["bodyLocalizationKey", "bodyKey", "bodyLocKey"])
-        }
+        let bodyKey = firstStringAcrossPayload(
+            safePayload,
+            keys: ["bodyLocalizationKey", "bodyKey", "bodyLocKey"]
+        )
         if !bodyKey.isEmpty { return PPHubText(bodyKey) }
 
         let arKeys = ["bodyAr", "body_ar", "arBody", "bodyArabic", "body_arabic", "messageAr", "message_ar"]
         let enKeys = ["bodyEn", "body_en", "enBody", "bodyEnglish", "body_english", "messageEn", "message_en"]
         var localized = localizedValue(in: safePayload, arKeys: arKeys, enKeys: enKeys)
-        if localized.isEmpty {
-            localized = localizedValue(in: meta, arKeys: arKeys, enKeys: enKeys)
-        }
+        if localized.isEmpty { localized = localizedValue(in: meta, arKeys: arKeys, enKeys: enKeys) }
+        if localized.isEmpty { localized = localizedValue(in: data, arKeys: arKeys, enKeys: enKeys) }
         if !localized.isEmpty { return localized }
 
         for key in ["localizedBody", "bodyLocalized", "bodyI18n", "body_i18n", "bodyMap"] {
@@ -629,10 +850,24 @@ enum PPHubPayload {
             if !localized.isEmpty { return localized }
             localized = localizedNestedValue(meta[key])
             if !localized.isEmpty { return localized }
+            localized = localizedNestedValue(data[key])
+            if !localized.isEmpty { return localized }
         }
 
-        let customerDeliveryKey = customerDeliveryBodyKey(type: type, rawBody: rawBody)
+        let genericChatCopy = [
+            "New Message", "New message", "رسالة جديدة",
+            PPHubText("New Message"), PPHubText("NewMessage")
+        ]
+        let hasGenericChatBody = rawBody.isEmpty || genericChatCopy.contains { stringEquals(rawBody, $0) }
+        if isChatNotification(safePayload, title: rawTitle, body: rawBody), hasGenericChatBody {
+            return PPHubText("notifications_inbox_chat_new_message_body")
+        }
+
+        let customerDeliveryKey = customerDeliveryBodyKey(type: type, rawBody: rawBody, status: status)
         if !customerDeliveryKey.isEmpty { return PPHubText(customerDeliveryKey) }
+
+        let fulfillmentKey = orderFulfillmentBodyKey(type: type, status: status)
+        if !fulfillmentKey.isEmpty { return PPHubText(fulfillmentKey) }
 
         let orderFormatKey = orderStatusBodyFormatKey(
             type: type,
@@ -644,7 +879,7 @@ enum PPHubPayload {
             var reference = orderReference(fromPayload: safePayload, meta: meta)
             if reference.isEmpty { reference = orderReference(fromBody: rawBody) }
             if reference.isEmpty { reference = PPHubText("notifications_inbox_order_reference_fallback") }
-            return PPHubFormat(orderFormatKey, reference)
+            return PPHubFormat(orderFormatKey, bidiIsolate(reference))
         }
 
         if type == "drivers_delivery_requested"
@@ -665,21 +900,9 @@ enum PPHubPayload {
             || type == "fulfillment_order"
             || status == "new_request"
             || stringHasPrefix(rawTitle, "New Order ") {
-            var itemCount = firstScalar(in: meta, keys: ["itemCount", "itemsCount"])
-            var amount = firstScalar(in: meta, keys: ["subtotal", "amount", "total"])
-            var currency = firstScalar(in: meta, keys: ["currency"])
-
-            if itemCount.isEmpty || amount.isEmpty || currency.isEmpty {
-                if itemCount.isEmpty {
-                    itemCount = firstScalar(in: safePayload, keys: ["itemCount", "itemsCount"])
-                }
-                if amount.isEmpty {
-                    amount = firstScalar(in: safePayload, keys: ["subtotal", "amount", "total"])
-                }
-                if currency.isEmpty {
-                    currency = firstScalar(in: safePayload, keys: ["currency"])
-                }
-            }
+            var itemCount = firstScalarAcrossPayload(safePayload, keys: ["itemCount", "itemsCount"])
+            var amount = firstScalarAcrossPayload(safePayload, keys: ["subtotal", "amount", "total"])
+            var currency = firstScalarAcrossPayload(safePayload, keys: ["currency"])
 
             if itemCount.isEmpty || amount.isEmpty || currency.isEmpty,
                let parsed = parseOrderSummary(body: rawBody) {
@@ -691,9 +914,9 @@ enum PPHubPayload {
             if !itemCount.isEmpty, !amount.isEmpty, !currency.isEmpty {
                 return PPHubFormat(
                     "notifications_inbox_order_items_total_format",
-                    itemCount,
-                    amount,
-                    currency
+                    bidiIsolate(itemCount),
+                    bidiIsolate(amount),
+                    bidiIsolate(currency)
                 )
             }
         }
@@ -704,69 +927,96 @@ enum PPHubPayload {
     // MARK: Presentation
 
     static func categoryTitle(for payload: [String: Any]) -> String {
-        let meta = safeDictionary(payload["meta"])
-        let type = notificationType(payload, meta)
-        let thread = threadID(from: payload)
-        let order = orderID(from: payload)
-        let route = firstString(in: payload, keys: ["route"]).lowercased().isEmpty
-            ? firstString(in: meta, keys: ["route"]).lowercased()
-            : firstString(in: payload, keys: ["route"]).lowercased()
+        let rawTitle = firstStringAcrossPayload(
+            payload,
+            keys: ["title", "titleEn", "titleAr", "localizedTitle"]
+        )
+        let rawBody = firstStringAcrossPayload(
+            payload,
+            keys: ["body", "message", "bodyEn", "bodyAr", "localizedBody"]
+        )
+        let route = routeValue(from: payload)
+        let hasCommunityType = notificationTypeCandidates(payload).contains("community")
 
-        if route == "community" || route.hasPrefix("community/") { return PPHubText("community_title") }
-        if !thread.isEmpty || type == "chat" {
+        if route == "community" || route.hasPrefix("community/") || hasCommunityType {
+            return PPHubText("community_title")
+        }
+        if isChatNotification(payload, title: rawTitle, body: rawBody) {
             return PPHubText("notifications_inbox_category_chat")
         }
-        if !order.isEmpty || type.hasPrefix("order") {
+        if isOrderNotification(payload) {
             return PPHubText("notifications_inbox_category_orders")
         }
         return PPHubText("notifications_inbox_category_updates")
     }
 
     static func accentColor(for payload: [String: Any]) -> Color {
-        let meta = safeDictionary(payload["meta"])
-        let type = notificationType(payload, meta)
-        let status = notificationStatus(payload, meta)
-        let thread = threadID(from: payload)
-        let route = firstString(in: payload, keys: ["route"]).lowercased().isEmpty
-            ? firstString(in: meta, keys: ["route"]).lowercased()
-            : firstString(in: payload, keys: ["route"]).lowercased()
+        let type = notificationType(payload, safeDictionary(payload["meta"]))
+        let status = notificationStatus(payload, safeDictionary(payload["meta"]))
+        let route = routeValue(from: payload)
+        let rawTitle = firstStringAcrossPayload(payload, keys: ["title", "titleEn", "titleAr"])
+        let rawBody = firstStringAcrossPayload(payload, keys: ["body", "message", "bodyEn", "bodyAr"])
+        let semanticState = status.isEmpty ? type : "\(type)_\(status)"
+        let hasCommunityType = notificationTypeCandidates(payload).contains("community")
 
-        if route == "community" || route.hasPrefix("community/") { return .ppAdoptionAccent }
-        if !thread.isEmpty || type == "chat" {
+        if route == "community" || route.hasPrefix("community/") || hasCommunityType {
+            return .ppAdoptionAccent
+        }
+        if isChatNotification(payload, title: rawTitle, body: rawBody) {
             return Color(uiColor: GM.appPrimaryColor())
         }
-        if status.contains("deliver") || status.contains("paid") {
+        if semanticState.contains("fail")
+            || semanticState.contains("cancel")
+            || semanticState.contains("reject") {
+            return .ppError
+        }
+        if semanticState.contains("delivered")
+            || semanticState.contains("paid")
+            || semanticState.contains("completed")
+            || semanticState.contains("accepted") {
             return .ppSuccess
         }
-        if status.contains("ship") {
+        if semanticState.contains("ship")
+            || semanticState.contains("on_the_way")
+            || semanticState.contains("handed_over")
+            || semanticState.contains("delivery_assigned") {
             return .ppInfo
-        }
-        if status.contains("fail") || status.contains("cancel") {
-            return .ppError
         }
         return .ppWarning
     }
 
     static func symbolName(for payload: [String: Any]) -> String {
-        let meta = safeDictionary(payload["meta"])
-        let type = notificationType(payload, meta)
-        let thread = threadID(from: payload)
-        let order = orderID(from: payload)
-        let status = notificationStatus(payload, meta)
-        let route = firstString(in: payload, keys: ["route"]).lowercased().isEmpty
-            ? firstString(in: meta, keys: ["route"]).lowercased()
-            : firstString(in: payload, keys: ["route"]).lowercased()
+        let type = notificationType(payload, safeDictionary(payload["meta"]))
+        let status = notificationStatus(payload, safeDictionary(payload["meta"]))
+        let route = routeValue(from: payload)
+        let rawTitle = firstStringAcrossPayload(payload, keys: ["title", "titleEn", "titleAr"])
+        let rawBody = firstStringAcrossPayload(payload, keys: ["body", "message", "bodyEn", "bodyAr"])
+        let semanticState = status.isEmpty ? type : "\(type)_\(status)"
+        let hasCommunityType = notificationTypeCandidates(payload).contains("community")
 
-        if route == "community" || route.hasPrefix("community/") { return "pawprint.fill" }
-        if !thread.isEmpty || type == "chat" {
-            return "ellipsis.message.fill"
+        if route == "community" || route.hasPrefix("community/") || hasCommunityType {
+            return "pawprint.fill"
         }
-        if !order.isEmpty || type.hasPrefix("order") {
-            if status.contains("deliver") { return "checkmark.seal.fill" }
-            if status.contains("ship") { return "shippingbox.fill" }
-            if status.contains("fail") || status.contains("cancel") { return "xmark.octagon.fill" }
-            return "bag.fill.badge.plus"
+        if isChatNotification(payload, title: rawTitle, body: rawBody) { return "ellipsis.message.fill" }
+        if semanticState.contains("fail")
+            || semanticState.contains("cancel")
+            || semanticState.contains("reject") {
+            return "xmark.octagon.fill"
         }
+        if semanticState.contains("delivered")
+            || semanticState.contains("paid")
+            || semanticState.contains("completed")
+            || semanticState.contains("accepted") {
+            return "checkmark.seal.fill"
+        }
+        if semanticState.contains("ship")
+            || semanticState.contains("on_the_way")
+            || semanticState.contains("handed_over")
+            || semanticState.contains("delivery_assigned")
+            || semanticState.contains("delivery_requested") {
+            return "shippingbox.fill"
+        }
+        if isOrderNotification(payload) { return "bag.fill.badge.plus" }
         return "bell.badge.fill"
     }
 }

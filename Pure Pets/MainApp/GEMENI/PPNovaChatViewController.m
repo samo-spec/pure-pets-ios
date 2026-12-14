@@ -4,6 +4,7 @@
 //
 
 #import "PPNovaChatViewController.h"
+#import "PPDesignTokens.h"
 #import "PPBackgroundView.h"
 #import "ChatMessageModel.h"
 #import "PPAgentClient.h"
@@ -815,6 +816,11 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 @property (nonatomic, assign) BOOL smartSuggestionPickerVisible;
 @property (nonatomic, assign) BOOL novaInputHasText;
 @property (nonatomic, copy, nullable) NSString *initialDraftText;
+@property (nonatomic, copy, nullable) void (^supportReview)(NSString *question);
+@property (nonatomic, copy, nullable) NSString *supportLastQuestion;
+@property (nonatomic, copy, nullable) NSString *supportInputText;
+@property (nonatomic, copy, nullable) NSString *supportOwnerID;
+@property (nonatomic, strong, nullable) FIRAuthStateDidChangeListenerHandle supportAuthHandle;
 @property (nonatomic, assign) BOOL didApplyInitialDraft;
 @property (nonatomic, assign) BOOL didFocusInitialDraft;
 @property (nonatomic, strong) UIVisualEffectView *smartSuggestionPickerView;
@@ -955,8 +961,18 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 
 + (void)presentNovaFromViewController:(UIViewController *)presentingVC
                          initialDraft:(NSString *)initialDraft {
+    [self presentNovaFromViewController:presentingVC initialDraft:initialDraft supportReview:nil];
+}
+
++ (void)presentNovaFromViewController:(UIViewController *)presentingVC
+                         initialDraft:(NSString *)initialDraft
+                        supportReview:(void (^ _Nullable)(NSString *question))review {
     PPNovaChatViewController *novaVC = [[PPNovaChatViewController alloc] init];
     novaVC.initialDraftText = [initialDraft copy];
+    if (review) {
+        novaVC.supportReview = review;
+        novaVC.supportOwnerID = [FIRAuth auth].currentUser.uid;
+    }
     novaVC.modalInPresentation = YES;
     if (@available(iOS 15.0, *)) {
         novaVC.modalPresentationStyle = UIModalPresentationFullScreen;
@@ -996,6 +1012,20 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.useSwiftUIInputBar = YES;
+    if (self.supportReview) {
+        __weak typeof(self) weakSupport = self;
+        self.supportAuthHandle = [[FIRAuth auth] addAuthStateDidChangeListener:^(FIRAuth *auth, FIRUser *user) {
+            __strong typeof(weakSupport) session = weakSupport;
+            if (!session || session.isBeingDismissed || [session.supportOwnerID isEqualToString:user.uid]) return;
+            session.supportReview = nil;
+            session.supportLastQuestion = nil;
+            session.supportInputText = nil;
+            session.initialDraftText = nil;
+            session.swiftUIInputVC.draftText = @"";
+            [session.inputbar clearText];
+            [session.presentingViewController dismissViewControllerAnimated:NO completion:nil];
+        }];
+    }
 
     // Stable sessionId per chat — reuse the last known session so the backend
     // Agent Runtime sees consistent conversation context. Only generate a new
@@ -1183,6 +1213,7 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 }
 
 - (void)dealloc {
+    if (_supportAuthHandle) [[FIRAuth auth] removeAuthStateDidChangeListener:_supportAuthHandle];
     [self.novaVoiceBridge cancelCurrentTurn];
     self.novaVoiceBridge.delegate = nil;
     self.novaVoiceBridge = nil;
@@ -6349,6 +6380,28 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     [self pp_dismissNova];
 }
 
+- (void)pp_reviewSupportQuestion:(UIButton *)sender {
+    if (!self.supportReview || self.isBeingDismissed || self.presentedViewController) return;
+    if (!self.supportOwnerID.length || ![self.supportOwnerID isEqualToString:[FIRAuth auth].currentUser.uid]) {
+        [self pp_dismissNova];
+        return;
+    }
+    // Only text typed or submitted in this presentation. Never read the transcript,
+    // a model response, session history or an internal structured action payload.
+    NSString *current = self.useSwiftUIInputBar ? self.swiftUIInputVC.draftText : self.supportInputText;
+    NSString *typed = [current stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSString *question = typed.length ? typed : (self.supportLastQuestion ?: @"");
+    if (question.length > 4000) {
+        [PPHUD showError:kLang(@"chat_message_too_long")];
+        return;
+    }
+    sender.enabled = NO;
+    void (^review)(NSString *) = self.supportReview;
+    self.supportReview = nil;
+    [self.view endEditing:YES];
+    [self dismissViewControllerAnimated:YES completion:^{ review(question); }];
+}
+
 - (void)pp_dismissNova {
     self.inputbar.hidden = YES;
     [self.view endEditing:YES];
@@ -7337,7 +7390,8 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     suggestionWidthConstraint.priority = 999.0;
     NSLayoutConstraint *suggestionMaxWidthConstraint = [suggestionView.widthAnchor constraintLessThanOrEqualToConstant:540.0];
 
-    self.emptyStateCenterYConstraint = [emptyView.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor constant:8.0];
+    NSLayoutYAxisAnchor *emptyCenter = self.supportReview ? self.tableView.centerYAnchor : self.view.centerYAnchor;
+    self.emptyStateCenterYConstraint = [emptyView.centerYAnchor constraintEqualToAnchor:emptyCenter constant:8.0];
 
     [NSLayoutConstraint activateConstraints:@[
         [emptyView.leadingAnchor constraintEqualToAnchor:self.view.layoutMarginsGuide.leadingAnchor constant:12.0],
@@ -8015,8 +8069,32 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
         [self.view bringSubviewToFront:self.swiftUIInputVC.view];
     }
 
+    NSLayoutYAxisAnchor *messagesTop = self.novaHeaderView.bottomAnchor;
+    if (self.supportReview) {
+        UIButton *review = [UIButton buttonWithType:UIButtonTypeSystem];
+        review.translatesAutoresizingMaskIntoConstraints = NO;
+        review.accessibilityIdentifier = @"support.pura.review";
+        [review setTitle:kLang(@"support_hub_review") forState:UIControlStateNormal];
+        review.accessibilityHint = kLang(@"support_hub_review_hint");
+        review.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleCallout]
+            scaledFontForFont:[GM boldFontWithSize:PPFontCallout] ?: [UIFont preferredFontForTextStyle:UIFontTextStyleCallout]];
+        review.titleLabel.adjustsFontForContentSizeCategory = YES;
+        review.titleLabel.numberOfLines = 0;
+        review.titleLabel.textAlignment = NSTextAlignmentCenter;
+        review.tintColor = UIColor.ppAccentText;
+        [review addTarget:self action:@selector(pp_reviewSupportQuestion:) forControlEvents:UIControlEventTouchUpInside];
+        [self.view addSubview:review];
+        [NSLayoutConstraint activateConstraints:@[
+            [review.topAnchor constraintEqualToAnchor:messagesTop],
+            [review.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:PPSpaceBase],
+            [review.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-PPSpaceBase],
+            [review.heightAnchor constraintGreaterThanOrEqualToConstant:PPTouchTargetMin],
+        ]];
+        messagesTop = review.bottomAnchor;
+    }
+
     [NSLayoutConstraint activateConstraints:@[
-        [self.tableView.topAnchor constraintEqualToAnchor:self.novaHeaderView.bottomAnchor],
+        [self.tableView.topAnchor constraintEqualToAnchor:messagesTop],
         [self.tableView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
     ]];
@@ -8211,7 +8289,8 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     CGFloat keyboardOffset = MAX(overlap - self.view.safeAreaInsets.bottom, 0.0);
     self.currentNovaKeyboardOffset = keyboardOffset;
 
-    self.emptyStateCenterYConstraint.constant = 8.0 - (keyboardOffset > 0 ? keyboardOffset / 2.0 : 0);
+    // The support empty state already follows the resized message viewport.
+    self.emptyStateCenterYConstraint.constant = self.supportOwnerID ? 8.0 : 8.0 - (keyboardOffset > 0 ? keyboardOffset / 2.0 : 0);
 
     BOOL wasNearBottom = [self pp_novaIsScrolledNearBottom];
     CGPoint preservedContentOffset = self.tableView.contentOffset;
@@ -8765,6 +8844,7 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 }
 
 - (void)novaInputBar:(PPNovaFloatingInputBarView *)bar didChangeText:(NSString *)text {
+    if (self.supportReview) self.supportInputText = text;
     NSString *trimmed = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     self.novaInputHasText = trimmed.length > 0;
     if (trimmed.length > 0) {
@@ -8815,6 +8895,7 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 }
 
 - (void)pp_handleNovaSubmittedText:(NSString *)text displayText:(NSString *)displayText {
+    if (self.supportOwnerID && ![self.supportOwnerID isEqualToString:[FIRAuth auth].currentUser.uid]) return;
     if (self.novaIsRequestPending) {
         LOG_INFO(@"[PPNovaChat][Debug] branch=ignored_submit_while_request_pending");
         return;
@@ -8829,6 +8910,10 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 
     [self pp_hideNovaSmartSuggestionPickerAnimated:YES];
     [self pp_stopNovaSmartSuggestionRotation];
+    if (self.supportReview) {
+        self.supportLastQuestion = visibleText;
+        self.supportInputText = nil;
+    }
     [self addUserMessage:visibleText requestID:requestID];
 
     NSUInteger cachedProductsBeforeSend = self.lastShownProducts.count;
