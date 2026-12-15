@@ -1,0 +1,70 @@
+{
+  "status": "IMPLEMENTED_SOURCE_ONLY",
+  "target": "Users iOS headquarters map and bottom sheet",
+  "changedSource": "Pure Pets/MainApp/Helpers/CompanyLocationVC.m",
+  "candidateSHA256": "5383bd0ea374434f6ac9c0dc268fb325f10e4a40c8da6f5b9b62168ea176fb96",
+  "baselineSHA256": "a5fe471f9fb4e02388e9544745486a4c67130cf31a8a25442593080e3daea6c5",
+  "selected": "C1 Destination card, refined with persistent footer and compact-height scroll fallback",
+  "independentReview": {
+    "reviewer": "/root/hq_critique",
+    "nativeExecution": false,
+    "resolved": [
+      "Compact landscape/AX footer budget conflict",
+      "Swipe versus scroll conflict",
+      "Transformed map padding"
+    ],
+    "remaining": "Native device evidence"
+  },
+  "verification": {
+    "diffWhitespace": "PASS",
+    "sixActionSelectors": "PRESENT",
+    "unchangedCallbackBodies": [
+      "startNavigationToCompany",
+      "callCompany",
+      "openSupportChat",
+      "shareLocation",
+      "recenterToUserLocation"
+    ],
+    "nativeBuild": "NOT RUN — reserved for the user",
+    "nativeTests": "NOT RUN — reserved for the user",
+    "renders": "HTML composition studies only, schematic map",
+    "screenshotWidthCollapse": "PATCHED_SOURCE: preferredWidth priority 750 to 999; native device confirmation pending"
+  },
+  "formalGates": {
+    "certified": false,
+    "score": null,
+    "review": "Formal portfolio schema incomplete. No authenticated AXIOM certification or 1000-point score. Source review and actual rendered composition study are separately recorded."
+  },
+  "sourceAuditDisposition": [
+    {
+      "id": "reduce-motion-missing",
+      "status": "lexical hint reviewed",
+      "observation": "pp_reduceMotionEnabled wraps UIAccessibilityIsReduceMotionEnabled. Entrance and feedback consult it. Physical-device motion behavior remains unverified."
+    },
+    {
+      "id": "physical-direction-layout",
+      "status": "lexical hint reviewed",
+      "observation": "Marker groundAnchor and GMS UIEdgeInsets are map API geometry. Sheet uses logical anchors and LTR phone isolation."
+    },
+    {
+      "id": "gesture-only-essential-action",
+      "status": "lexical hint reviewed",
+      "observation": "Dismissal also has the visible floatingBackButton and accessibilityPerformEscape. Header swipe is optional and disabled during scrolling."
+    }
+  ],
+  "agentContexts": [
+    "/root",
+    "/root/hq_concepts",
+    "/root/hq_critique"
+  ],
+  "remainingVerification": [
+    "Reopen headquarters map on device and verify full-width card after this layout patch",
+    "Compile current workspace in user Xcode session",
+    "Actual iOS26 filled CTA states",
+    "AX5 small-height scrolling and orientation",
+    "VoiceOver focus and announcements",
+    "Location permission, live preview and route failure/retry",
+    "Call/support/share and Google Maps/web fallback",
+    "Attribution and target framing on native map"
+  ]
+}

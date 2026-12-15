@@ -2595,6 +2595,10 @@
 "a11y_tab_home_hint" = "Browse pet ads and services";
 "a11y_tab_notifications" = "Notifications";
 "a11y_tab_notifications_hint" = "View your chats";
+"root_tab_inbox" = "Inbox";
+"a11y_tab_inbox" = "Inbox, communication center";
+"a11y_tab_inbox_hint" = "View notifications, reminders and chats";
+"a11y_root_create_hint" = "Opens options to create an ad, list a used item, or share a community report.";
 "a11y_tab_add" = "Add new post";
 "a11y_tab_orders" = "Orders";
 "a11y_tab_orders_hint" = "View your order history";
@@ -3704,8 +3708,8 @@
 "provider_companies_count_marketplace_format" = "%ld providers";
 "provider_companies_count_pharmacy_format" = "%ld pharmacies";
 "provider_companies_discovery_recommended" = "Recommended";
-"provider_companies_discovery_featured" = "Featured";
-"provider_companies_discovery_top_sellers" = "Most products";
+"provider_companies_discovery_featured" = "Verified";
+"provider_companies_discovery_top_sellers" = "Largest catalog";
 "provider_companies_discovery_newest" = "Newest";
 "provider_companies_discovery_hint" = "Changes how providers are shown";
 "provider_companies_hero_eyebrow_marketplace" = "Marketplace";
@@ -7114,5 +7118,11 @@
 "support_hub_contact" = "Contact & directions";
 "support_hub_opening" = "Opening chat…";
 "support_hub_notice" = "You can edit your question in chat. Nothing is sent until you tap Send.";
-"support_hub_review" = "Review with the support team";
-"support_hub_review_hint" = "Review your question before sending. Your PURA conversation stays private.";
+"support_hub_review" = "Review question for support";
+"support_hub_review_hint" = "You can edit your question before sending. The team won’t receive your PURA chat history.";
+"provider_companies_browse_by_pet" = "Browse by pet";
+"provider_companies_sort_by" = "Sort providers";
+"provider_companies_search_hint" = "Search provider names, descriptions, or cities";
+"provider_companies_all_pets" = "All pets";
+"provider_companies_choose_pet" = "Choose a pet";
+"provider_companies_results_for_pet_format" = "Providers for %@";

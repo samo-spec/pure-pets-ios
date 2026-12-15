@@ -346,14 +346,6 @@ final class PPOrderDetailsMissionControlStore: ObservableObject {
         }
     }
 
-    func callSupport() {
-        guard let presenter else { return }
-        dismissSheetThen { [weak self, weak presenter] in
-            guard let self, let presenter else { return }
-            self.bridge.requestSupportCall(from: presenter)
-        }
-    }
-
     func chatWithSupport() {
         dismissSheetThen { [weak self] in
             self?.activeSheet = .supportConversationComposer

@@ -1,0 +1,196 @@
+{
+  "valid": false,
+  "strategy": {
+    "id": "08e707aeb40de39cb55a5028d9bf85015ad4752f80359f8f9355460963a279e6",
+    "tier": "SOVEREIGN",
+    "budgetStatus": "WITHIN_DECLARED_BUDGET",
+    "creativeLenses": [
+      "first-principles",
+      "category-invention",
+      "cross-domain-transfer",
+      "art-direction",
+      "optical-composition",
+      "typography",
+      "signature-interaction",
+      "native-craft",
+      "accessibility",
+      "adversarial-critique"
+    ],
+    "profile": "adaptive-invention",
+    "minimumConcepts": 6,
+    "maximumConcepts": 10,
+    "maximumRounds": 4,
+    "minimumRounds": 3,
+    "supremeRequired": true,
+    "maximumCorrectionPasses": 3,
+    "batchSize": 2,
+    "structuralDifferenceMinimum": 2,
+    "operators": [
+      "first-principles",
+      "counterfactual",
+      "cross-domain",
+      "spatial-behavioral",
+      "adversarial",
+      "synthesis"
+    ],
+    "hardGates": [
+      "usefulness",
+      "productSpecificity",
+      "discoverability",
+      "accessibilityAndRtl",
+      "implementationFeasibility",
+      "preservedContracts",
+      "recovery",
+      "meaningfulMotion"
+    ],
+    "stopPolicy": "Challenge the first viable direction against distinct task mechanisms and the creative lenses. Converge only with substantive comparative tradeoffs and diminished value; report unresolved gates at budget bounds."
+  },
+  "portfolioSha256": "08c23162376d4eb3d104a1c7191ba0dc3b46f223b9cc52547a0fe1a8f9bfc6cb",
+  "eligibleConceptIds": [],
+  "selectedConceptId": null,
+  "readyForImplementation": false,
+  "nextAction": "REVISE_OR_DIVERGE",
+  "creativeQuality": {
+    "status": "BLOCKED/UNVERIFIED",
+    "readyForPrototype": false,
+    "metrics": {
+      "controls": 0,
+      "contrastPairs": 0,
+      "lensCoverage": 0,
+      "distinctJourneys": 0
+    },
+    "issues": [
+      "Missing source-bound Sovereign quality packet"
+    ],
+    "sourceEvidenceResolved": false,
+    "reviewerProvenanceVerified": false,
+    "renderedQualityVerified": false,
+    "targetCertified": false,
+    "limitations": "Declared journey topology, design geometry, colors and findings only; not observed pixels, independent review, actual native layout or artistic excellence."
+  },
+  "supremeAssessment": {
+    "valid": false,
+    "status": "BLOCKED/UNVERIFIED",
+    "errors": [
+      "Packet required"
+    ],
+    "readyForReview": false,
+    "targetCertified": false
+  },
+  "convergence": {
+    "diminished": false,
+    "atBudget": false,
+    "unresolvedQuestions": []
+  },
+  "conventionalPatternHints": [
+    {
+      "conceptId": "c1",
+      "id": "missing-domain-mechanism",
+      "severity": "review",
+      "kind": "STATIC_HINT",
+      "observation": "No product-specific signals were supplied for Pure Pets company location. A reviewer must apply the transplant test."
+    },
+    {
+      "conceptId": "c2",
+      "id": "missing-domain-mechanism",
+      "severity": "review",
+      "kind": "STATIC_HINT",
+      "observation": "No product-specific signals were supplied for Pure Pets company location. A reviewer must apply the transplant test."
+    },
+    {
+      "conceptId": "c3",
+      "id": "missing-domain-mechanism",
+      "severity": "review",
+      "kind": "STATIC_HINT",
+      "observation": "No product-specific signals were supplied for Pure Pets company location. A reviewer must apply the transplant test."
+    },
+    {
+      "conceptId": "c4",
+      "id": "missing-domain-mechanism",
+      "severity": "review",
+      "kind": "STATIC_HINT",
+      "observation": "No product-specific signals were supplied for Pure Pets company location. A reviewer must apply the transplant test."
+    },
+    {
+      "conceptId": "c5",
+      "id": "missing-domain-mechanism",
+      "severity": "review",
+      "kind": "STATIC_HINT",
+      "observation": "No product-specific signals were supplied for Pure Pets company location. A reviewer must apply the transplant test."
+    },
+    {
+      "conceptId": "c6",
+      "id": "missing-domain-mechanism",
+      "severity": "review",
+      "kind": "STATIC_HINT",
+      "observation": "No product-specific signals were supplied for Pure Pets company location. A reviewer must apply the transplant test."
+    }
+  ],
+  "selectionBasis": "Independent comparative judgment plus non-negotiable product/native gates; no numeric artistic ranking.",
+  "executionGate": "ADVISORY_ONLY",
+  "judgmentProvenanceVerified": false,
+  "sourceEvidenceResolved": false,
+  "implementationAuthorized": false,
+  "proofBoundary": "ADVISORY_MODEL_OR_HUMAN_DECISIONS_AND_STRUCTURAL_FEASIBILITY_NOT_ARTISTIC_OR_RUNTIME_CERTIFICATION",
+  "targetCertified": false,
+  "errors": [
+    "concept c1 requires eight concrete structural signature decisions",
+    "concept c1.invention is required",
+    "concept c2 requires eight concrete structural signature decisions",
+    "concept c2.invention is required",
+    "concept c3 requires eight concrete structural signature decisions",
+    "concept c3.invention is required",
+    "concept c4 requires eight concrete structural signature decisions",
+    "concept c4.invention is required",
+    "concept c5 requires eight concrete structural signature decisions",
+    "concept c5.invention is required",
+    "concept c6 requires eight concrete structural signature decisions",
+    "concept c6.invention is required",
+    "concepts c1 and c2 are surface variants; change at least 2 structural mechanisms",
+    "concepts c1 and c3 are surface variants; change at least 2 structural mechanisms",
+    "concepts c1 and c4 are surface variants; change at least 2 structural mechanisms",
+    "concepts c1 and c5 are surface variants; change at least 2 structural mechanisms",
+    "concepts c1 and c6 are surface variants; change at least 2 structural mechanisms",
+    "concepts c2 and c3 are surface variants; change at least 2 structural mechanisms",
+    "concepts c2 and c4 are surface variants; change at least 2 structural mechanisms",
+    "concepts c2 and c5 are surface variants; change at least 2 structural mechanisms",
+    "concepts c2 and c6 are surface variants; change at least 2 structural mechanisms",
+    "concepts c3 and c4 are surface variants; change at least 2 structural mechanisms",
+    "concepts c3 and c5 are surface variants; change at least 2 structural mechanisms",
+    "concepts c3 and c6 are surface variants; change at least 2 structural mechanisms",
+    "concepts c4 and c5 are surface variants; change at least 2 structural mechanisms",
+    "concepts c4 and c6 are surface variants; change at least 2 structural mechanisms",
+    "concepts c5 and c6 are surface variants; change at least 2 structural mechanisms",
+    "selection must use the qualitative comparative contract without numeric scores or unknown fields",
+    "selection.creativeAuthorId must identify the declared owner",
+    "selection.implementationOwnerId must identify the declared owner",
+    "selection.assessmentReviewerId must identify the declared owner",
+    "selection reviewer must differ from creative and implementation owners",
+    "selection dimensions must be frozen before concept generation",
+    "selection must explain the comparative product tradeoff",
+    "selection.assessments must cover each concept exactly once",
+    "selection must explain every rejected alternative once",
+    "explorationLog[0] must record a sequential round, new known concepts, marginal value, and unresolved questions",
+    "explorationLog[1] must record a sequential round, new known concepts, marginal value, and unresolved questions",
+    "explorationLog[2] must record a sequential round, new known concepts, marginal value, and unresolved questions",
+    "Packet required",
+    "Inherited invention and composition gates must pass",
+    "Craft packet and explicit native platform required",
+    "Source-bound journeys required",
+    "Every pair requires a structured mechanism comparison"
+  ],
+  "craftAssessment": {
+    "valid": false,
+    "errors": [
+      "Craft packet and explicit native platform required"
+    ],
+    "metrics": [],
+    "targetCertified": false,
+    "renderedQualityVerified": false,
+    "sourceEvidenceResolved": false,
+    "status": "BLOCKED/UNVERIFIED"
+  },
+  "readyForEvidence": false,
+  "status": "BLOCKED/UNVERIFIED",
+  "readOnly": true
+}

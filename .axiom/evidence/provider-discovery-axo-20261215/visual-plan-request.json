@@ -1,0 +1,23 @@
+{
+  "target": {
+    "platform": "ios",
+    "hasBaseline": true,
+    "requiresBrandAssets": false,
+    "requiresArabicEnglish": true,
+    "requiresMotion": true,
+    "baselineNote": "User-provided 710x1536 screenshot of the current provider-discovery surface; image inspection is available, but host-capture provenance and current source/runtime binding are unverified."
+  },
+  "mode": "redesign",
+  "capabilities": {
+    "browserCapture": false,
+    "browserDomInspection": false,
+    "responsiveViewportControl": false,
+    "localRenderer": false,
+    "imageInspection": true,
+    "physicalDeviceCapture": false,
+    "accessibilityRuntime": false,
+    "motionCapture": false,
+    "performanceProfiler": false,
+    "brandAssetAccess": true
+  }
+}

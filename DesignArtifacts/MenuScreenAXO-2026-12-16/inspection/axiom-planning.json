@@ -1,0 +1,321 @@
+{
+  "axiom": {
+    "valid": true,
+    "schemaVersion": "9.0",
+    "strategy": {
+      "id": "17875f65350388efe876a08a5e725349781165b41bffc23da0559e634a6eb709",
+      "tier": "SOVEREIGN",
+      "budgetStatus": "WITHIN_DECLARED_BUDGET",
+      "creativeLenses": [
+        "first-principles",
+        "category-invention",
+        "cross-domain-transfer",
+        "art-direction",
+        "optical-composition",
+        "typography",
+        "signature-interaction",
+        "native-craft",
+        "accessibility",
+        "adversarial-critique"
+      ],
+      "profile": "adaptive-invention",
+      "minimumConcepts": 6,
+      "maximumConcepts": 10,
+      "maximumRounds": 4,
+      "minimumRounds": 3,
+      "supremeRequired": true,
+      "maximumCorrectionPasses": 3,
+      "batchSize": 2,
+      "structuralDifferenceMinimum": 2,
+      "operators": [
+        "first-principles",
+        "counterfactual",
+        "cross-domain",
+        "spatial-behavioral",
+        "adversarial",
+        "synthesis"
+      ],
+      "hardGates": [
+        "usefulness",
+        "productSpecificity",
+        "discoverability",
+        "accessibilityAndRtl",
+        "implementationFeasibility",
+        "preservedContracts",
+        "recovery",
+        "meaningfulMotion"
+      ],
+      "stopPolicy": "Challenge the first viable direction against distinct task mechanisms and the creative lenses. Converge only with substantive comparative tradeoffs and diminished value; report unresolved gates at budget bounds."
+    },
+    "modelExecution": "HOST_MODEL_REQUIRED",
+    "capabilityGaps": [
+      "renderer",
+      "nativeBuild",
+      "deviceRuntime"
+    ],
+    "capabilityBoundary": "Capabilities are caller declarations used for planning; availability and execution require live host observation.",
+    "targetCertified": false,
+    "errors": [],
+    "request": {
+      "target": "Pure Pets Users iOS / القائمة (PPUserMenuPhoneView) — full phone menu screen shown in the two user attachments",
+      "platform": "ios",
+      "domain": "Consumer pet marketplace account menu, activity shortcuts, preferences and support navigation",
+      "purpose": "Help a Pure Pets customer quickly reach shopping activity, control essential app preferences, understand marketplace appearance and access support/account tools without losing their place in the app.",
+      "primaryOutcome": "Complete the intended menu task with minimal scanning and no ambiguity while preserving all existing routes, state ownership, account gates, localization and bottom navigation.",
+      "mode": "redesign",
+      "kind": "redesign",
+      "risk": "medium",
+      "uncertainty": "high",
+      "budgetMinutes": 90,
+      "constraints": [
+        "Treat both attached screenshots as the visual baseline and the existing PPUserMenuScreen.swift as executable source truth.",
+        "Preserve UIKit host integration, SwiftUI phone presentation, existing PPUserMenuActionType callbacks, all route destinations, auth gates, notifications/location behavior, theme persistence, marketplace accent persistence and state refresh.",
+        "Preserve the five-tab bottom dock and its existing navigation ownership; it must remain fixed while menu content scrolls behind its safe-area region.",
+        "Arabic RTL is primary and English LTR must remain correct, including mixed Arabic/English country values, numbers, badges, chevrons and dynamic text.",
+        "Use existing Beiruti typography, PP color tokens, spacing/corner tokens, localization keys and existing reusable menu components where appropriate.",
+        "Support Dynamic Type through AX5, VoiceOver, increased contrast, Reduce Transparency, Reduce Motion, compact width, offline state and logged-in/logged-out state.",
+        "No new backend, Firestore, permission, analytics, persistence or product behavior contracts. No new dependency."
+      ],
+      "preservedContracts": [
+        "PPUserMenuHostingController and PPUserMenuHostingDelegate remain the single UI-to-UIKit action boundary.",
+        "PPUserMenuViewController remains the route/action owner; do not duplicate navigation or Firebase logic in SwiftUI.",
+        "Cart, order history, favorites, ads, purchased items, production, settings, support, logout, login, notifications, theme, language, location and marketplace accent actions retain their current behavior.",
+        "Existing user state and UserDefaults keys remain authoritative; no fabricated counts, location, permission status or account data.",
+        "Existing bottom navigation tab order, Create action, inbox and profile behavior remain unchanged."
+      ],
+      "sourceEvidenceIds": [
+        "menu-phone-source",
+        "menu-action-owner",
+        "localization-and-dock-baseline"
+      ],
+      "capabilities": {
+        "modelReasoning": true,
+        "imageInspection": true,
+        "renderer": false,
+        "nativeBuild": false,
+        "deviceRuntime": false
+      },
+      "profile": "OMEGA"
+    },
+    "engines": [
+      "creative",
+      "invention",
+      "art",
+      "optical",
+      "typography",
+      "human",
+      "ios",
+      "android",
+      "motion",
+      "performance",
+      "brand",
+      "adaptive",
+      "accessibility",
+      "adversarial",
+      "evidence",
+      "evolution"
+    ],
+    "qualityTarget": {
+      "points": 100000,
+      "perDimension": 100,
+      "independentEvidenceRequired": true
+    },
+    "craftDirectives": [
+      "Identify existing task and every source-owned action before layout exploration.",
+      "Challenge at least one radically simplified interaction and one alternative task architecture.",
+      "Use source-backed product identity, meaningful data and a falsifiable signature mechanism.",
+      "Reject duplicated controls, hidden primary actions and decorative chrome that crowds actual task content.",
+      "Inspect compact and large text layouts in Arabic RTL, English LTR, light and dark.",
+      "Use current native renders and an independent reviewer; never convert declared craft checks into an artistic score."
+    ],
+    "mode": "OMEGA",
+    "extensionPolicy": "New capability modules require scoped tests and explicit versioned contracts; never self-install.",
+    "readOnly": true
+  },
+  "strategy": {
+    "valid": true,
+    "schemaVersion": "9.0",
+    "strategy": {
+      "id": "17875f65350388efe876a08a5e725349781165b41bffc23da0559e634a6eb709",
+      "tier": "SOVEREIGN",
+      "budgetStatus": "WITHIN_DECLARED_BUDGET",
+      "creativeLenses": [
+        "first-principles",
+        "category-invention",
+        "cross-domain-transfer",
+        "art-direction",
+        "optical-composition",
+        "typography",
+        "signature-interaction",
+        "native-craft",
+        "accessibility",
+        "adversarial-critique"
+      ],
+      "profile": "adaptive-invention",
+      "minimumConcepts": 6,
+      "maximumConcepts": 10,
+      "maximumRounds": 4,
+      "minimumRounds": 3,
+      "supremeRequired": true,
+      "maximumCorrectionPasses": 3,
+      "batchSize": 2,
+      "structuralDifferenceMinimum": 2,
+      "operators": [
+        "first-principles",
+        "counterfactual",
+        "cross-domain",
+        "spatial-behavioral",
+        "adversarial",
+        "synthesis"
+      ],
+      "hardGates": [
+        "usefulness",
+        "productSpecificity",
+        "discoverability",
+        "accessibilityAndRtl",
+        "implementationFeasibility",
+        "preservedContracts",
+        "recovery",
+        "meaningfulMotion"
+      ],
+      "stopPolicy": "Challenge the first viable direction against distinct task mechanisms and the creative lenses. Converge only with substantive comparative tradeoffs and diminished value; report unresolved gates at budget bounds."
+    },
+    "modelExecution": "HOST_MODEL_REQUIRED",
+    "capabilityGaps": [
+      "renderer",
+      "nativeBuild",
+      "deviceRuntime"
+    ],
+    "capabilityBoundary": "Capabilities are caller declarations used for planning; availability and execution require live host observation.",
+    "targetCertified": false,
+    "errors": [],
+    "readOnly": true
+  },
+  "execution": {
+    "schemaVersion": 1,
+    "request": {
+      "platform": "ios",
+      "domain": "auto",
+      "mode": "redesign",
+      "kind": "repair",
+      "summary": "",
+      "paths": []
+    },
+    "ownership": {
+      "valid": true,
+      "owner": "AXIOM_NATIVE",
+      "domains": [
+        "native"
+      ],
+      "nativeRequired": true,
+      "backendRequired": false,
+      "materialInventionRequired": false,
+      "readOnly": false,
+      "executionMode": "STANDARD_ENGINEERING",
+      "specialistSkills": [
+        "axiom",
+        "axiom-native-ux-intelligence",
+        "axiom-studio",
+        "axiom-parity",
+        "axiom-proof"
+      ],
+      "backendHandoff": {
+        "required": false
+      },
+      "rationale": "Native platform work is owned by AXIOM; preserve backend contracts and route any discovered server change to FIRECORE."
+    },
+    "projectRoot": "/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/Pure Pets Users IOS",
+    "projectType": [
+      "apple-native"
+    ],
+    "sourceRevision": null,
+    "sourceSnapshot": [],
+    "sourceSnapshotSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "toolchains": {
+      "xcode": {
+        "target": null,
+        "targetFlag": "-project",
+        "scheme": null,
+        "derivedData": "Xcode default DerivedData only",
+        "simulatorAllowed": false,
+        "physicalDeviceId": null,
+        "mode": "USER_OWNED_GUI",
+        "sourceReviewAllowed": true,
+        "nativeExecution": "NOT_RUN",
+        "destination": "Connected physical device only",
+        "cliAllowed": false
+      }
+    },
+    "commands": [],
+    "phases": [
+      {
+        "id": "inspect",
+        "owner": "AXIOM",
+        "purpose": "Snapshot the exact target, current revision, source owners and preserved behavior."
+      },
+      {
+        "id": "native-architecture",
+        "owner": "AXIOM",
+        "purpose": "Use a focused repair or engineering path; do not force concept rounds or prototypes."
+      },
+      {
+        "id": "native-implementation",
+        "owner": "AXIOM",
+        "purpose": "Implement the approved native scope against the frozen backend contract."
+      },
+      {
+        "id": "build-test",
+        "owner": "EXECUTION",
+        "purpose": "Run the exact target toolchain, build, focused tests and relevant regression suite."
+      },
+      {
+        "id": "native-verification",
+        "owner": "AXIOM",
+        "purpose": "Verify compile, runtime, accessibility, RTL, motion, performance and preserved journeys."
+      },
+      {
+        "id": "independent-review",
+        "owner": "AXIOM-PROOF",
+        "purpose": "Review actual changed source and execution evidence; keep unavailable evidence unverified."
+      },
+      {
+        "id": "handoff",
+        "owner": "AXIOM",
+        "purpose": "Report changed files, exact commands, logs, test results, remaining blockers and rollback."
+      }
+    ],
+    "requiredRoles": [],
+    "warnings": [
+      "No Git source revision was supplied; execution receipts cannot bind the full source tree to a commit.",
+      "Xcode is user-owned. Preserve unverified build and device status. No CLI, simulator, parallel session or cleanup.",
+      "No exact changed source paths were supplied; the snapshot binds manifests/configuration only, not the implementation files."
+    ],
+    "blockers": [
+      "Multiple Xcode workspaces found; pass the exact workspace path.",
+      "Native execution requires the user-owned Xcode GUI. Source review can proceed."
+    ],
+    "handoff": {
+      "required": false
+    },
+    "planDigest": "d6c3a3cac3fa6862badbab0a5271dd78c3164f7154e065cecae8dd217d6a064b",
+    "valid": false,
+    "readyToExecute": false,
+    "status": "BLOCKED/UNVERIFIED",
+    "implementationAuthorized": false,
+    "targetCertified": false,
+    "productionEligible": false,
+    "readOnly": true,
+    "executionPolicy": {
+      "commandsAreArgv": true,
+      "preflightMustPassBeforeBuild": true,
+      "shellInterpolation": false,
+      "automaticExecution": false,
+      "dependencyInstallation": false,
+      "deploymentCommands": false,
+      "defaultDerivedDataOnly": true,
+      "productionMutation": false
+    },
+    "proofBoundary": "This is a source/configuration-aware execution plan, not a command execution receipt, build pass, target certification or production authorization.",
+    "errors": []
+  }
+}

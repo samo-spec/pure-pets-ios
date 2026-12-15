@@ -1,0 +1,699 @@
+{
+  "schemaVersion": "8.0",
+  "scope": {
+    "target": "PPProviderCompaniesScreen discovery chrome; immutable provider LazyVGrid and PPProviderCompanySwiftUICard",
+    "mode": "redesign",
+    "platform": "ios"
+  },
+  "sources": [
+    {
+      "id": "provider-screen-source",
+      "name": "PPProviderCompaniesSwiftUI.swift",
+      "kind": "source-file",
+      "locator": "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderCompaniesSwiftUI.swift [1-231;262-608;610-795;797-1031;1033-1176]",
+      "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7",
+      "bytes": 50500,
+      "snapshotPath": "source/provider-screen-source.swift",
+      "workingTreeStatus": "clean",
+      "observation": "PPProviderCompaniesStore; PPProviderCompaniesScreen; discovery chrome; browse/sort rails; immutable LazyVGrid and PPProviderCompanySwiftUICard; ProviderCompaniesViewController"
+    },
+    {
+      "id": "provider-data-bridge-header",
+      "name": "PPProviderStorefrontDataBridge.h",
+      "kind": "source-file",
+      "locator": "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderStorefrontDataBridge.h [9-55]",
+      "sha256": "436d3f5899726b53ba33a1d5277c7b0101cc9ecac6010b7f6b49add950b7e065",
+      "bytes": 2540,
+      "snapshotPath": "source/provider-data-bridge-header.h",
+      "workingTreeStatus": "clean",
+      "observation": "PPProviderStorefrontProviderRecord and PPProviderStorefrontDataBridge public API"
+    },
+    {
+      "id": "provider-data-bridge-implementation",
+      "name": "PPProviderStorefrontDataBridge.m",
+      "kind": "source-file",
+      "locator": "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderStorefrontDataBridge.m [117-300]",
+      "sha256": "c0c58fd1c222a86ea843adefdd45cc58fa261c499f706e0e2c79ab099f4cc4b9",
+      "bytes": 19131,
+      "snapshotPath": "source/provider-data-bridge-implementation.m",
+      "workingTreeStatus": "clean",
+      "observation": "provider fetch, grouping, profile hydration, partial profile error behavior and rating summaries"
+    },
+    {
+      "id": "provider-home-route",
+      "name": "PPHomeViewController.m",
+      "kind": "source-file",
+      "locator": "Pure Pets/MainApp/ModrenAppVC/PPHomeViewController.m [454-469]",
+      "sha256": "0d5ab1013b480d7c9e6256934ad2c4ac4f9b0cb34a54143836814d607be72586",
+      "bytes": 34806,
+      "snapshotPath": "source/provider-home-route.m",
+      "workingTreeStatus": "clean",
+      "observation": "pp_homeOpenProviderCategoryIdentifier:titleKey:subtitleKey: pushes ProviderCompaniesListVC"
+    },
+    {
+      "id": "provider-design-tokens",
+      "name": "PPDesignTokens.h",
+      "kind": "source-file",
+      "locator": "Pure Pets/DesignFiles/PP/PPStyles/PPDesignTokens.h [16-105]",
+      "sha256": "ea00f3c96a225f46e834f2c269abb6d9ec701e15d8606b90b41e27487a2effe9",
+      "bytes": 6565,
+      "snapshotPath": "source/provider-design-tokens.h",
+      "workingTreeStatus": "clean",
+      "observation": "spacing, corners, semantic color aliases and motion timing tokens"
+    },
+    {
+      "id": "provider-design-system",
+      "name": "PurePets-DesignSystem.swift",
+      "kind": "source-file",
+      "locator": "Pure Pets/DesignFiles/PP/PPStyles/PurePets-DesignSystem.swift [15-43;134-195;200-263]",
+      "sha256": "c3f9056dc2f3694b99c579a8642cdb07e429d62506ef53b04ac63be38e84d4fa",
+      "bytes": 62277,
+      "snapshotPath": "source/provider-design-system.swift",
+      "workingTreeStatus": "clean",
+      "observation": "SwiftUI spacing/corner tokens and canonical Pure Pets light/dark semantic palette"
+    },
+    {
+      "id": "provider-ar-localization",
+      "name": "Localizable.strings",
+      "kind": "source-file",
+      "locator": "Pure Pets/ar.lproj/Localizable.strings [3682-3735;6575-6576]",
+      "sha256": "c59120c1aa72ad217324a6bd9ce40ef0a45611fe4b41856ecd8b1ef420bb76a9",
+      "bytes": 475806,
+      "snapshotPath": "source/provider-ar-localization.strings",
+      "workingTreeStatus": "M \"Pure Pets/ar.lproj/Localizable.strings\"",
+      "observation": "Arabic provider marketplace labels, discovery modes, search, and atlas headline"
+    },
+    {
+      "id": "provider-en-localization",
+      "name": "Localizable.strings",
+      "kind": "source-file",
+      "locator": "Pure Pets/en.lproj/Localizable.strings [3706-3735;6590-6591]",
+      "sha256": "5d2548f5dc70675f76f3403dfe7dd5852a4448160cf887240dcf27ac50c031c2",
+      "bytes": 380598,
+      "snapshotPath": "source/provider-en-localization.strings",
+      "workingTreeStatus": "M \"Pure Pets/en.lproj/Localizable.strings\"",
+      "observation": "English provider marketplace labels, discovery modes, search, and atlas headline"
+    }
+  ],
+  "contracts": {
+    "routesAndDeepLinks": [
+      {
+        "id": "route-provider-market",
+        "requirement": "Home category action opens ProviderCompaniesListVC; back/dismiss and provider storefront navigation remain under existing UIKit owner.",
+        "status": "pass",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-home-route",
+            "locator": "PPHomeViewController.m:454-469; PPProviderCompaniesSwiftUI.swift:1055-1175",
+            "observation": "Source trace confirms category arguments are passed to ProviderCompaniesListVC, back uses pop/dismiss, and selected providers push PPProviderStorefrontProductsViewController.",
+            "sha256": "0d5ab1013b480d7c9e6256934ad2c4ac4f9b0cb34a54143836814d607be72586"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "pass",
+          "evidenceId": "source-review-20261215",
+          "observation": "Source trace confirms category arguments are passed to ProviderCompaniesListVC, back uses pop/dismiss, and selected providers push PPProviderStorefrontProductsViewController."
+        }
+      }
+    ],
+    "reachableStates": [
+      {
+        "id": "states-provider-directory",
+        "requirement": "Loading, loaded, empty, failed and filtered-no-results states remain reachable.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-screen-source",
+            "locator": "PPProviderCompaniesSwiftUI.swift:48-53,551-607",
+            "observation": "Store and view define the five visible phases/states.",
+            "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Runtime state coverage has not been captured on the connected device."
+        }
+      }
+    ],
+    "rolesAndPermissions": [
+      {
+        "id": "public-provider-visibility",
+        "requirement": "Do not introduce client-side role or permission assumptions for provider visibility.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-data-bridge-implementation",
+            "locator": "PPProviderStorefrontDataBridge.m:119-135,186-228",
+            "observation": "Client bridge fetches public marketplace or pharmacy inventory and hydrates public provider records; Infra authorization was not re-audited for this UI-only task.",
+            "sha256": "c0c58fd1c222a86ea843adefdd45cc58fa261c499f706e0e2c79ab099f4cc4b9"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Server-side visibility and authorization were not inspected in this task."
+        }
+      }
+    ],
+    "persistenceAndSchemas": [
+      {
+        "id": "transient-discovery-state",
+        "requirement": "Keep search, selected category, discovery mode, compact layout and favorites as the current in-memory screen state; do not add persistence.",
+        "status": "not-applicable",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-screen-source",
+            "locator": "PPProviderCompaniesSwiftUI.swift:55-66,119-157,183-193",
+            "observation": "The screen's discovery state is @Published in-memory state; no screen-specific persistence key or migration is present.",
+            "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "not-applicable",
+          "reason": "No provider-discovery persistence contract is implemented by this screen."
+        },
+        "reason": "No provider-discovery persistence contract is implemented by this screen."
+      }
+    ],
+    "analytics": [
+      {
+        "id": "provider-discovery-analytics",
+        "requirement": "Do not silently add, remove or rename analytics events while changing the presentation.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-screen-source",
+            "locator": "PPProviderCompaniesSwiftUI.swift:262-608",
+            "observation": "No analytics event is declared in the inspected screen source; callers outside the target may own tracking.",
+            "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Analytics ownership outside the target screen was not traced."
+        }
+      }
+    ],
+    "backendContracts": [
+      {
+        "id": "provider-data-bridge-contract",
+        "requirement": "Keep PPProviderStorefrontDataBridge.fetchProviderRecords(categoryIdentifier:) and its category selection unchanged.",
+        "status": "pass",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-data-bridge-header",
+            "locator": "PPProviderStorefrontDataBridge.h:28-43; PPProviderStorefrontDataBridge.m:119-135",
+            "observation": "The Swift screen calls the existing bridge API; the bridge routes pharmacy versus marketplace fetches. No backend source is changed.",
+            "sha256": "436d3f5899726b53ba33a1d5277c7b0101cc9ecac6010b7f6b49add950b7e065"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "pass",
+          "evidenceId": "source-review-20261215",
+          "observation": "The Swift screen calls the existing bridge API; the bridge routes pharmacy versus marketplace fetches. No backend source is changed."
+        }
+      }
+    ],
+    "loading": [
+      {
+        "id": "provider-loading",
+        "requirement": "Preserve the current loading presentation and transition to the resolved state.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-screen-source",
+            "locator": "PPProviderCompaniesSwiftUI.swift:48-53,159-176,551-557",
+            "observation": "Loading phase is set before fetch and resolved records update the phase.",
+            "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Native loading transition and interruption have not been observed."
+        }
+      }
+    ],
+    "empty": [
+      {
+        "id": "provider-empty",
+        "requirement": "Preserve distinct empty-directory and no-search-results recovery states.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-screen-source",
+            "locator": "PPProviderCompaniesSwiftUI.swift:559-569",
+            "observation": "Empty data and filtered-empty results have distinct copy/actions.",
+            "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Native empty-state rendering and reset behavior have not been observed."
+        }
+      }
+    ],
+    "partial": [
+      {
+        "id": "provider-partial-data",
+        "requirement": "Do not invent a partial-data phase without changing its state owner; preserve current bridge semantics and flag the existing limitation.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-data-bridge-implementation",
+            "locator": "PPProviderStorefrontDataBridge.m:186-248; PPProviderCompaniesSwiftUI.swift:159-175",
+            "observation": "The bridge returns a non-empty resolved list with nil error even if a profile lookup failed; the store exposes no partial phase and maps any non-empty list to loaded.",
+            "sha256": "c0c58fd1c222a86ea843adefdd45cc58fa261c499f706e0e2c79ab099f4cc4b9"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Partial profile failures are not surfaced as a distinct UI state; no runtime or backend change is authorized."
+        }
+      }
+    ],
+    "stale": [
+      {
+        "id": "provider-stale-result",
+        "requirement": "Reject results from an earlier provider-category load after a newer load begins.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-screen-source",
+            "locator": "PPProviderCompaniesSwiftUI.swift:159-176",
+            "observation": "A UUID loadToken guards callback application against stale results.",
+            "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Race behavior has not been exercised on device."
+        }
+      }
+    ],
+    "delayedAndReconnecting": [
+      {
+        "id": "provider-delayed-fetch",
+        "requirement": "Keep the screen coherent during slow provider/profile hydration and do not fabricate progress percentages.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-data-bridge-implementation",
+            "locator": "PPProviderStorefrontDataBridge.m:186-248",
+            "observation": "Provider profiles are hydrated asynchronously before the completion callback.",
+            "sha256": "c0c58fd1c222a86ea843adefdd45cc58fa261c499f706e0e2c79ab099f4cc4b9"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Slow-network and reconnect behavior have not been observed."
+        }
+      }
+    ],
+    "offline": [
+      {
+        "id": "provider-offline",
+        "requirement": "Preserve truthful fetch failure and reachable retry behavior.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-screen-source",
+            "locator": "PPProviderCompaniesSwiftUI.swift:551-607",
+            "observation": "Failed phase has a retry action through store.retry().",
+            "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Offline presentation and retry success/failure have not been tested."
+        }
+      }
+    ],
+    "permissionDenied": [
+      {
+        "id": "provider-device-permissions",
+        "requirement": "Do not introduce device permission prompts into provider discovery.",
+        "status": "not-applicable",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-screen-source",
+            "locator": "PPProviderCompaniesSwiftUI.swift:262-608",
+            "observation": "Provider discovery uses search, local selection and remote public provider data; it does not request camera, location, microphone or photo-library permission.",
+            "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "not-applicable",
+          "reason": "No device permission is required by the current discovery screen."
+        },
+        "reason": "No device permission is required by the current discovery screen."
+      }
+    ],
+    "error": [
+      {
+        "id": "provider-error",
+        "requirement": "Preserve the existing failed state and do not conflate it with an empty directory.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-screen-source",
+            "locator": "PPProviderCompaniesSwiftUI.swift:551-607",
+            "observation": "The failed phase has separate error title/subtitle and retry affordance.",
+            "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Native failure appearance and recovery are unverified."
+        }
+      }
+    ],
+    "retryAndRecovery": [
+      {
+        "id": "provider-retry-reset",
+        "requirement": "Keep retry for fetch failure and reset for a filtered no-results state.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-screen-source",
+            "locator": "PPProviderCompaniesSwiftUI.swift:557-569",
+            "observation": "Retry calls store.retry(); reset clears search, sort mode and selected pet category.",
+            "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Tap behavior and recovery are not device-verified."
+        }
+      }
+    ],
+    "cancellation": [
+      {
+        "id": "provider-load-cancellation",
+        "requirement": "Do not add a second asynchronous owner; preserve loadToken stale-result rejection.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-screen-source",
+            "locator": "PPProviderCompaniesSwiftUI.swift:63-66,159-176",
+            "observation": "The store owns the load token and rejects stale callbacks; there is no explicit cancellation handle in this screen contract.",
+            "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Actual cancellation and lifecycle stop are not implemented or runtime-verified."
+        }
+      }
+    ],
+    "debounce": [
+      {
+        "id": "provider-search-debounce",
+        "requirement": "Keep search local to already loaded provider records; no network debounce is required by the current source.",
+        "status": "not-applicable",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-screen-source",
+            "locator": "PPProviderCompaniesSwiftUI.swift:85-111,424-448",
+            "observation": "Search filters the in-memory records array and does not issue a remote search request.",
+            "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "not-applicable",
+          "reason": "No asynchronous search request exists to debounce."
+        },
+        "reason": "No asynchronous search request exists to debounce."
+      }
+    ],
+    "idempotency": [
+      {
+        "id": "provider-local-actions",
+        "requirement": "Do not introduce network writes for search, sort, category selection or favorite presentation.",
+        "status": "not-applicable",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-screen-source",
+            "locator": "PPProviderCompaniesSwiftUI.swift:85-120,183-193",
+            "observation": "These controls mutate local observable state only; there is no server mutation in the current screen.",
+            "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "not-applicable",
+          "reason": "No mutation idempotency contract is present in the current UI."
+        },
+        "reason": "No mutation idempotency contract is present in the current UI."
+      }
+    ],
+    "repeatedInput": [
+      {
+        "id": "provider-repeat-selection",
+        "requirement": "Preserve toggle-to-clear category selection and stable repeated sort selection.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-screen-source",
+            "locator": "PPProviderCompaniesSwiftUI.swift:119-120,758-794",
+            "observation": "Selecting the active pet category clears it; selecting the current sort mode is a no-op.",
+            "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Source behavior is identified, but the required native runtime behavior has not been observed."
+        }
+      }
+    ],
+    "navigationOwnership": [
+      {
+        "id": "provider-navigation-owner",
+        "requirement": "Keep one UIKit navigation owner with SwiftUI actions delegated through closures.",
+        "status": "pass",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-screen-source",
+            "locator": "PPProviderCompaniesSwiftUI.swift:262-265,1033-1175",
+            "observation": "UIViewController owns push/pop/dismiss; SwiftUI screen invokes callbacks rather than constructing a second navigation stack.",
+            "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "pass",
+          "evidenceId": "source-review-20261215",
+          "observation": "UIViewController owns push/pop/dismiss; SwiftUI screen invokes callbacks rather than constructing a second navigation stack."
+        }
+      }
+    ],
+    "stableIdentity": [
+      {
+        "id": "provider-owner-identity",
+        "requirement": "Keep provider list identity keyed by ownerID and card identity stable.",
+        "status": "pass",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-screen-source",
+            "locator": "PPProviderCompaniesSwiftUI.swift:571-579,1009-1010",
+            "observation": "LazyVGrid ForEach uses record.ownerID and provider card accessibility identifier includes ownerID.",
+            "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "pass",
+          "evidenceId": "source-review-20261215",
+          "observation": "LazyVGrid ForEach uses record.ownerID and provider card accessibility identifier includes ownerID."
+        }
+      }
+    ],
+    "accessibility": [
+      {
+        "id": "provider-accessibility",
+        "requirement": "Preserve semantic buttons, labels, selected traits, identifiers and logical reading order.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-screen-source",
+            "locator": "PPProviderCompaniesSwiftUI.swift:363-399,418-502,665-794,885-1010",
+            "observation": "Source contains accessible labels, hints, selected traits and identifiers; no VoiceOver runtime pass was performed.",
+            "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "VoiceOver, Voice Control, Switch Control and focus order remain unverified."
+        }
+      }
+    ],
+    "rtlAndLocalization": [
+      {
+        "id": "provider-rtl-locales",
+        "requirement": "Keep Arabic-first RTL and English LTR with localized copy and logical SwiftUI layout.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-screen-source",
+            "locator": "PPProviderCompaniesSwiftUI.swift:1139-1155; ar/en Localizable.strings",
+            "observation": "RootView binds locale and layoutDirection from Language.currentLanguageCode(); all user-facing copy is localized.",
+            "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "Rendered Arabic/English layout and mixed-script identifiers have not been inspected."
+        }
+      }
+    ],
+    "motionLifecycle": [
+      {
+        "id": "provider-motion",
+        "requirement": "Keep motion meaningful, respect Reduce Motion, and stop any new motion when the screen is inactive.",
+        "status": "unverified",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-screen-source",
+            "locator": "PPProviderCompaniesSwiftUI.swift:266-269,648-710,720-793",
+            "observation": "Existing category and filter rails animate selection and already read accessibilityReduceMotion.",
+            "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "unverified",
+          "reason": "No target motion, interruption, lifecycle or frame-pacing evidence exists."
+        }
+      }
+    ],
+    "uploads": [
+      {
+        "id": "provider-media-uploads",
+        "requirement": "Do not add media upload controls to provider discovery.",
+        "status": "not-applicable",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-screen-source",
+            "locator": "PPProviderCompaniesSwiftUI.swift:797-1030",
+            "observation": "The provider cards display existing remote avatar/catalogue media; this screen has no upload action.",
+            "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "not-applicable",
+          "reason": "No upload workflow is owned by provider discovery."
+        },
+        "reason": "No upload workflow is owned by provider discovery."
+      }
+    ],
+    "paging": [
+      {
+        "id": "provider-paging",
+        "requirement": "Keep the existing full in-memory provider result collection; do not add paging or alter the grid.",
+        "status": "not-applicable",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-screen-source",
+            "locator": "PPProviderCompaniesSwiftUI.swift:551-582",
+            "observation": "Current results are rendered by a LazyVGrid over store.visibleRecords with stable ownerID identity.",
+            "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "not-applicable",
+          "reason": "No paging API or paging state exists in the current screen."
+        },
+        "reason": "No paging API or paging state exists in the current screen."
+      }
+    ],
+    "sorting": [
+      {
+        "id": "provider-sort-modes",
+        "requirement": "Preserve recommended, featured, topSellers and newest filtering/order semantics exactly.",
+        "status": "pass",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-screen-source",
+            "locator": "PPProviderCompaniesSwiftUI.swift:21-45,85-111,201-230,717-794",
+            "observation": "Featured filters verified providers; topSellers sorts productCount; newest sorts latestCreatedAt; recommended retains verified/product-count/date priority.",
+            "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "pass",
+          "evidenceId": "source-review-20261215",
+          "observation": "Featured filters verified providers; topSellers sorts productCount; newest sorts latestCreatedAt; recommended retains verified/product-count/date priority."
+        }
+      }
+    ],
+    "filtering": [
+      {
+        "id": "provider-search-and-pet-filter",
+        "requirement": "Preserve provider name/about/city search and pet-category filtering including existing category aliases.",
+        "status": "pass",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-screen-source",
+            "locator": "PPProviderCompaniesSwiftUI.swift:85-130,271-312",
+            "observation": "Search and pet category selection are computed from the existing store state and item petMainCategoryID.",
+            "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "pass",
+          "evidenceId": "source-review-20261215",
+          "observation": "Search and pet category selection are computed from the existing store state and item petMainCategoryID."
+        }
+      }
+    ],
+    "validation": [
+      {
+        "id": "provider-search-validation",
+        "requirement": "Do not add form validation or block ordinary search input.",
+        "status": "not-applicable",
+        "sourceEvidence": [
+          {
+            "sourceId": "provider-screen-source",
+            "locator": "PPProviderCompaniesSwiftUI.swift:418-448",
+            "observation": "Search is a local text filter; it has no submission or mutation validation contract.",
+            "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7"
+          }
+        ],
+        "targetVerification": {
+          "method": "source-audit",
+          "status": "not-applicable",
+          "reason": "No form or transactional input exists in this screen."
+        },
+        "reason": "No form or transactional input exists in this screen."
+      }
+    ]
+  },
+  "notes": [
+    "Source-only inspection; no implementation edits have been made.",
+    "User-provided screenshot is a design reference, not a host-captured native baseline.",
+    "The current source uses SwiftUI LazyVGrid, not UIKit UICollectionView; the grid and provider cells are explicitly immutable.",
+    "Existing unrelated dirty changes are preserved."
+  ]
+}

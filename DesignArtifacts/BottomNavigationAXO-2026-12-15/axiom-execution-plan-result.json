@@ -1,0 +1,158 @@
+{
+  "schemaVersion": 1,
+  "request": {
+    "platform": "ios",
+    "domain": "consumer-ios-navigation",
+    "mode": "redesign",
+    "kind": "redesign",
+    "summary": "Apply the user-approved recommended dock concept to PPRootTabBarController.",
+    "paths": [
+      "Pure Pets/MainApp/ModrenAppVC/PPRootTabBarController.m",
+      "Pure Pets/ar.lproj/Localizable.strings",
+      "Pure Pets/en.lproj/Localizable.strings"
+    ]
+  },
+  "ownership": {
+    "valid": true,
+    "owner": "AXIOM_NATIVE",
+    "domains": [
+      "native"
+    ],
+    "nativeRequired": true,
+    "backendRequired": false,
+    "materialInventionRequired": true,
+    "readOnly": false,
+    "executionMode": "FULL_OMEGA_INVENTION",
+    "specialistSkills": [
+      "axiom",
+      "axiom-native-ux-intelligence",
+      "axiom-studio",
+      "axiom-parity",
+      "axiom-proof",
+      "axiom-creative-director",
+      "axiom-motion-director",
+      "axiom-brand-steward",
+      "axiom-visual-lab"
+    ],
+    "backendHandoff": {
+      "required": false
+    },
+    "rationale": "Native platform work is owned by AXIOM; preserve backend contracts and route any discovered server change to FIRECORE."
+  },
+  "projectRoot": "/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/Pure Pets Users IOS",
+  "projectType": [
+    "apple-native"
+  ],
+  "sourceRevision": "901d5a81ff64b21655f56e2f4a4e951ea69a3b9d",
+  "sourceSnapshot": [
+    {
+      "path": "Pure Pets.xcworkspace/contents.xcworkspacedata",
+      "sha256": "bb024936c536c1e08a7d168683addf17dc44c647fc3d9bdf74912476f7acc321",
+      "bytes": 227
+    },
+    {
+      "path": "Pure Pets/MainApp/ModrenAppVC/PPRootTabBarController.m",
+      "sha256": "505e453c82dd4e8360a81311fc53461d877d0f0f47dbecfab26b6adb8458187e",
+      "bytes": 198659
+    },
+    {
+      "path": "Pure Pets/ar.lproj/Localizable.strings",
+      "sha256": "d00b48ec4224341d031e5bea781af98c8d31ff3c3cb6bccf4a59b882cc8ecf01",
+      "bytes": 476579
+    },
+    {
+      "path": "Pure Pets/en.lproj/Localizable.strings",
+      "sha256": "16d0ef8559d12b18e81c0eeb334717b4a231a8e69a99224a20fcc4a128a2a5cd",
+      "bytes": 381200
+    }
+  ],
+  "sourceSnapshotSha256": "93b4967d6e71841cf1f1b996386e7a6e152e36b61f53ff91ae970b441b8168e2",
+  "toolchains": {
+    "xcode": {
+      "target": "Pure Pets.xcworkspace",
+      "targetFlag": "-workspace",
+      "scheme": "Pure Pets",
+      "derivedData": "Xcode default DerivedData only",
+      "simulatorAllowed": false,
+      "physicalDeviceId": null,
+      "mode": "USER_OWNED_GUI",
+      "sourceReviewAllowed": true,
+      "nativeExecution": "NOT_RUN",
+      "destination": "Connected physical device only",
+      "cliAllowed": false
+    }
+  },
+  "commands": [],
+  "phases": [
+    {
+      "id": "inspect",
+      "owner": "AXIOM",
+      "purpose": "Snapshot the exact target, current revision, source owners and preserved behavior."
+    },
+    {
+      "id": "creative-invention",
+      "owner": "AXIOM",
+      "purpose": "Run bounded OMEGA exploration, divergent concepts, visual comparison and synthesis."
+    },
+    {
+      "id": "native-architecture",
+      "owner": "AXIOM",
+      "purpose": "Resolve native state, navigation, accessibility, RTL, motion and integration ownership."
+    },
+    {
+      "id": "native-implementation",
+      "owner": "AXIOM",
+      "purpose": "Implement the approved native scope against the frozen backend contract."
+    },
+    {
+      "id": "build-test",
+      "owner": "EXECUTION",
+      "purpose": "Run the exact target toolchain, build, focused tests and relevant regression suite."
+    },
+    {
+      "id": "native-verification",
+      "owner": "AXIOM",
+      "purpose": "Verify compile, runtime, accessibility, RTL, motion, performance and preserved journeys."
+    },
+    {
+      "id": "independent-review",
+      "owner": "AXIOM-PROOF",
+      "purpose": "Review actual changed source and execution evidence; keep unavailable evidence unverified."
+    },
+    {
+      "id": "handoff",
+      "owner": "AXIOM",
+      "purpose": "Report changed files, exact commands, logs, test results, remaining blockers and rollback."
+    }
+  ],
+  "requiredRoles": [],
+  "warnings": [
+    "Xcode is user-owned. Preserve unverified build and device status. No CLI, simulator, parallel session or cleanup."
+  ],
+  "blockers": [
+    "Native execution requires the user-owned Xcode GUI. Source review can proceed."
+  ],
+  "handoff": {
+    "required": false
+  },
+  "planDigest": "cf0ddd9af72856dbe1b15415aac9fe491bc91f0f2139279ac57f51baecfbe1cf",
+  "valid": false,
+  "readyToExecute": false,
+  "status": "BLOCKED/UNVERIFIED",
+  "implementationAuthorized": false,
+  "targetCertified": false,
+  "productionEligible": false,
+  "readOnly": true,
+  "executionPolicy": {
+    "commandsAreArgv": true,
+    "preflightMustPassBeforeBuild": true,
+    "shellInterpolation": false,
+    "automaticExecution": false,
+    "dependencyInstallation": false,
+    "deploymentCommands": false,
+    "defaultDerivedDataOnly": true,
+    "productionMutation": false
+  },
+  "proofBoundary": "This is a source/configuration-aware execution plan, not a command execution receipt, build pass, target certification or production authorization.",
+  "errors": []
+}

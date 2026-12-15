@@ -1,0 +1,12 @@
+{
+  "sourceHashes": {
+    "Pure Pets/MainApp/ModrenAppVC/PPRootTabBarController.m": "505e453c82dd4e8360a81311fc53461d877d0f0f47dbecfab26b6adb8458187e",
+    "Pure Pets/ar.lproj/Localizable.strings": "d00b48ec4224341d031e5bea781af98c8d31ff3c3cb6bccf4a59b882cc8ecf01",
+    "Pure Pets/en.lproj/Localizable.strings": "16d0ef8559d12b18e81c0eeb334717b4a231a8e69a99224a20fcc4a128a2a5cd"
+  },
+  "implementationOnlyPatch": "implementation-only.patch",
+  "sourceOnlyValidation": true,
+  "nativeBuild": "NOT_RUN",
+  "deviceRuntime": "NOT_RUN",
+  "reason": "Native build and runtime verification are owned by the Xcode GUI workflow; no CLI build or test was run."
+}

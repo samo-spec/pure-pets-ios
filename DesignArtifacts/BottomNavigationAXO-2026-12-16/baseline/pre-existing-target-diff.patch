@@ -1,0 +1,892 @@
+--- HEAD/Pure Pets/MainApp/ModrenAppVC/PPRootTabBarController.m
++++ baseline/Pure Pets/MainApp/ModrenAppVC/PPRootTabBarController.m
+@@ -68,13 +68,10 @@
+ static CGFloat const PPCartFloatingBarHiddenBottomConstant = 140.0;
+ static CGFloat const PPCartFloatingBarClearancePadding = 12.0;
+ static CGFloat const PPPremiumDockBottomInset = 18.0;
+-// The create action is a native tab-bar item. Keeping it in the tab bar
+-// preserves equal spacing, hit testing, Dynamic Type, and RTL ordering.
+-static BOOL const PPShowsRootCenterAddButton = NO;
+-static CGFloat const PPRootTabSelectionMarkerPhoneWidth = 22.0;
+-static CGFloat const PPRootTabSelectionMarkerPadWidth = 26.0;
+-static CGFloat const PPRootTabSelectionMarkerHeight = 3.0;
+-static CGFloat const PPRootCenterActionSize = PPButtonHeightMD * 0.90f;
++// The center Create action is a dedicated raised control over its reserved
++// native tab slot. The disabled slot preserves five-column sizing and RTL order.
++static BOOL const PPShowsRootCenterAddButton = YES;
++static CGFloat const PPRootCenterActionSize = PPButtonHeightMD - 4.0f;
+ 
+ @class PPPremiumDockBarDelegate;
+ @class PPCartFloatingBarCoordinator;
+@@ -88,10 +85,7 @@
+ 
+ @property (nonatomic, strong) UITabBar *premiumTabbarView;
+ @property (nonatomic, strong) PPPremiumDockBarDelegate *premiumDockDelegate;
+-@property (nonatomic, strong) UIView *premiumBottomFadeView;
+ - (void)pp_premiumDockDidSelectItem:(UITabBarItem *)item;
+-- (void)pp_setupPremiumBottomFade;
+-- (void)pp_updatePremiumBottomFadeAppearance;
+ @property (nonatomic, strong) NSArray<UITabBarItem *> *premiumTabItems;
+ @property (nonatomic, copy, nullable) NSString *profileTabAvatarLoadingURL;
+ @property (nonatomic, strong) UIButton *premiumNovaButton;
+@@ -101,7 +95,8 @@
+ @property (nonatomic, assign) NSUInteger premiumBottomNavigationTransitionToken;
+ @property (nonatomic, assign) BOOL premiumNavigationDidAnimateIn;
+ @property (nonatomic, assign) BOOL rootTabBarTitleLayoutRefreshScheduled;
+-@property (nonatomic, strong, nullable) UIView *rootTabSelectionMarker;
++@property (nonatomic, strong, nullable) UIView *rootCenterAddDiscView;
++@property (nonatomic, strong, nullable) UILabel *rootCenterAddTitleLabel;
+ @property (nonatomic, strong) CAGradientLayer *bottomFadeLayer;
+ @property (nonatomic, strong) CALayer *tabBarTopSeparatorLayer;
+ @property (nonatomic, assign) CGFloat premiumDockAppliedItemWidth;
+@@ -126,8 +121,6 @@
+ - (void)pp_scheduleRootTabBarTitleLayoutRefresh;
+ - (void)configureAppearance;
+ - (UIFont *)pp_rootTabBarTitleFontSelected:(BOOL)selected;
+-- (void)pp_setupRootTabSelectionMarkerIfNeeded;
+-- (void)pp_updateRootTabSelectionMarkerAnimated:(BOOL)animated;
+ - (nullable UILabel *)pp_tabBarTitleLabelForItem:(UITabBarItem *)item;
+ - (nullable UILabel *)pp_titleLabelInView:(UIView *)view matchingTitle:(NSString *)title;
+ - (nullable UINavigationController *)pp_preferredNavigationControllerForSearchExperience;
+@@ -157,6 +150,7 @@
+ - (void)pp_setPremiumBottomNavigationHidden:(BOOL)hidden animated:(BOOL)animated;
+ - (void)pp_updatePremiumChatsBadgeWithCount:(NSInteger)count;
+ - (void)pp_updateTabBarSelectionIndicatorIfNeeded;
++- (void)pp_refreshCenterAddButtonPresentation;
+  - (UIImage *)pp_tabBarSelectionIndicatorImageForItemSize:(CGSize)itemSize
+                                            indicatorSize:(CGSize)indicatorSize
+                                                fillColor:(UIColor *)fillColor
+@@ -1524,7 +1518,6 @@
+     if (self.premiumTabItems.count > 0) {
+         [self pp_applyPremiumTabSelectionAnimated:NO];
+     }
+-    [self pp_updateRootTabSelectionMarkerAnimated:NO];
+     [self pp_applyBottomNavigationClearanceToVisibleLists];
+ }
+ 
+@@ -1563,10 +1556,14 @@
+     cartNav.tabBarItem.selectedImage = [self pp_profileTabItemImageSelected:YES];
+    
+     
+-    UINavigationController *notiNav = [self nav:[PPNotificationsHubViewController new]  title:kLang(@"chatsTitle")   icon:@"bubble.left.and.bubble.right" selectedImage:@"bubble.left.and.bubble.right.fill"];
+-
+-    notiNav.tabBarItem.accessibilityHint =
+-        NSLocalizedString(@"a11y_tab_notifications_hint", @"View pet reminders and chats");
++    NSString *inboxTabTitle = kLang(@"root_tab_inbox") ?: @"Inbox";
++    UINavigationController *notiNav =
++        [self nav:[PPNotificationsHubViewController new]
++            title:inboxTabTitle
++             icon:@"tray.full"
++    selectedImage:@"tray.full.fill"];
++
++    notiNav.tabBarItem.accessibilityHint = kLang(@"a11y_tab_inbox_hint");
+ 
+     NSString *ordersTabTitle = kLang(@"menu_action_orders");
+     if (![ordersTabTitle isKindOfClass:NSString.class] || ordersTabTitle.length == 0) {
+@@ -1575,8 +1572,8 @@
+     UINavigationController *ordersNav =
+         [self nav:[OrderHistoryViewController new]
+             title:ordersTabTitle
+-             icon:@"cart.badge.clock"
+-    selectedImage:@"cart.badge.clock.fill"];
++             icon:@"bag"
++    selectedImage:@"bag.fill"];
+     ordersNav.tabBarItem.accessibilityLabel = kLang(@"a11y_tab_orders") ?: ordersTabTitle;
+     ordersNav.tabBarItem.accessibilityHint = kLang(@"a11y_tab_orders_hint");
+    /*
+@@ -1618,8 +1615,8 @@
+     ordersNav.tabBarItem.accessibilityLabel   = kLang(@"a11y_tab_orders") ?: ordersTabTitle;
+     ordersNav.tabBarItem.accessibilityHint    = kLang(@"a11y_tab_orders_hint");
+     addNav.tabBarItem.accessibilityLabel      = NSLocalizedString(@"a11y_tab_add", @"Add new post tab");
+-    notiNav.tabBarItem.accessibilityLabel     = kLang(@"chatsTitle") ?: NSLocalizedString(@"a11y_tab_notifications", @"Chats tab");
+-    notiNav.tabBarItem.accessibilityHint      = NSLocalizedString(@"a11y_tab_notifications_hint", @"View your chats and notifications");
++    notiNav.tabBarItem.accessibilityLabel     = kLang(@"a11y_tab_inbox") ?: inboxTabTitle;
++    notiNav.tabBarItem.accessibilityHint      = kLang(@"a11y_tab_inbox_hint");
+     cartNav.tabBarItem.accessibilityLabel     = kLang(@"a11y_tab_user_menu");
+     cartNav.tabBarItem.accessibilityHint      = kLang(@"a11y_tab_user_menu_hint");
+     settingsNav.tabBarItem.accessibilityLabel = NSLocalizedString(@"a11y_tab_settings", @"Settings tab");
+@@ -1749,7 +1746,6 @@
+ 
+ - (void)viewWillAppear:(BOOL)animated {
+     [super viewWillAppear:animated];
+-    [self pp_updatePremiumBottomFadeAppearance];
+     if (self.swiftCoordinator) {
+         [self.swiftCoordinator viewWillAppearWithAnimated:animated];
+     } else {
+@@ -2051,20 +2047,18 @@
+ 
+ - (void)viewDidLayoutSubviews {
+     [super viewDidLayoutSubviews];
+-    [self pp_updatePremiumBottomFadeAppearance];
+ 
+     if (self.swiftCoordinator) {
+         [self.swiftCoordinator viewDidLayoutSubviews];
+     } else {
+         [self pp_updateBlockedOverlayTopInset];
+-        [self pp_updateTabBarSelectionIndicatorIfNeeded];
+         [self pp_applyPremiumTabSelectionAnimated:NO];
+         [self pp_applyBottomNavigationClearanceToVisibleLists];
+         [self.cartFloatingBarCoordinator hostViewDidLayoutSubviews];
+         [self pp_raiseBelowIOS26AddButtonAboveSystemTabBar];
+     }
++    [self pp_updateTabBarSelectionIndicatorIfNeeded];
+     [self pp_refreshRootTabBarTitleLayout];
+-    [self pp_updateRootTabSelectionMarkerAnimated:NO];
+     [self pp_scheduleRootTabBarTitleLayoutRefresh];
+ }
+ 
+@@ -2079,10 +2073,8 @@
+         if (colorAppearanceChanged || contrastChanged) {
+             self.premiumDockAppliedItemWidth = 0.0;
+             [self configureAppearance];
+-            [self pp_updatePremiumBottomFadeAppearance];
+-            [self pp_updateTabBarSelectionIndicatorIfNeeded];
+-            [self pp_updateRootTabSelectionMarkerAnimated:NO];
+-            [self.cartFloatingBarCoordinator hostViewDidLayoutSubviews];
++                    [self pp_updateTabBarSelectionIndicatorIfNeeded];
++                    [self.cartFloatingBarCoordinator hostViewDidLayoutSubviews];
+         }
+     }
+ }
+@@ -2562,11 +2554,7 @@
+                                alertControllerWithTitle:kLang(@"cart_support_menu_title")
+                                message:nil
+                                preferredStyle:UIAlertControllerStyleActionSheet];
+-    [menu addAction:[UIAlertAction actionWithTitle:kLang(@"order_support_request_call")
+-                                              style:UIAlertActionStyleDefault
+-                                            handler:^(__unused UIAlertAction * _Nonnull action) {
+-        [AppClasses callPhoneNumber:kPPBlockedOverlaySupportPhoneNumber fromViewController:self];
+-    }]];
++
+     [menu addAction:[UIAlertAction actionWithTitle:kLang(@"cart_support_chat")
+                                               style:UIAlertActionStyleDefault
+                                             handler:^(__unused UIAlertAction * _Nonnull action) {
+@@ -2624,10 +2612,10 @@
+ }
+ 
+ 
+-// Show correct unread counts on tab index 1 (Chats / Notifications)
++// Keep the unified Inbox badge sourced from live unread conversations.
+ - (void)updateUnreads
+ {
+-    NSLog(@"[Chats] updateUnreads (live)");
++    NSLog(@"[Inbox] updateUnreads (live chat count)");
+ 
+     // 🔥 Pull from in-memory unread store (no Firestore hit)
+     NSDictionary<NSString *, NSNumber *> *counts =
+@@ -2659,7 +2647,7 @@
+     }
+     [self pp_updatePremiumChatsBadgeWithCount:totalUnreadCount];
+ 
+-    NSLog(@"🔔 [TabUnread] total = %ld", (long)totalUnreadCount);
++    NSLog(@"🔔 [InboxUnread] total = %ld", (long)totalUnreadCount);
+ }
+ 
+ 
+@@ -2773,37 +2761,26 @@
+     return baseFont;
+ }
+ 
+-- (void)pp_configureFloatingBackgroundForAppearance:(UITabBarAppearance *)appearance {
+-    UIColor *glassTint = AppForgroundColr ?: UIColor.systemBackgroundColor;
+-    if (UIAccessibilityIsReduceTransparencyEnabled()) {
+-        [appearance configureWithOpaqueBackground];
+-        appearance.backgroundEffect = nil;
+-        appearance.backgroundColor = [UIColor.systemBackgroundColor colorWithAlphaComponent:0.98];
+-        return;
+-    }
+-
+-    if (@available(iOS 13.0, *)) {
+-        [appearance configureWithTransparentBackground];
+-        appearance.backgroundEffect =
+-            [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterial];
+-        appearance.backgroundColor = [glassTint colorWithAlphaComponent:0.18];
+-    } else {
+-        appearance.backgroundImage = [UIImage new];
+-        appearance.shadowImage = [UIImage new];
+-    }
++- (void)pp_configureDockBackgroundForAppearance:(UITabBarAppearance *)appearance {
++    // A quiet opaque shelf keeps content legible and gives navigation a
++    // stable edge. Brand color stays reserved for selection and Create.
++    UIColor *surfaceColor = AppForgroundColr ?: UIColor.systemBackgroundColor;
++    [appearance configureWithOpaqueBackground];
++    appearance.backgroundEffect = nil;
++    appearance.backgroundColor = surfaceColor;
+ }
+ 
+ - (void)configureAppearance {
+     UIFont *normalTitleFont = [self pp_rootTabBarTitleFontSelected:NO];
+     UIFont *selectedTitleFont = [self pp_rootTabBarTitleFontSelected:YES];
+     UIColor *normalIconColor = [(AppSecondaryTextClr ?: UIColor.secondaryLabelColor) colorWithAlphaComponent:0.74];
+-    UIColor *selectedIconColor = UIColor.systemGrayColor;
+     UIColor *selectedAccentColor = AppPrimaryClr ?: UIColor.systemPinkColor;
++    UIColor *selectedIconColor = selectedAccentColor;
+     if (@available(iOS 13.0, *)) {
+         UITabBarAppearance *appearance = [UITabBarAppearance new];
+-        [self pp_configureFloatingBackgroundForAppearance:appearance];
++        [self pp_configureDockBackgroundForAppearance:appearance];
+         appearance.selectionIndicatorImage = nil;
+-        appearance.selectionIndicatorTintColor = UIColor.clearColor;
++        appearance.selectionIndicatorTintColor = nil;
+         appearance.stackedItemPositioning = UITabBarItemPositioningFill;
+         
+         NSDictionary<NSAttributedStringKey, id> *selectedTitle =
+@@ -2827,7 +2804,7 @@
+         appearance.inlineLayoutAppearance.normal.iconColor = normalIconColor;
+         appearance.compactInlineLayoutAppearance.normal.iconColor = normalIconColor;
+         
+-        appearance.shadowColor = UIColor.clearColor;
++        appearance.shadowColor = [UIColor.separatorColor colorWithAlphaComponent:0.72];
+         
+         UIOffset titleOffset = UIOffsetMake(0.0, 1.0);
+ 
+@@ -2845,18 +2822,19 @@
+         }
+ 
+         self.tabBar.itemPositioning = UITabBarItemPositioningFill;
+-        self.tabBar.selectionIndicatorImage = nil;
++        self.tabBar.backgroundColor = AppForgroundColr ?: UIColor.systemBackgroundColor;
+         self.tabBar.standardAppearance = appearance;
+         if (@available(iOS 15.0, *)) {
+-            self.tabBar.scrollEdgeAppearance = appearance;
+-        }
+-        [self.tabBar pp_setShadowColor:UIColor.blackColor];
+-        self.tabBar.layer.shadowOpacity = UIAccessibilityIsReduceTransparencyEnabled() ? PPShadowSubtleOpacity : PPShadowCardOpacity;
+-        self.tabBar.layer.shadowRadius = PPShadowCardRadius;
+-        self.tabBar.layer.shadowOffset = CGSizeMake(0.0, PPShadowCardOffsetY);
++            self.tabBar.scrollEdgeAppearance = [appearance copy];
++        }
++        self.tabBar.layer.shadowOpacity = 0.0;
++        self.tabBar.layer.shadowRadius = 0.0;
++        self.tabBar.layer.shadowOffset = CGSizeZero;
++        self.tabBar.layer.shadowPath = nil;
+         self.tabBar.layer.masksToBounds = NO;
+         
+     } else {
++        self.tabBar.backgroundColor = AppForgroundColr ?: UIColor.whiteColor;
+         NSDictionary<NSAttributedStringKey, id> *normalTitle =
+         @{ NSForegroundColorAttributeName: normalIconColor,
+            NSFontAttributeName: normalTitleFont };
+@@ -2867,10 +2845,8 @@
+         [[UITabBarItem appearance] setTitleTextAttributes:clearSelectedTitle forState:UIControlStateSelected];
+     }
+ 
+-    self.tabBar.tintColor = selectedIconColor;
++    self.tabBar.tintColor = selectedAccentColor;
+     self.tabBar.unselectedItemTintColor = normalIconColor;
+-    self.rootTabSelectionMarker.backgroundColor = selectedAccentColor;
+-    [self pp_updateRootTabSelectionMarkerAnimated:NO];
+ }
+ 
+ - (void)pp_setCustomAccentColor:(nullable UIColor *)accentColor
+@@ -2879,123 +2855,60 @@
+ 
+     UIColor *selectedAccentColor = accentColor ?: (AppPrimaryClr ?: [UIColor colorWithRed:0.98 green:0.42 blue:0.52 alpha:1.0]);
+     self.tabBar.tintColor = selectedAccentColor;
+-    if (self.rootTabSelectionMarker) {
+-        self.rootTabSelectionMarker.backgroundColor = selectedAccentColor;
+-    }
+-}
+-
+-- (void)pp_setupRootTabSelectionMarkerIfNeeded
+-{
+-    if (self.rootTabSelectionMarker.superview == self.tabBar) {
+-        return;
+-    }
+-
+-    [self.rootTabSelectionMarker removeFromSuperview];
+-    UIView *marker = [[UIView alloc] initWithFrame:CGRectZero];
+-    marker.userInteractionEnabled = NO;
+-    marker.isAccessibilityElement = NO;
+-    marker.accessibilityElementsHidden = YES;
+-    marker.backgroundColor = AppPrimaryClr ?: UIColor.systemPinkColor;
+-    marker.layer.cornerRadius = 1.5;
+-    PPApplyContinuousCorners(marker, 1.5);
+-    marker.alpha = 0.0;
+-    [self.tabBar addSubview:marker];
+-    self.rootTabSelectionMarker = marker;
+-}
+-
+-- (void)pp_updateRootTabSelectionMarkerAnimated:(BOOL)animated
+-{
+-    if (self.tabBar.hidden || self.tabBar.items.count == 0 || CGRectIsEmpty(self.tabBar.bounds)) {
+-        return;
+-    }
+-
+-    [self pp_setupRootTabSelectionMarkerIfNeeded];
+-    NSUInteger activeIndex = self.selectedIndex == PPRootTabIndexAdd
+-        ? (NSUInteger)MAX(0, self.pp_lastSelectedIndex)
+-        : self.selectedIndex;
+-    if (activeIndex >= self.tabBar.items.count || activeIndex == PPRootTabIndexAdd) {
+-        self.rootTabSelectionMarker.alpha = 0.0;
+-        return;
+-    }
+-
+-    UIView *itemView = [self pp_viewForTabBarItem:self.tabBar.items[activeIndex]];
+-    if (!itemView || CGRectIsEmpty(itemView.bounds)) {
+-        return;
+-    }
+-
+-    CGRect itemRect = [self.tabBar convertRect:itemView.bounds fromView:itemView];
+-    CGFloat markerWidth = UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad
+-        ? PPRootTabSelectionMarkerPadWidth
+-        : PPRootTabSelectionMarkerPhoneWidth;
+-    CGFloat markerHeight = PPRootTabSelectionMarkerHeight;
+-    CGFloat markerY = MAX(PPSpaceXS, CGRectGetMinY(itemRect) + PPSpaceXS);
+-    CGRect targetFrame = CGRectMake(round(CGRectGetMidX(itemRect) - markerWidth * 0.5),
+-                                    round(markerY),
+-                                    markerWidth,
+-                                    markerHeight);
+-    [self.tabBar bringSubviewToFront:self.rootTabSelectionMarker];
+-
+-    void (^changes)(void) = ^{
+-        self.rootTabSelectionMarker.frame = targetFrame;
+-        self.rootTabSelectionMarker.alpha = 1.0;
+-    };
+-    BOOL shouldAnimate = animated && !UIAccessibilityIsReduceMotionEnabled() && self.rootTabSelectionMarker.alpha > 0.0;
+-    if (!shouldAnimate) {
+-        changes();
+-        return;
+-    }
+-    [UIView animateWithDuration:PPAnimDurationNormal
+-                          delay:0.0
+-                        options:UIViewAnimationOptionBeginFromCurrentState |
+-                                UIViewAnimationOptionAllowUserInteraction |
+-                                UIViewAnimationOptionCurveEaseInOut
+-                     animations:changes
+-                     completion:nil];
+-}
+-
++    self.premiumDockAppliedItemWidth = 0.0;
++    [self pp_refreshCenterAddButtonPresentation];
++    [self pp_updateTabBarSelectionIndicatorIfNeeded];
++}
+ 
+ - (void)pp_updateTabBarSelectionIndicatorIfNeeded
+ {
+-    UITabBar *dockTabBar = self.premiumTabbarView;
+-    if (!dockTabBar || dockTabBar.items.count == 0) {
+-        return;
+-    }
+-
+-    CGSize tabBarSize = dockTabBar.bounds.size;
+-    if (tabBarSize.width <= 0.0 || tabBarSize.height <= 0.0) {
+-        return;
+-    }
+-
+-    CGFloat itemWidth =
+-        floor(tabBarSize.width / MAX(1.0, (CGFloat)dockTabBar.items.count));
+-    if (itemWidth <= 0.0) {
+-        return;
+-    }
+-
+-    if (@available(iOS 26.0, *)) {
+-        BOOL geometryAlreadyApplied =
+-            fabs(self.premiumDockAppliedItemWidth - itemWidth) < 0.5 &&
+-            dockTabBar.standardAppearance.selectionIndicatorImage != nil;
+-        if (geometryAlreadyApplied) {
+-            return;
+-        }
+-
++    UITabBar *dockTabBar = self.tabBar;
++    if (!dockTabBar || dockTabBar.items.count == 0 || CGRectIsEmpty(dockTabBar.bounds)) {
++        return;
++    }
++
++    CGFloat itemWidth = floor(CGRectGetWidth(dockTabBar.bounds) /
++                              MAX(1.0, (CGFloat)dockTabBar.items.count));
++    CGFloat itemHeight = CGRectGetHeight(dockTabBar.bounds);
++    if (itemWidth <= 0.0 || itemHeight <= 0.0) {
++        return;
++    }
++
++    BOOL hasIndicator = NO;
++    if (@available(iOS 13.0, *)) {
++        hasIndicator = dockTabBar.standardAppearance.selectionIndicatorImage != nil;
++    }
++    if (fabs(self.premiumDockAppliedItemWidth - itemWidth) < 0.5 && hasIndicator) {
++        return;
++    }
++
++    UIColor *accentColor = dockTabBar.tintColor ?: AppPrimaryClr ?: UIColor.systemPinkColor;
++    BOOL isDark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
++    CGFloat selectionAlpha = isDark ? 0.18 : 0.09;
++    CGFloat indicatorWidth = MIN(64.0, MAX(48.0, itemWidth - 12.0));
++    CGFloat indicatorHeight = MIN(48.0, MAX(36.0, itemHeight - 18.0));
++    UIImage *indicator =
++        [self pp_tabBarSelectionIndicatorImageForItemSize:CGSizeMake(itemWidth, itemHeight)
++                                            indicatorSize:CGSizeMake(indicatorWidth, indicatorHeight)
++                                                fillColor:[accentColor colorWithAlphaComponent:selectionAlpha]
++                                              strokeColor:[accentColor colorWithAlphaComponent:selectionAlpha * 0.65]];
++    if (!indicator) {
++        return;
++    }
++
++    if (@available(iOS 13.0, *)) {
+         UITabBarAppearance *appearance = [dockTabBar.standardAppearance copy];
+-        appearance.stackedItemPositioning = UITabBarItemPositioningCentered;
+-        appearance.stackedItemWidth = itemWidth;
+-        appearance.stackedItemSpacing = 0.0;
+-        appearance.selectionIndicatorImage = [UIImage new];
+-
+-        dockTabBar.itemPositioning = UITabBarItemPositioningCentered;
+-        dockTabBar.itemWidth = itemWidth;
+-        dockTabBar.itemSpacing = 0.0;
++        appearance.selectionIndicatorImage = indicator;
++        appearance.selectionIndicatorTintColor = nil;
+         dockTabBar.standardAppearance = appearance;
+-        dockTabBar.scrollEdgeAppearance = [appearance copy];
+-        self.premiumDockAppliedItemWidth = itemWidth;
+-        return;
+-    }
+-
+-    dockTabBar.selectionIndicatorImage = [UIImage new];
++        if (@available(iOS 15.0, *)) {
++            dockTabBar.scrollEdgeAppearance = [appearance copy];
++        }
++    } else {
++        dockTabBar.selectionIndicatorImage = indicator;
++    }
++
++    self.premiumDockAppliedItemWidth = itemWidth;
+ }
+ 
+ - (UIImage *)pp_tabBarSelectionIndicatorImageForItemSize:(CGSize)itemSize
+@@ -3003,14 +2916,16 @@
+                                                fillColor:(UIColor *)fillColor
+                                              strokeColor:(UIColor *)strokeColor
+ {
+-    if (itemSize.width <= 0.0 || itemSize.height <= 0.0) {
++    if (itemSize.width <= 0.0 || itemSize.height <= 0.0 ||
++        indicatorSize.width <= 0.0 || indicatorSize.height <= 0.0) {
+         return nil;
+     }
+ 
+     UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
+     format.opaque = NO;
+-    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:itemSize format:format];
+-    return [renderer imageWithActions:^(UIGraphicsImageRendererContext * _Nonnull rendererContext) {
++    UIGraphicsImageRenderer *renderer =
++        [[UIGraphicsImageRenderer alloc] initWithSize:itemSize format:format];
++    UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext * _Nonnull rendererContext) {
+         CGRect indicatorRect = CGRectMake((itemSize.width - indicatorSize.width) * 0.5,
+                                           (itemSize.height - indicatorSize.height) * 0.5,
+                                           indicatorSize.width,
+@@ -3025,18 +2940,16 @@
+         path.lineWidth = 0.75;
+         [path stroke];
+     }];
++    return [image imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+ }
+ 
+ - (void)pp_setupPremiumBottomNavigation
+ {
+-    [self pp_setupPremiumBottomFade];
+     [self addPlusTabBarButton];
+     [self pp_setupPremiumNovaButton];
+     self.tabBar.hidden = NO;
+     self.tabBar.alpha = 1.0;
+     self.tabBar.userInteractionEnabled = YES;
+-    [self pp_setupRootTabSelectionMarkerIfNeeded];
+-    [self pp_updateRootTabSelectionMarkerAnimated:NO];
+     [self pp_raiseBelowIOS26AddButtonAboveSystemTabBar];
+ }
+ 
+@@ -3164,67 +3077,6 @@
+     }
+ }
+ 
+-- (void)pp_setupPremiumBottomFade
+-{
+-    if (self.premiumBottomFadeView) {
+-        [self pp_updatePremiumBottomFadeAppearance];
+-        return;
+-    }
+-    PPBottomFadeView *fadeView = [[PPBottomFadeView alloc] init];
+-    fadeView.translatesAutoresizingMaskIntoConstraints = NO;
+-    fadeView.userInteractionEnabled = NO;
+-    fadeView.backgroundColor = UIColor.clearColor;
+-
+-    CAGradientLayer *gradientLayer = (CAGradientLayer *)fadeView.layer;
+-    gradientLayer.startPoint = CGPointMake(0.5, 0.0);
+-    gradientLayer.endPoint = CGPointMake(0.5, 1.0);
+-    gradientLayer.locations = @[@0.0, @0.45, @1.0];
+-
+-    if (self.tabBar) {
+-        [self.view insertSubview:fadeView belowSubview:self.tabBar];
+-    } else {
+-        [self.view addSubview:fadeView];
+-    }
+-    self.premiumBottomFadeView = fadeView;
+-    [self pp_updatePremiumBottomFadeAppearance];
+-
+-    fadeView.alpha = 1.0;
+-
+-    [NSLayoutConstraint activateConstraints:@[
+-        [fadeView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+-        [fadeView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+-        [fadeView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+-        [fadeView.heightAnchor constraintEqualToConstant:120.0]
+-    ]];
+-}
+-
+-- (void)pp_updatePremiumBottomFadeAppearance
+-{
+-    if (!self.premiumBottomFadeView) {
+-        return;
+-    }
+-
+-    BOOL isDark = NO;
+-    if (@available(iOS 12.0, *)) {
+-        isDark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+-    }
+-
+-    UIColor *baseColor = AppForgroundColr ?: AppBackgroundClr ?: UIColor.whiteColor;
+-    if (@available(iOS 13.0, *)) {
+-        if (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark) {
+-            baseColor = [UIColor colorWithWhite:0.05 alpha:1.0];
+-        }
+-    }
+-
+-    CAGradientLayer *gradientLayer = (CAGradientLayer *)self.premiumBottomFadeView.layer;
+-    gradientLayer.colors = @[
+-        (__bridge id)[baseColor colorWithAlphaComponent:0.0].CGColor,
+-        (__bridge id)[baseColor colorWithAlphaComponent:isDark ? 0.10 : 0.08].CGColor,
+-        (__bridge id)[baseColor colorWithAlphaComponent:isDark ? 0.40 : 0.45].CGColor
+-    ];
+-    gradientLayer.locations = @[@0.0, @0.45, @1.0];
+-}
+-
+ - (void)pp_setupPremiumNovaButton
+ {
+     // The root tab-bar Nova circle button was intentionally removed by product
+@@ -3277,21 +3129,14 @@
+     self.premiumNovaLottieView = animationView;
+ 
+     NSMutableArray<NSLayoutConstraint *> *novaConstraints = [NSMutableArray array];
++    // The center Create control is now a dedicated tab action. Keep Nova in
++    // its original trailing safe-area position rather than anchoring it to Create.
+     if (@available(iOS 26.0, *)) {
+-        if (self.leadingTabButton) {
+-            [novaConstraints addObject:[button.centerXAnchor constraintEqualToAnchor:self.leadingTabButton.centerXAnchor]];
+-            [novaConstraints addObject:[button.bottomAnchor constraintEqualToAnchor:self.leadingTabButton.topAnchor constant:-10.0]];
+-        } else {
+-            [novaConstraints addObject:[button.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16.0]];
+-            [novaConstraints addObject:[button.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-16.0]];
+-        }
++        [novaConstraints addObject:[button.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16.0]];
++        [novaConstraints addObject:[button.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-16.0]];
+     } else {
+         [novaConstraints addObject:[button.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-12.0]];
+-        if (self.leadingTabButton) {
+-            [novaConstraints addObject:[button.bottomAnchor constraintEqualToAnchor:self.leadingTabButton.topAnchor constant:-10.0]];
+-        } else {
+-            [novaConstraints addObject:[button.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-12.0]];
+-        }
++        [novaConstraints addObject:[button.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-12.0]];
+     }
+     [novaConstraints addObjectsFromArray:@[
+         [button.widthAnchor constraintEqualToConstant:58.0],
+@@ -3416,8 +3261,8 @@
+         return [self pp_profileTabItemImageSelected:selected];
+     }
+     if ([self pp_isResolvedMyAdsRootTabIndex:index]) {
+-        normalSymbolName = @"cart.badge.clock";
+-        selectedSymbolName = @"cart.badge.clock.fill";
++        normalSymbolName = @"bag";
++        selectedSymbolName = @"bag.fill";
+         return [UIImage pp_symbolNamed:(selected ? selectedSymbolName : normalSymbolName)
+                              pointSize:selected ? 17.0 : 15.0
+                                 weight:selected ? UIImageSymbolWeightSemibold : UIImageSymbolWeightRegular
+@@ -3435,8 +3280,8 @@
+             selectedSymbolName = @"plus.fill";
+             break;
+         case PPRootTabIndexChats:
+-            normalSymbolName = @"bubble.left.and.bubble.right";
+-            selectedSymbolName = @"bubble.left.and.bubble.right.fill";
++            normalSymbolName = @"tray.full";
++            selectedSymbolName = @"tray.full.fill";
+             break;
+         default:
+             break;
+@@ -3741,7 +3586,6 @@
+         titleLabel.preferredMaxLayoutWidth = titleWidth;
+         [titleLabel setNeedsDisplay];
+     }
+-    [self pp_updateRootTabSelectionMarkerAnimated:NO];
+ }
+ 
+ - (void)pp_handleProfileAuthenticationChange:(__unused NSNotification *)notification
+@@ -3755,19 +3599,19 @@
+ {
+     self.leadingTabButton.transform = CGAffineTransformIdentity;
+     self.premiumNovaButton.transform = CGAffineTransformIdentity;
+-    [self pp_updateRootTabSelectionMarkerAnimated:NO];
+ }
+ 
+ - (void)pp_handleReduceTransparencyStatusChange:(__unused NSNotification *)notification
+ {
+     [self configureAppearance];
+-    [self pp_updatePremiumBottomFadeAppearance];
+-    [self pp_updateRootTabSelectionMarkerAnimated:NO];
+ }
+ 
+ - (void)pp_handleRootTabContentSizeCategoryChange:(__unused NSNotification *)notification
+ {
++    self.premiumDockAppliedItemWidth = 0.0;
+     [self configureAppearance];
++    [self pp_refreshCenterAddButtonPresentation];
++    [self pp_updateTabBarSelectionIndicatorIfNeeded];
+     [self pp_refreshRootTabBarTitleLayout];
+     [self pp_scheduleRootTabBarTitleLayoutRefresh];
+ }
+@@ -3800,7 +3644,7 @@
+         kLang(@"MainPage") ?: @"",
+         ordersTitle ?: @"",
+         PPShowsRootCenterAddButton ? @"" : (kLang(@"Add") ?: @""),
+-        kLang(@"chatsTitle") ?: @"",
++        kLang(@"root_tab_inbox") ?: @"",
+         kLang(@"user_menu_tab_title") ?: @"",
+     ];
+ 
+@@ -3822,10 +3666,16 @@
+         }
+     }
+ 
++    if (self.viewControllers.count > PPRootTabIndexChats) {
++        UITabBarItem *inboxItem = self.viewControllers[PPRootTabIndexChats].tabBarItem;
++        inboxItem.accessibilityLabel = kLang(@"a11y_tab_inbox") ?: kLang(@"root_tab_inbox");
++        inboxItem.accessibilityHint = kLang(@"a11y_tab_inbox_hint");
++    }
+     self.premiumDockAppliedItemWidth = 0.0;
++    [self pp_refreshCenterAddButtonPresentation];
+     [self configureAppearance];
++    [self pp_updateTabBarSelectionIndicatorIfNeeded];
+     [self pp_applyPremiumTabSelectionAnimated:NO];
+-    [self pp_updateRootTabSelectionMarkerAnimated:NO];
+     [self pp_refreshRootTabBarTitleLayout];
+     [self pp_scheduleRootTabBarTitleLayoutRefresh];
+     [self.tabBar setNeedsLayout];
+@@ -4100,83 +3950,155 @@
+     [self setPremiumTabDockViewHidden:hidden animation:animated];
+ }
+ 
+-- (void)addPlusTabBarButton {
++- (void)addPlusTabBarButton
++{
+     if (!PPShowsRootCenterAddButton) {
+         self.leadingTabButton.hidden = YES;
+         self.leadingTabButton.userInteractionEnabled = NO;
+         [self.leadingTabButton removeFromSuperview];
+         self.leadingTabButton = nil;
+-        return;
+-    }
+-
+-    UIButton *showAddMenuButton = [UIButton buttonWithType:UIButtonTypeSystem];
++        self.rootCenterAddDiscView = nil;
++        self.rootCenterAddTitleLabel = nil;
++        return;
++    }
++
++    if (self.leadingTabButton.superview == self.view) {
++        [self pp_refreshCenterAddButtonPresentation];
++        return;
++    }
++
++    UIButton *showAddMenuButton = [UIButton buttonWithType:UIButtonTypeCustom];
+     showAddMenuButton.translatesAutoresizingMaskIntoConstraints = NO;
++    showAddMenuButton.backgroundColor = UIColor.clearColor;
++    showAddMenuButton.adjustsImageWhenHighlighted = NO;
++    showAddMenuButton.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
++    showAddMenuButton.accessibilityIdentifier = @"pp.root.centerAddAction";
++    showAddMenuButton.accessibilityLabel = kLang(@"Add");
++    showAddMenuButton.accessibilityHint = kLang(@"a11y_root_create_hint");
++    showAddMenuButton.accessibilityTraits = UIAccessibilityTraitButton;
++    showAddMenuButton.isAccessibilityElement = YES;
++    showAddMenuButton.clipsToBounds = NO;
++
++    UIView *actionDisc = [[UIView alloc] initWithFrame:CGRectZero];
++    actionDisc.translatesAutoresizingMaskIntoConstraints = NO;
++    actionDisc.userInteractionEnabled = NO;
++    actionDisc.isAccessibilityElement = NO;
++    actionDisc.accessibilityElementsHidden = YES;
++    actionDisc.backgroundColor = AppPrimaryClr ?: UIColor.systemPinkColor;
++    actionDisc.layer.cornerRadius = PPRootCenterActionSize * 0.5;
++    PPApplyContinuousCorners(actionDisc, PPRootCenterActionSize * 0.5);
++    actionDisc.layer.borderWidth = 0.75;
++    [actionDisc pp_setBorderColor:[UIColor.whiteColor colorWithAlphaComponent:0.28]];
++    [actionDisc pp_setShadowColor:UIColor.blackColor];
++    actionDisc.layer.shadowOpacity = PPShadowSubtleOpacity;
++    actionDisc.layer.shadowRadius = PPShadowSubtleRadius;
++    actionDisc.layer.shadowOffset = CGSizeMake(0.0, PPShadowSubtleOffsetY);
++    actionDisc.layer.masksToBounds = NO;
++    [showAddMenuButton addSubview:actionDisc];
+ 
+     UIImageSymbolConfiguration *symbolConfig =
+-    [UIImageSymbolConfiguration configurationWithPointSize:19.0
+-                                                     weight:UIImageSymbolWeightSemibold
+-                                                      scale:UIImageSymbolScaleMedium];
+-
+-    UIColor *accentColor = AppPrimaryClr ?: UIColor.systemTealColor;
+-    UIImage *rawImage = [UIImage imageNamed:@"pawprint"];
+-    if (!rawImage) {
+-        rawImage = [UIImage systemImageNamed:@"pawprint.fill" withConfiguration:symbolConfig];
+-    }
+-    UIImage *icon = [[rawImage imageWithTintColor:UIColor.whiteColor]
+-                     imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+-
+-    if (@available(iOS 26.0, *)) {
+-        UIButtonConfiguration *configuration =
+-            [UIButtonConfiguration glassButtonConfiguration];
+-        configuration.image = icon;
+-        configuration.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+-        configuration.baseForegroundColor = UIColor.whiteColor;
+-        configuration.contentInsets = NSDirectionalEdgeInsetsZero;
+-        configuration.background.backgroundColor = accentColor;
+-        configuration.baseBackgroundColor = accentColor;
+-        configuration.background.strokeColor = [UIColor.whiteColor colorWithAlphaComponent:0.28];
+-        configuration.background.strokeWidth = 0.75;
+-        showAddMenuButton.configuration = configuration;
+-        showAddMenuButton.tintColor = UIColor.whiteColor;
+-    } else {
+-        [showAddMenuButton setImage:icon forState:UIControlStateNormal];
+-        showAddMenuButton.backgroundColor = accentColor;
+-        showAddMenuButton.tintColor = UIColor.whiteColor;
+-        showAddMenuButton.layer.borderWidth = 0.75;
+-        [showAddMenuButton pp_setBorderColor:[UIColor.whiteColor colorWithAlphaComponent:0.28]];
+-    }
+-    CGFloat actionCornerRadius = PPRootCenterActionSize * 0.5;
+-    showAddMenuButton.layer.cornerRadius = actionCornerRadius;
+-    PPApplyContinuousCorners(showAddMenuButton, actionCornerRadius);
+-    [showAddMenuButton pp_setShadowColor:UIColor.blackColor];
+-    showAddMenuButton.layer.shadowOpacity = PPShadowSubtleOpacity;
+-    showAddMenuButton.layer.shadowRadius = PPShadowSubtleRadius;
+-    showAddMenuButton.layer.shadowOffset = CGSizeMake(0.0, PPShadowSubtleOffsetY);
+-    showAddMenuButton.layer.masksToBounds = NO;
+-
+-    [showAddMenuButton addTarget:self action:@selector(presentBottomSheet) forControlEvents:UIControlEventTouchUpInside];
+-    [showAddMenuButton addTarget:self action:@selector(pp_premiumControlTouchDown:) forControlEvents:UIControlEventTouchDown];
+-    [showAddMenuButton addTarget:self action:@selector(pp_premiumControlTouchUp:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
+-
+-    // ── Accessibility: Add new post button ──
+-    showAddMenuButton.accessibilityLabel = NSLocalizedString(@"a11y_btn_add_new", @"Add new post");
+-    showAddMenuButton.accessibilityHint  = NSLocalizedString(@"a11y_btn_add_new_hint", @"Create a new pet ad, accessory listing, or adoption post");
+-    showAddMenuButton.accessibilityTraits = UIAccessibilityTraitButton;
++        [UIImageSymbolConfiguration configurationWithPointSize:19.0
++                                                        weight:UIImageSymbolWeightSemibold
++                                                         scale:UIImageSymbolScaleMedium];
++    UIImageView *plusIconView =
++        [[UIImageView alloc] initWithImage:[[UIImage systemImageNamed:@"plus"
++                                                   withConfiguration:symbolConfig]
++                                            imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]];
++    plusIconView.translatesAutoresizingMaskIntoConstraints = NO;
++    plusIconView.contentMode = UIViewContentModeScaleAspectFit;
++    plusIconView.tintColor = UIColor.whiteColor;
++    plusIconView.isAccessibilityElement = NO;
++    plusIconView.accessibilityElementsHidden = YES;
++    [actionDisc addSubview:plusIconView];
++
++    UILabel *titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
++    titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
++    titleLabel.textAlignment = NSTextAlignmentCenter;
++    titleLabel.numberOfLines = 1;
++    titleLabel.adjustsFontSizeToFitWidth = YES;
++    titleLabel.minimumScaleFactor = 0.76;
++    titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
++    titleLabel.adjustsFontForContentSizeCategory = YES;
++    titleLabel.isAccessibilityElement = NO;
++    titleLabel.accessibilityElementsHidden = YES;
++    titleLabel.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
++    [showAddMenuButton addSubview:titleLabel];
++
++    self.leadingTabButton = showAddMenuButton;
++    self.rootCenterAddDiscView = actionDisc;
++    self.rootCenterAddTitleLabel = titleLabel;
++
++    [NSLayoutConstraint activateConstraints:@[
++        [actionDisc.centerXAnchor constraintEqualToAnchor:showAddMenuButton.centerXAnchor],
++        [actionDisc.topAnchor constraintEqualToAnchor:showAddMenuButton.topAnchor],
++        [actionDisc.widthAnchor constraintEqualToConstant:PPRootCenterActionSize],
++        [actionDisc.heightAnchor constraintEqualToConstant:PPRootCenterActionSize],
++        [plusIconView.centerXAnchor constraintEqualToAnchor:actionDisc.centerXAnchor],
++        [plusIconView.centerYAnchor constraintEqualToAnchor:actionDisc.centerYAnchor],
++        [plusIconView.widthAnchor constraintEqualToConstant:20.0],
++        [plusIconView.heightAnchor constraintEqualToConstant:20.0],
++        [titleLabel.leadingAnchor constraintEqualToAnchor:showAddMenuButton.leadingAnchor],
++        [titleLabel.trailingAnchor constraintEqualToAnchor:showAddMenuButton.trailingAnchor],
++        [titleLabel.topAnchor constraintEqualToAnchor:actionDisc.bottomAnchor constant:1.0],
++        [titleLabel.bottomAnchor constraintLessThanOrEqualToAnchor:showAddMenuButton.bottomAnchor]
++    ]];
++
++    [showAddMenuButton addTarget:self
++                          action:@selector(presentBottomSheet)
++                forControlEvents:UIControlEventTouchUpInside];
++    [showAddMenuButton addTarget:self
++                          action:@selector(pp_premiumControlTouchDown:)
++                forControlEvents:UIControlEventTouchDown];
++    [showAddMenuButton addTarget:self
++                          action:@selector(pp_premiumControlTouchUp:)
++                forControlEvents:UIControlEventTouchUpInside |
++                                UIControlEventTouchUpOutside |
++                                UIControlEventTouchCancel];
+ 
+     [self.view addSubview:showAddMenuButton];
+-    self.leadingTabButton = showAddMenuButton;
+     showAddMenuButton.hidden = NO;
+ 
+     [NSLayoutConstraint activateConstraints:@[
+         [showAddMenuButton.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+-        [showAddMenuButton.centerYAnchor constraintEqualToAnchor:self.tabBar.centerYAnchor constant:-PPSpaceXXS],
+-        [showAddMenuButton.widthAnchor constraintEqualToConstant:PPRootCenterActionSize],
+-        [showAddMenuButton.heightAnchor constraintEqualToConstant:PPRootCenterActionSize]
++        [showAddMenuButton.centerYAnchor constraintEqualToAnchor:self.tabBar.centerYAnchor
++                                                       constant:-PPSpaceXXS],
++        [showAddMenuButton.widthAnchor constraintEqualToConstant:64.0],
++        [showAddMenuButton.heightAnchor constraintEqualToConstant:64.0]
+     ]];
++
++    [self pp_refreshCenterAddButtonPresentation];
+     [self pp_raiseBelowIOS26AddButtonAboveSystemTabBar];
+ }
+ 
+-
++- (void)pp_refreshCenterAddButtonPresentation
++{
++    if (self.rootCenterAddTitleLabel) {
++        self.rootCenterAddTitleLabel.text = kLang(@"Add") ?: @"";
++        UIFont *baseFont =
++            [GM MidFontWithSize:PPFontCaption1] ?:
++            [UIFont systemFontOfSize:PPFontCaption1 weight:UIFontWeightMedium];
++        if (@available(iOS 11.0, *)) {
++            UIFontMetrics *metrics = [UIFontMetrics metricsForTextStyle:UIFontTextStyleCaption2];
++            self.rootCenterAddTitleLabel.font =
++                [metrics scaledFontForFont:baseFont maximumPointSize:14.0];
++        } else {
++            self.rootCenterAddTitleLabel.font = baseFont;
++        }
++        self.rootCenterAddTitleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
++        self.rootCenterAddTitleLabel.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
++    }
++
++    if (self.leadingTabButton) {
++        self.leadingTabButton.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
++        self.leadingTabButton.accessibilityLabel = kLang(@"Add");
++        self.leadingTabButton.accessibilityHint = kLang(@"a11y_root_create_hint");
++    }
++
++    if (self.rootCenterAddDiscView) {
++        self.rootCenterAddDiscView.backgroundColor =
++            self.tabBar.tintColor ?: AppPrimaryClr ?: UIColor.systemPinkColor;
++    }
++}
+ 
+ - (void)addNovaTabBarButton {
+ 
+@@ -4565,7 +4487,6 @@
+         [[PPCommerceFeedbackManager shared] playEvent:PPCommerceFeedbackEventRootTabSelected];
+     }
+     self.pp_lastSelectedIndex = (NSInteger)index;
+-    [self pp_updateRootTabSelectionMarkerAnimated:YES];
+     [self.cartFloatingBarCoordinator refreshForCurrentVisibleControllerAnimated:YES];
+     [[PPBottomSurfaceCoordinator sharedCoordinator] applySurfaceForController:viewController animated:YES];
+ }

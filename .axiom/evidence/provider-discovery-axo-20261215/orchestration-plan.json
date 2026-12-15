@@ -1,0 +1,209 @@
+{
+  "identity": "axiom",
+  "schemaVersion": 1,
+  "request": {
+    "target": "Pure Pets Users iOS — PPProviderCompaniesScreen (supplier/provider discovery)",
+    "domain": "Consumer pet marketplace provider discovery",
+    "purpose": "Help pet owners discover relevant, trustworthy provider storefronts by pet category and quickly inspect the right provider catalogue.",
+    "primaryOutcome": "Find a relevant provider and open that provider's existing storefront without losing category, search, sort, navigation or data behavior.",
+    "platform": "ios",
+    "mode": "redesign",
+    "kind": "redesign",
+    "profile": "OMEGA",
+    "risk": "medium",
+    "uncertainty": "high",
+    "budgetMinutes": 60,
+    "constraints": [
+      "Redesign all discovery-screen views and supporting chrome around the provider results.",
+      "Do not modify the existing provider results LazyVGrid/collection region or PPProviderCompanySwiftUICard cells; preserve them byte-for-byte.",
+      "Keep PPProviderCompaniesStore as the only owner of search, category selection, sort mode, compact layout, favorites, loading phase and provider records.",
+      "Keep PPProviderStorefrontDataBridge as the only provider-data fetch/hydration boundary.",
+      "Preserve ProviderCompaniesListVC entry routing and PPProviderStorefrontProductsViewController destination routing.",
+      "Preserve category-specific marketplace and pharmacy behavior.",
+      "Use existing Pure Pets semantic tokens and Beiruti typography; do not invent colors, fonts or logos.",
+      "Arabic is first-class RTL; English remains LTR; mixed-script names and identifiers must remain readable.",
+      "Support Dynamic Type through AX5, VoiceOver, increased contrast, dark mode, Reduce Transparency and Reduce Motion.",
+      "No backend, Firebase, security-rule, index, permission, schema or dependency changes.",
+      "Do not trigger Xcode build, test, run, install, launch or compile-triggering previews; the user owns the Xcode GUI session on the connected physical device."
+    ],
+    "preservedContracts": [
+      "PPProviderCompaniesStore remains the sole state owner; no duplicated search/filter/favorite/loading state.",
+      "PPProviderStorefrontDataBridge.fetchProviderRecords(categoryIdentifier:) remains the provider data source and category switch.",
+      "Provider record identity remains ownerID; the provider results LazyVGrid and PPProviderCompanySwiftUICard cells are immutable.",
+      "Existing discovery modes remain recommended, featured, topSellers and newest with their existing sort/filter semantics.",
+      "Pet browse category IDs and category alias mapping remain unchanged.",
+      "Search continues matching provider display name, about text and city text using the existing normalization.",
+      "Loading, failed, empty and filtered-no-results states remain reachable; retry and reset actions remain functional.",
+      "Home route continues pushing ProviderCompaniesListVC with category identifier/title/subtitle.",
+      "Selecting a provider continues pushing PPProviderStorefrontProductsViewController with the existing UserModel, items and category.",
+      "RootView continues deriving locale and layoutDirection from Language.currentLanguageCode().",
+      "Existing navigation-bar restoration, interactive-pop gesture and hidesBottomBarWhenPushed behavior remain unchanged.",
+      "Existing local favorite toggle semantics remain unchanged.",
+      "No server-side contract is changed or inferred."
+    ],
+    "sourceEvidenceIds": [
+      "provider-screen-source",
+      "provider-data-bridge-header",
+      "provider-data-bridge-implementation",
+      "provider-home-route",
+      "provider-design-tokens",
+      "provider-design-system",
+      "provider-ar-localization",
+      "provider-en-localization"
+    ],
+    "capabilities": {
+      "modelReasoning": true,
+      "imageInspection": true,
+      "renderer": false,
+      "nativeBuild": false,
+      "deviceRuntime": false
+    }
+  },
+  "host": {
+    "independentAgents": false
+  },
+  "material": true,
+  "readOnlyMission": false,
+  "phases": [
+    {
+      "id": "inspect",
+      "tier": "inspection",
+      "purpose": "Capture source authority, target revision, owner chain and preserved behavior; extract facts without design decisions.",
+      "required": {
+        "source-snapshot": 1,
+        "behavior-ledger": 1
+      },
+      "agent": false
+    },
+    {
+      "id": "context",
+      "tier": "highest",
+      "purpose": "Validate inspection against the actual source; resolve missing critical contracts, first-principles task and acceptance criteria.",
+      "required": {
+        "context-validation": 1,
+        "acceptance-criteria": 1
+      },
+      "agent": false
+    },
+    {
+      "id": "explore",
+      "tier": "highest",
+      "purpose": "Generate genuinely different task architectures in isolated contexts, then run inherited adaptive invention rounds.",
+      "required": {
+        "concept": 6
+      },
+      "agent": true
+    },
+    {
+      "id": "art-direction",
+      "tier": "highest",
+      "purpose": "Explore product-specific visual language, optical hierarchy, expressive accessible typography and interaction mechanisms.",
+      "required": {
+        "art-direction": 1
+      },
+      "agent": false
+    },
+    {
+      "id": "prototype",
+      "tier": "highest",
+      "purpose": "Render every competing concept at a common viewport; compare actual images before writing production source.",
+      "required": {
+        "prototype": 6
+      },
+      "agent": false
+    },
+    {
+      "id": "competition",
+      "tier": "highest",
+      "purpose": "Blind and adversarial comparison against usability, originality, accessibility, feasibility and contract vetoes.",
+      "required": {
+        "comparative-review": 1
+      },
+      "agent": true
+    },
+    {
+      "id": "synthesis",
+      "tier": "highest",
+      "purpose": "Select and synthesize the strongest coherent direction; record rejected alternatives and exact visual and motion specification.",
+      "required": {
+        "design-spec": 1,
+        "selection-record": 1
+      },
+      "agent": false
+    },
+    {
+      "id": "architecture",
+      "tier": "highest",
+      "purpose": "Resolve real native ownership seams, states, motion, integration, performance and security constraints.",
+      "required": {
+        "implementation-contract": 1
+      },
+      "agent": false
+    },
+    {
+      "id": "implementation",
+      "tier": "highest",
+      "purpose": "Implement only the selected authorized scope and preserve source/backend contracts.",
+      "required": {
+        "source-diff": 1
+      },
+      "agent": false
+    },
+    {
+      "id": "execute",
+      "tier": "inspection",
+      "purpose": "Run the already-defined build, tests and runtime capture without making design or code decisions.",
+      "required": {
+        "build-log": 1,
+        "test-log": 1,
+        "runtime-capture": 1
+      },
+      "agent": false
+    },
+    {
+      "id": "evaluate",
+      "tier": "highest",
+      "purpose": "Review actual native results independently against the acceptance criteria; log specific defects and uncertainty.",
+      "required": {
+        "independent-review": 1
+      },
+      "agent": true
+    },
+    {
+      "id": "refinement",
+      "tier": "highest",
+      "purpose": "Correct findings within the inherited correction budget; re-run affected gates for each new revision.",
+      "required": {
+        "correction-ledger": 1,
+        "current-test-log": 1
+      },
+      "agent": false
+    },
+    {
+      "id": "handoff",
+      "tier": "highest",
+      "purpose": "Report evidence, unresolved gates and proof boundaries. Never turn a synthetic fixture or a model claim into target certification.",
+      "required": {
+        "handoff-report": 1
+      },
+      "agent": false
+    }
+  ],
+  "bounds": {
+    "minimumConcepts": 6,
+    "maximumConcepts": 6,
+    "minimumRounds": 3,
+    "maximumRounds": 3,
+    "maximumCorrectionPasses": 2
+  },
+  "valid": true,
+  "planDigest": "69fee0a6a52034b008eacc34208f2d9750338647d161127d2b2ff0bf23b0af0f",
+  "targetCertified": false,
+  "implementationAuthorized": false,
+  "readOnly": true,
+  "agentPolicy": "SEQUENTIAL_FALLBACK; no claim of independent execution or independent proof.",
+  "modelPolicy": "Manual user-confirmed switch between inspection and highest available model/reasoning. Mechanical collection only on inspection tier. Model declarations are not host attestation.",
+  "prototypePolicy": "Material work requires real, distinct, nonuniform PNG renders; unavailable renderer blocks the prototype checkpoint, not permission to fake evidence.",
+  "proofBoundary": "This plan and byte-bound checkpoints do not establish model identity, agent independence, aesthetic merit or target certification. Inherited signed proof remains mandatory.",
+  "errors": []
+}

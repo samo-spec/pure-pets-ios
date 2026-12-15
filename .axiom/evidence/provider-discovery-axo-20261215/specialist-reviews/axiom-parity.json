@@ -1,0 +1,93 @@
+{
+  "specialistId": "axiom-parity",
+  "requestSha256": "7d3849429f7548ca8e2ab2c7f983365755c489d56b2a89976c8b603fe221d9f8",
+  "criteria": [
+    {
+      "id": "behavior-ledger",
+      "passed": true,
+      "observation": "A 29-domain behavior ledger was created and structurally validated with source locators.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "contract-preservation",
+      "passed": true,
+      "observation": "Provider data bridge, provider model, home route and navigation ownership are frozen as contracts.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "action-coverage",
+      "passed": false,
+      "observation": "Every reachable action and negative state has not been exercised on a native target.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "state-owner",
+      "passed": true,
+      "observation": "PPProviderCompaniesStore remains the single state owner; no duplicate state was introduced.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "regression-diff",
+      "passed": false,
+      "observation": "No post-implementation diff exists; source parity after redesign cannot yet be evaluated.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    }
+  ],
+  "openDefects": [
+    {
+      "criterionId": "action-coverage",
+      "severity": "blocking",
+      "reason": "Every reachable action and negative state has not been exercised on a native target."
+    },
+    {
+      "criterionId": "regression-diff",
+      "severity": "blocking",
+      "reason": "No post-implementation diff exists; source parity after redesign cannot yet be evaluated."
+    }
+  ]
+}

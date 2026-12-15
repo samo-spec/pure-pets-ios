@@ -45,11 +45,14 @@ private extension View {
     }
 }
 
-/// Composite bottom overlay view enclosing the Command Deck and floating cart bar.
+/// Composite bottom overlay view: full-width Command Dock plus independent floating cart bar.
 public struct PPRootBottomOverlayView: View {
     @ObservedObject public var store: PPRootStore
     private let interactiveFramesDidChange: ([CGRect]) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     public init(
         store: PPRootStore,
@@ -85,10 +88,35 @@ public struct PPRootBottomOverlayView: View {
                                     .allowsHitTesting(false)
                                     .accessibilityHidden(true)
                             }
+                            .frame(maxWidth: .infinity)
+                            .background {
+                                if reduceTransparency || contrast == .increased {
+                                    Color.ppSurfaceElevated
+                                } else {
+                                    Rectangle()
+                                        .fill(.regularMaterial)
+                                        .overlay(
+                                            Color.ppSurfaceElevated.opacity(
+                                                colorScheme == .dark ? 0.88 : 0.94
+                                            )
+                                        )
+                                }
+                            }
+                            .overlay(alignment: .top) {
+                                Rectangle()
+                                    .fill(
+                                        Color.ppSurfaceBorder.opacity(
+                                            contrast == .increased ? 1 : 0.55
+                                        )
+                                    )
+                                    .frame(height: contrast == .increased ? 1 : 0.5)
+                                    .accessibilityHidden(true)
+                                    .allowsHitTesting(false)
+                            }
                             .transition(
-                                PPCommandDeckMotion.dockTransition(
-                                    reduceMotion: reduceMotion
-                                )
+                                reduceMotion
+                                    ? .opacity
+                                    : .offset(y: 10).combined(with: .opacity)
                             )
                         }
                     }
@@ -160,9 +188,9 @@ private struct PPRootCommandDeck: View {
                 navigationLabel: LocalizedStringKey(
                     localized("a11y_command_deck_navigation")
                 ),
-                createLabel: LocalizedStringKey(localized("a11y_tab_add")),
+                createLabel: LocalizedStringKey(localized("Add")),
                 createHint: LocalizedStringKey(
-                    localized("a11y_btn_add_new_hint")
+                    localized("a11y_root_create_hint")
                 )
             )
         ) {

@@ -316,6 +316,8 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     private var providerIdentityRefreshPending = false
     private var prefetchGeneration = 0
     private var providerIdentityRefreshScheduled = false
+    private var quickFilterMenuSessionToken = 0
+    private var quickFilterDismissWorkItem: DispatchWorkItem?
 
     init(
         bridge: PPMarketplaceDataViewBridge,
@@ -348,6 +350,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     }
 
     deinit {
+        quickFilterDismissWorkItem?.cancel()
         imagePrefetchTasks.values.forEach { $0.cancel() }
         observerTokens.forEach(NotificationCenter.default.removeObserver)
         bridge.itemsDidChange = nil
@@ -635,21 +638,22 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     ) {
         guard descriptor.rawValue != currentSection.rawValue else { return }
         let direction = descriptor.rawValue > currentSection.rawValue ? 1 : -1
-        prepareBridgeContentTransition(.sectionChange(direction: direction))
-        currentSection = descriptor.section
-        selectedProviderID = selectedProviderIDs[descriptor.rawValue]
-        providerOptions = []
-        rawItems = []
-        records = []
-        loadState = .loading
-        updateErrorMessage = nil
+        performMotion(.spring(response: 0.26, dampingFraction: 0.88)) {
+            prepareBridgeContentTransition(.sectionChange(direction: direction))
+            currentSection = descriptor.section
+            selectedProviderID = selectedProviderIDs[descriptor.rawValue]
+            providerOptions = []
+            rawItems = []
+            records = []
+            loadState = .loading
+            updateErrorMessage = nil
+            layout = PPMarketplaceLayout.resolved(sectionRawValue: descriptor.rawValue)
+            contentRevision &+= 1
+            refreshPresentationState(includeContext: true)
+        }
         if userInitiated {
             UISelectionFeedbackGenerator().selectionChanged()
         }
-
-        layout = PPMarketplaceLayout.resolved(sectionRawValue: descriptor.rawValue)
-        contentRevision &+= 1
-        refreshPresentationState(includeContext: true)
 
         // Reset scroll position immediately on section switch so a collapsed
         // top deck never strands the new section below/outside the visible viewport.
@@ -692,20 +696,30 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         bridge.switchSubKind(identifier: choice.id)
     }
 
-    func selectLayout(_ newLayout: PPMarketplaceLayout) {
-        dismissQuickFilterMenu()
-        guard !isReplacingContext, layout != newLayout else { return }
-        setContentTransitionIntent(.refinement)
+    func selectLayout(_ newLayout: PPMarketplaceLayout, dismissAfter delay: TimeInterval = 0) {
+        guard !isReplacingContext else {
+            dismissQuickFilterMenu()
+            return
+        }
+        guard layout != newLayout else {
+            scheduleQuickFilterDismissal(after: min(delay, 0.06), expectedMenuID: "layout")
+            return
+        }
         cancelMarketplacePrefetch()
-        layout = newLayout
+        performMotion(.spring(response: 0.22, dampingFraction: 0.86)) {
+            setContentTransitionIntent(.refinement)
+            layout = newLayout
+            contentRevision &+= 1
+        }
         let defaults = UserDefaults.standard
         defaults.set(true, forKey: "PPLayoutModeChangedByUser")
         defaults.set(newLayout.rawValue, forKey: "PPUserPreferredLayoutMode")
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        contentRevision &+= 1
+        scheduleQuickFilterDismissal(after: delay, expectedMenuID: "layout")
     }
 
     func toggleQuickFilterMenu(for filterID: String) {
+        cancelPendingQuickFilterDismissal()
         let isProviderMenu = filterID == "provider"
             && bridge.sectionSupportsProviderFilter(currentSection)
             && !providerOptions.isEmpty
@@ -716,12 +730,79 @@ final class PPMarketplaceDataViewStore: ObservableObject {
               isProviderMenu || isGroupMenu || isTaxonomyMenu || isLayoutMenu else {
             return
         }
-        activeQuickFilterMenuID = activeQuickFilterMenuID == filterID ? nil : filterID
+        let nextMenuID = activeQuickFilterMenuID == filterID ? nil : filterID
+        let animation: Animation = nextMenuID == nil
+            ? .spring(response: 0.20, dampingFraction: 0.95)
+            : .spring(response: 0.24, dampingFraction: 0.84)
+        performMotion(animation) {
+            activeQuickFilterMenuID = nextMenuID
+        }
     }
 
-    func dismissQuickFilterMenu() {
+    func dismissQuickFilterMenu(animated: Bool = true) {
+        cancelPendingQuickFilterDismissal()
         guard activeQuickFilterMenuID != nil else { return }
-        activeQuickFilterMenuID = nil
+        if animated && !storeMotionIsDisabled {
+            withAnimation(.spring(response: 0.20, dampingFraction: 0.95)) {
+                activeQuickFilterMenuID = nil
+            }
+        } else {
+            var transaction = Transaction()
+            transaction.animation = nil
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                activeQuickFilterMenuID = nil
+            }
+        }
+    }
+
+    private var storeMotionIsDisabled: Bool {
+        UIAccessibility.isReduceMotionEnabled
+            || UIAccessibility.isSwitchControlRunning
+            || UIAccessibility.isVoiceOverRunning
+    }
+
+    private func performMotion(
+        _ animation: Animation,
+        _ updates: () -> Void
+    ) {
+        if storeMotionIsDisabled {
+            updates()
+        } else {
+            withAnimation(animation, updates)
+        }
+    }
+
+    private func cancelPendingQuickFilterDismissal() {
+        quickFilterDismissWorkItem?.cancel()
+        quickFilterDismissWorkItem = nil
+        quickFilterMenuSessionToken &+= 1
+    }
+
+    private func scheduleQuickFilterDismissal(
+        after delay: TimeInterval,
+        expectedMenuID: String? = nil
+    ) {
+        cancelPendingQuickFilterDismissal()
+        guard activeQuickFilterMenuID != nil else { return }
+        guard delay > 0, !storeMotionIsDisabled else {
+            dismissQuickFilterMenu()
+            return
+        }
+        let token = quickFilterMenuSessionToken
+        let targetMenuID = expectedMenuID ?? activeQuickFilterMenuID
+        let work = DispatchWorkItem { [weak self] in
+            guard let self,
+                  self.quickFilterMenuSessionToken == token,
+                  self.activeQuickFilterMenuID != nil,
+                  (targetMenuID == nil || self.activeQuickFilterMenuID == targetMenuID) else {
+                return
+            }
+            self.quickFilterDismissWorkItem = nil
+            self.dismissQuickFilterMenu()
+        }
+        quickFilterDismissWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     func quickFilterOptions(for filterID: String) -> [PPFilterOption] {
@@ -767,8 +848,10 @@ final class PPMarketplaceDataViewStore: ObservableObject {
 
     func selectCategoryMainKind(_ choice: PPMarketplaceMainKindChoice) {
         guard categoryDraftMainKindID != choice.id else { return }
-        categoryDraftMainKindID = choice.id
-        normalizeCategoryDraftSubKind()
+        performMotion(.spring(response: 0.24, dampingFraction: 0.86)) {
+            categoryDraftMainKindID = choice.id
+            normalizeCategoryDraftSubKind()
+        }
         UISelectionFeedbackGenerator().selectionChanged()
     }
 
@@ -777,7 +860,9 @@ final class PPMarketplaceDataViewStore: ObservableObject {
               categoryDraftSubKindChoices.contains(where: {
                   $0.id == choice.id
               }) else { return }
-        categoryDraftSubKindID = choice.id
+        performMotion(.spring(response: 0.24, dampingFraction: 0.86)) {
+            categoryDraftSubKindID = choice.id
+        }
         UISelectionFeedbackGenerator().selectionChanged()
     }
 
@@ -808,8 +893,10 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     }
 
     func clearCategoryDraft() {
-        categoryDraftMainKindID = 0
-        categoryDraftSubKindID = 0
+        performMotion(.spring(response: 0.24, dampingFraction: 0.86)) {
+            categoryDraftMainKindID = 0
+            categoryDraftSubKindID = 0
+        }
         UISelectionFeedbackGenerator().selectionChanged()
     }
 
@@ -887,33 +974,44 @@ final class PPMarketplaceDataViewStore: ObservableObject {
               group.selectedValue != value else {
             return
         }
-        objectWillChange.send()
-        group.selectedValue = value
-        synchronizeMedicineFilters(in: draft, changedGroupID: groupID, newValue: value)
+        performMotion(.spring(response: 0.24, dampingFraction: 0.86)) {
+            objectWillChange.send()
+            group.selectedValue = value
+            synchronizeMedicineFilters(in: draft, changedGroupID: groupID, newValue: value)
+            updateFilterPreview()
+        }
         UISelectionFeedbackGenerator().selectionChanged()
-        updateFilterPreview()
     }
 
-    func applyQuickFilter(groupID: String, value: Int) {
-        dismissQuickFilterMenu()
+    func applyQuickFilter(groupID: String, value: Int, dismissAfter delay: TimeInterval = 0) {
         guard !isReplacingContext,
               let state = currentFilterState.copy() as? PPFilterState,
-              let group = state.groups.first(where: { $0.filterID == groupID }),
-              group.selectedValue != value else {
+              let group = state.groups.first(where: { $0.filterID == groupID }) else {
+            dismissQuickFilterMenu()
+            return
+        }
+        guard group.selectedValue != value else {
+            scheduleQuickFilterDismissal(after: min(delay, 0.06), expectedMenuID: groupID)
             return
         }
         group.selectedValue = value
         synchronizeMedicineFilters(in: state, changedGroupID: groupID, newValue: value)
-        setContentTransitionIntent(.refinement)
-        contentRevision &+= 1
-        UISelectionFeedbackGenerator().selectionChanged()
         bridge.applyFilter(state, section: currentSection)
+        performMotion(.spring(response: 0.22, dampingFraction: 0.86)) {
+            objectWillChange.send()
+            setContentTransitionIntent(.refinement)
+            contentRevision &+= 1
+        }
+        UISelectionFeedbackGenerator().selectionChanged()
+        scheduleQuickFilterDismissal(after: delay, expectedMenuID: groupID)
     }
 
     func resetFilterDraft() {
-        filterDraft?.resetAll()
-        objectWillChange.send()
-        updateFilterPreview()
+        performMotion(.spring(response: 0.24, dampingFraction: 0.86)) {
+            filterDraft?.resetAll()
+            objectWillChange.send()
+            updateFilterPreview()
+        }
     }
 
     func applyFilterDraft() {
@@ -951,21 +1049,27 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         activeSheet = .providers
     }
 
-    func selectProvider(_ providerID: String?) {
-        dismissQuickFilterMenu()
-        guard !isReplacingContext else { return }
-        guard selectedProviderID != providerID else {
-            activeSheet = nil
+    func selectProvider(_ providerID: String?, dismissAfter delay: TimeInterval = 0) {
+        guard !isReplacingContext else {
+            dismissQuickFilterMenu()
             return
         }
-        selectedProviderIDs[currentSection.rawValue] = providerID
-        selectedProviderID = providerID
-        activeSheet = nil
-        setContentTransitionIntent(.refinement)
-        rebuildPresentedRecords()
-        contentRevision &+= 1
-        rebuildNavigationContext()
+        guard selectedProviderID != providerID else {
+            activeSheet = nil
+            scheduleQuickFilterDismissal(after: min(delay, 0.06), expectedMenuID: "provider")
+            return
+        }
+        performMotion(.spring(response: 0.22, dampingFraction: 0.86)) {
+            selectedProviderIDs[currentSection.rawValue] = providerID
+            selectedProviderID = providerID
+            activeSheet = nil
+            setContentTransitionIntent(.refinement)
+            rebuildPresentedRecords()
+            contentRevision &+= 1
+            rebuildNavigationContext()
+        }
         UISelectionFeedbackGenerator().selectionChanged()
+        scheduleQuickFilterDismissal(after: delay, expectedMenuID: "provider")
     }
 
     func dismissActiveSheet() {

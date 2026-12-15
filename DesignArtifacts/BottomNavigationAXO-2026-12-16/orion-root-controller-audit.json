@@ -1,0 +1,63 @@
+{
+  "classification": "STATIC_HINT",
+  "scope": "Bounded lexical hints only; never compilation, native runtime, accessibility, RTL, motion, or performance proof.",
+  "language": "objective-c",
+  "findings": [
+    {
+      "id": "reduce-motion-missing",
+      "severity": "high",
+      "line": 553,
+      "classification": "STATIC_HINT",
+      "message": "Meaningful motion API usage has no explicit Reduce Motion path; preserve equivalent state and feedback with gentler or non-spatial treatment."
+    },
+    {
+      "id": "long-ui-animation-duration",
+      "severity": "medium",
+      "line": 553,
+      "classification": "STATIC_HINT",
+      "message": "Explicit UI animation duration 0.35s exceeds 0.3s; verify a source-backed modal, explanatory, or other deliberate exception."
+    },
+    {
+      "id": "long-ui-animation-duration",
+      "severity": "medium",
+      "line": 1408,
+      "classification": "STATIC_HINT",
+      "message": "Explicit UI animation duration 0.35s exceeds 0.3s; verify a source-backed modal, explanatory, or other deliberate exception."
+    },
+    {
+      "id": "long-ui-animation-duration",
+      "severity": "medium",
+      "line": 1439,
+      "classification": "STATIC_HINT",
+      "message": "Explicit UI animation duration 0.35s exceeds 0.3s; verify a source-backed modal, explanatory, or other deliberate exception."
+    },
+    {
+      "id": "animated-layout-mutation",
+      "severity": "medium",
+      "line": 553,
+      "classification": "STATIC_HINT",
+      "message": "Frame, bounds, constraint, or layout mutation appears animation-driven; require measured performance and prefer transform/opacity when behavior permits."
+    },
+    {
+      "id": "objc-bridge-selector-risk",
+      "severity": "high",
+      "line": 910,
+      "classification": "STATIC_HINT",
+      "message": "String-based Objective-C selector or KVC contract needs explicit bridge/runtime-name verification."
+    }
+  ],
+  "findingIds": [
+    "reduce-motion-missing",
+    "long-ui-animation-duration",
+    "animated-layout-mutation",
+    "objc-bridge-selector-risk"
+  ],
+  "requiresStructuredAnalysis": true,
+  "requiresBuildVerification": true,
+  "requiresNativeRuntimeVerification": true,
+  "limitations": [
+    "Lexical matching cannot resolve types, macros, availability deployment context, or runtime ownership.",
+    "A finding is a review hint, while absence of a finding is not certification evidence."
+  ],
+  "readOnly": true
+}

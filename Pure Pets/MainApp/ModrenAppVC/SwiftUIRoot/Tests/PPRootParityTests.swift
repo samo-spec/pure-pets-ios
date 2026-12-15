@@ -140,8 +140,8 @@ final class PPRootParityTests: XCTestCase {
     }
     
     @available(iOS 17.0, *)
-    func testCommandDeckFloatingGeometryContract() {
-        XCTAssertEqual(PPCommandDeckTabBar.hostHorizontalInset, 16.0)
+    func testCommandDeckFullWidthGeometryContract() {
+        XCTAssertEqual(PPCommandDeckTabBar.hostHorizontalInset, 0.0)
         XCTAssertEqual(PPCommandDeckTabBar.hostTopInset, 8.0)
         XCTAssertEqual(PPCommandDeckTabBar.hostBottomInset, 16.0)
         XCTAssertEqual(
@@ -149,6 +149,28 @@ final class PPRootParityTests: XCTestCase {
             8.0
         )
         XCTAssertEqual(PPCommandDeckTabBar.minimumBottomContentClearance, 88.0)
+    }
+
+    @available(iOS 17.0, *)
+    func testInboxDestinationUsesUnifiedInboxIdentityAndTraySymbols() {
+        XCTAssertEqual(
+            PPCommandDeckTab.chats.title,
+            Language.get("root_tab_inbox", alter: "Inbox") ?? "Inbox"
+        )
+        XCTAssertEqual(
+            PPCommandDeckTab.chats.accessibilityLabel,
+            Language.get("a11y_tab_inbox", alter: PPCommandDeckTab.chats.title)
+                ?? PPCommandDeckTab.chats.title
+        )
+        XCTAssertEqual(
+            PPCommandDeckTab.chats.accessibilityHint,
+            Language.get(
+                "a11y_tab_inbox_hint",
+                alter: "View notifications, reminders and chats"
+            ) ?? "View notifications, reminders and chats"
+        )
+        XCTAssertEqual(PPCommandDeckTab.chats.systemImage, "tray.full")
+        XCTAssertEqual(PPCommandDeckTab.chats.selectedSystemImage, "tray.full.fill")
     }
 
     @available(iOS 17.0, *)

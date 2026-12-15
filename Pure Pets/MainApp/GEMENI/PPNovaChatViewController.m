@@ -970,8 +970,10 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     PPNovaChatViewController *novaVC = [[PPNovaChatViewController alloc] init];
     novaVC.initialDraftText = [initialDraft copy];
     if (review) {
+        NSString *ownerID = [FIRAuth auth].currentUser.uid;
+        if (!ownerID.length) return;
         novaVC.supportReview = review;
-        novaVC.supportOwnerID = [FIRAuth auth].currentUser.uid;
+        novaVC.supportOwnerID = ownerID;
     }
     novaVC.modalInPresentation = YES;
     if (@available(iOS 15.0, *)) {
@@ -1046,7 +1048,8 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     self.view.backgroundColor = AppBackgroundClr ?: UIColor.systemBackgroundColor;
     [self pp_applyNovaRootClipping];
     self.messages = [NSMutableArray array];
-    self.smartSuggestionAutoSendEnabled = YES;
+    // Support promises a reviewable question. Ordinary PURA launches retain instant suggestions.
+    self.smartSuggestionAutoSendEnabled = self.supportReview == nil;
 
     [self setupAmbientBackground];
     [self setupNovaBackend];
@@ -6355,7 +6358,8 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 
 - (void)pp_handleNovaCloseTapped:(UIButton *)sender {
     [self pp_handleNovaHeaderControlPressUp:sender];
-    if (self.didApplyInitialDraft && !self.novaHasSentFirstMessage && self.novaInputHasText) {
+    BOOL hasDraftToDiscard = self.supportReview != nil || (self.didApplyInitialDraft && !self.novaHasSentFirstMessage);
+    if (hasDraftToDiscard && self.novaInputHasText) {
         __weak typeof(self) weakSelf = self;
         [PPAlertHelper showConfirmationIn:self
                                     title:kLang(@"purelens_nova_draft_discard_title")
@@ -6418,6 +6422,7 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     self.novaInputHasText = YES;
     [self.inputbar setText:draft];
     self.swiftUIInputVC.draftText = draft;
+    if (self.supportReview) [self updateNovaEmptyStateAnimated:NO];
     [self pp_stopNovaSmartSuggestionRotation];
 }
 
@@ -7559,6 +7564,7 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     UIButton *autoSendButton = [self pp_makeNovaSuggestionPickerControlButtonWithTitle:kLang(@"nova_suggestion_auto_send")
                                                                            systemImage:@"paperplane.fill"];
     [autoSendButton addTarget:self action:@selector(pp_handleNovaAutoSendToggle:) forControlEvents:UIControlEventTouchUpInside];
+    autoSendButton.hidden = self.supportReview != nil;
     [pickerView.contentView addSubview:autoSendButton];
     self.smartSuggestionAutoSendButton = autoSendButton;
 
@@ -7616,7 +7622,8 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 }
 
 - (void)updateNovaEmptyStateAnimated:(BOOL)animated {
-    BOOL shouldShow = ![self pp_hasUserMessageInCurrentNovaSession];
+    BOOL shouldShow = !(self.supportReview && self.novaInputHasText) &&
+        ![self pp_hasUserMessageInCurrentNovaSession];
     CGFloat targetAlpha = shouldShow ? 1.0 : 0.0;
 
     void (^changes)(void) = ^{
@@ -7820,17 +7827,21 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     [self pp_hideNovaSmartSuggestionPickerAnimated:YES];
     [self pp_setNovaHeaderCollapsed:YES animated:NO updateInsets:NO];
 
-    if (self.smartSuggestionAutoSendEnabled) {
+    if (self.supportOwnerID != nil) {
+        // A picker animation may finish after typing, dismissal or an account change.
+        if (!self.supportReview || self.isBeingDismissed || self.novaInputHasText ||
+            ![self.supportOwnerID isEqualToString:[FIRAuth auth].currentUser.uid]) return;
+    } else if (self.smartSuggestionAutoSendEnabled) {
         [self pp_handleNovaSubmittedText:trimmed];
         return;
     }
 
     [self.inputbar setText:trimmed];
-    if ([self.inputbar respondsToSelector:@selector(focusTextInput)]) {
+    if ((!self.supportReview || !self.useSwiftUIInputBar) && [self.inputbar respondsToSelector:@selector(focusTextInput)]) {
         [self.inputbar focusTextInput];
     }
     self.swiftUIInputVC.draftText = trimmed;
-    [self.swiftUIInputVC focusTextInput];
+    if (!self.supportReview || self.useSwiftUIInputBar) [self.swiftUIInputVC focusTextInput];
 }
 
 - (void)pp_handleNovaSmartSuggestionPressDown:(UIButton *)sender {
@@ -7866,6 +7877,10 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     [self pp_handleNovaSmartSuggestionPressCancel:sender];
     NSString *visibleSuggestion = [self.smartSuggestionTextLabel.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     if (visibleSuggestion.length == 0) {
+        return;
+    }
+    if (self.supportOwnerID != nil) {
+        [self pp_applyNovaSuggestionPrompt:visibleSuggestion];
         return;
     }
     [self pp_handleNovaSubmittedText:visibleSuggestion displayText:visibleSuggestion];
@@ -7906,6 +7921,7 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 }
 
 - (void)pp_handleNovaAutoSendToggle:(UIButton *)sender {
+    if (self.supportOwnerID != nil) return;
     self.smartSuggestionAutoSendEnabled = !self.smartSuggestionAutoSendEnabled;
     [self pp_handleNovaSmartSuggestionPressCancel:sender];
     [self pp_updateNovaSmartSuggestionAutoSendButtonAnimated:YES];
@@ -8844,14 +8860,11 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 }
 
 - (void)novaInputBar:(PPNovaFloatingInputBarView *)bar didChangeText:(NSString *)text {
-    if (self.supportReview) self.supportInputText = text;
-    NSString *trimmed = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    self.novaInputHasText = trimmed.length > 0;
-    if (trimmed.length > 0) {
-        [self pp_stopNovaSmartSuggestionRotation];
-    } else {
-        [self pp_startNovaSmartSuggestionRotationIfNeeded];
+    if (self.supportReview) {
+        self.supportInputText = text;
+        if (self.useSwiftUIInputBar) return;
     }
+    [self pp_updateNovaDraftState:text];
 }
 
 - (void)novaInputBar:(PPNovaFloatingInputBarView *)bar didSendText:(NSString *)text {
@@ -9742,8 +9755,17 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 }
 
 - (void)swiftUIChatBarDidChangeText:(NSString *)text {
+    if (self.supportReview && !self.useSwiftUIInputBar) return;
+    [self pp_updateNovaDraftState:text];
+}
+
+- (void)pp_updateNovaDraftState:(NSString *)text {
     NSString *trimmed = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    BOOL hadText = self.novaInputHasText;
     self.novaInputHasText = trimmed.length > 0;
+    if (self.supportReview && hadText != self.novaInputHasText && !self.novaHasSentFirstMessage) {
+        [self updateNovaEmptyStateAnimated:NO];
+    }
     if (trimmed.length > 0) {
         [self pp_stopNovaSmartSuggestionRotation];
     } else {
@@ -9804,6 +9826,17 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 
 - (void)pp_handleInputBarSwitchTapped:(UIButton *)sender {
     [self pp_playNovaPremiumActionFeedback];
+    // The visible editor owns the question. Copy even an empty value so switching
+    // input styles cannot bring back a discarded draft or a previously sent message.
+    if (self.supportReview) {
+        if (![self.supportOwnerID isEqualToString:[FIRAuth auth].currentUser.uid]) return;
+        [self.view endEditing:YES];
+        if (self.useSwiftUIInputBar) {
+            [self.inputbar setText:self.swiftUIInputVC.draftText ?: @""];
+        } else {
+            self.swiftUIInputVC.draftText = self.supportInputText ?: @"";
+        }
+    }
     self.useSwiftUIInputBar = !self.useSwiftUIInputBar;
     [self updateInputBarVisibility];
 }
@@ -9851,7 +9884,8 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     }
     [self.typingBottomConstraint setActive:YES];
 
-    [UIView animateWithDuration:0.3 animations:^{
+    NSTimeInterval duration = self.supportReview && UIAccessibilityIsReduceMotionEnabled() ? 0.0 : 0.3;
+    [UIView animateWithDuration:duration animations:^{
         [self.view layoutIfNeeded];
     }];
 }

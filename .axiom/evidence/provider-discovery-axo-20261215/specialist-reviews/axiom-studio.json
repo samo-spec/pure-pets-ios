@@ -1,0 +1,108 @@
+{
+  "specialistId": "axiom-studio",
+  "requestSha256": "7d3849429f7548ca8e2ab2c7f983365755c489d56b2a89976c8b603fe221d9f8",
+  "criteria": [
+    {
+      "id": "native-source",
+      "passed": false,
+      "observation": "No production source implementation has been authorized past the unselected prototype stage.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "component-integration",
+      "passed": false,
+      "observation": "No selected component integration or source seam changes exist.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "state-coverage",
+      "passed": false,
+      "observation": "Native loading/empty/error/retry and interaction coverage has not been exercised.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "build-test",
+      "passed": false,
+      "observation": "Xcode is user-owned GUI; no build or test was run.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "performance",
+      "passed": false,
+      "observation": "No physical-device performance profile exists.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    }
+  ],
+  "openDefects": [
+    {
+      "criterionId": "native-source",
+      "severity": "blocking",
+      "reason": "No production source implementation has been authorized past the unselected prototype stage."
+    },
+    {
+      "criterionId": "component-integration",
+      "severity": "blocking",
+      "reason": "No selected component integration or source seam changes exist."
+    },
+    {
+      "criterionId": "state-coverage",
+      "severity": "blocking",
+      "reason": "Native loading/empty/error/retry and interaction coverage has not been exercised."
+    },
+    {
+      "criterionId": "build-test",
+      "severity": "blocking",
+      "reason": "Xcode is user-owned GUI; no build or test was run."
+    },
+    {
+      "criterionId": "performance",
+      "severity": "blocking",
+      "reason": "No physical-device performance profile exists."
+    }
+  ]
+}

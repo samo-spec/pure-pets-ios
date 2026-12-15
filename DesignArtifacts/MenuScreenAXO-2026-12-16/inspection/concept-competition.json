@@ -1,0 +1,68 @@
+{
+  "round1": [
+    {
+      "id": "activity-launchpad",
+      "topology": "A stable 2×2 action matrix for four frequent marketplace tasks, followed by one full-width purchase-history route. Preferences remain a vertical list.",
+      "signature": "Spatial grouping by frequency; stable visual coordinates for quick recognition.",
+      "loss": "Consumes more vertical space; unsuitable at accessibility text sizes without reflow.",
+      "falsifier": "At AX5, if the grid compresses labels or forces horizontal scanning, collapse to stacked rows."
+    },
+    {
+      "id": "task-ledger",
+      "topology": "One continuous action ledger grouped by activity, purchases, preferences, and account support. Each item is a full-width row.",
+      "signature": "Sequential scan with stable row geometry and visible state/value.",
+      "loss": "Less glanceable for frequent actions; longer vertical path.",
+      "falsifier": "If repeated access to the same four tasks becomes slower, restore the grid."
+    },
+    {
+      "id": "contextual-control-deck",
+      "topology": "Activity remains a 2×2 matrix; settings become direct inline controls with visible current value and explicit selection. Support is a separate terminal group.",
+      "signature": "Preference state is surfaced in place, reducing navigation for common changes.",
+      "loss": "Risks conflating shortcuts and settings semantics; may overload the menu.",
+      "falsifier": "If permission requests or system settings appear to be local toggles, retain action rows."
+    },
+    {
+      "id": "profile-first-workspace",
+      "topology": "Profile identity and completion occupy the dominant top region; activity and settings are secondary groups.",
+      "signature": "Account status and identity lead the reading path.",
+      "loss": "Adds vertical cost before frequent marketplace tasks.",
+      "falsifier": "If menu entry is primarily used for shopping actions rather than profile maintenance, reject."
+    },
+    {
+      "id": "adaptive-two-plane",
+      "topology": "A compact activity plane above a preference plane; each plane changes from grid to list at large text sizes.",
+      "signature": "Task topology adapts rather than shrinking.",
+      "loss": "More responsive branching and risk of inconsistent mental model.",
+      "falsifier": "If the same action changes location unpredictably across text sizes, reject."
+    },
+    {
+      "id": "single-surface-command-map",
+      "topology": "One unified surface with labeled regions and clear section separators; activity, preference and account rows share one visual grammar.",
+      "signature": "A coherent menu map with minimal nested-card noise.",
+      "loss": "Can flatten hierarchy if section boundaries are too weak.",
+      "falsifier": "If section scanning becomes ambiguous, restore distinct section surfaces."
+    }
+  ],
+  "round2": [
+    {
+      "challenge": "Profile-first adds cost before high-frequency actions; the single-surface map can lose semantic separation; contextual controls risk permission ambiguity."
+    },
+    {
+      "decision": "Keep the activity launchpad at compact sizes, switch to a stacked list at AX2+; retain action rows for appearance/language/notifications/location because they invoke distinct existing system or navigation owners."
+    },
+    {
+      "counterfactual": "Remove nested borders and accent decoration. If task groups still scan correctly, decoration was not carrying meaning."
+    }
+  ],
+  "round3": [
+    {
+      "challenge": "No renderer, native build, device runtime, or independent review lane is available in this session. A prototype comparison cannot be claimed."
+    },
+    {
+      "decision": "Select a restrained hybrid of activity-launchpad + adaptive-two-plane + single-surface-command-map: preserve the four-action matrix, purchase-history row, vertical preference rows, explicit two-choice marketplace accent selector, and separate support/settings/logout group. Improve readability and pressed/selection feedback without adding new task mechanisms."
+    },
+    {
+      "unresolved": "Actual pixel comparison, VoiceOver focus traversal, AX5 reflow on device, and bottom-dock overlap remain unverified."
+    }
+  ]
+}

@@ -1,0 +1,954 @@
+{
+  "schemaVersion": "8.0",
+  "target": {
+    "id": "PPProviderCompaniesScreen",
+    "platform": "ios",
+    "deploymentTarget": "15.0"
+  },
+  "sourceEvidence": [
+    {
+      "id": "provider-screen-source",
+      "path": "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderCompaniesSwiftUI.swift",
+      "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7",
+      "bytes": 50500,
+      "locator": "1-1176",
+      "observation": "Provider store, screen, rails, results grid, provider card and navigation wrapper."
+    },
+    {
+      "id": "provider-data-bridge-header",
+      "path": "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderStorefrontDataBridge.h",
+      "sha256": "436d3f5899726b53ba33a1d5277c7b0101cc9ecac6010b7f6b49add950b7e065",
+      "bytes": 2540,
+      "locator": "9-55",
+      "observation": "Provider record and public data-bridge API contract."
+    },
+    {
+      "id": "provider-data-bridge-implementation",
+      "path": "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderStorefrontDataBridge.m",
+      "sha256": "c0c58fd1c222a86ea843adefdd45cc58fa261c499f706e0e2c79ab099f4cc4b9",
+      "bytes": 19131,
+      "locator": "117-300",
+      "observation": "Provider fetch, grouping, profile hydration and rating summary implementation."
+    },
+    {
+      "id": "provider-home-route",
+      "path": "Pure Pets/MainApp/ModrenAppVC/PPHomeViewController.m",
+      "sha256": "0d5ab1013b480d7c9e6256934ad2c4ac4f9b0cb34a54143836814d607be72586",
+      "bytes": 34806,
+      "locator": "454-469",
+      "observation": "Home category entry route pushes ProviderCompaniesListVC."
+    },
+    {
+      "id": "provider-design-tokens",
+      "path": "Pure Pets/DesignFiles/PP/PPStyles/PPDesignTokens.h",
+      "sha256": "ea00f3c96a225f46e834f2c269abb6d9ec701e15d8606b90b41e27487a2effe9",
+      "bytes": 6565,
+      "locator": "16-105",
+      "observation": "Source-owned spacing, corner and motion tokens."
+    },
+    {
+      "id": "provider-design-system",
+      "path": "Pure Pets/DesignFiles/PP/PPStyles/PurePets-DesignSystem.swift",
+      "sha256": "c3f9056dc2f3694b99c579a8642cdb07e429d62506ef53b04ac63be38e84d4fa",
+      "bytes": 62277,
+      "locator": "15-263",
+      "observation": "SwiftUI semantic color, spacing and corner tokens."
+    },
+    {
+      "id": "provider-ar-localization",
+      "path": "Pure Pets/ar.lproj/Localizable.strings",
+      "sha256": "c59120c1aa72ad217324a6bd9ce40ef0a45611fe4b41856ecd8b1ef420bb76a9",
+      "bytes": 475806,
+      "locator": "3682-3735",
+      "observation": "Arabic provider discovery and marketplace localization."
+    },
+    {
+      "id": "provider-en-localization",
+      "path": "Pure Pets/en.lproj/Localizable.strings",
+      "sha256": "5d2548f5dc70675f76f3403dfe7dd5852a4448160cf887240dcf27ac50c031c2",
+      "bytes": 380598,
+      "locator": "3706-3735",
+      "observation": "English provider discovery and marketplace localization."
+    }
+  ],
+  "domains": {
+    "taskFrequencyRisk": {
+      "applicability": "applicable",
+      "claims": {
+        "primaryTaskAndOutcome": {
+          "status": "observed",
+          "value": "The primary task is to discover a provider relevant to a pet category and open that provider's storefront.",
+          "evidenceIds": [
+            "provider-screen-source",
+            "provider-home-route"
+          ],
+          "reasoning": null
+        },
+        "frequencyUrgencyAndContext": {
+          "status": "unknown",
+          "value": null,
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": "No analytics or user research was inspected, so actual task frequency and urgency remain unknown."
+        },
+        "errorConsequenceAndRecoveryPriority": {
+          "status": "inferred",
+          "value": "A wrong local filter is recoverable by clearing search/category or resetting no-results; a failed directory fetch needs a distinct retry path.",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": "The store exposes clear/reset and retry actions and separate failed/no-results states."
+        }
+      },
+      "safetyChecks": {
+        "dominantOutcomeIsUnambiguous": {
+          "status": "unverified",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "The source shows the task path, but the redesigned hierarchy has not been rendered or tested."
+        },
+        "frequencyShapesInteractionCost": {
+          "status": "unverified",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "Interaction frequency has not been measured with analytics or users."
+        },
+        "errorCostHasRecovery": {
+          "status": "pass",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "The source provides clear-search, category toggle-to-clear, no-results reset and failed-fetch retry actions."
+        }
+      },
+      "verification": {
+        "status": "unverified",
+        "method": "source-audit",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-home-route"
+        ],
+        "observation": "This is a source-grounded contract only; native target execution, accessibility and visual proof have not been collected."
+      },
+      "notApplicable": null
+    },
+    "navigationPresentationDismissalRestoration": {
+      "applicability": "applicable",
+      "claims": {
+        "entryRouteAndNavigationOwner": {
+          "status": "observed",
+          "value": "PPHomeViewController pushes ProviderCompaniesListVC with category identifier, title key and subtitle key.",
+          "evidenceIds": [
+            "provider-home-route"
+          ],
+          "reasoning": null
+        },
+        "presentationIdentityAndOwner": {
+          "status": "observed",
+          "value": "ProviderCompaniesViewController hosts the SwiftUI screen and owns UIKit push/pop/dismiss behavior.",
+          "evidenceIds": [
+            "provider-screen-source",
+            "provider-home-route"
+          ],
+          "reasoning": null
+        },
+        "backDismissalAndUnsavedData": {
+          "status": "observed",
+          "value": "The back action clears search focus and delegates to the controller's existing pop/dismiss closure; the screen has no transactional unsaved form.",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": null
+        },
+        "deepLinkAndRestorationContinuity": {
+          "status": "unknown",
+          "value": null,
+          "evidenceIds": [
+            "provider-screen-source",
+            "provider-home-route"
+          ],
+          "reasoning": "No provider-discovery deep-link or process-restoration path was inspected."
+        }
+      },
+      "safetyChecks": {
+        "singleNavigationOwner": {
+          "status": "pass",
+          "evidenceIds": [
+            "provider-screen-source",
+            "provider-home-route"
+          ],
+          "observation": "UIKit ProviderCompaniesViewController remains the single navigation owner; SwiftUI delegates through closures."
+        },
+        "singlePresentationOwner": {
+          "status": "pass",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "The existing hosting controller owns the provider discovery presentation."
+        },
+        "systemBackAndDismissalPreserved": {
+          "status": "unverified",
+          "evidenceIds": [
+            "provider-screen-source",
+            "provider-home-route"
+          ],
+          "observation": "Interactive pop and dismissal need a physical-device gesture test after visual changes."
+        },
+        "unsavedDataProtected": {
+          "status": "pass",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "The screen has search/filter state but no transactional unsaved form."
+        },
+        "restorationPathDefined": {
+          "status": "unverified",
+          "evidenceIds": [
+            "provider-screen-source",
+            "provider-home-route"
+          ],
+          "observation": "Process restoration and deep-link restoration were not runtime-tested."
+        }
+      },
+      "verification": {
+        "status": "unverified",
+        "method": "source-audit",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-home-route"
+        ],
+        "observation": "This is a source-grounded contract only; native target execution, accessibility and visual proof have not been collected."
+      },
+      "notApplicable": null
+    },
+    "ownershipAsync": {
+      "applicability": "applicable",
+      "claims": {
+        "stateOwnerAndLifetime": {
+          "status": "observed",
+          "value": "PPProviderCompaniesStore owns records, search, discovery mode, pet category, compact layout, favorites and phase.",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": null
+        },
+        "asyncOwnerAndCancellation": {
+          "status": "observed",
+          "value": "The store owns the load token and receives asynchronous results from PPProviderStorefrontDataBridge; the bridge does not expose a cancellation handle.",
+          "evidenceIds": [
+            "provider-screen-source",
+            "provider-data-bridge-header",
+            "provider-data-bridge-implementation"
+          ],
+          "reasoning": null
+        },
+        "listenerOwnershipAndStaleResults": {
+          "status": "observed",
+          "value": "The store compares the current UUID loadToken before applying a completed fetch, rejecting stale callbacks.",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": null
+        },
+        "repeatedInputAndIdempotency": {
+          "status": "inferred",
+          "value": "Search and sort are local state changes; repeated selection does not create remote writes or duplicate submissions.",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": "The inspected store mutates local observable state and does not send search/sort mutations."
+        }
+      },
+      "safetyChecks": {
+        "singleStateOwner": {
+          "status": "pass",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "The observable store is the sole owner of directory filters and results."
+        },
+        "singleAsyncOwner": {
+          "status": "pass",
+          "evidenceIds": [
+            "provider-screen-source",
+            "provider-data-bridge-header",
+            "provider-data-bridge-implementation"
+          ],
+          "observation": "Provider fetch and profile hydration flow through the existing data bridge and store callback."
+        },
+        "cancellationAndLifecycleStopDefined": {
+          "status": "unverified",
+          "evidenceIds": [
+            "provider-screen-source",
+            "provider-data-bridge-implementation"
+          ],
+          "observation": "A stale-result token exists, but explicit cancellation and lifecycle stop are not defined in the inspected source."
+        },
+        "staleResultsRejected": {
+          "status": "pass",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "The loadToken equality guard rejects callbacks from an earlier load."
+        },
+        "repeatedInputIsSafe": {
+          "status": "unverified",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "Repeated tap, rapid category change and category-switch races need device interaction tests."
+        }
+      },
+      "verification": {
+        "status": "unverified",
+        "method": "source-audit",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation"
+        ],
+        "observation": "This is a source-grounded contract only; native target execution, accessibility and visual proof have not been collected."
+      },
+      "notApplicable": null
+    },
+    "focusKeyboardInput": {
+      "applicability": "applicable",
+      "claims": {
+        "focusOwnerAndInitialFocus": {
+          "status": "observed",
+          "value": "Search focus is owned by PPProviderCompaniesScreen through @FocusState searchFocused; no initial auto-focus is declared.",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": null
+        },
+        "keyboardAvoidanceSubmitAndDismissal": {
+          "status": "unknown",
+          "value": null,
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": "Keyboard avoidance, submit behavior and scroll-to-field behavior have not been inspected on device."
+        },
+        "errorAndPresentationFocusRestoration": {
+          "status": "unknown",
+          "value": null,
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": "Focus restoration after retry, sheet dismissal or navigation has not been verified."
+        },
+        "touchKeyboardVoiceAndSwitchPaths": {
+          "status": "unknown",
+          "value": null,
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": "Voice Control, Switch Control and hardware-keyboard paths have not been tested."
+        }
+      },
+      "safetyChecks": {
+        "focusOrderDefined": {
+          "status": "unverified",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "The source exposes a search focus state but does not prove the final redesigned focus order."
+        },
+        "keyboardDoesNotObscureActions": {
+          "status": "unverified",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "Keyboard safe-area behavior needs a native capture with the keyboard visible."
+        },
+        "errorFocusAndReturnFocusDefined": {
+          "status": "unverified",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "Retry and return-focus behavior needs a runtime test."
+        },
+        "alternateInputPathAvailable": {
+          "status": "unverified",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "Voice Control, Switch Control and hardware keyboard access are unverified."
+        }
+      },
+      "verification": {
+        "status": "unverified",
+        "method": "source-audit",
+        "evidenceIds": [
+          "provider-screen-source"
+        ],
+        "observation": "This is a source-grounded contract only; native target execution, accessibility and visual proof have not been collected."
+      },
+      "notApplicable": null
+    },
+    "scrollSelection": {
+      "applicability": "applicable",
+      "claims": {
+        "stableIdentityAndSelectionOwner": {
+          "status": "observed",
+          "value": "Provider records are keyed by ownerID; category and mode selections are store-owned.",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": null
+        },
+        "scrollPositionOwnership": {
+          "status": "observed",
+          "value": "The screen uses a vertical ScrollView and horizontal ScrollViewReader rails; provider grid identity is stable.",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": null
+        },
+        "refreshLanguageAndRestorationContinuity": {
+          "status": "unknown",
+          "value": null,
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": "Scroll offset preservation across refresh, locale change, rotation and process restoration has not been tested."
+        }
+      },
+      "safetyChecks": {
+        "stableDomainIdentity": {
+          "status": "pass",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "The LazyVGrid uses ownerID identity for provider records."
+        },
+        "scrollContinuityDefined": {
+          "status": "unverified",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "Scroll position after data refresh and filter change has not been observed on device."
+        },
+        "selectionRestorable": {
+          "status": "unverified",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "Selection restoration across refresh/locale/process lifecycle has not been verified."
+        }
+      },
+      "verification": {
+        "status": "unverified",
+        "method": "source-audit",
+        "evidenceIds": [
+          "provider-screen-source"
+        ],
+        "observation": "This is a source-grounded contract only; native target execution, accessibility and visual proof have not been collected."
+      },
+      "notApplicable": null
+    },
+    "touchErgonomicsSystemGesturesSafeAreas": {
+      "applicability": "applicable",
+      "claims": {
+        "platformTargetsAndHitRegions": {
+          "status": "observed",
+          "value": "Navigation controls and discovery rail buttons declare 44-point minimum frames in source.",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": null
+        },
+        "systemGestureCoexistence": {
+          "status": "observed",
+          "value": "The UIKit controller preserves/restores the inherited interactive-pop gesture state.",
+          "evidenceIds": [
+            "provider-screen-source",
+            "provider-home-route"
+          ],
+          "reasoning": null
+        },
+        "safeAreasBarsAndSystemChrome": {
+          "status": "observed",
+          "value": "The SwiftUI screen uses a top safeAreaInset and the controller owns navigation-bar visibility/restoration.",
+          "evidenceIds": [
+            "provider-screen-source",
+            "provider-home-route"
+          ],
+          "reasoning": null
+        },
+        "customGestureAlternatives": {
+          "status": "observed",
+          "value": "The inspected discovery controls are native buttons and scroll views; no custom swipe-only action is required.",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": null
+        }
+      },
+      "safetyChecks": {
+        "platformTargetAndHitRegionPass": {
+          "status": "pass",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "Source declares 44-point minimum control frames; final compact-width hit regions still need device inspection."
+        },
+        "gestureAlternativeAvailable": {
+          "status": "pass",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "Category and mode changes are exposed as buttons, not gesture-only controls."
+        },
+        "systemEdgeGesturesPreserved": {
+          "status": "pass",
+          "evidenceIds": [
+            "provider-screen-source",
+            "provider-home-route"
+          ],
+          "observation": "Existing interactive-pop gesture ownership remains in the UIKit controller."
+        },
+        "interactiveContentRespectsSafeAreas": {
+          "status": "pass",
+          "evidenceIds": [
+            "provider-screen-source",
+            "provider-home-route"
+          ],
+          "observation": "The screen uses safeAreaInset and the host controller retains UIKit bar ownership."
+        }
+      },
+      "verification": {
+        "status": "unverified",
+        "method": "source-audit",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-home-route"
+        ],
+        "observation": "This is a source-grounded contract only; native target execution, accessibility and visual proof have not been collected."
+      },
+      "notApplicable": null
+    },
+    "adaptiveReflowDynamicTypeAX5": {
+      "applicability": "applicable",
+      "claims": {
+        "compactRegularAndMultitaskingReflow": {
+          "status": "inferred",
+          "value": "The screen has a 1080-point maximum content width and observes horizontal size class.",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": "The source applies a centered maximum width and reads size class; rendered iPad behavior is not available."
+        },
+        "dynamicTypeThroughAX5": {
+          "status": "unknown",
+          "value": null,
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": "AX5 typography and control reflow have not been rendered or measured."
+        },
+        "longContentKeyboardAndOrientation": {
+          "status": "unknown",
+          "value": null,
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": "Long Arabic/English labels, keyboard, rotation and multitasking combinations are unverified."
+        },
+        "hierarchyAndActionPriorityPreservation": {
+          "status": "inferred",
+          "value": "The current layout uses relative font styles and flexible frames, but priority under extreme content sizes is not proven.",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": "Relative font styles and flexible containers exist; native reflow still requires device proof."
+        }
+      },
+      "safetyChecks": {
+        "reflowsWithoutClippingOrOverlap": {
+          "status": "unverified",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "No compact/regular/AX5 native screenshots are available."
+        },
+        "ax5ActionsRemainReachable": {
+          "status": "unverified",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "AX5 reachability has not been tested."
+        },
+        "longContentRemainsOperable": {
+          "status": "unverified",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "Long content and keyboard overlap have not been tested."
+        },
+        "orientationAndMultitaskingCovered": {
+          "status": "unverified",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "Rotation and iPad multitasking are not runtime-verified."
+        }
+      },
+      "verification": {
+        "status": "unverified",
+        "method": "source-audit",
+        "evidenceIds": [
+          "provider-screen-source"
+        ],
+        "observation": "This is a source-grounded contract only; native target execution, accessibility and visual proof have not been collected."
+      },
+      "notApplicable": null
+    },
+    "accessibilitySemanticsFocus": {
+      "applicability": "applicable",
+      "claims": {
+        "namesValuesTraitsAndActions": {
+          "status": "observed",
+          "value": "Discovery controls expose accessibility labels, hints, identifiers and selected traits in source.",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": null
+        },
+        "readingOrderAndGrouping": {
+          "status": "inferred",
+          "value": "The screen uses logical SwiftUI stacks and grouped category/filter controls.",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": "Logical stacks and accessibility containers exist, but runtime reading order has not been observed."
+        },
+        "focusAnnouncementsErrorsAndRecovery": {
+          "status": "unknown",
+          "value": null,
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": "VoiceOver announcements and focus movement for empty/error/retry states are unverified."
+        },
+        "voiceControlSwitchControlKeyboardAndNonColor": {
+          "status": "unknown",
+          "value": null,
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": "Voice Control, Switch Control, hardware keyboard and non-color cues need runtime review."
+        }
+      },
+      "safetyChecks": {
+        "semanticControlsOrCompleteCustomSemantics": {
+          "status": "pass",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "Primary discovery controls use native Button semantics and declare labels/hints/selected traits."
+        },
+        "readingOrderIsIntentional": {
+          "status": "unverified",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "The final redesigned reading order and RTL focus traversal need VoiceOver testing."
+        },
+        "accessibilityFocusRestorationDefined": {
+          "status": "unverified",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "Focus after search clear, retry and navigation has not been verified."
+        },
+        "meaningDoesNotDependOnColor": {
+          "status": "pass",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "Selected category/mode controls include text and selected traits/checkmark, not color alone."
+        },
+        "alternateInputsRemainReachable": {
+          "status": "unverified",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "Voice Control, Switch Control and keyboard paths have not been exercised."
+        }
+      },
+      "verification": {
+        "status": "unverified",
+        "method": "source-audit",
+        "evidenceIds": [
+          "provider-screen-source"
+        ],
+        "observation": "This is a source-grounded contract only; native target execution, accessibility and visual proof have not been collected."
+      },
+      "notApplicable": null
+    },
+    "rtlMixedScript": {
+      "applicability": "applicable",
+      "claims": {
+        "logicalLayoutAndReadingOrder": {
+          "status": "observed",
+          "value": "RootView derives locale and layoutDirection from Language.currentLanguageCode(); SwiftUI uses logical stacks.",
+          "evidenceIds": [
+            "provider-screen-source",
+            "provider-ar-localization",
+            "provider-en-localization"
+          ],
+          "reasoning": null
+        },
+        "mixedScriptIsolationAndLocaleFormatting": {
+          "status": "unknown",
+          "value": null,
+          "evidenceIds": [
+            "provider-screen-source",
+            "provider-ar-localization",
+            "provider-en-localization"
+          ],
+          "reasoning": "Mixed Latin provider names, numeric counts and Arabic labels have not been rendered and checked for bidi isolation."
+        },
+        "directionalSymbolsGesturesAndMotion": {
+          "status": "unknown",
+          "value": null,
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": "Back chevron, horizontal scroll and selection indicator behavior in RTL need visual/runtime inspection."
+        },
+        "liveLanguageChangeAndStateContinuity": {
+          "status": "unknown",
+          "value": null,
+          "evidenceIds": [
+            "provider-screen-source",
+            "provider-ar-localization",
+            "provider-en-localization"
+          ],
+          "reasoning": "Live locale changes while the directory is open have not been tested."
+        }
+      },
+      "safetyChecks": {
+        "logicalDirectionsUsed": {
+          "status": "pass",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "The root injects the language-derived layout direction and the screen uses logical SwiftUI layout."
+        },
+        "mixedScriptContentProtected": {
+          "status": "unverified",
+          "evidenceIds": [
+            "provider-screen-source",
+            "provider-ar-localization",
+            "provider-en-localization"
+          ],
+          "observation": "Latin provider names and numeric identifiers need bidi/VoiceOver inspection in Arabic."
+        },
+        "directionalAssetsAndTransitionsReviewed": {
+          "status": "unverified",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "Directional symbol and motion behavior in both locales is unverified."
+        },
+        "rtlAndLtrTaskParity": {
+          "status": "unverified",
+          "evidenceIds": [
+            "provider-screen-source",
+            "provider-ar-localization",
+            "provider-en-localization"
+          ],
+          "observation": "Equivalent task completion in Arabic and English has not been tested."
+        }
+      },
+      "verification": {
+        "status": "unverified",
+        "method": "source-audit",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ],
+        "observation": "This is a source-grounded contract only; native target execution, accessibility and visual proof have not been collected."
+      },
+      "notApplicable": null
+    },
+    "feedbackPermissionsRecovery": {
+      "applicability": "applicable",
+      "claims": {
+        "processingSuccessAndFailureFeedback": {
+          "status": "observed",
+          "value": "The store exposes loading, loaded, empty and failed phases; category/mode selection uses selection haptics.",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": null
+        },
+        "permissionAndPrivacyContext": {
+          "status": "observed",
+          "value": "The inspected provider discovery screen does not request device permissions.",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": null
+        },
+        "destructiveConfirmationUndoAndDataLoss": {
+          "status": "observed",
+          "value": "No destructive or irreversible action is present in the provider discovery chrome.",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": null
+        },
+        "offlineErrorAndRetryRecovery": {
+          "status": "inferred",
+          "value": "A failed provider fetch exposes a retry action, but offline messaging and recovery timing are not runtime-tested.",
+          "evidenceIds": [
+            "provider-screen-source",
+            "provider-data-bridge-implementation"
+          ],
+          "reasoning": "The source has a failed phase and retry closure; network interruption is not tested."
+        }
+      },
+      "safetyChecks": {
+        "processingPreventsDuplicateActions": {
+          "status": "pass",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "Search, category and sort controls are local state updates and do not submit a remote mutation."
+        },
+        "permissionsAreContextualAndHonest": {
+          "status": "pass",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "No device permission request is introduced by this screen."
+        },
+        "destructiveRecoveryIsDefined": {
+          "status": "pass",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "No destructive action or irreversible data mutation exists in this screen scope."
+        },
+        "errorsHaveReachableRecovery": {
+          "status": "unverified",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "The retry action exists in source, but failure and recovery need a device test."
+        }
+      },
+      "verification": {
+        "status": "unverified",
+        "method": "source-audit",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-implementation"
+        ],
+        "observation": "This is a source-grounded contract only; native target execution, accessibility and visual proof have not been collected."
+      },
+      "notApplicable": null
+    },
+    "nativeComponentsDesignTokensDarkContrast": {
+      "applicability": "applicable",
+      "claims": {
+        "nativeComponentChoicesAndExceptions": {
+          "status": "observed",
+          "value": "The screen uses SwiftUI ScrollView, Button, Menu, LazyVGrid and UIHostingController rather than a custom navigation stack.",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "reasoning": null
+        },
+        "designTokenOwnership": {
+          "status": "observed",
+          "value": "Spacing, colors and typography bind to PP design-system semantic tokens and Beiruti font roles.",
+          "evidenceIds": [
+            "provider-screen-source",
+            "provider-design-tokens",
+            "provider-design-system"
+          ],
+          "reasoning": null
+        },
+        "darkModeAndIncreasedContrast": {
+          "status": "inferred",
+          "value": "Semantic PP colors and colorSchemeContrast are used in the screen controls, but full dark-mode coverage is not device-proven.",
+          "evidenceIds": [
+            "provider-screen-source",
+            "provider-design-system"
+          ],
+          "reasoning": "Source semantic tokens and increased-contrast branches exist; no full appearance matrix was captured."
+        },
+        "materialsReduceTransparencyAndAppearanceFallbacks": {
+          "status": "unknown",
+          "value": null,
+          "evidenceIds": [
+            "provider-screen-source",
+            "provider-design-system"
+          ],
+          "reasoning": "Reduce Transparency behavior and full-surface dark-mode fallback have not been verified."
+        }
+      },
+      "safetyChecks": {
+        "nativePrimitivesPreferredWhenSemanticsFit": {
+          "status": "pass",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "Native SwiftUI buttons, scroll views, menu and grid are already used."
+        },
+        "tokensAreSourceBound": {
+          "status": "pass",
+          "evidenceIds": [
+            "provider-screen-source",
+            "provider-design-tokens",
+            "provider-design-system"
+          ],
+          "observation": "The source uses PPSpace and pp semantic color tokens from the current design system."
+        },
+        "darkModeIsCovered": {
+          "status": "unverified",
+          "evidenceIds": [
+            "provider-screen-source",
+            "provider-design-system"
+          ],
+          "observation": "Dark-mode rendering across the complete discovery screen has not been captured."
+        },
+        "increasedContrastIsCovered": {
+          "status": "pass",
+          "evidenceIds": [
+            "provider-screen-source"
+          ],
+          "observation": "The category and discovery rails include increased-contrast border/indicator treatments."
+        },
+        "reduceTransparencyFallbackIsCovered": {
+          "status": "unverified",
+          "evidenceIds": [
+            "provider-screen-source",
+            "provider-design-system"
+          ],
+          "observation": "Reduce Transparency behavior across all chrome has not been observed."
+        }
+      },
+      "verification": {
+        "status": "unverified",
+        "method": "source-audit",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-design-tokens",
+          "provider-design-system"
+        ],
+        "observation": "This is a source-grounded contract only; native target execution, accessibility and visual proof have not been collected."
+      },
+      "notApplicable": null
+    }
+  }
+}

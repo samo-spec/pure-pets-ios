@@ -107,7 +107,7 @@ public final class PPRootStore: ObservableObject {
         }
 
         if #available(iOS 17.0, *) {
-            // Measured floating dock height includes its vertical breathing
+            // Measured full-width dock height includes its vertical breathing
             // margins and the separate empty bottom safe-area spacer. Only the
             // pre-measurement fallback adds the physical inset.
             let fallbackClearance =

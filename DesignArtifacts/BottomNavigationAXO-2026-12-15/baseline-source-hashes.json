@@ -1,0 +1,10 @@
+{
+  "baselineRevision": "901d5a81ff64b21655f56e2f4a4e951ea69a3b9d",
+  "worktreeFiles": {
+    "Pure Pets/MainApp/ModrenAppVC/PPRootTabBarController.m": "fc2cf444835022d352227f87f4864f210b81ee2888c5b5baa3b1996a359fc72b",
+    "Pure Pets/ar.lproj/Localizable.strings": "dd8a7514705a218bd0af09b30baa3ffa8b60d014f5068dc50b69baf8d7674dc7",
+    "Pure Pets/en.lproj/Localizable.strings": "21684d80c6d0ecfee1911ee787949320ad833e1414c0f7d28e0b84bf91d14ec7"
+  },
+  "preExistingWorktreeDiff": "baseline/pre-existing-worktree-diff.patch",
+  "note": "The target controller already had an unrelated local support-action change. It is preserved; the localization files also contained unrelated local work and are backed up byte-for-byte."
+}

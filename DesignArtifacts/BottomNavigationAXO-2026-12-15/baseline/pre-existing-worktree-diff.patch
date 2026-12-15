@@ -1,0 +1,73 @@
+diff --git a/Pure Pets/MainApp/ModrenAppVC/PPRootTabBarController.m b/Pure Pets/MainApp/ModrenAppVC/PPRootTabBarController.m
+index dd3ee8d2..a605d8b8 100644
+--- a/Pure Pets/MainApp/ModrenAppVC/PPRootTabBarController.m	
++++ b/Pure Pets/MainApp/ModrenAppVC/PPRootTabBarController.m	
+@@ -2562,11 +2562,7 @@ static NSString *PPCartFloatingBarAmountText(double totalAmount)
+                                alertControllerWithTitle:kLang(@"cart_support_menu_title")
+                                message:nil
+                                preferredStyle:UIAlertControllerStyleActionSheet];
+-    [menu addAction:[UIAlertAction actionWithTitle:kLang(@"order_support_request_call")
+-                                              style:UIAlertActionStyleDefault
+-                                            handler:^(__unused UIAlertAction * _Nonnull action) {
+-        [AppClasses callPhoneNumber:kPPBlockedOverlaySupportPhoneNumber fromViewController:self];
+-    }]];
++
+     [menu addAction:[UIAlertAction actionWithTitle:kLang(@"cart_support_chat")
+                                               style:UIAlertActionStyleDefault
+                                             handler:^(__unused UIAlertAction * _Nonnull action) {
+diff --git a/Pure Pets/ar.lproj/Localizable.strings b/Pure Pets/ar.lproj/Localizable.strings
+index e4390817..d5303c23 100644
+--- a/Pure Pets/ar.lproj/Localizable.strings	
++++ b/Pure Pets/ar.lproj/Localizable.strings	
+@@ -3680,8 +3680,8 @@
+ "provider_companies_count_marketplace_format" = "%ld مزود";
+ "provider_companies_count_pharmacy_format" = "%ld صيدلية";
+ "provider_companies_discovery_recommended" = "مقترح";
+-"provider_companies_discovery_featured" = "المميزون";
+-"provider_companies_discovery_top_sellers" = "الأكثر منتجات";
++"provider_companies_discovery_featured" = "المزودون الموثقون";
++"provider_companies_discovery_top_sellers" = "أكبر كتالوج";
+ "provider_companies_discovery_newest" = "الأحدث";
+ "provider_companies_discovery_hint" = "يغيّر طريقة عرض المزودين";
+ "provider_companies_hero_eyebrow_marketplace" = "المتجر";
+@@ -7100,4 +7100,10 @@
+ "support_hub_opening" = "جارٍ فتح المحادثة…";
+ "support_hub_notice" = "تقدر تعدّل سؤالك في المحادثة. لن يُرسل شيء حتى تضغط على إرسال.";
+ "support_hub_review" = "راجع سؤالك قبل التواصل مع الدعم";
+-"support_hub_review_hint" = "راجع سؤالك قبل الإرسال. لن نشارك محادثتك مع بيورا مع فريق الدعم.";
++"support_hub_review_hint" = "تقدر تعدّل سؤالك قبل الإرسال. لن يطّلع فريق الدعم على سجل محادثتك مع بيورا.";
++"provider_companies_browse_by_pet" = "تصفح حسب الحيوان";
++"provider_companies_sort_by" = "ترتيب المزودين";
++"provider_companies_search_hint" = "ابحث باسم المزود أو نبذته أو مدينته";
++"provider_companies_all_pets" = "كل الحيوانات";
++"provider_companies_choose_pet" = "اختر الحيوان";
++"provider_companies_results_for_pet_format" = "مزودو %@";
+diff --git a/Pure Pets/en.lproj/Localizable.strings b/Pure Pets/en.lproj/Localizable.strings
+index 793b476a..6297e901 100644
+--- a/Pure Pets/en.lproj/Localizable.strings	
++++ b/Pure Pets/en.lproj/Localizable.strings	
+@@ -3704,8 +3704,8 @@
+ "provider_companies_count_marketplace_format" = "%ld providers";
+ "provider_companies_count_pharmacy_format" = "%ld pharmacies";
+ "provider_companies_discovery_recommended" = "Recommended";
+-"provider_companies_discovery_featured" = "Featured";
+-"provider_companies_discovery_top_sellers" = "Most products";
++"provider_companies_discovery_featured" = "Verified";
++"provider_companies_discovery_top_sellers" = "Largest catalog";
+ "provider_companies_discovery_newest" = "Newest";
+ "provider_companies_discovery_hint" = "Changes how providers are shown";
+ "provider_companies_hero_eyebrow_marketplace" = "Marketplace";
+@@ -7114,5 +7114,11 @@
+ "support_hub_contact" = "Contact & directions";
+ "support_hub_opening" = "Opening chat…";
+ "support_hub_notice" = "You can edit your question in chat. Nothing is sent until you tap Send.";
+-"support_hub_review" = "Review with the support team";
+-"support_hub_review_hint" = "Review your question before sending. Your PURA conversation stays private.";
++"support_hub_review" = "Review question for support";
++"support_hub_review_hint" = "You can edit your question before sending. The team won’t receive your PURA chat history.";
++"provider_companies_browse_by_pet" = "Browse by pet";
++"provider_companies_sort_by" = "Sort providers";
++"provider_companies_search_hint" = "Search provider names, descriptions, or cities";
++"provider_companies_all_pets" = "All pets";
++"provider_companies_choose_pet" = "Choose a pet";
++"provider_companies_results_for_pet_format" = "Providers for %@";

@@ -1,0 +1,162 @@
+{
+  "schemaVersion": 1,
+  "request": {
+    "platform": "ios",
+    "domain": "native-ui",
+    "mode": "review",
+    "kind": "redesign",
+    "summary": "Source-only review and OMEGA redesign planning for provider discovery chrome, preserving the existing LazyVGrid and provider cells byte-for-byte.",
+    "paths": [
+      "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderCompaniesSwiftUI.swift",
+      "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderStorefrontDataBridge.h",
+      "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderStorefrontDataBridge.m",
+      "Pure Pets/MainApp/ModrenAppVC/PPHomeViewController.m",
+      "Pure Pets/DesignFiles/PP/PPStyles/PPDesignTokens.h",
+      "Pure Pets/DesignFiles/PP/PPStyles/PurePets-DesignSystem.swift",
+      "Pure Pets/ar.lproj/Localizable.strings",
+      "Pure Pets/en.lproj/Localizable.strings"
+    ]
+  },
+  "ownership": {
+    "valid": true,
+    "owner": "AXIOM_NATIVE",
+    "domains": [
+      "native"
+    ],
+    "nativeRequired": true,
+    "backendRequired": false,
+    "materialInventionRequired": false,
+    "readOnly": true,
+    "executionMode": "READ_ONLY_AUDIT",
+    "specialistSkills": [
+      "axiom",
+      "axiom-native-ux-intelligence",
+      "axiom-studio",
+      "axiom-parity",
+      "axiom-proof"
+    ],
+    "backendHandoff": {
+      "required": false
+    },
+    "rationale": "Native platform work is owned by AXIOM; preserve backend contracts and route any discovered server change to FIRECORE."
+  },
+  "projectRoot": "/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/Pure Pets Users IOS",
+  "projectType": [
+    "apple-native"
+  ],
+  "sourceRevision": "901d5a81ff64b21655f56e2f4a4e951ea69a3b9d",
+  "sourceSnapshot": [
+    {
+      "path": "Pure Pets.xcworkspace/contents.xcworkspacedata",
+      "sha256": "bb024936c536c1e08a7d168683addf17dc44c647fc3d9bdf74912476f7acc321",
+      "bytes": 227
+    },
+    {
+      "path": "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderCompaniesSwiftUI.swift",
+      "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7",
+      "bytes": 50500
+    },
+    {
+      "path": "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderStorefrontDataBridge.h",
+      "sha256": "436d3f5899726b53ba33a1d5277c7b0101cc9ecac6010b7f6b49add950b7e065",
+      "bytes": 2540
+    },
+    {
+      "path": "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderStorefrontDataBridge.m",
+      "sha256": "c0c58fd1c222a86ea843adefdd45cc58fa261c499f706e0e2c79ab099f4cc4b9",
+      "bytes": 19131
+    },
+    {
+      "path": "Pure Pets/MainApp/ModrenAppVC/PPHomeViewController.m",
+      "sha256": "0d5ab1013b480d7c9e6256934ad2c4ac4f9b0cb34a54143836814d607be72586",
+      "bytes": 34806
+    },
+    {
+      "path": "Pure Pets/DesignFiles/PP/PPStyles/PPDesignTokens.h",
+      "sha256": "ea00f3c96a225f46e834f2c269abb6d9ec701e15d8606b90b41e27487a2effe9",
+      "bytes": 6565
+    },
+    {
+      "path": "Pure Pets/DesignFiles/PP/PPStyles/PurePets-DesignSystem.swift",
+      "sha256": "c3f9056dc2f3694b99c579a8642cdb07e429d62506ef53b04ac63be38e84d4fa",
+      "bytes": 62277
+    },
+    {
+      "path": "Pure Pets/ar.lproj/Localizable.strings",
+      "sha256": "c59120c1aa72ad217324a6bd9ce40ef0a45611fe4b41856ecd8b1ef420bb76a9",
+      "bytes": 475806
+    },
+    {
+      "path": "Pure Pets/en.lproj/Localizable.strings",
+      "sha256": "5d2548f5dc70675f76f3403dfe7dd5852a4448160cf887240dcf27ac50c031c2",
+      "bytes": 380598
+    }
+  ],
+  "sourceSnapshotSha256": "c5d28966cc3675496448bc87033ec4307d6bbac18e8359ac6acae4f1931e15a9",
+  "toolchains": {
+    "xcode": {
+      "target": "Pure Pets.xcworkspace",
+      "targetFlag": "-workspace",
+      "scheme": null,
+      "derivedData": "Xcode default DerivedData only",
+      "simulatorAllowed": false,
+      "physicalDeviceId": null,
+      "mode": "USER_OWNED_GUI",
+      "sourceReviewAllowed": true,
+      "nativeExecution": "NOT_RUN",
+      "destination": "Connected physical device only",
+      "cliAllowed": false
+    }
+  },
+  "commands": [],
+  "phases": [
+    {
+      "id": "inspect",
+      "owner": "AXIOM",
+      "purpose": "Snapshot the exact target, current revision, source owners and preserved behavior."
+    },
+    {
+      "id": "native-architecture",
+      "owner": "AXIOM",
+      "purpose": "Use a focused repair or engineering path; do not force concept rounds or prototypes."
+    },
+    {
+      "id": "independent-review",
+      "owner": "AXIOM-PROOF",
+      "purpose": "Review actual changed source and execution evidence; keep unavailable evidence unverified."
+    },
+    {
+      "id": "handoff",
+      "owner": "AXIOM",
+      "purpose": "Report changed files, exact commands, logs, test results, remaining blockers and rollback."
+    }
+  ],
+  "requiredRoles": [],
+  "warnings": [
+    "Xcode is user-owned. Preserve unverified build and device status. No CLI, simulator, parallel session or cleanup."
+  ],
+  "blockers": [],
+  "handoff": {
+    "required": false
+  },
+  "planDigest": "a6f8e1eb1fe2645a07a4d335c89e9358a55f5647062f274ca95accbc5a2e632f",
+  "valid": true,
+  "readyToExecute": false,
+  "status": "SOURCE_ONLY",
+  "implementationAuthorized": false,
+  "targetCertified": false,
+  "productionEligible": false,
+  "readOnly": true,
+  "executionPolicy": {
+    "commandsAreArgv": true,
+    "preflightMustPassBeforeBuild": true,
+    "shellInterpolation": false,
+    "automaticExecution": false,
+    "dependencyInstallation": false,
+    "deploymentCommands": false,
+    "defaultDerivedDataOnly": true,
+    "productionMutation": false
+  },
+  "proofBoundary": "This is a source/configuration-aware execution plan, not a command execution receipt, build pass, target certification or production authorization.",
+  "errors": []
+}

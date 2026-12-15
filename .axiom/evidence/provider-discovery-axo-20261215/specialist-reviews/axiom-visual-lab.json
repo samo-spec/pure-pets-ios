@@ -1,0 +1,108 @@
+{
+  "specialistId": "axiom-visual-lab",
+  "requestSha256": "7d3849429f7548ca8e2ab2c7f983365755c489d56b2a89976c8b603fe221d9f8",
+  "criteria": [
+    {
+      "id": "actual-render",
+      "passed": false,
+      "observation": "The user screenshot is a reference image, not six current-source native candidate renders.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "appearance-pair",
+      "passed": false,
+      "observation": "No same-viewport light/dark candidate pair exists.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "locale-size-matrix",
+      "passed": false,
+      "observation": "No Arabic/English compact/regular/AX5 native render matrix exists.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "pixel-regions",
+      "passed": false,
+      "observation": "No candidate pixel regions or side-by-side visual review can be measured.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "capture-provenance",
+      "passed": false,
+      "observation": "No host physical-device capture provenance is available.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    }
+  ],
+  "openDefects": [
+    {
+      "criterionId": "actual-render",
+      "severity": "blocking",
+      "reason": "The user screenshot is a reference image, not six current-source native candidate renders."
+    },
+    {
+      "criterionId": "appearance-pair",
+      "severity": "blocking",
+      "reason": "No same-viewport light/dark candidate pair exists."
+    },
+    {
+      "criterionId": "locale-size-matrix",
+      "severity": "blocking",
+      "reason": "No Arabic/English compact/regular/AX5 native render matrix exists."
+    },
+    {
+      "criterionId": "pixel-regions",
+      "severity": "blocking",
+      "reason": "No candidate pixel regions or side-by-side visual review can be measured."
+    },
+    {
+      "criterionId": "capture-provenance",
+      "severity": "blocking",
+      "reason": "No host physical-device capture provenance is available."
+    }
+  ]
+}

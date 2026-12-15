@@ -1,0 +1,127 @@
+{
+  "valid": true,
+  "schemaVersion": "9.0",
+  "strategy": {
+    "id": "08e707aeb40de39cb55a5028d9bf85015ad4752f80359f8f9355460963a279e6",
+    "tier": "SOVEREIGN",
+    "budgetStatus": "WITHIN_DECLARED_BUDGET",
+    "creativeLenses": [
+      "first-principles",
+      "category-invention",
+      "cross-domain-transfer",
+      "art-direction",
+      "optical-composition",
+      "typography",
+      "signature-interaction",
+      "native-craft",
+      "accessibility",
+      "adversarial-critique"
+    ],
+    "profile": "adaptive-invention",
+    "minimumConcepts": 6,
+    "maximumConcepts": 10,
+    "maximumRounds": 4,
+    "minimumRounds": 3,
+    "supremeRequired": true,
+    "maximumCorrectionPasses": 3,
+    "batchSize": 2,
+    "structuralDifferenceMinimum": 2,
+    "operators": [
+      "first-principles",
+      "counterfactual",
+      "cross-domain",
+      "spatial-behavioral",
+      "adversarial",
+      "synthesis"
+    ],
+    "hardGates": [
+      "usefulness",
+      "productSpecificity",
+      "discoverability",
+      "accessibilityAndRtl",
+      "implementationFeasibility",
+      "preservedContracts",
+      "recovery",
+      "meaningfulMotion"
+    ],
+    "stopPolicy": "Challenge the first viable direction against distinct task mechanisms and the creative lenses. Converge only with substantive comparative tradeoffs and diminished value; report unresolved gates at budget bounds."
+  },
+  "modelExecution": "HOST_MODEL_REQUIRED",
+  "capabilityGaps": [
+    "nativeBuild",
+    "deviceRuntime"
+  ],
+  "capabilityBoundary": "Capabilities are caller declarations used for planning; availability and execution require live host observation.",
+  "targetCertified": false,
+  "errors": [],
+  "request": {
+    "platform": "ios",
+    "profile": "OMEGA",
+    "mode": "redesign",
+    "kind": "redesign",
+    "target": "Users iOS CompanyLocationVC headquarters map and bottom sheet",
+    "domain": "Pure Pets company location",
+    "purpose": "Make the headquarters location, directions and contact actions clear on the supplied map screen",
+    "primaryOutcome": "Open directions to the company in one tap with a visible localized action",
+    "risk": "medium",
+    "uncertainty": "medium",
+    "budgetMinutes": 90,
+    "constraints": [
+      "UIKit Objective-C only, preserve map provider and data",
+      "Arabic RTL and English LTR, Dynamic Type, Reduce Motion",
+      "Source only, Xcode reserved for user"
+    ],
+    "preservedContracts": [
+      "Google Maps and web fallback",
+      "Route preview, ETA, permission and failure handling",
+      "Call, support chat, share, recenter and back navigation"
+    ],
+    "sourceEvidenceIds": [
+      "Pure Pets/MainApp/Helpers/CompanyLocationVC.m",
+      "IMG_8138.webp",
+      "company_location_primary_action",
+      "901d5a81ff64b21655f56e2f4a4e951ea69a3b9d"
+    ],
+    "capabilities": {
+      "modelReasoning": true,
+      "imageInspection": true,
+      "renderer": true,
+      "nativeBuild": false,
+      "deviceRuntime": false
+    }
+  },
+  "engines": [
+    "creative",
+    "invention",
+    "art",
+    "optical",
+    "typography",
+    "human",
+    "ios",
+    "android",
+    "motion",
+    "performance",
+    "brand",
+    "adaptive",
+    "accessibility",
+    "adversarial",
+    "evidence",
+    "evolution"
+  ],
+  "qualityTarget": {
+    "points": 100000,
+    "perDimension": 100,
+    "independentEvidenceRequired": true
+  },
+  "craftDirectives": [
+    "Identify existing task and every source-owned action before layout exploration.",
+    "Challenge at least one radically simplified interaction and one alternative task architecture.",
+    "Use source-backed product identity, meaningful data and a falsifiable signature mechanism.",
+    "Reject duplicated controls, hidden primary actions and decorative chrome that crowds actual task content.",
+    "Inspect compact and large text layouts in Arabic RTL, English LTR, light and dark.",
+    "Use current native renders and an independent reviewer; never convert declared craft checks into an artistic score."
+  ],
+  "mode": "OMEGA",
+  "extensionPolicy": "New capability modules require scoped tests and explicit versioned contracts; never self-install.",
+  "readOnly": true
+}

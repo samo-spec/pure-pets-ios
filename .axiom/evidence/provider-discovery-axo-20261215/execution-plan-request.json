@@ -1,0 +1,21 @@
+{
+  "projectRoot": "/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/Pure Pets Users IOS",
+  "platform": "ios",
+  "domain": "native-ui",
+  "mode": "review",
+  "kind": "redesign",
+  "target": "PPProviderCompaniesScreen",
+  "summary": "Source-only review and OMEGA redesign planning for provider discovery chrome, preserving the existing LazyVGrid and provider cells byte-for-byte.",
+  "paths": [
+    "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderCompaniesSwiftUI.swift",
+    "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderStorefrontDataBridge.h",
+    "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderStorefrontDataBridge.m",
+    "Pure Pets/MainApp/ModrenAppVC/PPHomeViewController.m",
+    "Pure Pets/DesignFiles/PP/PPStyles/PPDesignTokens.h",
+    "Pure Pets/DesignFiles/PP/PPStyles/PurePets-DesignSystem.swift",
+    "Pure Pets/ar.lproj/Localizable.strings",
+    "Pure Pets/en.lproj/Localizable.strings"
+  ],
+  "sourceRevision": "901d5a81ff64b21655f56e2f4a4e951ea69a3b9d",
+  "workspace": "Pure Pets.xcworkspace"
+}

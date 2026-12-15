@@ -1,0 +1,200 @@
+{
+  "audit": {
+    "classification": "STATIC_HINT",
+    "targetCertified": false,
+    "scope": "Bounded lexical hints; optional Swift compiler parse-only validation does not typecheck, link, build, or prove native runtime behavior.",
+    "language": "swiftui",
+    "syntaxValidation": {
+      "status": "PARSED_SYNTAX_ONLY",
+      "compiler": "swiftc",
+      "phase": "parse-only",
+      "targetCertified": false,
+      "errors": []
+    },
+    "findings": [
+      {
+        "id": "hardcoded-user-facing-string",
+        "severity": "medium",
+        "line": 757,
+        "classification": "STATIC_HINT",
+        "message": "A user-facing string literal is not visibly routed through localization."
+      },
+      {
+        "id": "physical-direction-layout",
+        "severity": "high",
+        "line": 3245,
+        "classification": "STATIC_HINT",
+        "message": "Physical left/right layout can break RTL; use logical leading/trailing semantics."
+      },
+      {
+        "id": "accessibility-name-missing",
+        "severity": "high",
+        "line": 350,
+        "classification": "STATIC_HINT",
+        "message": "Image-only interactive control lacks a visible accessibility name."
+      },
+      {
+        "id": "excessive-compositing",
+        "severity": "medium",
+        "line": 2861,
+        "classification": "STATIC_HINT",
+        "message": "Multiple blur/material/shadow/compositing operations require measured rendering proof."
+      }
+    ],
+    "findingIds": [
+      "hardcoded-user-facing-string",
+      "physical-direction-layout",
+      "accessibility-name-missing",
+      "excessive-compositing"
+    ],
+    "requiresStructuredAnalysis": true,
+    "requiresBuildVerification": true,
+    "requiresNativeRuntimeVerification": true,
+    "limitations": [
+      "Lexical matching cannot resolve types, macros, availability deployment context, or runtime ownership.",
+      "A finding is a review hint, while absence of a finding is not certification evidence."
+    ],
+    "readOnly": true
+  },
+  "plan": {
+    "schemaVersion": 1,
+    "request": {
+      "platform": "ios",
+      "domain": "auto",
+      "mode": "audit",
+      "kind": "repair",
+      "summary": "AXO source and ownership audit for the phone user menu",
+      "paths": [
+        "Pure Pets/MainApp/UserFiles/PPUserMenuScreen.swift",
+        "Pure Pets/MainApp/UserFiles/PPUserMenuViewController.m",
+        "Pure Pets/ar.lproj/Localizable.strings",
+        "Pure Pets/en.lproj/Localizable.strings"
+      ]
+    },
+    "ownership": {
+      "valid": true,
+      "owner": "AXIOM_NATIVE",
+      "domains": [
+        "native"
+      ],
+      "nativeRequired": true,
+      "backendRequired": false,
+      "materialInventionRequired": false,
+      "readOnly": true,
+      "executionMode": "READ_ONLY_AUDIT",
+      "specialistSkills": [
+        "axiom",
+        "axiom-native-ux-intelligence",
+        "axiom-studio",
+        "axiom-parity",
+        "axiom-proof"
+      ],
+      "backendHandoff": {
+        "required": false
+      },
+      "rationale": "Native platform work is owned by AXIOM; preserve backend contracts and route any discovered server change to FIRECORE."
+    },
+    "projectRoot": "/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/Pure Pets Users IOS",
+    "projectType": [
+      "apple-native"
+    ],
+    "sourceRevision": null,
+    "sourceSnapshot": [
+      {
+        "path": "Pure Pets.xcworkspace/contents.xcworkspacedata",
+        "sha256": "bb024936c536c1e08a7d168683addf17dc44c647fc3d9bdf74912476f7acc321",
+        "bytes": 227
+      },
+      {
+        "path": "Pure Pets/MainApp/UserFiles/PPUserMenuScreen.swift",
+        "sha256": "ea18bc2f76b54dc1ce675ba24fce90d012bf599aea161cb14b2ff3acdb317668",
+        "bytes": 148105
+      },
+      {
+        "path": "Pure Pets/MainApp/UserFiles/PPUserMenuViewController.m",
+        "sha256": "beb846e0f158125c51118faed52862db6a47f36b9b35e79353073085e6b44940",
+        "bytes": 18142
+      },
+      {
+        "path": "Pure Pets/ar.lproj/Localizable.strings",
+        "sha256": "d00b48ec4224341d031e5bea781af98c8d31ff3c3cb6bccf4a59b882cc8ecf01",
+        "bytes": 476579
+      },
+      {
+        "path": "Pure Pets/en.lproj/Localizable.strings",
+        "sha256": "16d0ef8559d12b18e81c0eeb334717b4a231a8e69a99224a20fcc4a128a2a5cd",
+        "bytes": 381200
+      }
+    ],
+    "sourceSnapshotSha256": "2336a8b6f11644b580d1ed68df69fa2ba9a3ee5bfe1740f58266690983d68abb",
+    "toolchains": {
+      "xcode": {
+        "target": "Pure Pets.xcworkspace",
+        "targetFlag": "-workspace",
+        "scheme": "Pure Pets",
+        "derivedData": "Xcode default DerivedData only",
+        "simulatorAllowed": false,
+        "physicalDeviceId": null,
+        "mode": "USER_OWNED_GUI",
+        "sourceReviewAllowed": true,
+        "nativeExecution": "NOT_RUN",
+        "destination": "Connected physical device only",
+        "cliAllowed": false
+      }
+    },
+    "commands": [],
+    "phases": [
+      {
+        "id": "inspect",
+        "owner": "AXIOM",
+        "purpose": "Snapshot the exact target, current revision, source owners and preserved behavior."
+      },
+      {
+        "id": "native-architecture",
+        "owner": "AXIOM",
+        "purpose": "Use a focused repair or engineering path; do not force concept rounds or prototypes."
+      },
+      {
+        "id": "independent-review",
+        "owner": "AXIOM-PROOF",
+        "purpose": "Review actual changed source and execution evidence; keep unavailable evidence unverified."
+      },
+      {
+        "id": "handoff",
+        "owner": "AXIOM",
+        "purpose": "Report changed files, exact commands, logs, test results, remaining blockers and rollback."
+      }
+    ],
+    "requiredRoles": [],
+    "warnings": [
+      "Xcode is user-owned. Preserve unverified build and device status. No CLI, simulator, parallel session or cleanup."
+    ],
+    "blockers": [],
+    "handoff": {
+      "required": false
+    },
+    "planDigest": "b9000c940f64db755f514362444224e7895f37a614231a99a17e8a70384a6f5e",
+    "valid": true,
+    "readyToExecute": false,
+    "status": "SOURCE_ONLY",
+    "implementationAuthorized": false,
+    "targetCertified": false,
+    "productionEligible": false,
+    "readOnly": true,
+    "executionPolicy": {
+      "commandsAreArgv": true,
+      "preflightMustPassBeforeBuild": true,
+      "shellInterpolation": false,
+      "automaticExecution": false,
+      "dependencyInstallation": false,
+      "deploymentCommands": false,
+      "defaultDerivedDataOnly": true,
+      "productionMutation": false
+    },
+    "proofBoundary": "This is a source/configuration-aware execution plan, not a command execution receipt, build pass, target certification or production authorization.",
+    "errors": []
+  },
+  "hashes": {
+    "Pure Pets/MainApp/UserFiles/PPUserMenuScreen.swift": "ea18bc2f76b54dc1ce675ba24fce90d012bf599aea161cb14b2ff3acdb317668"
+  }
+}

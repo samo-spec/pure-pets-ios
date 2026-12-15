@@ -163,37 +163,21 @@ struct PPMarketplaceDataViewScreen: View {
                                 )
                                 .padding(.top, PPSpace.md)
                                 .opacity(
-                                    store.isReplacingContext
-                                        && !reduceMotion
-                                        && !switchControlEnabled
-                                        && !voiceOverEnabled
-                                        && scenePhase == .active ? 0.78 : 1
+                                    isAwaitingRetainedReplacement ? 0.78 : 1
                                 )
                                 .offset(
-                                    x: store.isReplacingContext
-                                        && !reduceMotion
-                                        && !switchControlEnabled
-                                        && !voiceOverEnabled
-                                        && scenePhase == .active ? contentReplacementOffset.width : 0,
-                                    y: store.isReplacingContext
-                                        && !reduceMotion
-                                        && !switchControlEnabled
-                                        && !voiceOverEnabled
-                                        && scenePhase == .active ? contentReplacementOffset.height : 0
+                                    x: isAwaitingRetainedReplacement ? contentReplacementOffset.width : 0,
+                                    y: isAwaitingRetainedReplacement ? contentReplacementOffset.height : 0
                                 )
                                 .scaleEffect(
-                                    store.isReplacingContext
-                                        && !reduceMotion
-                                        && !switchControlEnabled
-                                        && !voiceOverEnabled
-                                        && scenePhase == .active ? 0.994 : 1,
+                                    isAwaitingRetainedReplacement ? 0.994 : 1,
                                     anchor: .top
                                 )
                                 .animation(
-                                    reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
+                                    contentMotionIsDisabled
                                         ? nil
                                         : .spring(response: 0.32, dampingFraction: 0.90),
-                                    value: store.isReplacingContext
+                                    value: isAwaitingRetainedReplacement
                                 )
                                 .allowsHitTesting(!store.isReplacingContext)
                                 .accessibilityHidden(store.isReplacingContext)
@@ -408,7 +392,7 @@ struct PPMarketplaceDataViewScreen: View {
                 )
                 .padding(.horizontal, horizontalContentInset)
                 .padding(.top, PPSpace.sm)
-                .transition(.opacity)
+                .transition(contentMotionIsDisabled ? .identity : .opacity)
                 .zIndex(10)
             }
         }
@@ -418,7 +402,7 @@ struct PPMarketplaceDataViewScreen: View {
         }
         .onDisappear {
             endScrollGestureIfNeeded()
-            store.dismissQuickFilterMenu()
+            store.dismissQuickFilterMenu(animated: false)
             retainedScrollContentHeight = 0
             store.cancelMarketplacePrefetch()
         }
@@ -430,6 +414,13 @@ struct PPMarketplaceDataViewScreen: View {
 
     private var contextForegroundZIndex: Double {
         5
+    }
+
+    private var isAwaitingRetainedReplacement: Bool {
+        store.isReplacingContext
+            && store.isRefreshing
+            && !store.records.isEmpty
+            && !contentMotionIsDisabled
     }
 
     private var contentReplacementOffset: CGSize {
@@ -940,19 +931,19 @@ private struct PPMarketplaceContent: View {
         .environment(\.marketplaceThumbnailSize, thumbnailSize)
         .environment(\.homeImageTransitionsDisabled, true)
         .animation(
-            reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
+            contentMotionIsDisabled
                 ? nil
                 : contentRevisionAnimation,
             value: store.contentRevision
         )
         .animation(
-            reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
+            contentMotionIsDisabled
                 ? nil
-                : .easeOut(duration: 0.20),
+                : contentRevisionAnimation,
             value: store.loadState
         )
         .animation(
-            reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
+            contentMotionIsDisabled
                 ? nil
                 : .easeOut(duration: 0.16),
             value: store.isRefreshing
@@ -999,37 +990,44 @@ private struct PPMarketplaceContent: View {
     private var contentRevisionAnimation: Animation {
         switch store.contentPresentationIntent {
         case .sectionChange(_), .navigation(_):
-            return .spring(response: 0.34, dampingFraction: 0.90)
+            return .spring(response: 0.32, dampingFraction: 0.90)
         case .refinement:
-            return .spring(response: 0.30, dampingFraction: 0.90)
+            return .spring(response: 0.28, dampingFraction: 0.90)
         case .initial:
             return .easeOut(duration: 0.18)
         }
     }
 
     private var stateTransition: AnyTransition {
-        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
-            ? .identity
-            : .opacity
-    }
-
-    private var contentTransition: AnyTransition {
-        guard !reduceMotion,
-              !switchControlEnabled,
-              !voiceOverEnabled,
-              scenePhase == .active else { return .identity }
+        guard !contentMotionIsDisabled else { return .identity }
         switch store.contentPresentationIntent {
         case .sectionChange(let direction), .navigation(let direction):
             let logicalDirection: CGFloat = direction >= 0 ? 1 : -1
             let physicalDirection = store.isRightToLeft ? -logicalDirection : logicalDirection
-            let incomingOffset = physicalDirection * 14
+            let incomingOffset = physicalDirection * 12
+            return .asymmetric(
+                insertion: .opacity.combined(with: .offset(x: incomingOffset)),
+                removal: .opacity.combined(with: .offset(x: -incomingOffset))
+            )
+        case .refinement, .initial:
+            return .opacity
+        }
+    }
+
+    private var contentTransition: AnyTransition {
+        guard !contentMotionIsDisabled else { return .identity }
+        switch store.contentPresentationIntent {
+        case .sectionChange(let direction), .navigation(let direction):
+            let logicalDirection: CGFloat = direction >= 0 ? 1 : -1
+            let physicalDirection = store.isRightToLeft ? -logicalDirection : logicalDirection
+            let incomingOffset = physicalDirection * 22
             return .asymmetric(
                 insertion: .opacity
                     .combined(with: .offset(x: incomingOffset))
-                    .combined(with: .scale(scale: 0.994, anchor: .top)),
+                    .combined(with: .scale(scale: 0.992, anchor: .top)),
                 removal: .opacity
                     .combined(with: .offset(x: -incomingOffset))
-                    .combined(with: .scale(scale: 0.997, anchor: .top))
+                    .combined(with: .scale(scale: 0.996, anchor: .top))
             )
         case .refinement:
             // A category/filter change should feel like the same catalog

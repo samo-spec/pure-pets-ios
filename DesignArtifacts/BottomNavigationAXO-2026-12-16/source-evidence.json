@@ -1,0 +1,106 @@
+{
+  "kind": "source-evidence-inventory",
+  "task": "Pure Pets Users iOS recommended dock screenshot repair",
+  "evidence": [
+    {
+      "id": "SRC-01",
+      "path": "Pure Pets/AppManager.m",
+      "lineStart": 206,
+      "lineEnd": 206,
+      "byteCount": 59683,
+      "sha256": "7d6197ca9c49e7e8624ffe9258f0b3aa17396425777a0d0a1ec75851ea011235",
+      "observation": "AppManager enables the SwiftUI root, so the SwiftUI command deck is the active visual navigation owner."
+    },
+    {
+      "id": "SRC-02",
+      "path": "Pure Pets/MainApp/ModrenAppVC/SwiftUIRoot/Coordinator/PPRootSwiftCoordinator.swift",
+      "lineStart": 55,
+      "lineEnd": 55,
+      "byteCount": 15897,
+      "sha256": "ca901252232eb04dc197274dc604ed98973f4a1ba6ba492e673e60b2fedfb189",
+      "observation": "On iOS 17+, the coordinator selects the SwiftUI command-deck path."
+    },
+    {
+      "id": "SRC-03",
+      "path": "Pure Pets/MainApp/ModrenAppVC/SwiftUIRoot/Coordinator/PPRootSwiftCoordinator.swift",
+      "lineStart": 342,
+      "lineEnd": 342,
+      "byteCount": 15897,
+      "sha256": "ca901252232eb04dc197274dc604ed98973f4a1ba6ba492e673e60b2fedfb189",
+      "observation": "The coordinator hides the native UITabBar when the SwiftUI dock is active."
+    },
+    {
+      "id": "SRC-04",
+      "path": "Pure Pets/MainApp/ModrenAppVC/SwiftUIRoot/Views/ PPCommandDeckTabBar.swift",
+      "lineStart": 43,
+      "lineEnd": 43,
+      "byteCount": 26519,
+      "sha256": "e4c8c940ef9176ef8f7dfaa2216dcf8383e6494e4aa517478bee8615414f870b",
+      "observation": "The visible SwiftUI dock now uses the localized Inbox label."
+    },
+    {
+      "id": "SRC-05",
+      "path": "Pure Pets/MainApp/ModrenAppVC/SwiftUIRoot/Views/ PPCommandDeckTabBar.swift",
+      "lineStart": 82,
+      "lineEnd": 82,
+      "byteCount": 26519,
+      "sha256": "e4c8c940ef9176ef8f7dfaa2216dcf8383e6494e4aa517478bee8615414f870b",
+      "observation": "The Inbox destination uses the tray symbol; selected state uses tray.full.fill."
+    },
+    {
+      "id": "SRC-06",
+      "path": "Pure Pets/MainApp/ModrenAppVC/SwiftUIRoot/Views/PPRootBottomOverlayView.swift",
+      "lineStart": 97,
+      "lineEnd": 97,
+      "byteCount": 9580,
+      "sha256": "c76f3335a3bcd356bd5bb2566d4c905e8f189f156b86a8aa55ad45f6fd131b59",
+      "observation": "The actual overlay host paints the full-width material dock surface and separator."
+    },
+    {
+      "id": "SRC-07",
+      "path": "Pure Pets/MainApp/ModrenAppVC/PPRootTabBarController.m",
+      "lineStart": 2950,
+      "lineEnd": 2950,
+      "byteCount": 199806,
+      "sha256": "db8bb5462c61d7c3fc33200ee2b5694d9309e1262535ae2885c0c19c09168a1e",
+      "observation": "The UIKit Create overlay is removed in SwiftUI mode and during navigation hide/restore cycles."
+    },
+    {
+      "id": "SRC-08",
+      "path": "Pure Pets/MainApp/ModrenAppVC/PPRootTabBarController.m",
+      "lineStart": 2967,
+      "lineEnd": 2967,
+      "byteCount": 199806,
+      "sha256": "db8bb5462c61d7c3fc33200ee2b5694d9309e1262535ae2885c0c19c09168a1e",
+      "observation": "The setup path creates the UIKit plus only for the legacy fallback."
+    },
+    {
+      "id": "SRC-09",
+      "path": "Pure Pets/MainApp/ModrenAppVC/SwiftUIRoot/Coordinator/PPRootStore.swift",
+      "lineStart": 138,
+      "lineEnd": 138,
+      "byteCount": 19858,
+      "sha256": "41b6452437352e1d6000a3066b9d429e4f88627cde83d9cbf3ee58bb6c1690da",
+      "observation": "The existing Create option picker remains the action owner."
+    },
+    {
+      "id": "SRC-10",
+      "path": "Pure Pets/MainApp/ModrenAppVC/SwiftUIRoot/Tests/PPRootParityTests.swift",
+      "lineStart": 143,
+      "lineEnd": 143,
+      "byteCount": 11613,
+      "sha256": "ed111f37dad8bafb87f684ef5a35c421ec6ffa8a7254ed1556dad641fd5f6dc4",
+      "observation": "Regression test covers edge-to-edge dock metrics and preserved bottom breathing."
+    },
+    {
+      "id": "SRC-11",
+      "path": "Pure Pets/MainApp/ModrenAppVC/SwiftUIRoot/Tests/PPRootParityTests.swift",
+      "lineStart": 155,
+      "lineEnd": 155,
+      "byteCount": 11613,
+      "sha256": "ed111f37dad8bafb87f684ef5a35c421ec6ffa8a7254ed1556dad641fd5f6dc4",
+      "observation": "Regression test covers Inbox title, VoiceOver label/hint, and tray symbols."
+    }
+  ],
+  "runtimeStatus": "UNVERIFIED_NOT_RUN"
+}

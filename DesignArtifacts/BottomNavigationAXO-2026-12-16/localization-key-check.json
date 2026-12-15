@@ -1,0 +1,14 @@
+{
+  "ar": {
+    "root_tab_inbox": 1,
+    "a11y_tab_inbox": 1,
+    "a11y_tab_inbox_hint": 1,
+    "a11y_root_create_hint": 1
+  },
+  "en": {
+    "root_tab_inbox": 1,
+    "a11y_tab_inbox": 1,
+    "a11y_tab_inbox_hint": 1,
+    "a11y_root_create_hint": 1
+  }
+}

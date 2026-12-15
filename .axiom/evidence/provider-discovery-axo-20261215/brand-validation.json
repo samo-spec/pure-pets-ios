@@ -1,0 +1,45 @@
+{
+  "valid": true,
+  "evaluationStatus": "STRUCTURE_VALID_AUTHORITY_UNVERIFIED",
+  "evidenceLevel": "DECLARED",
+  "brandBriefStructureValid": true,
+  "brandAuthorityResolved": false,
+  "tokenValuesVerified": false,
+  "approvedLogoVerified": false,
+  "brandReadyForImplementation": false,
+  "purePetsReady": true,
+  "brandSystem": "pure-pets",
+  "semanticRoles": [
+    {
+      "role": "primaryAction",
+      "token": "ppPrimary"
+    },
+    {
+      "role": "pressedAction",
+      "token": "ppPressedAction"
+    },
+    {
+      "role": "premiumAccent",
+      "token": "ppPremiumAccent"
+    },
+    {
+      "role": "background",
+      "token": "ppBackground"
+    },
+    {
+      "role": "surface",
+      "token": "ppSurface"
+    },
+    {
+      "role": "primaryText",
+      "token": "ppTextPrimary"
+    },
+    {
+      "role": "secondaryText",
+      "token": "ppTextSecondary"
+    }
+  ],
+  "targetCertified": false,
+  "errors": [],
+  "readOnly": true
+}

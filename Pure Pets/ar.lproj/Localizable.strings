@@ -2602,6 +2602,10 @@
 "a11y_tab_home_hint" = "تصفح إعلانات الحيوانات والخدمات";
 "a11y_tab_notifications" = "المحادثات";
 "a11y_tab_notifications_hint" = "عرض المحادثات";
+"root_tab_inbox" = "الوارد";
+"a11y_tab_inbox" = "الوارد، صندوق التواصل";
+"a11y_tab_inbox_hint" = "عرض الإشعارات والتذكيرات والمحادثات";
+"a11y_root_create_hint" = "يفتح خيارات إضافة إعلان أو عرض منتج مستعمل أو مشاركة بلاغ مجتمعي.";
 "a11y_tab_add" = "إضافة إعلان جديد";
 "a11y_tab_orders" = "الطلبات";
 "a11y_tab_orders_hint" = "عرض سجل الطلبات";
@@ -3680,8 +3684,8 @@
 "provider_companies_count_marketplace_format" = "%ld مزود";
 "provider_companies_count_pharmacy_format" = "%ld صيدلية";
 "provider_companies_discovery_recommended" = "مقترح";
-"provider_companies_discovery_featured" = "المميزون";
-"provider_companies_discovery_top_sellers" = "الأكثر منتجات";
+"provider_companies_discovery_featured" = "المزودون الموثقون";
+"provider_companies_discovery_top_sellers" = "أكبر كتالوج";
 "provider_companies_discovery_newest" = "الأحدث";
 "provider_companies_discovery_hint" = "يغيّر طريقة عرض المزودين";
 "provider_companies_hero_eyebrow_marketplace" = "المتجر";
@@ -7100,4 +7104,10 @@
 "support_hub_opening" = "جارٍ فتح المحادثة…";
 "support_hub_notice" = "تقدر تعدّل سؤالك في المحادثة. لن يُرسل شيء حتى تضغط على إرسال.";
 "support_hub_review" = "راجع سؤالك قبل التواصل مع الدعم";
-"support_hub_review_hint" = "راجع سؤالك قبل الإرسال. لن نشارك محادثتك مع بيورا مع فريق الدعم.";
+"support_hub_review_hint" = "تقدر تعدّل سؤالك قبل الإرسال. لن يطّلع فريق الدعم على سجل محادثتك مع بيورا.";
+"provider_companies_browse_by_pet" = "تصفح حسب الحيوان";
+"provider_companies_sort_by" = "ترتيب المزودين";
+"provider_companies_search_hint" = "ابحث باسم المزود أو نبذته أو مدينته";
+"provider_companies_all_pets" = "كل الحيوانات";
+"provider_companies_choose_pet" = "اختر الحيوان";
+"provider_companies_results_for_pet_format" = "مزودو %@";

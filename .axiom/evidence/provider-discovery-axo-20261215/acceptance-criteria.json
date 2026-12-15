@@ -1,0 +1,158 @@
+{
+  "schemaVersion": "1.0",
+  "phase": "context",
+  "target": "PPProviderCompaniesScreen discovery chrome only",
+  "acceptanceCriteria": [
+    {
+      "id": "scope-immutable-grid",
+      "criterion": "The existing LazyVGrid results region and PPProviderCompanySwiftUICard source remain byte-for-byte identical.",
+      "verification": "SHA-256 and bounded diff comparison before/after."
+    },
+    {
+      "id": "state-single-owner",
+      "criterion": "No duplicate SwiftUI state is introduced for provider records, search, sort, pet category, compact layout, favorites or loading phase.",
+      "verification": "Source ownership audit against PPProviderCompaniesStore."
+    },
+    {
+      "id": "deployment-target",
+      "criterion": "The redesign remains compatible with the app's iOS 15.0 deployment target; no iOS 16+ APIs or new dependencies are introduced.",
+      "verification": "Source/API availability audit against the project deployment target."
+    },
+    {
+      "id": "data-contract",
+      "criterion": "Provider fetch and profile hydration continue exclusively through PPProviderStorefrontDataBridge with unchanged category identifier values.",
+      "verification": "Source diff and bridge call-site audit."
+    },
+    {
+      "id": "navigation-contract",
+      "criterion": "Back/dismiss, interactive pop, navigation-bar restoration and provider storefront push remain unchanged.",
+      "verification": "Source audit and physical-device navigation scenarios."
+    },
+    {
+      "id": "task-hierarchy",
+      "criterion": "One clear reading path: marketplace context, pet-category relevance, provider search, one discoverable discovery-mode control, then provider results.",
+      "verification": "Same-viewport native baseline/candidate captures and task review."
+    },
+    {
+      "id": "no-duplicate-controls",
+      "criterion": "The same four discovery modes are not exposed twice in competing controls; all four existing modes remain available.",
+      "verification": "Interaction map and native task test."
+    },
+    {
+      "id": "category-selection",
+      "criterion": "Pet category selection remains visible, scrollable, toggle-to-clear and updates the same store-owned results.",
+      "verification": "Arabic/English device interaction test."
+    },
+    {
+      "id": "search",
+      "criterion": "Search remains focused on provider display name, about text and city; clear and keyboard dismissal remain reachable.",
+      "verification": "Native keyboard and search tests."
+    },
+    {
+      "id": "sort-semantics",
+      "criterion": "Recommended, Featured, Most Products and Newest retain their exact existing store semantics.",
+      "verification": "Source tests plus representative ordered result checks."
+    },
+    {
+      "id": "states",
+      "criterion": "Loading, failed/retry, empty directory and filtered-no-results/reset remain distinct and usable.",
+      "verification": "Native state injection or controlled backend fixtures; no fabricated production data."
+    },
+    {
+      "id": "arabic-rtl",
+      "criterion": "Arabic composition is first-class RTL with correct Beiruti shaping, logical alignment and mixed-script provider names/identifiers.",
+      "verification": "Physical-device RTL captures and VoiceOver review."
+    },
+    {
+      "id": "english-ltr",
+      "criterion": "English remains LTR and retains the same task parity and action priority.",
+      "verification": "Physical-device LTR captures."
+    },
+    {
+      "id": "adaptive",
+      "criterion": "Compact iPhone, regular iPad and Dynamic Type through AX5 reflow without clipping, overlap or unreachable actions.",
+      "verification": "Native viewport and accessibility-size captures."
+    },
+    {
+      "id": "accessibility",
+      "criterion": "All interactive targets meet 44x44pt minimum, expose labels/values/selected traits, and support VoiceOver, Voice Control, Switch Control and hardware keyboard.",
+      "verification": "Accessibility Inspector and physical-device assistive-technology review."
+    },
+    {
+      "id": "appearance",
+      "criterion": "Light/dark, increased contrast and Reduce Transparency retain readable semantic surfaces and boundaries.",
+      "verification": "Native appearance matrix and contrast inspection."
+    },
+    {
+      "id": "motion",
+      "criterion": "Selection motion has a clear state-change purpose, respects Reduce Motion, supports rapid input and stops with the screen lifecycle.",
+      "verification": "Native motion capture, interruption and reduced-motion tests."
+    },
+    {
+      "id": "performance",
+      "criterion": "No new nested scrolling, per-frame work, unbounded geometry readers, image decode work or layout invalidation is added around the preserved grid.",
+      "verification": "Required-device profiling and source audit."
+    },
+    {
+      "id": "localization",
+      "criterion": "All new visible strings are added to both Arabic and English localization files without overwriting pre-existing dirty worktree changes.",
+      "verification": "Localization key parity script and git diff review."
+    },
+    {
+      "id": "xcode-policy",
+      "criterion": "No agent-side xcodebuild, simulator, build, test, install, launch or compile-triggering preview is run.",
+      "verification": "Execution receipts and process inspection."
+    }
+  ],
+  "hardStopGates": [
+    "Do not choose a winner or implement the redesign until six actual candidate renders are captured at the same native viewport and inspected.",
+    "Do not treat the user screenshot as host-attested target provenance; it is a valid visual reference only.",
+    "Do not change the collection/grid or provider cells.",
+    "Do not edit provider store, bridge, home route, backend, rules, schemas, indexes or permissions without explicit re-scope.",
+    "Do not claim native build, runtime, VoiceOver, motion or performance verification without physical-device evidence."
+  ],
+  "targetViewportMatrix": [
+    {
+      "deviceClass": "compact iPhone",
+      "locale": "ar",
+      "direction": "RTL",
+      "appearance": "light",
+      "state": "loaded"
+    },
+    {
+      "deviceClass": "compact iPhone",
+      "locale": "en",
+      "direction": "LTR",
+      "appearance": "light",
+      "state": "loaded"
+    },
+    {
+      "deviceClass": "compact iPhone",
+      "locale": "ar",
+      "direction": "RTL",
+      "appearance": "dark",
+      "state": "empty or error"
+    },
+    {
+      "deviceClass": "regular iPad",
+      "locale": "ar",
+      "direction": "RTL",
+      "appearance": "light",
+      "state": "loaded"
+    },
+    {
+      "deviceClass": "compact iPhone",
+      "locale": "ar",
+      "direction": "RTL",
+      "appearance": "light",
+      "state": "search focused / keyboard visible"
+    },
+    {
+      "deviceClass": "compact iPhone",
+      "locale": "ar",
+      "direction": "RTL",
+      "appearance": "light",
+      "state": "Reduce Motion"
+    }
+  ]
+}

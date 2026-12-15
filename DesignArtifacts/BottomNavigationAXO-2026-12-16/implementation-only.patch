@@ -1,0 +1,632 @@
+--- a/Pure Pets/MainApp/ModrenAppVC/SwiftUIRoot/Views/ PPCommandDeckTabBar.swift
++++ b/Pure Pets/MainApp/ModrenAppVC/SwiftUIRoot/Views/ PPCommandDeckTabBar.swift
+@@ -2,19 +2,19 @@
+ //  PPCommandDeckTabBar.swift
+ //  Pure Pets
+ //
+-//  Pure Pets — Signal Rail Navigation
++//  Pure Pets — Morphic Command Dock
+ //  Four persistent destinations + one independent Create command.
+ //
+ //  Deployment: iOS 17+
+ //
+ //  Design contract
+ //  ---------------
+-//  • A rounded, shadowed surface floats inside the screen edges.
+-//  • The physical bottom safe area remains a separate, empty spacer.
+-//  • A single matched-geometry signal rail follows the active destination.
+-//  • The center Create medallion is distinct but never becomes selected.
+-//  • The floating surface is centered and capped on iPad.
+-//  • UIKit measures the complete floating dock and safe-area clearance once.
++//  • One full-width dock plane spans the screen edge-to-edge.
++//  • The host owns the material surface, hairline and physical safe-area fill.
++//  • A rounded selection plate follows the active destination.
++//  • The center Create medallion is a single SwiftUI-owned action.
++//  • The five actions retain stable order and UIKit route ownership.
++//  • UIKit measures the complete dock and safe-area clearance once.
+ //
+ 
+ import Foundation
+@@ -40,9 +40,32 @@
+         case .myAds:
+             Language.get("menu_action_orders", alter: "menu_action_orders") ?? "menu_action_orders"
+         case .chats:
+-            Language.get("chatsTitle", alter: "chatsTitle") ?? "chatsTitle"
++            Language.get("root_tab_inbox", alter: "Inbox") ?? "Inbox"
+         case .menu:
+             Language.get("user_menu_tab_title", alter: "user_menu_tab_title") ?? "user_menu_tab_title"
++        }
++    }
++
++    /// The visual title remains concise; VoiceOver receives the richer
++    /// localized destination name where the product provides one.
++    public var accessibilityLabel: String {
++        switch self {
++        case .chats:
++            Language.get("a11y_tab_inbox", alter: title) ?? title
++        default:
++            title
++        }
++    }
++
++    public var accessibilityHint: String {
++        switch self {
++        case .chats:
++            Language.get(
++                "a11y_tab_inbox_hint",
++                alter: "View notifications, reminders and chats"
++            ) ?? "View notifications, reminders and chats"
++        default:
++            ""
+         }
+     }
+ 
+@@ -56,7 +79,7 @@
+         case .myAds:
+             "bag"
+         case .chats:
+-            "message"
++            "tray.full"
+         case .menu:
+             "person.crop.circle"
+         }
+@@ -69,7 +92,7 @@
+         case .myAds:
+             "bag.fill"
+         case .chats:
+-            "message.fill"
++            "tray.full.fill"
+         case .menu:
+             "person.crop.circle.fill"
+         }
+@@ -97,7 +120,7 @@
+         accent: Color = .ppAccentText,
+         createTint: Color = .ppPrimary,
+         surface: Color = .ppSurfaceElevated,
+-        selectedSurface: Color = .ppSoftRose,
++        selectedSurface: Color = .ppAccentText,
+         inactiveInk: Color = .ppTextSecondary,
+         border: Color = .ppSurfaceBorder
+     ) {
+@@ -122,8 +145,8 @@
+ 
+     public init(
+         navigationLabel: LocalizedStringKey = "a11y_command_deck_navigation",
+-        createLabel: LocalizedStringKey = "a11y_tab_add",
+-        createHint: LocalizedStringKey = "a11y_btn_add_new_hint"
++        createLabel: LocalizedStringKey = "Add",
++        createHint: LocalizedStringKey = "a11y_root_create_hint"
+     ) {
+         self.navigationLabel = navigationLabel
+         self.createLabel = createLabel
+@@ -137,29 +160,25 @@
+ 
+ @available(iOS 17.0, *)
+ private enum PPCommandDeckMetrics {
+-    /// Base row height; the floating host margins and physical safe-area
+-    /// spacer are added once by the overlay's measured-clearance contract.
++    /// The dock row plus its accepted top and bottom breathing insets.
++    /// The physical home-indicator safe area is added exactly once by the host.
+     static let deckHeight: CGFloat = 64
+     static let accessibilityDeckHeight: CGFloat = 120
+-    static let deckHorizontalPadding: CGFloat = 8
++    static let deckHorizontalPadding: CGFloat = 12
+     static let maximumRowWidth: CGFloat = 600
+-    static let floatingHorizontalInset: CGFloat = 16
+-    static let floatingTopInset: CGFloat = 8
+-    /// Additional separation beneath the floating dock, above the untouched
+-    /// system home-indicator safe area. This lifts the surface by 8pt.
+-    static let floatingBottomBreathingInset: CGFloat = 16
+-    static let floatingCornerRadius: CGFloat = 23
+-    static let floatingShadowRadius: CGFloat = 18
+-    static let floatingShadowYOffset: CGFloat = 8
++    static let fullWidthTopInset: CGFloat = 8
++    /// Preserve the previously accepted 16pt bottom breathing space.
++    static let bottomBreathingInset: CGFloat = 16
+     static let minimumBottomContentClearance: CGFloat =
+-        deckHeight + floatingTopInset + floatingBottomBreathingInset
++        deckHeight + fullWidthTopInset + bottomBreathingInset
+     static let iconPointSize: CGFloat = 21
+     static let labelPointSize: CGFloat = 11
+     static let accessibilityLabelPointSize: CGFloat = 10
+     static let labelSpacing: CGFloat = 2
+     static let minimumTouchWidth: CGFloat = 44
+-    static let activeRailWidth: CGFloat = 30
+-    static let activeRailHeight: CGFloat = 3
++    static let selectionPlateCornerRadius: CGFloat = 15
++    static let activeRailWidth: CGFloat = 20
++    static let activeRailHeight: CGFloat = 2
+     static let createButtonSize: CGFloat = 38
+ }
+ 
+@@ -168,33 +187,28 @@
+ @available(iOS 17.0, *)
+ enum PPCommandDeckMotion {
+     static let selectionSpring: Animation =
+-        .spring(response: 0.18, dampingFraction: 0.98, blendDuration: 0.02)
++        .spring(response: 0.30, dampingFraction: 0.88, blendDuration: 0.02)
+     static let pressFeedback: Animation = .easeOut(duration: 0.12)
+     static let unreadCount: Animation = .snappy(duration: 0.18)
+ 
+-    static func dockTransition(reduceMotion: Bool) -> AnyTransition {
+-        reduceMotion ? .opacity : .offset(y: 10).combined(with: .opacity)
+-    }
+ }
+ 
+ // MARK: - Public Command Deck
+ 
+-/// Pure Pets Signal Rail:
+-/// - Home / My Ads / Chats / Menu are persistent destinations.
+-/// - Create is an independent central command and never becomes selected.
+-/// - The floating surface stays detached from screen edges and above the
+-///   host-owned, empty home-indicator spacer.
+-/// - SwiftUI owns RTL mirroring and the UIKit host owns route/state transitions.
++/// Pure Pets Morphic Command Dock:
++/// - Home / Order History / Inbox / Profile are persistent destinations.
++/// - Create is one independent central command and never becomes selected.
++/// - The host draws a full-width material plane and owns the safe-area fill.
++/// - SwiftUI owns presentation/RTL; UIKit retains route and state transitions.
+ @available(iOS 17.0, *)
+ public struct PPCommandDeckTabBar: View {
+ 
+-    /// Host-owned margins keep the rounded deck detached from screen edges.
+-    public static let hostHorizontalInset: CGFloat =
+-        PPCommandDeckMetrics.floatingHorizontalInset
++    /// The visual plane is edge-to-edge; only row content is horizontally padded.
++    public static let hostHorizontalInset: CGFloat = 0
+     public static let hostTopInset: CGFloat =
+-        PPCommandDeckMetrics.floatingTopInset
++        PPCommandDeckMetrics.fullWidthTopInset
+     public static let hostBottomInset: CGFloat =
+-        PPCommandDeckMetrics.floatingBottomBreathingInset
++        PPCommandDeckMetrics.bottomBreathingInset
+     public static let hostMaximumWidth: CGFloat =
+         PPCommandDeckMetrics.maximumRowWidth
+     public static let minimumBottomContentClearance: CGFloat =
+@@ -218,15 +232,6 @@
+ 
+     @Environment(\.dynamicTypeSize)
+     private var dynamicTypeSize
+-
+-    @Environment(\.colorScheme)
+-    private var colorScheme
+-
+-    @Environment(\.colorSchemeContrast)
+-    private var contrast
+-
+-    @Environment(\.accessibilityReduceMotion)
+-    private var reduceMotion
+ 
+     @Namespace
+     private var selectionNamespace
+@@ -264,7 +269,7 @@
+     }
+ 
+     private var deckContent: some View {
+-        HStack(alignment: .center, spacing: 0) {
++        HStack(alignment: .center, spacing: 4) {
+             destinationTile(.home)
+             destinationTile(.myAds)
+ 
+@@ -279,10 +284,6 @@
+         .frame(maxWidth: .infinity)
+         .frame(minHeight: activeDeckHeight)
+         .contentShape(Rectangle())
+-        .animation(
+-            reduceMotion ? nil : PPCommandDeckMotion.selectionSpring,
+-            value: selection
+-        )
+     }
+ 
+     private func destinationTile(_ tab: PPCommandDeckTab) -> some View {
+@@ -299,37 +300,10 @@
+ 
+     private var deckSurface: some View {
+         deckContent
+-            .background {
+-                RoundedRectangle(
+-                    cornerRadius: PPCommandDeckMetrics.floatingCornerRadius,
+-                    style: .continuous
+-                )
+-                .fill(theme.surface)
+-                .overlay {
+-                    RoundedRectangle(
+-                        cornerRadius: PPCommandDeckMetrics.floatingCornerRadius,
+-                        style: .continuous
+-                    )
+-                    .strokeBorder(
+-                        deckBorderColor.opacity(contrast == .increased ? 1 : 0.72),
+-                        lineWidth: contrast == .increased ? 1.5 : 0.8
+-                    )
+-                    .allowsHitTesting(false)
+-                }
+-            }
+-            .shadow(
+-                color: Color.black.opacity(colorScheme == .dark ? 0.32 : 0.13),
+-                radius: PPCommandDeckMetrics.floatingShadowRadius,
+-                x: 0,
+-                y: PPCommandDeckMetrics.floatingShadowYOffset
+-            )
++            .frame(maxWidth: .infinity)
+             .accessibilityElement(children: .contain)
+             .accessibilityLabel(copy.navigationLabel)
+-            .accessibilityIdentifier("pp.commandDeck.floating")
+-    }
+-
+-    private var deckBorderColor: Color {
+-        contrast == .increased ? Color.ppTextPrimary : theme.border
++            .accessibilityIdentifier("pp.commandDeck.fullWidth")
+     }
+ 
+     // MARK: Create command
+@@ -461,32 +435,74 @@
+             labelContent
+                 .frame(minWidth: PPCommandDeckMetrics.minimumTouchWidth, maxWidth: .infinity)
+                 .frame(minHeight: tileHeight)
+-                .overlay(alignment: .top) {
++                .background {
+                     if isSelected {
+-                        Capsule()
+-                            .fill(contrast == .increased ? Color.ppTextPrimary : theme.accent)
+-                            .frame(width: PPCommandDeckMetrics.activeRailWidth,
+-                                   height: PPCommandDeckMetrics.activeRailHeight)
+-                            .matchedGeometryEffect(
+-                                id: "pp.commandDeck.activeRail",
+-                                in: selectionNamespace
++                        selectionPlate
++                            .animation(
++                                reduceMotion ? nil : PPCommandDeckMotion.selectionSpring,
++                                value: isSelected
+                             )
+-                            .transition(.opacity)
+-                            .allowsHitTesting(false)
+-                            .accessibilityHidden(true)
+                     }
+                 }
+-                .contentShape(Rectangle())
+-        }
+-        .buttonStyle(PPCommandDeckPressStyle(pressedScale: 1))
++                .contentShape(
++                    RoundedRectangle(
++                        cornerRadius: PPCommandDeckMetrics.selectionPlateCornerRadius,
++                        style: .continuous
++                    )
++                )
++        }
++        .buttonStyle(PPCommandDeckPressStyle(pressedScale: 0.96))
+         .frame(maxWidth: .infinity)
+-        .accessibilityLabel(tab.title)
++        .accessibilityLabel(tab.accessibilityLabel)
++        .accessibilityHint(Text(tab.accessibilityHint))
+         .accessibilityValue(accessibilityValue)
+         .accessibilityAddTraits(isSelected ? .isSelected : [])
+         .accessibilityIdentifier(tab.accessibilityIdentifier)
+         .accessibilityShowsLargeContentViewer {
+             Label(tab.title, systemImage: tab.selectedSystemImage)
+         }
++    }
++
++    @ViewBuilder
++    private var selectionPlate: some View {
++        if reduceMotion {
++            selectionPlateAppearance
++        } else {
++            selectionPlateAppearance
++                .matchedGeometryEffect(
++                    id: "pp.commandDeck.activePlate",
++                    in: selectionNamespace
++                )
++        }
++    }
++
++    private var selectionPlateAppearance: some View {
++        RoundedRectangle(
++            cornerRadius: PPCommandDeckMetrics.selectionPlateCornerRadius,
++            style: .continuous
++        )
++        .fill(theme.selectedSurface.opacity(colorScheme == .dark ? 0.23 : 0.10))
++        .overlay(alignment: .top) {
++            Capsule()
++                .fill(contrast == .increased ? Color.ppTextPrimary : theme.accent)
++                .frame(
++                    width: PPCommandDeckMetrics.activeRailWidth,
++                    height: contrast == .increased ? 3 : PPCommandDeckMetrics.activeRailHeight
++                )
++                .padding(.top, 2)
++                .accessibilityHidden(true)
++        }
++        .overlay {
++            if contrast == .increased {
++                RoundedRectangle(
++                    cornerRadius: PPCommandDeckMetrics.selectionPlateCornerRadius,
++                    style: .continuous
++                )
++                .strokeBorder(theme.accent, lineWidth: 1.5)
++            }
++        }
++        .allowsHitTesting(false)
++        .accessibilityHidden(true)
+     }
+ 
+     /// Accessibility categories retain the same five destinations and order,
+@@ -557,8 +573,13 @@
+                         weight: isSelected ? .semibold : .regular
+                     )
+                 )
++                .foregroundStyle(isSelected ? theme.accent : ink)
+                 .contentTransition(
+                     reduceMotion ? .opacity : .symbolEffect(.replace)
++                )
++                .animation(
++                    reduceMotion ? nil : PPCommandDeckMotion.selectionSpring,
++                    value: isSelected
+                 )
+         }
+     }
+@@ -566,12 +587,6 @@
+     private var icon: some View {
+         iconBase
+             .frame(width: 36, height: 32)
+-            .background {
+-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+-                    .fill(theme.selectedSurface)
+-                    .opacity(isSelected ? 1 : 0)
+-                    .allowsHitTesting(false)
+-            }
+             .overlay(alignment: .topTrailing) {
+                 if tab == .chats, unreadChats > 0 {
+                     PPCommandDeckUnreadBadge(
+@@ -596,7 +611,7 @@
+ 
+     private var ink: Color {
+         if isSelected {
+-            // The active rail and icon tile carry the accent; text keeps the
++            // The active plate and icon carry the accent; text keeps the
+             // stronger semantic foreground for consistent contrast.
+             return Color.ppTextPrimary
+         }
+@@ -712,16 +727,31 @@
+         ZStack(alignment: .bottom) {
+             Color.ppBackground.ignoresSafeArea()
+ 
+-            PPCommandDeckTabBar(
+-                selection: $selection,
+-                unreadChats: 4,
+-                onCreate: {}
+-            )
+-            .padding(.horizontal, PPCommandDeckTabBar.hostHorizontalInset)
+-            .padding(.top, PPCommandDeckTabBar.hostTopInset)
+-            .padding(.bottom, PPCommandDeckTabBar.hostBottomInset)
+-            .frame(maxWidth: PPCommandDeckTabBar.hostMaximumWidth)
+-            .frame(maxWidth: .infinity, alignment: .center)
++            VStack(spacing: 0) {
++                PPCommandDeckTabBar(
++                    selection: $selection,
++                    unreadChats: 4,
++                    onCreate: {}
++                )
++                .padding(.top, PPCommandDeckTabBar.hostTopInset)
++                .padding(.bottom, PPCommandDeckTabBar.hostBottomInset)
++                .frame(maxWidth: PPCommandDeckTabBar.hostMaximumWidth)
++                .frame(maxWidth: .infinity, alignment: .center)
++
++                Color.clear.frame(height: 34)
++            }
++            .frame(maxWidth: .infinity)
++            .background {
++                Rectangle()
++                    .fill(.regularMaterial)
++                    .overlay(Color.ppSurfaceElevated.opacity(0.94))
++            }
++            .overlay(alignment: .top) {
++                Rectangle()
++                    .fill(Color.ppSurfaceBorder.opacity(0.55))
++                    .frame(height: 0.5)
++                    .accessibilityHidden(true)
++            }
+         }
+     }
+ }
+--- a/Pure Pets/MainApp/ModrenAppVC/SwiftUIRoot/Views/PPRootBottomOverlayView.swift
++++ b/Pure Pets/MainApp/ModrenAppVC/SwiftUIRoot/Views/PPRootBottomOverlayView.swift
+@@ -45,11 +45,14 @@
+     }
+ }
+ 
+-/// Composite bottom overlay view enclosing the Command Deck and floating cart bar.
++/// Composite bottom overlay view: full-width Command Dock plus independent floating cart bar.
+ public struct PPRootBottomOverlayView: View {
+     @ObservedObject public var store: PPRootStore
+     private let interactiveFramesDidChange: ([CGRect]) -> Void
+     @Environment(\.accessibilityReduceMotion) private var reduceMotion
++    @Environment(\.colorScheme) private var colorScheme
++    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
++    @Environment(\.colorSchemeContrast) private var contrast
+ 
+     public init(
+         store: PPRootStore,
+@@ -85,10 +88,35 @@
+                                     .allowsHitTesting(false)
+                                     .accessibilityHidden(true)
+                             }
++                            .frame(maxWidth: .infinity)
++                            .background {
++                                if reduceTransparency || contrast == .increased {
++                                    Color.ppSurfaceElevated
++                                } else {
++                                    Rectangle()
++                                        .fill(.regularMaterial)
++                                        .overlay(
++                                            Color.ppSurfaceElevated.opacity(
++                                                colorScheme == .dark ? 0.88 : 0.94
++                                            )
++                                        )
++                                }
++                            }
++                            .overlay(alignment: .top) {
++                                Rectangle()
++                                    .fill(
++                                        Color.ppSurfaceBorder.opacity(
++                                            contrast == .increased ? 1 : 0.55
++                                        )
++                                    )
++                                    .frame(height: contrast == .increased ? 1 : 0.5)
++                                    .accessibilityHidden(true)
++                                    .allowsHitTesting(false)
++                            }
+                             .transition(
+-                                PPCommandDeckMotion.dockTransition(
+-                                    reduceMotion: reduceMotion
+-                                )
++                                reduceMotion
++                                    ? .opacity
++                                    : .offset(y: 10).combined(with: .opacity)
+                             )
+                         }
+                     }
+@@ -160,9 +188,9 @@
+                 navigationLabel: LocalizedStringKey(
+                     localized("a11y_command_deck_navigation")
+                 ),
+-                createLabel: LocalizedStringKey(localized("a11y_tab_add")),
++                createLabel: LocalizedStringKey(localized("Add")),
+                 createHint: LocalizedStringKey(
+-                    localized("a11y_btn_add_new_hint")
++                    localized("a11y_root_create_hint")
+                 )
+             )
+         ) {
+--- a/Pure Pets/MainApp/ModrenAppVC/PPRootTabBarController.m
++++ b/Pure Pets/MainApp/ModrenAppVC/PPRootTabBarController.m
+@@ -68,8 +68,8 @@
+ static CGFloat const PPCartFloatingBarHiddenBottomConstant = 140.0;
+ static CGFloat const PPCartFloatingBarClearancePadding = 12.0;
+ static CGFloat const PPPremiumDockBottomInset = 18.0;
+-// The center Create action is a dedicated raised control over its reserved
+-// native tab slot. The disabled slot preserves five-column sizing and RTL order.
++// Legacy UIKit fallback only. On iOS 17+ the SwiftUI Command Dock owns the
++// single visible Create action; the reserved native slot preserves tab parity.
+ static BOOL const PPShowsRootCenterAddButton = YES;
+ static CGFloat const PPRootCenterActionSize = PPButtonHeightMD - 4.0f;
+ 
+@@ -148,6 +148,7 @@
+ - (void)pp_premiumControlTouchDown:(UIButton *)sender;
+ - (void)pp_premiumControlTouchUp:(UIButton *)sender;
+ - (void)pp_setPremiumBottomNavigationHidden:(BOOL)hidden animated:(BOOL)animated;
++- (void)pp_removeLegacyCenterCreateControl;
+ - (void)pp_updatePremiumChatsBadgeWithCount:(NSInteger)count;
+ - (void)pp_updateTabBarSelectionIndicatorIfNeeded;
+ - (void)pp_refreshCenterAddButtonPresentation;
+@@ -1643,7 +1644,7 @@
+     //[self addBottomFadeBelowTabBar];
+     if ([PPRootFeatureFlag.shared isSwiftUIRootEnabled]) {
+         NSLog(@"🚀 [PurePets Root] ==========================================");
+-        NSLog(@"🚀 [PurePets Root] ACTIVE NAVIGATION ENGINE: >>> Real native UITabBar with Swift Coordinator <<<");
++        NSLog(@"🚀 [PurePets Root] ACTIVE NAVIGATION ENGINE: >>> SwiftUI Command Dock overlay + UIKit destination stacks <<<");
+         NSLog(@"🚀 [PurePets Root] PPRootSwiftCoordinator initialized & active.");
+         NSLog(@"🚀 [PurePets Root] ==========================================");
+         [self pp_setupPremiumBottomNavigation];
+@@ -1966,6 +1967,9 @@
+     if (self.swiftCoordinator) {
+         [self.swiftCoordinator setBottomNavigationHidden:hidden animated:animated];
+         if ([self.swiftCoordinator isUsingCommandDeck]) {
++            // The SwiftUI dock is the sole Create owner. A legacy UIKit
++            // overlay must never survive a pushed-screen hide/show cycle.
++            [self pp_removeLegacyCenterCreateControl];
+             return;
+         }
+     }
+@@ -2943,14 +2947,38 @@
+     return [image imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+ }
+ 
++- (void)pp_removeLegacyCenterCreateControl
++{
++    self.leadingTabButton.hidden = YES;
++    self.leadingTabButton.userInteractionEnabled = NO;
++    [self.leadingTabButton removeFromSuperview];
++    self.leadingTabButton = nil;
++    self.rootCenterAddDiscView = nil;
++    self.rootCenterAddTitleLabel = nil;
++}
++
+ - (void)pp_setupPremiumBottomNavigation
+ {
+-    [self addPlusTabBarButton];
++    BOOL usesSwiftUICommandDeck = NO;
++    if (@available(iOS 17.0, *)) {
++        usesSwiftUICommandDeck = [PPRootFeatureFlag.shared isSwiftUIRootEnabled];
++    }
++
++    if (usesSwiftUICommandDeck) {
++        // SwiftUI owns the visible Create action in PPRootBottomOverlayView.
++        // Never place the legacy UIKit plus over it: that produced a doubled
++        // plus label whenever the dock reappeared after a pushed screen.
++        [self pp_removeLegacyCenterCreateControl];
++    } else {
++        // iOS 15/16 and the explicit legacy path retain the UIKit Create action.
++        [self addPlusTabBarButton];
++        [self pp_raiseBelowIOS26AddButtonAboveSystemTabBar];
++    }
++
+     [self pp_setupPremiumNovaButton];
+     self.tabBar.hidden = NO;
+     self.tabBar.alpha = 1.0;
+     self.tabBar.userInteractionEnabled = YES;
+-    [self pp_raiseBelowIOS26AddButtonAboveSystemTabBar];
+ }
+ 
+ - (CGFloat)pp_bottomNavigationContentClearance
+--- a/Pure Pets/MainApp/ModrenAppVC/SwiftUIRoot/Tests/PPRootParityTests.swift
++++ b/Pure Pets/MainApp/ModrenAppVC/SwiftUIRoot/Tests/PPRootParityTests.swift
+@@ -140,8 +140,8 @@
+     }
+     
+     @available(iOS 17.0, *)
+-    func testCommandDeckFloatingGeometryContract() {
+-        XCTAssertEqual(PPCommandDeckTabBar.hostHorizontalInset, 16.0)
++    func testCommandDeckFullWidthGeometryContract() {
++        XCTAssertEqual(PPCommandDeckTabBar.hostHorizontalInset, 0.0)
+         XCTAssertEqual(PPCommandDeckTabBar.hostTopInset, 8.0)
+         XCTAssertEqual(PPCommandDeckTabBar.hostBottomInset, 16.0)
+         XCTAssertEqual(
+@@ -149,6 +149,28 @@
+             8.0
+         )
+         XCTAssertEqual(PPCommandDeckTabBar.minimumBottomContentClearance, 88.0)
++    }
++
++    @available(iOS 17.0, *)
++    func testInboxDestinationUsesUnifiedInboxIdentityAndTraySymbols() {
++        XCTAssertEqual(
++            PPCommandDeckTab.chats.title,
++            Language.get("root_tab_inbox", alter: "Inbox") ?? "Inbox"
++        )
++        XCTAssertEqual(
++            PPCommandDeckTab.chats.accessibilityLabel,
++            Language.get("a11y_tab_inbox", alter: PPCommandDeckTab.chats.title)
++                ?? PPCommandDeckTab.chats.title
++        )
++        XCTAssertEqual(
++            PPCommandDeckTab.chats.accessibilityHint,
++            Language.get(
++                "a11y_tab_inbox_hint",
++                alter: "View notifications, reminders and chats"
++            ) ?? "View notifications, reminders and chats"
++        )
++        XCTAssertEqual(PPCommandDeckTab.chats.systemImage, "tray.full")
++        XCTAssertEqual(PPCommandDeckTab.chats.selectedSystemImage, "tray.full.fill")
+     }
+ 
+     @available(iOS 17.0, *)
+--- a/Pure Pets/MainApp/ModrenAppVC/SwiftUIRoot/Coordinator/PPRootStore.swift
++++ b/Pure Pets/MainApp/ModrenAppVC/SwiftUIRoot/Coordinator/PPRootStore.swift
+@@ -107,7 +107,7 @@
+         }
+ 
+         if #available(iOS 17.0, *) {
+-            // Measured floating dock height includes its vertical breathing
++            // Measured full-width dock height includes its vertical breathing
+             // margins and the separate empty bottom safe-area spacer. Only the
+             // pre-measurement fallback adds the physical inset.
+             let fallbackClearance =

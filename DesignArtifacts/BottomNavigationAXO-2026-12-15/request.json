@@ -1,0 +1,46 @@
+{
+  "target": "Pure Pets Users iOS \u2014 complete bottom tab bar / PPRootTabBarController",
+  "platform": "ios",
+  "domain": "Pure Pets consumer navigation and bottom dock",
+  "purpose": "Help customers move between Home, Order History, Create, unified Inbox and Profile with immediate, clear recognition.",
+  "primaryOutcome": "Reach the unified communication Inbox from the bottom dock while preserving all five current destinations and existing navigation behavior.",
+  "mode": "redesign",
+  "kind": "redesign",
+  "profile": "OMEGA",
+  "risk": "medium",
+  "uncertainty": "medium",
+  "budgetMinutes": 120,
+  "constraints": [
+    "Apply the user-approved Recommended dock concept only.",
+    "Use an opaque full-width bottom navigation surface with a fine separator and no heavy floating shadow.",
+    "Use a soft pink rounded selected state, pink selected icon/title, and neutral inactive icons.",
+    "Make the center Create action a raised 44pt pink circular plus with a localized title beneath it.",
+    "Rename only the bottom tab's identity to Inbox / \u0627\u0644\u0648\u0627\u0631\u062f and use tray.full / tray.full.fill; do not globally rename chatsTitle.",
+    "Keep RTL order right-to-left: Home, Order History, Create, Inbox, Profile.",
+    "Preserve the existing profile avatar, unread chat count, authentication gating, tab indices, navigation stacks, route handling, add sheet, and all unrelated uncommitted work."
+  ],
+  "preservedContracts": [
+    "PPRootTabIndex stable indices and viewControllers order",
+    "PPRootTabBarController remains the single navigation owner",
+    "tabBarController:shouldSelectViewController: authentication and blocked-user gating",
+    "presentBottomSheet remains the center Create action",
+    "updateUnreads and ChManager.liveUnreadCounts remain the unread badge owner",
+    "profile avatar loading and PPUserMenuViewController route",
+    "Arabic/English live localization and semanticContentAttribute",
+    "no backend, Firestore, permissions, analytics, or deployment changes"
+  ],
+  "sourceEvidenceIds": [
+    "root-tabbar-source",
+    "root-tabbar-localization",
+    "root-tabbar-design-tokens",
+    "notification-hub-source",
+    "approved-recommended-dock-concept"
+  ],
+  "capabilities": {
+    "modelReasoning": true,
+    "imageInspection": true,
+    "renderer": false,
+    "nativeBuild": false,
+    "deviceRuntime": false
+  }
+}

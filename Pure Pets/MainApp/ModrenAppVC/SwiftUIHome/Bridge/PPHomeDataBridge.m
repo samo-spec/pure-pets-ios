@@ -1720,6 +1720,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
         );
     BOOL useLivingCompanion = PPHomeBridgeBoolValue(payload[PPHomeBridgeConfigLivingCompanionKey], YES);
     BOOL showProductProviders = PPHomeBridgeBoolValue(payload[@"showProductProviders"], NO);
+    BOOL reusableVideoMediaEnabled = PPHomeBridgeBoolValue(payload[@"PP_REUSABLE_VIDEO_MEDIA_ENABLED"], YES);
     BOOL novaUseGenkit =
         PPHomeBridgeBoolValue(
             payload[PPHomeBridgeConfigNovaUseGenkitKey],
@@ -1739,6 +1740,8 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
                                           forKey:@"PPNovaFloatingVisible"];
     [NSUserDefaults.standardUserDefaults setBool:showProductProviders
                                           forKey:@"PPShowProductProviders"];
+    [NSUserDefaults.standardUserDefaults setBool:reusableVideoMediaEnabled
+                                          forKey:@"PPReusableVideoMediaEnabled"];
     [[NSNotificationCenter defaultCenter]
         postNotificationName:@"PPShowProductProvidersAvailabilityDidChange"
                       object:nil
@@ -1828,6 +1831,8 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
         PPHomeBridgeBoolValue(data[@"pureLensVisible"], YES);
     BOOL useLivingCompanion = PPHomeBridgeBoolValue(data[PPHomeBridgeConfigLivingCompanionKey], YES);
     BOOL showProductProviders = PPHomeBridgeBoolValue(data[@"showProductProviders"], NO);
+    BOOL reusableVideoMediaEnabled = PPHomeBridgeBoolValue(
+        data[@"PP_REUSABLE_VIDEO_MEDIA_ENABLED"] ?: data[@"PPReusableVideoMediaEnabled"], YES);
     BOOL novaUseGenkit =
         PPHomeBridgeBoolValue(data[@"novaUseGenkit"], YES);
     NSString *titleMode = [data[@"titleViewMode"] isKindOfClass:NSString.class]
@@ -1852,6 +1857,7 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
             @"pureLensVisible" : @(pureLensVisible),
             PPHomeBridgeConfigLivingCompanionKey : @(useLivingCompanion),
             @"showProductProviders" : @(showProductProviders),
+            @"PP_REUSABLE_VIDEO_MEDIA_ENABLED" : @(reusableVideoMediaEnabled),
             PPHomeBridgeConfigNovaUseGenkitKey : @(novaUseGenkit),
         };
         [NSUserDefaults.standardUserDefaults setObject:cachePayload
@@ -1861,6 +1867,8 @@ static id _Nullable PPHomeBridgeConfigValue(id _Nullable value)
                                           forKey:@"PPNovaFloatingVisible"];
     [NSUserDefaults.standardUserDefaults setBool:showProductProviders
                                           forKey:@"PPShowProductProviders"];
+    [NSUserDefaults.standardUserDefaults setBool:reusableVideoMediaEnabled
+                                          forKey:@"PPReusableVideoMediaEnabled"];
     [[NSNotificationCenter defaultCenter]
         postNotificationName:@"PPShowProductProvidersAvailabilityDidChange"
                       object:nil

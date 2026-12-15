@@ -1,0 +1,41 @@
+[
+  {
+    "id": "provider-selection-motion",
+    "authority": "target-source",
+    "path": "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderCompaniesSwiftUI.swift",
+    "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7",
+    "bytes": 50500,
+    "locator": {
+      "startLine": 648,
+      "endLine": 710
+    },
+    "excerptSha256": "f8966ebe6da881774a53c0aae24831fa076e746ffb46f39ef4a7e511bb8f7915",
+    "observation": "Current category rail scrolls to selection with Reduce Motion handling and animates a selection indicator."
+  },
+  {
+    "id": "provider-mode-motion",
+    "authority": "target-source",
+    "path": "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderCompaniesSwiftUI.swift",
+    "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7",
+    "bytes": 50500,
+    "locator": {
+      "startLine": 717,
+      "endLine": 794
+    },
+    "excerptSha256": "feb1bc4d9f4bcf98a028a3a07f51cbcda5d27823cb89592c2aa51dab7f840ca7",
+    "observation": "Current discovery-mode rail scrolls to selection and animates selected fill while respecting Reduce Motion."
+  },
+  {
+    "id": "provider-motion-tokens",
+    "authority": "design-token",
+    "path": "Pure Pets/DesignFiles/PP/PPStyles/PPDesignTokens.h",
+    "sha256": "ea00f3c96a225f46e834f2c269abb6d9ec701e15d8606b90b41e27487a2effe9",
+    "bytes": 6565,
+    "locator": {
+      "startLine": 88,
+      "endLine": 98
+    },
+    "excerptSha256": "21f23fe3318ecbe4dd08e8a2493d3b3a43190ffee3aad069b572a5f37f4a718c",
+    "observation": "Existing PPAnimDurationNormal is 0.25 seconds; use source-owned motion tokens rather than inventing durations."
+  }
+]

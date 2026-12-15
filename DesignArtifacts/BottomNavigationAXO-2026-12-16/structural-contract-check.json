@@ -1,0 +1,27 @@
+{
+  "checks": {
+    "SwiftUI root is enabled by AppManager": true,
+    "iOS 17 coordinator owns visible command dock": true,
+    "dock visual host is edge-to-edge": true,
+    "outer dock is no longer a floating capsule": true,
+    "full-width material plane and top separator": true,
+    "reduce-transparency and high-contrast fallbacks": true,
+    "selected tile plate matches native dock geometry": true,
+    "selection plate has Reduce Motion fallback": true,
+    "five actions remain in stable order": true,
+    "Inbox title uses localized root key": true,
+    "Inbox VoiceOver label and hint use localized keys": true,
+    "Inbox uses tray symbols": true,
+    "Create VoiceOver label and hint match the action picker": true,
+    "SwiftUI mode skips UIKit Create setup": true,
+    "navigation hide/restore removes legacy Create owner": true,
+    "legacy UIKit fallback remains available": true,
+    "Create action still routes through existing store handler": true,
+    "accepted 16pt breathing and content clearance retained": true,
+    "regression test covers full-width geometry": true,
+    "regression test covers Inbox identity and accessibility": true
+  },
+  "passed": 20,
+  "total": 20,
+  "failed": []
+}

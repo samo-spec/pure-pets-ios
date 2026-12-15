@@ -1,0 +1,290 @@
+{
+  "conceptCount": 6,
+  "roundCount": 3,
+  "signatureFields": [
+    "informationTopology",
+    "dominantRegion",
+    "navigationFocusModel",
+    "disclosureStrategy",
+    "signatureInteraction",
+    "motionModel",
+    "stateRecoveryModel",
+    "adaptationModel"
+  ],
+  "minimumStructuralDifference": 3,
+  "allPairsPass": true,
+  "minimumPairwiseDifference": 8,
+  "pairs": [
+    {
+      "a": "search-first-command-deck",
+      "b": "pet-first-context-atlas",
+      "differenceCount": 8,
+      "differentAxes": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ]
+    },
+    {
+      "a": "search-first-command-deck",
+      "b": "refine-sheet-control-plane",
+      "differenceCount": 8,
+      "differentAxes": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ]
+    },
+    {
+      "a": "search-first-command-deck",
+      "b": "sticky-discovery-dock",
+      "differenceCount": 8,
+      "differentAxes": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ]
+    },
+    {
+      "a": "search-first-command-deck",
+      "b": "signal-first-directory",
+      "differenceCount": 8,
+      "differentAxes": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ]
+    },
+    {
+      "a": "search-first-command-deck",
+      "b": "collapsing-context-hero",
+      "differenceCount": 8,
+      "differentAxes": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ]
+    },
+    {
+      "a": "pet-first-context-atlas",
+      "b": "refine-sheet-control-plane",
+      "differenceCount": 8,
+      "differentAxes": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ]
+    },
+    {
+      "a": "pet-first-context-atlas",
+      "b": "sticky-discovery-dock",
+      "differenceCount": 8,
+      "differentAxes": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ]
+    },
+    {
+      "a": "pet-first-context-atlas",
+      "b": "signal-first-directory",
+      "differenceCount": 8,
+      "differentAxes": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ]
+    },
+    {
+      "a": "pet-first-context-atlas",
+      "b": "collapsing-context-hero",
+      "differenceCount": 8,
+      "differentAxes": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ]
+    },
+    {
+      "a": "refine-sheet-control-plane",
+      "b": "sticky-discovery-dock",
+      "differenceCount": 8,
+      "differentAxes": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ]
+    },
+    {
+      "a": "refine-sheet-control-plane",
+      "b": "signal-first-directory",
+      "differenceCount": 8,
+      "differentAxes": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ]
+    },
+    {
+      "a": "refine-sheet-control-plane",
+      "b": "collapsing-context-hero",
+      "differenceCount": 8,
+      "differentAxes": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ]
+    },
+    {
+      "a": "sticky-discovery-dock",
+      "b": "signal-first-directory",
+      "differenceCount": 8,
+      "differentAxes": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ]
+    },
+    {
+      "a": "sticky-discovery-dock",
+      "b": "collapsing-context-hero",
+      "differenceCount": 8,
+      "differentAxes": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ]
+    },
+    {
+      "a": "signal-first-directory",
+      "b": "collapsing-context-hero",
+      "differenceCount": 8,
+      "differentAxes": [
+        "informationTopology",
+        "dominantRegion",
+        "navigationFocusModel",
+        "disclosureStrategy",
+        "signatureInteraction",
+        "motionModel",
+        "stateRecoveryModel",
+        "adaptationModel"
+      ]
+    }
+  ],
+  "mechanismChecks": [
+    {
+      "id": "search-first-command-deck",
+      "signatureFields": 8,
+      "mechanisms": 3,
+      "mechanismObjectsValid": true,
+      "feasibility": "feasible"
+    },
+    {
+      "id": "pet-first-context-atlas",
+      "signatureFields": 8,
+      "mechanisms": 3,
+      "mechanismObjectsValid": true,
+      "feasibility": "feasible"
+    },
+    {
+      "id": "refine-sheet-control-plane",
+      "signatureFields": 8,
+      "mechanisms": 3,
+      "mechanismObjectsValid": true,
+      "feasibility": "risky"
+    },
+    {
+      "id": "sticky-discovery-dock",
+      "signatureFields": 8,
+      "mechanisms": 3,
+      "mechanismObjectsValid": true,
+      "feasibility": "risky"
+    },
+    {
+      "id": "signal-first-directory",
+      "signatureFields": 8,
+      "mechanisms": 3,
+      "mechanismObjectsValid": true,
+      "feasibility": "feasible"
+    },
+    {
+      "id": "collapsing-context-hero",
+      "signatureFields": 8,
+      "mechanisms": 3,
+      "mechanismObjectsValid": true,
+      "feasibility": "risky"
+    }
+  ],
+  "renderStatus": "BLOCKED — concepts are text/source artifacts only; no native candidate images were rendered.",
+  "selectionStatus": "NO WINNER SELECTED."
+}

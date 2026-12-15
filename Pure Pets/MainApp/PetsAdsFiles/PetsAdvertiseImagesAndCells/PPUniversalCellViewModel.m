@@ -260,7 +260,7 @@ static NSNumber *PPUniversalPetAdFinalPrice(PetAd *ad)
         PetAccessory *accessory = (PetAccessory *)model;
         PetImageItem *firstImage = accessory.imageItems.firstObject;
         NSDictionary *firstMedia = PPUniversalFirstMediaMetadata(accessory.imageMeta);
-        NSString *firstMediaType = PPUniversalSafeString(firstMedia[@"media_type"]).lowercaseString;
+        NSString *firstMediaType = PPUniversalSafeString(firstMedia[@"media_type"] ?: firstMedia[@"mediaType"]).lowercaseString;
         BOOL firstIsVideo = PPReusableVideoMediaEnabled() && [firstMediaType isEqualToString:@"video"];
         NSString *firstMediaURL = PPUniversalSafeString(firstMedia[@"url"]);
         NSString *firstAccessoryImageURL = PPUniversalSafeString(firstImage.url);
@@ -273,10 +273,14 @@ static NSNumber *PPUniversalPetAdFinalPrice(PetAd *ad)
         _ModelID = accessory.accessoryID.length > 0 ? accessory.accessoryID : _ModelID;
         _mediaMetadata = firstMedia;
         _isVideoMedia = firstIsVideo;
-        _videoURL = firstIsVideo ? PPUniversalSafeString(firstMedia[@"url"]) : @"";
+        _videoURL = firstIsVideo
+            ? (PPUniversalSafeString(firstMedia[@"url"]).length > 0
+                ? PPUniversalSafeString(firstMedia[@"url"])
+                : PPUniversalSafeString(firstMedia[@"video_url"]))
+            : @"";
         _videoThumbnailURL = firstIsVideo ? PPUniversalSafeString(firstMedia[@"thumbnail_url"]) : @"";
-        _imageURL = firstIsVideo && _videoThumbnailURL.length > 0
-            ? _videoThumbnailURL
+        _imageURL = firstIsVideo
+            ? (_videoThumbnailURL.length > 0 ? _videoThumbnailURL : firstAccessoryImageURL)
             : (firstMediaURL.length > 0 ? firstMediaURL : firstAccessoryImageURL);
         _blurHash = accessory.blurHash ?: @"";
         _price = accessory.price;

@@ -1,0 +1,24 @@
+{
+  "targetedDiffCheck": "PASS",
+  "arabicStringsPlutil": "PASS",
+  "englishStringsPlutil": "PASS",
+  "localizationKeys": {
+    "ar": {
+      "root_tab_inbox": 1,
+      "a11y_tab_inbox": 1,
+      "a11y_tab_inbox_hint": 1,
+      "a11y_root_create_hint": 1
+    },
+    "en": {
+      "root_tab_inbox": 1,
+      "a11y_tab_inbox": 1,
+      "a11y_tab_inbox_hint": 1,
+      "a11y_root_create_hint": 1
+    }
+  },
+  "axiomSourceAudit": "STATIC_HINT_NOT_CERTIFICATION",
+  "nativeBuild": "NOT_RUN",
+  "deviceRuntime": "NOT_RUN",
+  "backendOrDeploymentChanges": "NONE",
+  "repositoryWideDiffCheck": "UNRELATED_EXISTING_TRAILING_WHITESPACE_IN_MyFrames/PureLensPackage/Sources/PureLensCore/LensModels.swift"
+}

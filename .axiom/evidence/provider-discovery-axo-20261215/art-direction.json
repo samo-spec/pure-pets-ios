@@ -1,0 +1,126 @@
+{
+  "schemaVersion": "1.0",
+  "target": "PPProviderCompaniesScreen",
+  "status": "PROVISIONAL_ART_DIRECTION_NOT_SELECTED",
+  "selectionStatus": "UNSELECTED",
+  "northStar": "Make the pet context unmistakable, make provider search the clearest action, and let the provider directory—not its controls—own the screen.",
+  "perceptualAutopsy": {
+    "baselineSource": "User-provided screenshot IMG_8135.webp, 710x1536; system notification banner is excluded from app composition.",
+    "attentionOrder": [
+      "marketplace eyebrow and large headline",
+      "pet-category rail",
+      "search field",
+      "discovery-mode rail",
+      "provider count/section heading",
+      "provider results cards"
+    ],
+    "findings": [
+      "The current top stack spends substantial vertical space before the first provider card appears.",
+      "The search field contains a sort Menu while a second discovery-mode rail exposes the same four modes; this is a duplicate affordance.",
+      "Pet categories are a meaningful marketplace-specific entry point and should not be demoted to a hidden generic filter.",
+      "The provider results cards are already information-dense and are protected from modification; surrounding chrome must become quieter rather than adding more cards.",
+      "The supplied system notification banner is not part of the app and must not be recreated."
+    ],
+    "unknowns": [
+      "No native capture from the current checked-out source was collected.",
+      "No usage analytics or moderated task observation establishes whether search-first or pet-first is the dominant entry intent.",
+      "No candidate pixels exist yet; no visual winner can be declared."
+    ]
+  },
+  "provisionalDirection": {
+    "name": "Pet-context command deck",
+    "intent": "A compact, editorial entry that establishes the pet marketplace, keeps pet type immediately available, gives provider search one dominant action, and exposes the four existing discovery modes once.",
+    "readingPath": [
+      "marketplace context",
+      "headline",
+      "pet category",
+      "provider search",
+      "single discovery-mode selector",
+      "provider result count",
+      "immutable provider grid"
+    ],
+    "hierarchy": {
+      "dominantAnchor": "One clear headline tied to the selected marketplace category.",
+      "primaryAction": "Provider search, with an explicit clear action and no hidden required gesture.",
+      "secondaryActions": [
+        "Pet category selection",
+        "One discovery-mode selector",
+        "Existing compact/grid layout toggle"
+      ],
+      "contentAnchor": "Existing provider results grid and provider cards, unchanged."
+    },
+    "composition": {
+      "background": "ppBackground",
+      "surface": "ppSurface",
+      "inset": "Existing spacing tokens, aligned to the 8pt rhythm.",
+      "stack": "One compact vertical reading path; no oversized hero card or extra promotional surface.",
+      "controlDensity": "Remove duplicate sort access; category and sort remain separately understandable.",
+      "responsive": "Reflow title and controls at compact width and AX5; never shrink labels to preserve a single row."
+    },
+    "typography": {
+      "family": "Beiruti",
+      "title": "Strong Arabic-first headline with content-driven line wrapping.",
+      "section": "Compact section title and count with clear hierarchy.",
+      "controls": "Readable Beiruti medium/bold labels, Dynamic Type relative sizing.",
+      "mixedScript": "Provider names, Latin email-like strings and numeric identifiers keep stable bidi isolation."
+    },
+    "color": {
+      "primary": "ppPrimary only for the selected mode/category and consequential action.",
+      "pressed": "ppPressedAction for pressed interaction.",
+      "accent": "ppPremiumAccent only when the existing semantic meaning applies.",
+      "text": "ppTextPrimary and ppTextSecondary.",
+      "surfaces": "ppBackground and ppSurface; no invented gradient, glass or decorative tint."
+    },
+    "interaction": {
+      "category": "One horizontally browsable, selected-state-aware pet category rail; active category can be cleared using existing toggle behavior.",
+      "search": "One provider-only search field; preserve name/about/city matching, keyboard focus and clear behavior.",
+      "discoveryMode": "One accessible selector for Recommended, Featured, Most Products and Newest with exact existing semantics.",
+      "recovery": "Clear search, clear category, reset no-results and retry failed fetch using existing store actions."
+    },
+    "motion": "Use the source-bound reduced selection transition contract only; no entrance choreography or provider-cell animation.",
+    "states": [
+      "loading",
+      "loaded",
+      "empty directory",
+      "filtered no results",
+      "failed with retry"
+    ],
+    "antiGoals": [
+      "No second sort control.",
+      "No extra hero cards or marketing banners.",
+      "No gradients, glass, blurred materials, decorative blobs or random shadows.",
+      "No new provider metadata, sales claims, ratings, product filters or pet-profile inference.",
+      "No changes to the provider grid, provider cells or their media.",
+      "No staggered entrance animation for provider cells."
+    ]
+  },
+  "sourceEvidenceIds": [
+    "provider-screen-source",
+    "provider-design-tokens",
+    "provider-design-system",
+    "provider-ar-localization",
+    "provider-en-localization"
+  ],
+  "externalComparisonArtifact": "external-comparisons.md",
+  "conceptFiles": [
+    "concepts/round-1/search-first-command-deck.json",
+    "concepts/round-1/pet-first-context-atlas.json",
+    "concepts/round-2/refine-sheet-control-plane.json",
+    "concepts/round-2/sticky-discovery-dock.json",
+    "concepts/round-3/signal-first-directory.json",
+    "concepts/round-3/collapsing-context-hero.json"
+  ],
+  "motionContract": "motion-contract.json",
+  "brandBrief": "brand-brief.json",
+  "prototypeStatus": "BLOCKED_UNAVAILABLE_NATIVE_RENDERER",
+  "reason": "The AXO prototype phase requires six actual, distinct, same-viewport native PNG renders. No physical-device capture path, native renderer, accessibility runtime, motion capture or performance profiler is currently available; Xcode is user-owned and CLI builds/previews are prohibited.",
+  "brandValidation": "brand-validation.json",
+  "nativeUXContract": "native-ux-contract.json",
+  "nativeUXValidation": "native-ux-validation.json",
+  "nativeUXCoverage": 100,
+  "nativeUXRuntimeStatus": "UNVERIFIED",
+  "motionValidation": "motion-validation.json",
+  "motionContractStatus": "STRUCTURALLY_VALID_SOURCE_BOUND_NOT_RUNTIME_PROVEN",
+  "deploymentTarget": "iOS 15.0",
+  "implementationStatus": "NOT_STARTED"
+}

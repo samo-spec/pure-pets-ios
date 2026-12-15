@@ -1,0 +1,299 @@
+{
+  "id": "refine-sheet-control-plane",
+  "name": "Progressive refine sheet",
+  "round": 2,
+  "hypothesis": "A single search-first surface with one clearly named Refine action reduces competing controls and keeps the top of the screen calm; less-frequent category and sort decisions can live in one native sheet.",
+  "invention": {
+    "hypothesis": "A single search-first surface with one clearly named Refine action reduces competing controls and keeps the top of the screen calm; less-frequent category and sort decisions can live in one native sheet.",
+    "counterfactual": "Remove the always-visible sort rail and the duplicate search-menu control. Put pet category and discovery mode in one progressive-disclosure sheet, while showing a concise active-filter summary beside results.",
+    "crossDomainTransfer": "Borrow the native filter-sheet pattern used by dense directories: disclose secondary constraints only when requested and keep current selection summarized. It stops working when pet category is a frequent primary action and opening a sheet becomes an unnecessary extra step.",
+    "falsificationTest": "Measure taps and time to change pet category from the first viewport. Reject if category selection becomes slower, sheet dismissal loses focus, or selected filters are not obvious after dismissal.",
+    "mechanisms": [
+      {
+        "id": "single-refine-entry",
+        "userBenefit": "Eliminates competing filter controls and makes the secondary refinement doorway explicit.",
+        "nativePrimitive": "SwiftUI Button and .sheet, both available on iOS 15.0",
+        "integrationSeam": "Replace duplicate sort menu/rail with one Refine button in the search/results chrome.",
+        "stateOwner": "PPProviderCompaniesStore remains the only committed filter state.",
+        "navigationOwner": "ProviderCompaniesViewController remains the UIKit navigation owner.",
+        "availability": "SwiftUI .sheet is compatible with iOS 15.0; avoid iOS 16 presentationDetents.",
+        "fallback": "Use the standard iOS 15 sheet and preserve the current screen if sheet presentation is unavailable.",
+        "validation": "Test present/dismiss, focus restoration, RTL close behavior and repeated selection.",
+        "sourceEvidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      },
+      {
+        "id": "grouped-refinement-sheet",
+        "userBenefit": "Separates pet context from ordering so users understand each filter's meaning.",
+        "nativePrimitive": "SwiftUI ScrollView with semantic Button groups inside a sheet",
+        "integrationSeam": "Render existing pet categories and four discovery modes as two labeled groups.",
+        "stateOwner": "PPProviderCompaniesStore owns selectedBrowseCategoryID and discoveryMode; sheet owns no duplicate committed state.",
+        "navigationOwner": "ProviderCompaniesViewController remains the UIKit navigation owner.",
+        "availability": "Native ScrollView and Button available on iOS 15.0.",
+        "fallback": "Selections apply immediately; dismissing never discards or duplicates a second draft state.",
+        "validation": "Verify all four modes and category values match the existing store semantics.",
+        "sourceEvidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      },
+      {
+        "id": "active-filter-summary",
+        "userBenefit": "Shows exactly which pet and mode constraints are active after the sheet closes.",
+        "nativePrimitive": "SwiftUI localized Text and clear Buttons",
+        "integrationSeam": "Add a concise active-filter summary near the results heading, derived from store values.",
+        "stateOwner": "PPProviderCompaniesStore remains the sole state owner.",
+        "navigationOwner": "ProviderCompaniesViewController remains the UIKit navigation owner.",
+        "availability": "Uses existing category title keys and DiscoveryMode localized titles.",
+        "fallback": "Hide the summary when default state is active; expose one clear action per active dimension.",
+        "validation": "Verify summary parity after sheet dismissal, language change and no-results recovery.",
+        "sourceEvidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      }
+    ],
+    "feasibility": {
+      "status": "risky",
+      "deploymentCompatibility": "Use only iOS 15 .sheet; newer detents are unavailable at the deployment target.",
+      "performance": "Low render cost, but sheet focus and scroll ownership require native validation.",
+      "stateAndConcurrency": "Must avoid duplicate draft state; apply directly to the existing store.",
+      "accessibilityAndRtl": "Sheet focus, dismissal direction, reading order and large type require physical-device review.",
+      "rollback": "Revert the sheet entry and restore visible category/mode rails without touching store logic."
+    }
+  },
+  "signature": {
+    "taskModel": "Search-first discovery followed by deliberate refinement for shoppers who want to narrow only when necessary",
+    "topology": "Compact hero and search, results header with Refine, a modal sheet containing pet categories and discovery modes, then the immutable grid",
+    "interaction": "One explicit Refine action opens a native sheet; selections write directly to the existing store and dismiss without duplicating filter state",
+    "recovery": "Sheet always exposes clear selections; dismissal returns focus to Refine and the results count reflects the current store state"
+  },
+  "structuralSignature": {
+    "informationTopology": "Compact title and search, one Refine action beside result count, native sheet with pet categories and mode groups, then the unchanged grid.",
+    "dominantRegion": "Search and the result count share the primary task surface; the sheet is secondary.",
+    "navigationFocusModel": "Search-first broad discovery followed by an intentional refine step only when the customer needs it.",
+    "disclosureStrategy": "Progressive disclosure combines pet category and discovery mode into one native sheet.",
+    "signatureInteraction": "One Refine action opens a sheet; choosing an option updates the existing store immediately and returns to results.",
+    "motionModel": "Native sheet presentation plus short selection feedback; static equivalent under Reduce Motion.",
+    "stateRecoveryModel": "Clear category and restore Recommended inside the sheet; summary and result count stay synchronized.",
+    "adaptationModel": "The sheet uses a vertically scrollable layout on compact width and a wider centered presentation on regular width."
+  },
+  "journey": {
+    "conceptId": "refine-sheet-control-plane",
+    "nodes": [
+      {
+        "id": "entry",
+        "role": "entry",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "search",
+        "role": "task",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "refine",
+        "role": "action",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "choose",
+        "role": "context",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "results",
+        "role": "detail",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "open",
+        "role": "action",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "storefront",
+        "role": "completion",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "clear",
+        "role": "recovery",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "from": "entry",
+        "to": "search",
+        "type": "progress"
+      },
+      {
+        "from": "search",
+        "to": "refine",
+        "type": "progress"
+      },
+      {
+        "from": "refine",
+        "to": "choose",
+        "type": "progress"
+      },
+      {
+        "from": "choose",
+        "to": "results",
+        "type": "success"
+      },
+      {
+        "from": "results",
+        "to": "open",
+        "type": "progress"
+      },
+      {
+        "from": "open",
+        "to": "storefront",
+        "type": "success"
+      },
+      {
+        "from": "choose",
+        "to": "clear",
+        "type": "back"
+      },
+      {
+        "from": "clear",
+        "to": "results",
+        "type": "retry"
+      }
+    ]
+  },
+  "sourceEvidenceIds": [
+    "provider-screen-source",
+    "provider-data-bridge-header",
+    "provider-data-bridge-implementation",
+    "provider-home-route",
+    "provider-design-tokens",
+    "provider-design-system",
+    "provider-ar-localization",
+    "provider-en-localization"
+  ],
+  "scope": {
+    "immutable": "provider LazyVGrid and PPProviderCompanySwiftUICard",
+    "stateOwner": "PPProviderCompaniesStore",
+    "dataOwner": "PPProviderStorefrontDataBridge",
+    "navigationOwner": "ProviderCompaniesViewController",
+    "backendChanges": false
+  },
+  "risk": "The extra sheet step may be too costly for frequent species switching; this concept needs a real tap-count comparison.",
+  "renderStatus": "NOT_RENDERED — native renderer and physical-device capture are unavailable",
+  "selectionStatus": "UNSELECTED — concept text is not sufficient for OMEGA selection",
+  "composition": "A clean search-led header with a single Refine action; selected filters are summarized before the immutable results.",
+  "artDirection": "Progressive disclosure with minimal control density and semantic groups rather than nested cards.",
+  "interaction": "One sheet is the sole refinement entry; choices update the existing store and preserve the current query.",
+  "colorMaterial": "Use ppSurface for the sheet, thin semantic separators, and ppPrimary only on active selections.",
+  "antiGenericity": {
+    "productSpecificSignals": [
+      "The category filter is pet-species context, not a generic product taxonomy.",
+      "The search contract is provider display name, about text and city only.",
+      "Featured means verified-only and Most Products means productCount; neither is a sales-rank claim.",
+      "Provider result cards and their catalogue media remain immutable."
+    ],
+    "transplantTest": "Would this mechanism still make sense in a generic shopping app with no pet taxonomy or provider storefront model? If yes, identify the Pure Pets-specific benefit before keeping it."
+  }
+}

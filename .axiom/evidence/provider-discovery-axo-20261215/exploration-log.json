@@ -1,0 +1,65 @@
+{
+  "schemaVersion": "1.0",
+  "target": "PPProviderCompaniesScreen",
+  "status": "CONCEPTS_RECORDED_SELECTION_OPEN",
+  "rounds": [
+    {
+      "number": 1,
+      "objective": "diverge",
+      "conceptIds": [
+        "search-first-command-deck",
+        "pet-first-context-atlas"
+      ],
+      "discovery": "The first decision can be provider-name search or pet-context selection; these are different user entry strategies, not visual variants.",
+      "challenge": "Search-first is weak when the user knows the pet but not the provider; pet-first is weak for multi-pet households or users who already know the shop.",
+      "marginalValue": "high",
+      "unresolvedQuestions": [
+        "Which entry intent dominates on real usage?",
+        "Does category-first reduce empty results?",
+        "How much top chrome can be removed without harming orientation?"
+      ],
+      "rationale": "The first decision can be provider-name search or pet-context selection; these are different user entry strategies, not visual variants. Search-first is weak when the user knows the pet but not the provider; pet-first is weak for multi-pet households or users who already know the shop."
+    },
+    {
+      "number": 2,
+      "objective": "challenge",
+      "conceptIds": [
+        "refine-sheet-control-plane",
+        "sticky-discovery-dock"
+      ],
+      "discovery": "Progressive disclosure reduces visible control competition, while a sticky dock reduces the cost of changing filters during long result scanning.",
+      "challenge": "A sheet adds a tap to frequent category switching; a sticky dock consumes vertical space and may compete with the keyboard and safe areas.",
+      "marginalValue": "high",
+      "unresolvedQuestions": [
+        "Is category switching frequent enough to remain pinned?",
+        "Can a sheet preserve focus and current selection on dismissal?",
+        "Does sticky chrome reduce provider-card visibility too much?"
+      ],
+      "rationale": "Progressive disclosure reduces visible control competition, while a sticky dock reduces the cost of changing filters during long result scanning. A sheet adds a tap to frequent category switching; a sticky dock consumes vertical space and may compete with the keyboard and safe areas."
+    },
+    {
+      "number": 3,
+      "objective": "resolve",
+      "conceptIds": [
+        "signal-first-directory",
+        "collapsing-context-hero"
+      ],
+      "discovery": "Ranking-first is a useful adversarial alternative but risks misreading 'Most Products' as sales; a collapsing hero can save space after orientation but adds scroll/geometry complexity.",
+      "challenge": "The data does not provide sales rank; collapsing chrome risks scroll jumps, focus loss, and AX5/RTL instability.",
+      "marginalValue": "low",
+      "unresolvedQuestions": [
+        "Does first-use orientation justify the hero height?",
+        "Can a collapse be implemented without high-frequency geometry work?",
+        "Can the user still see the selected pet context while collapsed?"
+      ],
+      "rationale": "Ranking-first is a useful adversarial alternative but risks misreading 'Most Products' as sales; a collapsing hero can save space after orientation but adds scroll/geometry complexity. The data does not provide sales rank; collapsing chrome risks scroll jumps, focus loss, and AX5/RTL instability."
+    }
+  ],
+  "comparisonMethod": "Conceptual source-bound comparison only. No rendered candidates, no user testing, no pixel inspection and no blind independent reviewer were available.",
+  "externalReferences": [
+    "Chewy dog category filters",
+    "Petco pet-first taxonomy",
+    "Amazon Pet Supplies browse hierarchy"
+  ],
+  "noSelectionReason": "OMEGA requires six actual native PNG candidate renders at a common viewport before selection. This host has no native renderer/physical-device capture path and the Xcode GUI is user-owned."
+}

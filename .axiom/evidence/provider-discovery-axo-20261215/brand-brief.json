@@ -1,0 +1,88 @@
+{
+  "brandName": "Pure Pets",
+  "brandSystem": "pure-pets",
+  "tokenAuthority": "Pure Pets/DesignFiles/PP/PPStyles/PurePets-DesignSystem.swift and Pure Pets/DesignFiles/PP/PPStyles/PPDesignTokens.h",
+  "logoAuthority": "No logo asset is required or introduced in the provider-discovery chrome; do not reconstruct or substitute a logo.",
+  "localeOrder": [
+    "ar",
+    "en"
+  ],
+  "colorRoles": [
+    {
+      "role": "primaryAction",
+      "token": "ppPrimary",
+      "sourceEvidenceId": "provider-design-system"
+    },
+    {
+      "role": "pressedAction",
+      "token": "ppPressedAction",
+      "sourceEvidenceId": "provider-design-system"
+    },
+    {
+      "role": "premiumAccent",
+      "token": "ppPremiumAccent",
+      "sourceEvidenceId": "provider-design-system"
+    },
+    {
+      "role": "background",
+      "token": "ppBackground",
+      "sourceEvidenceId": "provider-design-system"
+    },
+    {
+      "role": "surface",
+      "token": "ppSurface",
+      "sourceEvidenceId": "provider-design-system"
+    },
+    {
+      "role": "primaryText",
+      "token": "ppTextPrimary",
+      "sourceEvidenceId": "provider-design-system"
+    },
+    {
+      "role": "secondaryText",
+      "token": "ppTextSecondary",
+      "sourceEvidenceId": "provider-design-system"
+    }
+  ],
+  "logoUse": {
+    "assetSource": "No logo asset is needed in this screen scope; retain the existing app-owned identity outside the discovery chrome.",
+    "placementPurpose": "No new logo placement; the provider directory title and pet-category context identify this screen.",
+    "clearSpace": "Not applicable because no logo is introduced or altered.",
+    "sourceEvidenceId": "provider-design-system",
+    "reconstructionForbidden": true,
+    "prohibited": [
+      "Do not redraw or approximate the Pure Pets logo.",
+      "Do not create a substitute brand mark or wordmark.",
+      "Do not apply an invented gradient, outline or filter to any existing logo."
+    ]
+  },
+  "evidence": [
+    {
+      "id": "provider-design-system",
+      "locator": "Pure Pets/DesignFiles/PP/PPStyles/PurePets-DesignSystem.swift:15-263",
+      "observation": "Canonical SwiftUI semantic color roles and spacing/corner tokens are defined here; values are copied from the current source snapshot only."
+    },
+    {
+      "id": "provider-design-tokens",
+      "locator": "Pure Pets/DesignFiles/PP/PPStyles/PPDesignTokens.h:16-105",
+      "observation": "Canonical UIKit/ObjC spacing, corner and motion constants; no new token values should be invented."
+    },
+    {
+      "id": "provider-ar-localization",
+      "locator": "Pure Pets/ar.lproj/Localizable.strings:3682-3735,6575-6576",
+      "observation": "Arabic-first marketplace labels and discovery copy are already localized."
+    },
+    {
+      "id": "provider-en-localization",
+      "locator": "Pure Pets/en.lproj/Localizable.strings:3706-3735,6590-6591",
+      "observation": "English marketplace labels and discovery copy are already localized."
+    }
+  ],
+  "constraints": [
+    "Arabic-first RTL, English LTR.",
+    "Beiruti font family remains the product typography authority.",
+    "Use semantic color tokens; primary color is reserved for selected/primary actions.",
+    "Do not introduce a logo, new palette, gradients, glass, or decorative surface effects.",
+    "Do not alter provider result cells or their existing media treatment."
+  ]
+}

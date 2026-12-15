@@ -1584,9 +1584,9 @@ fetchCompletionHandler:(void (^)(UIBackgroundFetchResult))completionHandler
     }
     if (!completionHandler) return;
 
-    // Chat already has a specialized sender-aware in-app banner driven by
-    // ChManager's incoming-message listener. Suppress its duplicate native
-    // foreground banner while preserving the system sound and badge.
+    // Chat has a specialized sender-aware in-app banner driven by ChManager.
+    // Its Firestore thread fetch is asynchronous, so the APNs callback must not
+    // fall back to an OS banner merely because that richer view is still loading.
     if (PPAppDelegateIsChatNotificationPayload(userInfo)) {
         NSString *threadID = PPAppDelegateChatThreadIDFromPayload(userInfo);
         BOOL isActiveConversation = threadID.length > 0 &&
@@ -1595,24 +1595,35 @@ fetchCompletionHandler:(void (^)(UIBackgroundFetchResult))completionHandler
             completionHandler(0);
             return;
         }
+
         NSString *expectedThreadID = threadID.copy;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.55 * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
-            BOOL customChatBannerVisible = [[PPInAppChatNotificationPresenter sharedPresenter]
-                isShowingChatNotificationForThreadID:expectedThreadID];
+            PPInAppChatNotificationPresenter *presenter =
+                [PPInAppChatNotificationPresenter sharedPresenter];
+            BOOL customChatBannerVisible =
+                [presenter isShowingChatNotificationForThreadID:expectedThreadID];
+
             if (customChatBannerVisible) {
                 completionHandler(UNNotificationPresentationOptionSound |
                                   UNNotificationPresentationOptionBadge);
-            } else if (@available(iOS 14.0, *)) {
-                completionHandler(UNNotificationPresentationOptionBanner |
-                                  UNNotificationPresentationOptionList |
-                                  UNNotificationPresentationOptionSound |
-                                  UNNotificationPresentationOptionBadge);
-            } else {
-                completionHandler(UNNotificationPresentationOptionAlert |
-                                  UNNotificationPresentationOptionSound |
-                                  UNNotificationPresentationOptionBadge);
+                return;
             }
+
+            // The specialized Firestore-backed banner missed its first-frame
+            // window. Render the same notification in the existing Pure Pets
+            // overlay instead of asking iOS to draw a second, native banner.
+            [presenter presentSystemNotificationWithTitle:notification.request.content.title
+                                                      body:notification.request.content.body
+                                          requestIdentifier:notification.request.identifier
+                                                   userInfo:userInfo
+                                                 completion:^(BOOL didPresentInApp) {
+                if (!didPresentInApp) {
+                    NSLog(@"[Push] Foreground chat overlay unavailable; native banner suppressed");
+                }
+                completionHandler(UNNotificationPresentationOptionSound |
+                                  UNNotificationPresentationOptionBadge);
+            }];
         });
         return;
     }
@@ -1623,25 +1634,13 @@ fetchCompletionHandler:(void (^)(UIBackgroundFetchResult))completionHandler
                            requestIdentifier:notification.request.identifier
                                     userInfo:userInfo
                                   completion:^(BOOL didPresentInApp) {
-        if (didPresentInApp) {
-            // Foreground visuals belong to the custom overlay. Background and
-            // terminated delivery remain native APNs/FCM system notifications.
-            completionHandler(UNNotificationPresentationOptionSound |
-                              UNNotificationPresentationOptionBadge);
-            return;
+        if (!didPresentInApp) {
+            // Foreground presentation is app-owned. Keep sound/badge delivery,
+            // but never replace a failed custom overlay with an OS banner.
+            NSLog(@"[Push] Foreground notification overlay unavailable; native banner suppressed");
         }
-
-        // Never swallow a push if an active scene/window cannot host the overlay.
-        if (@available(iOS 14.0, *)) {
-            completionHandler(UNNotificationPresentationOptionBanner |
-                              UNNotificationPresentationOptionList |
-                              UNNotificationPresentationOptionSound |
-                              UNNotificationPresentationOptionBadge);
-        } else {
-            completionHandler(UNNotificationPresentationOptionAlert |
-                              UNNotificationPresentationOptionSound |
-                              UNNotificationPresentationOptionBadge);
-        }
+        completionHandler(UNNotificationPresentationOptionSound |
+                          UNNotificationPresentationOptionBadge);
     }];
     return;
 }

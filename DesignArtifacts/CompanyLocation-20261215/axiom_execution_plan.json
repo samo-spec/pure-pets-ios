@@ -1,0 +1,146 @@
+{
+  "schemaVersion": 1,
+  "request": {
+    "platform": "ios",
+    "domain": "native-ui",
+    "mode": "redesign",
+    "kind": "redesign",
+    "summary": "Compact headquarters destination sheet preserving route preview and all contact callbacks",
+    "paths": [
+      "Pure Pets/MainApp/Helpers/CompanyLocationVC.m"
+    ]
+  },
+  "ownership": {
+    "valid": true,
+    "owner": "AXIOM_NATIVE",
+    "domains": [
+      "native"
+    ],
+    "nativeRequired": true,
+    "backendRequired": false,
+    "materialInventionRequired": true,
+    "readOnly": false,
+    "executionMode": "FULL_OMEGA_INVENTION",
+    "specialistSkills": [
+      "axiom",
+      "axiom-native-ux-intelligence",
+      "axiom-studio",
+      "axiom-parity",
+      "axiom-proof",
+      "axiom-creative-director",
+      "axiom-motion-director",
+      "axiom-brand-steward",
+      "axiom-visual-lab"
+    ],
+    "backendHandoff": {
+      "required": false
+    },
+    "rationale": "Native platform work is owned by AXIOM; preserve backend contracts and route any discovered server change to FIRECORE."
+  },
+  "projectRoot": "/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/Pure Pets Users IOS",
+  "projectType": [
+    "apple-native"
+  ],
+  "sourceRevision": "901d5a81ff64b21655f56e2f4a4e951ea69a3b9d",
+  "sourceSnapshot": [
+    {
+      "path": "Pure Pets.xcworkspace/contents.xcworkspacedata",
+      "sha256": "bb024936c536c1e08a7d168683addf17dc44c647fc3d9bdf74912476f7acc321",
+      "bytes": 227
+    },
+    {
+      "path": "Pure Pets/MainApp/Helpers/CompanyLocationVC.m",
+      "sha256": "a5fe471f9fb4e02388e9544745486a4c67130cf31a8a25442593080e3daea6c5",
+      "bytes": 72929
+    }
+  ],
+  "sourceSnapshotSha256": "360a45392611316c27df68856eed7f51c1cd7b4365a3246986e8088806cdeb9d",
+  "toolchains": {
+    "xcode": {
+      "target": "Pure Pets.xcworkspace",
+      "targetFlag": "-workspace",
+      "scheme": "Pure Pets",
+      "derivedData": "Xcode default DerivedData only",
+      "simulatorAllowed": false,
+      "physicalDeviceId": null,
+      "mode": "USER_OWNED_GUI",
+      "sourceReviewAllowed": true,
+      "nativeExecution": "NOT_RUN",
+      "destination": "Connected physical device only",
+      "cliAllowed": false
+    }
+  },
+  "commands": [],
+  "phases": [
+    {
+      "id": "inspect",
+      "owner": "AXIOM",
+      "purpose": "Snapshot the exact target, current revision, source owners and preserved behavior."
+    },
+    {
+      "id": "creative-invention",
+      "owner": "AXIOM",
+      "purpose": "Run bounded OMEGA exploration, divergent concepts, visual comparison and synthesis."
+    },
+    {
+      "id": "native-architecture",
+      "owner": "AXIOM",
+      "purpose": "Resolve native state, navigation, accessibility, RTL, motion and integration ownership."
+    },
+    {
+      "id": "native-implementation",
+      "owner": "AXIOM",
+      "purpose": "Implement the approved native scope against the frozen backend contract."
+    },
+    {
+      "id": "build-test",
+      "owner": "EXECUTION",
+      "purpose": "Run the exact target toolchain, build, focused tests and relevant regression suite."
+    },
+    {
+      "id": "native-verification",
+      "owner": "AXIOM",
+      "purpose": "Verify compile, runtime, accessibility, RTL, motion, performance and preserved journeys."
+    },
+    {
+      "id": "independent-review",
+      "owner": "AXIOM-PROOF",
+      "purpose": "Review actual changed source and execution evidence; keep unavailable evidence unverified."
+    },
+    {
+      "id": "handoff",
+      "owner": "AXIOM",
+      "purpose": "Report changed files, exact commands, logs, test results, remaining blockers and rollback."
+    }
+  ],
+  "requiredRoles": [],
+  "warnings": [
+    "Xcode is user-owned. Preserve unverified build and device status. No CLI, simulator, parallel session or cleanup."
+  ],
+  "blockers": [
+    "Native execution requires the user-owned Xcode GUI. Source review can proceed."
+  ],
+  "handoff": {
+    "required": false
+  },
+  "planDigest": "e6d40414dcb4b9bcc4d2fc25857b973c3b6a7c2724eb64e808ce6ee25f0d333a",
+  "valid": false,
+  "readyToExecute": false,
+  "status": "BLOCKED/UNVERIFIED",
+  "implementationAuthorized": false,
+  "targetCertified": false,
+  "productionEligible": false,
+  "readOnly": true,
+  "executionPolicy": {
+    "commandsAreArgv": true,
+    "preflightMustPassBeforeBuild": true,
+    "shellInterpolation": false,
+    "automaticExecution": false,
+    "dependencyInstallation": false,
+    "deploymentCommands": false,
+    "defaultDerivedDataOnly": true,
+    "productionMutation": false
+  },
+  "proofBoundary": "This is a source/configuration-aware execution plan, not a command execution receipt, build pass, target certification or production authorization.",
+  "errors": []
+}

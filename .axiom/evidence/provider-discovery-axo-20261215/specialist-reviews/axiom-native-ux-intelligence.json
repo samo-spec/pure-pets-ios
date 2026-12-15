@@ -1,0 +1,103 @@
+{
+  "specialistId": "axiom-native-ux-intelligence",
+  "requestSha256": "7d3849429f7548ca8e2ab2c7f983365755c489d56b2a89976c8b603fe221d9f8",
+  "criteria": [
+    {
+      "id": "task-navigation",
+      "passed": true,
+      "observation": "Home route, UIKit navigation owner, store owner and data-bridge owner were traced from source.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "async-recovery",
+      "passed": false,
+      "observation": "Slow, offline, cancellation, stale callback and retry behavior have not been exercised on device.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "focus-ime",
+      "passed": false,
+      "observation": "Keyboard, focus restoration and hardware keyboard behavior are not runtime-verified.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "assistive-technology",
+      "passed": false,
+      "observation": "VoiceOver, Voice Control, Switch Control, AX5 and RTL mixed-script behavior have not been tested.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "adaptive-rtl",
+      "passed": false,
+      "observation": "Compact/regular, iPad multitasking and dynamic type reflow have not been captured.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    }
+  ],
+  "openDefects": [
+    {
+      "criterionId": "async-recovery",
+      "severity": "blocking",
+      "reason": "Slow, offline, cancellation, stale callback and retry behavior have not been exercised on device."
+    },
+    {
+      "criterionId": "focus-ime",
+      "severity": "blocking",
+      "reason": "Keyboard, focus restoration and hardware keyboard behavior are not runtime-verified."
+    },
+    {
+      "criterionId": "assistive-technology",
+      "severity": "blocking",
+      "reason": "VoiceOver, Voice Control, Switch Control, AX5 and RTL mixed-script behavior have not been tested."
+    },
+    {
+      "criterionId": "adaptive-rtl",
+      "severity": "blocking",
+      "reason": "Compact/regular, iPad multitasking and dynamic type reflow have not been captured."
+    }
+  ]
+}

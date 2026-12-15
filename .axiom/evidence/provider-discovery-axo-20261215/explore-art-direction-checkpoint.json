@@ -1,0 +1,211 @@
+{
+  "checkpoint": {
+    "request": {
+      "target": "Pure Pets Users iOS — PPProviderCompaniesScreen (supplier/provider discovery)",
+      "domain": "Consumer pet marketplace provider discovery",
+      "purpose": "Help pet owners discover relevant, trustworthy provider storefronts by pet category and quickly inspect the right provider catalogue.",
+      "primaryOutcome": "Find a relevant provider and open that provider's existing storefront without losing category, search, sort, navigation or data behavior.",
+      "platform": "ios",
+      "mode": "redesign",
+      "kind": "redesign",
+      "profile": "OMEGA",
+      "risk": "medium",
+      "uncertainty": "high",
+      "budgetMinutes": 60,
+      "constraints": [
+        "Redesign all discovery-screen views and supporting chrome around the provider results.",
+        "Do not modify the existing provider results LazyVGrid/collection region or PPProviderCompanySwiftUICard cells; preserve them byte-for-byte.",
+        "Keep PPProviderCompaniesStore as the only owner of search, category selection, sort mode, compact layout, favorites, loading phase and provider records.",
+        "Keep PPProviderStorefrontDataBridge as the only provider-data fetch/hydration boundary.",
+        "Preserve ProviderCompaniesListVC entry routing and PPProviderStorefrontProductsViewController destination routing.",
+        "Preserve category-specific marketplace and pharmacy behavior.",
+        "Use existing Pure Pets semantic tokens and Beiruti typography; do not invent colors, fonts or logos.",
+        "Arabic is first-class RTL; English remains LTR; mixed-script names and identifiers must remain readable.",
+        "Support Dynamic Type through AX5, VoiceOver, increased contrast, dark mode, Reduce Transparency and Reduce Motion.",
+        "No backend, Firebase, security-rule, index, permission, schema or dependency changes.",
+        "Do not trigger Xcode build, test, run, install, launch or compile-triggering previews; the user owns the Xcode GUI session on the connected physical device."
+      ],
+      "preservedContracts": [
+        "PPProviderCompaniesStore remains the sole state owner; no duplicated search/filter/favorite/loading state.",
+        "PPProviderStorefrontDataBridge.fetchProviderRecords(categoryIdentifier:) remains the provider data source and category switch.",
+        "Provider record identity remains ownerID; the provider results LazyVGrid and PPProviderCompanySwiftUICard cells are immutable.",
+        "Existing discovery modes remain recommended, featured, topSellers and newest with their existing sort/filter semantics.",
+        "Pet browse category IDs and category alias mapping remain unchanged.",
+        "Search continues matching provider display name, about text and city text using the existing normalization.",
+        "Loading, failed, empty and filtered-no-results states remain reachable; retry and reset actions remain functional.",
+        "Home route continues pushing ProviderCompaniesListVC with category identifier/title/subtitle.",
+        "Selecting a provider continues pushing PPProviderStorefrontProductsViewController with the existing UserModel, items and category.",
+        "RootView continues deriving locale and layoutDirection from Language.currentLanguageCode().",
+        "Existing navigation-bar restoration, interactive-pop gesture and hidesBottomBarWhenPushed behavior remain unchanged.",
+        "Existing local favorite toggle semantics remain unchanged.",
+        "No server-side contract is changed or inferred."
+      ],
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ],
+      "capabilities": {
+        "modelReasoning": true,
+        "imageInspection": true,
+        "renderer": false,
+        "nativeBuild": false,
+        "deviceRuntime": false
+      }
+    },
+    "host": {
+      "independentAgents": false
+    },
+    "planDigest": "69fee0a6a52034b008eacc34208f2d9750338647d161127d2b2ff0bf23b0af0f",
+    "evidenceRoot": "/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/Pure Pets Users IOS/.axiom/evidence/provider-discovery-axo-20261215",
+    "records": [
+      {
+        "phase": "inspect",
+        "planDigest": "69fee0a6a52034b008eacc34208f2d9750338647d161127d2b2ff0bf23b0af0f",
+        "modelTier": "inspection",
+        "modelConfirmedByUser": true,
+        "artifacts": [
+          {
+            "role": "source-snapshot",
+            "path": "source-snapshot.json",
+            "sha256": "8f705bfea7dd4ce4f91e874e5933e1033e51fcac960f644017e570486b5a0e65"
+          },
+          {
+            "role": "behavior-ledger",
+            "path": "behavior-ledger.json",
+            "sha256": "ef1d8d91e3f89aefcf1e881f21d39fdb16ff92a39060bd81b15fcfd86746aea4"
+          }
+        ]
+      },
+      {
+        "phase": "context",
+        "planDigest": "69fee0a6a52034b008eacc34208f2d9750338647d161127d2b2ff0bf23b0af0f",
+        "modelTier": "highest",
+        "modelConfirmedByUser": true,
+        "artifacts": [
+          {
+            "role": "context-validation",
+            "path": "context-validation.json",
+            "sha256": "831f9ee22acab2ee0b116e3c19f96cdc4a347bdb26bfcf04113adc34740bff7d"
+          },
+          {
+            "role": "acceptance-criteria",
+            "path": "acceptance-criteria.json",
+            "sha256": "b7bff3eb44e5f44a149467f037eb689add04a29fa6d634efd1a7f7ae544f22d0"
+          }
+        ]
+      },
+      {
+        "phase": "explore",
+        "planDigest": "69fee0a6a52034b008eacc34208f2d9750338647d161127d2b2ff0bf23b0af0f",
+        "modelTier": "highest",
+        "modelConfirmedByUser": true,
+        "agentMode": "sequential",
+        "fallbackReason": "The connected host exposes no independent-agent dispatch. Six distinct concept records were produced in three sequential adaptive rounds, with eight structural axes, three bounded mechanisms each, and explicit falsification tests.",
+        "artifacts": [
+          {
+            "role": "concept",
+            "path": "concepts/round-1/search-first-command-deck.json",
+            "sha256": "c1c4cfb373024ca7a929026d856ffe8caa8477930e2c04732e22fa4300d99f94",
+            "candidateId": "search-first-command-deck"
+          },
+          {
+            "role": "concept",
+            "path": "concepts/round-1/pet-first-context-atlas.json",
+            "sha256": "79ed81964ff12ab54b2daa55945b2f53e4f5c97eed4909bf4889c814126ceefe",
+            "candidateId": "pet-first-context-atlas"
+          },
+          {
+            "role": "concept",
+            "path": "concepts/round-2/refine-sheet-control-plane.json",
+            "sha256": "63fc3e291c4a441cbd7a76ff5396eac54b4fc191fabf5bf999455ed225777c9f",
+            "candidateId": "refine-sheet-control-plane"
+          },
+          {
+            "role": "concept",
+            "path": "concepts/round-2/sticky-discovery-dock.json",
+            "sha256": "541a582f68f2e2f65da5383addb75b308829651f95223fe6378973eb75466fc7",
+            "candidateId": "sticky-discovery-dock"
+          },
+          {
+            "role": "concept",
+            "path": "concepts/round-3/signal-first-directory.json",
+            "sha256": "286081a8b1228c9183fe30c669a6813438c68caf58f510520df14a13c9f18e8f",
+            "candidateId": "signal-first-directory"
+          },
+          {
+            "role": "concept",
+            "path": "concepts/round-3/collapsing-context-hero.json",
+            "sha256": "7c84d18c255577d895bc8273caec28091314f0e32569e8168dff1e9cf22b04e0",
+            "candidateId": "collapsing-context-hero"
+          }
+        ]
+      },
+      {
+        "phase": "art-direction",
+        "planDigest": "69fee0a6a52034b008eacc34208f2d9750338647d161127d2b2ff0bf23b0af0f",
+        "modelTier": "highest",
+        "modelConfirmedByUser": true,
+        "artifacts": [
+          {
+            "role": "art-direction",
+            "path": "art-direction.json",
+            "sha256": "1b2f47101aa51799ea40a58dcbdf12cf539a019902e818a4e959a481f4bf4fe0"
+          }
+        ]
+      }
+    ],
+    "currentModelTier": "highest",
+    "modelConfirmedByUser": true
+  },
+  "result": {
+    "valid": true,
+    "status": "NEXT_PHASE_READY",
+    "planDigest": "69fee0a6a52034b008eacc34208f2d9750338647d161127d2b2ff0bf23b0af0f",
+    "requestDigest": "7d3849429f7548ca8e2ab2c7f983365755c489d56b2a89976c8b603fe221d9f8",
+    "verifiedRecords": 4,
+    "verifiedArtifacts": 11,
+    "candidateIds": [
+      "collapsing-context-hero",
+      "pet-first-context-atlas",
+      "refine-sheet-control-plane",
+      "search-first-command-deck",
+      "signal-first-directory",
+      "sticky-discovery-dock"
+    ],
+    "conceptDigests": {
+      "search-first-command-deck": "65ae8043a6a9d709fd152e860061d0a5ca4dff246a9302a6c97e7b6f2ea4fa25",
+      "pet-first-context-atlas": "6dfa91c9ff3658993575f9fa119e8fb4647623602b52ead729faf1e2150700ba",
+      "refine-sheet-control-plane": "a698df62ee7a62d5793e89a6c7295f6c1f99bb91180695b7a7d585f9f12627b6",
+      "sticky-discovery-dock": "e2fa05346a5ef1a929fc8020f793734430e30418b561d991fa76ac3dc391e0aa",
+      "signal-first-directory": "051ec40b7d7fed3b17d7b4bdb039ded1a71f1c8550d095af306429e5fa10f41a",
+      "collapsing-context-hero": "cada80e7f95529d675a98298e79e81be731e2cebd58245a9d936f2c7701574a0"
+    },
+    "material": true,
+    "similarPrototypes": [],
+    "nextPhase": {
+      "id": "prototype",
+      "tier": "highest",
+      "purpose": "Render every competing concept at a common viewport; compare actual images before writing production source.",
+      "required": {
+        "prototype": 6
+      },
+      "agent": false
+    },
+    "modelSwitchRequired": false,
+    "readyForImplementationReview": false,
+    "declaredAgentMode": "sequential",
+    "agentIndependenceVerified": false,
+    "modelIdentityVerified": false,
+    "targetCertified": false,
+    "implementationAuthorized": false,
+    "readOnly": true,
+    "errors": [],
+    "proofBoundary": "Current artifact hashes and structural workflow records only. Independent signed native proof and authorization remain separate."
+  }
+}

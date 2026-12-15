@@ -30,7 +30,6 @@
 @import FirebaseFunctions;
 
 static NSString * const PPMissionBridgeErrorDomain = @"com.purepets.order-mission-control";
-static NSString * const PPMissionSupportPhoneNumber = @"+97459997720";
 static NSTimeInterval const PPMissionAuthorityTimeout = 15.0;
 
 static NSString *PPMissionSafeString(id value)
@@ -2257,19 +2256,6 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
     }
     [ChManager.sharedManager openSupportChatFromController:viewController
                                       initialInquiryDraft:initialInquiry ?: @""];
-}
-
-- (void)requestSupportCallFromViewController:(UIViewController *)viewController
-{
-    NSString *digits = [PPMissionSupportPhoneNumber stringByReplacingOccurrencesOfString:@"+" withString:@""];
-    NSURL *URL = [NSURL URLWithString:[NSString stringWithFormat:@"telprompt://%@", digits]];
-    if (URL && [UIApplication.sharedApplication canOpenURL:URL]) {
-        [UIApplication.sharedApplication openURL:URL options:@{} completionHandler:nil];
-        return;
-    }
-    [PPAlertHelper showErrorIn:viewController
-                         title:kLang(@"order_support_request_call")
-                      subtitle:kLang(@"order_mission_call_unavailable")];
 }
 
 @end

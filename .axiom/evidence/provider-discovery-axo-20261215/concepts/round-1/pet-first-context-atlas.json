@@ -1,0 +1,280 @@
+{
+  "id": "pet-first-context-atlas",
+  "name": "Pet-first context atlas",
+  "round": 1,
+  "hypothesis": "Pet species is the most reliable starting context for many pet owners, so making the selected pet type the dominant navigation anchor should reduce irrelevant provider scanning.",
+  "invention": {
+    "hypothesis": "Pet species is the most reliable starting context for many pet owners, so making the selected pet type the dominant navigation anchor should reduce irrelevant provider scanning.",
+    "counterfactual": "Treat the pet category as the first decision, not a secondary filter: the heading and category rail form one context selector; provider search and sort become tools for the selected pet context.",
+    "crossDomainTransfer": "Borrow the context-first taxonomy from specialist service directories, where users first identify the domain they belong to. It stops working when a household has multiple pet types or the user wants a provider that serves several species.",
+    "falsificationTest": "Compare pet-type-first and search-first paths for multi-pet households and users seeking a provider for more than one species. Reject if the selected category is mistaken for a permanent profile choice or is difficult to clear.",
+    "mechanisms": [
+      {
+        "id": "species-first-selector",
+        "userBenefit": "Makes the pet type the explicit first decision and reduces irrelevant provider scanning.",
+        "nativePrimitive": "SwiftUI horizontal category rail with Buttons and selected traits",
+        "integrationSeam": "Promote the existing PPProviderBrowseCategoryRail above search without changing its data mapping.",
+        "stateOwner": "PPProviderCompaniesStore.selectedBrowseCategoryID remains the sole category state.",
+        "navigationOwner": "ProviderCompaniesViewController remains the UIKit navigation owner.",
+        "availability": "Existing category rail is iOS 15-compatible.",
+        "fallback": "Keep an explicit all-pets option and existing toggle-to-clear behavior.",
+        "validation": "Test cat/dog/bird/fish/small-pet selection, alias mapping, all-pets recovery and RTL.",
+        "sourceEvidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      },
+      {
+        "id": "context-echo-heading",
+        "userBenefit": "Makes the active species filter visible after the customer scrolls past the category rail.",
+        "nativePrimitive": "SwiftUI localized Text derived from the existing category title key",
+        "integrationSeam": "Results section heading reads the existing selected category title key from store state.",
+        "stateOwner": "PPProviderCompaniesStore.selectedBrowseCategoryID remains the sole context state.",
+        "navigationOwner": "ProviderCompaniesViewController remains the UIKit navigation owner.",
+        "availability": "Uses existing localization keys and category model; no API extension.",
+        "fallback": "When no category is selected, restore the current generic providers heading.",
+        "validation": "Verify Arabic/English title changes and no false implication of a saved pet profile.",
+        "sourceEvidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      },
+      {
+        "id": "independent-context-reset",
+        "userBenefit": "Lets users return to all providers without clearing their query or chosen sort mode.",
+        "nativePrimitive": "SwiftUI Button with accessibility label and selected context summary",
+        "integrationSeam": "Place a clear-category action adjacent to the active context summary.",
+        "stateOwner": "PPProviderCompaniesStore.selectedBrowseCategoryID remains the sole category state.",
+        "navigationOwner": "ProviderCompaniesViewController remains the UIKit navigation owner.",
+        "availability": "Native Button available on iOS 15.0.",
+        "fallback": "Hide the action when no category is active; use the existing nil selection semantics.",
+        "validation": "Verify the action clears only category state and does not mutate search or discovery mode.",
+        "sourceEvidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      }
+    ],
+    "feasibility": {
+      "status": "feasible",
+      "deploymentCompatibility": "Uses existing SwiftUI and localization APIs supported by iOS 15.0.",
+      "performance": "No extra data fetch or provider-card work; only the visible header changes with store state.",
+      "stateAndConcurrency": "All category state remains in PPProviderCompaniesStore.",
+      "accessibilityAndRtl": "The category context must be announced and remain visible without color-only cues; runtime required.",
+      "rollback": "Revert the category-first composition and heading; store and grid are unchanged."
+    }
+  },
+  "signature": {
+    "taskModel": "Pet-context-first discovery for shoppers who begin with the animal they are buying for",
+    "topology": "Pet context headline and species selector precede search and sort, with the results section explicitly echoing the active context",
+    "interaction": "Selecting a species updates the same store-owned result set and the visible context label; selecting it again clears the context",
+    "recovery": "A visible all-pets/clear-context path restores the complete directory without resetting unrelated search or sort state"
+  },
+  "structuralSignature": {
+    "informationTopology": "Marketplace title and pet-context rail first; the active species is echoed in the results heading; search and one mode rail follow.",
+    "dominantRegion": "The pet-category selector and its active context form the main orientation anchor.",
+    "navigationFocusModel": "Pet-type-first for customers who know which animal they are shopping for but not the provider.",
+    "disclosureStrategy": "Keep all available pet categories visible in one horizontal rail; expose search and sort as direct secondary controls.",
+    "signatureInteraction": "Selecting a species changes the result set and its heading context; selecting the active species clears the filter.",
+    "motionModel": "A source-token selection indicator transition confirms the active pet context; no decorative motion.",
+    "stateRecoveryModel": "A visible All Pets/clear-context action returns to the full directory without clearing search or sort.",
+    "adaptationModel": "The pet rail scrolls horizontally with accessible labels; long category names wrap or use content sizing rather than truncation."
+  },
+  "journey": {
+    "conceptId": "pet-first-context-atlas",
+    "nodes": [
+      {
+        "id": "entry",
+        "role": "entry",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "pet-context",
+        "role": "context",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "search",
+        "role": "task",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "results",
+        "role": "detail",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "open",
+        "role": "action",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "storefront",
+        "role": "completion",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "all-pets",
+        "role": "recovery",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "from": "entry",
+        "to": "pet-context",
+        "type": "progress"
+      },
+      {
+        "from": "pet-context",
+        "to": "search",
+        "type": "progress"
+      },
+      {
+        "from": "search",
+        "to": "results",
+        "type": "progress"
+      },
+      {
+        "from": "results",
+        "to": "open",
+        "type": "progress"
+      },
+      {
+        "from": "open",
+        "to": "storefront",
+        "type": "success"
+      },
+      {
+        "from": "results",
+        "to": "all-pets",
+        "type": "back"
+      },
+      {
+        "from": "all-pets",
+        "to": "pet-context",
+        "type": "retry"
+      }
+    ]
+  },
+  "sourceEvidenceIds": [
+    "provider-screen-source",
+    "provider-data-bridge-header",
+    "provider-data-bridge-implementation",
+    "provider-home-route",
+    "provider-design-tokens",
+    "provider-design-system",
+    "provider-ar-localization",
+    "provider-en-localization"
+  ],
+  "scope": {
+    "immutable": "provider LazyVGrid and PPProviderCompanySwiftUICard",
+    "stateOwner": "PPProviderCompaniesStore",
+    "dataOwner": "PPProviderStorefrontDataBridge",
+    "navigationOwner": "ProviderCompaniesViewController",
+    "backendChanges": false
+  },
+  "risk": "The category selector must not be presented as a saved pet profile; it is only a temporary directory filter.",
+  "renderStatus": "NOT_RENDERED — native renderer and physical-device capture are unavailable",
+  "selectionStatus": "UNSELECTED — concept text is not sufficient for OMEGA selection",
+  "composition": "A species-first directory header uses the pet context as the anchor, followed by search and one compact mode control.",
+  "artDirection": "Pet-specific editorial identity without adding promotional cards or inventing provider metadata.",
+  "interaction": "The pet category is selected first; search and discovery mode refine the same source-owned list.",
+  "colorMaterial": "Selected pet context uses ppPrimary sparingly; inactive categories stay neutral on ppSurface.",
+  "antiGenericity": {
+    "productSpecificSignals": [
+      "The category filter is pet-species context, not a generic product taxonomy.",
+      "The search contract is provider display name, about text and city only.",
+      "Featured means verified-only and Most Products means productCount; neither is a sales-rank claim.",
+      "Provider result cards and their catalogue media remain immutable."
+    ],
+    "transplantTest": "Would this mechanism still make sense in a generic shopping app with no pet taxonomy or provider storefront model? If yes, identify the Pure Pets-specific benefit before keeping it."
+  }
+}

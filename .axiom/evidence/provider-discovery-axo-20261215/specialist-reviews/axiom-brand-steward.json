@@ -1,0 +1,98 @@
+{
+  "specialistId": "axiom-brand-steward",
+  "requestSha256": "7d3849429f7548ca8e2ab2c7f983365755c489d56b2a89976c8b603fe221d9f8",
+  "criteria": [
+    {
+      "id": "token-provenance",
+      "passed": true,
+      "observation": "Semantic roles are mapped to ppPrimary, ppPressedAction, ppPremiumAccent, ppBackground, ppSurface, ppTextPrimary and ppTextSecondary.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "contrast-states",
+      "passed": false,
+      "observation": "Light/dark/increased-contrast candidate pixels and measured contrast have not been captured.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "type-locale",
+      "passed": false,
+      "observation": "Arabic and English localization sources exist, but rendered Beiruti shaping and mixed-script typography remain unverified.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "asset-authority",
+      "passed": true,
+      "observation": "No new logo or reconstructed brand mark is introduced in the proposed scope.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "cross-screen-identity",
+      "passed": false,
+      "observation": "Adjacent screen identity and cross-screen token consistency were not visually compared.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    }
+  ],
+  "openDefects": [
+    {
+      "criterionId": "contrast-states",
+      "severity": "blocking",
+      "reason": "Light/dark/increased-contrast candidate pixels and measured contrast have not been captured."
+    },
+    {
+      "criterionId": "type-locale",
+      "severity": "blocking",
+      "reason": "Arabic and English localization sources exist, but rendered Beiruti shaping and mixed-script typography remain unverified."
+    },
+    {
+      "criterionId": "cross-screen-identity",
+      "severity": "blocking",
+      "reason": "Adjacent screen identity and cross-screen token consistency were not visually compared."
+    }
+  ]
+}

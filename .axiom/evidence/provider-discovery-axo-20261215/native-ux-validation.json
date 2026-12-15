@@ -1,0 +1,151 @@
+{
+  "valid": true,
+  "structurallyValid": true,
+  "structurallyReadyForStudio": false,
+  "readyForStudio": false,
+  "sourceEvidenceResolved": false,
+  "targetBindingVerified": false,
+  "requiresSourceResolution": true,
+  "targetCertified": false,
+  "proofBoundary": "NATIVE_UX_CONTRACT_STRUCTURE_AND_EVIDENCE_REFERENCES_ONLY",
+  "coverage": 100,
+  "sourceEvidenceCount": 8,
+  "presentDomains": [
+    "taskFrequencyRisk",
+    "navigationPresentationDismissalRestoration",
+    "ownershipAsync",
+    "focusKeyboardInput",
+    "scrollSelection",
+    "touchErgonomicsSystemGesturesSafeAreas",
+    "adaptiveReflowDynamicTypeAX5",
+    "accessibilitySemanticsFocus",
+    "rtlMixedScript",
+    "feedbackPermissionsRecovery",
+    "nativeComponentsDesignTokensDarkContrast"
+  ],
+  "blockingDomains": [
+    "taskFrequencyRisk",
+    "navigationPresentationDismissalRestoration",
+    "ownershipAsync",
+    "focusKeyboardInput",
+    "scrollSelection",
+    "touchErgonomicsSystemGesturesSafeAreas",
+    "adaptiveReflowDynamicTypeAX5",
+    "accessibilitySemanticsFocus",
+    "rtlMixedScript",
+    "feedbackPermissionsRecovery",
+    "nativeComponentsDesignTokensDarkContrast"
+  ],
+  "blockingClaims": [
+    "domains.taskFrequencyRisk.verification:unverified",
+    "domains.taskFrequencyRisk.claims.frequencyUrgencyAndContext:unknown",
+    "domains.taskFrequencyRisk.safetyChecks.dominantOutcomeIsUnambiguous:unverified",
+    "domains.taskFrequencyRisk.safetyChecks.frequencyShapesInteractionCost:unverified",
+    "domains.navigationPresentationDismissalRestoration.verification:unverified",
+    "domains.navigationPresentationDismissalRestoration.claims.deepLinkAndRestorationContinuity:unknown",
+    "domains.navigationPresentationDismissalRestoration.safetyChecks.systemBackAndDismissalPreserved:unverified",
+    "domains.navigationPresentationDismissalRestoration.safetyChecks.restorationPathDefined:unverified",
+    "domains.ownershipAsync.verification:unverified",
+    "domains.ownershipAsync.safetyChecks.cancellationAndLifecycleStopDefined:unverified",
+    "domains.ownershipAsync.safetyChecks.repeatedInputIsSafe:unverified",
+    "domains.focusKeyboardInput.verification:unverified",
+    "domains.focusKeyboardInput.claims.keyboardAvoidanceSubmitAndDismissal:unknown",
+    "domains.focusKeyboardInput.claims.errorAndPresentationFocusRestoration:unknown",
+    "domains.focusKeyboardInput.claims.touchKeyboardVoiceAndSwitchPaths:unknown",
+    "domains.focusKeyboardInput.safetyChecks.focusOrderDefined:unverified",
+    "domains.focusKeyboardInput.safetyChecks.keyboardDoesNotObscureActions:unverified",
+    "domains.focusKeyboardInput.safetyChecks.errorFocusAndReturnFocusDefined:unverified",
+    "domains.focusKeyboardInput.safetyChecks.alternateInputPathAvailable:unverified",
+    "domains.scrollSelection.verification:unverified",
+    "domains.scrollSelection.claims.refreshLanguageAndRestorationContinuity:unknown",
+    "domains.scrollSelection.safetyChecks.scrollContinuityDefined:unverified",
+    "domains.scrollSelection.safetyChecks.selectionRestorable:unverified",
+    "domains.touchErgonomicsSystemGesturesSafeAreas.verification:unverified",
+    "domains.adaptiveReflowDynamicTypeAX5.verification:unverified",
+    "domains.adaptiveReflowDynamicTypeAX5.claims.dynamicTypeThroughAX5:unknown",
+    "domains.adaptiveReflowDynamicTypeAX5.claims.longContentKeyboardAndOrientation:unknown",
+    "domains.adaptiveReflowDynamicTypeAX5.safetyChecks.reflowsWithoutClippingOrOverlap:unverified",
+    "domains.adaptiveReflowDynamicTypeAX5.safetyChecks.ax5ActionsRemainReachable:unverified",
+    "domains.adaptiveReflowDynamicTypeAX5.safetyChecks.longContentRemainsOperable:unverified",
+    "domains.adaptiveReflowDynamicTypeAX5.safetyChecks.orientationAndMultitaskingCovered:unverified",
+    "domains.accessibilitySemanticsFocus.verification:unverified",
+    "domains.accessibilitySemanticsFocus.claims.focusAnnouncementsErrorsAndRecovery:unknown",
+    "domains.accessibilitySemanticsFocus.claims.voiceControlSwitchControlKeyboardAndNonColor:unknown",
+    "domains.accessibilitySemanticsFocus.safetyChecks.readingOrderIsIntentional:unverified",
+    "domains.accessibilitySemanticsFocus.safetyChecks.accessibilityFocusRestorationDefined:unverified",
+    "domains.accessibilitySemanticsFocus.safetyChecks.alternateInputsRemainReachable:unverified",
+    "domains.rtlMixedScript.verification:unverified",
+    "domains.rtlMixedScript.claims.mixedScriptIsolationAndLocaleFormatting:unknown",
+    "domains.rtlMixedScript.claims.directionalSymbolsGesturesAndMotion:unknown",
+    "domains.rtlMixedScript.claims.liveLanguageChangeAndStateContinuity:unknown",
+    "domains.rtlMixedScript.safetyChecks.mixedScriptContentProtected:unverified",
+    "domains.rtlMixedScript.safetyChecks.directionalAssetsAndTransitionsReviewed:unverified",
+    "domains.rtlMixedScript.safetyChecks.rtlAndLtrTaskParity:unverified",
+    "domains.feedbackPermissionsRecovery.verification:unverified",
+    "domains.feedbackPermissionsRecovery.safetyChecks.errorsHaveReachableRecovery:unverified",
+    "domains.nativeComponentsDesignTokensDarkContrast.verification:unverified",
+    "domains.nativeComponentsDesignTokensDarkContrast.claims.materialsReduceTransparencyAndAppearanceFallbacks:unknown",
+    "domains.nativeComponentsDesignTokensDarkContrast.safetyChecks.darkModeIsCovered:unverified",
+    "domains.nativeComponentsDesignTokensDarkContrast.safetyChecks.reduceTransparencyFallbackIsCovered:unverified"
+  ],
+  "unresolvedEvidenceIds": [],
+  "domainResults": {
+    "taskFrequencyRisk": {
+      "applicability": "applicable",
+      "structurallyComplete": true,
+      "blocking": true
+    },
+    "navigationPresentationDismissalRestoration": {
+      "applicability": "applicable",
+      "structurallyComplete": true,
+      "blocking": true
+    },
+    "ownershipAsync": {
+      "applicability": "applicable",
+      "structurallyComplete": true,
+      "blocking": true
+    },
+    "focusKeyboardInput": {
+      "applicability": "applicable",
+      "structurallyComplete": true,
+      "blocking": true
+    },
+    "scrollSelection": {
+      "applicability": "applicable",
+      "structurallyComplete": true,
+      "blocking": true
+    },
+    "touchErgonomicsSystemGesturesSafeAreas": {
+      "applicability": "applicable",
+      "structurallyComplete": true,
+      "blocking": true
+    },
+    "adaptiveReflowDynamicTypeAX5": {
+      "applicability": "applicable",
+      "structurallyComplete": true,
+      "blocking": true
+    },
+    "accessibilitySemanticsFocus": {
+      "applicability": "applicable",
+      "structurallyComplete": true,
+      "blocking": true
+    },
+    "rtlMixedScript": {
+      "applicability": "applicable",
+      "structurallyComplete": true,
+      "blocking": true
+    },
+    "feedbackPermissionsRecovery": {
+      "applicability": "applicable",
+      "structurallyComplete": true,
+      "blocking": true
+    },
+    "nativeComponentsDesignTokensDarkContrast": {
+      "applicability": "applicable",
+      "structurallyComplete": true,
+      "blocking": true
+    }
+  },
+  "errors": [],
+  "readOnly": true
+}

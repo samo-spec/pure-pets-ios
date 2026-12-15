@@ -31,7 +31,6 @@ static NSString * const kOrderHistoryCellID = @"OrderCell";
 static NSInteger const kOrderHistoryPageSize = 12;
 static CGFloat const kOrderHistoryEstimatedRowHeight = 132.0;
 static CGFloat const kOrderHistoryContentBottomInset = 132.0;
-//static NSString * const kOrderSupportPhoneNumber = @"+97459997720";
 
 static NSString * const kOrderHistoryFilterAll = @"all";
 static NSString * const kOrderHistoryFilterPending = @"pending";
@@ -2315,13 +2314,6 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
                                alertControllerWithTitle:kLang(@"cart_support_menu_title")
                                message:nil
                                preferredStyle:UIAlertControllerStyleActionSheet];
-
-    UIAlertAction *callAction = [UIAlertAction actionWithTitle:kLang(@"order_support_request_call")
-                                                         style:UIAlertActionStyleDefault
-                                                       handler:^(__unused UIAlertAction * _Nonnull action) {
-        [AppClasses callPhoneNumber:kOrderSupportPhoneNumber fromViewController:self];
-    }];
-    [menu addAction:callAction];
 
     UIAlertAction *chatAction = [UIAlertAction actionWithTitle:kLang(@"cart_support_chat")
                                                          style:UIAlertActionStyleDefault

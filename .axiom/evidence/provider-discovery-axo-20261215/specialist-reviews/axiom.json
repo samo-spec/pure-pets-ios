@@ -1,0 +1,93 @@
+{
+  "specialistId": "axiom",
+  "requestSha256": "7d3849429f7548ca8e2ab2c7f983365755c489d56b2a89976c8b603fe221d9f8",
+  "criteria": [
+    {
+      "id": "scope-ownership",
+      "passed": true,
+      "observation": "Scope is restricted to provider discovery chrome; the result grid and provider cells are explicitly immutable.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "source-baseline",
+      "passed": true,
+      "observation": "The current source revision, screen owner, store, data bridge and UIKit route were captured with SHA-256 evidence.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "omega-plan",
+      "passed": true,
+      "observation": "OMEGA plan requires six structurally different concepts across three adaptive rounds.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "defect-convergence",
+      "passed": false,
+      "observation": "No native candidate renders or independent comparison exist, so convergence and a selected winner cannot be proven.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "handoff",
+      "passed": false,
+      "observation": "Implementation and native validation have not occurred; final delivery handoff remains blocked at prototype.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    }
+  ],
+  "openDefects": [
+    {
+      "criterionId": "defect-convergence",
+      "severity": "blocking",
+      "reason": "No native candidate renders or independent comparison exist, so convergence and a selected winner cannot be proven."
+    },
+    {
+      "criterionId": "handoff",
+      "severity": "blocking",
+      "reason": "Implementation and native validation have not occurred; final delivery handoff remains blocked at prototype."
+    }
+  ]
+}

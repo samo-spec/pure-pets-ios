@@ -1,0 +1,44 @@
+[
+  {
+    "id": "c1",
+    "name": "Destination card",
+    "round": 1,
+    "mechanism": "One flat destination card, paired directions/preview, direct phone row and support/share. Recenter remains on the map.",
+    "cost": "Preview shares the action row and must stack at larger text sizes."
+  },
+  {
+    "id": "c2",
+    "name": "Visit checklist",
+    "round": 1,
+    "mechanism": "A sequential visit flow with full-width directions followed by explicit preview guidance and contacts.",
+    "cost": "Extra route explanation and full-width buttons consume more map height."
+  },
+  {
+    "id": "c3",
+    "name": "Expandable contact drawer",
+    "round": 2,
+    "mechanism": "Destination and primary directions always visible. Details expands into route preview and contact controls.",
+    "cost": "A second disclosure delays preview and support. Multiple visual layers separate related controls."
+  },
+  {
+    "id": "c4",
+    "name": "Route/contact switcher",
+    "round": 2,
+    "mechanism": "A route and contact segmented panel changes the content below the fixed destination and directions action.",
+    "cost": "Contact path needs an extra tap and its phone number disappears from the initial view."
+  },
+  {
+    "id": "c5",
+    "name": "Two map anchors",
+    "round": 3,
+    "mechanism": "Destination is a top map banner. Directions, preview and contacts stay in a separate bottom action dock.",
+    "cost": "Two widely separated reading regions compete with the map marker and map remains obstructed at both ends."
+  },
+  {
+    "id": "c6",
+    "name": "Action directory",
+    "round": 3,
+    "mechanism": "Flat two-column destination tools above a full-width directions action. Recenter on map.",
+    "cost": "Grid equalizes preview and support while the phone value must be additionally disclosed."
+  }
+]

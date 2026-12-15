@@ -4,6 +4,62 @@ import XCTest
 
 @MainActor
 final class PPMarketplaceDataViewTests: XCTestCase {
+    func testAccessoryImageItemsKeepLegacyImagesWhenMetadataIsPartial() {
+        let imageURL = "https://example.test/legacy-image.jpg"
+        let videoURL = "https://example.test/item.mp4"
+        let posterURL = "https://example.test/item-poster.jpg"
+        let accessory = PetAccessory()
+        accessory.imageURLsArray = [imageURL, videoURL]
+        accessory.imageMeta = [[
+            "media_type": "video",
+            "url": videoURL,
+            "video_url": videoURL,
+            "thumbnail_url": posterURL,
+        ]]
+
+        let items = accessory.imageItems
+        XCTAssertEqual(items.count, 2)
+        XCTAssertTrue(items[0].isVideoMedia)
+        XCTAssertEqual(items[0].url, posterURL)
+        XCTAssertEqual(items[0].videoURL, videoURL)
+        XCTAssertEqual(items[1].url, imageURL)
+        XCTAssertFalse(items[1].isVideoMedia)
+    }
+
+    func testAccessoryImageItemsKeepVideoMetadataBeyondImageURLProjection() {
+        let imageURL = "https://example.test/item.jpg"
+        let videoURL = "https://example.test/item.mp4"
+        let posterURL = "https://example.test/item-poster.jpg"
+        let accessory = PetAccessory()
+        accessory.imageURLsArray = [imageURL]
+        accessory.imageMeta = [
+            ["media_type": "image", "url": imageURL, "width": 1200, "height": 1200],
+            [
+                "media_type": "video",
+                "url": videoURL,
+                "video_url": videoURL,
+                "thumbnail_url": posterURL,
+                "thumbnail_width": 900,
+                "thumbnail_height": 1600,
+                "duration": 12.5,
+                "content_type": "video/mp4",
+            ],
+        ]
+
+        let items = accessory.imageItems
+        XCTAssertEqual(items.count, 2)
+        XCTAssertEqual(items[0].url, imageURL)
+        XCTAssertTrue(items[1].isVideoMedia)
+        XCTAssertEqual(items[1].url, posterURL)
+        XCTAssertEqual(items[1].videoURL, videoURL)
+
+        let viewerItems = PPAccessoryViewerMediaItem.items(from: accessory)
+        XCTAssertEqual(viewerItems.count, 2)
+        XCTAssertEqual(viewerItems[1].imageURL, posterURL)
+        XCTAssertEqual(viewerItems[1].videoURL, videoURL)
+        XCTAssertTrue(viewerItems[1].isVideo)
+    }
+
     func testCategoryDraftFiltersSubkindsByMainKind() {
         let fixture = makeFixture()
         let store = PPMarketplaceDataViewStore(bridge: fixture.bridge)

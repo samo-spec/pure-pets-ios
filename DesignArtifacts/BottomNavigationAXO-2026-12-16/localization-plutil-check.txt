@@ -1,0 +1,2 @@
+/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/Pure Pets Users IOS/Pure Pets/ar.lproj/Localizable.strings: OK
+/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/Pure Pets Users IOS/Pure Pets/en.lproj/Localizable.strings: OK

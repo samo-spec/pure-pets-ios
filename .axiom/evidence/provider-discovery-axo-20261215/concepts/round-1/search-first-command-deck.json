@@ -1,0 +1,280 @@
+{
+  "id": "search-first-command-deck",
+  "name": "Search-first command deck",
+  "round": 1,
+  "hypothesis": "For shoppers who already know a provider or brand, making provider search the first dominant action shortens the path to a storefront while pet category and discovery mode remain one-tap refinements.",
+  "invention": {
+    "hypothesis": "For shoppers who already know a provider or brand, making provider search the first dominant action shortens the path to a storefront while pet category and discovery mode remain one-tap refinements.",
+    "counterfactual": "Invert the current pet-category-first hierarchy: move the full-width provider search directly beneath a compact context header, then place pet categories and a single discovery-mode control after it.",
+    "crossDomainTransfer": "Borrow the command-surface principle from native app launchers: one primary input, immediately visible scope, and no duplicated ways to issue the same command. It stops working if users do not know a provider name because this search only matches provider name, about text and city.",
+    "falsificationTest": "Compare first-use time-to-open for a shopper with no provider name but a known pet type. Reject if the search-first surface causes category discovery to be missed or creates more empty-result recoveries.",
+    "mechanisms": [
+      {
+        "id": "dominant-provider-search",
+        "userBenefit": "Makes known-provider discovery immediate without implying product-title search.",
+        "nativePrimitive": "SwiftUI TextField with @FocusState and native clear Button",
+        "integrationSeam": "PPProviderCompaniesScreen search chrome above the existing category and mode rails.",
+        "stateOwner": "The existing PPProviderCompaniesStore.searchQuery remains the sole query state.",
+        "navigationOwner": "ProviderCompaniesViewController remains the UIKit navigation owner.",
+        "availability": "Available at the iOS 15.0 deployment target using existing SwiftUI TextField and FocusState.",
+        "fallback": "Keep the field unfocused on entry; preserve the existing clear action and current store filter semantics.",
+        "validation": "Test keyboard appearance, name/about/city matches, clear, RTL mixed-script and AX5 reflow.",
+        "sourceEvidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      },
+      {
+        "id": "single-discovery-mode-rail",
+        "userBenefit": "Removes duplicate sort affordances while keeping all four existing modes one-tap reachable.",
+        "nativePrimitive": "SwiftUI horizontal ScrollView with semantic Buttons",
+        "integrationSeam": "Replace the duplicate search Menu plus sort rail with one source-owned discovery-mode control.",
+        "stateOwner": "PPProviderCompaniesStore.discoveryMode remains the sole mode state.",
+        "navigationOwner": "ProviderCompaniesViewController remains the UIKit navigation owner.",
+        "availability": "Available with existing SwiftUI ScrollView and Button primitives on iOS 15.0.",
+        "fallback": "Retain all four modes in a horizontally scrollable rail with readable selected text.",
+        "validation": "Verify each mode returns the same source-ordered results and the current active mode is announced.",
+        "sourceEvidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      },
+      {
+        "id": "secondary-pet-context-rail",
+        "userBenefit": "Keeps species context visible for shoppers who do not know a provider name.",
+        "nativePrimitive": "SwiftUI ScrollViewReader category Buttons",
+        "integrationSeam": "Keep the existing category rail directly after search, with no new category IDs.",
+        "stateOwner": "PPProviderCompaniesStore.selectedBrowseCategoryID remains the sole category state.",
+        "navigationOwner": "ProviderCompaniesViewController remains the UIKit navigation owner.",
+        "availability": "Existing category rail primitives are already deployed.",
+        "fallback": "Tap the selected category to clear; keep the all-providers state visible.",
+        "validation": "Verify alias mapping, toggle-to-clear, horizontal scroll and RTL direction.",
+        "sourceEvidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      }
+    ],
+    "feasibility": {
+      "status": "feasible",
+      "deploymentCompatibility": "Uses iOS 15.0 SwiftUI controls already present in the target.",
+      "performance": "No new data work or result-grid changes; search remains local over the loaded provider array.",
+      "stateAndConcurrency": "Uses existing store properties only and does not add a second owner.",
+      "accessibilityAndRtl": "Native field and buttons can preserve labels, selected traits and logical layout; runtime still required.",
+      "rollback": "Revert only the discovery chrome view composition; store, bridge, route and grid remain untouched."
+    }
+  },
+  "signature": {
+    "taskModel": "Provider-name-first discovery for shoppers who already know a shop or provider",
+    "topology": "Compact context header then dominant search, pet category rail, single discovery-mode control, results heading and immutable provider grid",
+    "interaction": "Tap-to-focus provider search with inline clear, category refinement and one source-owned sort selector",
+    "recovery": "Clear query independently, toggle selected pet category off, restore recommended mode and preserve the existing no-results reset"
+  },
+  "structuralSignature": {
+    "informationTopology": "Compact marketplace context, dominant provider search, pet category refinement, one mode selector, results count and the immutable provider grid.",
+    "dominantRegion": "The provider search surface is the first large visual anchor immediately below the compact marketplace title.",
+    "navigationFocusModel": "Search-first for customers who already know a provider name, with pet category as a visible secondary route.",
+    "disclosureStrategy": "Keep pet category and the four discovery modes visible; do not hide essential filters behind a drawer.",
+    "signatureInteraction": "Tap-to-focus provider-only search with inline clear and immediate store-owned category/mode refinement.",
+    "motionModel": "A brief source-token selection transition only; no entrance choreography or provider-cell animation.",
+    "stateRecoveryModel": "Clear query, toggle active pet category off, restore Recommended, and preserve existing no-results reset/retry.",
+    "adaptationModel": "Search wraps and grows under AX5; category and mode rails scroll horizontally rather than shrinking labels."
+  },
+  "journey": {
+    "conceptId": "search-first-command-deck",
+    "nodes": [
+      {
+        "id": "entry",
+        "role": "entry",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "search",
+        "role": "task",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "refine",
+        "role": "context",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "results",
+        "role": "detail",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "open",
+        "role": "action",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "storefront",
+        "role": "completion",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "clear",
+        "role": "recovery",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "from": "entry",
+        "to": "search",
+        "type": "progress"
+      },
+      {
+        "from": "search",
+        "to": "refine",
+        "type": "progress"
+      },
+      {
+        "from": "refine",
+        "to": "results",
+        "type": "progress"
+      },
+      {
+        "from": "results",
+        "to": "open",
+        "type": "progress"
+      },
+      {
+        "from": "open",
+        "to": "storefront",
+        "type": "success"
+      },
+      {
+        "from": "results",
+        "to": "clear",
+        "type": "back"
+      },
+      {
+        "from": "clear",
+        "to": "search",
+        "type": "retry"
+      }
+    ]
+  },
+  "sourceEvidenceIds": [
+    "provider-screen-source",
+    "provider-data-bridge-header",
+    "provider-data-bridge-implementation",
+    "provider-home-route",
+    "provider-design-tokens",
+    "provider-design-system",
+    "provider-ar-localization",
+    "provider-en-localization"
+  ],
+  "scope": {
+    "immutable": "provider LazyVGrid and PPProviderCompanySwiftUICard",
+    "stateOwner": "PPProviderCompaniesStore",
+    "dataOwner": "PPProviderStorefrontDataBridge",
+    "navigationOwner": "ProviderCompaniesViewController",
+    "backendChanges": false
+  },
+  "risk": "Search scope is narrower than a true product search; do not imply that it searches product titles or inventory.",
+  "renderStatus": "NOT_RENDERED — native renderer and physical-device capture are unavailable",
+  "selectionStatus": "UNSELECTED — concept text is not sufficient for OMEGA selection",
+  "composition": "A compact editorial header leads to a single large search control; pet context and one sort rail follow before the results heading.",
+  "artDirection": "Quiet Pure Pets surface hierarchy using semantic tokens, Beiruti type, thin boundaries and one controlled primary accent.",
+  "interaction": "Search is the primary action; pet category and sort remain visible refinements; all existing states are preserved.",
+  "colorMaterial": "Use ppBackground, ppSurface and semantic text; ppPrimary only for selected state and the search affordance.",
+  "antiGenericity": {
+    "productSpecificSignals": [
+      "The category filter is pet-species context, not a generic product taxonomy.",
+      "The search contract is provider display name, about text and city only.",
+      "Featured means verified-only and Most Products means productCount; neither is a sales-rank claim.",
+      "Provider result cards and their catalogue media remain immutable."
+    ],
+    "transplantTest": "Would this mechanism still make sense in a generic shopping app with no pet taxonomy or provider storefront model? If yes, identify the Pure Pets-specific benefit before keeping it."
+  }
+}

@@ -1,0 +1,136 @@
+{
+  "schemaVersion": "1.0",
+  "capturedAt": "2026-12-15",
+  "repository": "/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/Pure Pets Users IOS",
+  "gitHead": "901d5a81ff64b21655f56e2f4a4e951ea69a3b9d",
+  "branch": "main",
+  "workingTreeStatus": "dirty",
+  "preExistingDirtyPaths": [
+    " M MyFrames/HXPhotoPicker-master/Sources/HXPhotoPicker/Camera/Controller/CameraManager.swift",
+    " M MyFrames/PureLensPackage/Sources/PureLensCore/LensModels.swift",
+    " M Podfile",
+    " M \"Pure Pets.xcodeproj/project.pbxproj\"",
+    " M \"Pure Pets.xcodeproj/xcshareddata/xcschemes/Pure Pets UI Only.xcscheme\"",
+    " M \"Pure Pets.xcodeproj/xcshareddata/xcschemes/Pure Pets.xcscheme\"",
+    " M \"Pure Pets/MainApp/GEMENI/PPNovaChatViewController.m\"",
+    " M \"Pure Pets/MainApp/ModrenAppVC/PPDataView/PPMarketplaceDataViewComponents.swift\"",
+    " M \"Pure Pets/MainApp/ModrenAppVC/PPDataView/PPMarketplaceDataViewScreen.swift\"",
+    " M \"Pure Pets/MainApp/ModrenAppVC/PPDataView/PPMarketplaceDataViewStore.swift\"",
+    " M \"Pure Pets/MainApp/ModrenAppVC/PPDataView/PPMarketplaceFilterSheets.swift\"",
+    " M \"Pure Pets/ar.lproj/Localizable.strings\"",
+    " M \"Pure Pets/en.lproj/Localizable.strings\"",
+    "?? .axiom/"
+  ],
+  "target": "PPProviderCompaniesScreen",
+  "preservationBoundary": {
+    "immutableSourceFile": "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderCompaniesSwiftUI.swift",
+    "immutableSymbols": [
+      "PPProviderCompaniesStore",
+      "PPProviderCompaniesScreen.content",
+      "PPProviderCompanySwiftUICard",
+      "PPProviderCompaniesViewController"
+    ],
+    "immutableRegions": [
+      "PPProviderCompaniesScreen.content switch and LazyVGrid",
+      "PPProviderCompanySwiftUICard from MARK Provider atlas through its closing brace"
+    ],
+    "note": "The screen uses SwiftUI LazyVGrid, not UIKit UICollectionView. The result grid and provider card cells are the user-requested no-touch collection surface."
+  },
+  "sources": [
+    {
+      "id": "provider-screen-source",
+      "name": "PPProviderCompaniesSwiftUI.swift",
+      "kind": "source-file",
+      "locator": "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderCompaniesSwiftUI.swift [1-231;262-608;610-795;797-1031;1033-1176]",
+      "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7",
+      "bytes": 50500,
+      "snapshotPath": "source/provider-screen-source.swift",
+      "workingTreeStatus": "clean",
+      "observation": "PPProviderCompaniesStore; PPProviderCompaniesScreen; discovery chrome; browse/sort rails; immutable LazyVGrid and PPProviderCompanySwiftUICard; ProviderCompaniesViewController"
+    },
+    {
+      "id": "provider-data-bridge-header",
+      "name": "PPProviderStorefrontDataBridge.h",
+      "kind": "source-file",
+      "locator": "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderStorefrontDataBridge.h [9-55]",
+      "sha256": "436d3f5899726b53ba33a1d5277c7b0101cc9ecac6010b7f6b49add950b7e065",
+      "bytes": 2540,
+      "snapshotPath": "source/provider-data-bridge-header.h",
+      "workingTreeStatus": "clean",
+      "observation": "PPProviderStorefrontProviderRecord and PPProviderStorefrontDataBridge public API"
+    },
+    {
+      "id": "provider-data-bridge-implementation",
+      "name": "PPProviderStorefrontDataBridge.m",
+      "kind": "source-file",
+      "locator": "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderStorefrontDataBridge.m [117-300]",
+      "sha256": "c0c58fd1c222a86ea843adefdd45cc58fa261c499f706e0e2c79ab099f4cc4b9",
+      "bytes": 19131,
+      "snapshotPath": "source/provider-data-bridge-implementation.m",
+      "workingTreeStatus": "clean",
+      "observation": "provider fetch, grouping, profile hydration, partial profile error behavior and rating summaries"
+    },
+    {
+      "id": "provider-home-route",
+      "name": "PPHomeViewController.m",
+      "kind": "source-file",
+      "locator": "Pure Pets/MainApp/ModrenAppVC/PPHomeViewController.m [454-469]",
+      "sha256": "0d5ab1013b480d7c9e6256934ad2c4ac4f9b0cb34a54143836814d607be72586",
+      "bytes": 34806,
+      "snapshotPath": "source/provider-home-route.m",
+      "workingTreeStatus": "clean",
+      "observation": "pp_homeOpenProviderCategoryIdentifier:titleKey:subtitleKey: pushes ProviderCompaniesListVC"
+    },
+    {
+      "id": "provider-design-tokens",
+      "name": "PPDesignTokens.h",
+      "kind": "source-file",
+      "locator": "Pure Pets/DesignFiles/PP/PPStyles/PPDesignTokens.h [16-105]",
+      "sha256": "ea00f3c96a225f46e834f2c269abb6d9ec701e15d8606b90b41e27487a2effe9",
+      "bytes": 6565,
+      "snapshotPath": "source/provider-design-tokens.h",
+      "workingTreeStatus": "clean",
+      "observation": "spacing, corners, semantic color aliases and motion timing tokens"
+    },
+    {
+      "id": "provider-design-system",
+      "name": "PurePets-DesignSystem.swift",
+      "kind": "source-file",
+      "locator": "Pure Pets/DesignFiles/PP/PPStyles/PurePets-DesignSystem.swift [15-43;134-195;200-263]",
+      "sha256": "c3f9056dc2f3694b99c579a8642cdb07e429d62506ef53b04ac63be38e84d4fa",
+      "bytes": 62277,
+      "snapshotPath": "source/provider-design-system.swift",
+      "workingTreeStatus": "clean",
+      "observation": "SwiftUI spacing/corner tokens and canonical Pure Pets light/dark semantic palette"
+    },
+    {
+      "id": "provider-ar-localization",
+      "name": "Localizable.strings",
+      "kind": "source-file",
+      "locator": "Pure Pets/ar.lproj/Localizable.strings [3682-3735;6575-6576]",
+      "sha256": "c59120c1aa72ad217324a6bd9ce40ef0a45611fe4b41856ecd8b1ef420bb76a9",
+      "bytes": 475806,
+      "snapshotPath": "source/provider-ar-localization.strings",
+      "workingTreeStatus": "M \"Pure Pets/ar.lproj/Localizable.strings\"",
+      "observation": "Arabic provider marketplace labels, discovery modes, search, and atlas headline"
+    },
+    {
+      "id": "provider-en-localization",
+      "name": "Localizable.strings",
+      "kind": "source-file",
+      "locator": "Pure Pets/en.lproj/Localizable.strings [3706-3735;6590-6591]",
+      "sha256": "5d2548f5dc70675f76f3403dfe7dd5852a4448160cf887240dcf27ac50c031c2",
+      "bytes": 380598,
+      "snapshotPath": "source/provider-en-localization.strings",
+      "workingTreeStatus": "M \"Pure Pets/en.lproj/Localizable.strings\"",
+      "observation": "English provider marketplace labels, discovery modes, search, and atlas headline"
+    }
+  ],
+  "referenceImage": {
+    "kind": "user-provided reference screenshot",
+    "originalPath": "/mnt/data/IMG_8135.webp",
+    "sha256": "be3c33a627c914039fdce7cb40f6377442fd93b87e8ce3054ce88a8f26d2c6f9",
+    "dimensions": "710x1536",
+    "note": "Reference image only; not a host-captured current native baseline and not a candidate render."
+  }
+}

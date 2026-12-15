@@ -1,0 +1,50 @@
+{
+  "id": "pet-first-compact-atlas",
+  "name": "Pet-first Context Atlas — applied synthesis",
+  "status": "IMPLEMENTED_AND_DEVICE_TARGET_BUILD_SUCCEEDED_UNSIGNED",
+  "decision": "The user screenshot showed the previous search-first arrangement still felt like the old UI. The pet-first structure is more specific to Pure Pets: choose the animal, search for a provider, then sort the matching directory.",
+  "composition": [
+    "Native navigation header with the existing back and layout actions",
+    "Compact editorial marketplace/pharmacy hero with eyebrow, headline and supporting copy",
+    "Pet species selector with an explicit All Pets state",
+    "One dominant provider-only search field",
+    "Result heading echoes the selected species and includes the live result count",
+    "A compact native sort Menu sits in the result toolbar instead of a full-width segmented rail",
+    "Existing provider grid and cards remain unchanged"
+  ],
+  "interaction_contract": {
+    "all_pets": "ID 0 is a presentation-only alias for the store's existing nil category; no backend category was added.",
+    "species": "Selecting a species uses PPProviderCompaniesStore.selectBrowseCategory; selecting it again clears the category.",
+    "search": "Matches existing provider display name, about text and city only.",
+    "sort": "Recommended, Verified, Largest catalog and Newest remain the four existing DiscoveryMode values.",
+    "recovery": "One clearDiscovery action resets query, sort and category; retry remains store-owned."
+  },
+  "design_contract": {
+    "hierarchy": "Pet context -> search -> results and sort -> unchanged provider cards.",
+    "spacing": "Existing PPSpace tokens; compact vertical rhythm; 44pt controls.",
+    "typography": "Beiruti with Dynamic Type relative styles.",
+    "color": "Semantic ppBackground/ppSurface/ppPrimary; neutral inactive chips; brand only for selected/focused states.",
+    "motion": "Short 180ms ease-out on user selection/focus; disabled by Reduce Motion; no entrance or scroll-driven effects.",
+    "rtl": "Leading/trailing and SwiftUI semantic layout; horizontal rails remain scrollable.",
+    "performance": "No geometry preferences, timers, async image work or additional state subscriptions introduced.",
+    "reusable_cells": "PPProviderCompanySwiftUICard remains byte-for-byte unchanged.",
+    "data": "PPProviderCompaniesStore and PPProviderStorefrontDataBridge remain the state/data owners."
+  },
+  "source_files": [
+    "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderCompaniesSwiftUI.swift",
+    "Pure Pets/ar.lproj/Localizable.strings",
+    "Pure Pets/en.lproj/Localizable.strings",
+    "scripts/provider_category_underline_rail_test.py"
+  ],
+  "validation": {
+    "provider_contract_checks": "19/19 passed",
+    "localization_lint": "Arabic and English passed",
+    "swift_parse": "passed",
+    "immutable_results_renderer": "byte-for-byte unchanged",
+    "immutable_provider_card": "byte-for-byte unchanged",
+    "device_build": "generic iOS device build succeeded, exit code 0; unsigned",
+    "native_visual_qa": "pending install/launch; no simulator runtime installed",
+    "device_install": "blocked pending valid Apple Development provisioning for SAM iPhone"
+  },
+  "backend_changes": false
+}

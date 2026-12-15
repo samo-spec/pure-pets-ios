@@ -79,8 +79,6 @@ typedef void (^PPOrderMissionListResult)(NSArray<NSDictionary *> *items, NSError
 - (void)openSupportChatFromViewController:(UIViewController *)viewController
                            initialInquiry:(NSString *)initialInquiry
     NS_SWIFT_NAME(openSupportChat(from:initialInquiry:));
-- (void)requestSupportCallFromViewController:(UIViewController *)viewController
-    NS_SWIFT_NAME(requestSupportCall(from:));
 
 @end
 

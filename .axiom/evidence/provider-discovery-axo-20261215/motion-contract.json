@@ -1,0 +1,136 @@
+{
+  "schemaVersion": "8.0",
+  "mode": "redesign",
+  "decision": "reduce",
+  "trigger": {
+    "event": "The customer selects a different pet category or discovery mode in the provider directory.",
+    "modality": "touch",
+    "frequency": "occasional",
+    "estimatedUsesPerDay": 4,
+    "userInitiated": true
+  },
+  "intent": {
+    "purpose": "state-change",
+    "userBenefit": "A short selection transition confirms which pet category or discovery mode now owns the visible result set without delaying provider discovery.",
+    "causalStory": "The active indicator and selected control treatment move to the newly chosen option, so the customer can connect the tap to the updated directory.",
+    "attentionCost": "low",
+    "attentionCostRationale": "Selection is occasional and the motion is brief, localized to the control rail, and never staged across the provider cells.",
+    "spatial": true,
+    "decorative": false
+  },
+  "phases": [
+    {
+      "id": "discovery-selection",
+      "intent": "Move the selected indicator and selected control treatment to the latest store-owned selection.",
+      "owner": "PPProviderCompaniesScreen discovery-control transaction",
+      "startCondition": "A customer activates a different pet-category or discovery-mode button while the screen is visible.",
+      "completionCondition": "The indicator and selected treatment settle on the current PPProviderCompaniesStore value.",
+      "interactive": true,
+      "properties": [
+        "category indicator offset",
+        "selected segment fill",
+        "horizontal rail scroll position"
+      ]
+    }
+  ],
+  "ownership": {
+    "stateOwner": "PPProviderCompaniesStore",
+    "animationOwner": "PPProviderCompaniesScreen discovery-control transaction",
+    "singleOwner": true
+  },
+  "interaction": {
+    "interruptible": true,
+    "interruptionBehavior": "A subsequent selection retargets the current presentation to the newest store value; no intermediate state is committed separately.",
+    "reversible": true,
+    "reversalBehavior": "Selecting a different option reverses the indicator toward the new selection; tapping the active pet category clears the category filter according to the existing store contract.",
+    "cancellationBehavior": "When the screen disappears or the app backgrounds, stop the presentation transition and render the latest state without animation.",
+    "completionState": "The selected visual state, indicator position and store selection agree.",
+    "interactionDuringMotion": "All category and mode controls remain operable; VoiceOver and keyboard activation update the same store state without requiring the transition."
+  },
+  "lifecycle": {
+    "startsWhen": "A visible customer-initiated category or mode selection changes.",
+    "stopsWhen": "The short selection transition completes, the screen disappears, the app backgrounds, or Reduce Motion is enabled.",
+    "stopsOnDisappear": true,
+    "stopsOnBackground": true,
+    "staticAlternative": "Render the selected category and mode immediately with a static indicator and selected-state treatment; preserve all meaning and actions."
+  },
+  "accessibility": {
+    "reduceMotionStrategy": "static",
+    "equivalentMeaning": "Selected state remains explicit through text, shape, contrast and accessibility selected traits even when no motion runs.",
+    "liveChangeHandling": "If Reduce Motion changes while the screen is visible, finish or cancel the current transition and switch to the static selected-state presentation.",
+    "haptics": {
+      "used": true,
+      "purpose": "A light selection confirmation on direct category/mode selection.",
+      "meaningIndependent": true,
+      "fallback": "The selected state and visible label communicate the same change when haptics are unavailable or disabled."
+    },
+    "audio": {
+      "used": false,
+      "purpose": "Audio is not needed for a directory filter selection.",
+      "meaningIndependent": true,
+      "fallback": "No audio cue; visual and accessibility state remain complete."
+    }
+  },
+  "mechanics": {
+    "mechanism": "swiftui-with-animation",
+    "valueScope": [
+      "category indicator offset",
+      "selected segment fill",
+      "horizontal rail scroll position"
+    ],
+    "broadImplicitAnimation": false,
+    "loop": "none",
+    "timingHypothesis": {
+      "kind": "duration",
+      "durationMs": 250,
+      "rationale": "Use the existing PPAnimDurationNormal (0.25s) token as the upper target for a small selection response; this is a source-backed hypothesis, not a measured optimum."
+    },
+    "easingHypothesis": {
+      "family": "ease-out",
+      "parameters": "PPAnimDurationNormal = 0.25 seconds; existing semantic timing authority.",
+      "rationale": "Visible response should begin immediately and settle without a slow ease-in."
+    },
+    "springHypothesis": {
+      "used": false,
+      "parameters": null,
+      "rationale": "A spring is not necessary for the selected-state confirmation; avoid extra bounce."
+    },
+    "identityHypothesis": {
+      "stable": true,
+      "key": "browse category ID and DiscoveryMode.id",
+      "rationale": "The category/mode IDs are stable semantic identities and the existing store remains the only selection owner."
+    },
+    "performanceHypothesis": {
+      "animatedProperties": [
+        "category indicator offset",
+        "selected segment fill",
+        "horizontal rail scroll position"
+      ],
+      "continuousWork": false,
+      "lifecycleBound": true,
+      "expectedFrameBudget": "One finite 250 ms control transition; no continuous rendering or animation work after completion.",
+      "measurementPlan": "Measure frame pacing and scroll/selection interruption on the connected physical iPhone with Instruments after user-run Xcode validation; not measured in this session.",
+      "expensiveEffects": []
+    }
+  },
+  "sourceEvidence": [
+    {
+      "id": "provider-selection-motion",
+      "locator": "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderCompaniesSwiftUI.swift:648-710",
+      "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7",
+      "observation": "Current category rail scrolls to selection with Reduce Motion handling and animates a selection indicator."
+    },
+    {
+      "id": "provider-mode-motion",
+      "locator": "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderCompaniesSwiftUI.swift:717-794",
+      "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7",
+      "observation": "Current discovery-mode rail scrolls to selection and animates selected fill while respecting Reduce Motion."
+    },
+    {
+      "id": "provider-motion-tokens",
+      "locator": "Pure Pets/DesignFiles/PP/PPStyles/PPDesignTokens.h:88-98",
+      "sha256": "ea00f3c96a225f46e834f2c269abb6d9ec701e15d8606b90b41e27487a2effe9",
+      "observation": "Existing PPAnimDurationNormal is 0.25 seconds; use source-owned motion tokens rather than inventing durations."
+    }
+  ]
+}

@@ -88,15 +88,22 @@ static NSString *PPPetImageItemStringValue(id value)
         return nil;
     }
 
-    NSString *type = [PPPetImageItemStringValue(metadata[@"media_type"]) lowercaseString];
+    NSString *type = [PPPetImageItemStringValue(metadata[@"media_type"] ?: metadata[@"mediaType"]) lowercaseString];
     BOOL isVideo = [type isEqualToString:@"video"];
-    NSString *displayURL = isVideo ? PPPetImageItemStringValue(metadata[@"thumbnail_url"]) : PPPetImageItemStringValue(metadata[@"url"]);
-    if (displayURL.length == 0) {
-        displayURL = PPPetImageItemStringValue(metadata[@"url"]);
+    NSString *mediaURL = PPPetImageItemStringValue(metadata[@"url"]);
+    if (mediaURL.length == 0 && isVideo) {
+        mediaURL = PPPetImageItemStringValue(metadata[@"video_url"]);
     }
-    if (displayURL.length == 0) {
+    NSString *displayURL = isVideo ? PPPetImageItemStringValue(metadata[@"thumbnail_url"]) : mediaURL;
+    if (!isVideo && displayURL.length == 0) {
+        displayURL = mediaURL;
+    }
+    if ((isVideo && mediaURL.length == 0) || (!isVideo && displayURL.length == 0)) {
         return nil;
     }
+    // A missing poster must remain a playable video item, not a fake image
+    // whose URL points at MP4 bytes.
+    if (isVideo && displayURL.length == 0) displayURL = @"";
 
     CGFloat width = isVideo && [metadata[@"thumbnail_width"] respondsToSelector:@selector(doubleValue)]
         ? [metadata[@"thumbnail_width"] doubleValue]
@@ -110,7 +117,7 @@ static NSString *PPPetImageItemStringValue(id value)
                                             height:height
                                           blurHash:metadata[@"blurHash"]];
     item->_mediaType = isVideo ? @"video" : @"image";
-    item->_videoURL = isVideo ? PPPetImageItemStringValue(metadata[@"url"]) : nil;
+    item->_videoURL = isVideo ? mediaURL : nil;
     item->_mediaMetadata = [metadata copy];
     return item;
 }

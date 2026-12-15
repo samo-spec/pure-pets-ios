@@ -1,0 +1,49 @@
+{
+  "selectedConceptId": "c1",
+  "reviewer": "/root/hq_critique",
+  "creativeContexts": [
+    "/root",
+    "/root/hq_concepts"
+  ],
+  "roundFindings": [
+    {
+      "round": 1,
+      "conceptIds": [
+        "c1",
+        "c2"
+      ],
+      "observation": "The flat destination card retains every visible action and more map area; the sequential visit checklist repeats generic guidance."
+    },
+    {
+      "round": 2,
+      "conceptIds": [
+        "c3",
+        "c4"
+      ],
+      "observation": "Drawers and segments introduce a second tap for existing support and preview paths; both lose initial contact clarity."
+    },
+    {
+      "round": 3,
+      "conceptIds": [
+        "c5",
+        "c6"
+      ],
+      "observation": "Two map anchors split attention; the directory gives every utility equal weight and hides the phone value. Select C1 with persistent footer."
+    }
+  ],
+  "independentReview": "Reviewer inspected all Arabic candidates, full C1 Arabic/English and C5 English. Selected C1. Required RTL back correction, whole-row phone target, adaptive footer and conditional preview status.",
+  "refinement": [
+    "Keep directions/preview footer outside scroll body",
+    "Show preview status on loading/success/failure only",
+    "Move recenter onto the map",
+    "One back/close target at least 44pt",
+    "Use opaque filled configuration for Open in Maps",
+    "Use source Beiruti and semantic light/dark colors"
+  ],
+  "limits": [
+    "Web composition studies are not native captures",
+    "No live route, permission, VoiceOver, motion timing or device tests",
+    "No authenticated 1000-point score"
+  ],
+  "sourceContract": "CompanyLocationVC callbacks and fixed company coordinate/phone remain authoritative"
+}

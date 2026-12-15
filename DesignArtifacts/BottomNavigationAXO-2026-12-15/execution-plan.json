@@ -1,0 +1,16 @@
+{
+  "projectRoot": "/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/Pure Pets Users IOS",
+  "platform": "ios",
+  "domain": "consumer-ios-navigation",
+  "mode": "redesign",
+  "kind": "redesign",
+  "taskSummary": "Apply the user-approved recommended dock concept to PPRootTabBarController.",
+  "paths": [
+    "Pure Pets/MainApp/ModrenAppVC/PPRootTabBarController.m",
+    "Pure Pets/ar.lproj/Localizable.strings",
+    "Pure Pets/en.lproj/Localizable.strings"
+  ],
+  "sourceRevision": "901d5a81ff64b21655f56e2f4a4e951ea69a3b9d",
+  "workspace": "Pure Pets.xcworkspace",
+  "scheme": "Pure Pets"
+}

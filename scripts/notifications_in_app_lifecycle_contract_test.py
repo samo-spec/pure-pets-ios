@@ -19,9 +19,18 @@ EN = (PURE / "en.lproj/Localizable.strings").read_text()
 checks = {
     "foreground non-chat push uses custom presenter": "presentSystemNotificationWithTitle" in APP and "didPresentInApp" in APP,
     "UI test fixture runs from the active scene lifecycle": '"-pp-notification-banner-ui-test"' in SCENE and "presentSystemNotificationWithTitle" in SCENE,
-    "native foreground fallback remains when overlay unavailable": "UNNotificationPresentationOptionBanner" in APP and "UNNotificationPresentationOptionList" in APP,
+    "foreground app suppresses native banner/list/alert presentation": all(option not in APP for option in (
+        "UNNotificationPresentationOptionBanner",
+        "UNNotificationPresentationOptionList",
+        "UNNotificationPresentationOptionAlert",
+    )),
     "custom foreground preserves sound and badge": "UNNotificationPresentationOptionSound" in APP and "UNNotificationPresentationOptionBadge" in APP,
-    "chat keeps specialized banner and late native fallback": "isShowingChatNotificationForThreadID" in APP and "customChatBannerVisible" in APP,
+    "chat keeps specialized banner and late custom in-app fallback": (
+        "isShowingChatNotificationForThreadID" in APP
+        and "customChatBannerVisible" in APP
+        and APP.count("presentSystemNotificationWithTitle:notification.request.content.title") == 2
+        and "Foreground chat overlay unavailable; native banner suppressed" in APP
+    ),
     "background and terminated remain OS-owned": "didReceiveNotificationResponse" in APP and "connectionOptions.notificationResponse" in SCENE,
     "custom banner tap uses the existing route owner": "PPInAppNotificationTapped" in APP and "pp_forwardNotificationTapToActiveScene:userInfo" in APP,
     "custom tap refreshes durable inbox": "PPRemoteNotificationTapped" in APP and "PPRemoteNotificationTapped" in INBOX,

@@ -1,0 +1,98 @@
+{
+  "specialistId": "axiom-motion-director",
+  "requestSha256": "7d3849429f7548ca8e2ab2c7f983365755c489d56b2a89976c8b603fe221d9f8",
+  "criteria": [
+    {
+      "id": "causal-transition",
+      "passed": true,
+      "observation": "Selection motion is limited to user-triggered category/mode state confirmation; no decorative entrance motion is proposed.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "interrupt-reversal",
+      "passed": false,
+      "observation": "Rapid retrigger, reversal and interruption have not been observed on the physical device.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "reduce-motion",
+      "passed": true,
+      "observation": "A source-bound reduce contract specifies a static Reduce Motion equivalent and preserves selected meaning.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "frame-profile",
+      "passed": false,
+      "observation": "No Instruments frame-time or dropped-frame profile exists.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "lifecycle-cancellation",
+      "passed": false,
+      "observation": "Screen disappearance, app background and cancellation have not been runtime-tested.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    }
+  ],
+  "openDefects": [
+    {
+      "criterionId": "interrupt-reversal",
+      "severity": "blocking",
+      "reason": "Rapid retrigger, reversal and interruption have not been observed on the physical device."
+    },
+    {
+      "criterionId": "frame-profile",
+      "severity": "blocking",
+      "reason": "No Instruments frame-time or dropped-frame profile exists."
+    },
+    {
+      "criterionId": "lifecycle-cancellation",
+      "severity": "blocking",
+      "reason": "Screen disappearance, app background and cancellation have not been runtime-tested."
+    }
+  ]
+}

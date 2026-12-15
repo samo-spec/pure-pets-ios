@@ -5,6 +5,14 @@ struct PPMarketplaceCategorySheet: View {
     @ObservedObject var store: PPMarketplaceDataViewStore
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var isMotionDisabled: Bool {
+        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -154,6 +162,8 @@ struct PPMarketplaceCategorySheet: View {
                         categoryDraftMainKindTitle
                     )
                 )
+                .id("cat-main-\(store.categoryDraftMainKindID)")
+                .transition(isMotionDisabled ? .identity : .opacity)
                 .font(HomeFont.headline())
                 .foregroundStyle(Color.ppMarketplaceTextPrimary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -164,10 +174,16 @@ struct PPMarketplaceCategorySheet: View {
                         categoryDraftSubKindTitle
                     )
                 )
+                .id("cat-sub-\(store.categoryDraftSubKindID)")
+                .transition(isMotionDisabled ? .identity : .opacity)
                 .font(HomeFont.footnote())
                 .foregroundStyle(Color.ppMarketplaceTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             }
+            .animation(
+                isMotionDisabled ? nil : .spring(response: 0.24, dampingFraction: 0.86),
+                value: "\(store.categoryDraftMainKindID)|\(store.categoryDraftSubKindID)"
+            )
         }
         .padding(PPSpace.base)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -309,6 +325,7 @@ private struct PPMarketplaceCategoryChoiceGroup: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
@@ -346,8 +363,17 @@ private struct PPMarketplaceCategoryChoiceGroup: View {
                 LazyVStack(spacing: PPSpace.sm) {
                     ForEach(choices) { choice in
                         choiceButton(choice)
+                            .transition(
+                                selectionMotionIsDisabled
+                                    ? .identity
+                                    : .opacity.combined(with: .scale(scale: 0.96))
+                            )
                     }
                 }
+                .animation(
+                    selectionMotionIsDisabled ? nil : .spring(response: 0.26, dampingFraction: 0.88),
+                    value: choices.map(\.id)
+                )
             }
         }
         .padding(PPSpace.base)
@@ -434,11 +460,11 @@ private struct PPMarketplaceCategoryChoiceGroup: View {
             .animation(
                 selectionMotionIsDisabled
                     ? nil
-                    : .easeOut(duration: 0.16),
+                    : .spring(response: 0.24, dampingFraction: 0.86),
                 value: selected
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PPMarketplaceScaleButtonStyle())
         .accessibilityValue(
             PPMarketplaceText.localized(
                 selected
@@ -450,7 +476,7 @@ private struct PPMarketplaceCategoryChoiceGroup: View {
     }
 
     private var selectionMotionIsDisabled: Bool {
-        reduceMotion || switchControlEnabled || voiceOverEnabled
+        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
     }
 }
 
@@ -463,13 +489,14 @@ struct PPMarketplaceFilterSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.scenePhase) private var scenePhase
 
     private var activeDraftCount: Int {
         store.filterDraft?.activeFilterCount() ?? 0
     }
 
     private var isMotionDisabled: Bool {
-        reduceMotion || switchControlEnabled || voiceOverEnabled
+        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
     }
 
     var body: some View {
@@ -620,7 +647,11 @@ struct PPMarketplaceFilterSheet: View {
                             Color(uiColor: store.accentColor),
                             in: Capsule(style: .continuous)
                         )
-                        .transition(.scale.combined(with: .opacity))
+                        .transition(
+                            isMotionDisabled
+                                ? .identity
+                                : .scale(scale: 0.72).combined(with: .opacity)
+                        )
                 }
             }
             .padding(.horizontal, 12)
@@ -743,7 +774,11 @@ struct PPMarketplaceFilterSheet: View {
                         Color(uiColor: store.accentColor).opacity(0.12),
                         in: Circle()
                     )
-                    .transition(.scale.combined(with: .opacity))
+                    .transition(
+                        isMotionDisabled
+                            ? .identity
+                            : .scale(scale: 0.72).combined(with: .opacity)
+                    )
             }
         }
         .padding(.horizontal, PPSpace.md)
@@ -805,8 +840,12 @@ struct PPMarketplaceFilterSheet: View {
                     .id(store.filterPreviewCountText)
                     .transition(
                         isMotionDisabled
-                            ? .opacity
-                            : .scale(scale: 0.95).combined(with: .opacity)
+                            ? .identity
+                            : .scale(scale: 0.92).combined(with: .opacity)
+                    )
+                    .animation(
+                        isMotionDisabled ? nil : .spring(response: 0.24, dampingFraction: 0.86),
+                        value: store.filterPreviewCountText
                     )
                 }
                 .foregroundStyle(store.accentPalette.onAccent)
@@ -889,6 +928,57 @@ private struct PPMarketplaceAdaptiveFilterGroupView: View {
     }
 }
 
+@available(iOS 15.0, *)
+private struct PPMarketplaceFilterGroupHeader: View {
+    let iconName: String?
+    let title: String
+    let selectedOption: PPFilterOption?
+    let filterID: String
+    let accent: UIColor
+    let isMotionDisabled: Bool
+
+    var body: some View {
+        HStack(spacing: PPSpace.sm) {
+            if let iconName, !iconName.isEmpty {
+                Image(systemName: iconName)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Color(uiColor: accent))
+                    .accessibilityHidden(true)
+            }
+
+            Text(title)
+                .font(HomeFont.title2())
+                .foregroundStyle(Color.ppMarketplaceTextPrimary)
+                .multilineTextAlignment(.leading)
+                .accessibilityAddTraits(.isHeader)
+
+            Spacer(minLength: PPSpace.xs)
+
+            if let selected = selectedOption {
+                Text(selected.title)
+                    .id("\(filterID)-\(selected.value)-\(selected.title)")
+                    .transition(
+                        isMotionDisabled
+                            ? .identity
+                            : .opacity.combined(with: .scale(scale: 0.88))
+                    )
+                    .font(HomeFont.bold(12))
+                    .foregroundStyle(Color(uiColor: accent))
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3)
+                    .background(
+                        Color(uiColor: accent).opacity(0.12),
+                        in: Capsule(style: .continuous)
+                    )
+                    .animation(
+                        isMotionDisabled ? nil : .spring(response: 0.24, dampingFraction: 0.86),
+                        value: selected.value
+                    )
+            }
+        }
+    }
+}
+
 // MARK: - Specialized Group 1: Gender Tactile Segmented Controller
 @available(iOS 15.0, *)
 private struct PPMarketplaceGenderSegmentedGroup: View {
@@ -901,39 +991,22 @@ private struct PPMarketplaceGenderSegmentedGroup: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.scenePhase) private var scenePhase
 
     private var isMotionDisabled: Bool {
-        reduceMotion || switchControlEnabled || voiceOverEnabled
+        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: PPSpace.sm) {
-            // Header
-            HStack(spacing: PPSpace.sm) {
-                Image(systemName: "person.2.fill")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Color(uiColor: accent))
-                    .accessibilityHidden(true)
-
-                Text(group.title)
-                    .font(HomeFont.title2())
-                    .foregroundStyle(Color.ppMarketplaceTextPrimary)
-                    .accessibilityAddTraits(.isHeader)
-
-                Spacer(minLength: PPSpace.xs)
-
-                if let selected = group.selectedOption() {
-                    Text(selected.title)
-                        .font(HomeFont.bold(12))
-                        .foregroundStyle(Color(uiColor: accent))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3)
-                        .background(
-                            Color(uiColor: accent).opacity(0.12),
-                            in: Capsule(style: .continuous)
-                        )
-                }
-            }
+            PPMarketplaceFilterGroupHeader(
+                iconName: "person.2.fill",
+                title: group.title,
+                selectedOption: group.selectedOption(),
+                filterID: group.filterID,
+                accent: accent,
+                isMotionDisabled: isMotionDisabled
+            )
 
             // 2x2 Tactile Card Grid
             LazyVGrid(
@@ -1009,7 +1082,7 @@ private struct PPMarketplaceGenderSegmentedGroup: View {
                             : PPMarketplaceText.localized("marketplace_not_selected")
                     )
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
-                    .animation(isMotionDisabled ? nil : .easeOut(duration: 0.15), value: isSelected)
+                    .animation(isMotionDisabled ? nil : .spring(response: 0.24, dampingFraction: 0.86), value: isSelected)
                 }
             }
         }
@@ -1068,39 +1141,22 @@ private struct PPMarketplacePriceSpectrumGroup: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.scenePhase) private var scenePhase
 
     private var isMotionDisabled: Bool {
-        reduceMotion || switchControlEnabled || voiceOverEnabled
+        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: PPSpace.sm) {
-            // Header
-            HStack(spacing: PPSpace.sm) {
-                Image(systemName: "tag.fill")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Color(uiColor: accent))
-                    .accessibilityHidden(true)
-
-                Text(group.title)
-                    .font(HomeFont.title2())
-                    .foregroundStyle(Color.ppMarketplaceTextPrimary)
-                    .accessibilityAddTraits(.isHeader)
-
-                Spacer(minLength: PPSpace.xs)
-
-                if let selected = group.selectedOption() {
-                    Text(selected.title)
-                        .font(HomeFont.bold(12))
-                        .foregroundStyle(Color(uiColor: accent))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3)
-                        .background(
-                            Color(uiColor: accent).opacity(0.12),
-                            in: Capsule(style: .continuous)
-                        )
-                }
-            }
+            PPMarketplaceFilterGroupHeader(
+                iconName: "tag.fill",
+                title: group.title,
+                selectedOption: group.selectedOption(),
+                filterID: group.filterID,
+                accent: accent,
+                isMotionDisabled: isMotionDisabled
+            )
 
             // 2x2 Price Tier Cards
             LazyVGrid(
@@ -1185,7 +1241,7 @@ private struct PPMarketplacePriceSpectrumGroup: View {
                             : PPMarketplaceText.localized("marketplace_not_selected")
                     )
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
-                    .animation(isMotionDisabled ? nil : .easeOut(duration: 0.15), value: isSelected)
+                    .animation(isMotionDisabled ? nil : .spring(response: 0.24, dampingFraction: 0.86), value: isSelected)
                 }
             }
         }
@@ -1233,39 +1289,22 @@ private struct PPMarketplaceSortVectorGroup: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.scenePhase) private var scenePhase
 
     private var isMotionDisabled: Bool {
-        reduceMotion || switchControlEnabled || voiceOverEnabled
+        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: PPSpace.sm) {
-            // Header
-            HStack(spacing: PPSpace.sm) {
-                Image(systemName: "arrow.up.arrow.down")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Color(uiColor: accent))
-                    .accessibilityHidden(true)
-
-                Text(group.title)
-                    .font(HomeFont.title2())
-                    .foregroundStyle(Color.ppMarketplaceTextPrimary)
-                    .accessibilityAddTraits(.isHeader)
-
-                Spacer(minLength: PPSpace.xs)
-
-                if let selected = group.selectedOption() {
-                    Text(selected.title)
-                        .font(HomeFont.bold(12))
-                        .foregroundStyle(Color(uiColor: accent))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3)
-                        .background(
-                            Color(uiColor: accent).opacity(0.12),
-                            in: Capsule(style: .continuous)
-                        )
-                }
-            }
+            PPMarketplaceFilterGroupHeader(
+                iconName: "arrow.up.arrow.down",
+                title: group.title,
+                selectedOption: group.selectedOption(),
+                filterID: group.filterID,
+                accent: accent,
+                isMotionDisabled: isMotionDisabled
+            )
 
             // 2x2 Sort Cards
             LazyVGrid(
@@ -1350,7 +1389,7 @@ private struct PPMarketplaceSortVectorGroup: View {
                             : PPMarketplaceText.localized("marketplace_not_selected")
                     )
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
-                    .animation(isMotionDisabled ? nil : .easeOut(duration: 0.15), value: isSelected)
+                    .animation(isMotionDisabled ? nil : .spring(response: 0.24, dampingFraction: 0.86), value: isSelected)
                 }
             }
         }
@@ -1398,9 +1437,10 @@ private struct PPMarketplaceGenericAdaptiveGroup: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.scenePhase) private var scenePhase
 
     private var isMotionDisabled: Bool {
-        reduceMotion || switchControlEnabled || voiceOverEnabled
+        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
     }
 
     private var displayOptions: [PPFilterOption] {
@@ -1409,47 +1449,35 @@ private struct PPMarketplaceGenericAdaptiveGroup: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: PPSpace.md) {
-            HStack(spacing: PPSpace.sm) {
-                if let icon = group.chipIconName, !icon.isEmpty {
-                    Image(systemName: icon)
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Color(uiColor: accent))
-                        .accessibilityHidden(true)
-                }
-                Text(group.title)
-                    .font(HomeFont.title2())
-                    .foregroundStyle(Color.ppMarketplaceTextPrimary)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityAddTraits(.isHeader)
+            PPMarketplaceFilterGroupHeader(
+                iconName: group.chipIconName,
+                title: group.title,
+                selectedOption: group.selectedOption(),
+                filterID: group.filterID,
+                accent: accent,
+                isMotionDisabled: isMotionDisabled
+            )
 
-                if let selected = group.selectedOption() {
-                    Text(selected.title)
-                        .font(HomeFont.bold(12))
-                        .foregroundStyle(Color(uiColor: accent))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3)
-                        .background(
-                            Color(uiColor: accent).opacity(0.12),
-                            in: Capsule(style: .continuous)
-                        )
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(spacing: PPSpace.sm) {
+                        optionViews
+                    }
+                } else {
+                    LazyVGrid(
+                        columns: [
+                            GridItem(.adaptive(minimum: 132), spacing: PPSpace.sm)
+                        ],
+                        spacing: PPSpace.sm
+                    ) {
+                        optionViews
+                    }
                 }
             }
-
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(spacing: PPSpace.sm) {
-                    optionViews
-                }
-            } else {
-                LazyVGrid(
-                    columns: [
-                        GridItem(.adaptive(minimum: 132), spacing: PPSpace.sm)
-                    ],
-                    spacing: PPSpace.sm
-                ) {
-                    optionViews
-                }
-            }
+            .animation(
+                isMotionDisabled ? nil : .spring(response: 0.26, dampingFraction: 0.88),
+                value: displayOptions.map(\.value)
+            )
         }
         .padding(PPSpace.base)
         .background(
@@ -1525,7 +1553,12 @@ private struct PPMarketplaceGenericAdaptiveGroup: View {
                     : PPMarketplaceText.localized("marketplace_not_selected")
             )
             .accessibilityAddTraits(selected ? .isSelected : [])
-            .animation(isMotionDisabled ? nil : .easeOut(duration: 0.15), value: selected)
+            .animation(isMotionDisabled ? nil : .spring(response: 0.24, dampingFraction: 0.86), value: selected)
+            .transition(
+                isMotionDisabled
+                    ? .identity
+                    : .opacity.combined(with: .scale(scale: 0.96))
+            )
         }
     }
 }
@@ -1534,20 +1567,36 @@ private struct PPMarketplaceGenericAdaptiveGroup: View {
 @available(iOS 15.0, *)
 private struct PPMarketplaceScaleButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var isMotionDisabled: Bool {
+        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
+    }
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(
-                configuration.isPressed && !reduceMotion ? 0.97 : 1.0
+                configuration.isPressed && !isMotionDisabled ? 0.97 : 1.0
             )
             .opacity(configuration.isPressed ? 0.90 : 1.0)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .animation(isMotionDisabled ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
 @available(iOS 15.0, *)
 struct PPMarketplaceProviderSheet: View {
     @ObservedObject var store: PPMarketplaceDataViewStore
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var isMotionDisabled: Bool {
+        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1686,8 +1735,12 @@ struct PPMarketplaceProviderSheet: View {
             .contentShape(
                 RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
             )
+            .animation(
+                isMotionDisabled ? nil : .spring(response: 0.24, dampingFraction: 0.86),
+                value: selected
+            )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PPMarketplaceScaleButtonStyle())
         .accessibilityValue(
             selected
                 ? PPMarketplaceText.localized("marketplace_selected")

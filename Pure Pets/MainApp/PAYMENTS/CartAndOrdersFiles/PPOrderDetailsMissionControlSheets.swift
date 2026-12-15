@@ -731,14 +731,6 @@ private struct PPOrderMissionSupportSheet: View {
                         symbol: "message",
                         action: store.chatWithSupport
                     )
-                    PPOrderMissionSupportOption(
-                        title: PPOrderMissionText("order_support_request_call"),
-                        subtitle: PPOrderMissionText(
-                            "order_mission_support_call_hint"
-                        ),
-                        symbol: "phone",
-                        action: store.callSupport
-                    )
                 }
                 .padding(PPSpace.base)
             }

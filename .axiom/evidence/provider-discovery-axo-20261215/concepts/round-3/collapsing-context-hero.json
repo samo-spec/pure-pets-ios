@@ -1,0 +1,299 @@
+{
+  "id": "collapsing-context-hero",
+  "name": "Collapsing context hero",
+  "round": 3,
+  "hypothesis": "The current large discovery introduction helps first-use orientation but consumes space on repeat visits; a hero that gracefully condenses after scrolling can preserve orientation once and return more vertical room to provider discovery.",
+  "invention": {
+    "hypothesis": "The current large discovery introduction helps first-use orientation but consumes space on repeat visits; a hero that gracefully condenses after scrolling can preserve orientation once and return more vertical room to provider discovery.",
+    "counterfactual": "Separate first-use orientation from repeat browsing: the full hero appears at the top, then transitions into a compact contextual header and search dock as the user scrolls through results.",
+    "crossDomainTransfer": "Borrow the collapsing navigation-header principle from reading and mapping interfaces, where controls compress as content becomes the focus. It stops working if the collapse changes content position, creates scroll jumps, or hides the current pet context.",
+    "falsificationTest": "Rapidly scroll up/down, change category while collapsed, rotate, increase Dynamic Type to AX5 and enable Reduce Motion. Reject if content jumps, the active category is hidden, or focus/scroll restoration becomes unstable.",
+    "mechanisms": [
+      {
+        "id": "bounded-header-collapse",
+        "userBenefit": "Returns vertical space to provider discovery after the user has received the initial marketplace orientation.",
+        "nativePrimitive": "SwiftUI ScrollView with a bounded PreferenceKey offset signal",
+        "integrationSeam": "Wrap only the non-grid header and preserve the existing results grid as a child in the same vertical scroll.",
+        "stateOwner": "PPProviderCompaniesStore remains the sole provider/filter state owner; collapse is local presentation state.",
+        "navigationOwner": "ProviderCompaniesViewController remains the UIKit navigation owner.",
+        "availability": "PreferenceKey and ScrollView are available on iOS 15.0; avoid newer scroll APIs.",
+        "fallback": "Use a static expanded header under Reduce Motion, AX5 and unsupported size classes.",
+        "validation": "Measure scroll hitching, jump-free collapse, rotation, VoiceOver focus and background lifecycle.",
+        "sourceEvidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      },
+      {
+        "id": "compact-context-echo",
+        "userBenefit": "Keeps the marketplace and selected pet category identifiable after the hero condenses.",
+        "nativePrimitive": "SwiftUI localized Text derived from existing category/title keys",
+        "integrationSeam": "Compact header reflects current category and marketplace title without changing category semantics.",
+        "stateOwner": "PPProviderCompaniesStore remains the sole category state owner.",
+        "navigationOwner": "ProviderCompaniesViewController remains the UIKit navigation owner.",
+        "availability": "Uses existing localized strings and SwiftUI Text on iOS 15.0.",
+        "fallback": "If text cannot fit, retain a two-line compact header rather than truncating Arabic labels.",
+        "validation": "Verify Arabic/English, long labels, AX5 and mixed-script provider names.",
+        "sourceEvidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      },
+      {
+        "id": "static-reduce-motion-header",
+        "userBenefit": "Preserves hierarchy when scroll-driven movement is disabled or interrupted.",
+        "nativePrimitive": "Static SwiftUI layout branch controlled by accessibilityReduceMotion",
+        "integrationSeam": "Provide a no-collapse presentation for Reduce Motion and low-performance conditions.",
+        "stateOwner": "PPProviderCompaniesStore remains the sole filter state owner; accessibility environment owns presentation choice.",
+        "navigationOwner": "ProviderCompaniesViewController remains the UIKit navigation owner.",
+        "availability": "SwiftUI accessibilityReduceMotion environment is already used in the screen.",
+        "fallback": "Static expanded header with no offset animation or geometry loop.",
+        "validation": "Test toggling Reduce Motion while visible and app foreground/background transitions.",
+        "sourceEvidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      }
+    ],
+    "feasibility": {
+      "status": "risky",
+      "deploymentCompatibility": "Uses iOS 15 ScrollView and PreferenceKey; no newer scroll APIs.",
+      "performance": "Scroll offset observation may trigger excessive body updates if not bounded; physical profiling is mandatory.",
+      "stateAndConcurrency": "Only local header presentation state is added; provider and filter state remain store-owned.",
+      "accessibilityAndRtl": "AX5 and VoiceOver focus must not be affected by collapse; RTL layout and mixed script need native proof.",
+      "rollback": "Remove the collapsing header and restore a static top header; store, bridge and grid remain unchanged."
+    }
+  },
+  "signature": {
+    "taskModel": "Orientation-first entry that becomes efficient repeat browsing after the user starts scanning providers",
+    "topology": "Expanded hero and pet categories collapse into a compact context/search header while the provider results remain in the same scroll flow",
+    "interaction": "Scroll position drives a bounded header transition; active category and search state remain store-owned and unchanged",
+    "recovery": "Returning to the top restores the full hero; rotation, locale change and Reduce Motion preserve the same semantic state and scroll anchor"
+  },
+  "structuralSignature": {
+    "informationTopology": "Expanded orientation header and pet context collapse into a compact title/search header while the same results remain in one scroll flow.",
+    "dominantRegion": "The expanded headline leads on entry; provider cards become dominant after the header compresses.",
+    "navigationFocusModel": "Orientation-first entry followed by efficient repeat browsing after the customer begins scrolling.",
+    "disclosureStrategy": "The full hero is visible at the top and condenses progressively rather than being permanently sticky.",
+    "signatureInteraction": "Scroll position triggers a bounded expanded-to-compact header transition without changing store-owned filter state.",
+    "motionModel": "One finite scroll-threshold transition with a static equivalent under Reduce Motion; no continuous geometry animation.",
+    "stateRecoveryModel": "Scroll-to-top restores the full hero; selected category and search remain unchanged through collapse.",
+    "adaptationModel": "At AX5 the header becomes a natural reflow rather than a fixed-height collapse; compact widths use a static two-line fallback."
+  },
+  "journey": {
+    "conceptId": "collapsing-context-hero",
+    "nodes": [
+      {
+        "id": "entry",
+        "role": "entry",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "hero",
+        "role": "context",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "browse",
+        "role": "task",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "compact-header",
+        "role": "context",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "results",
+        "role": "detail",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "open",
+        "role": "action",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "storefront",
+        "role": "completion",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "top",
+        "role": "recovery",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "from": "entry",
+        "to": "hero",
+        "type": "progress"
+      },
+      {
+        "from": "hero",
+        "to": "browse",
+        "type": "progress"
+      },
+      {
+        "from": "browse",
+        "to": "compact-header",
+        "type": "progress"
+      },
+      {
+        "from": "compact-header",
+        "to": "results",
+        "type": "progress"
+      },
+      {
+        "from": "results",
+        "to": "open",
+        "type": "progress"
+      },
+      {
+        "from": "open",
+        "to": "storefront",
+        "type": "success"
+      },
+      {
+        "from": "results",
+        "to": "top",
+        "type": "back"
+      },
+      {
+        "from": "top",
+        "to": "hero",
+        "type": "retry"
+      }
+    ]
+  },
+  "sourceEvidenceIds": [
+    "provider-screen-source",
+    "provider-data-bridge-header",
+    "provider-data-bridge-implementation",
+    "provider-home-route",
+    "provider-design-tokens",
+    "provider-design-system",
+    "provider-ar-localization",
+    "provider-en-localization"
+  ],
+  "scope": {
+    "immutable": "provider LazyVGrid and PPProviderCompanySwiftUICard",
+    "stateOwner": "PPProviderCompaniesStore",
+    "dataOwner": "PPProviderStorefrontDataBridge",
+    "navigationOwner": "ProviderCompaniesViewController",
+    "backendChanges": false
+  },
+  "risk": "Scroll-driven geometry and focus continuity are materially harder to prove than a static header; no implementation before native render/profile evidence.",
+  "renderStatus": "NOT_RENDERED — native renderer and physical-device capture are unavailable",
+  "selectionStatus": "UNSELECTED — concept text is not sufficient for OMEGA selection",
+  "composition": "An expanded editorial header on entry that becomes a quiet compact context/search bar while scrolling.",
+  "artDirection": "Motion is structural and bounded; no parallax, blur, stagger or ornamental scroll effects.",
+  "interaction": "Scroll threshold changes only header presentation; filters and provider result actions remain independent.",
+  "colorMaterial": "Use the existing semantic surface palette with no scroll-reactive tint or material changes.",
+  "antiGenericity": {
+    "productSpecificSignals": [
+      "The category filter is pet-species context, not a generic product taxonomy.",
+      "The search contract is provider display name, about text and city only.",
+      "Featured means verified-only and Most Products means productCount; neither is a sales-rank claim.",
+      "Provider result cards and their catalogue media remain immutable."
+    ],
+    "transplantTest": "Would this mechanism still make sense in a generic shopping app with no pet taxonomy or provider storefront model? If yes, identify the Pure Pets-specific benefit before keeping it."
+  }
+}

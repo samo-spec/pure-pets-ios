@@ -1,0 +1,198 @@
+{
+  "valid": true,
+  "structurallyValid": true,
+  "sourceResolved": true,
+  "targetBindingVerified": false,
+  "workflowEligible": false,
+  "targetCertified": false,
+  "requiresExpectedBinding": true,
+  "expectedBindingProvided": false,
+  "workflowBlockers": [
+    "An exact host-supplied expectedBinding is required for workflow eligibility"
+  ],
+  "proofBoundary": "CURRENT_FILE_HASH_AND_EXCERPT_RESOLUTION_ONLY_EXPECTED_BINDING_REQUIRED_FOR_WORKFLOW",
+  "bundleSha256": "8bf97e2bea2f2f16d1f765034e5a252afd3bcca64d8754afa3d29440a9ff7d9c",
+  "bundleBytes": 7626,
+  "targetBinding": {
+    "runId": "provider-discovery-axo-20261215-run1",
+    "promptSha256": "7a0e12d2ce003b7517b940fae8c23c4f3ae13b4f20d4b7755425a592b26fd4be",
+    "subjectSha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7",
+    "repositoryCommit": "901d5a81ff64b21655f56e2f4a4e951ea69a3b9d",
+    "worktreeSha256": "2a86bb4a0d7166af76ffa8816f4be0aff8ce6c23a8b084299b5b47e4f2cb0320"
+  },
+  "resolvedIds": [
+    "provider-screen-store",
+    "provider-screen-chrome",
+    "provider-screen-category-rail",
+    "provider-screen-mode-rail",
+    "provider-screen-results-grid",
+    "provider-screen-controller",
+    "provider-data-bridge-header",
+    "provider-data-bridge-implementation",
+    "provider-home-route",
+    "provider-design-tokens",
+    "provider-design-system",
+    "provider-ar-localization",
+    "provider-en-localization"
+  ],
+  "evidence": [
+    {
+      "id": "provider-screen-store",
+      "authority": "target-source",
+      "path": "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderCompaniesSwiftUI.swift",
+      "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7",
+      "bytes": 50500,
+      "locator": {
+        "startLine": 1,
+        "endLine": 231
+      },
+      "excerptSha256": "3af4f08f85205a2fb2f2cb599a901a51130e616ffa610833665cf8cfc144b0eb"
+    },
+    {
+      "id": "provider-screen-chrome",
+      "authority": "target-source",
+      "path": "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderCompaniesSwiftUI.swift",
+      "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7",
+      "bytes": 50500,
+      "locator": {
+        "startLine": 262,
+        "endLine": 608
+      },
+      "excerptSha256": "3b12007c01cdb2c4337e38895b759160c429b92b5a9848e52280f2b67b9ff8a5"
+    },
+    {
+      "id": "provider-screen-category-rail",
+      "authority": "target-source",
+      "path": "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderCompaniesSwiftUI.swift",
+      "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7",
+      "bytes": 50500,
+      "locator": {
+        "startLine": 610,
+        "endLine": 716
+      },
+      "excerptSha256": "4a9e4bc97d0ead5205ab5e3203a11ad3a92602bdbb158d2aaa38b0165c98f8c3"
+    },
+    {
+      "id": "provider-screen-mode-rail",
+      "authority": "target-source",
+      "path": "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderCompaniesSwiftUI.swift",
+      "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7",
+      "bytes": 50500,
+      "locator": {
+        "startLine": 717,
+        "endLine": 795
+      },
+      "excerptSha256": "e3569ce72af1b27f8888f588938bafea92b25739cc02af8ffa02bca84219b38a"
+    },
+    {
+      "id": "provider-screen-results-grid",
+      "authority": "target-source",
+      "path": "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderCompaniesSwiftUI.swift",
+      "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7",
+      "bytes": 50500,
+      "locator": {
+        "startLine": 797,
+        "endLine": 1032
+      },
+      "excerptSha256": "d80f9b4d653b67a6515bcc030dfab3773caef33df93ccef06804c45ada01498b"
+    },
+    {
+      "id": "provider-screen-controller",
+      "authority": "target-source",
+      "path": "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderCompaniesSwiftUI.swift",
+      "sha256": "518f1b72c77ddf43b7d807f0d371a04299a1a52f6e02357057aeb77c0ac5a3a7",
+      "bytes": 50500,
+      "locator": {
+        "startLine": 1033,
+        "endLine": 1176
+      },
+      "excerptSha256": "7725c7e938970cbb099ab61103e0c79c8908e446cb73232c51c650ca2088d90a"
+    },
+    {
+      "id": "provider-data-bridge-header",
+      "authority": "target-source",
+      "path": "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderStorefrontDataBridge.h",
+      "sha256": "436d3f5899726b53ba33a1d5277c7b0101cc9ecac6010b7f6b49add950b7e065",
+      "bytes": 2540,
+      "locator": {
+        "startLine": 9,
+        "endLine": 55
+      },
+      "excerptSha256": "90cd71da09e1df79d2dca894149da6a1aa2350420e13c8401717784781e3ace9"
+    },
+    {
+      "id": "provider-data-bridge-implementation",
+      "authority": "target-source",
+      "path": "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderStorefrontDataBridge.m",
+      "sha256": "c0c58fd1c222a86ea843adefdd45cc58fa261c499f706e0e2c79ab099f4cc4b9",
+      "bytes": 19131,
+      "locator": {
+        "startLine": 117,
+        "endLine": 300
+      },
+      "excerptSha256": "5af07909ea3e4008de3171d457615fa35897afee9f329d90855c1956c07f1778"
+    },
+    {
+      "id": "provider-home-route",
+      "authority": "route-owner",
+      "path": "Pure Pets/MainApp/ModrenAppVC/PPHomeViewController.m",
+      "sha256": "0d5ab1013b480d7c9e6256934ad2c4ac4f9b0cb34a54143836814d607be72586",
+      "bytes": 34806,
+      "locator": {
+        "startLine": 454,
+        "endLine": 469
+      },
+      "excerptSha256": "a168e5c71163a01e169c85078a956056e90d6820d97942dc5ed9f51c2b268a55"
+    },
+    {
+      "id": "provider-design-tokens",
+      "authority": "design-token",
+      "path": "Pure Pets/DesignFiles/PP/PPStyles/PPDesignTokens.h",
+      "sha256": "ea00f3c96a225f46e834f2c269abb6d9ec701e15d8606b90b41e27487a2effe9",
+      "bytes": 6565,
+      "locator": {
+        "startLine": 16,
+        "endLine": 105
+      },
+      "excerptSha256": "27ef2319e579008b9ebdba1ed2e67187d8079ca1f91aa5c5a354598cbe5e7328"
+    },
+    {
+      "id": "provider-design-system",
+      "authority": "design-token",
+      "path": "Pure Pets/DesignFiles/PP/PPStyles/PurePets-DesignSystem.swift",
+      "sha256": "c3f9056dc2f3694b99c579a8642cdb07e429d62506ef53b04ac63be38e84d4fa",
+      "bytes": 62277,
+      "locator": {
+        "startLine": 15,
+        "endLine": 263
+      },
+      "excerptSha256": "ca3c0a7c248ad4651f6366404cfd5995361d3e3c555dcfb70eb18bd413149dc3"
+    },
+    {
+      "id": "provider-ar-localization",
+      "authority": "localization",
+      "path": "Pure Pets/ar.lproj/Localizable.strings",
+      "sha256": "c59120c1aa72ad217324a6bd9ce40ef0a45611fe4b41856ecd8b1ef420bb76a9",
+      "bytes": 475806,
+      "locator": {
+        "startLine": 3682,
+        "endLine": 3735
+      },
+      "excerptSha256": "db5910ddd03f0959dcdd1d1561748004e880f0f5be4ce14e3be0372717d15c4a"
+    },
+    {
+      "id": "provider-en-localization",
+      "authority": "localization",
+      "path": "Pure Pets/en.lproj/Localizable.strings",
+      "sha256": "5d2548f5dc70675f76f3403dfe7dd5852a4448160cf887240dcf27ac50c031c2",
+      "bytes": 380598,
+      "locator": {
+        "startLine": 3706,
+        "endLine": 3735
+      },
+      "excerptSha256": "544814df5e7fe5d012fed91a91e5c5e5778dd99d3d883e278ed624fc48e84f15"
+    }
+  ],
+  "errors": [],
+  "readOnly": true
+}

@@ -1,0 +1,44 @@
+ M .cursorrules
+ M AGENTS.md
+ M CLAUDE.md
+ M GEMINI.md
+ M MyFrames/HXPhotoPicker-master/Sources/HXPhotoPicker/Camera/Controller/CameraManager.swift
+ M MyFrames/PureLensPackage/Sources/PureLensCore/LensModels.swift
+ M Podfile
+ M "Pure Pets.xcodeproj/project.pbxproj"
+ M "Pure Pets.xcodeproj/xcshareddata/xcschemes/Pure Pets UI Only.xcscheme"
+ M "Pure Pets.xcodeproj/xcshareddata/xcschemes/Pure Pets.xcscheme"
+ M "Pure Pets/AppDelegate.m"
+ M "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderCompaniesSwiftUI.swift"
+ M "Pure Pets/MainApp/Accessories/AccessFiles/PetAccessory.m"
+ M "Pure Pets/MainApp/GEMENI/PPNovaChatViewController.m"
+ M "Pure Pets/MainApp/Helpers/CompanyLocationVC.m"
+ M "Pure Pets/MainApp/ModrenAppVC/PPDataView/PPMarketplaceDataViewComponents.swift"
+ M "Pure Pets/MainApp/ModrenAppVC/PPDataView/PPMarketplaceDataViewScreen.swift"
+ M "Pure Pets/MainApp/ModrenAppVC/PPDataView/PPMarketplaceDataViewStore.swift"
+ M "Pure Pets/MainApp/ModrenAppVC/PPDataView/PPMarketplaceFilterSheets.swift"
+ M "Pure Pets/MainApp/ModrenAppVC/PPRootTabBarController.m"
+ M "Pure Pets/MainApp/ModrenAppVC/SwiftUIHome/Bridge/PPHomeDataBridge.m"
+ M "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/OrderDetailsViewController.m"
+ M "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/OrderHistoryViewController.m"
+ M "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderDetailsMissionControlBridge.h"
+ M "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderDetailsMissionControlBridge.m"
+ M "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderDetailsMissionControlSheets.swift"
+ M "Pure Pets/MainApp/PAYMENTS/CartAndOrdersFiles/PPOrderDetailsMissionControlStore.swift"
+ M "Pure Pets/MainApp/PetsAdsFiles/PetImageItem.m"
+ M "Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellViewModel.m"
+ M "Pure Pets/ar.lproj/Localizable.strings"
+ M "Pure Pets/en.lproj/Localizable.strings"
+ M "Pure PetsTests/PPMarketplaceDataViewTests.swift"
+ M scripts/notifications_in_app_lifecycle_contract_test.py
+ M scripts/provider_category_underline_rail_test.py
+?? .agents/
+?? .axiom/
+?? .claude/
+?? .codex/
+?? .cursor/
+?? .gemini/
+?? .opencode/
+?? DesignArtifacts/BottomNavigationAXO-2026-12-15/
+?? DesignArtifacts/CompanyLocation-20261215/
+?? DesignArtifacts/ProviderDiscoveryAXO-2026-12-15/

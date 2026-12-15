@@ -1,0 +1,72 @@
+{
+  "schemaVersion": "1.0",
+  "phase": "context",
+  "target": "PPProviderCompaniesScreen",
+  "modelTier": "highest",
+  "modelConfirmedByUser": true,
+  "sourceRevision": "901d5a81ff64b21655f56e2f4a4e951ea69a3b9d",
+  "sourceEvidenceIds": [
+    "provider-screen-source",
+    "provider-data-bridge-header",
+    "provider-data-bridge-implementation",
+    "provider-home-route",
+    "provider-design-tokens",
+    "provider-design-system",
+    "provider-ar-localization",
+    "provider-en-localization"
+  ],
+  "firstPrinciples": {
+    "userJob": "Discover a trustworthy pet-products provider relevant to a selected pet category, then open that provider's existing storefront.",
+    "primaryOutcome": "A customer reaches the correct provider storefront while retaining the current marketplace/pharmacy context.",
+    "recurringInteraction": "Browse pet category, search providers, compare the available sort modes, scan provider cards, open a storefront, and optionally favorite a provider.",
+    "interactionFrequency": "Repeated browsing; category, search and sort controls should remain low-cost and immediately understandable.",
+    "errorConsequence": "Low-to-moderate. A wrong filter can hide relevant providers but is recoverable by clearing the category, search or sort selection. A failed fetch needs a distinct retry path.",
+    "context": "Vertical iPhone discovery screen, one-handed scanning, asynchronous provider/profile hydration, Arabic-first RTL and English LTR."
+  },
+  "observedSourceFacts": [
+    "PPProviderCompaniesStore owns provider records, searchQuery, discoveryMode, selectedBrowseCategoryID, prefersCompactLayout, phase and in-memory favorites.",
+    "visibleRecords searches displayName, aboutText and cityText; applies pet category mapping; Featured filters verified providers; sorting is source-owned.",
+    "DiscoveryMode values are recommended, featured, topSellers and newest. topSellers is ordered by productCount, not sales.",
+    "The UI has a browse-category rail, a search control with a sort Menu, a second horizontal sort rail, a provider count/section header and a LazyVGrid.",
+    "The search Menu and the separate sort rail currently expose the same four discovery modes; this is a source-observed duplicated affordance.",
+    "The results collection is a SwiftUI LazyVGrid using ownerID identity and PPProviderCompanySwiftUICard cells.",
+    "PPProviderStorefrontDataBridge fetches public marketplace/pharmacy inventory, groups by ownerID, hydrates provider profiles and rating summaries.",
+    "The bridge only returns profileError when the resolved list is empty; non-empty results are returned with nil error. The store has no partial phase and maps any non-empty result to loaded.",
+    "ProviderCompaniesListVC is pushed by PPHomeViewController with category identifier/title/subtitle; it owns the navigation stack and restores the inherited navigation bar and pop gesture.",
+    "Opening a provider pushes PPProviderStorefrontProductsViewController with the existing user, items and category.",
+    "RootView binds Language.currentLanguageCode() to Locale and layoutDirection; current user-facing text is localized in Arabic and English.",
+    "The current view uses Beiruti fonts, semantic Pure Pets colors, spacing and corner tokens, and Reduce Motion-aware selection animation.",
+    "The supplied 710x1536 screenshot includes an iOS notification banner; that banner is system UI and is not part of the app redesign."
+  ],
+  "preservationBoundary": {
+    "immutable": "The existing provider results LazyVGrid and PPProviderCompanySwiftUICard cells must remain byte-for-byte unchanged.",
+    "stateOwner": "PPProviderCompaniesStore only.",
+    "dataOwner": "PPProviderStorefrontDataBridge only.",
+    "navigationOwner": "ProviderCompaniesViewController / UIKit navigation stack.",
+    "excludedFiles": [
+      "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderStorefrontDataBridge.h",
+      "Pure Pets/MainApp/Accessories/AccessFiles/PPProviderStorefrontDataBridge.m",
+      "Pure Pets/MainApp/ModrenAppVC/PPHomeViewController.m",
+      "Pure Pets/DesignFiles/PP/PPStyles/PPDesignTokens.h",
+      "Pure Pets/DesignFiles/PP/PPStyles/PurePets-DesignSystem.swift"
+    ],
+    "noBackendChanges": true,
+    "noNewDependencies": true
+  },
+  "uncertainties": [
+    "No host-captured current-source native baseline exists; only the user-supplied screenshot is available.",
+    "No native renderer, physical-device capture, VoiceOver runtime, motion capture or performance profiler is available in this session.",
+    "No live user trial or analytics evidence is available to establish whether category-first or search-first is faster.",
+    "The existing partial-profile-failure behavior is not represented as a separate UI state; it is out of scope unless the user authorizes state-owner changes.",
+    "The target view is SwiftUI; the user phrase collection view maps to the current LazyVGrid and provider cells, not a UIKit UICollectionView."
+  ],
+  "sourceOnlyExecution": {
+    "owner": "AXIOM_NATIVE",
+    "workspace": "Pure Pets.xcworkspace",
+    "xcodePolicy": "USER_OWNED_GUI",
+    "cliBuildAllowed": false,
+    "simulatorAllowed": false,
+    "nativeExecution": "NOT_RUN",
+    "implementationAuthorized": false
+  }
+}

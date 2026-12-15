@@ -1,0 +1,306 @@
+{
+  "specialistPlan": {
+    "valid": true,
+    "status": "PLAN_READY",
+    "requestSha256": "17875f65350388efe876a08a5e725349781165b41bffc23da0559e634a6eb709",
+    "specialists": [
+      {
+        "id": "axiom",
+        "title": "Orchestration",
+        "criteria": [
+          "scope-ownership",
+          "source-baseline",
+          "omega-plan",
+          "defect-convergence",
+          "handoff"
+        ],
+        "target": 100
+      },
+      {
+        "id": "axiom-brand-steward",
+        "title": "Brand Steward",
+        "criteria": [
+          "token-provenance",
+          "contrast-states",
+          "type-locale",
+          "asset-authority",
+          "cross-screen-identity"
+        ],
+        "target": 100
+      },
+      {
+        "id": "axiom-creative-director",
+        "title": "Creative Director",
+        "criteria": [
+          "product-dna",
+          "mechanism-divergence",
+          "comparative-falsification",
+          "rendered-critique",
+          "concept-synthesis"
+        ],
+        "target": 100
+      },
+      {
+        "id": "axiom-motion-director",
+        "title": "Motion Director",
+        "criteria": [
+          "causal-transition",
+          "interrupt-reversal",
+          "reduce-motion",
+          "frame-profile",
+          "lifecycle-cancellation"
+        ],
+        "target": 100
+      },
+      {
+        "id": "axiom-native-ux-intelligence",
+        "title": "Native UX Intelligence",
+        "criteria": [
+          "task-navigation",
+          "async-recovery",
+          "focus-ime",
+          "assistive-technology",
+          "adaptive-rtl"
+        ],
+        "target": 100
+      },
+      {
+        "id": "axiom-parity",
+        "title": "Parity",
+        "criteria": [
+          "behavior-ledger",
+          "contract-preservation",
+          "action-coverage",
+          "state-owner",
+          "regression-diff"
+        ],
+        "target": 100
+      },
+      {
+        "id": "axiom-proof",
+        "title": "Independent Proof",
+        "criteria": [
+          "artifact-integrity",
+          "target-binding",
+          "attester-independence",
+          "freshness",
+          "zero-open-defects"
+        ],
+        "target": 100
+      },
+      {
+        "id": "axiom-studio",
+        "title": "Native Studio",
+        "criteria": [
+          "native-source",
+          "component-integration",
+          "state-coverage",
+          "build-test",
+          "performance"
+        ],
+        "target": 100
+      },
+      {
+        "id": "axiom-visual-lab",
+        "title": "Visual Lab",
+        "criteria": [
+          "actual-render",
+          "appearance-pair",
+          "locale-size-matrix",
+          "pixel-regions",
+          "capture-provenance"
+        ],
+        "target": 100
+      }
+    ],
+    "targetCertified": false,
+    "verifiedScore": null,
+    "errors": [],
+    "readOnly": true
+  },
+  "executionPlan": {
+    "schemaVersion": 1,
+    "request": {
+      "platform": "ios",
+      "domain": "auto",
+      "mode": "redesign",
+      "kind": "redesign",
+      "summary": "",
+      "paths": [
+        "Pure Pets/MainApp/UserFiles/PPUserMenuScreen.swift",
+        "Pure Pets/MainApp/UserFiles/PPUserMenuViewController.m",
+        "Pure Pets/MainApp/ModrenAppVC/PPRootTabBarController.m"
+      ]
+    },
+    "ownership": {
+      "valid": true,
+      "owner": "AXIOM_NATIVE",
+      "domains": [
+        "native"
+      ],
+      "nativeRequired": true,
+      "backendRequired": false,
+      "materialInventionRequired": true,
+      "readOnly": false,
+      "executionMode": "FULL_OMEGA_INVENTION",
+      "specialistSkills": [
+        "axiom",
+        "axiom-native-ux-intelligence",
+        "axiom-studio",
+        "axiom-parity",
+        "axiom-proof",
+        "axiom-creative-director",
+        "axiom-motion-director",
+        "axiom-brand-steward",
+        "axiom-visual-lab"
+      ],
+      "backendHandoff": {
+        "required": false
+      },
+      "rationale": "Native platform work is owned by AXIOM; preserve backend contracts and route any discovered server change to FIRECORE."
+    },
+    "projectRoot": "/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/Pure Pets Users IOS",
+    "projectType": [
+      "apple-native"
+    ],
+    "sourceRevision": null,
+    "sourceSnapshot": [
+      {
+        "path": "Pure Pets.xcworkspace/contents.xcworkspacedata",
+        "sha256": "bb024936c536c1e08a7d168683addf17dc44c647fc3d9bdf74912476f7acc321",
+        "bytes": 227
+      },
+      {
+        "path": "Pure Pets/MainApp/UserFiles/PPUserMenuScreen.swift",
+        "sha256": "ea18bc2f76b54dc1ce675ba24fce90d012bf599aea161cb14b2ff3acdb317668",
+        "bytes": 148105
+      },
+      {
+        "path": "Pure Pets/MainApp/UserFiles/PPUserMenuViewController.m",
+        "sha256": "beb846e0f158125c51118faed52862db6a47f36b9b35e79353073085e6b44940",
+        "bytes": 18142
+      },
+      {
+        "path": "Pure Pets/MainApp/ModrenAppVC/PPRootTabBarController.m",
+        "sha256": "db8bb5462c61d7c3fc33200ee2b5694d9309e1262535ae2885c0c19c09168a1e",
+        "bytes": 199806
+      }
+    ],
+    "sourceSnapshotSha256": "abdff9f2ea2536afed0cb04bc12e0be5e62a43d18245d6260356e35adfa116b4",
+    "toolchains": {
+      "xcode": {
+        "target": "Pure Pets.xcworkspace",
+        "targetFlag": "-workspace",
+        "scheme": "Pure Pets",
+        "derivedData": "Xcode default DerivedData only",
+        "simulatorAllowed": false,
+        "physicalDeviceId": null,
+        "mode": "USER_OWNED_GUI",
+        "sourceReviewAllowed": true,
+        "nativeExecution": "NOT_RUN",
+        "destination": "Connected physical device only",
+        "cliAllowed": false
+      }
+    },
+    "commands": [],
+    "phases": [
+      {
+        "id": "inspect",
+        "owner": "AXIOM",
+        "purpose": "Snapshot the exact target, current revision, source owners and preserved behavior."
+      },
+      {
+        "id": "creative-invention",
+        "owner": "AXIOM",
+        "purpose": "Run bounded OMEGA exploration, divergent concepts, visual comparison and synthesis."
+      },
+      {
+        "id": "native-architecture",
+        "owner": "AXIOM",
+        "purpose": "Resolve native state, navigation, accessibility, RTL, motion and integration ownership."
+      },
+      {
+        "id": "native-implementation",
+        "owner": "AXIOM",
+        "purpose": "Implement the approved native scope against the frozen backend contract."
+      },
+      {
+        "id": "build-test",
+        "owner": "EXECUTION",
+        "purpose": "Run the exact target toolchain, build, focused tests and relevant regression suite."
+      },
+      {
+        "id": "native-verification",
+        "owner": "AXIOM",
+        "purpose": "Verify compile, runtime, accessibility, RTL, motion, performance and preserved journeys."
+      },
+      {
+        "id": "independent-review",
+        "owner": "AXIOM-PROOF",
+        "purpose": "Review actual changed source and execution evidence; keep unavailable evidence unverified."
+      },
+      {
+        "id": "handoff",
+        "owner": "AXIOM",
+        "purpose": "Report changed files, exact commands, logs, test results, remaining blockers and rollback."
+      }
+    ],
+    "requiredRoles": [],
+    "warnings": [
+      "No Git source revision was supplied; execution receipts cannot bind the full source tree to a commit.",
+      "Xcode is user-owned. Preserve unverified build and device status. No CLI, simulator, parallel session or cleanup."
+    ],
+    "blockers": [
+      "Native execution requires the user-owned Xcode GUI. Source review can proceed."
+    ],
+    "handoff": {
+      "required": false
+    },
+    "planDigest": "d996274cafd44af55a331c245223866207089f722c3684ba466ffef67534ac04",
+    "valid": false,
+    "readyToExecute": false,
+    "status": "BLOCKED/UNVERIFIED",
+    "implementationAuthorized": false,
+    "targetCertified": false,
+    "productionEligible": false,
+    "readOnly": true,
+    "executionPolicy": {
+      "commandsAreArgv": true,
+      "preflightMustPassBeforeBuild": true,
+      "shellInterpolation": false,
+      "automaticExecution": false,
+      "dependencyInstallation": false,
+      "deploymentCommands": false,
+      "defaultDerivedDataOnly": true,
+      "productionMutation": false
+    },
+    "proofBoundary": "This is a source/configuration-aware execution plan, not a command execution receipt, build pass, target certification or production authorization.",
+    "errors": []
+  },
+  "sourceEvidence": [
+    {
+      "id": "menu-view",
+      "path": "Pure Pets/MainApp/UserFiles/PPUserMenuScreen.swift",
+      "sha256": "ea18bc2f76b54dc1ce675ba24fce90d012bf599aea161cb14b2ff3acdb317668",
+      "bytes": 148105,
+      "locator": "PPUserMenuPhoneView.body; activitySection; quickAccessMatrix; toolsSection; PPMenuActivityTile; PPMarketplaceAccentModeControl",
+      "observation": "SwiftUI source owns the menu composition, current local state presentation, activity and preference controls, semantic button labels, Dynamic Type branch, offline banner and marketplace accent transition."
+    },
+    {
+      "id": "menu-action-owner",
+      "path": "Pure Pets/MainApp/UserFiles/PPUserMenuViewController.m",
+      "sha256": "beb846e0f158125c51118faed52862db6a47f36b9b35e79353073085e6b44940",
+      "bytes": 18142,
+      "locator": "PPUserMenuViewController.viewDidLoad; userMenuDidSelectAction:",
+      "observation": "UIKit host creates the SwiftUI root and forwards actions through PPUserMenuHostingDelegate; route and business-action handling remains in this controller."
+    },
+    {
+      "id": "root-dock-owner",
+      "path": "Pure Pets/MainApp/ModrenAppVC/PPRootTabBarController.m",
+      "sha256": "db8bb5462c61d7c3fc33200ee2b5694d9309e1262535ae2885c0c19c09168a1e",
+      "bytes": 199806,
+      "locator": "PPRootTabBarController tab setup; premium dock and bottom-clearance coordination",
+      "observation": "Root tab controller owns the persistent tab bar and its visibility/clearance coordination; menu screen does not own or replace the dock."
+    }
+  ]
+}

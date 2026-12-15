@@ -812,7 +812,7 @@ public enum LensAnimalClassificationTaxonomy {
         "deer": "Deer",
         "kangaroo": "Kangaroo",
         "koala": "Koala",
-        "penguin": "Penguin",
+        
         "dolphin": "Dolphin",
         "whale": "Whale",
         "gorilla": "Gorilla",

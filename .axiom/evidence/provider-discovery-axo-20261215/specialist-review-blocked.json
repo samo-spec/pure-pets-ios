@@ -1,0 +1,67 @@
+{
+  "records": [
+    {
+      "id": "axiom",
+      "artifactPath": "specialist-reviews/axiom.json",
+      "artifactSha256": "07786884b8b45dfcd383baee61cbfcd8299234309cc2e29f0d6ffca5b55c5756"
+    },
+    {
+      "id": "axiom-brand-steward",
+      "artifactPath": "specialist-reviews/axiom-brand-steward.json",
+      "artifactSha256": "1a2d2aea394f3722ab494de6f17f14a2c927c157de0b41d9e74ed67475935cee"
+    },
+    {
+      "id": "axiom-creative-director",
+      "artifactPath": "specialist-reviews/axiom-creative-director.json",
+      "artifactSha256": "235b033ed7379d17314a01f4ecdd1e66890c20cb959bdafc9569bfc48f4997bb"
+    },
+    {
+      "id": "axiom-motion-director",
+      "artifactPath": "specialist-reviews/axiom-motion-director.json",
+      "artifactSha256": "9e747f8a443016f449e2a6acbd8f914388098852aaad4b8e0662d74b0f57ee35"
+    },
+    {
+      "id": "axiom-native-ux-intelligence",
+      "artifactPath": "specialist-reviews/axiom-native-ux-intelligence.json",
+      "artifactSha256": "e6bd4d03d907caed49d17e4f2f5e189d1b42a178820d08dd0906bbcdb389d17e"
+    },
+    {
+      "id": "axiom-parity",
+      "artifactPath": "specialist-reviews/axiom-parity.json",
+      "artifactSha256": "31073f53496c9fd4dd63455e7c17ee2b08168b18d86de82b27d8ed2221e7a7de"
+    },
+    {
+      "id": "axiom-proof",
+      "artifactPath": "specialist-reviews/axiom-proof.json",
+      "artifactSha256": "a44860171a125054d211df424ff230c58b7c27e536e9b03c204045c6cd25bf29"
+    },
+    {
+      "id": "axiom-studio",
+      "artifactPath": "specialist-reviews/axiom-studio.json",
+      "artifactSha256": "4d64fa966890c86e3ed73c72c968aa5bdb57c491bf651b7caf7af04bb16d175a"
+    },
+    {
+      "id": "axiom-visual-lab",
+      "artifactPath": "specialist-reviews/axiom-visual-lab.json",
+      "artifactSha256": "7e173cddb41ed6f81594d612c38f17a7d603ef2b3872a4df88e78753d3e580f2"
+    }
+  ],
+  "review": {
+    "valid": false,
+    "status": "BLOCKED/UNVERIFIED",
+    "verifiedScore": null,
+    "targetCertified": false,
+    "errors": [
+      "Stale, incomplete or defective specialist record: axiom",
+      "Stale, incomplete or defective specialist record: axiom-brand-steward",
+      "Stale, incomplete or defective specialist record: axiom-creative-director",
+      "Stale, incomplete or defective specialist record: axiom-motion-director",
+      "Stale, incomplete or defective specialist record: axiom-native-ux-intelligence",
+      "Stale, incomplete or defective specialist record: axiom-parity",
+      "Stale, incomplete or defective specialist record: axiom-proof",
+      "Stale, incomplete or defective specialist record: axiom-studio",
+      "Stale, incomplete or defective specialist record: axiom-visual-lab"
+    ],
+    "readOnly": true
+  }
+}

@@ -3264,11 +3264,7 @@ NSString *PPOrderTimelineSubtitle(PPOrderTimelineEvent *event)
                                             handler:^(__unused UIAlertAction * _Nonnull action) {
         [self presentSupportComposerForAction:PPOrderCustomerActionTypeSupport];
     }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:kLang(@"order_support_request_call")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(__unused UIAlertAction * _Nonnull action) {
-        [AppClasses callPhoneNumber:kOrderSupportPhoneNumber fromViewController:self];
-    }]];
+
     [sheet addAction:[UIAlertAction actionWithTitle:kLang(@"cart_support_chat")
                                               style:UIAlertActionStyleDefault
                                             handler:^(__unused UIAlertAction * _Nonnull action) {

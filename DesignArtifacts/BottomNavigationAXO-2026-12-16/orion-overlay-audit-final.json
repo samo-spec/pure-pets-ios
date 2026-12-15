@@ -1,0 +1,25 @@
+{
+  "classification": "STATIC_HINT",
+  "scope": "Bounded lexical hints only; never compilation, native runtime, accessibility, RTL, motion, or performance proof.",
+  "language": "swiftui",
+  "findings": [
+    {
+      "id": "reduce-motion-missing",
+      "severity": "high",
+      "line": 116,
+      "classification": "STATIC_HINT",
+      "message": "Meaningful motion API usage has no explicit Reduce Motion path; preserve equivalent state and feedback with gentler or non-spatial treatment."
+    }
+  ],
+  "findingIds": [
+    "reduce-motion-missing"
+  ],
+  "requiresStructuredAnalysis": true,
+  "requiresBuildVerification": true,
+  "requiresNativeRuntimeVerification": true,
+  "limitations": [
+    "Lexical matching cannot resolve types, macros, availability deployment context, or runtime ownership.",
+    "A finding is a review hint, while absence of a finding is not certification evidence."
+  ],
+  "readOnly": true
+}

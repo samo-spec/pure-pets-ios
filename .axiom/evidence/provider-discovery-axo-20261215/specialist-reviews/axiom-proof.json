@@ -1,0 +1,98 @@
+{
+  "specialistId": "axiom-proof",
+  "requestSha256": "7d3849429f7548ca8e2ab2c7f983365755c489d56b2a89976c8b603fe221d9f8",
+  "criteria": [
+    {
+      "id": "artifact-integrity",
+      "passed": true,
+      "observation": "Thirteen source evidence ranges resolved against current files with matching hashes and excerpt hashes.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "target-binding",
+      "passed": false,
+      "observation": "No host-supplied expected target binding was available; targetBindingVerified remains false.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "attester-independence",
+      "passed": false,
+      "observation": "No independent native attester or signed target evidence is available.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "freshness",
+      "passed": true,
+      "observation": "Current source hashes and excerpt hashes were resolved during this run.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "zero-open-defects",
+      "passed": false,
+      "observation": "The prototype phase is blocked and required native proof remains open.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    }
+  ],
+  "openDefects": [
+    {
+      "criterionId": "target-binding",
+      "severity": "blocking",
+      "reason": "No host-supplied expected target binding was available; targetBindingVerified remains false."
+    },
+    {
+      "criterionId": "attester-independence",
+      "severity": "blocking",
+      "reason": "No independent native attester or signed target evidence is available."
+    },
+    {
+      "criterionId": "zero-open-defects",
+      "severity": "blocking",
+      "reason": "The prototype phase is blocked and required native proof remains open."
+    }
+  ]
+}

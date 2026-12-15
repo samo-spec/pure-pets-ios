@@ -610,7 +610,7 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
             formatDescriptionOut: &photoFormatDescription
         )
         DispatchQueue.global().async {
-            var finalPixelBuffer = photoPixelBuffer
+            let finalPixelBuffer = photoPixelBuffer
             let metadataAttachments = metaData
             let jpegData = PhotoTools.jpegData(
                 withPixelBuffer: finalPixelBuffer,

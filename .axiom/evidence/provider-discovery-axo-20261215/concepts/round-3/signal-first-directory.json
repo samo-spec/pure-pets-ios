@@ -1,0 +1,280 @@
+{
+  "id": "signal-first-directory",
+  "name": "Signal-first directory",
+  "round": 3,
+  "hypothesis": "Some shoppers choose providers by trust or catalogue breadth before pet category, so leading with the existing discovery modes can make the directory's ordering logic more explicit.",
+  "invention": {
+    "hypothesis": "Some shoppers choose providers by trust or catalogue breadth before pet category, so leading with the existing discovery modes can make the directory's ordering logic more explicit.",
+    "counterfactual": "Invert the current taxonomy: show Recommended, Featured, Most Products and Newest as the first navigation decision; move pet categories and search to secondary refinement.",
+    "crossDomainTransfer": "Borrow the ranking-first navigation of professional directories where users compare credibility and activity signals before narrowing by category. It stops working in a pet marketplace if species relevance is more important than ranking signals.",
+    "falsificationTest": "Ask first-time shoppers to explain the meaning of Featured and Most Products, then find a provider for a known species. Reject if they confuse product count with sales volume or overlook pet category.",
+    "mechanisms": [
+      {
+        "id": "mode-first-navigation",
+        "userBenefit": "Makes the meaning of the existing four ordering choices explicit before scanning providers.",
+        "nativePrimitive": "SwiftUI horizontal Button rail",
+        "integrationSeam": "Promote the existing PPProviderDiscoveryFilterRail above the category rail without changing its enum semantics.",
+        "stateOwner": "PPProviderCompaniesStore.discoveryMode remains the sole mode state.",
+        "navigationOwner": "ProviderCompaniesViewController remains the UIKit navigation owner.",
+        "availability": "Uses current Button and ScrollView APIs on iOS 15.0.",
+        "fallback": "If labels do not fit, retain horizontal scrolling rather than truncating or shrinking.",
+        "validation": "Test each mode's actual result order and selected accessibility state.",
+        "sourceEvidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      },
+      {
+        "id": "truthful-signal-copy",
+        "userBenefit": "Prevents customers from interpreting Most Products as sales rank or Featured as paid placement.",
+        "nativePrimitive": "SwiftUI localized Text labels and secondary explanatory copy",
+        "integrationSeam": "Clarify labels around the existing DiscoveryMode values only; do not invent new ranking data.",
+        "stateOwner": "PPProviderCompaniesStore.discoveryMode remains the sole mode state.",
+        "navigationOwner": "ProviderCompaniesViewController remains the UIKit navigation owner.",
+        "availability": "Localization strings and existing mode values are source-owned.",
+        "fallback": "Use concise existing semantics if explanatory text does not fit at AX5.",
+        "validation": "Verify copy against the implementation: Featured means verified-only; Most Products sorts by productCount.",
+        "sourceEvidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      },
+      {
+        "id": "recommended-reset",
+        "userBenefit": "Gives users a clear neutral recovery path after changing ordering.",
+        "nativePrimitive": "SwiftUI Button mapped to existing DiscoveryMode.recommended",
+        "integrationSeam": "Expose the existing recommended mode as the clear/default action.",
+        "stateOwner": "PPProviderCompaniesStore.discoveryMode remains the sole mode state.",
+        "navigationOwner": "ProviderCompaniesViewController remains the UIKit navigation owner.",
+        "availability": "Existing enum and computed sorting logic are source-backed.",
+        "fallback": "Hide reset when already recommended or expose selected state without extra action.",
+        "validation": "Verify mode reset does not clear category or search.",
+        "sourceEvidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      }
+    ],
+    "feasibility": {
+      "status": "feasible",
+      "deploymentCompatibility": "Existing SwiftUI controls and current enum are compatible with iOS 15.0.",
+      "performance": "Mode selection only recomputes the in-memory provider array; no network work is added.",
+      "stateAndConcurrency": "All sort state remains in PPProviderCompaniesStore.",
+      "accessibilityAndRtl": "Truthful labels and selected traits can be preserved; task priority needs native testing.",
+      "rollback": "Restore pet-first hierarchy while retaining the single mode control."
+    }
+  },
+  "signature": {
+    "taskModel": "Trust-and-catalogue-signal-first provider discovery before narrowing by pet species",
+    "topology": "Discovery modes become the first navigation band, followed by pet category, search and results",
+    "interaction": "A four-way native mode selector is the primary control; category and search refine the selected ordering",
+    "recovery": "Recommended is the explicit neutral reset; the active mode and pet category remain separately visible and independently clearable"
+  },
+  "structuralSignature": {
+    "informationTopology": "Discovery mode selector leads, followed by pet category, search, result count and the immutable provider grid.",
+    "dominantRegion": "The four existing discovery modes are the first decision and carry clear semantic labels.",
+    "navigationFocusModel": "Trust/catalogue-signal-first for customers who choose a directory ordering before narrowing by pet.",
+    "disclosureStrategy": "Keep mode and category directly visible; do not add more ranking signals than the store currently provides.",
+    "signatureInteraction": "One four-way mode selector updates the store; category and search remain independent refinements.",
+    "motionModel": "A short selection-state response only; no animated ranking counters or invented live scores.",
+    "stateRecoveryModel": "Recommended is the explicit neutral mode reset; pet category and search clear independently.",
+    "adaptationModel": "Mode controls can horizontally scroll on compact width and become evenly spaced only when labels fit."
+  },
+  "journey": {
+    "conceptId": "signal-first-directory",
+    "nodes": [
+      {
+        "id": "entry",
+        "role": "entry",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "mode",
+        "role": "context",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "pet",
+        "role": "task",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "results",
+        "role": "detail",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "open",
+        "role": "action",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "storefront",
+        "role": "completion",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "recommended",
+        "role": "recovery",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "from": "entry",
+        "to": "mode",
+        "type": "progress"
+      },
+      {
+        "from": "mode",
+        "to": "pet",
+        "type": "progress"
+      },
+      {
+        "from": "pet",
+        "to": "results",
+        "type": "progress"
+      },
+      {
+        "from": "results",
+        "to": "open",
+        "type": "progress"
+      },
+      {
+        "from": "open",
+        "to": "storefront",
+        "type": "success"
+      },
+      {
+        "from": "results",
+        "to": "recommended",
+        "type": "back"
+      },
+      {
+        "from": "recommended",
+        "to": "mode",
+        "type": "retry"
+      }
+    ]
+  },
+  "sourceEvidenceIds": [
+    "provider-screen-source",
+    "provider-data-bridge-header",
+    "provider-data-bridge-implementation",
+    "provider-home-route",
+    "provider-design-tokens",
+    "provider-design-system",
+    "provider-ar-localization",
+    "provider-en-localization"
+  ],
+  "scope": {
+    "immutable": "provider LazyVGrid and PPProviderCompanySwiftUICard",
+    "stateOwner": "PPProviderCompaniesStore",
+    "dataOwner": "PPProviderStorefrontDataBridge",
+    "navigationOwner": "ProviderCompaniesViewController",
+    "backendChanges": false
+  },
+  "risk": "The source data does not contain sales rank or conversion; any 'popular' or 'best-selling' language would be false.",
+  "renderStatus": "NOT_RENDERED — native renderer and physical-device capture are unavailable",
+  "selectionStatus": "UNSELECTED — concept text is not sufficient for OMEGA selection",
+  "composition": "A mode-first directory with concise truthful labels, pet categories and search as secondary filters.",
+  "artDirection": "Transparent ranking language; no popularity claims, numeric badges or artificial trust decoration.",
+  "interaction": "The customer chooses how to order providers first, then narrows by pet and provider search.",
+  "colorMaterial": "Neutral modes with one selected ppPrimary treatment; avoid color-coded ranking categories.",
+  "antiGenericity": {
+    "productSpecificSignals": [
+      "The category filter is pet-species context, not a generic product taxonomy.",
+      "The search contract is provider display name, about text and city only.",
+      "Featured means verified-only and Most Products means productCount; neither is a sales-rank claim.",
+      "Provider result cards and their catalogue media remain immutable."
+    ],
+    "transplantTest": "Would this mechanism still make sense in a generic shopping app with no pet taxonomy or provider storefront model? If yes, identify the Pure Pets-specific benefit before keeping it."
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "valid": true,
+  "status": "VALID_MOTION_CONTRACT",
+  "classification": "STRUCTURAL_MOTION_POLICY",
+  "mode": "redesign",
+  "decision": "reduce",
+  "executableMotion": true,
+  "notRequired": false,
+  "sourceEvidenceBound": true,
+  "sourceEvidenceBinding": "CANONICAL_SOURCE_EVIDENCE_MATCHED",
+  "requiresCanonicalSourceEvidence": false,
+  "taxonomy": {
+    "motionIntent": {
+      "owns": [
+        "whether motion should exist",
+        "trigger and observed frequency",
+        "user benefit and causal purpose",
+        "attention cost and spatial meaning"
+      ],
+      "excludes": [
+        "duration",
+        "curve",
+        "spring parameters",
+        "rendering mechanism",
+        "animated properties"
+      ]
+    },
+    "animationMechanics": {
+      "owns": [
+        "native mechanism",
+        "explicit value and property scope",
+        "timing, easing, and spring hypotheses",
+        "stable identity",
+        "looping, lifecycle, and rendering cost"
+      ],
+      "excludes": [
+        "product purpose",
+        "user benefit",
+        "attention priority",
+        "decision to animate"
+      ]
+    }
+  },
+  "durationLimitsMs": {
+    "reduce": 300,
+    "feedback": 300,
+    "transition": 600,
+    "direct-manipulation": 500,
+    "ambient-brand-expression": 1200,
+    "ambient-status": 10000
+  },
+  "durationLimitsSource": "PACKAGE_DEFAULT_HYPOTHESIS",
+  "findings": [],
+  "findingIds": [],
+  "errors": [],
+  "proofBoundary": "STRUCTURAL_POLICY_ONLY_NOT_RUNTIME_MOTION_OR_PERFORMANCE_PROOF",
+  "readOnly": true
+}

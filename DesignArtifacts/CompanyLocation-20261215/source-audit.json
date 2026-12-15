@@ -1,0 +1,42 @@
+{
+  "classification": "STATIC_HINT",
+  "targetCertified": false,
+  "scope": "Bounded lexical hints; optional Swift compiler parse-only validation does not typecheck, link, build, or prove native runtime behavior.",
+  "language": "objective-c",
+  "findings": [
+    {
+      "id": "reduce-motion-missing",
+      "severity": "high",
+      "line": 97,
+      "classification": "STATIC_HINT",
+      "message": "Meaningful motion API usage has no explicit Reduce Motion path; preserve equivalent state and feedback with gentler or non-spatial treatment."
+    },
+    {
+      "id": "physical-direction-layout",
+      "severity": "high",
+      "line": 234,
+      "classification": "STATIC_HINT",
+      "message": "Physical left/right layout can break RTL; use logical leading/trailing semantics."
+    },
+    {
+      "id": "gesture-only-essential-action",
+      "severity": "high",
+      "line": 1200,
+      "classification": "STATIC_HINT",
+      "message": "An essential action appears gesture-only without a semantic or accessibility equivalent."
+    }
+  ],
+  "findingIds": [
+    "reduce-motion-missing",
+    "physical-direction-layout",
+    "gesture-only-essential-action"
+  ],
+  "requiresStructuredAnalysis": true,
+  "requiresBuildVerification": true,
+  "requiresNativeRuntimeVerification": true,
+  "limitations": [
+    "Lexical matching cannot resolve types, macros, availability deployment context, or runtime ownership.",
+    "A finding is a review hint, while absence of a finding is not certification evidence."
+  ],
+  "readOnly": true
+}

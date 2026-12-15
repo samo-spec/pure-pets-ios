@@ -1,0 +1,299 @@
+{
+  "id": "sticky-discovery-dock",
+  "name": "Sticky discovery dock",
+  "round": 2,
+  "hypothesis": "Keeping the smallest useful discovery controls available while users scan provider results lets shoppers change pet context or query without repeatedly scrolling back to the top.",
+  "invention": {
+    "hypothesis": "Keeping the smallest useful discovery controls available while users scan provider results lets shoppers change pet context or query without repeatedly scrolling back to the top.",
+    "counterfactual": "Move the discovery controls out of the long scrolling header into a compact, persistent top dock. The hero yields its space after the initial orientation; the provider grid remains the main scrolling content.",
+    "crossDomainTransfer": "Borrow the persistent tool-rail principle from map and document applications, where context controls stay reachable while the user explores a large canvas. It stops working if the dock consumes too much vertical space or competes with system safe areas.",
+    "falsificationTest": "Compare visible provider content height, scroll interruption and filter-change frequency against the non-sticky surface. Reject if the dock hides meaningful provider content or conflicts with VoiceOver/keyboard safe areas.",
+    "mechanisms": [
+      {
+        "id": "persistent-context-dock",
+        "userBenefit": "Removes the need to scroll back to the top to change a frequent pet or search filter.",
+        "nativePrimitive": "SwiftUI safeAreaInset(edge:.top) and compact HStack controls",
+        "integrationSeam": "Separate compact dock from the scrolling results parent while keeping the LazyVGrid body unchanged.",
+        "stateOwner": "PPProviderCompaniesStore remains the sole search/category/mode owner.",
+        "navigationOwner": "ProviderCompaniesViewController remains the UIKit navigation owner.",
+        "availability": "safeAreaInset is available at iOS 15.0.",
+        "fallback": "Fallback to an ordinary top-of-scroll control stack if pinned behavior conflicts with keyboard or safe areas.",
+        "validation": "Measure visible result height, keyboard overlap, scroll hitching and one-handed reach.",
+        "sourceEvidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      },
+      {
+        "id": "independent-results-scroll",
+        "userBenefit": "Keeps provider browsing continuous while filters remain available.",
+        "nativePrimitive": "SwiftUI ScrollView with existing LazyVGrid child",
+        "integrationSeam": "Keep the existing grid/cell source as a child of the current results scroll owner; do not change its code.",
+        "stateOwner": "PPProviderCompaniesStore remains the only result state owner.",
+        "navigationOwner": "ProviderCompaniesViewController remains the UIKit navigation owner.",
+        "availability": "Existing ScrollView/LazyVGrid are supported on iOS 15.0.",
+        "fallback": "Retain the current single vertical scroll if nested scrolling or safe-area behavior is unstable.",
+        "validation": "Test scroll position through category change, search, reload and rotation.",
+        "sourceEvidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      },
+      {
+        "id": "compact-mode-selector",
+        "userBenefit": "Preserves all four ordering modes without adding another full-width control row.",
+        "nativePrimitive": "SwiftUI Menu with localized labels and selected value",
+        "integrationSeam": "Expose the existing DiscoveryMode enum through one compact menu in the persistent dock.",
+        "stateOwner": "PPProviderCompaniesStore.discoveryMode remains the sole mode state.",
+        "navigationOwner": "ProviderCompaniesViewController remains the UIKit navigation owner.",
+        "availability": "SwiftUI Menu is available on iOS 15.0.",
+        "fallback": "Fallback to a horizontal mode rail if menu accessibility or RTL behavior is poor.",
+        "validation": "Verify all mode semantics and VoiceOver value announcements.",
+        "sourceEvidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      }
+    ],
+    "feasibility": {
+      "status": "risky",
+      "deploymentCompatibility": "safeAreaInset and Menu are available on iOS 15.0.",
+      "performance": "Sticky controls may reduce visible grid height and scroll nesting must be avoided.",
+      "stateAndConcurrency": "No duplicate state is required; scroll position is presentation state only.",
+      "accessibilityAndRtl": "Dock and keyboard safe-area overlap, focus order and RTL rail scrolling require device review.",
+      "rollback": "Remove the dock and restore the original scroll composition; provider grid and store remain unchanged."
+    }
+  },
+  "signature": {
+    "taskModel": "Continuous provider comparison with frequent refinement while scanning results",
+    "topology": "Persistent compact discovery dock above an independently scrolling immutable provider grid",
+    "interaction": "Search and pet-context controls remain pinned; the active sort mode is summarized in a compact native control",
+    "recovery": "Controls never disappear during result scanning; clear actions remain visible and scroll position is preserved after filter changes"
+  },
+  "structuralSignature": {
+    "informationTopology": "Compact persistent dock for context, search and pet category above an independently scrolling provider result region.",
+    "dominantRegion": "The provider result grid remains the largest visual region; controls form a narrow top dock.",
+    "navigationFocusModel": "Continuous comparison with frequent filter changes while scanning a long provider directory.",
+    "disclosureStrategy": "The hero collapses to a low-height dock; the mode selector becomes one compact menu.",
+    "signatureInteraction": "The dock remains reachable while the customer scrolls providers; changing a filter preserves the visible result position.",
+    "motionModel": "No scroll-driven animation; only short user-triggered selection feedback.",
+    "stateRecoveryModel": "Search and active pet context remain visible; clear actions stay reachable without returning to the top.",
+    "adaptationModel": "The dock reflows into two rows on compact widths and respects keyboard/safe-area insets."
+  },
+  "journey": {
+    "conceptId": "sticky-discovery-dock",
+    "nodes": [
+      {
+        "id": "entry",
+        "role": "entry",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "dock",
+        "role": "context",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "results",
+        "role": "task",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "refine",
+        "role": "action",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "updated-results",
+        "role": "detail",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "open",
+        "role": "action",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "storefront",
+        "role": "completion",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      },
+      {
+        "id": "clear",
+        "role": "recovery",
+        "evidenceIds": [
+          "provider-screen-source",
+          "provider-data-bridge-header",
+          "provider-data-bridge-implementation",
+          "provider-home-route",
+          "provider-design-tokens",
+          "provider-design-system",
+          "provider-ar-localization",
+          "provider-en-localization"
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "from": "entry",
+        "to": "dock",
+        "type": "progress"
+      },
+      {
+        "from": "dock",
+        "to": "results",
+        "type": "progress"
+      },
+      {
+        "from": "results",
+        "to": "refine",
+        "type": "progress"
+      },
+      {
+        "from": "refine",
+        "to": "updated-results",
+        "type": "success"
+      },
+      {
+        "from": "updated-results",
+        "to": "open",
+        "type": "progress"
+      },
+      {
+        "from": "open",
+        "to": "storefront",
+        "type": "success"
+      },
+      {
+        "from": "updated-results",
+        "to": "clear",
+        "type": "back"
+      },
+      {
+        "from": "clear",
+        "to": "results",
+        "type": "retry"
+      }
+    ]
+  },
+  "sourceEvidenceIds": [
+    "provider-screen-source",
+    "provider-data-bridge-header",
+    "provider-data-bridge-implementation",
+    "provider-home-route",
+    "provider-design-tokens",
+    "provider-design-system",
+    "provider-ar-localization",
+    "provider-en-localization"
+  ],
+  "scope": {
+    "immutable": "provider LazyVGrid and PPProviderCompanySwiftUICard",
+    "stateOwner": "PPProviderCompaniesStore",
+    "dataOwner": "PPProviderStorefrontDataBridge",
+    "navigationOwner": "ProviderCompaniesViewController",
+    "backendChanges": false
+  },
+  "risk": "Persistent controls may reduce the number of provider cards visible above the fold; the dock must earn its vertical cost.",
+  "renderStatus": "NOT_RENDERED — native renderer and physical-device capture are unavailable",
+  "selectionStatus": "UNSELECTED — concept text is not sufficient for OMEGA selection",
+  "composition": "A narrow persistent control dock leaves most of the viewport to the unchanged provider result cards.",
+  "artDirection": "Utility-led native surface with low chrome height and no extra promotional panels.",
+  "interaction": "Filters stay reachable while scanning; the results remain the primary scroll surface.",
+  "colorMaterial": "Neutral dock with small ppPrimary selected states; no floating glass or heavy shadow.",
+  "antiGenericity": {
+    "productSpecificSignals": [
+      "The category filter is pet-species context, not a generic product taxonomy.",
+      "The search contract is provider display name, about text and city only.",
+      "Featured means verified-only and Most Products means productCount; neither is a sales-rank claim.",
+      "Provider result cards and their catalogue media remain immutable."
+    ],
+    "transplantTest": "Would this mechanism still make sense in a generic shopping app with no pet taxonomy or provider storefront model? If yes, identify the Pure Pets-specific benefit before keeping it."
+  }
+}

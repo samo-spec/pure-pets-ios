@@ -1,0 +1,93 @@
+{
+  "specialistId": "axiom-creative-director",
+  "requestSha256": "7d3849429f7548ca8e2ab2c7f983365755c489d56b2a89976c8b603fe221d9f8",
+  "criteria": [
+    {
+      "id": "product-dna",
+      "passed": true,
+      "observation": "The task is source-bound: discover a provider for a pet category and open its existing storefront.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "mechanism-divergence",
+      "passed": true,
+      "observation": "Six concepts differ by task model, information topology, disclosure, scroll behavior and recovery.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "comparative-falsification",
+      "passed": true,
+      "observation": "Each concept includes a counterfactual and falsification test; three external marketplace patterns were reviewed.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "rendered-critique",
+      "passed": false,
+      "observation": "No real same-viewport native candidate PNG exists for pixel-level creative critique.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    },
+    {
+      "id": "concept-synthesis",
+      "passed": false,
+      "observation": "No concept is selected or synthesized because rendered comparison is a hard gate.",
+      "sourceEvidenceIds": [
+        "provider-screen-source",
+        "provider-data-bridge-header",
+        "provider-data-bridge-implementation",
+        "provider-home-route",
+        "provider-design-tokens",
+        "provider-design-system",
+        "provider-ar-localization",
+        "provider-en-localization"
+      ]
+    }
+  ],
+  "openDefects": [
+    {
+      "criterionId": "rendered-critique",
+      "severity": "blocking",
+      "reason": "No real same-viewport native candidate PNG exists for pixel-level creative critique."
+    },
+    {
+      "criterionId": "concept-synthesis",
+      "severity": "blocking",
+      "reason": "No concept is selected or synthesized because rendered comparison is a hard gate."
+    }
+  ]
+}

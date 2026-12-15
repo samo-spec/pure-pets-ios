@@ -273,36 +273,52 @@ static NSArray<NSNumber *> *PPAccessoryIntegerArray(id value) {
 }
 
 - (NSArray<PetImageItem *> *)imageItems {
-    NSMutableArray *items = [NSMutableArray array];
-    
-    for (NSInteger i = 0; i < self.imageURLsArray.count; i++) {
-        NSString *url = self.imageURLsArray[i];
-        NSDictionary *meta = (i < self.imageMeta.count) ? self.imageMeta[i] : nil;
+    NSMutableArray<PetImageItem *> *items = [NSMutableArray array];
 
-        PetImageItem *mediaItem = [PetImageItem itemWithMediaMetadata:meta];
-        if (mediaItem) {
-            [items addObject:mediaItem];
-            continue;
-        }
-        
-        CGFloat width = [meta[@"width"] floatValue] ?: 0;
-        CGFloat height = [meta[@"height"] floatValue] ?: 0;
-        
-        PetImageItem *item = [[PetImageItem alloc] initWithURL:url
-                                                         width:width
-                                                        height:height blurHash:nil];
-        [items addObject:item];
-    }
-
-    if (items.count == 0 && self.imageMeta.count > 0) {
-        for (NSDictionary *meta in self.imageMeta) {
-            PetImageItem *mediaItem = [PetImageItem itemWithMediaMetadata:meta];
-            if (mediaItem) {
-                [items addObject:mediaItem];
+    // imageMeta is the ordered mixed-media source of truth. imageURLsArray is
+    // only the legacy image projection and must never be used as the loop bound
+    // for videos, or an image→video record silently loses its final item.
+    if (self.imageMeta.count > 0) {
+        NSInteger imageIndex = 0;
+        for (NSDictionary *rawMeta in self.imageMeta) {
+            NSDictionary *meta = [rawMeta isKindOfClass:NSDictionary.class] ? rawMeta : nil;
+            if (!meta) continue;
+            NSString *mediaType = [[PPAccessoryTrimmedString(meta[@"media_type"] ?: meta[@"mediaType"]) lowercaseString] copy];
+            BOOL isVideo = [mediaType isEqualToString:@"video"];
+            NSMutableDictionary *normalizedMeta = [meta mutableCopy];
+            NSString *url = PPAccessoryTrimmedString(meta[@"url"]);
+            if (url.length == 0 && isVideo) url = PPAccessoryTrimmedString(meta[@"video_url"]);
+            if (url.length == 0 && !isVideo && imageIndex < self.imageURLsArray.count) {
+                url = PPAccessoryTrimmedString(self.imageURLsArray[imageIndex]);
             }
+            if (!isVideo) imageIndex += 1;
+            if (url.length == 0) continue;
+            normalizedMeta[@"url"] = url;
+            normalizedMeta[@"media_type"] = isVideo ? @"video" : @"image";
+            if (isVideo && !normalizedMeta[@"video_url"]) normalizedMeta[@"video_url"] = url;
+            PetImageItem *mediaItem = [PetImageItem itemWithMediaMetadata:normalizedMeta];
+            if (mediaItem) [items addObject:mediaItem];
         }
     }
-    
+
+    NSMutableSet<NSString *> *mediaURLs = [NSMutableSet set];
+    for (NSDictionary *meta in self.imageMeta) {
+        for (NSString *key in @[@"url", @"video_url", @"thumbnail_url"]) {
+            NSString *value = PPAccessoryTrimmedString(meta[key]);
+            if (value.length > 0) [mediaURLs addObject:value];
+        }
+    }
+    NSMutableSet<NSString *> *representedImageURLs = [NSMutableSet set];
+    for (PetImageItem *item in items) {
+        if (!item.isVideoMedia && item.url.length > 0) [representedImageURLs addObject:item.url];
+    }
+    for (NSString *rawURL in self.imageURLsArray) {
+        NSString *url = PPAccessoryTrimmedString(rawURL);
+        if (url.length == 0 || [mediaURLs containsObject:url] || [representedImageURLs containsObject:url]) continue;
+        PetImageItem *item = [[PetImageItem alloc] initWithURL:url width:0 height:0 blurHash:nil];
+        [items addObject:item];
+        [representedImageURLs addObject:url];
+    }
     return [items copy];
 }
 
