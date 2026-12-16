@@ -616,6 +616,7 @@ public struct PPUniversalCardView: View {
     private let legacyIsHomePresentation: Bool
     private let legacyOnTap: (() -> Void)?
     private let legacyOnQuantityChange: ((Int) -> Void)?
+    private let legacyCartCommit: PPUniversalCartCommit?
 
     public init(
         model: PPUniversalCardModel,
@@ -650,6 +651,7 @@ public struct PPUniversalCardView: View {
         legacyIsHomePresentation = false
         legacyOnTap = nil
         legacyOnQuantityChange = nil
+        legacyCartCommit = nil
     }
 
     init(
@@ -667,7 +669,8 @@ public struct PPUniversalCardView: View {
         borderMode: PPUniversalCardBorderMode = .pordersDefault,
         palette: PPUniversalCardPalette = .purePets,
         onTap: (() -> Void)? = nil,
-        onQuantityChange: ((Int) -> Void)? = nil
+        onQuantityChange: ((Int) -> Void)? = nil,
+        onCartCommit: PPUniversalCartCommit? = nil
     ) {
         _store = StateObject(wrappedValue: {
             let snapshot = PPUniversalLegacyCardSnapshot(
@@ -720,6 +723,7 @@ public struct PPUniversalCardView: View {
                 viewModel.isOwner && forceShowsOwnerMenuButton
             initialStore.cardTap = onTap
             initialStore.quantityChange = onQuantityChange
+            initialStore.cartCommit = onCartCommit
             return initialStore
         }())
         legacyViewModel = viewModel
@@ -735,6 +739,7 @@ public struct PPUniversalCardView: View {
         legacyIsHomePresentation = isHomePresentation
         legacyOnTap = onTap
         legacyOnQuantityChange = onQuantityChange
+        legacyCartCommit = onCartCommit
     }
 
     public var body: some View {
@@ -849,6 +854,7 @@ public struct PPUniversalCardView: View {
         store.delegate = legacyDelegate
         store.cardTap = legacyOnTap
         store.quantityChange = legacyOnQuantityChange
+        store.cartCommit = legacyCartCommit
         store.configure(
             viewModel: legacyViewModel,
             context: legacyContext,
@@ -1182,9 +1188,18 @@ private struct PPUniversalLegacyCardSnapshot {
 
 // MARK: - Stable State
 
-private enum PPUniversalAnimatedCartError: Error {
-    case unavailable
-    case mutationRejected
+typealias PPUniversalCartCommit = (Int, @escaping PPUniversalCartCompletion) -> Void
+
+private enum PPUniversalCartPhase: Equatable {
+    case idle
+    case pending(UUID, from: Int, to: Int)
+    case confirmed(UUID)
+    case failed
+
+    var pending: Bool {
+        if case .pending = self { return true }
+        return false
+    }
 }
 
 private struct PPUniversalVariantSelection: Identifiable {
@@ -1206,6 +1221,9 @@ private final class PPUniversalCardStore: ObservableObject {
     @Published var layout: PPUniversalCardLayout
     @Published var discountStyle: PPUniversalCardDiscountStyle
     @Published var quantity: Int
+    @Published private(set) var cartPhase: PPUniversalCartPhase = .idle
+    var cartCommit: PPUniversalCartCommit?
+    private var cartIsVisible = false
     @Published var isEditingQuantity = false
     @Published var isNotifyInFlight = false
     @Published var notifySucceeded = false
@@ -1255,7 +1273,7 @@ private final class PPUniversalCardStore: ObservableObject {
     private static let nearbyAdsPPSectionRawValue = 5
 
     private var collapseTask: Task<Void, Never>?
-    private var notifyItemID: String?
+    private var notifyRequestID: UUID?
     private var legacySourceSyncGeneration: UInt = 0
     private var lastCardTapTimestamp: TimeInterval = 0
 
@@ -1523,6 +1541,8 @@ private final class PPUniversalCardStore: ObservableObject {
         if stableID != previousID {
             resetTransientState(quantity: cartQuantity)
         } else {
+            if !isOutOfStock && notifySucceeded { notifySucceeded = false }
+            if !cartPhase.pending && quantity != cartQuantity { cartPhase = .idle }
             quantity = model.requiresVariantSelection
                 ? max(0, cartQuantity)
                 : min(max(0, cartQuantity), stock ?? Int.max)
@@ -1546,6 +1566,7 @@ private final class PPUniversalCardStore: ObservableObject {
         imageSignature = ""
         cardTap = nil
         quantityChange = nil
+        cartCommit = nil
         favoriteGeneration &+= 1
         loadedFavoriteIdentity = ""
         favoriteStatus = nil
@@ -1554,7 +1575,7 @@ private final class PPUniversalCardStore: ObservableObject {
         showsSaveForLater = false
         showsOwnerMenu = false
         isSavedForLater = false
-        notifyItemID = nil
+        notifyRequestID = nil
         model = PPUniversalCardModel(
             id: "reusable-placeholder",
             title: "",
@@ -1596,7 +1617,7 @@ private final class PPUniversalCardStore: ObservableObject {
         }
         let refreshed =
             PPUniversalCellSwiftUIBridge.cartQuantity(for: viewModel)
-        setQuantity(refreshed, animated: false, notifyDelegate: false)
+        setQuantity(refreshed, animated: false)
     }
 
     func refreshSavedForLaterState() {
@@ -1956,9 +1977,9 @@ private final class PPUniversalCardStore: ObservableObject {
     }
 
     func handlePrimaryAction() {
-        guard !model.isSkeleton else { return }
+        guard !model.isSkeleton, !cartPhase.pending else { return }
         if context == .savedForLater {
-            guard !isSavedForLaterActionBlocked else { return }
+            guard !isSavedForLaterActionBlocked, !isSavedForLaterMoveInFlight else { return }
             if let moveHandler = actions.onMoveToCart {
                 moveHandler(model)
             } else if let viewModel = viewModel {
@@ -1990,102 +2011,115 @@ private final class PPUniversalCardStore: ObservableObject {
             restartCollapseTimer()
             return
         }
-        setQuantity(1, animated: true, notifyDelegate: true)
-        setStepperExpanded(true)
-        restartCollapseTimer()
+        commitQuantity(1)
     }
 
-    func addFirstQuantityFromAnimatedControl() async throws
-        -> AnimatedAddToCartOutcome {
-        let itemID = model.id
-
-        guard requireAuthentication() else {
-            throw CancellationError()
-        }
-        guard !requiresVariantSelection else {
-            // Defence in depth: the renderer never shows the animated control for a
-            // family card, but a stray caller must not be able to commit a quantity
-            // against an unresolved variant.
-            presentVariantSelection()
-            throw CancellationError()
-        }
-        guard model.usesQuantityControl,
-              !isOutOfStock,
-              quantity == 0,
-              canIncreaseQuantity else {
-            throw PPUniversalAnimatedCartError.unavailable
-        }
-
-        setQuantity(1, animated: true, notifyDelegate: true)
-        await Task.yield()
-        try Task.checkCancellation()
-
-        guard model.id == itemID else {
-            throw CancellationError()
-        }
-        guard quantity > 0 else {
-            throw PPUniversalAnimatedCartError.mutationRejected
-        }
-
-        return AnimatedAddToCartOutcome(
-            cartCount: quantity,
-            addedQuantity: 1
-        )
+    func addFirstQuantityFromAnimatedControl() {
+        guard quantity == 0, canIncreaseQuantity else { return }
+        handlePrimaryAction()
     }
 
     func changeQuantity(by delta: Int) {
-        guard requireAuthentication() else {
-            return
-        }
+        guard quantity > 0, !cartPhase.pending, requireAuthentication() else { return }
         guard !requiresVariantSelection else {
             presentVariantSelection()
             return
         }
-        setQuantity(quantity + delta, animated: true, notifyDelegate: true)
-        restartCollapseTimer()
+        guard delta == -1 || (delta == 1 && canIncreaseQuantity) else { return }
+        commitQuantity(quantity + delta)
     }
 
-    func setQuantity(
-        _ proposedQuantity: Int,
-        animated: Bool,
-        notifyDelegate: Bool
-    ) {
-        if notifyDelegate && requiresVariantSelection {
-            presentVariantSelection()
+    func cartVisibilityChanged(_ visible: Bool) {
+        cartIsVisible = visible
+        // Scrolling cancels feedback. The host still owns a pending write.
+        if !visible && !cartPhase.pending { cartPhase = .idle }
+    }
+
+    func clearConfirmation(_ id: UUID) {
+        if cartPhase == .confirmed(id) { cartPhase = .idle }
+    }
+
+    private func commitQuantity(_ target: Int) {
+        guard !cartPhase.pending, !model.isSkeleton, model.usesQuantityControl,
+              context != .savedForLater, !requiresVariantSelection,
+              target >= 0, target <= (model.stock ?? 0) else { return }
+        guard let viewModel else {
+            // Value-only cards have no CartManager identity or result channel.
+            if let change = actions.onQuantityChange {
+                setQuantity(target, animated: false)
+                change(currentModel, target)
+            }
             return
         }
+        let previous = quantity
+        // A second visible copy of this product may have changed first.
+        guard PPUniversalCellSwiftUIBridge.cartQuantity(for: viewModel) == previous else {
+            refreshCartQuantity()
+            return
+        }
+        let itemID = model.id
+        let account = PPUniversalCellSwiftUIBridge.favoriteUserID()
+        let pending = PPUniversalCartPhase.pending(UUID(), from: previous, to: target)
+        let finish: PPUniversalCartCompletion = { [weak self] accepted, cancelled in
+            Task { @MainActor [weak self] in
+                guard let self, self.model.id == itemID, self.cartPhase == pending else { return }
+                self.cartPhase = .idle
+                self.refreshCartQuantity()
+                guard !cancelled, self.cartIsVisible, !self.requiresVariantSelection,
+                      !self.isOutOfStock, self.context != .savedForLater,
+                      PPUniversalCellSwiftUIBridge.isUserLoggedIn(),
+                      PPUniversalCellSwiftUIBridge.favoriteUserID() == account else { return }
+                if accepted && self.quantity == target {
+                    if previous == 0 {
+                        self.cartPhase = .confirmed(UUID())
+                    }
+                } else if self.quantity == previous {
+                    self.cartPhase = .failed
+                    self.announceCartResult(previous == 0
+                        ? "accessory_view_add_failure_announcement"
+                        : "accessory_view_cart_quantity_update_failed")
+                }
+            }
+        }
+
+        // Home and marketplace also supply void forwarding closures. Select
+        // exactly one writer, preferring the result-bearing host.
+        if let cartCommit {
+            cartPhase = pending
+            cartCommit(target, finish)
+        } else if let delegate, delegateResponds(to: "PPUniversalCell_commitQuantity:quantity:completion:") {
+            cartPhase = pending
+            delegate.ppCommitQuantity?(viewModel, quantity: target, completion: finish)
+        } else {
+            if let quantityChange {
+                quantityChange(target)
+            } else {
+                delegate?.ppUniversalCell_changeQuantity?(viewModel, quantity: target)
+            }
+            // Legacy hosts cannot attest acceptance. Only mirror their cart.
+            refreshCartQuantity()
+        }
+    }
+
+    private func announceCartResult(_ key: String) {
+        guard UIAccessibility.isVoiceOverRunning else { return }
+        UIAccessibility.post(notification: .announcement, argument: PPAccessoryViewerL10n.text(key))
+    }
+
+    func setQuantity(_ proposedQuantity: Int, animated: Bool) {
         let clamped = model.requiresVariantSelection
             ? max(0, proposedQuantity)
             : min(max(0, proposedQuantity), model.stock ?? Int.max)
-        guard clamped != quantity else {
-            return
-        }
+        guard clamped != quantity else { return }
+        if !cartPhase.pending { cartPhase = .idle }
         let updates = {
             self.quantity = clamped
-            if clamped == 0 {
-                self.isEditingQuantity = false
-            }
+            if clamped == 0 { self.isEditingQuantity = false }
         }
         if animated && !UIAccessibility.isReduceMotionEnabled {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
-                updates()
-            }
+            withAnimation(.easeOut(duration: 0.16)) { updates() }
         } else {
             updates()
-        }
-
-        guard notifyDelegate else {
-            return
-        }
-        if let quantityChange {
-            quantityChange(clamped)
-        } else if let viewModel {
-            delegate?.ppUniversalCell_changeQuantity?(
-                viewModel,
-                quantity: clamped
-            )
-        } else {
-            actions.onQuantityChange?(currentModel, clamped)
         }
     }
 
@@ -2209,34 +2243,26 @@ private final class PPUniversalCardStore: ObservableObject {
     }
 
     private func registerStockNotification() {
-        guard !isNotifyInFlight else {
-            return
-        }
-        guard let viewModel else {
-            if let notify = actions.onNotifyWhenAvailable {
-                isNotifyInFlight = true
-                Task { @MainActor in
-                    let succeeded = await notify(currentModel)
-                    self.isNotifyInFlight = false
-                    self.notifySucceeded = succeeded
-                }
-            }
-            return
-        }
-
-        let itemID = model.id
-        notifyItemID = itemID
+        guard !isNotifyInFlight, !notifySucceeded,
+              viewModel != nil || actions.onNotifyWhenAvailable != nil else { return }
+        let request = UUID()
+        let account = PPUniversalCellSwiftUIBridge.favoriteUserID()
+        notifyRequestID = request
         isNotifyInFlight = true
-        PPUniversalCellSwiftUIBridge.registerStockNotification(
-            for: viewModel
-        ) { [weak self] succeeded in
+        let finish: (Bool) -> Void = { [weak self] succeeded in
             Task { @MainActor [weak self] in
-                guard let self, self.notifyItemID == itemID else {
-                    return
-                }
+                guard let self, self.notifyRequestID == request else { return }
+                self.notifyRequestID = nil
                 self.isNotifyInFlight = false
-                self.notifySucceeded = succeeded
+                self.notifySucceeded = succeeded && self.isOutOfStock &&
+                    PPUniversalCellSwiftUIBridge.favoriteUserID() == account
             }
+        }
+        if let viewModel {
+            PPUniversalCellSwiftUIBridge.registerStockNotification(for: viewModel, completion: finish)
+        } else if let notify = actions.onNotifyWhenAvailable {
+            let snapshot = currentModel
+            Task { @MainActor in finish(await notify(snapshot)) }
         }
     }
 
@@ -2281,6 +2307,7 @@ private final class PPUniversalCardStore: ObservableObject {
 
     private func resetTransientState(quantity: Int) {
         variantSelection = nil
+        cartPhase = .idle
         collapseTask?.cancel()
         collapseTask = nil
         stopMediaPlayback()
@@ -2290,7 +2317,7 @@ private final class PPUniversalCardStore: ObservableObject {
         notifySucceeded = false
         savedForLaterPendingOperation = nil
         isSavedForLaterActionBlocked = false
-        notifyItemID = nil
+        notifyRequestID = nil
     }
 
     private static func resolvedLayout(
@@ -2661,11 +2688,11 @@ private struct PPUniversalServiceCard: View {
                                 Text(note.description)
                                     .font(HomeFont.regular(14))
                                     .foregroundStyle(Color.ppTextSecondary)
-                                    .lineLimit(2)
+                                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
-                            terms(note)
                             reviewSummary(note)
+                            terms(note)
                             if let reason = store.model.reasonText, !reason.isEmpty {
                                 Label(reason, systemImage: store.model.isOwner && !store.model.isPubliclyVisible ? "eye.slash" : "info.circle")
                                     .font(HomeFont.medium(12))
@@ -2881,19 +2908,19 @@ private struct PPUniversalServiceCard: View {
             HStack(alignment: .firstTextBaseline, spacing: PPSpace.sm) {
                 if let rating = note.rating {
                     Label(rating, systemImage: "star.fill")
-                        .font(HomeFont.bold(14)).foregroundStyle(Color.ppAccentText)
+                        .font(HomeFont.bold(13)).foregroundStyle(Color.ppTextPrimary)
                         .fixedSize()
                 }
-                Text(note.reviews).font(HomeFont.regular(13))
+                Text(note.reviews).font(HomeFont.regular(12))
                     .foregroundStyle(Color.ppTextSecondary)
                     .fixedSize(horizontal: true, vertical: false)
             }
             VStack(alignment: .leading, spacing: PPSpace.xxs) {
                 if let rating = note.rating {
                     Label(rating, systemImage: "star.fill")
-                        .font(HomeFont.bold(14)).foregroundStyle(Color.ppAccentText)
+                        .font(HomeFont.bold(13)).foregroundStyle(Color.ppTextPrimary)
                 }
-                Text(note.reviews).font(HomeFont.regular(13))
+                Text(note.reviews).font(HomeFont.regular(12))
                     .foregroundStyle(Color.ppTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -3369,16 +3396,6 @@ private struct PPUniversalCardRenderer: View {
         store.model.usesQuantityControl || store.context == .savedForLater
     }
 
-    // Saved products use the exact marketplace action surface, with semantic
-    // state tints instead of a separate solid checkout-style button.
-    private var savedActionTint: Color {
-        switch store.model.availability?.tone ?? .neutral {
-        case .unavailable: return Color(uiColor: .secondaryLabel)
-        case .neutral: return store.palette.secondaryInk
-        default: return primaryActionAccent
-        }
-    }
-
     init(store: PPUniversalCardStore, usesIntrinsicDiscoveryHeight: Bool = false, isMeasuring: Bool = false) {
         self.store = store
         self.usesIntrinsicDiscoveryHeight = usesIntrinsicDiscoveryHeight
@@ -3498,6 +3515,7 @@ private struct PPUniversalCardRenderer: View {
             store.isRightToLeft ? .rightToLeft : .leftToRight
         )
         .onDisappear {
+            if !isMeasuring { store.cartVisibilityChanged(false) }
             store.collapseStepperAfterDisappearance()
         }
         .sheet(item: $store.variantSelection, onDismiss: {
@@ -3527,7 +3545,10 @@ private struct PPUniversalCardRenderer: View {
             }
         }
         .onAppear {
-            if !isMeasuring { store.refreshFavorite() }
+            if !isMeasuring {
+                store.cartVisibilityChanged(true)
+                store.refreshFavorite()
+            }
             if !isMeasuring && (store.showsOwnerRow || showsCardIdentityEntry) {
                 fetchOwnerIfNeeded()
             }
@@ -3871,14 +3892,7 @@ private struct PPUniversalCardRenderer: View {
         Group {
             if isMeasuring {
                 if usesProductCardActionStyle {
-                    PPProductCardActionLabel(
-                        title: primaryActionTitle,
-                        symbol: store.requiresVariantSelection && store.quantity == 0
-                            ? "cart.badge.plus" : primaryActionIcon,
-                        height: homeCartActionHeight,
-                        tint: store.context == .savedForLater ? savedActionTint : primaryActionAccent,
-                        prominent: store.quantity > 0 && !store.isOutOfStock && store.context != .savedForLater
-                    )
+                    commerceActionLabel
                 } else {
                     standardPrimaryActionLabel
                 }
@@ -3889,35 +3903,67 @@ private struct PPUniversalCardRenderer: View {
         .frame(minHeight: isHomeFeedShelf ? homeCartActionHeight : (store.isHomePresentation ? 36 : 44))
     }
 
+    /// The product information follows direction F: identity first, named facts
+    /// second, and the price as the closing value anchor. This region contains
+    /// labels only; the existing action slot below it is intentionally separate.
+    private var hasCommerceFacts: Bool {
+        discoveryText(store.model.availability?.text) != nil ||
+            discoveryText(store.model.variantInfoText) != nil ||
+            (!showsMediaMeasurement && discoveryText(store.model.availability?.metaText) != nil)
+    }
+
     @ViewBuilder
-    private var foodPurchaseInformation: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            if hasPrice {
+    private var commerceFactItems: some View {
+        commerceAvailabilityLine
+        if let variant = discoveryText(store.model.variantInfoText) {
+            discoveryFact(
+                variant,
+                symbol: discoveryText(store.model.variantInfoIconName) ?? "square.2.layers.3d",
+                color: store.palette.secondaryInk,
+                maximumLines: 2
+            )
+        }
+        commerceMetadataLine
+    }
+
+    @ViewBuilder
+    private var commerceFactsRegion: some View {
+        if hasCommerceFacts {
+            Group {
                 if dynamicTypeSize.isAccessibilitySize {
-                    discoveryPrice
-                    commerceAvailabilityLine
+                    VStack(alignment: .leading, spacing: 4) {
+                        commerceFactItems
+                    }
                 } else {
                     ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            discoveryPrice.fixedSize(horizontal: true, vertical: false)
-                            Spacer(minLength: 0)
-                            commerceAvailabilityLine.fixedSize(horizontal: true, vertical: false)
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            commerceFactItems
                         }
-                        VStack(alignment: .leading, spacing: 3) {
-                            discoveryPrice
-                            commerceAvailabilityLine
+                        .fixedSize(horizontal: true, vertical: false)
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            commerceFactItems
                         }
                     }
                 }
-            } else {
-                commerceAvailabilityLine
             }
+            .padding(.vertical, 7)
+            .overlay(alignment: .top) {
+                Rectangle().fill(Color.ppSeparator).frame(height: 0.5)
+            }
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Color.ppSeparator).frame(height: 0.5)
+            }
+        }
+    }
 
-            if let variant = discoveryText(store.model.variantInfoText) {
-                discoveryFact(variant, symbol: discoveryText(store.model.variantInfoIconName) ?? "square.2.layers.3d",
-                              color: store.palette.secondaryInk, maximumLines: 2)
+    @ViewBuilder
+    private var foodPurchaseInformation: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            commerceFactsRegion
+            if hasPrice {
+                discoveryPrice
             }
-            commerceMetadataLine
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -3970,44 +4016,138 @@ private struct PPUniversalCardRenderer: View {
         }
     }
 
-    /// The portrait remains unobstructed. Name, price and identity have separate
-    /// reading roles; breed/age are not mistaken for inventory availability.
+    @ViewBuilder
     private var petAdvertisementInformation: some View {
-        scopedCardNavigationTarget(
-            VStack(alignment: .leading, spacing: store.isHomePresentation ? 4 : 8) {
-                discoveryTitle
-                if let identity = discoveryText(store.model.availability?.text) {
-                    discoverySecondaryText(identity)
+        if isAdsMode {
+            scopedCardNavigationTarget(adsPetAdvertisementInformation)
+        } else {
+            // Keep adoption and other non-Ads pet cards on their existing layout.
+            scopedCardNavigationTarget(
+                VStack(alignment: .leading, spacing: store.isHomePresentation ? 4 : 8) {
+                    discoveryTitle
+                    if let identity = discoveryText(store.model.availability?.text) {
+                        discoverySecondaryText(identity)
+                    }
+                    if let location = discoveryText(store.model.subtitle) {
+                        let unspecified = location == PPUniversalCardStore.localized("ad_no_location_placeholder", fallback: "Location not specified")
+                        discoveryFact(location, symbol: unspecified ? "mappin.slash" : "mappin.and.ellipse", color: store.palette.secondaryInk)
+                            .accessibilityLabel("\(PPUniversalCardStore.localized("location", fallback: "Location")): \(location)")
+                    }
+                    if store.model.gender != nil || petAdvertisementIsSold {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .firstTextBaseline, spacing: store.isHomePresentation ? 6 : 12) {
+                                petAdvertisementFacts
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+                            VStack(alignment: .leading, spacing: store.isHomePresentation ? 2 : 4) {
+                                petAdvertisementFacts
+                            }
+                        }
+                    }
+                    if let metadata = discoveryText(store.model.availability?.metaText) {
+                        discoveryFact(metadata, symbol: store.model.availability?.metaSystemImage ?? "info.circle", color: store.palette.secondaryInk)
+                    }
+                    if hasPrice {
+                        discoveryPrice
+                            .padding(.top, 2)
+                    }
                 }
-                if let location = discoveryText(store.model.subtitle) {
-                    let unspecified = location == PPUniversalCardStore.localized("ad_no_location_placeholder", fallback: "Location not specified")
-                    discoveryFact(location, symbol: unspecified ? "mappin.slash" : "mappin.and.ellipse", color: store.palette.secondaryInk)
-                        .accessibilityLabel("\(PPUniversalCardStore.localized("location", fallback: "Location")): \(location)")
-                }
+                .padding(store.isHomePresentation ? 8 : 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+            )
+        }
+    }
 
-                if store.model.gender != nil || petAdvertisementIsSold {
+    /// Ads mode follows the approved pet-ad ledger: name and identity first,
+    /// location/gender/status facts together, and the asking price last.
+    /// No buttons, media views or cart controls are owned by this information view.
+    private var adsPetAdvertisementInformation: some View {
+        VStack(alignment: .leading, spacing: store.isHomePresentation ? 5 : 7) {
+            discoveryTitle
+            if let identity = discoveryText(store.model.availability?.text) {
+                discoverySecondaryText(identity)
+            }
+            adsPetAdvertisementFactsRegion
+            if hasPrice {
+                discoveryPrice
+                    .padding(.top, 1)
+            }
+        }
+        .padding(store.isHomePresentation ? 8 : 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var hasAdsPetAdvertisementFacts: Bool {
+        discoveryText(store.model.subtitle) != nil ||
+            store.model.gender != nil || petAdvertisementIsSold ||
+            discoveryText(store.model.availability?.metaText) != nil
+    }
+
+    @ViewBuilder
+    private var adsPetAdvertisementFactItems: some View {
+        if let location = discoveryText(store.model.subtitle) {
+            let unspecified = location == PPUniversalCardStore.localized("ad_no_location_placeholder", fallback: "Location not specified")
+            discoveryFact(
+                location,
+                symbol: unspecified ? "mappin.slash" : "mappin.and.ellipse",
+                color: store.palette.secondaryInk,
+                maximumLines: 2
+            )
+            .accessibilityLabel("\(PPUniversalCardStore.localized("location", fallback: "Location")): \(location)")
+        }
+        if let gender = store.model.gender {
+            discoveryFact(genderTitle(gender), symbol: "pawprint", color: store.palette.secondaryInk)
+                .accessibilityLabel("\(PPUniversalCardStore.localized("Gender", fallback: "Gender")): \(genderTitle(gender))")
+        }
+        if petAdvertisementIsSold {
+            discoveryFact(
+                PPUniversalCardStore.localized("Sold", fallback: "Sold"),
+                symbol: "checkmark.circle",
+                color: store.palette.secondaryInk
+            )
+        }
+        if let metadata = discoveryText(store.model.availability?.metaText) {
+            discoveryFact(
+                metadata,
+                symbol: discoveryText(store.model.availability?.metaSystemImage) ?? "info.circle",
+                color: store.palette.secondaryInk,
+                maximumLines: 2
+            )
+        }
+    }
+
+    @ViewBuilder
+    private var adsPetAdvertisementFactsRegion: some View {
+        if hasAdsPetAdvertisementFacts {
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 4) {
+                        adsPetAdvertisementFactItems
+                    }
+                } else {
                     ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .firstTextBaseline, spacing: store.isHomePresentation ? 6 : 12) {
-                            petAdvertisementFacts
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            adsPetAdvertisementFactItems
                         }
                         .fixedSize(horizontal: true, vertical: false)
-                        VStack(alignment: .leading, spacing: store.isHomePresentation ? 2 : 4) {
-                            petAdvertisementFacts
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            adsPetAdvertisementFactItems
                         }
                     }
                 }
-                if let metadata = discoveryText(store.model.availability?.metaText) {
-                    discoveryFact(metadata, symbol: store.model.availability?.metaSystemImage ?? "info.circle", color: store.palette.secondaryInk)
-                }
-                if hasPrice {
-                    discoveryPrice
-                        .padding(.top, 2)
-                }
             }
-            .padding(store.isHomePresentation ? 8 : 12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-        )
+            .padding(.vertical, 7)
+            .overlay(alignment: .top) {
+                Rectangle().fill(Color.ppSeparator).frame(height: 0.5)
+            }
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Color.ppSeparator).frame(height: 0.5)
+            }
+        }
     }
 
     @ViewBuilder
@@ -4314,16 +4454,19 @@ private struct PPUniversalCardRenderer: View {
         size: CGSize? = nil
     ) -> some View {
         let decorated = ZStack {
-            if store.isHomePresentation {
-                // This sibling covers the gaps between the media, information
-                // and controls without putting a navigation gesture above them.
-                Button(action: store.tapCard) {
-                    cardShape.fill(Color.clear)
-                        .contentShape(cardShape)
-                }
-                .buttonStyle(.plain)
-                .accessibilityHidden(true)
+            // Keep card navigation underneath the real controls for every host.
+            // A card-wide onTapGesture above this hierarchy also receives taps
+            // intended for nested CTA/stepper Buttons (notably the quantity +).
+            // This background target handles only otherwise-unclaimed card
+            // surface taps; cart, favorite, save and provider Buttons keep their
+            // own action ownership.
+            Button(action: store.tapCard) {
+                cardShape.fill(Color.clear)
+                    .contentShape(cardShape)
             }
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
+
             card
         }
             .frame(width: size?.width, height: size?.height, alignment: .top)
@@ -4346,19 +4489,12 @@ private struct PPUniversalCardRenderer: View {
             .accessibilityAddTraits(
                 store.isSelected ? [.isSelected] : []
             )
+            .accessibilityAddTraits(usesScopedCardTap ? [] : .isButton)
+            .accessibilityAction {
+                store.tapCard()
+            }
 
-        if usesScopedCardTap {
-            decorated
-        } else {
-            decorated
-                .onTapGesture {
-                    store.tapCard()
-                }
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction {
-                    store.tapCard()
-                }
-        }
+        decorated
     }
 
     private var media: some View {
@@ -4799,25 +4935,8 @@ private struct PPUniversalCardRenderer: View {
     }
 
     private var homeMetadata: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            homeAvailabilityAndOptionsRow
-
-            if let gender = store.model.gender {
-                Text(genderTitle(gender))
-                    .foregroundStyle(store.palette.secondaryInk)
-                    .lineLimit(1)
-            }
-            if let badge = store.model.badgeText, !badge.isEmpty {
-                Text(badge)
-                    .foregroundStyle(store.palette.secondaryInk)
-                    .lineLimit(1)
-            }
-        }
-        .font(.custom("Beiruti-Medium", size: store.isHomePresentation ? 11.5 : 12, relativeTo: .caption))
-        .multilineTextAlignment(.leading)
-        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityElement(children: .combine)
+        bottomBadgesRow
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var homeCompactAction: some View {
@@ -4889,14 +5008,13 @@ private struct PPUniversalCardRenderer: View {
             )
             .foregroundStyle(store.palette.ink)
             .lineLimit(
-                store.isHomePresentation
-                    ? 2
-                    : (dynamicTypeSize.isAccessibilitySize
-                        ? (store.layout == .focus ? 4 : 3)
-                        : (store.layout == .focus ? 2 : 1))
+                dynamicTypeSize.isAccessibilitySize
+                    ? nil
+                    : (store.layout == .focus ? 3 : 2)
             )
             .multilineTextAlignment(.leading)
-            .minimumScaleFactor(0.85)
+            .minimumScaleFactor(1.0)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityLabel(store.model.title)
             .accessibilityAddTraits(.isHeader)
@@ -4926,11 +5044,7 @@ private struct PPUniversalCardRenderer: View {
                         .lineLimit(
                             store.isHomePresentation
                                 ? 1
-                                : (dynamicTypeSize.isAccessibilitySize
-                                    ? 3
-                                    : (store.layout == .focus
-                                        ? 2
-                                        : (store.layout.isHorizontal ? 2 : 1)))
+                                : (dynamicTypeSize.isAccessibilitySize ? nil : 2)
                         )
                         .multilineTextAlignment(.leading)
                 }
@@ -4949,11 +5063,7 @@ private struct PPUniversalCardRenderer: View {
                     .lineLimit(
                         store.isHomePresentation
                             ? 1
-                            : (dynamicTypeSize.isAccessibilitySize
-                                ? 3
-                                : (store.layout == .focus
-                                    ? 2
-                                    : (store.layout.isHorizontal ? 2 : 1)))
+                            : (dynamicTypeSize.isAccessibilitySize ? nil : 2)
                     )
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -5036,13 +5146,11 @@ private struct PPUniversalCardRenderer: View {
     }
 
     private var priceForeground: Color {
-        store.isHomePresentation ? store.palette.ink : Color.ppBrandPrimary
+        store.palette.ink
     }
 
     private var priceCurrencyForeground: Color {
-        store.isHomePresentation
-            ? store.palette.secondaryInk
-            : Color.ppBrandPrimary.opacity(0.82)
+        store.palette.secondaryInk
     }
 
     private var priceFontSize: CGFloat {
@@ -5302,84 +5410,39 @@ private struct PPUniversalCardRenderer: View {
     }
 
     private var animatedCartAction: some View {
-        AnimatedAddToCartButton(
-            cartCount: Binding(
-                get: { store.quantity },
-                set: { _ in }
-            ),
-            title: PPUniversalCardStore.localized(
-                "addToCart",
-                fallback: "Add to cart"
-            ),
-            addingTitle: PPUniversalCardStore.localized(
-                "accessory_view_adding_to_cart",
-                fallback: "Adding…"
-            ),
-            addedTitle: PPUniversalCardStore.localized(
-                "AddedToCart",
-                fallback: "Added"
-            ),
-            retryTitle: PPUniversalCardStore.localized(
-                "Retry",
-                fallback: "Retry"
-            ),
-            tint: primaryActionAccent,
-            itemSymbol: "shippingbox.fill",
-            isEnabled: store.canIncreaseQuantity,
+        PPUniversalCartControl(
+            quantity: store.quantity,
+            canIncrease: store.canIncreaseQuantity,
+            phase: store.cartPhase,
+            height: homeCartActionHeight,
             cornerRadius: usesProductCardActionStyle ? PPUniversalCardMetrics.actionCornerRadius : 16,
-            presentationStyle: usesProductCardActionStyle ? .productCard : .standard,
-            quantityMode: .init(
-                quantity: Binding(
-                    get: { store.quantity },
-                    set: { _ in }
-                ),
-                minimumQuantity: 1,
-                maximumQuantity: max(1, store.model.stock ?? Int.max),
-                inCartTitle: PPUniversalCardStore.localized(
-                    "InCart",
-                    fallback: "In cart"
-                ),
-                quantityAccessibilityValue: cartQuantityAccessibilityValue,
-                increaseAccessibilityLabel: PPUniversalCardStore.localized(
-                    "a11y_btn_increase_qty",
-                    fallback: "Increase quantity"
-                ),
-                decreaseAccessibilityLabel: PPUniversalCardStore.localized(
-                    "a11y_btn_decrease_qty",
-                    fallback: "Decrease quantity"
-                ),
-                removeAccessibilityLabel: PPUniversalCardStore.localized(
-                    "a11y_btn_remove_cart_item",
-                    fallback: "Remove item"
-                ),
-                isEnabled: !store.model.isSkeleton,
-                canRemove: true,
-                controlHeight: homeCartActionHeight,
-                minimumHitHeight: homeCartActionHeight,
-                onIncrement: {
-                    PPUniversalHaptics.light()
-                    store.changeQuantity(by: 1)
-                },
-                onDecrement: {
-                    PPUniversalHaptics.light()
-                    store.changeQuantity(by: -1)
-                },
-                onRemove: {
-                    PPUniversalHaptics.light()
-                    store.changeQuantity(by: -1)
-                }
-            )
-        ) {
-            PPUniversalHaptics.medium()
-            return try await store.addFirstQuantityFromAnimatedControl()
-        }
-        .id(store.model.id)
-        .frame(
-            maxWidth: .infinity,
-            minHeight: homeCartActionHeight,
-            maxHeight: usesProductCardActionStyle || store.isHomePresentation ? homeCartActionHeight : nil
+            quantityValue: cartQuantityAccessibilityValue,
+            add: { store.addFirstQuantityFromAnimatedControl() },
+            increase: { store.changeQuantity(by: 1) },
+            decrease: { store.changeQuantity(by: -1) },
+            clearConfirmation: { store.clearConfirmation($0) }
         )
-        .contentShape(Rectangle())
+        .id(store.model.id)
+        .disabled(store.model.isSkeleton)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var stockAlertSaved: Bool {
+        store.context != .savedForLater && !store.requiresVariantSelection &&
+            store.isOutOfStock && store.notifySucceeded
+    }
+
+    private var commerceActionLabel: some View {
+        PPUniversalActionLabel(
+            title: primaryActionTitle,
+            symbol: primaryActionIcon,
+            height: homeCartActionHeight,
+            busy: store.isNotifyInFlight || store.isSavedForLaterMoveInFlight,
+            filled: store.requiresVariantSelection ||
+                (store.context == .savedForLater && store.model.availability?.tone == .available),
+            success: stockAlertSaved
+        )
+        .frame(height: homeCartActionHeight)
     }
 
     private var standardPrimaryAction: some View {
@@ -5388,18 +5451,7 @@ private struct PPUniversalCardRenderer: View {
             store.handlePrimaryAction()
         } label: {
             if usesProductCardActionStyle {
-                PPProductCardActionLabel(
-                    title: primaryActionTitle,
-                    symbol: store.requiresVariantSelection && store.quantity == 0
-                        ? "cart.badge.plus" : primaryActionIcon,
-                    height: homeCartActionHeight,
-                    tint: store.context == .savedForLater ? savedActionTint :
-                        (store.isOutOfStock && !store.requiresVariantSelection
-                        ? (store.notifySucceeded ? store.palette.success : store.palette.secondaryInk)
-                        : primaryActionAccent),
-                    isProcessing: store.isNotifyInFlight || store.isSavedForLaterMoveInFlight,
-                    prominent: store.quantity > 0 && !store.isOutOfStock && store.context != .savedForLater
-                )
+                commerceActionLabel
             } else {
                 standardPrimaryActionLabel
             }
@@ -5407,7 +5459,8 @@ private struct PPUniversalCardRenderer: View {
         .buttonStyle(PPUniversalScaleButtonStyle(
             isProductCart: usesProductCardActionStyle
         ))
-        .disabled(store.isNotifyInFlight || store.isSavedForLaterActionBlocked)
+        .disabled(store.model.isSkeleton || store.cartPhase.pending || store.isNotifyInFlight || stockAlertSaved ||
+                  store.isSavedForLaterMoveInFlight || store.isSavedForLaterActionBlocked)
         .accessibilityLabel(primaryActionTitle)
         .accessibilityHint(store.requiresVariantSelection
             ? PPAccessoryViewerL10n.text("accessory_view_options_title") : "")
@@ -5482,124 +5535,116 @@ private struct PPUniversalCardRenderer: View {
             (hasAvailability && !usesCompressedAccessibilityLayout)
     }
 
+    /// Adaptive Editorial Ledger: facts are presented as readable information,
+    /// not a collection of decorative pills. Each value retains its semantic tone
+    /// and optional fields collapse without leaving empty slots.
     private var bottomBadgesRow: some View {
         let availability = store.model.availability
-        let hasMeta =
-            !showsMediaMeasurement &&
-            !usesCompressedAccessibilityLayout &&
-            availability?.metaText?.isEmpty == false
-        let hasText =
-            !usesCompressedAccessibilityLayout &&
-            availability?.text.isEmpty == false
-        let hasGender = store.model.gender != nil
-        let hasBadge = store.model.badgeText?.isEmpty == false
-        let hasVariant = store.model.variantInfoText?.isEmpty == false
-        let activeBadgeCount =
-            (hasMeta ? 1 : 0) +
-            (hasText ? 1 : 0) +
-            (hasGender ? 1 : 0) +
-            (hasBadge ? 1 : 0) +
-            (hasVariant ? 1 : 0)
-        return HStack(spacing: 6) {
-            if let badgeText = store.model.badgeText, !badgeText.isEmpty {
-                PPUniversalPill(
-                    text: badgeText,
-                    foreground: semanticAccent,
-                    background: metadataPillBackground(
-                        semanticAccent,
-                        darkOpacity: 0.18,
-                        lightOpacity: 0.12
-                    ),
-                    border: metadataPillBorder(
-                        semanticAccent,
-                        semanticOpacity: 0.24
-                    ),
-                    fillWidth: hasText && !hasMeta,
-                    calm: store.context.isCatalogCommerce
+        let meta = !showsMediaMeasurement && !usesCompressedAccessibilityLayout
+            ? discoveryText(availability?.metaText) : nil
+        let status = !usesCompressedAccessibilityLayout
+            ? discoveryText(availability?.text) : nil
+        let variant = discoveryText(store.model.variantInfoText)
+        let gender = store.model.gender.map(genderTitle)
+        let badge = discoveryText(store.model.badgeText)
+
+        let facts = VStack(alignment: .leading, spacing: 5) {
+            if let status, let availability {
+                ledgerFact(
+                    status,
+                    symbol: commerceAvailabilitySymbol(availability.tone),
+                    color: availabilityForeground(availability.tone)
                 )
             }
-
-            if hasMeta,
-               let meta = availability?.metaText,
-               !meta.isEmpty,
-               let availability {
-                PPUniversalPill(
-                    text: meta,
-                    systemImage: availability.metaSystemImage,
-                    foreground: metaForeground(availability),
-                    background: metadataPillBackground(
-                        metaForeground(availability),
-                        darkOpacity: 0.16,
-                        lightOpacity: 0.10
-                    ),
-                    border: metadataPillBorder(
-                        metaForeground(availability),
-                        semanticOpacity: 0.18
-                    ),
-                    fillWidth: hasText,
-                    calm: store.context.isCatalogCommerce
+            if let variant {
+                ledgerFact(
+                    variant,
+                    symbol: discoveryText(store.model.variantInfoIconName) ?? "square.2.layers.3d",
+                    color: store.palette.secondaryInk
                 )
             }
-
-            if hasText, let availability, !availability.text.isEmpty {
-                PPUniversalPill(
-                    text: availability.text,
-                    foreground: availabilityForeground(availability.tone),
-                    background: metadataPillBackground(
-                        availabilityForeground(availability.tone),
-                        darkOpacity: 0.16,
-                        lightOpacity: 0.10
-                    ),
-                    border: metadataPillBorder(
-                        availabilityForeground(availability.tone),
-                        semanticOpacity: 0.18
-                    ),
-                    fillWidth: false,
-                    calm: store.context.isCatalogCommerce
+            if let meta, let availability {
+                ledgerFact(
+                    meta,
+                    symbol: discoveryText(availability.metaSystemImage) ?? "info.circle",
+                    color: metaForeground(availability)
                 )
             }
-
-            if let variantInfo = store.model.variantInfoText, !variantInfo.isEmpty {
-                PPUniversalPill(
-                    text: variantInfo,
-                    systemImage: store.model.variantInfoIconName ?? "square.2.layers.3d",
-                    foreground: store.palette.primary,
-                    background: metadataPillBackground(
-                        store.palette.primary,
-                        darkOpacity: 0.16,
-                        lightOpacity: 0.08
-                    ),
-                    border: metadataPillBorder(
-                        store.palette.primary,
-                        semanticOpacity: 0.20
-                    ),
-                    fillWidth: false,
-                    calm: store.context.isCatalogCommerce
-                )
+            if let gender {
+                let label = PPUniversalCardStore.localized("Gender", fallback: "Gender")
+                ledgerFact("\(label): \(gender)", symbol: "pawprint", color: store.palette.secondaryInk)
             }
-
-            if let gender = store.model.gender {
-                PPUniversalPill(
-                    text: genderTitle(gender),
-                    foreground: genderForeground(gender),
-                    background: metadataPillBackground(
-                        genderForeground(gender),
-                        darkOpacity: 0.18,
-                        lightOpacity: 0.11
-                    ),
-                    border: metadataPillBorder(
-                        genderForeground(gender),
-                        semanticOpacity: 0.22
-                    ),
-                    calm: store.context.isCatalogCommerce
-                )
-            }
-
-            if isAdsMode || activeBadgeCount < 2 {
-                Spacer(minLength: 0)
+            if let badge, badge != status, badge != meta, badge != variant {
+                ledgerFact(badge, symbol: "info.circle", color: store.palette.secondaryInk)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: store.model.availability?.text ?? "")
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: store.model.variantInfoText ?? "")
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: store.model.badgeText ?? "")
+
+        return Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                facts
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        ledgerFactLine(status: status, variant: variant, meta: meta, gender: gender, badge: badge, availability: availability)
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    facts
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func ledgerFactLine(
+        status: String?,
+        variant: String?,
+        meta: String?,
+        gender: String?,
+        badge: String?,
+        availability: PPUniversalAvailability?
+    ) -> some View {
+        if let status, let availability {
+            ledgerFact(status, symbol: commerceAvailabilitySymbol(availability.tone),
+                       color: availabilityForeground(availability.tone))
+        }
+        if let variant {
+            ledgerFact(variant, symbol: discoveryText(store.model.variantInfoIconName) ?? "square.2.layers.3d",
+                       color: store.palette.secondaryInk)
+        }
+        if let meta, let availability {
+            ledgerFact(meta, symbol: discoveryText(availability.metaSystemImage) ?? "info.circle",
+                       color: metaForeground(availability))
+        }
+        if let gender {
+            ledgerFact("\(PPUniversalCardStore.localized("Gender", fallback: "Gender")): \(gender)",
+                       symbol: "pawprint", color: store.palette.secondaryInk)
+        }
+        if let badge, badge != status, badge != meta, badge != variant {
+            ledgerFact(badge, symbol: "info.circle", color: store.palette.secondaryInk)
+        }
+    }
+
+    private func ledgerFact(_ text: String, symbol: String, color: Color) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(color)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.custom("Beiruti-Medium", size: store.isHomePresentation ? 11.5 : 12.5, relativeTo: .footnote))
+                .foregroundStyle(discoverySecondaryInk)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.leading)
+        }
+        .accessibilityElement(children: .combine)
+        .transition(reduceMotion ? .identity : .opacity)
     }
 
     private func metadataPillBackground(
@@ -6418,10 +6463,7 @@ private struct PPUniversalCardRenderer: View {
                 )
             }
             if store.notifySucceeded {
-                return PPUniversalCardStore.localized(
-                    "stock_notify_already_registered",
-                    fallback: "Alert saved"
-                )
+                return PPAccessoryViewerL10n.text("universal_cart_alert_saved")
             }
             return PPUniversalCardStore.localized(
                 "notify_me",
@@ -7508,6 +7550,244 @@ private struct PPUniversalPill: View {
     }
 }
 
+// MARK: - Universal commerce action
+
+/// Only Universal Cell opts into this surface. The cart holder and iOS 15
+/// compatibility cards continue using their own presentation and feedback.
+@available(iOS 16.0, *)
+private struct PPUniversalActionSurface: ViewModifier {
+    let height: CGFloat
+    let cornerRadius: CGFloat
+    var failed = false
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let color: Color = failed ? .ppError : .ppPrimary
+        content
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .background(color.opacity(scheme == .dark ? 0.13 : (failed ? 0.09 : 0.055)), in: shape)
+            .overlay {
+                if contrast == .increased || failed {
+                    shape.strokeBorder(contrast == .increased ? Color.ppTextPrimary : color, lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+            }
+    }
+}
+
+@available(iOS 16.0, *)
+private struct PPUniversalActionLabel: View {
+    let title: String
+    let symbol: String
+    let height: CGFloat
+    var busy = false
+    var failed = false
+    var filled = false
+    var success = false
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) {
+                text.lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 6)
+                    .frame(maxWidth: .infinity)
+                key
+            }
+            // Cede the key's column to type on narrow and accessibility cards.
+            // Busy and failure always have a localized, non-color label.
+            text
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.65)
+                .padding(.horizontal, 6)
+                .frame(maxWidth: .infinity)
+        }
+        .modifier(PPUniversalActionSurface(height: height,
+                                          cornerRadius: PPUniversalCardMetrics.actionCornerRadius,
+                                          failed: failed))
+        .frame(minHeight: PPUniversalCardMetrics.minimumTouchTarget)
+        .contentShape(Rectangle())
+    }
+
+    private var text: some View {
+        Text(verbatim: title)
+            .font(.custom("Beiruti-Bold", size: 16, relativeTo: .callout))
+            .foregroundColor(enabled || busy || success ? .ppTextPrimary : .ppTextSecondary)
+    }
+
+    private var key: some View {
+        Group {
+            if busy && !reduceMotion {
+                ProgressView().tint(Color.ppTextPrimary)
+            } else {
+                Image(systemName: busy ? "hourglass" : symbol)
+                    .font(.system(size: typeSize.isAccessibilitySize ? 20 : 16, weight: .semibold))
+                    .foregroundStyle(filled && enabled ? Color.white :
+                        (failed ? Color.ppError : (success ? Color.ppSuccess : Color.ppTextPrimary)))
+            }
+        }
+        .frame(width: 36, height: min(36, height - 6))
+        .background(filled && enabled && !busy ? Color.ppPrimary : Color.clear,
+                    in: RoundedRectangle(cornerRadius: PPUniversalCardMetrics.utilityCornerRadius, style: .continuous))
+        .frame(width: PPUniversalCardMetrics.minimumTouchTarget)
+        .accessibilityHidden(true)
+    }
+}
+
+@available(iOS 16.0, *)
+private struct PPUniversalCartControl: View {
+    let quantity: Int
+    let canIncrease: Bool
+    let phase: PPUniversalCartPhase
+    let height: CGFloat
+    let cornerRadius: CGFloat
+    let quantityValue: (Int) -> String
+    let add: () -> Void
+    let increase: () -> Void
+    let decrease: () -> Void
+    let clearConfirmation: (UUID) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var direction
+    @AccessibilityFocusState(for: .voiceOver) private var quantityFocused: Bool
+
+    // Cart notifications can arrive before the host completion, including
+    // local deletion before rollback. Keep the prior controls until resolved.
+    private var count: Int {
+        if case let .pending(_, previous, _) = phase { return previous }
+        return quantity
+    }
+
+    private var title: String {
+        if phase.pending { return PPAccessoryViewerL10n.text("accessory_view_adding_to_cart") }
+        return PPAccessoryViewerL10n.text(phase == .failed ? "Retry" : "addToCart")
+    }
+
+    var body: some View {
+        Group {
+            if count == 0 {
+                Button(action: add) {
+                    PPUniversalActionLabel(title: title, symbol: phase == .failed ? "arrow.clockwise" : "plus",
+                                           height: height, busy: phase.pending, failed: phase == .failed,
+                                           filled: phase == .idle)
+                }
+                .disabled(!canIncrease || phase.pending)
+                .accessibilityLabel(title)
+                .accessibilityHint(phase.pending ? "" : PPAccessoryViewerL10n.text(
+                    phase == .failed ? "accessory_view_add_retry_hint" : "accessory_view_add_to_cart_hint"))
+            } else {
+                HStack(spacing: 0) {
+                    step(increment: false)
+                    quantityStatus
+                    step(increment: true)
+                }
+                .modifier(PPUniversalActionSurface(height: height, cornerRadius: cornerRadius, failed: phase == .failed))
+                .accessibilityElement(children: .contain)
+            }
+        }
+        .buttonStyle(PPProductCardButtonStyle())
+        .frame(height: height)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: count > 0)
+    }
+
+    private var confirmationVisible: Bool {
+        if case .confirmed = phase { return true }
+        return false
+    }
+
+    private var quantityStatus: some View {
+        let locale = Locale(identifier: direction == .rightToLeft ? "ar" : "en")
+        let digits = count.formatted(.number.grouping(.never).locale(locale))
+        return Text(verbatim: digits)
+            .font(.system(.headline, design: .rounded).weight(.bold))
+            .monospacedDigit()
+            .foregroundStyle(Color.ppTextPrimary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.55)
+            .padding(.horizontal, phase == .failed || confirmationVisible ? 13 : 0)
+            .id(count)
+            .transition(reduceMotion ? .identity : .opacity)
+            .frame(maxWidth: .infinity, minHeight: PPUniversalCardMetrics.minimumTouchTarget)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: count)
+            .overlay(alignment: .leading) {
+                if case let .confirmed(id) = phase {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Color.ppSuccess)
+                        .accessibilityHidden(true)
+                        .task(id: id) {
+                            quantityFocused = true
+                            do { try await Task.sleep(nanoseconds: 650_000_000) }
+                            catch { return }
+                            clearConfirmation(id)
+                        }
+                } else if phase == .failed {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Color.ppError)
+                        .accessibilityHidden(true)
+                }
+            }
+            .accessibilityLabel(PPAccessoryViewerL10n.text(confirmationVisible ? "AddedToCart" : "a11y_cart_qty_stepper"))
+            .accessibilityValue(quantityValue(count))
+            .accessibilityHint(statusHint)
+            .accessibilityFocused($quantityFocused)
+            .accessibilityAdjustableAction { action in
+                guard !phase.pending else { return }
+                switch action {
+                case .increment: if canIncrease { increase() }
+                case .decrement: decrease()
+                @unknown default: break
+                }
+            }
+    }
+
+    private var statusHint: String {
+        if phase.pending { return PPAccessoryViewerL10n.text("accessory_view_updating_cart_quantity") }
+        if phase == .failed { return PPAccessoryViewerL10n.text("accessory_view_cart_quantity_update_failed") }
+        if !canIncrease { return PPAccessoryViewerL10n.text("pet_care_viewer_cart_limit_copy") }
+        return PPAccessoryViewerL10n.text("accessory_view_quantity_adjust_hint")
+    }
+
+    private func step(increment: Bool) -> some View {
+        let remove = !increment && count == 1
+        let enabled = !phase.pending && (!increment || canIncrease)
+        let label = increment ? "a11y_btn_increase_qty" : (remove ? "a11y_btn_remove_cart_item" : "a11y_btn_decrease_qty")
+        let busy: Bool
+        if case let .pending(_, previous, target) = phase {
+            busy = increment == (target > previous)
+        } else {
+            busy = false
+        }
+        return Button(action: increment ? increase : decrease) {
+            Group {
+                if busy && !reduceMotion {
+                    ProgressView().tint(Color.ppTextPrimary)
+                } else {
+                    Image(systemName: busy ? "hourglass" : (increment ? "plus" : (remove ? "trash" : "minus")))
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(enabled ? (increment ? Color.white : Color.ppTextPrimary) : Color.ppTextSecondary)
+                }
+            }
+            .frame(width: 36, height: min(36, height - 6))
+            .background(increment && enabled ? Color.ppPrimary : Color.clear,
+                        in: RoundedRectangle(cornerRadius: PPUniversalCardMetrics.utilityCornerRadius, style: .continuous))
+            .frame(width: PPUniversalCardMetrics.minimumTouchTarget,
+                   height: max(height, PPUniversalCardMetrics.minimumTouchTarget))
+            .contentShape(Rectangle())
+        }
+        .disabled(!enabled)
+        .accessibilityLabel(PPAccessoryViewerL10n.text(busy ? "accessory_view_updating_cart_quantity" : label))
+        .accessibilityValue(quantityValue(count))
+        .accessibilityHint(increment && !canIncrease ? PPAccessoryViewerL10n.text("pet_care_viewer_cart_limit_copy") : "")
+    }
+}
+
 @available(iOS 16.0, *)
 private struct PPUniversalScaleButtonStyle: ButtonStyle {
     var isProductCart = false
@@ -8143,8 +8423,7 @@ public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMe
     ) {
         store.setQuantity(
             quantity,
-            animated: animated,
-            notifyDelegate: false
+            animated: animated
         )
     }
 

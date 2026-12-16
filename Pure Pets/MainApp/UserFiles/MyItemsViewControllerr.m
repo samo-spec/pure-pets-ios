@@ -19,6 +19,7 @@
 #import "PPUniversalCell.h"
 #import "PPUniversalCellHelper.h"
 #import "PPAlertHelper.h"
+#import "PPFunc+Haptics.h"
 #import "AddAdoptPetViewController.h"
 #import "CitiesManager.h"
 #import "AppManager.h"
@@ -1416,65 +1417,108 @@ didSelectItemAtIndexPath:(NSIndexPath *)indexPath
     [self PPUniversalCell_removeSavedFavorite:model];
 }
 
+- (void)PPUniversalCell_commitQuantity:(PPUniversalCellViewModel *)model
+                              quantity:(NSInteger)quantity
+                            completion:(PPUniversalCartCompletion)completion
+{
+    [self pp_favoritesApplyQuantity:quantity toModel:model completion:completion];
+}
+
 - (void)PPUniversalCell_changeQuantity:(PPUniversalCellViewModel *)model quantity:(NSInteger)quantity
 {
-    if (self.mode != MyItemsModeFavorites || ![model.ModelObject isKindOfClass:PetAccessory.class]) return;
+    [self pp_favoritesApplyQuantity:quantity toModel:model completion:nil];
+}
+
+- (void)pp_favoritesApplyQuantity:(NSInteger)quantity
+                         toModel:(PPUniversalCellViewModel *)model
+                      completion:(PPUniversalCartCompletion _Nullable)completion
+{
+    if (self.mode != MyItemsModeFavorites ||
+        ![PPUniversalCellSwiftUIBridge usesQuantityControlForViewModel:model] ||
+        model.requiresVariantSelection || quantity < 0) {
+        if (completion) completion(NO, NO);
+        return;
+    }
     PetAccessory *accessory = model.ModelObject;
-    NSString *identifier = accessory.accessoryID;
-    if (!identifier.length) return;
+    NSString *identifier = [accessory.accessoryID copy];
+    if (!identifier.length) {
+        if (completion) completion(NO, NO);
+        return;
+    }
     if (![UserManager sharedManager].isUserLoggedIn) {
         [self signInTapped];
         [[NSNotificationCenter defaultCenter] postNotificationName:kCartUpdatedNotification object:nil];
+        if (completion) completion(NO, NO);
         return;
     }
     if ([self.pendingCartAdds containsObject:identifier]) {
         [[NSNotificationCenter defaultCenter] postNotificationName:kCartUpdatedNotification object:nil];
+        if (completion) completion(NO, NO);
         return;
     }
     NSInteger stock = MAX(accessory.quantity, 0);
-    NSInteger safeQuantity = MIN(MAX(quantity, 0), stock);
-    CartManager *cart = [CartManager sharedManager];
-    if (quantity > 0 && stock == 0) {
-        [PPAlertHelper showWarningIn:self title:kLang(@"Out of stock") subtitle:@""];
+    if (quantity > 0 && (!accessory.isPurchasable || stock <= 0 || stock == NSNotFound)) {
+        if (!completion) [PPAlertHelper showWarningIn:self title:kLang(@"Out of stock") subtitle:@""];
         [[NSNotificationCenter defaultCenter] postNotificationName:kCartUpdatedNotification object:nil];
+        if (completion) completion(NO, NO);
         return;
     }
     if (quantity > stock) {
-        [PPAlertHelper showInfoIn:self title:kLang(@"Only") subtitle:[NSString stringWithFormat:@"%@ %ld %@", kLang(@"Only"), (long)stock, kLang(@"left in stock")]];
+        if (completion) {
+            completion(NO, NO);
+            return;
+        }
+        [PPAlertHelper showInfoIn:self title:kLang(@"Only")
+                         subtitle:[NSString stringWithFormat:@"%@ %ld %@", kLang(@"Only"), (long)stock, kLang(@"left in stock")]];
     }
-    if (safeQuantity == 0) {
-        [cart removeItemForAccessory:accessory];
+
+    CartManager *cart = [CartManager sharedManager];
+    CartItem *existing = [cart getCartItemForItemID:identifier];
+    if (quantity == 0 && !existing) {
         [[NSNotificationCenter defaultCenter] postNotificationName:kCartUpdatedNotification object:nil];
+        if (completion) completion(NO, NO);
+        return;
+    }
+
+    NSInteger safeQuantity = MIN(quantity, stock);
+    BOOL adding = !existing;
+    __weak typeof(self) weakSelf = self;
+    PPUniversalCartCompletion finish = ^(BOOL accepted, BOOL didCancel) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (adding) [self.pendingCartAdds removeObject:identifier];
+            [[NSNotificationCenter defaultCenter] postNotificationName:kCartUpdatedNotification object:nil];
+            if (completion) {
+                if (accepted && self.viewIfLoaded.window) {
+                    if (safeQuantity == 0) [PPFunc triggerWarningHaptic];
+                    else if (safeQuantity == 1) [PPFunc triggerLightHaptic];
+                    else [PPFunc triggerMediumHaptic];
+                }
+                completion(accepted, didCancel);
+                return;
+            }
+            if (!self.viewIfLoaded.window || didCancel || safeQuantity == 0) return;
+            if (!accepted) {
+                NSString *message = adding ? kLang(@"myitems_orion_cart_failed") : kLang(@"myitems_orion_cart_update_failed");
+                [PPAlertHelper showErrorIn:self title:kLang(@"Error") subtitle:message];
+            } else if (adding) {
+                [PPAddToCartSuccessToast showWithTitle:kLang(@"ItemAddedToCart") ?: @""];
+            }
+        });
+    };
+
+    void (^finishEdit)(BOOL) = ^(BOOL success) { finish(success, NO); };
+    if (quantity == 0) {
+        [cart removeItem:existing completion:finishEdit];
         return;
     }
     CartItem *item = [[CartItem alloc] initWithAccessory:accessory quantity:safeQuantity];
-    if ([cart getCartItemForItemID:identifier]) {
-        __weak typeof(self) weakSelf = self;
-        [cart updateQuantity:safeQuantity forItem:item completion:^(BOOL success) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [[NSNotificationCenter defaultCenter] postNotificationName:kCartUpdatedNotification object:nil];
-                if (!success && weakSelf.viewIfLoaded.window) {
-                    [PPAlertHelper showErrorIn:weakSelf title:kLang(@"Error") subtitle:kLang(@"myitems_orion_cart_update_failed")];
-                }
-            });
-        }];
-        return;
+    if (existing) {
+        [cart updateQuantity:safeQuantity forItem:item completion:finishEdit];
+    } else {
+        [self.pendingCartAdds addObject:identifier];
+        [cart addItem:item presentingViewController:self completion:finish];
     }
-    [self.pendingCartAdds addObject:identifier];
-    __weak typeof(self) weakSelf = self;
-    [cart addItem:item presentingViewController:self completion:^(BOOL didAdd, BOOL didCancel) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            __strong typeof(weakSelf) self = weakSelf;
-            [self.pendingCartAdds removeObject:identifier];
-            [[NSNotificationCenter defaultCenter] postNotificationName:kCartUpdatedNotification object:nil];
-            if (!self.viewIfLoaded.window || didCancel) return;
-            if (didAdd) {
-                [PPAddToCartSuccessToast showWithTitle:kLang(@"ItemAddedToCart") ?: @""];
-            } else {
-                [PPAlertHelper showErrorIn:self title:kLang(@"Error") subtitle:kLang(@"myitems_orion_cart_failed")];
-            }
-        });
-    }];
 }
 
 - (void)PPUniversalCell_tapCard:(PPUniversalCellViewModel *)universalModel

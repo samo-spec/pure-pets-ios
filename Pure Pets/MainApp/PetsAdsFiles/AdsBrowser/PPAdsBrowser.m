@@ -12,6 +12,7 @@
 #import "PPAdSharingHelper.h"
 #import "YYWebImageManager.h"
 #import "YYWebImageOperation.h"
+#import "PPUniversalCell.h"
 #import "PPUniversalCellHelper.h"
 #import <Pure_Pets-Swift.h>
 
@@ -810,9 +811,29 @@ didSelectItemAtIndexPath:(NSIndexPath *)indexPath {
     }
 }
 
-- (void)PPUniversalCell_changeQuantity:(PPUniversalCellViewModel *)universalModel quantity:(NSInteger)quantity {
-    if ([self.externalCellDelegate respondsToSelector:@selector(PPUniversalCell_changeQuantity:quantity:)]) {
-        [self.externalCellDelegate PPUniversalCell_changeQuantity:universalModel quantity:quantity];
+- (void)PPUniversalCell_commitQuantity:(PPUniversalCellViewModel *)model
+                              quantity:(NSInteger)quantity
+                            completion:(PPUniversalCartCompletion)completion {
+    [self pp_forwardQuantity:quantity toModel:model completion:completion];
+}
+
+- (void)PPUniversalCell_changeQuantity:(PPUniversalCellViewModel *)model quantity:(NSInteger)quantity {
+    [self pp_forwardQuantity:quantity toModel:model completion:nil];
+}
+
+- (void)pp_forwardQuantity:(NSInteger)quantity
+                   toModel:(PPUniversalCellViewModel *)model
+                completion:(PPUniversalCartCompletion _Nullable)completion {
+    id<PPUniversalCellDelegate> delegate = self.externalCellDelegate;
+    if (completion) {
+        // A void forwarder cannot report provider cancellation or rejection.
+        if (delegate != self && [delegate respondsToSelector:@selector(PPUniversalCell_commitQuantity:quantity:completion:)]) {
+            [delegate PPUniversalCell_commitQuantity:model quantity:quantity completion:completion];
+        } else {
+            completion(NO, NO);
+        }
+    } else if (delegate != self && [delegate respondsToSelector:@selector(PPUniversalCell_changeQuantity:quantity:)]) {
+        [delegate PPUniversalCell_changeQuantity:model quantity:quantity];
     }
 }
 

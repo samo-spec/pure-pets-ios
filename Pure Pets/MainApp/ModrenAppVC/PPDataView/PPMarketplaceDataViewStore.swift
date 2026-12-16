@@ -644,8 +644,10 @@ final class PPMarketplaceDataViewStore: ObservableObject {
             selectedProviderID = selectedProviderIDs[descriptor.rawValue]
             providerOptions = []
             rawItems = []
-            records = []
-            loadState = .loading
+            // Keep the last committed cards mounted while the bridge resolves
+            // the next section. prepareBridgeContentTransition already keeps
+            // .content for a retained snapshot; consumeBridgeState replaces it
+            // only after the new section payload is ready.
             updateErrorMessage = nil
             layout = PPMarketplaceLayout.resolved(sectionRawValue: descriptor.rawValue)
             contentRevision &+= 1

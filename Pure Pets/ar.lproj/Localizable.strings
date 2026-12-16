@@ -6042,6 +6042,7 @@
 
 "universal_variant_choose_options" = "اختر الخيارات";
 "universal_variant_review_options" = "راجع الخيارات";
+"universal_cart_alert_saved" = "تم حفظ التنبيه";
 
 "checkout_delivery_fee_changed" = "تغيرت رسوم التوصيل منذ احتساب التسعيرة. يُرجى مراجعة الإجمالي المحدث قبل المتابعة.";
 "checkout_delivery_fee_changed_title" = "تحديث رسوم التوصيل";

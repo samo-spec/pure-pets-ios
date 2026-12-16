@@ -93,7 +93,7 @@ struct PPPetAdTrustJourneyDetailsContent: View {
                 items: store.relatedAccessories,
                 onRetry: store.retryAccessories,
                 onSelect: store.selectRelatedItem,
-                onQuantityChange: store.setRelatedQuantity
+                onCartCommit: store.commitRelatedQuantity
             )
             .padding(.top, PPSpace.xxxl)
             .frame(maxWidth: 680)

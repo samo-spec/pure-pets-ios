@@ -1928,6 +1928,17 @@ public class PPSellerProfileViewController: UIViewController, PPUniversalCellDel
         PPAccessoryViewerLegacyBridge.playSelectionFeedback()
     }
 
+    @objc(PPUniversalCell_commitQuantity:quantity:completion:)
+    public func ppCommitQuantity(
+        _ model: PPUniversalCellViewModel,
+        quantity: Int,
+        completion: @escaping PPUniversalCartCompletion
+    ) {
+        PPAccessoryViewerLegacyBridge.commitCartQuantity(
+            quantity, for: model, from: self, completion: completion
+        )
+    }
+
     public func ppUniversalCell_changeQuantity(
         _ universalModel: PPUniversalCellViewModel,
         quantity: Int

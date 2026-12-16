@@ -1,5 +1,7 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
+#import "PPUniversalCellViewModel.h"
+#import "PPUniversalCell.h"
 
 @class PetAccessory;
 @class UserModel;
@@ -97,6 +99,13 @@ typedef NS_ENUM(NSInteger, PPAccessoryLiveUpdateStatus) {
 + (NSInteger)cartQuantityForAccessory:(PetAccessory *)accessory
     NS_SWIFT_NAME(cartQuantity(for:));
 + (NSInteger)cartItemsCount NS_SWIFT_NAME(cartItemsCount());
+/// Universal cards submit an absolute quantity. Adds report local acceptance
+/// after any provider decision. Edits and removals await CartManager's result.
++ (void)commitCartQuantity:(NSInteger)quantity
+             forViewModel:(PPUniversalCellViewModel *)model
+       fromViewController:(nullable UIViewController *)viewController
+               completion:(PPUniversalCartCompletion)completion
+    NS_SWIFT_NAME(commitCartQuantity(_:for:from:completion:));
 + (void)updateCartQuantity:(NSInteger)quantity
               forAccessory:(PetAccessory *)accessory
                 completion:(void (^)(BOOL succeeded,

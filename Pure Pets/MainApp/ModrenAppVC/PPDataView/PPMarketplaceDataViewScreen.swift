@@ -896,7 +896,9 @@ private struct PPMarketplaceContent: View {
 
             case .content:
                 content
-                    .id("content-\(store.currentSection.rawValue)-\(store.contentRevision)")
+                    // Keep the catalog subtree mounted so Lazy stacks/grids can
+                    // diff stable product IDs instead of rebuilding every card
+                    // whenever a section or content revision changes.
                     .transition(contentTransition)
                     .opacity(store.isRefreshing && !store.isReplacingContext ? 0.94 : 1)
 
@@ -978,19 +980,40 @@ private struct PPMarketplaceContent: View {
 
     private var catalogCardTransition: AnyTransition {
         guard !contentMotionIsDisabled else { return .identity }
-        return .asymmetric(
-            insertion: .opacity
-                .combined(with: .offset(y: 10))
-                .combined(with: .scale(scale: 0.985, anchor: .top)),
-            removal: .opacity
-                .combined(with: .scale(scale: 0.995, anchor: .top))
-        )
+
+        switch store.contentPresentationIntent {
+        case .sectionChange(let direction), .navigation(let direction):
+            let logicalDirection: CGFloat = direction >= 0 ? 1 : -1
+            let physicalDirection = store.isRightToLeft ? -logicalDirection : logicalDirection
+            let incomingOffset = physicalDirection * 14
+            return .asymmetric(
+                insertion: .opacity
+                    .combined(with: .offset(x: incomingOffset))
+                    .combined(with: .scale(scale: 0.99, anchor: .top)),
+                removal: .opacity
+                    .combined(with: .offset(x: -incomingOffset))
+                    .combined(with: .scale(scale: 0.997, anchor: .top))
+            )
+
+        case .refinement:
+            return .asymmetric(
+                insertion: .opacity
+                    .combined(with: .offset(y: 8))
+                    .combined(with: .scale(scale: 0.99, anchor: .top)),
+                removal: .opacity
+                    .combined(with: .offset(y: -4))
+                    .combined(with: .scale(scale: 0.997, anchor: .top))
+            )
+
+        case .initial:
+            return .opacity
+        }
     }
 
     private var contentRevisionAnimation: Animation {
         switch store.contentPresentationIntent {
         case .sectionChange(_), .navigation(_):
-            return .spring(response: 0.32, dampingFraction: 0.90)
+            return .spring(response: 0.28, dampingFraction: 0.92)
         case .refinement:
             return .spring(response: 0.28, dampingFraction: 0.90)
         case .initial:
@@ -1150,11 +1173,13 @@ private struct PPMarketplaceContent: View {
 
     private var pinterestContent: some View {
         let columnWidth = pinterestColumnWidth
+        let partitionSectionRawValue = store.records.first?.section.rawValue
+            ?? store.currentSection.rawValue
         let columns = pinterestPartition.columns(
             records: store.records,
             count: pinterestColumnCount,
             width: columnWidth,
-            context: "\(store.currentSection.rawValue)|\(store.currentMainKindID)|\(store.currentSubKindID)|\(pinterestContentSizeCategory.rawValue)|\(Language.currentLanguageCode() ?? "en")",
+            context: "\(partitionSectionRawValue)|\(pinterestContentSizeCategory.rawValue)|\(Language.currentLanguageCode() ?? "en")",
             height: { record in pinterestHeight(for: record, width: columnWidth) }
         )
         return HStack(alignment: .top, spacing: PPMarketplaceContentGeometry.mosaicCellSpacing) {

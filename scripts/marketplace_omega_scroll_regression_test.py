@@ -91,5 +91,28 @@ class MarketplaceOmegaScroll(unittest.TestCase):
         self.assertEqual(sorted(merged, key=merged.get, reverse=True), list(range(140)))
         self.assertEqual(min(merged, key=merged.get), 139)
 
+    def test_section_switch_retains_committed_cards_until_payload_arrives(self):
+        section = region(STORE, "private func switchSection(", "func scrollToTop(")
+        self.assertIn("prepareBridgeContentTransition(.sectionChange(direction: direction))", section)
+        self.assertIn("Keep the last committed cards mounted", section)
+        self.assertNotIn("records = []", section)
+        self.assertNotIn("loadState = .loading", section)
+
+        consumer = region(STORE, "private func consumeBridgeState()", "private func switchFromEmptyAdsIfNeeded()")
+        self.assertIn("isRefreshing = true", consumer)
+        self.assertIn("loadState = .content", consumer)
+
+    def test_product_cells_transition_directionally_without_remounting_the_grid(self):
+        self.assertNotIn(
+            '.id("content-\\(store.currentSection.rawValue)-\\(store.contentRevision)")',
+            SCREEN
+        )
+        self.assertIn("case .sectionChange(let direction), .navigation(let direction):", SCREEN)
+        self.assertIn("let physicalDirection = store.isRightToLeft ? -logicalDirection : logicalDirection", SCREEN)
+        self.assertIn("let partitionSectionRawValue = store.records.first?.section.rawValue", SCREEN)
+        self.assertIn("ForEach(store.records)", SCREEN)
+        self.assertIn("String(currentSection.rawValue)", STORE)
+        self.assertIn("modelID", STORE)
+
 if __name__ == "__main__":
     unittest.main()

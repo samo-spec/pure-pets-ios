@@ -13,6 +13,11 @@ NS_ASSUME_NONNULL_BEGIN
 @protocol PPNovaProductMessageCellDelegate <NSObject>
 - (void)novaProductCell_didTapAddToCart:(id)item;
 - (void)novaProductCell_didTapProduct:(id)item;
+@optional
+/// The requested quantity is absolute. Zero removes the cart line.
+- (void)novaProductCell_commitQuantityForProduct:(PetAccessory *)product
+                                       quantity:(NSInteger)quantity
+                                     completion:(PPUniversalCartCompletion)completion;
 @end
 
 @interface PPNovaProductMessageCell : UITableViewCell

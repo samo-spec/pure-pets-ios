@@ -14,6 +14,7 @@
 #import "BBNavigationBar.h"
 #import "AdoptPetModel.h"
 #import "Language.h"
+#import "PPAccessoryViewerLegacyBridge.h"
 #import "PPImageLoaderManager.h"
 #import "PPOverlayCoordinator.h"
 #import "PPHUD.h"
@@ -3870,6 +3871,16 @@ PHPickerViewControllerDelegate>
 }
 
 #pragma mark - PPUniversalCellDelegate
+
+- (void)PPUniversalCell_commitQuantity:(PPUniversalCellViewModel *)model
+                             quantity:(NSInteger)quantity
+                           completion:(PPUniversalCartCompletion)completion
+{
+    [PPAccessoryViewerLegacyBridge commitCartQuantity:quantity
+                                        forViewModel:model
+                                  fromViewController:self
+                                          completion:completion];
+}
 
 - (void)PPUniversalCell_tapCard:(PPUniversalCellViewModel *)universalModel
 {

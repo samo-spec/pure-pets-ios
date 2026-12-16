@@ -1,0 +1,48 @@
+{
+  "id": "E",
+  "name": "Disclosure",
+  "structuralSignature": {
+    "informationTopology": "Count and in-cart text open editing on demand",
+    "dominantRegion": "Receipt owns the row after acceptance",
+    "navigationFocusModel": "Show a compact receipt until editing",
+    "disclosureStrategy": "Count and in-cart text open editing on demand",
+    "signatureInteraction": "Tap the receipt to expand a stepper",
+    "motionModel": "Tap the receipt to expand a stepper",
+    "stateRecoveryModel": "Restore last confirmed cart and offer a new attempt",
+    "adaptationModel": "Mirror semantic actions and fit within the original measured height"
+  },
+  "invention": {
+    "hypothesis": "Show a compact receipt until editing",
+    "counterfactual": "Costs another tap and adds a hidden editing state",
+    "crossDomainTransfer": "Tap the receipt to expand a stepper",
+    "falsificationTest": "Costs another tap and adds a hidden editing state",
+    "mechanisms": [
+      {
+        "id": "control",
+        "userBenefit": "Show a compact receipt until editing",
+        "nativePrimitive": "SwiftUI Button with native label and separate quantity controls",
+        "integrationSeam": "PPUniversalCardRenderer animatedCartAction",
+        "stateOwner": "PPUniversalCardStore",
+        "navigationOwner": "Existing PPUniversalCellDelegate",
+        "availability": "iOS 16 universal card renderer",
+        "fallback": "Legacy compatibility surface retains its existing routing",
+        "validation": "Compare bilingual compact renders and verify with accepted and cancelled provider changes",
+        "sourceEvidenceIds": [
+          "DesignArtifacts/UniversalCellAddToCartCTA-AXO-2026-12-16.md",
+          "Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellSwiftUI.swift",
+          "Pure Pets/DesignFiles/PP/PPComponent/AnimatedAddToCartButton.swift"
+        ],
+        "requiresNewBackend": false,
+        "incompatibleWith": []
+      }
+    ],
+    "feasibility": {
+      "status": "feasible",
+      "deploymentCompatibility": "Native SwiftUI in existing iOS 16 composition",
+      "performance": "Fixed stack footprint without layout observation",
+      "stateAndConcurrency": "Bind to the current product and wait for a single host result",
+      "accessibilityAndRtl": "Semantic order and distinct accessible actions in English and Arabic",
+      "rollback": "Restore the isolated universal action renderer and retain the host selector"
+    }
+  }
+}

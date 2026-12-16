@@ -1040,7 +1040,7 @@ struct PPMessageStickerStage: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                Button(action: commit) {
+                Button { commit(sticker) } label: {
                     HStack(spacing: 8) {
                         if isSending {
                             ProgressView()
@@ -1129,12 +1129,12 @@ struct PPMessageStickerStage: View {
         UISelectionFeedbackGenerator().selectionChanged()
     }
 
-    private func commit() {
-        guard !isSending,
-              !didSend,
-              isVisible,
-              scenePhase == .active,
-              let selected else { return }
+    private func commit(_ sticker: PPChatSticker) {
+        // The CTA is rendered only for a selected sticker. Capture that exact
+        // value instead of resolving it again from a store that may refresh
+        // between the render and the tap. A visible button tap must never be
+        // silently discarded by a view-lifecycle or scene-phase check.
+        guard !isSending, !didSend else { return }
 
         searchFocused = false
         let messageID = pendingMessageID ?? UUID().uuidString
@@ -1143,7 +1143,7 @@ struct PPMessageStickerStage: View {
         sendFailed = false
         UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.7)
 
-        onSelect(selected, messageID) { result in
+        onSelect(sticker, messageID) { result in
             DispatchQueue.main.async {
                 guard isVisible else { return }
                 isSending = false

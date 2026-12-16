@@ -1,0 +1,225 @@
+universal_cell_pure_commerce exit 0
+..............
+----------------------------------------------------------------------
+Ran 14 tests in 0.010s
+
+OK
+
+universal_cell_variant_info_static exit 0
+=================================================================
+  UNIVERSAL CELL PRODUCT VARIANT INFO STATIC VERIFICATION
+=================================================================
+✅ PASS: PPUniversalCellViewModel.h variant property declarations
+✅ PASS: PPUniversalCellViewModel.m variant calculation and localization
+✅ PASS: PPUniversalCellHelper.h variant bridge declarations
+✅ PASS: PPUniversalCellHelper.m variant bridge implementations
+✅ PASS: PPUniversalCellSwiftUI.swift card model binding and bottomBadgesRow pill
+✅ PASS: HomeUniversalCard.swift compatibility variant pill
+✅ PASS: PPMarketplaceCompatibilityCard.swift compatibility variant pill
+✅ PASS: Arabic Localizable.strings variant entries
+✅ PASS: English Localizable.strings variant entries
+-----------------------------------------------------------------
+  ALL 8/8 UNIVERSAL CELL VARIANT STATIC CHECKS PASSED ✅
+=================================================================
+
+cart_manager_regression exit 0
+===============================================================
+  PHASE 1: DIRECT DETERMINISTIC CART REGRESSION TESTS
+===============================================================
+
+[Group 1: CartItem Domain & Calculations]
+  ✅ PASS: Item without discount has_discount == False
+  ✅ PASS: Zero discount per unit (0.00 == 0.00)
+  ✅ PASS: Line subtotal == price * qty (25.00 * 2 = 50.00) (50.00 == 50.00)
+  ✅ PASS: Subtotal before discount == 50.00 (50.00 == 50.00)
+  ✅ PASS: Line discount total == 0.0 (0.00 == 0.00)
+  ✅ PASS: Discounted item has_discount == True
+  ✅ PASS: Discount per unit == 10.00 (29.99 - 19.99) (10.00 == 10.00)
+  ✅ PASS: Line subtotal == 59.97 (19.99 * 3) (59.97 == 59.97)
+  ✅ PASS: Subtotal before discount == 89.97 (29.99 * 3) (89.97 == 89.97)
+  ✅ PASS: Line discount total == 30.00 (10.00 * 3) (30.00 == 30.00)
+  ✅ PASS: Decimal price: 19.12 * 3 == 57.36 (no IEEE float drift) (57.36 == 57.36)
+  ✅ PASS: Decimal price: 24.14 * 2 == 48.28 (no IEEE float drift) (48.28 == 48.28)
+  ✅ PASS: Negative quantity clamped to 0
+  ✅ PASS: Subtotal for 0 quantity == 0.0 (0.00 == 0.00)
+
+[Group 2: Serialization / Deserialization & Contract F-25]
+  ✅ PASS: Serialized id matches
+  ✅ PASS: Serialized itemID matches
+  ✅ PASS: Serialized sellableUnitId matches
+  ✅ PASS: Serialized variantId matches
+  ✅ PASS: Serialized variantCombinationKey matches
+  ✅ PASS: Serialized productFamilyId matches
+  ✅ PASS: Serialized sku matches
+  ✅ PASS: Serialized barcode matches
+  ✅ PASS: Serialized isVariant == True
+  ✅ PASS: Serialized selectedOptions matches
+  ✅ PASS: Serialized optionsSummary matches
+  ✅ PASS: Serialized providerID matches
+  ✅ PASS: Serialized quantity matches
+  ✅ PASS: Serialized price matches (15.50 == 15.50)
+  ✅ PASS: Serialized originalPrice matches (20.00 == 20.00)
+  ✅ PASS: Serialized discountPerUnit matches (4.50 == 4.50)
+  ✅ PASS: CONTRACT F-25: stockQuantity is strictly NOT persisted to Firestore
+  ✅ PASS: Restored itemID matches
+  ✅ PASS: Restored sellableUnitId matches
+  ✅ PASS: Restored variantCombinationKey matches
+  ✅ PASS: Restored quantity matches
+  ✅ PASS: Restored price matches (15.50 == 15.50)
+  ✅ PASS: Restored originalPrice matches (20.00 == 20.00)
+  ✅ PASS: CONTRACT F-25: Restored cart item stockQuantity is initialized to NSNotFound
+  ✅ PASS: Empty dictionary yields empty item_id
+  ✅ PASS: Empty dictionary yields 0 quantity
+  ✅ PASS: Empty dictionary yields 0.0 price (0.00 == 0.00)
+  ✅ PASS: Corrupted item preserves ID
+  ✅ PASS: Corrupted quantity safely defaults to 0
+  ✅ PASS: Corrupted price safely defaults to 0.0 (0.00 == 0.00)
+  ✅ PASS: CONTRACT F-25: Stale persisted stockQuantity is ignored and reset to NSNotFound
+
+[Group 3: CartManager Adding, Merging & Stock Ceilings]
+  ✅ PASS: Initial cart is empty
+  ✅ PASS: Initial items count == 0
+  ✅ PASS: Initial subtotal == 0.0 (0.00 == 0.00)
+  ✅ PASS: Empty cart shipping fee == 0.0 (0.00 == 0.00)
+  ✅ PASS: Empty cart total == 0.0 (0.00 == 0.00)
+  ✅ PASS: First add succeeds
+  ✅ PASS: Cart has 1 item
+  ✅ PASS: Total quantity == 2
+  ✅ PASS: Subtotal == 60.00 (60.00 == 60.00)
+  ✅ PASS: Shipping fee applied (22.00) (22.00 == 22.00)
+  ✅ PASS: Total amount == 82.00 (60.00 + 22.00) (82.00 == 82.00)
+  ✅ PASS: Repeated add succeeds
+  ✅ PASS: Same product merges into existing line item (count == 1)
+  ✅ PASS: Merged quantity == 5 (2 + 3)
+  ✅ PASS: Subtotal updated to 150.00 (150.00 == 150.00)
+  ✅ PASS: Add with partial available stock succeeds with clamped quantity
+  ✅ PASS: Quantity capped at stock ceiling (7)
+  ✅ PASS: Adding when stock ceiling reached is rejected
+  ✅ PASS: Quantity remains at 7
+  ✅ PASS: Adding item with 0 stock is rejected
+  ✅ PASS: Adding item with unknown stock (NSNotFound) fails closed
+  ✅ PASS: Adding item with price 0.0 is rejected
+
+[Group 4: Multi-Variant Coexistence & Separation]
+  ✅ PASS: Add variant Red succeeds
+  ✅ PASS: Add variant Blue succeeds
+  ✅ PASS: Distinct variants of same product remain separate line items
+  ✅ PASS: Add more of variant Red succeeds
+  ✅ PASS: Variant Red merged quantity == 4 (1 + 3)
+  ✅ PASS: Variant Blue quantity untouched == 2
+
+[Group 5: Provider Switch Policy]
+  ✅ PASS: Multi-provider cart disallowed by default
+  ✅ PASS: Provider switch required for different provider
+  ✅ PASS: No switch required for same provider
+  ✅ PASS: Empty provider triggers no switch
+  ✅ PASS: Directly adding item from different provider is blocked
+  ✅ PASS: Adding item from different provider allowed when allow_multi_provider == True
+
+[Group 6: Removal, Quantity Update & Undo Restoration]
+  ✅ PASS: Quantity updated to 6
+  ✅ PASS: Quantity verified at 6
+  ✅ PASS: Updating quantity to 0 removes item
+  ✅ PASS: Item removed from cart items
+  ✅ PASS: Restore last removed item succeeds
+  ✅ PASS: Restored item is back in cart
+  ✅ PASS: Remove item succeeds
+  ✅ PASS: Item verified removed
+  ✅ PASS: Cart is empty after clear_cart
+  ✅ PASS: Item count == 0 after clear_cart
+  ✅ PASS: Total amount == 0.0 after clear_cart (0.00 == 0.00)
+
+[Group 7: Objective-C Source Code Contract Invariant Audits]
+  ✅ PASS: firestoreDictionary implementation found in CartItem.m
+  ✅ PASS: CONTRACT F-25: stockQuantity is NOT included in firestoreDictionary payload
+  ✅ PASS: initWithDictionary implementation found in CartItem.m
+  ✅ PASS: CONTRACT F-25: initWithDictionary initializes _stockQuantity = NSNotFound
+  ✅ PASS: CartManager uses @synchronized(self) for thread-safety
+  ✅ PASS: CartManager manages isLocked re-entrancy protection
+  ✅ PASS: CartManager rejects items with invalid price (< 0.01 or NaN)
+  ✅ PASS: CartManager compares variantCombinationKey to support distinct variants of same itemID
+  ✅ PASS: PPCartCalculator enforces 2-decimal money rounding
+  ✅ PASS: CartManager fails closed when stockLimit == NSNotFound
+  ✅ PASS: CartManager checks shouldConfirmProviderSwitchForItem before mutation
+
+[Group 8: Cart State Ownership & Reconciliation Invariants (Phase 2)]
+  ✅ PASS: syncCartToFirestore implementation found in CartManager.m
+  ✅ PASS: syncCartToFirestore uses pp_firestorePayloadForItem (consistent serializer)
+  ✅ PASS: CONTRACT F-25: syncCartToFirestore strictly does NOT persist stockQuantity
+  ✅ PASS: startListeningToCartChanges implementation found in CartManager.m
+  ✅ PASS: startListeningToCartChanges defines variant-aware cartKey
+  ✅ PASS: cartKey combines itemID and variantCombinationKey to prevent variant collision
+  ✅ PASS: mergedByItemID maps by cartKey instead of raw itemID
+  ✅ PASS: Remote reconciliation preserves 2 distinct variants of same product
+  ✅ PASS: Black variant key preserved
+  ✅ PASS: Yellow variant key preserved
+  ✅ PASS: Black variant quantity == 1
+  ✅ PASS: Yellow variant quantity == 2
+  ✅ PASS: startListeningToCartChanges removes existing cartListener before registering new one
+  ✅ PASS: startListeningToCartChanges clears cartListener reference before reattaching
+
+[Group 9: Cart Sync Failure Safety & Reconciliation (Phase 3)]
+  ✅ PASS: updateQuantity implementation found in CartManager.m
+  ✅ PASS: Quantity queue captures the confirmed value before optimistic mutation
+  ✅ PASS: Quantity rollback uses the most recently acknowledged value
+  ✅ PASS: Rapid taps serialize writes and drain the newest intent before settling
+  ✅ PASS: Late quantity callbacks cannot mutate a replaced queue or another user cart
+  ✅ PASS: updateQuantity notifies completion(NO) on remote write failure
+  ✅ PASS: updateQuantity notifies completion(YES) on remote write success
+  ✅ PASS: CartManager maintains pendingSyncItemKeys tracking
+  ✅ PASS: CartManager maintains pendingDeletedItemKeys tracking
+  ✅ PASS: removeItem:completion: implementation found in CartManager.m
+  ✅ PASS: removeItem:completion: tracks deleted item in pendingDeletedItemKeys
+  ✅ PASS: removeItem:completion: clears any pending sync for removed item
+  ✅ PASS: removeItem:completion: verifies variantCombinationKey to protect sibling variants
+  ✅ PASS: startListeningToCartChanges rejects malformed/corrupt prices (< 0.01 or NaN)
+  ✅ PASS: startListeningToCartChanges checks pendingDeletedItemKeys to suppress resurrection
+  ✅ PASS: startListeningToCartChanges reconciles pendingSyncItemKeys to prevent silent cart loss
+  ✅ PASS: startListeningToCartChanges checks duplicate snapshot equality to prevent notification loops
+  ✅ PASS: startListeningToCartChanges stops listener on auth invalidation / permission denied
+  ✅ PASS: undoLastRemoval implementation found in CartManager.m
+  ✅ PASS: Undo waits for acknowledged deletion instead of erasing its pending guard
+  ✅ PASS: undoLastRemoval re-syncs restored item to Firestore mirror
+  ✅ PASS: clearCart implementation found in CartManager.m
+  ✅ PASS: clearCart clears pendingSyncItemKeys
+  ✅ PASS: clearCart clears pendingDeletedItemKeys
+  ✅ PASS: Simulated reconciler preserves uncommitted local item
+  ✅ PASS: Preserved item ID matches
+  ✅ PASS: Preserved quantity matches local intent
+  ✅ PASS: Simulated reconciler suppresses resurrection of locally deleted item
+  ✅ PASS: Simulated reconciler admits only well-formed remote items
+  ✅ PASS: Admitted item is valid collar
+  ✅ PASS: Duplicate snapshot detected as equal
+  ✅ PASS: Different quantity detected as not equal
+  ✅ PASS: Different item detected as not equal
+
+===============================================================
+  RESULTS: 148/148 tests passed (0 failures)
+===============================================================
+🎉 ALL PHASE 1, 2 & 3 CART REGRESSION TESTS PASSED (100% GREEN)!
+
+favorites_orion_contract exit 0
+PASS: Favorites source contracts, adaptive layout, scoped removal, cart routing, detail routing and bilingual keys
+
+cart_saved_compact_card exit 1
+...F
+======================================================================
+FAIL: test_saved_cell_has_denser_type_aware_information (__main__.CompactSavedProductCardTests.test_saved_cell_has_denser_type_aware_information)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/Pure Pets Users IOS/scripts/cart_saved_compact_card_test.py", line 26, in test_saved_cell_has_denser_type_aware_information
+    self.assertIn('store.context == .savedForLater', info)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'store.context == .savedForLater' not found in ' -> some View {\n        return VStack(alignment: .leading, spacing: 8) {\n            scopedCardNavigationTarget(\n                VStack(alignment: .leading, spacing: 6) {\n                    commerceIdentity\n                    foodPurchaseInformation\n                }\n                .frame(maxWidth: .infinity, alignment: .leading)\n            )\n            .homeProductInformationRegion(.commerceBody, enabled: isHomeFeedShelf && !isMeasuring,\n                                          mediaCredit: homeMediaCredit,\n                                          onMeasure: { if measuredHomeBodyHeight != $0 { measuredHomeBodyHeight = $0 } })\n\n            if showsAction && showsBottomCTA && !store.isContextFocused {\n                foodPrimaryAction\n                    .frame(maxWidth: .infinity)\n                    .padding(.top, 0)\n            }\n        }\n        .padding(.horizontal, store.isHomePresentation ? 7 : 9)\n        .padding(.top, 8)\n        .padding(.bottom, store.isHomePresentation ? 7 : 9)\n        .frame(maxWidth: .infinity, alignment: .leading)\n    }\n\n    @ViewBuilder\n    '
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.001s
+
+FAILED (failures=1)
+
+cart_saved_row_geometry exit 0
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.000s
+
+OK

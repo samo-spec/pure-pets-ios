@@ -21,7 +21,6 @@
 #import "PPNetworkRetryHelper.h"
 #import "PPSelectPaymentVC.h"
 #import "PPUniversalCellHelper.h"
-#import "PPUniversalCellViewModel.h"
 #import "PPUserSigningManager.h"
 #import "PetAccessory.h"
 #import "PetAccessoryManager.h"
@@ -537,6 +536,84 @@ static UIViewController *PPAccessoryResolvedPresenter(
 + (NSInteger)cartItemsCount
 {
     return [CartManager.sharedManager totalItemsCount];
+}
+
++ (void)commitCartQuantity:(NSInteger)quantity
+             forViewModel:(PPUniversalCellViewModel *)model
+       fromViewController:(nullable UIViewController *)viewController
+               completion:(PPUniversalCartCompletion)completion
+{
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self commitCartQuantity:quantity forViewModel:model
+                  fromViewController:viewController completion:completion];
+        });
+        return;
+    }
+
+    PetAccessory *accessory = [PPUniversalCellSwiftUIBridge accessoryForViewModel:model];
+    if (!viewController || quantity < 0 || model.isSkeleton || !accessory.accessoryID.length ||
+        ![PPUniversalCellSwiftUIBridge usesQuantityControlForViewModel:model] ||
+        [PPUniversalCellSwiftUIBridge requiresVariantSelectionForViewModel:model]) {
+        completion(NO, NO);
+        return;
+    }
+
+    CartManager *cart = CartManager.sharedManager;
+    CartItem *item = [cart getCartItemForItemID:accessory.accessoryID];
+    // Recheck the live ceiling before increasing. A sell-out must still allow
+    // the customer to reduce or remove an existing line.
+    if (quantity > item.quantity) {
+        NSInteger stock = accessory.quantity;
+        if (!accessory.isPurchasable || stock == NSNotFound || quantity > stock) {
+            completion(NO, NO);
+            return;
+        }
+    }
+
+    if (!item && quantity > 0) {
+        // A provider decision needs a live presenter. The add path owns its
+        // existing haptics and analytics, while the card confirms inline.
+        if (!PPAccessoryResolvedPresenter(viewController).viewIfLoaded.window) {
+            completion(NO, NO);
+            return;
+        }
+        [self pp_addAccessory:accessory
+                     quantity:quantity
+           fromViewController:viewController
+            showsSuccessToast:NO
+        waitsForConfirmedSync:NO
+                   completion:^(PPAccessoryCartResultCode result, NSInteger addedQuantity,
+                                NSInteger cartQuantity, NSInteger remainingStock) {
+            completion(result == PPAccessoryCartResultCodeSuccess && addedQuantity > 0,
+                       result == PPAccessoryCartResultCodeCancelled);
+        }];
+        return;
+    }
+
+    if (!item || ![self isSignedIn]) {
+        completion(NO, NO);
+        return;
+    }
+
+    void (^finishEdit)(BOOL) = ^(BOOL accepted) {
+        PPCommerceFeedbackEvent event = quantity == 0
+            ? PPCommerceFeedbackEventCartItemRemoved
+            : PPCommerceFeedbackEventCartQuantityChanged;
+        [PPCommerceFeedbackManager.shared
+         playEvent:accepted ? event : PPCommerceFeedbackEventPaymentFailure];
+        completion(accepted, NO);
+    };
+    if (quantity == 0) {
+        // The legacy viewer's fire-and-forget remover cannot report rejection.
+        [cart removeItem:item completion:finishEdit];
+        return;
+    }
+
+    [self updateCartQuantity:quantity forAccessory:accessory
+                  completion:^(BOOL succeeded, NSInteger cartQuantity, NSInteger remainingStock) {
+        finishEdit(succeeded && cartQuantity == quantity);
+    }];
 }
 
 + (void)updateCartQuantity:(NSInteger)quantity

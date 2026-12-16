@@ -3577,8 +3577,8 @@ struct PPAccessorySuggestionShore: View {
             onTap: {
                 store.openSuggestion(suggestion)
             },
-            onQuantityChange: { quantity in
-                store.setSuggestionQuantity(quantity, for: suggestion)
+            onCartCommit: { quantity, completion in
+                store.commitSuggestionQuantity(viewModel, quantity: quantity, completion: completion)
             }
         )
         .frame(width: width)

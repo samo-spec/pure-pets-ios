@@ -13,6 +13,10 @@ typedef void (^PPImageLoader)(UIImageView *_Nullable imageView,
 
 @class PPUniversalCellViewModel;
 
+/// A cancelled provider change is distinct from a rejected write.
+/// Add reports local CartManager acceptance. Edits report the manager's completion.
+typedef void (^PPUniversalCartCompletion)(BOOL accepted, BOOL cancelled);
+
 @protocol PPUniversalMoveToCartHandling <NSObject>
 - (void)setMoveToCartHandler:(void (^)(PPUniversalCellViewModel *model))handler;
 - (void)setSavedForLaterActionState:(NSString * _Nullable)operation blocked:(BOOL)blocked;
@@ -31,6 +35,10 @@ typedef void (^PPImageLoader)(UIImageView *_Nullable imageView,
 - (void)PPUniversalCell_tapVisibilityToggle:(PPUniversalCellViewModel *)universalModel;
 - (void)PPUniversalCell_tapDelete:(PPUniversalCellViewModel *)universalModel;
 - (void)PPUniversalCell_changeQuantity:(PPUniversalCellViewModel *)universalModel quantity:(NSInteger)quantity;
+- (void)PPUniversalCell_commitQuantity:(PPUniversalCellViewModel *)model
+                             quantity:(NSInteger)quantity
+                           completion:(PPUniversalCartCompletion)completion
+    NS_SWIFT_NAME(ppCommitQuantity(_:quantity:completion:));
 - (void)PPUniversalCell_tapChat:(PPUniversalCellViewModel *)universalModel;
 - (void)PPUniversalCell_tapReport:(PPUniversalCellViewModel *)universalModel;
 - (void)PPUniversalCell_tapSaveForLater:(PPUniversalCellViewModel *)universalModel;

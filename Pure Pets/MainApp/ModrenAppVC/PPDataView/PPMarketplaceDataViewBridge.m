@@ -40,6 +40,7 @@
 #import "PPOverlayCoordinator.h"
 #import "PPSaveForLaterManager.h"
 #import "PPSearchViewController.h"
+#import "PPUniversalCellHelper.h"
 #import "PetAccessory.h"
 #import "PetAccessoryManager.h"
 #import "PetAd.h"
@@ -1558,6 +1559,13 @@ static NSString *PPMarketplaceTrimmedString(id value)
 
 #pragma mark - Universal card actions
 
+- (void)PPUniversalCell_commitQuantity:(PPUniversalCellViewModel *)model
+                              quantity:(NSInteger)quantity
+                            completion:(PPUniversalCartCompletion)completion
+{
+    [self pp_marketplaceApplyQuantity:quantity toModel:model completion:completion];
+}
+
 - (void)changeQuantityForItem:(PPUniversalCellViewModel *)viewModel
                      quantity:(NSInteger)quantity
 {
@@ -1612,71 +1620,90 @@ static NSString *PPMarketplaceTrimmedString(id value)
 - (void)PPUniversalCell_changeQuantity:(PPUniversalCellViewModel *)viewModel
                               quantity:(NSInteger)quantity
 {
-    if (![viewModel.ModelObject isKindOfClass:PetAccessory.class]) {
+    [self pp_marketplaceApplyQuantity:quantity toModel:viewModel completion:nil];
+}
+
+- (void)pp_marketplaceApplyQuantity:(NSInteger)quantity
+                           toModel:(PPUniversalCellViewModel *)model
+                        completion:(PPUniversalCartCompletion _Nullable)completion
+{
+    if (![PPUniversalCellSwiftUIBridge usesQuantityControlForViewModel:model] ||
+        model.requiresVariantSelection || quantity < 0) {
+        if (completion) completion(NO, NO);
         return;
     }
-    PetAccessory *accessory = (PetAccessory *)viewModel.ModelObject;
-    NSInteger maximumStock = MAX(accessory.quantity, 0);
-    NSInteger safeQuantity = MAX(quantity, 0);
-    if (maximumStock <= 0 && safeQuantity > 0) {
-        [PPHUD showError:kLang(@"Out of stock")];
-        safeQuantity = 0;
-    } else if (safeQuantity > maximumStock) {
-        safeQuantity = maximumStock;
+
+    PetAccessory *accessory = model.ModelObject;
+    if (!accessory.accessoryID.length || (completion && !UserManager.sharedManager.isUserLoggedIn)) {
+        if (completion) completion(NO, NO);
+        return;
+    }
+
+    NSInteger stockLimit = MAX(accessory.quantity, 0);
+    if (quantity > 0 && (!accessory.isPurchasable || stockLimit <= 0 || stockLimit == NSNotFound)) {
+        if (completion) {
+            completion(NO, NO);
+        } else {
+            [PPHUD showError:kLang(@"Out of stock")];
+            [[NSNotificationCenter defaultCenter] postNotificationName:kCartUpdatedNotification object:nil];
+        }
+        return;
+    }
+    // Only legacy callers can accept a clamped count with an explanatory HUD.
+    if (quantity > stockLimit) {
+        if (completion) {
+            completion(NO, NO);
+            return;
+        }
         [PPHUD showInfo:[NSString stringWithFormat:@"%@ %ld %@",
-            kLang(@"Only"), (long)maximumStock, kLang(@"left in stock")]];
+            kLang(@"Only"), (long)stockLimit, kLang(@"left in stock")]];
     }
 
     CartManager *cart = [CartManager sharedManager];
-    if (safeQuantity == 0) {
-        [PPFunc triggerWarningHaptic];
-        [cart removeItemForAccessory:accessory];
-        [[NSNotificationCenter defaultCenter]
-            postNotificationName:kCartUpdatedNotification object:nil];
+    CartItem *existing = [cart getCartItemForItemID:accessory.accessoryID];
+    if (quantity == 0 && !existing) {
+        if (completion) completion(NO, NO);
+        else [[NSNotificationCenter defaultCenter] postNotificationName:kCartUpdatedNotification object:nil];
         return;
     }
 
-    CartItem *existing = [cart getCartItemForItemID:accessory.accessoryID];
+    NSInteger safeQuantity = MIN(quantity, stockLimit);
+    BOOL adding = !existing;
+    __weak typeof(self) weakSelf = self;
+    PPUniversalCartCompletion finish = ^(BOOL accepted, BOOL cancelled) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (self && accepted) {
+            if (safeQuantity == 0) [PPFunc triggerWarningHaptic];
+            else if (safeQuantity == 1) [PPFunc triggerLightHaptic];
+            else [PPFunc triggerMediumHaptic];
+        }
+        if (self && !completion && adding && !cancelled) {
+            if (!accepted) {
+                [PPHUD showError:kLang(@"Out of stock")];
+            } else if (safeQuantity == 1) {
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)),
+                               dispatch_get_main_queue(), ^{
+                    [PPAddToCartSuccessToast showWithTitle:kLang(@"ItemAddedToCart") ?: @""];
+                });
+            }
+        }
+        [[NSNotificationCenter defaultCenter]
+            postNotificationName:kCartUpdatedNotification object:nil];
+        if (completion) completion(accepted, cancelled);
+    };
+
+    void (^finishEdit)(BOOL) = ^(BOOL success) { finish(success, NO); };
+    if (quantity == 0) {
+        [cart removeItem:existing completion:finishEdit];
+        return;
+    }
+
     CartItem *item = [[CartItem alloc] initWithAccessory:accessory quantity:safeQuantity];
     if (existing) {
-        [cart updateQuantity:safeQuantity forItem:item completion:nil];
-        safeQuantity == 1 ? [PPFunc triggerLightHaptic] : [PPFunc triggerMediumHaptic];
-        [[NSNotificationCenter defaultCenter]
-            postNotificationName:kCartUpdatedNotification object:nil];
-        return;
+        [cart updateQuantity:safeQuantity forItem:item completion:finishEdit];
+    } else {
+        [cart addItem:item presentingViewController:self.presentingViewController completion:finish];
     }
-
-    __weak typeof(self) weakSelf = self;
-    [cart addItem:item
-        presentingViewController:self.presentingViewController
-                     completion:^(BOOL didAdd, BOOL didCancel) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self) {
-            return;
-        }
-        if (didCancel) {
-            [[NSNotificationCenter defaultCenter]
-                postNotificationName:kCartUpdatedNotification object:nil];
-            return;
-        }
-        if (!didAdd) {
-            [PPHUD showError:kLang(@"Out of stock")];
-            [[NSNotificationCenter defaultCenter]
-                postNotificationName:kCartUpdatedNotification object:nil];
-            return;
-        }
-        if (safeQuantity == 1) {
-            [PPFunc triggerLightHaptic];
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)),
-                           dispatch_get_main_queue(), ^{
-                [PPAddToCartSuccessToast showWithTitle:kLang(@"ItemAddedToCart") ?: @""];
-            });
-        } else {
-            [PPFunc triggerMediumHaptic];
-        }
-        [[NSNotificationCenter defaultCenter]
-            postNotificationName:kCartUpdatedNotification object:nil];
-    }];
 }
 
 - (void)PPUniversalCell_tapShare:(PPUniversalCellViewModel *)universalModel

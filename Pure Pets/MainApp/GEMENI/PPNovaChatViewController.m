@@ -23,6 +23,7 @@
 #import "PPNovaLocalChatMemory.h"
 #import "CartItem.h"
 #import "PPAlertHelper.h"
+#import "PPFunc+Haptics.h"
 #import "PPHUD.h"
 #import "AccessViewerVC.h"
 #import "PPPetAdViewerLegacyBridge.h"
@@ -9043,6 +9044,24 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     [self pp_handleAddToCartForProduct:product requestID:nil responseID:nil];
 }
 
+- (void)pp_addNovaCartItem:(CartItem *)item
+                forProduct:(PetAccessory *)product
+                completion:(PPUniversalCartCompletion)completion {
+    [CartManager.sharedManager addItem:item
+              presentingViewController:self
+                            completion:^(BOOL success, BOOL didCancel) {
+        if (success && !didCancel) {
+            NSString *category = [NSString stringWithFormat:@"acc-%ld", (long)product.petMainCategoryID];
+            [PPAnalytics logAddToCartItemID:product.accessoryID
+                                       name:product.name
+                                   category:category
+                                      price:product.finalPrice.doubleValue
+                                   quantity:item.quantity];
+        }
+        completion(success, didCancel);
+    }];
+}
+
 - (void)pp_handleAddToCartForProduct:(PetAccessory *)product
                             requestID:(NSString *)requestID
                            responseID:(NSString *)responseID {
@@ -9056,22 +9075,13 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     }
 
     __weak typeof(self) weakSelf = self;
-    [cart addItem:item
-    presentingViewController:self
-       completion:^(BOOL success, BOOL didCancel) {
+    [self pp_addNovaCartItem:item forProduct:product completion:^(BOOL success, BOOL didCancel) {
         __strong typeof(weakSelf) self = weakSelf;
         if (!self || didCancel) { return; }
         if (needsProviderSwitchConfirmation) {
             [PPHUD showLoading:@""];
         }
         if (success) {
-            NSString *category = [NSString stringWithFormat:@"acc-%ld", (long)product.petMainCategoryID];
-            [PPAnalytics logAddToCartItemID:product.accessoryID
-                                       name:product.name
-                                   category:category
-                                      price:product.finalPrice.doubleValue
-                                   quantity:1];
-            
             UINotificationFeedbackGenerator *fb = [[UINotificationFeedbackGenerator alloc] init];
             [fb prepare];
             [fb notificationOccurred:UINotificationFeedbackTypeSuccess];
@@ -9546,6 +9556,62 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 }
 
 #pragma mark - PPNovaProductMessageCellDelegate
+
+- (void)novaProductCell_commitQuantityForProduct:(PetAccessory *)product
+                                       quantity:(NSInteger)quantity
+                                     completion:(PPUniversalCartCompletion)completion {
+    if (self.dismissed || ![product isKindOfClass:PetAccessory.class] ||
+        !product.accessoryID.length || quantity < 0 || !UserManager.sharedManager.isUserLoggedIn) {
+        completion(NO, NO);
+        return;
+    }
+
+    CartManager *cart = CartManager.sharedManager;
+    CartItem *existing = [cart getCartItemForItemID:product.accessoryID];
+    if ((quantity == 0 && !existing) ||
+        (quantity > existing.quantity && (!product.isPurchasable ||
+         product.quantity == NSNotFound || quantity > product.quantity))) {
+        completion(NO, NO);
+        return;
+    }
+
+    __weak typeof(self) weakSelf = self;
+    if (existing) {
+        NSInteger previous = existing.quantity;
+        void (^finishEdit)(BOOL) = ^(BOOL success) {
+            __strong typeof(weakSelf) self = weakSelf;
+            if (self && !self.dismissed && success && previous != quantity) {
+                if (quantity == 0) {
+                    [PPFunc triggerWarningHaptic];
+                } else {
+                    [PPFunc triggerLightHaptic];
+                }
+            }
+            completion(success, NO);
+        };
+        if (quantity == 0) {
+            [cart removeItem:existing completion:finishEdit];
+        } else {
+            [cart updateQuantity:quantity forItem:existing completion:finishEdit];
+        }
+        return;
+    }
+
+    CartItem *item = [[CartItem alloc] initWithAccessory:product quantity:quantity];
+    item.type = product.isPetMedicine ? @"petMedicine" : @"petAccessory";
+    [self pp_addNovaCartItem:item forProduct:product completion:^(BOOL accepted, BOOL cancelled) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (self && !self.dismissed && accepted && !cancelled) {
+            [self pp_removeNovaCartConfirmationForProduct:product tableAnimation:UITableViewRowAnimationFade];
+            if ([self.pendingCartProduct.accessoryID isEqualToString:product.accessoryID]) {
+                self.pendingCartProduct = nil;
+            }
+            // The incoming Nova follow-up already plays the success haptic.
+            [self pp_sendNovaCartConfirmationFollowUpForProduct:product];
+        }
+        completion(accepted, cancelled);
+    }];
+}
 
 - (void)novaProductCell_didTapAddToCart:(id)item {
     if (![item isKindOfClass:PetAccessory.class]) {

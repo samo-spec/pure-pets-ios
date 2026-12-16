@@ -1,0 +1,263 @@
+{
+  "schema": "axiom.ui-intelligence/1",
+  "criteria": [
+    {
+      "id": "product.task",
+      "group": "product",
+      "type": "brief"
+    },
+    {
+      "id": "product.context",
+      "group": "product",
+      "type": "source"
+    },
+    {
+      "id": "product.data",
+      "group": "product",
+      "type": "source"
+    },
+    {
+      "id": "product.constraints",
+      "group": "product",
+      "type": "brief"
+    },
+    {
+      "id": "product.outcome",
+      "group": "product",
+      "type": "brief"
+    },
+    {
+      "id": "invention.divergence",
+      "group": "invention",
+      "type": "concepts"
+    },
+    {
+      "id": "invention.mechanism",
+      "group": "invention",
+      "type": "concepts"
+    },
+    {
+      "id": "invention.specificity",
+      "group": "invention",
+      "type": "concepts"
+    },
+    {
+      "id": "invention.feasibility",
+      "group": "invention",
+      "type": "source"
+    },
+    {
+      "id": "invention.falsification",
+      "group": "invention",
+      "type": "concepts"
+    },
+    {
+      "id": "visual.hierarchy",
+      "group": "visual",
+      "type": "capture"
+    },
+    {
+      "id": "visual.composition",
+      "group": "visual",
+      "type": "capture"
+    },
+    {
+      "id": "visual.typography",
+      "group": "visual",
+      "type": "capture"
+    },
+    {
+      "id": "visual.material",
+      "group": "visual",
+      "type": "capture"
+    },
+    {
+      "id": "visual.adaptation",
+      "group": "visual",
+      "type": "capture"
+    },
+    {
+      "id": "interaction.discoverability",
+      "group": "interaction",
+      "type": "runtime"
+    },
+    {
+      "id": "interaction.flow",
+      "group": "interaction",
+      "type": "runtime"
+    },
+    {
+      "id": "interaction.ownership",
+      "group": "interaction",
+      "type": "source"
+    },
+    {
+      "id": "interaction.states",
+      "group": "interaction",
+      "type": "runtime"
+    },
+    {
+      "id": "interaction.recovery",
+      "group": "interaction",
+      "type": "runtime"
+    },
+    {
+      "id": "native.api",
+      "group": "native",
+      "type": "source"
+    },
+    {
+      "id": "native.conventions",
+      "group": "native",
+      "type": "capture"
+    },
+    {
+      "id": "native.formFactors",
+      "group": "native",
+      "type": "runtime"
+    },
+    {
+      "id": "native.identity",
+      "group": "native",
+      "type": "source"
+    },
+    {
+      "id": "native.lifecycle",
+      "group": "native",
+      "type": "runtime"
+    },
+    {
+      "id": "motion.purpose",
+      "group": "motion",
+      "type": "concepts"
+    },
+    {
+      "id": "motion.mechanics",
+      "group": "motion",
+      "type": "source"
+    },
+    {
+      "id": "motion.interruption",
+      "group": "motion",
+      "type": "motion"
+    },
+    {
+      "id": "motion.reducedMotion",
+      "group": "motion",
+      "type": "motion"
+    },
+    {
+      "id": "motion.pacing",
+      "group": "motion",
+      "type": "performance"
+    },
+    {
+      "id": "access.semantics",
+      "group": "access",
+      "type": "accessibility"
+    },
+    {
+      "id": "access.input",
+      "group": "access",
+      "type": "accessibility"
+    },
+    {
+      "id": "access.textSize",
+      "group": "access",
+      "type": "capture"
+    },
+    {
+      "id": "access.bidirectionality",
+      "group": "access",
+      "type": "capture"
+    },
+    {
+      "id": "access.contrast",
+      "group": "access",
+      "type": "capture"
+    },
+    {
+      "id": "engineering.architecture",
+      "group": "engineering",
+      "type": "source"
+    },
+    {
+      "id": "engineering.concurrency",
+      "group": "engineering",
+      "type": "runtime"
+    },
+    {
+      "id": "engineering.reuse",
+      "group": "engineering",
+      "type": "runtime"
+    },
+    {
+      "id": "engineering.performance",
+      "group": "engineering",
+      "type": "performance"
+    },
+    {
+      "id": "engineering.regression",
+      "group": "engineering",
+      "type": "tests"
+    },
+    {
+      "id": "implementation.diff",
+      "group": "implementation",
+      "type": "source"
+    },
+    {
+      "id": "implementation.build",
+      "group": "implementation",
+      "type": "build"
+    },
+    {
+      "id": "implementation.pixels",
+      "group": "implementation",
+      "type": "capture"
+    },
+    {
+      "id": "implementation.fidelity",
+      "group": "implementation",
+      "type": "capture"
+    },
+    {
+      "id": "implementation.reachability",
+      "group": "implementation",
+      "type": "tests"
+    },
+    {
+      "id": "validation.tests",
+      "group": "validation",
+      "type": "tests"
+    },
+    {
+      "id": "validation.review",
+      "group": "validation",
+      "type": "review"
+    },
+    {
+      "id": "validation.provenance",
+      "group": "validation",
+      "type": "manifest"
+    },
+    {
+      "id": "validation.repeatability",
+      "group": "validation",
+      "type": "tests"
+    },
+    {
+      "id": "validation.handoff",
+      "group": "validation",
+      "type": "review"
+    }
+  ],
+  "anchors": [
+    0,
+    5,
+    10,
+    15,
+    20
+  ],
+  "maximum": 1000
+}

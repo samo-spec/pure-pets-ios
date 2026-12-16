@@ -1,0 +1,261 @@
+{
+  "request": {
+    "platform": "ios",
+    "mode": "redesign",
+    "profile": "OMEGA",
+    "target": "Universal Cell Add to cart CTA",
+    "task": "Redesign Universal Cell add to cart CTA only, 6 mechanisms 3 rounds, preserve cart authority, Arabic RTL and accessibility",
+    "projectRoot": "/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/Pure Pets Users IOS",
+    "kind": "redesign",
+    "summary": "Redesign Universal Cell add to cart CTA only, 6 mechanisms 3 rounds, preserve cart authority, Arabic RTL and accessibility",
+    "domain": "Consumer commerce iOS",
+    "sources": [
+      "Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellSwiftUI.swift",
+      "Pure Pets/DesignFiles/PP/PPComponent/AnimatedAddToCartButton.swift"
+    ],
+    "paths": [
+      "Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellSwiftUI.swift",
+      "Pure Pets/DesignFiles/PP/PPComponent/AnimatedAddToCartButton.swift"
+    ],
+    "purpose": "Add and adjust products directly within a universal card",
+    "primaryOutcome": "Only acknowledge accepted cart updates and keep the next action reachable",
+    "risk": "high",
+    "uncertainty": "medium",
+    "constraints": [
+      "CTA only in existing bottom action slot",
+      "Arabic RTL and English LTR",
+      "Source only, preserve native Xcode session"
+    ],
+    "preservedContracts": [
+      "CartManager stock and provider confirmation",
+      "Variant family routing",
+      "Saved for later actions",
+      "Notify and favorite semantics"
+    ],
+    "sourceEvidenceIds": [
+      "DesignArtifacts/UniversalCellAddToCartCTA-AXO-2026-12-16.md",
+      "Pure Pets/MainApp/PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellSwiftUI.swift",
+      "Pure Pets/DesignFiles/PP/PPComponent/AnimatedAddToCartButton.swift"
+    ],
+    "budgetMinutes": 90,
+    "capabilities": {
+      "modelReasoning": true,
+      "imageInspection": true,
+      "renderer": true,
+      "nativeBuild": false,
+      "deviceRuntime": false
+    }
+  },
+  "host": {
+    "independentAgents": true
+  },
+  "planDigest": "c0d9107d3a243481ac37b123d095d59c19cabb661a6b48151e56d9b00ad80083",
+  "evidenceRoot": "/Users/mohammedahmed/Desktop/PurePets/PurePetsProjects/Pure Pets Users IOS/DesignArtifacts/UniversalCellCTA-OMEGA",
+  "records": [
+    {
+      "phase": "inspect",
+      "planDigest": "c0d9107d3a243481ac37b123d095d59c19cabb661a6b48151e56d9b00ad80083",
+      "modelTier": "inspection",
+      "modelConfirmedByUser": true,
+      "artifacts": [
+        {
+          "role": "source-snapshot",
+          "path": "baseline.txt",
+          "sha256": "5b9cb14900380540b1377bad65e9ad01958d7975bfbdd9886d9d05d19461f508"
+        },
+        {
+          "role": "behavior-ledger",
+          "path": "behavior.md",
+          "sha256": "9c8bb75b10b34335e9b48ec895e2db38e6839d8f927df7fa1aa8aee834f3afd4"
+        }
+      ]
+    },
+    {
+      "phase": "context",
+      "planDigest": "c0d9107d3a243481ac37b123d095d59c19cabb661a6b48151e56d9b00ad80083",
+      "modelTier": "highest",
+      "modelConfirmedByUser": true,
+      "artifacts": [
+        {
+          "role": "context-validation",
+          "path": "context.md",
+          "sha256": "8a83385199a4dc0a07f9f9e546f89c4b44b9c9fd0fbe1029df717dbf71325767"
+        },
+        {
+          "role": "acceptance-criteria",
+          "path": "acceptance.md",
+          "sha256": "c1401bc47e5936eefe8fe009945067e6c5657040aafcb783c12dbe2daaaa308e"
+        }
+      ]
+    },
+    {
+      "phase": "explore",
+      "planDigest": "c0d9107d3a243481ac37b123d095d59c19cabb661a6b48151e56d9b00ad80083",
+      "modelTier": "highest",
+      "modelConfirmedByUser": true,
+      "artifacts": [
+        {
+          "role": "concept",
+          "path": "A.json",
+          "sha256": "dcc3c49e8d330c3331d637e4945081afeaccf7e40c8bb6130711e32ce96c9048",
+          "candidateId": "A"
+        },
+        {
+          "role": "concept",
+          "path": "B.json",
+          "sha256": "8d2aac74500851428f5830e683db1edbda2174bfb76debab08b1634b4c5cdfac",
+          "candidateId": "B"
+        },
+        {
+          "role": "concept",
+          "path": "C.json",
+          "sha256": "cc3a5898c918f3e6d51fcf36a11496713fc916e286442b0b6e81354613a9da23",
+          "candidateId": "C"
+        },
+        {
+          "role": "concept",
+          "path": "D.json",
+          "sha256": "f9d638a750d8709b7c0a3006bde5f8a10ece268e7c6f0849897373ec7dfc5adb",
+          "candidateId": "D"
+        },
+        {
+          "role": "concept",
+          "path": "E.json",
+          "sha256": "6af99a99aacba5162aa38adcf1dd53a19593c7ce414c94628321edfd83bc4cc3",
+          "candidateId": "E"
+        },
+        {
+          "role": "concept",
+          "path": "F.json",
+          "sha256": "f08066c78891654bafb89cbcb665e356227b4162377087e8b54a287a9705f0a5",
+          "candidateId": "F"
+        },
+        {
+          "role": "concept",
+          "path": "G.json",
+          "sha256": "689b4874cf8c738a3364d541b370f6ba3996b73a75a025cd1fca0b5af04c1e1f",
+          "candidateId": "G"
+        }
+      ],
+      "agentIds": [
+        "01a27c24-8916-7f00-983d-ce919404a865",
+        "01a27c24-8cce-7ee3-a4b5-cf939083ff99"
+      ],
+      "agentMode": "independent"
+    },
+    {
+      "phase": "art-direction",
+      "planDigest": "c0d9107d3a243481ac37b123d095d59c19cabb661a6b48151e56d9b00ad80083",
+      "modelTier": "highest",
+      "modelConfirmedByUser": true,
+      "artifacts": [
+        {
+          "role": "art-direction",
+          "path": "art.md",
+          "sha256": "d25b68d8065abe2ffad9df2f144513d4754e3f73ce658c9e619ffa37e02e0650"
+        }
+      ]
+    },
+    {
+      "phase": "prototype",
+      "planDigest": "c0d9107d3a243481ac37b123d095d59c19cabb661a6b48151e56d9b00ad80083",
+      "modelTier": "highest",
+      "modelConfirmedByUser": true,
+      "artifacts": [
+        {
+          "role": "prototype",
+          "path": "A.png",
+          "sha256": "8a09d9cd3e1789ce23796bf382faaac993388d57518b1511e537d8a12c05f461",
+          "candidateId": "A"
+        },
+        {
+          "role": "prototype",
+          "path": "B.png",
+          "sha256": "2d3b9de98e89ecb3c82289d7e5fc6f5cf87341b23785c881b347701a491fb400",
+          "candidateId": "B"
+        },
+        {
+          "role": "prototype",
+          "path": "C.png",
+          "sha256": "333d4249cacfe387cd20f96ffce9572d287f20cd394d9874b73f7a2010ae198a",
+          "candidateId": "C"
+        },
+        {
+          "role": "prototype",
+          "path": "D.png",
+          "sha256": "b7f6deeab4577d41a0668d2b7840a3b4b47ad4e2fe2685c3f02296d1a8de2fbf",
+          "candidateId": "D"
+        },
+        {
+          "role": "prototype",
+          "path": "E.png",
+          "sha256": "b1311bbf47ec8f8b7a41f902764f5f525f49c06c08e8f921c66a28e4600bd62a",
+          "candidateId": "E"
+        },
+        {
+          "role": "prototype",
+          "path": "F.png",
+          "sha256": "242b49bf181bb72fd4c37f65b595dda7a8e2ffcd20674eb428ac9751df9063e0",
+          "candidateId": "F"
+        },
+        {
+          "role": "prototype",
+          "path": "G.png",
+          "sha256": "b1ad490e2b3a76c38247fc6d78f63f2f72ac2dbdde1fec16a6aef3484ff23bb2",
+          "candidateId": "G"
+        }
+      ]
+    },
+    {
+      "phase": "competition",
+      "planDigest": "c0d9107d3a243481ac37b123d095d59c19cabb661a6b48151e56d9b00ad80083",
+      "modelTier": "highest",
+      "modelConfirmedByUser": true,
+      "artifacts": [
+        {
+          "role": "comparative-review",
+          "path": "reviews.md",
+          "sha256": "c16389155c41ce760359154e27216f16fcb653b1b9104c3ae548bb090c5484d9"
+        }
+      ],
+      "agentIds": [
+        "01a27c27-35b5-71c3-ba15-0b658a0ebe9a",
+        "01a27c27-37a8-7ff1-ba10-e3bc530e7cdd"
+      ],
+      "agentMode": "independent"
+    },
+    {
+      "phase": "synthesis",
+      "planDigest": "c0d9107d3a243481ac37b123d095d59c19cabb661a6b48151e56d9b00ad80083",
+      "modelTier": "highest",
+      "modelConfirmedByUser": true,
+      "artifacts": [
+        {
+          "role": "design-spec",
+          "path": "spec.md",
+          "sha256": "a54fc649e7d0beb99559e47ed9a75f84f9c47a2ded4f6cc8c23e2146bface7fe"
+        },
+        {
+          "role": "selection-record",
+          "path": "decision.md",
+          "sha256": "38add4f0fa96714509d10da8d139fac3246346914aaba801a84bde4776ec43a7"
+        }
+      ]
+    },
+    {
+      "phase": "architecture",
+      "planDigest": "c0d9107d3a243481ac37b123d095d59c19cabb661a6b48151e56d9b00ad80083",
+      "modelTier": "highest",
+      "modelConfirmedByUser": true,
+      "artifacts": [
+        {
+          "role": "implementation-contract",
+          "path": "architecture.md",
+          "sha256": "d87a2cd4f6cb38b52cbe89602db258e63ed376c7e323f484af663b04f80ab483"
+        }
+      ]
+    }
+  ],
+  "currentModelTier": "highest",
+  "modelConfirmedByUser": true
+}

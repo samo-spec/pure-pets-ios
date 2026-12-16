@@ -4,6 +4,7 @@
 //
 
 #import "PPNovaProductMessageCell.h"
+#import "PPUniversalCellHelper.h"
 #import "PPUniversalCellViewModel.h"
 #import "PPImageLoaderManager.h"
 #import "AppManager.h"
@@ -367,14 +368,26 @@
 }
 
 - (void)PPUniversalCell_changeQuantity:(PPUniversalCellViewModel *)universalModel quantity:(NSInteger)quantity {
-    // For Nova chat, we usually add 1, but we can handle quantity change if needed.
-    // However, the task says "add to cart", which usually implies quantity 1 initially.
-    if (quantity > 0 && [universalModel.ModelObject isKindOfClass:[PetAccessory class]]) {
-        [self.delegate novaProductCell_didTapAddToCart:universalModel.ModelObject];
-    }
+    [self PPUniversalCell_commitQuantity:universalModel
+                               quantity:quantity
+                             completion:^(__unused BOOL accepted, __unused BOOL cancelled) {}];
 }
 
-// Map the old delegate method to the new one if needed
+- (void)PPUniversalCell_commitQuantity:(PPUniversalCellViewModel *)model
+                             quantity:(NSInteger)quantity
+                           completion:(PPUniversalCartCompletion)completion {
+    id<PPNovaProductMessageCellDelegate> delegate = self.delegate;
+    if (quantity < 0 || model.isSkeleton || model.requiresVariantSelection ||
+        ![PPUniversalCellSwiftUIBridge usesQuantityControlForViewModel:model] ||
+        ![delegate respondsToSelector:@selector(novaProductCell_commitQuantityForProduct:quantity:completion:)]) {
+        completion(NO, NO);
+        return;
+    }
+    [delegate novaProductCell_commitQuantityForProduct:model.ModelObject
+                                              quantity:quantity
+                                            completion:completion];
+}
+
 - (void)PPUniversalCell_tapAddToCart:(PPUniversalCellViewModel *)universalModel {
     if ([universalModel.ModelObject isKindOfClass:[PetAccessory class]]) {
         [self.delegate novaProductCell_didTapAddToCart:universalModel.ModelObject];

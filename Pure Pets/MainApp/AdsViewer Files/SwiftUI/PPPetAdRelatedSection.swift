@@ -38,7 +38,9 @@ struct PPPetAdRelatedSection: View {
     let items: [PPPetAdRelatedItem]
     let onRetry: () -> Void
     let onSelect: (PPPetAdRelatedItem) -> Void
-    var onQuantityChange: (PPPetAdRelatedItem, Int) -> Void = { _, _ in }
+    var onCartCommit: ((
+        PPUniversalCellViewModel, Int, @escaping PPUniversalCartCompletion
+    ) -> Void)? = nil
     
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -256,7 +258,9 @@ struct PPPetAdRelatedSection: View {
             isHomePresentation: true,
             borderMode: .pordersForHomeView,
             onTap: { onSelect(item) },
-            onQuantityChange: { quantity in onQuantityChange(item, quantity) }
+            onCartCommit: onCartCommit.map { commit -> PPUniversalCartCommit in
+                { quantity, completion in commit(viewModel, quantity, completion) }
+            }
         )
         .frame(width: cardWidth, height: carouselHeight - PPSpace.xs * 2)
     }

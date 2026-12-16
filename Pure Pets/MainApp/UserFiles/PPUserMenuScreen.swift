@@ -434,23 +434,26 @@ struct PPMarketplaceAccentModeControl: View {
 
                 Image(systemName: "paintpalette.fill")
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Color.ppPrimary)
+                    .foregroundStyle(Color.ppTextSecondary)
                     .frame(width: 38, height: 38)
-                    .background(Color.ppPrimary.opacity(0.09), in: RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.icon, style: .continuous))
+                    .background(Color.ppSurface.opacity(0.72), in: Circle())
+                    .overlay(Circle().strokeBorder(Color.ppSurfaceBorder, lineWidth: 0.8))
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
 
-            Divider().accessibilityHidden(true)
-            phoneOption(isCategory: false)
-            Divider().padding(.leading, 16).accessibilityHidden(true)
-            phoneOption(isCategory: true)
+            VStack(spacing: 8) {
+                phoneOption(isCategory: false)
+                phoneOption(isCategory: true)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 12)
 
             HStack(alignment: .top, spacing: 7) {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.ppPrimary)
+                    .foregroundStyle(Color.ppSuccess)
                     .padding(.top, 1)
                     .accessibilityHidden(true)
                 Text(loc("user_menu_color_system_saved"))
@@ -480,8 +483,11 @@ struct PPMarketplaceAccentModeControl: View {
         let selected = usesCategoryColors == isCategory
         let titleKey = isCategory ? "settings_marketplace_accent_main_kind" : "settings_marketplace_accent_brand"
         let detailKey = isCategory ? "settings_marketplace_accent_main_kind_desc" : "settings_marketplace_accent_brand_desc"
+        let borderColor = selected ? Color.ppPrimary : Color.ppSurfaceBorder
+
         return Button {
             guard !selected else { return }
+            UISelectionFeedbackGenerator().selectionChanged()
             onSelect(isCategory)
         } label: {
             HStack(alignment: .center, spacing: 12) {
@@ -507,35 +513,35 @@ struct PPMarketplaceAccentModeControl: View {
                     }
                 }
                 .frame(width: 40, height: 40)
-                .background(
-                    (isCategory ? Color.ppInfo : Color.ppPrimary).opacity(0.08),
-                    in: RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.icon, style: .continuous)
-                )
+                .background(Color.ppSurface.opacity(0.72), in: Circle())
+                .overlay(Circle().strokeBorder(Color.ppSurfaceBorder, lineWidth: 0.8))
                 .accessibilityHidden(true)
 
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(selected ? Color.ppPrimary : Color.ppTextSecondary)
-                    .accessibilityHidden(true)
+                ZStack {
+                    Circle()
+                        .strokeBorder(selected ? Color.ppPrimary : Color.ppTextTertiary, lineWidth: selected ? 1.8 : 1.4)
+                        .frame(width: 21, height: 21)
+                    if selected {
+                        Circle()
+                            .fill(Color.ppPrimary)
+                            .frame(width: 11, height: 11)
+                    }
+                }
+                .frame(width: 28, height: 44)
+                .accessibilityHidden(true)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .frame(minHeight: 68)
-            .background(
-                selected ? Color.ppPrimary.opacity(0.055) : Color.clear,
-                in: RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.option, style: .continuous)
-            )
+            .padding(.horizontal, 13)
+            .padding(.vertical, 11)
+            .frame(minHeight: 78)
+            .background(Color.ppMenuCardSurface, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.option, style: .continuous)
-                    .strokeBorder(
-                        selected ? Color.ppPrimary.opacity(0.42) : Color.clear,
-                        lineWidth: selected ? 1 : 0
-                    )
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(borderColor, lineWidth: selected ? 1.5 : 1)
                     .allowsHitTesting(false)
             }
-            .contentShape(Rectangle())
+            .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
         }
-        .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.99))
+        .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.992))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(loc(titleKey))
         .accessibilityValue(selected ? loc("user_menu_color_system_selected") : loc("user_menu_color_system_not_selected"))
@@ -1764,7 +1770,7 @@ struct PPUserMenuPhoneView: View {
             }
     }
 
-    private func menuSectionHeading(title: String, symbol: String, tint: Color = .ppPrimary) -> some View {
+    private func menuSectionHeading(title: String, symbol: String, tint: Color = .ppTextSecondary) -> some View {
         HStack(spacing: 8) {
             Image(systemName: symbol)
                 .font(.system(size: PPMenuPhoneIconMetrics.section, weight: .semibold))
@@ -1826,7 +1832,7 @@ struct PPUserMenuPhoneView: View {
             icon: "bag.fill",
             titleKey: "OrderHistory",
             subtitleKey: "user_menu_orders_subtitle",
-            tint: Color.ppPrimary,
+            tint: Color.ppInfo,
             badgeCount: state.activeOrdersCount,
             grouped: true,
             phonePresentation: true

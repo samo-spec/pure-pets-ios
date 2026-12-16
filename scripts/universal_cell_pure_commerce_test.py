@@ -45,10 +45,13 @@ class PureCommerceTests(unittest.TestCase):
 
     def test_price_and_availability_can_reflow_and_optional_facts_remain(self):
         body = region(SHARED, "private var foodPurchaseInformation:", "private var petAdvertisementInformation:")
+        facts = region(SHARED, "private var commerceFactsRegion:", "/// Availability is a factual state")
+        items = region(SHARED, "private var commerceFactItems:", "private var commerceFactsRegion:")
         for token in ("ViewThatFits(in: .horizontal)", "dynamicTypeSize.isAccessibilitySize",
                       "commerceAvailabilityLine", "variantInfoText", "commerceMetadataLine",
                       "commerceAvailabilitySymbol"):
-            self.assertIn(token, body)
+            self.assertIn(token, body + facts + items)
+        self.assertLess(body.index("commerceFactsRegion"), body.index("discoveryPrice"))
 
     def test_measurement_is_in_media_not_a_duplicate_cta_row(self):
         overlay = region(SHARED, "private var mediaOverlay:", "private var mediaNoticeRow:")
@@ -99,6 +102,60 @@ class PureCommerceTests(unittest.TestCase):
         self.assertIn("store.changeQuantity(by: 1)", cart)
         self.assertIn("store.changeQuantity(by: -1)", cart)
         self.assertIn("store.addFirstQuantityFromAnimatedControl()", cart)
+
+    def test_cart_receipt_requires_matching_operation_account_and_readback(self):
+        body = region(SHARED, "private func commitQuantity(", "private func announceCartResult(")
+        self.assertNotIn("Task.yield", body)
+        self.assertNotIn("CartManager.shared", body)
+        finish = region(body, "let finish:", "// Home and marketplace")
+        for guard in ("self.model.id == itemID", "self.cartPhase == pending", "!cancelled",
+                      "favoriteUserID() == account", "self.refreshCartQuantity()",
+                      "accepted && self.quantity == target", "previous == 0"):
+            self.assertLess(finish.index(guard), finish.index(".confirmed(UUID())"))
+        self.assertIn("self.cartPhase = .failed", finish)
+        self.assertIn("else if let delegate", body)
+        self.assertIn("cartPhase = .idle", region(SHARED, "private func resetTransientState", "private static func resolvedLayout"))
+
+    def test_cart_state_and_accessible_stepper(self):
+        control = region(SHARED, "private struct PPUniversalCartControl:", "private struct PPUniversalScaleButtonStyle:")
+        for token in ("return previous", "phase.pending", "count == 1", "canIncrease",
+                      "accessibilityAdjustableAction", "a11y_btn_remove_cart_item",
+                      "accessibilityReduceMotion", "minimumTouchTarget", "clearConfirmation(id)"):
+            self.assertIn(token, control)
+        self.assertNotIn("GeometryReader", control)
+        self.assertIn("guard let stock = model.stock else { return false }", SHARED)
+        primary = region(SHARED, "private var primaryAction: some View", "private var animatedCartAction:")
+        for token in ("!store.requiresVariantSelection", "store.context != .savedForLater", "!store.isOutOfStock"):
+            self.assertIn(token, primary)
+        self.assertNotIn("PPUniversalCartControl", ACTION + HOME + COMPAT)
+        for locale in ("ar", "en"):
+            strings = (ROOT / f"{locale}.lproj/Localizable.strings").read_text()
+            self.assertEqual(strings.count('"universal_cart_alert_saved" ='), 1)
+
+    def test_host_completion_paths(self):
+        app = ROOT / "MainApp"
+        for path in ("ModrenAppVC/PPHomeViewController.m", "ModrenAppVC/PPDataView/PPMarketplaceDataViewBridge.m",
+                     "UserFiles/MyItemsViewControllerr.m", "ModrenAppVC/Search/PPSearchViewController.m",
+                     "GEMENI/PPNovaProductMessageCell.m", "PetsAdsFiles/AdsBrowser/PPAdsBrowser.m"):
+            self.assertIn("PPUniversalCell_commitQuantity:", (app / path).read_text(), path)
+        bridge = (app / "Accessories/AccessFiles/PPAccessoryViewerLegacyBridge.m").read_text()
+        commit = region(bridge, "+ (void)commitCartQuantity:", "+ (void)updateCartQuantity:")
+        for token in ("showsSuccessToast:NO", "PPAccessoryCartResultCodeCancelled", "addedQuantity > 0",
+                      "removeItem:item completion:", "requiresVariantSelectionForViewModel"):
+            self.assertIn(token, commit)
+
+    def test_card_navigation_does_not_wrap_interactive_cart_controls(self):
+        card = region(SHARED, "private func decoratedCard<Content: View>(", "private var media: some View")
+        self.assertIn("Button(action: store.tapCard)", card)
+        self.assertIn("cardShape.fill(Color.clear)", card)
+        self.assertNotIn(".onTapGesture", card)
+        self.assertIn(".accessibilityAction {", card)
+
+        control = region(SHARED, "private struct PPUniversalCartControl:", "private struct PPUniversalScaleButtonStyle:")
+        self.assertIn("Button(action: increment ? increase : decrease)", control)
+        self.assertIn(".contentShape(Rectangle())", control)
+        self.assertIn("step(increment: true)", control)
+        self.assertIn("step(increment: false)", control)
 
     def test_catalog_skeleton_has_full_width_action_after_facts(self):
         skeleton = region(SHARED, "private var verticalSkeletonBody:", "private var horizontalSkeletonBody:")
