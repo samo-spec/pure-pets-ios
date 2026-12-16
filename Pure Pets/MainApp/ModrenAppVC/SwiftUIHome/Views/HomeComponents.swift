@@ -747,6 +747,9 @@ struct HomeCompanionIdentity: View {
     var compact = false
     var showsIdentityTag = false
     var passportStyle = false
+    /// Layout tuning used only by the OFF hero; the original Living Companion
+    /// presentation keeps the default geometry and behavior.
+    var offHeroLayout = false
     let onSelect: (HomePetModel) -> Void
     let onEdit: () -> Void
     let onOpenProfiles: () -> Void
@@ -762,7 +765,9 @@ struct HomeCompanionIdentity: View {
     @ScaledMetric(relativeTo: .title) private var scaledCompactPortraitSide: CGFloat = 50
 
     private var portraitSide: CGFloat {
-        compact ? min(scaledCompactPortraitSide, 68) : min(scaledPortraitSide, 84)
+        if compact { return min(scaledCompactPortraitSide, 68) }
+        if offHeroLayout { return min(scaledPortraitSide, 76) }
+        return min(scaledPortraitSide, 84)
     }
     private var traits: UITraitCollection {
         UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
@@ -773,14 +778,21 @@ struct HomeCompanionIdentity: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PPSpace.sm) {
+        VStack(alignment: .leading, spacing: offHeroLayout ? PPSpace.xxs : PPSpace.sm) {
             if let pet = selectedPet {
                 if typeSize >= .xxxLarge {
                     profileButton(pet)
                     switchMenu(pet)
                 } else {
-                    HStack(alignment: .center, spacing: PPSpace.sm) {
+                    HStack(alignment: .center, spacing: offHeroLayout ? PPSpace.md : PPSpace.sm) {
                         profileButton(pet)
+                        if offHeroLayout && compact {
+                            Rectangle()
+                                .fill(Color.ppSurfaceBorder.opacity(contrast == .increased ? 1 : 0.9))
+                                .frame(width: 1, height: 44)
+                                .padding(.horizontal, PPSpace.xs)
+                                .accessibilityHidden(true)
+                        }
                         switchMenu(pet)
                     }
                 }
@@ -805,6 +817,7 @@ struct HomeCompanionIdentity: View {
 
     private var nameSize: CGFloat {
         if compact { return 16 }
+        if offHeroLayout { return selectedPet == nil ? 20 : 26 }
         if passportStyle { return selectedPet == nil ? 21 : 23 }
         if showsIdentityTag { return selectedPet == nil ? 22 : 25 }
         return selectedPet == nil ? 24 : 30
@@ -1220,7 +1233,7 @@ struct HomeCompanionIdentity: View {
     }
 
     private func identity(pet: HomePetModel?) -> some View {
-        HStack(alignment: .center, spacing: PPSpace.md) {
+        HStack(alignment: .center, spacing: offHeroLayout ? PPSpace.lg : PPSpace.md) {
             if showsIdentityTag {
                 if passportStyle {
                     HomeCompanionTag(pet: pet, accent: accentInk, showsAdd: pet == nil, compactPassport: true)

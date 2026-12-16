@@ -4592,6 +4592,7 @@
 "home_pulse_show_page_a11y" = "اعرض العنصر %d";
 "home_pulse_up_next" = "القادم";
 "home_pulse_view_pet" = "اعرض ملف الحيوان";
+"home_reference_view_pet" = "عرض ملف الحيوان";
 "home_carousel_empty_message" = "ستظهر العروض الجديدة هنا عند توفرها.";
 "home_carousel_empty_title" = "جارٍ تجهيز العروض";
 "home_provider_navigation_subtitle" = "اختر وجهة الرعاية التي تحتاجها";

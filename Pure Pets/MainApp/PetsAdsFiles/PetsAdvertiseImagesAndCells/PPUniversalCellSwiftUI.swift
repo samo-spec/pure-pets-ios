@@ -4425,8 +4425,11 @@ private struct PPUniversalCardRenderer: View {
         media
     }
 
+    /// Every non-skeleton card exposes its passive information and media as
+    /// detail-navigation surfaces. Action controls remain siblings outside
+    /// these targets, so cart, favorite, owner and video buttons keep ownership.
     private var usesScopedCardTap: Bool {
-        store.isHomePresentation
+        !store.model.isSkeleton
     }
 
     @ViewBuilder
@@ -4712,20 +4715,24 @@ private struct PPUniversalCardRenderer: View {
 
     private var information: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Spacer()
-                .frame(height: 6)
-            titleContent
-            subtitleContent
+            scopedCardNavigationTarget(
+                VStack(alignment: .leading, spacing: 0) {
+                    Spacer()
+                        .frame(height: 6)
+                    titleContent
+                    subtitleContent
 
-            if hasPrice {
-                priceRow
-                    .padding(.top, store.model.subtitle == nil ? 4 : 2)
-            }
+                    if hasPrice {
+                        priceRow
+                            .padding(.top, store.model.subtitle == nil ? 4 : 2)
+                    }
 
-            if hasBottomBadges {
-                bottomBadgesRow
-                    .padding(.top, 6)
-            }
+                    if hasBottomBadges {
+                        bottomBadgesRow
+                            .padding(.top, 6)
+                    }
+                }
+            )
 
             if !isAdsMode {
                 Spacer(minLength: store.layout.isHorizontal ? 6 : 5)
@@ -4745,13 +4752,17 @@ private struct PPUniversalCardRenderer: View {
 
     private var bottomAnchoredInformation: some View {
         VStack(alignment: .leading, spacing: 0) {
-            titleContent
-            subtitleContent
+            scopedCardNavigationTarget(
+                VStack(alignment: .leading, spacing: 0) {
+                    titleContent
+                    subtitleContent
 
-            if hasPrice {
-                priceRow
-                    .padding(.top, store.model.subtitle == nil ? 5 : 3)
-            }
+                    if hasPrice {
+                        priceRow
+                            .padding(.top, store.model.subtitle == nil ? 5 : 3)
+                    }
+                }
+            )
 
             if showsBottomCTA && !store.isContextFocused && !isAdsMode {
                 if !store.model.usesQuantityControl {
@@ -4763,7 +4774,7 @@ private struct PPUniversalCardRenderer: View {
             }
 
             if hasBottomBadges {
-                bottomBadgesRow
+                scopedCardNavigationTarget(bottomBadgesRow)
                     .padding(.top, 8)
                     .padding(.bottom, 2)
             }
@@ -4775,13 +4786,17 @@ private struct PPUniversalCardRenderer: View {
     /// the upper field while the complete action stack stays dense below it.
     private var focusInformation: some View {
         VStack(alignment: .leading, spacing: 0) {
-            titleContent
-            subtitleContent
+            scopedCardNavigationTarget(
+                VStack(alignment: .leading, spacing: 0) {
+                    titleContent
+                    subtitleContent
 
-            if hasPrice {
-                priceRow
-                    .padding(.top, store.model.subtitle == nil ? 7 : 5)
-            }
+                    if hasPrice {
+                        priceRow
+                            .padding(.top, store.model.subtitle == nil ? 7 : 5)
+                    }
+                }
+            )
 
             if !isAdsMode {
                 if store.model.usesQuantityControl ||
@@ -4802,7 +4817,7 @@ private struct PPUniversalCardRenderer: View {
             Spacer(minLength: dynamicTypeSize.isAccessibilitySize ? 12 : 8)
 
             if hasBottomBadges {
-                bottomBadgesRow
+                scopedCardNavigationTarget(bottomBadgesRow)
                     .padding(.bottom, 2)
             }
         }

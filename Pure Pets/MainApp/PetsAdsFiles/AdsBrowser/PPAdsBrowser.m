@@ -14,6 +14,7 @@
 #import "YYWebImageOperation.h"
 #import "PPUniversalCell.h"
 #import "PPUniversalCellHelper.h"
+#import "PPOverlayCoordinator.h"
 #import <Pure_Pets-Swift.h>
 
 
@@ -774,9 +775,30 @@ didSelectItemAtIndexPath:(NSIndexPath *)indexPath {
 #pragma mark - PPUniversalCellDelegate forwarding
 
 - (void)PPUniversalCell_tapCard:(PPUniversalCellViewModel *)universalModel {
-    if ([self.externalCellDelegate respondsToSelector:@selector(PPUniversalCell_tapCard:)]) {
-        [self.externalCellDelegate PPUniversalCell_tapCard:universalModel];
+    if (!universalModel.ModelObject) {
+        return;
     }
+
+    id<PPUniversalCellDelegate> delegate = self.externalCellDelegate;
+    if (delegate && delegate != self &&
+        [delegate respondsToSelector:@selector(PPUniversalCell_tapCard:)]) {
+        [delegate PPUniversalCell_tapCard:universalModel];
+        return;
+    }
+
+    // Ads Browser owns the cell delegate. When no outer delegate is supplied,
+    // route the tap through the same detail coordinator used by Marketplace.
+    UIViewController *presenter = self.adManager.ParentVC;
+    if (!presenter) {
+        presenter = [PPOverlayCoordinator pp_resolvedPresenterFrom:self.window.rootViewController];
+    }
+    if (!presenter) {
+        return;
+    }
+
+    [PPOverlayCoordinator pp_openDetailForObject:universalModel.ModelObject
+                                         fromVC:presenter
+                                     routingNav:nil];
 }
 
 - (void)PPUniversalCell_tapShare:(PPUniversalCellViewModel *)universalModel {

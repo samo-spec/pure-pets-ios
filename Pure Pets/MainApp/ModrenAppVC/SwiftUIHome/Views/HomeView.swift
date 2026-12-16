@@ -484,7 +484,7 @@ struct HomeView: View {
                     if store.state.config.useLivingCompanion {
                         livingCompanionIndex
                     } else {
-                        companionIndex
+                        unifiedCompanionIndex
                     }
                 }
                 .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
@@ -849,6 +849,95 @@ struct HomeView: View {
         .accessibilityElement(children: .contain)
     }
 
+    /// C2 keeps the registered animal and the active marketplace scope as
+    /// separate, persistent contexts inside one hero. With no profile, category
+    /// discovery leads and profile creation remains an optional footer action.
+    private var unifiedCompanionIndex: some View {
+        let outline = RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner + 4, style: .continuous)
+        let hasSelectedPet = store.state.isUserLoggedIn && store.selectedPriorityPet != nil
+
+        return VStack(alignment: .leading, spacing: 0) {
+            HomeSelectedCarousel(selection: store.heroSelection) { index in
+                HomeCompanionIndexPages(
+                    pages: store.state.heroPages,
+                    selectedIndex: index,
+                    selectedCategory: store.selectedCategory,
+                    direction: store.heroSelection.direction,
+                    onSelect: store.selectHero,
+                    onAdvance: store.advanceHero,
+                    onPrimary: store.performHeroAction,
+                    onSecondary: { page in
+                        let pages = store.state.heroPages
+                        let index = store.heroSelection.index
+                        guard pages.indices.contains(index),
+                              pages[index].presentationID == page.presentationID else { return }
+                        store.performHeroSecondaryAction(pages[index])
+                    },
+                    onInteractionChanged: store.setHeroInteractionActive,
+                    referenceLayout: true,
+                    scopeDetail: store.heroPetContextDetail,
+                    pets: store.state.isUserLoggedIn ? store.state.pets : [],
+                    selectedPet: hasSelectedPet ? store.selectedPriorityPet : nil,
+                    petAccent: companionCategoryAccent,
+                    isBrowsingAllCategories: store.state.selectedMainKindID == nil,
+                    onSelectPet: store.selectPet,
+                    onEditPet: store.editSelectedPet,
+                    onOpenProfiles: store.openPetProfiles,
+                    onBrowseAllCategories: store.browseAllMarketplaceCategories
+                )
+            }
+            .background {
+                Color.ppSurfaceElevated
+                    .overlay { offHeroDiscoveryWash }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .background {
+            ZStack {
+                Color.ppSurfaceElevated
+                offHeroCardWash
+            }
+        }
+        .clipShape(outline)
+        .overlay {
+            outline.strokeBorder(
+                contrast == .increased ? Color.ppTextPrimary : Color.ppSurfaceBorder,
+                lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast)
+            )
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("home.hero.unifiedDualContext")
+    }
+
+    /// OFF-only surfaces: a quiet rose-tinted identity atmosphere transitions
+    /// into a neutral discovery canvas. The Living Companion hero never reads
+    /// these treatments.
+    private var offHeroCardWash: LinearGradient {
+        LinearGradient(
+            stops: [
+                .init(color: Color.ppSoftRose.opacity(0.15), location: 0),
+                .init(color: Color.ppSurfaceElevated.opacity(0.02), location: 0.42),
+                .init(color: Color.ppWarmPorcelain.opacity(0.34), location: 1)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    private var offHeroDiscoveryWash: LinearGradient {
+        LinearGradient(
+            stops: [
+                .init(color: Color.ppSurfaceElevated.opacity(0.0), location: 0),
+                .init(color: Color.ppWarmPorcelain.opacity(0.20), location: 1)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+
     private var companionHeader: some View {
         VStack(alignment: .leading, spacing: PPSpace.sm) {
             companionIdentity(compact: false)
@@ -864,12 +953,13 @@ struct HomeView: View {
         )
     }
 
-    private func companionIdentity(compact: Bool) -> some View {
+    private func companionIdentity(compact: Bool, offHeroLayout: Bool = false) -> some View {
         HomeCompanionIdentity(
             pets: store.state.pets,
             selectedPet: store.selectedPriorityPet,
             accent: companionCategoryAccent,
             compact: compact,
+            offHeroLayout: offHeroLayout,
             onSelect: store.selectPet,
             onEdit: store.editSelectedPet,
             onOpenProfiles: store.openPetProfiles,
@@ -2725,11 +2815,11 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         VStack(alignment: .leading, spacing: 0) {
             Group {
                 if hasPet || !signedIn || order != nil {
-                    // Keep the add-companion profile action visible when an active
-                    // order owns the main hero task, including cached order states.
+                    // Preserve the original identity action for existing profiles,
+                    // guests and active-order states.
                     identity()
                 } else {
-                    // Profile management already has a button in the task or discovery area.
+                    // Restore the original no-profile hero composition.
                     HStack(alignment: .center, spacing: PPSpace.md) {
                         HomeCompanionTag(pet: nil, accent: .ppAccentText, showsAdd: false)
                         VStack(alignment: .leading, spacing: 0) {
@@ -2746,7 +2836,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                 }
             }
             .padding(.horizontal, PPSpace.base)
-            .padding(.vertical, PPSpace.sm)
+            .padding(.vertical, 6)
 
             primaryAction
                 .onAppear {

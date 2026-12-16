@@ -4616,6 +4616,7 @@
 "home_pulse_show_page_a11y" = "Show item %d";
 "home_pulse_up_next" = "UP NEXT";
 "home_pulse_view_pet" = "View pet";
+"home_reference_view_pet" = "View pet profile";
 "home_carousel_empty_message" = "New offers will appear here when available.";
 "home_carousel_empty_title" = "Offers are being prepared";
 "home_provider_navigation_subtitle" = "Choose the care destination you need";

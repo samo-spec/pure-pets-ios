@@ -1,19 +1,19 @@
 # Universal Cell Info OMEGA — Checkpoint
 
-**2026-12-16 · F approved · Home commerce and Ads pet-label follow-ups applied; command-line regression suite passed**
+**2026-12-16 · F approved · Home/Ads label work and Universal Cell detail-tap routing applied; command-line regressions passed**
 
 ## Latest scope lock — supersedes the earlier broader brief
-Only textual labels and information below the media may be changed.
+Only textual labels below the media and passive detail-navigation hit targets are in scope. The passive media image may also open details; do not alter its visual structure or nested controls.
 
-### Protected — do not edit
-- Media container and every media subview, including image/video rendering, overlays, favorite/save/owner controls, playback, measurement, geometry, crop, focus and animation.
-- Bottom action slot and every action state: Add to Cart, stock-notification/Notify Me, quantity stepper, loading, success, failure/retry, plus/minus/remove, styling, hit area, haptics, animation, state machine and backend/delegate integration.
+### Protected — do not alter
+- Media visual structure and every media subview, including image/video rendering, overlays, favorite/save/owner controls, playback, measurement, geometry, crop, focus and animation. Explicit tap-navigation exception: the passive media image surface may route to details; existing overlay controls and video playback remain independent.
+- Bottom action slot and every action state: Add to Cart, stock-notification/Notify Me, quantity stepper, loading, success, failure/retry, plus/minus/remove, styling, hit area, haptics, animation, state machine and backend/cart integration.
 - Provider/advertiser/owner identity rows above the media.
-- Any buttons, tap targets, utility controls or navigation actions below the media.
+- Existing action buttons and utility controls below the media. Passive information labels may route to details; CTA and other action controls remain separate siblings.
 - Outer card structure and media/CTA slot measurement or geometry.
 
 ### In scope
-Textual information below the media only: title, subtitle/description, availability and stock wording, package/variant facts, location/age/gender facts where relevant, price/currency/original price/discount, and service description/rating/terms where those labels appear below the media. Keep existing data mapping and localized strings; never invent values.
+Textual information below the media: title, subtitle/description, availability and stock wording, package/variant facts, location/age/gender facts where relevant, price/currency/original price/discount, and service description/rating/terms; plus detail-navigation hit targets on passive information and media-image surfaces. Keep existing data mapping and localized strings; never invent values.
 
 ## Root cause of the Home screenshot mismatch
 Home product cards use the dedicated path:
@@ -31,6 +31,18 @@ Latest Ads-only change in `PPUniversalCellSwiftUI.swift`:
 - Location/gender/status/metadata facts now share a restrained fact ledger with thin separators. They flow horizontally when they fit, otherwise vertically; accessibility Dynamic Type uses the vertical arrangement.
 - All values and localization continue to come from the existing view model. No new category text or business facts were invented.
 - The change is gated strictly by `isAdsMode`. The prior non-Ads pet/adoption information path and its original `petAdvertisementFacts` helper are retained.
+
+## Universal Cell detail-tap diagnosis and implementation
+The report that only the cart action responded was consistent with two navigation gaps:
+- `usesScopedCardTap` was limited to `store.isHomePresentation`, so media and information in non-Home Universal Cell hosts were not given a direct detail tap target. The card-wide background Button sits behind the visual card content and was not a reliable tap surface for those visible regions.
+- `PPAdsBrowser` owned the `PPUniversalCellDelegate`, but `PPUniversalCell_tapCard:` only forwarded to optional `externalCellDelegate`. No assignment to `externalCellDelegate` exists in the current source tree, so the Ads Browser tap route could end without opening details.
+
+Latest implementation:
+- `usesScopedCardTap` now enables passive detail targets for all non-skeleton Universal Cells.
+- The media image surface routes to the existing `store.tapCard()` callback when not in active video playback. Favorite, owner menu and video-play controls remain on the separate media overlay above it.
+- Modern discovery information and legacy `information`, `bottomAnchoredInformation` and `focusInformation` now scope taps to passive labels/facts only. CTA and details/action controls remain outside these tap targets.
+- Ads Browser forwards to a supplied external detail delegate when available; otherwise it resolves a presenter and calls the existing `PPOverlayCoordinator pp_openDetailForObject` route using the original `ModelObject`.
+- No product-detail data mapping, backend, cart, or CTA behavior was replaced.
 
 ## Latest implementation
 Primary source:
@@ -53,12 +65,14 @@ Primary source:
 - [x] Universal product media canvas regression: 4/4 passed (24 aspect-ratio cases plus 2 invalid-input cases).
 - [x] Adoption presentation regression: 5/5 passed.
 - [x] Adoption unified deck regression: 7/7 passed.
-- [ ] Native full build/type-check: not completed.
-- [ ] Ads-mode device/simulator visual verification: not completed.
+- [x] Universal Cell detail-tap regression: 6/6 passed.
+- [x] Favorites/cart contract regression: passed.
+- [ ] Native full build/type-check (including Objective-C Ads Browser file): not completed.
+- [ ] Ads-mode device/simulator detail-tap verification: not completed.
 - [ ] Home device/simulator visual verification: not completed.
 - [ ] VoiceOver, Dynamic Type runtime, Reduce Motion, interruption/recovery and cell-reuse runtime QA: not completed.
 
-No Xcode GUI was launched. Do not claim the screenshot is runtime-verified until the app is built/launched through the user's permitted command-line workflow and the Home shelf is inspected on-device.
+No Xcode GUI was launched. Do not claim the new labels or tap routing are runtime-verified until the app is built/launched through the user's permitted command-line workflow and the relevant cards are inspected on-device.
 
 ## Existing environment blockers (from prior checkpoint)
 - `/Volumes/XCodeTemp` was full.
@@ -73,4 +87,4 @@ No Xcode GUI was launched. Do not claim the screenshot is runtime-verified until
 - `scripts/universal_cell_adaptive_editorial_ledger_test.py`
 
 ## Next step
-Use the user's permitted command-line execution workflow only. When the user requests the approved CLI run, build/install/launch on the requested test device and inspect both the Ads filter pet-ad grid and Home “Buy again” shelf. Verify only below-media labels changed; confirm media, its subviews and every action are visually/behaviorally unchanged. If the build environment remains blocked, report that limitation rather than substituting static tests for runtime evidence.
+Use the user's permitted command-line execution workflow only. When the user requests the approved CLI run, build/install/launch on the requested test device and inspect the Ads pet-ad grid plus Home, Search and a legacy card. Tap media and passive labels once; verify the correct detail opens. Tap favorite, video play and cart controls separately and confirm their existing actions remain unchanged. If the build environment remains blocked, report that limitation rather than substituting static tests for runtime evidence.

@@ -2863,7 +2863,6 @@ static NSString *const kStorageMeterCellID  = @"PPStorageMeterCell";
 @property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, strong) NSArray<PPSettingsSectionModel *> *sections;
 @property (nonatomic, strong) NSUserDefaults *prefs;
-@property (nonatomic, assign) BOOL alertAppear;
 @property (nonatomic, assign) BOOL didAnimateSettingsHeroCell;
 @property (nonatomic, strong) CLLocationManager *settingsLocationManager;
 @property (nonatomic, strong) CLGeocoder *settingsGeocoder;
@@ -2909,7 +2908,6 @@ static NSString *const kStorageMeterCellID  = @"PPStorageMeterCell";
     [super viewDidLoad];
     self.hidesBottomBarWhenPushed = YES;
     self.prefs = [NSUserDefaults standardUserDefaults];
-    self.alertAppear = NO;
     self.cachedStorageSizeString = PPSettingsLocalizedString(@"settings_studio_storage_calculating", @"Calculating…");
     self.cachedStorageUsageFraction = 0.0;
     self.view.backgroundColor = PPSettingsStudioCanvasColor();
@@ -3068,10 +3066,15 @@ static NSString *const kStorageMeterCellID  = @"PPStorageMeterCell";
     languageRow.type = PPSettingsRowTypeLanguage;
     languageRow.title = PPSettingsLocalizedString(@"settings_language_title", @"Language");
     languageRow.iconName = @"globe";
-    languageRow.languageIndex = Language.isRTL ? 0 : 1;
+    NSString *currentLanguageCode = [Language currentLanguageCode] ?: @"en";
+    languageRow.languageIndex = [currentLanguageCode isEqualToString:@"ar"] ? 0 : 1;
     languageRow.onLanguageTap = ^(NSInteger index) {
-        NSInteger currentIndex = [Language languageVal] == 0 ? 1 : 0;
-        if (index != currentIndex) [weakSelf showLanguageSetupAlertFrom:weakSelf];
+        if (index < 0 || index > 1) return;
+        NSString *targetLanguageCode = (index == 0) ? @"ar" : @"en";
+        NSString *activeLanguageCode = [Language currentLanguageCode] ?: @"en";
+        if (![targetLanguageCode isEqualToString:activeLanguageCode]) {
+            [weakSelf showLanguageSetupAlertFrom:weakSelf];
+        }
     };
 
     experience.rows = @[themeRow, accentRow, languageRow];
@@ -4613,10 +4616,13 @@ forRowAtIndexPath:(NSIndexPath *)indexPath
 
 - (void)showLanguageSetupAlertFrom:(UIViewController *)viewController
 {
-    if (self.alertAppear) return;
-    self.alertAppear = YES;
+    // Use the canonical app language code. languageVal == 0 means English,
+    // so combining it with RTL previously marked English as Arabic as well.
+    // Checking the presented controller prevents duplicate sheets without
+    // leaving a stale guard behind when the user cancels the modal.
+    if (self.presentedViewController != nil) return;
 
-    BOOL isCurrentlyArabic = (Language.isRTL || [Language languageVal] == 0);
+    BOOL isCurrentlyArabic = [[Language currentLanguageCode] isEqualToString:@"ar"];
     __weak typeof(self) weakSelf = self;
 
     PPSettingsActionModalOption *arabicOpt = [PPSettingsActionModalOption new];
@@ -4628,8 +4634,7 @@ forRowAtIndexPath:(NSIndexPath *)indexPath
     arabicOpt.actionBlock = ^{
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
-        strongSelf.alertAppear = NO;
-        if (!isCurrentlyArabic) {
+        if (![[Language currentLanguageCode] isEqualToString:@"ar"]) {
             [Language userSelectedLanguage:@"ar"];
         }
     };
@@ -4643,8 +4648,7 @@ forRowAtIndexPath:(NSIndexPath *)indexPath
     englishOpt.actionBlock = ^{
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
-        strongSelf.alertAppear = NO;
-        if (isCurrentlyArabic) {
+        if (![[Language currentLanguageCode] isEqualToString:@"en"]) {
             [Language userSelectedLanguage:@"en"];
         }
     };

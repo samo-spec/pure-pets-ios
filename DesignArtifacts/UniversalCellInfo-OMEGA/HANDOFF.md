@@ -1,10 +1,10 @@
 # AXIOM OMEGA — Universal Cell Non-Media Experience
 
-**Date:** 2026-12-16  
-**Target:** Textual labels below the media only; media, every action and all other controls are protected.  
-**Stage:** F approved. Home commerce and Ads pet-label follow-ups applied; command-line regressions passed. Native/device QA remains pending.  
-**Latest scope:** textual labels below the media only.  
-**Backend / delegate changes in this design pass:** NONE.
+**Date:** 2026-12-16
+**Target:** Textual labels below the media plus passive detail-navigation tap targets; media visuals, nested controls, cart actions and all other controls are protected.
+**Stage:** F approved. Home/Ads label work and Universal Cell detail-tap routing applied; command-line regressions passed. Native/device QA remains pending.
+**Latest scope:** labels below the media and passive detail taps on media/information surfaces; action controls remain protected.
+**Backend/data contract changes:** NONE. Ads Browser’s existing cell-detail delegate now has a direct fallback when no external delegate is supplied.
 
 ---
 
@@ -289,7 +289,7 @@ The prototypes use fixed placeholders to represent the protected media and Add t
 
 ## 9. Approved implementation and follow-ups — 2026-12-16
 
-Direction **F — Adaptive Editorial Ledger** is approved. Latest scope remains textual labels below the media only.
+Direction **F — Adaptive Editorial Ledger** is approved. Section 10 below adds the latest passive detail-navigation behavior and supersedes earlier statements that all card/media taps were out of scope.
 
 ### Home commerce follow-up
 
@@ -319,11 +319,11 @@ The facts row uses horizontal `ViewThatFits` when it fits, otherwise a vertical 
 
 ### Explicitly protected and untouched
 
-- Media container and every media subview, rendering path, media measurement, overlay, playback, crop and media interaction.
+- Media container visuals and every media subview, rendering path, measurement, overlay, playback and crop remain unchanged. Section 10 adds only a passive tap target to the existing image surface.
 - Add to Cart, floating cart, Notify Me/stock-notification, quantity stepper, plus/minus/remove and every action state.
-- Favorite, options and other action buttons; filters, sorting and card navigation.
+- Favorite, options and other action buttons; filters and sorting. Existing detail routing is preserved and its passive tap targets are expanded as documented in section 10.
 - Provider/advertiser/owner rows above the media.
-- Backend, delegates, Firestore, view-model mapping and localization contracts.
+- Backend, Firestore, view-model mapping and localization contracts. The Ads Browser UI delegate now has a detail-route fallback when no external delegate exists.
 - Outer card geometry and media/action slot dimensions.
 
 ### Command-line verification
@@ -347,3 +347,47 @@ The local CLI run helper is available at `$HOME/bin/run-ios-users`; it must be i
 ### Next step
 
 When the user requests the approved CLI run, build/install/launch on the requested test device, then inspect the Ads pet-ad grid shown in the screenshot. Verify the new label grouping and confirm the media, all media subviews, floating cart and every action are unchanged. Also regression-check Home “Buy again” and a non-Ads adoption card. If build/runtime access is blocked, report that honestly rather than claiming device verification.
+
+## 10. Universal Cell detail navigation and tap ownership — 2026-12-16
+
+### Expected interaction
+- One tap on any passive Universal Cell information area opens the corresponding Product Details view.
+- One tap on the passive media image opens the same detail view.
+- Favorite, owner menu, video play, Add to Cart, quantity stepper, Notify Me, and floating cart keep their own actions and do not trigger detail navigation.
+- Skeleton cells do not navigate. While video is actively playing, the native player keeps touch ownership.
+
+### Root cause
+`usesScopedCardTap` was true only for Home presentation. Therefore the `scopedCardNavigationTarget(mediaContent)` wrapper did not attach a tap target in non-Home hosts. The card-wide transparent Button was rendered behind the visible card and did not reliably receive taps on the image/text content.
+
+Ads Browser had a second, host-specific gap: `PPAdsBrowser` was assigned as the Universal Cell delegate, but its `PPUniversalCell_tapCard:` implementation only forwarded to optional `externalCellDelegate`. No assignment to `externalCellDelegate` exists in the current source tree. When nil, the tap was silently dropped.
+
+### Implementation
+
+`PPUniversalCellSwiftUI.swift`:
+- `usesScopedCardTap` now enables the scoped detail target for every non-skeleton card, not only Home.
+- The existing media content is now tappable in every presentation through its existing wrapper. The media overlay remains a higher, separate layer; favorite, owner-menu and video-play controls remain independent.
+- Discovery information labels already use the scoped target; legacy `information`, `bottomAnchoredInformation` and `focusInformation` now wrap only passive title/subtitle/price/fact content.
+- CTA and details/action controls remain outside the passive tap wrappers. The bottom-anchored information order is unchanged: labels → CTA → facts.
+- `PPUniversalCardStore.tapCard()` and its callback/delegate contract are unchanged.
+
+`PPAdsBrowser.m`:
+- External detail delegates still receive the tap first when supplied.
+- If there is no external detail delegate, Ads Browser resolves `adManager.ParentVC` (or its window root presenter) and opens the original `ModelObject` through `PPOverlayCoordinator pp_openDetailForObject:fromVC:routingNav:`.
+- No duplicate fallback runs after a successful external delegate handoff.
+
+### Verification
+- Universal Cell navigation/tap regression: **6/6 passed**.
+- Pure commerce regression: **15/15 passed**.
+- AXIOM editorial ledger regression: **12/12 passed**.
+- Favorites/cart contract regression: **passed**.
+- Home discovery regression: **5/5 passed**.
+- Home media first-load regression: **6/6 passed**.
+- Adoption presentation regression: **5/5 passed**.
+- Swift frontend parser: **passed**; `git diff --check`: **passed**.
+- Product-provider layout test was also attempted but currently fails 3 assertions because its expectations reference older `productProviderEntryRow` / `showsProductProviderEntry` identifiers not present in the current source. This is unrelated to the tap-routing diff and was not modified.
+
+### Not yet verified
+Native full build/type-check, Objective-C compilation of `PPAdsBrowser.m`, device/simulator navigation, nested-control hit testing, VoiceOver, Dynamic Type runtime and active-video playback remain pending. No app was built or launched in this pass. The current build cache volume is full, so runtime confirmation remains pending.
+
+### Next QA
+On the requested device via the approved CLI shortcut, tap the media image and passive text in Ads Browser, Home, Search and one legacy layout. Verify the expected detail viewer opens once. Then tap favorite, owner menu, video play, Add to Cart, plus/minus, Notify Me and floating cart separately; confirm none accidentally opens details and all existing actions remain intact.
