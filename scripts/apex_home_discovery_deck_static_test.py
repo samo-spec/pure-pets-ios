@@ -49,7 +49,8 @@ class DiscoveryDeckTests(unittest.TestCase):
         body = SURFACE.split('var body: some View', 1)[1].split('private var primaryFill:', 1)[0]
         self.assertLess(body.index('identity()'), body.index('primaryAction'))
         self.assertLess(body.index('primaryAction'), body.index('discoveryDeck'))
-        self.assertIn('if hasPet || !signedIn || order != nil', body)
+        self.assertIn('if hasPet {', body)
+        self.assertIn('.padding(.top, hasPet ? 0 : primaryPanelInset)', body)
 
 if __name__ == '__main__':
     unittest.main()

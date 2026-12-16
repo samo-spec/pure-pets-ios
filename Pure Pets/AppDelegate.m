@@ -40,6 +40,7 @@
 @property (nonatomic, assign) BOOL notificationV2LogoutBarrierActive;
 @property (nonatomic, assign) NSUInteger notificationV2LifecycleEpoch;
 @property (nonatomic, strong) NSMutableArray *notificationV2LogoutBarrierWaiters;
+@property (nonatomic, strong) NSMutableOrderedSet<NSString *> *notificationV2NativeFallbackIDs;
 #if DEBUG
 #endif
 
@@ -1583,6 +1584,14 @@ fetchCompletionHandler:(void (^)(UIBackgroundFetchResult))completionHandler
              type ?: @"", status ?: @"", paymentStatus ?: @"", orderId.length > 0);
     }
     if (!completionHandler) return;
+    FIRUser *foregroundUser = [FIRAuth auth].currentUser;
+    if (self.notificationV2LogoutBarrierActive ||
+        (PPAppDelegateHasExactNotificationV2Schema(userInfo) &&
+         (!foregroundUser.uid.length || foregroundUser.isAnonymous ||
+          ![PPAppDelegateTrimmedString(userInfo[@"targetUid"]) isEqualToString:foregroundUser.uid]))) {
+        completionHandler(0);
+        return;
+    }
 
     // Chat has a specialized sender-aware in-app banner driven by ChManager.
     // Its Firestore thread fetch is asynchronous, so the APNs callback must not
@@ -1628,19 +1637,47 @@ fetchCompletionHandler:(void (^)(UIBackgroundFetchResult))completionHandler
         return;
     }
 
+    NSString *foregroundID = PPAppDelegateNotificationIDFromPayload(userInfo);
+    if (foregroundID.length > 0 && [self.notificationV2NativeFallbackIDs containsObject:foregroundID]) {
+        completionHandler(0);
+        return;
+    }
     [[PPInAppChatNotificationPresenter sharedPresenter]
         presentSystemNotificationWithTitle:notification.request.content.title
                                        body:notification.request.content.body
                            requestIdentifier:notification.request.identifier
                                     userInfo:userInfo
                                   completion:^(BOOL didPresentInApp) {
+        UNNotificationPresentationOptions options = UNNotificationPresentationOptionSound |
+                                                   UNNotificationPresentationOptionBadge;
         if (!didPresentInApp) {
-            // Foreground presentation is app-owned. Keep sound/badge delivery,
-            // but never replace a failed custom overlay with an OS banner.
-            NSLog(@"[Push] Foreground notification overlay unavailable; native banner suppressed");
+            // The overlay is still primary. Only a canonical, identity-matched
+            // non-chat event may use a single native visibility fallback.
+            NSString *uid = [FIRAuth auth].currentUser.uid;
+            NSString *targetUID = PPAppDelegateTrimmedString(userInfo[@"targetUid"]);
+            NSString *notificationID = PPAppDelegateNotificationIDFromPayload(userInfo);
+            if (!self.notificationV2LogoutBarrierActive && uid.length > 0 && ![FIRAuth auth].currentUser.isAnonymous &&
+                [targetUID isEqualToString:uid] &&
+                PPAppDelegateHasExactNotificationV2Schema(userInfo) &&
+                PPAppDelegateHasSafeNotificationID(userInfo) &&
+                [PPAppDelegateTrimmedString(userInfo[@"targetApp"]) isEqualToString:kPPNotificationV2UserAppID] &&
+                [PPAppDelegateTrimmedString(userInfo[@"targetActorKey"]) isEqualToString:[@"user:" stringByAppendingString:uid]] &&
+                [PPAppDelegateTrimmedString(userInfo[@"environment"]) isEqualToString:PPAppDelegateNotificationEnvironment()] &&
+                [PPAppDelegateTrimmedString(userInfo[@"scope"]) hasPrefix:@"customer."]) {
+                if (!self.notificationV2NativeFallbackIDs) self.notificationV2NativeFallbackIDs = [NSMutableOrderedSet orderedSet];
+                if (![self.notificationV2NativeFallbackIDs containsObject:notificationID]) {
+                    [self.notificationV2NativeFallbackIDs addObject:notificationID];
+                    while (self.notificationV2NativeFallbackIDs.count > 64) [self.notificationV2NativeFallbackIDs removeObjectAtIndex:0];
+                    if (@available(iOS 14.0, *)) options |= UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList;
+                    else options |= UNNotificationPresentationOptionAlert;
+                }
+            } else {
+                // Do not use the native fallback for stale, malformed, or
+                // legacy events. A logout race must not leak sound or badge.
+                options = 0;
+            }
         }
-        completionHandler(UNNotificationPresentationOptionSound |
-                          UNNotificationPresentationOptionBadge);
+        completionHandler(options);
     }];
     return;
 }

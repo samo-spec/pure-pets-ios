@@ -654,6 +654,9 @@ struct HomeHeroV2PageArtwork: View {
     let side: CGFloat
     var category: HomeCategoryModel? = nil
     var categoryArtworkExpansionProgress: CGFloat = 0
+    /// Opt-in treatment for the OFF reference hero only. All shared callers retain
+    /// the original living plate unless they explicitly request the photo stack.
+    var usesOffHeroPhotoStack: Bool = false
     let onOpen: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -673,7 +676,11 @@ struct HomeHeroV2PageArtwork: View {
         } else {
             HomeHeroV2Artwork(asset: heroArtworkAsset(for: page), accent: Color(uiColor: accent), side: side)
                 .frame(width: side, height: side)
-                .background(HomeHeroV2LivingPlate(accent: accent))
+                .background {
+                    if !usesOffHeroPhotoStack {
+                        HomeHeroV2LivingPlate(accent: accent)
+                    }
+                }
                 // One compositor transform keeps the illustration and its plate
                 // visually attached while the top edge stays anchored.
                 .scaleEffect(categoryArtworkScale, anchor: .top)

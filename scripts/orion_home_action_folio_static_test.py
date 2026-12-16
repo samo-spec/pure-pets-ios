@@ -21,7 +21,7 @@ checks={
 'Real active stage only': 'currentIndex' in rail and 'position(x: currentX, y: y)' in rail,
 'No continuous animation for terminal, background or reduce motion': '!terminal && companionApplicationActive' in rail and '!reduceMotion' in rail,
 'Readable primary CTA and type': 'minHeight: 48' in primary and '.fixedSize(horizontal: false, vertical: true)' in primary,
-'Secondary activity and discovery retain plan authority; duplicate companion route removed only when the header is actionable': 'ForEach(plan.activity)' in part and 'ForEach(visibleDiscovery)' in part and 'return plan.discovery.filter { $0 != .pets }' in part and 'return plan.discovery' in part and 'if signedIn && !hasPet && order != nil' in part and 'if hasPet || !signedIn || order != nil' in part,
+'Secondary activity and discovery retain plan authority; duplicate companion route removed only when the header is actionable': 'ForEach(plan.activity)' in part and 'ForEach(visibleDiscovery)' in part and 'return plan.discovery.filter { $0 != .pets }' in part and 'return plan.discovery' in part and 'if signedIn && !hasPet && order != nil' in part and 'if hasPet {' in part,
 'Background depth is scoped to the middle action panel': part.count('LinearGradient(')==1 and 'private var primaryPanelBackground: some View' in part,
 'Accessible primary identifier': 'home.hero.primaryAction' in primary,
 'Middle hero background always uses brand color': 'UIColor.ppPrimaryDarker.resolvedColor(with: traits)' in part and 'Color(uiColor: resolvedPrimaryBrandColor)' in part and 'primaryCategoryAccent' not in part and 'primaryCategoryAccent:' not in call,
@@ -37,8 +37,8 @@ checks={
 'Personalized pet picks remain restorable': 'func restorePetContext()' in store and 'selectPet(pet)' in store.split('func restorePetContext()',1)[1].split('var heroPetContextDetail',1)[0],
 'All-category state has accurate bilingual copy': 'home_pet_context_all_categories' in store and all(key in components and key in (root/'../ar.lproj/Localizable.strings').read_text() and key in (root/'../en.lproj/Localizable.strings').read_text() for key in ('home_companion_menu_all_categories', 'home_companion_menu_manage_pets')),
 'Browse-all retains the profile identity and restore action': 'selectedPet: state.isUserLoggedIn ? store.selectedPriorityPet : nil' in call and 'restoreTitle: state.isUserLoggedIn ? store.restorePetContextTitle : nil' in call and 'func restorePetContext()' in store,
-'Active order retains the interactive top add-companion identity when no pet exists': 'if hasPet || !signedIn || order != nil {' in part and 'identity()' in part.split('if hasPet || !signedIn || order != nil {',1)[1].split('} else {',1)[0] and 'onOpenProfiles: store.openPetProfiles' in call and 'Button(action: onOpenProfiles)' in components and 'home_context_add_pet' in components and 'home_companion_add_detail' in components,
-'No-profile state keeps original add-profile plus action': '.accessibilityIdentifier("home.hero.addPet")' in components and 'HomeCompanionTag(pet: pet, accent: accentInk, showsAdd: pet == nil)' in components and 'Image(systemName: pet == nil ? "plus" : "pawprint.fill")' in components,
+'Top companion identity renders only when a pet profile exists and hides title, subtitle, icon and plus when no pet is added': 'if hasPet {' in part and 'identity()' in part.split('if hasPet {',1)[1].split('primaryAction',1)[0] and '.padding(.top, hasPet ? 0 : primaryPanelInset)' in part and 'home_living_welcome' not in part,
+'No-profile Living Companion state hides top add-profile tag and keeps Add companion components intact for other surfaces': '.accessibilityIdentifier("home.hero.addPet")' in components and 'HomeCompanionTag(pet: pet, accent: accentInk, showsAdd: pet == nil)' in components and 'Image(systemName: pet == nil ? "plus" : "pawprint.fill")' in components,
 
 }
 checks.update({

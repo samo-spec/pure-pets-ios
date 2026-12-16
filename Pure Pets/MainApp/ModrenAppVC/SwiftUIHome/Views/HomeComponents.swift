@@ -777,6 +777,10 @@ struct HomeCompanionIdentity: View {
             on: UIColor(Color.homeSurface), increasedContrast: contrast == .increased))
     }
 
+    private var isOffHeroCompact: Bool {
+        offHeroLayout && compact
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: offHeroLayout ? PPSpace.xxs : PPSpace.sm) {
             if let pet = selectedPet {
@@ -784,13 +788,16 @@ struct HomeCompanionIdentity: View {
                     profileButton(pet)
                     switchMenu(pet)
                 } else {
-                    HStack(alignment: .center, spacing: offHeroLayout ? PPSpace.md : PPSpace.sm) {
+                    HStack(
+                        alignment: .center,
+                        spacing: isOffHeroCompact ? PPSpace.sm : (offHeroLayout ? PPSpace.md : PPSpace.sm)
+                    ) {
                         profileButton(pet)
-                        if offHeroLayout && compact {
+                        if isOffHeroCompact {
                             Rectangle()
-                                .fill(Color.ppSurfaceBorder.opacity(contrast == .increased ? 1 : 0.9))
-                                .frame(width: 1, height: 44)
-                                .padding(.horizontal, PPSpace.xs)
+                                .fill(Color.ppSurfaceBorder.opacity(contrast == .increased ? 1 : 0.85))
+                                .frame(width: 1, height: 28)
+                                .padding(.horizontal, PPSpace.xxs)
                                 .accessibilityHidden(true)
                         }
                         switchMenu(pet)
@@ -850,9 +857,9 @@ struct HomeCompanionIdentity: View {
         } label: {
             HStack(spacing: PPSpace.xs) {
                 Text(HomeModelAdapter.localized("home_companion_switch", fallback: "Switch"))
-                    .font(HomeFont.medium(15))
+                    .font(isOffHeroCompact ? HomeFont.bold(15) : HomeFont.medium(15))
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.caption.weight(.semibold))
+                    .font(.caption.weight(isOffHeroCompact ? .bold : .semibold))
             }
             .foregroundStyle(accentInk)
             .padding(.horizontal, PPSpace.md)
@@ -1233,7 +1240,10 @@ struct HomeCompanionIdentity: View {
     }
 
     private func identity(pet: HomePetModel?) -> some View {
-        HStack(alignment: .center, spacing: offHeroLayout ? PPSpace.lg : PPSpace.md) {
+        HStack(
+            alignment: .center,
+            spacing: isOffHeroCompact ? PPSpace.md : (offHeroLayout ? PPSpace.lg : PPSpace.md)
+        ) {
             if showsIdentityTag {
                 if passportStyle {
                     HomeCompanionTag(pet: pet, accent: accentInk, showsAdd: pet == nil, compactPassport: true)
@@ -1245,7 +1255,8 @@ struct HomeCompanionIdentity: View {
                 ZStack {
                     shape.fill(Color.ppSurface)
                     if let pet, let url = pet.imageURL, !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        HomeRemoteImage(urlString: url, placeholder: UIImage(systemName: "pawprint.fill"),
+                        HomeRemoteImage(urlString: url,
+                                        placeholder: isOffHeroCompact ? nil : UIImage(systemName: "pawprint.fill"),
                                         contentMode: .scaleAspectFill, cacheKey: pet.id,
                                         displaySize: CGSize(width: portraitSide, height: portraitSide))
                     } else {
@@ -1261,32 +1272,45 @@ struct HomeCompanionIdentity: View {
                 .accessibilityHidden(true)
             }
 
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: isOffHeroCompact ? PPSpace.xxs : 0) {
                 if pet != nil && !compact && !showsIdentityTag {
                     Text(HomeModelAdapter.localized("home_launcher_companions_hero_eyebrow", fallback: "Your companion"))
                         .font(HomeFont.medium(14))
                         .foregroundStyle(Color.ppTextSecondary)
                 }
                 Text(verbatim: pet.map(displayName) ?? addTitle)
-                    .font(HomeFont.bold(nameSize))
+                    .font(HomeFont.bold(isOffHeroCompact && pet == nil ? 15 : nameSize))
                     .foregroundStyle(Color.ppTextPrimary)
+                    .lineLimit(isOffHeroCompact && !typeSize.isAccessibilitySize ? 1 : nil)
                 if let pet {
                     let species = pet.breedOrCategory.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !species.isEmpty {
                         Text(verbatim: HomeModelAdapter.isolated(species))
-                            .font(showsIdentityTag ? HomeFont.medium(15) : HomeFont.subheadline())
+                            .font(isOffHeroCompact
+                                ? HomeFont.medium(13)
+                                : (showsIdentityTag ? HomeFont.medium(15) : HomeFont.subheadline()))
                             .foregroundStyle(accentInk)
+                            .lineLimit(isOffHeroCompact && !typeSize.isAccessibilitySize ? 1 : nil)
                     }
-                } else if !compact {
+                } else if !compact || isOffHeroCompact {
                     Text(HomeModelAdapter.localized("home_companion_add_detail", fallback: "Their profile and everyday care, together"))
-                        .font(HomeFont.subheadline())
+                        .font(isOffHeroCompact ? HomeFont.regular(13) : HomeFont.subheadline())
                         .foregroundStyle(Color.ppTextSecondary)
+                        .lineLimit(isOffHeroCompact && !typeSize.isAccessibilitySize ? 2 : nil)
                 }
             }
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
+
+            if isOffHeroCompact && pet == nil {
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .accessibilityHidden(true)
+            }
         }
+        .frame(minHeight: isOffHeroCompact ? HomeVisualTokens.minimumTouchTarget : nil)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
     }

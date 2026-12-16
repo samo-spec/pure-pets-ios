@@ -1,6 +1,37 @@
 import SwiftUI
 import UIKit
 
+/// Layout constants for the Living-Companion-OFF hero (`referenceLayout == true`).
+/// Keeps both `.pet` and `.marketplace` spreads aligned on the same plate
+/// geometry, typographic hierarchy, and 4/8pt vertical rhythm.
+private enum OffHeroMetrics {
+    static let horizontalInset: CGFloat = PPSpace.base
+    static let topSectionVerticalPadding: CGFloat = PPSpace.md
+    static let scopeToTabsSpacing: CGFloat = 0
+    static let tabsToSpreadSpacing: CGFloat = PPSpace.xs
+    static let scopeToSpreadSpacing: CGFloat = PPSpace.md
+    static let spreadColumnSpacing: CGFloat = PPSpace.md
+    static let titleToSubtitleSpacing: CGFloat = PPSpace.xs
+    static let middleSectionVerticalPadding: CGFloat = PPSpace.xs + PPSpace.xxs
+    static let footerVerticalPadding: CGFloat = PPSpace.md
+
+    static let plateRatio: CGFloat = 0.40
+    static let plateMinSide: CGFloat = 108
+    static let plateMaxCompact: CGFloat = 148
+    static let plateMaxRegular: CGFloat = 250
+    static let stackCardRatio: CGFloat = 0.79
+    static let stackOuterPadding: CGFloat = 8
+    static let categoryArtworkInsetRatio: CGFloat = 0.88
+
+    static func stackCardSide(for plateSide: CGFloat) -> CGFloat {
+        plateSide * stackCardRatio
+    }
+
+    static func plateFrameSide(for plateSide: CGFloat) -> CGFloat {
+        plateSide + stackOuterPadding
+    }
+}
+
 /// The page control, swipe and automatic advance all read the Home store's cursor.
 @available(iOS 15.0, *)
 struct HomeCompanionIndexPages: View {
@@ -36,88 +67,40 @@ struct HomeCompanionIndexPages: View {
         return min(sizeClass == .regular ? 120 : 88, max(72, available * 0.265))
     }
 
+    /// Equal plate dimension shared by both the pet profile plate and the pet
+    /// category image plate when Living Companion is OFF.
+    private var referencePlateSide: CGFloat {
+        let available = width > 0 ? width : 340
+        let maxSide: CGFloat = sizeClass == .regular
+            ? OffHeroMetrics.plateMaxRegular
+            : OffHeroMetrics.plateMaxCompact
+        let scaled = (available * OffHeroMetrics.plateRatio).rounded(.down)
+        return min(maxSide, max(OffHeroMetrics.plateMinSide, scaled))
+    }
+
     private var showsArtwork: Bool {
         !typeSize.isAccessibilitySize && (width == 0 || width >= 256)
     }
 
+    private var appForegroundColor: Color {
+        Color(uiColor: UIColor(named: "AppForegroundColor") ?? .ppForeground)
+    }
+
     var body: some View {
         if let page = pages.indices.contains(selectedIndex) ? pages[selectedIndex] : pages.first {
-            VStack(alignment: .leading, spacing: 0) {
+            Group {
                 if referenceLayout {
-                    scopeHeader
-                        .padding(.horizontal, PPSpace.base)
-                        .padding(.top, PPSpace.sm)
-                    if pages.count > 1 {
-                        pageIndex(active: page)
-                            .padding(.horizontal, PPSpace.base)
-                            .padding(.top, PPSpace.xxs)
-                    }
-                }
-
-                Group {
-                    if referenceLayout && page.kind == .pet {
-                        petProfileSpread(page)
-                    } else {
-                        spread(page, showsPageIndex: !referenceLayout)
-                    }
-                }
-                .padding(.horizontal, PPSpace.base)
-                .padding(.top, referenceLayout ? PPSpace.xs : PPSpace.xxs)
-                .padding(.bottom, referenceLayout ? PPSpace.md : PPSpace.xxs)
-                .modifier(HomeHeroV2PagingGestureModifier(
-                    isEnabled: pages.count > 1, selectedIndex: selectedIndex,
-                    pageCount: pages.count, layoutDirection: layoutDirection,
-                    onSelect: onSelect, onAdvance: onAdvance,
-                    onInteractionChanged: onInteractionChanged
-                ))
-
-                Divider().accessibilityHidden(true)
-                routeLine(page)
-                    .padding(.horizontal, PPSpace.base)
-                    .padding(.vertical, referenceLayout ? PPSpace.xs : 0)
-
-                if referenceLayout {
-                    HomeCompanionIdentity(
-                        pets: pets,
-                        selectedPet: selectedPet,
-                        accent: petAccent,
-                        compact: true,
-                        offHeroLayout: true,
-                        onSelect: onSelectPet,
-                        onEdit: onEditPet,
-                        onOpenProfiles: onOpenProfiles,
-                        isBrowsingAllCategories: isBrowsingAllCategories,
-                        onBrowseAllCategories: onBrowseAllCategories
-                    )
-                    .padding(.horizontal, PPSpace.base)
-                    .padding(.vertical, PPSpace.sm)
-                    .background(Color.ppWarmPorcelain.opacity(0.48))
+                    referenceBody(page)
+                } else {
+                    legacyBody(page)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 GeometryReader { bounds in
-                    ZStack(alignment: .topLeading) {
-                        Color.clear
-                            .onAppear { width = bounds.size.width }
-                            .onChange(of: bounds.size.width) { width = $0 }
-
-                        if referenceLayout {
-                            HomePetHeroHeaderWave()
-                                .fill(LinearGradient(
-                                    colors: [
-                                        Color.ppSoftRose.opacity(0.52),
-                                        Color.ppSoftRose.opacity(0.12),
-                                        Color.ppSurfaceElevated.opacity(0)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ))
-                                .frame(height: 150)
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
-                        }
-                    }
+                    Color.clear
+                        .onAppear { width = bounds.size.width }
+                        .onChange(of: bounds.size.width) { width = $0 }
                 }
             }
             .onDisappear { onInteractionChanged(false) }
@@ -128,102 +111,268 @@ struct HomeCompanionIndexPages: View {
         }
     }
 
-    private var scopeHeader: some View {
-        HStack(alignment: .center, spacing: PPSpace.sm) {
-            Text(verbatim: scopeDetail)
-                .font(HomeFont.medium(15))
-                .foregroundStyle(Color.ppTextSecondary)
-                .multilineTextAlignment(.trailing)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: PPSpace.md)
-            Image(systemName: "pawprint.fill")
-                .font(.system(size: 26, weight: .medium))
-                .foregroundStyle(Color.ppPrimary.opacity(0.24))
-                .accessibilityHidden(true)
+    private func legacyBody(_ page: HomeHeroPage) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            spread(page, showsPageIndex: true)
+                .padding(.top, PPSpace.xxs)
+                .padding(.bottom, PPSpace.xxs)
+                .modifier(HomeHeroV2PagingGestureModifier(
+                    isEnabled: pages.count > 1, selectedIndex: selectedIndex,
+                    pageCount: pages.count, layoutDirection: layoutDirection,
+                    onSelect: onSelect, onAdvance: onAdvance,
+                    onInteractionChanged: onInteractionChanged
+                ))
+
+            Divider().accessibilityHidden(true)
+            routeLine(page)
         }
-        .frame(minHeight: 38)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("home.hero.reference.scope")
     }
 
-    private func petProfileSpread(_ page: HomeHeroPage) -> some View {
-        let available = width > 0 ? width : 340
-        let side = min(sizeClass == .regular ? 250 : 148, max(108, available * 0.40))
-        return HStack(alignment: .center, spacing: PPSpace.md) {
-            VStack(alignment: .leading, spacing: PPSpace.sm) {
-                Text(verbatim: page.title)
-                    .font(HomeFont.bold(sizeClass == .regular ? 34 : 27))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
+    private func referenceBody(_ page: HomeHeroPage) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            referenceTopSection(page)
 
-                if !page.subtitle.isEmpty {
-                    Text(verbatim: page.subtitle)
-                        .font(HomeFont.regular(sizeClass == .regular ? 19 : 15))
-                        .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .layoutPriority(1)
+            referenceMiddleSection(page)
 
-            if showsArtwork {
-                ZStack(alignment: .center) {
-                    HomeRemoteImage(
-                        urlString: page.imageURL,
-                        placeholder: UIImage(systemName: "pawprint.fill"),
-                        contentMode: .scaleAspectFill,
-                        cacheKey: page.id,
-                        displaySize: CGSize(width: side, height: side)
-                    )
-                    .frame(width: side, height: side)
-                    .clipShape(HomePetPortraitBlob())
-                    .overlay {
-                        HomePetPortraitBlob().stroke(Color.ppSurface.opacity(0.92), lineWidth: 2)
-                    }
+            HomeCompanionIdentity(
+                pets: pets,
+                selectedPet: selectedPet,
+                accent: petAccent,
+                compact: true,
+                offHeroLayout: true,
+                onSelect: onSelectPet,
+                onEdit: onEditPet,
+                onOpenProfiles: onOpenProfiles,
+                isBrowsingAllCategories: isBrowsingAllCategories,
+                onBrowseAllCategories: onBrowseAllCategories
+            )
+            .padding(.horizontal, OffHeroMetrics.horizontalInset)
+            .padding(.vertical, OffHeroMetrics.footerVerticalPadding)
+            .background(Color.ppWarmPorcelain.opacity(scheme == .dark ? 0.36 : 0.48))
+        }
+    }
 
-                    Circle()
-                        .trim(from: 0.61, to: 0.88)
-                        .stroke(Color.ppAccentText, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                        .frame(width: side + 12, height: side + 12)
-                        .rotationEffect(.degrees(-12))
-                        .offset(x: -2, y: -4)
-                        .accessibilityHidden(true)
-                }
-                .frame(width: side + 8, height: side + 8)
-                .modifier(HomeIndexArrival(direction: direction, isRTL: layoutDirection == .rightToLeft))
-                .id(page.presentationID)
-                .accessibilityHidden(true)
+    private func referenceMiddleSection(_ page: HomeHeroPage) -> some View {
+        routeLine(page)
+            .padding(.horizontal, OffHeroMetrics.horizontalInset)
+            .padding(.vertical, OffHeroMetrics.middleSectionVerticalPadding)
+            .background { offHeroBrandBandBackground }
+            .accessibilityElement(children: .contain)
+    }
+
+    private var offHeroBrandBandBackground: some View {
+        let isRTL = layoutDirection == .rightToLeft
+        let start = UnitPoint(x: isRTL ? 1 : 0, y: 0.2)
+        let end = UnitPoint(x: isRTL ? 0 : 1, y: 0.8)
+
+        return Group {
+            if contrast == .increased {
+                Color.ppPrimaryDarker
+            } else {
+                LinearGradient(
+                    colors: [Color.ppPrimary, Color.ppPrimaryDarker],
+                    startPoint: start,
+                    endPoint: end
+                )
             }
         }
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(contrast == .increased ? Color.ppTextPrimary : Color.white.opacity(0.18))
+                .frame(height: contrast == .increased ? 1.5 : 0.5)
+        }
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(contrast == .increased ? Color.ppTextPrimary : Color.black.opacity(scheme == .dark ? 0.26 : 0.08))
+                .frame(height: contrast == .increased ? 1.5 : 0.5)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func referenceTopSection(_ page: HomeHeroPage) -> some View {
+        let plateSide = referencePlateSide
+        let cardSide = OffHeroMetrics.stackCardSide(for: plateSide)
+        let plateOuterSide = OffHeroMetrics.plateFrameSide(for: plateSide)
+        let reservesPlateLane = showsArtwork
+
+        return VStack(alignment: .leading, spacing: 0) {
+            scopeHeader
+
+            if pages.count > 1 {
+                pageIndex(active: page)
+                    .padding(.top, OffHeroMetrics.scopeToTabsSpacing)
+            }
+
+            referenceSpreadTextStage(page)
+                .padding(.top, pages.count > 1
+                    ? OffHeroMetrics.tabsToSpreadSpacing
+                    : OffHeroMetrics.scopeToSpreadSpacing)
+        }
+        .padding(.trailing, reservesPlateLane
+            ? plateOuterSide + OffHeroMetrics.spreadColumnSpacing
+            : 0)
+        .frame(
+            maxWidth: .infinity,
+            minHeight: reservesPlateLane ? plateOuterSide : nil,
+            alignment: .leading
+        )
+        .padding(.horizontal, OffHeroMetrics.horizontalInset)
+        .padding(.vertical, OffHeroMetrics.topSectionVerticalPadding)
+        .overlay(alignment: .trailing) {
+            if reservesPlateLane {
+                referencePlate(for: page, plateSide: plateSide, cardSide: cardSide)
+                    .modifier(HomeIndexArrival(direction: direction, isRTL: layoutDirection == .rightToLeft))
+                    .id(page.presentationID)
+                    .transition(.identity)
+                    .padding(.trailing, OffHeroMetrics.horizontalInset)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .background(appForegroundColor)
+        .contentShape(Rectangle())
+        .modifier(HomeHeroV2PagingGestureModifier(
+            isEnabled: pages.count > 1, selectedIndex: selectedIndex,
+            pageCount: pages.count, layoutDirection: layoutDirection,
+            onSelect: onSelect, onAdvance: onAdvance,
+            onInteractionChanged: onInteractionChanged
+        ))
+        .accessibilityElement(children: .contain)
+    }
+
+    private var scopeHeader: some View {
+        Text(verbatim: scopeDetail)
+            .font(HomeFont.medium(14))
+            .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary)
+            .multilineTextAlignment(.leading)
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("home.hero.reference.scope")
+    }
+
+    private func referenceSpreadTextStage(_ page: HomeHeroPage) -> some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(pages) { candidate in
+                referenceSpreadText(candidate)
+                    .hidden()
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+            referenceSpreadText(page)
+                .modifier(HomeIndexArrival(direction: direction, isRTL: layoutDirection == .rightToLeft))
+                .id(page.presentationID)
+                .transition(.identity)
+        }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityIdentifier("home.hero.reference.petSpread")
+        .accessibilityIdentifier(page.kind == .pet
+            ? "home.hero.reference.petSpread"
+            : "home.hero.reference.marketplaceSpread")
+    }
+
+    @ViewBuilder
+    private func referencePlate(
+        for page: HomeHeroPage,
+        plateSide: CGFloat,
+        cardSide: CGFloat
+    ) -> some View {
+        if page.kind == .pet {
+            HomeOffHeroPhotoStack(side: plateSide, accent: petAccent) {
+                if let imageURL = page.imageURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !imageURL.isEmpty {
+                    HomeRemoteImage(
+                        urlString: imageURL,
+                        placeholder: nil,
+                        contentMode: .scaleAspectFill,
+                        cacheKey: page.id,
+                        displaySize: CGSize(width: cardSide, height: cardSide)
+                    )
+                } else {
+                    ZStack {
+                        Color(uiColor: .ppSecondarySurface)
+                        Image(systemName: "pawprint.fill")
+                            .font(.system(size: cardSide * 0.34, weight: .medium))
+                            .foregroundStyle(Color(uiColor: petAccent))
+                    }
+                }
+            }
+        } else {
+            let artworkSide = cardSide * OffHeroMetrics.categoryArtworkInsetRatio
+            HomeOffHeroPhotoStack(side: plateSide, accent: artworkAccent(page)) {
+                HomeHeroV2PageArtwork(
+                    page: page,
+                    accent: artworkAccent(page),
+                    side: artworkSide,
+                    category: selectedCategory,
+                    usesOffHeroPhotoStack: true,
+                    onOpen: { onPrimary(page) }
+                )
+                .frame(width: cardSide, height: cardSide, alignment: .center)
+            }
+        }
+    }
+
+    private func referenceSpreadText(_ page: HomeHeroPage) -> some View {
+        VStack(alignment: .leading, spacing: OffHeroMetrics.titleToSubtitleSpacing) {
+            Text(verbatim: page.title)
+                .font(HomeFont.bold(sizeClass == .regular ? 32 : 25))
+                .foregroundStyle(Color.ppTextPrimary)
+                .accessibilityAddTraits(.isHeader)
+            if !page.subtitle.isEmpty {
+                Text(verbatim: page.subtitle)
+                    .font(HomeFont.regular(sizeClass == .regular ? 18 : 15))
+                    .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary)
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func pageIndex(active: HomeHeroPage) -> some View {
-        HStack(alignment: .bottom, spacing: referenceLayout ? PPSpace.lg : PPSpace.sm) {
+        let available = width > 0 ? width : 340
+        let tabSpacing: CGFloat = referenceLayout
+            ? (typeSize.isAccessibilitySize || available < 360 ? PPSpace.md : PPSpace.lg)
+            : PPSpace.sm
+        return HStack(alignment: .bottom, spacing: tabSpacing) {
             ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
                 let selected = active.id == page.id
                 let title = page.kind == .pet
                     ? HomeModelAdapter.localized("home_index_page_companion", fallback: "Companion")
                     : HomeModelAdapter.localized("home_index_page_shop", fallback: "Shop")
                 Button { onSelect(index) } label: {
-                    Text(verbatim: title)
-                        .font(HomeFont.semiBold(16))
-                        .foregroundStyle(selected ? Color.ppTextPrimary : Color.ppTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-                        .overlay(alignment: .bottomLeading) {
-                            if selected {
-                                Capsule().fill(Color.ppAccentText)
-                                    .frame(width: referenceLayout ? 28 : 23, height: contrast == .increased ? 3 : (referenceLayout ? 3 : 2))
+                    Group {
+                        if referenceLayout {
+                            VStack(alignment: .leading, spacing: PPSpace.xs) {
+                                Text(verbatim: title)
+                                    .font(HomeFont.semiBold(15))
+                                    .foregroundStyle(selected ? Color.ppTextPrimary : Color.ppTextSecondary)
+                                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                                    .minimumScaleFactor(typeSize.isAccessibilitySize ? 1.0 : 0.85)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Capsule()
+                                    .fill(selected ? Color.ppAccentText : Color.clear)
+                                    .frame(width: 26, height: contrast == .increased ? 3 : 2.5)
                                     .accessibilityHidden(true)
                             }
+                            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                        } else {
+                            Text(verbatim: title)
+                                .font(HomeFont.semiBold(16))
+                                .foregroundStyle(selected ? Color.ppTextPrimary : Color.ppTextSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                                .overlay(alignment: .bottomLeading) {
+                                    if selected {
+                                        Capsule().fill(Color.ppAccentText)
+                                            .frame(width: 23, height: contrast == .increased ? 3 : 2)
+                                            .accessibilityHidden(true)
+                                    }
+                                }
                         }
-                        .contentShape(Rectangle())
+                    }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(HomeCardPressStyle())
                 .accessibilityAddTraits(selected ? .isSelected : [])
@@ -329,13 +478,27 @@ struct HomeCompanionIndexPages: View {
     private func routeLabel(_ page: HomeHeroPage) -> some View {
         HStack(spacing: PPSpace.sm) {
             Text(verbatim: primaryTitle(page))
-                .font(HomeFont.semiBold(18))
+                .font(referenceLayout ? HomeFont.bold(16) : HomeFont.semiBold(18))
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
-            Image(systemName: "arrow.forward")
-                .font(.footnote.weight(.semibold))
-                .accessibilityHidden(true)
+            if referenceLayout {
+                Spacer(minLength: PPSpace.sm)
+                Image(systemName: "arrow.forward")
+                    .font(.system(size: 11.5, weight: .bold))
+                    .frame(width: 26, height: 26)
+                    .background(Color.white.opacity(contrast == .increased ? 0.26 : 0.18), in: Circle())
+                    .overlay {
+                        Circle()
+                            .strokeBorder(Color.white.opacity(contrast == .increased ? 0.85 : 0.24), lineWidth: 0.75)
+                    }
+                    .accessibilityHidden(true)
+            } else {
+                Image(systemName: "arrow.forward")
+                    .font(.footnote.weight(.semibold))
+                    .accessibilityHidden(true)
+            }
         }
+        .frame(maxWidth: referenceLayout ? .infinity : nil, alignment: .leading)
     }
 
     private func routeLine(_ page: HomeHeroPage) -> some View {
@@ -347,20 +510,46 @@ struct HomeCompanionIndexPages: View {
                     }
                     routeLabel(page)
                 }
-                .foregroundStyle(Color.ppAccentText)
-                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .foregroundStyle(referenceLayout ? Color.white : Color.ppAccentText)
+                .frame(maxWidth: .infinity,
+                       minHeight: referenceLayout ? HomeVisualTokens.minimumTouchTarget : 48,
+                       alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(HomeCardPressStyle())
             .accessibilityLabel(Text(verbatim: primaryTitle(page)))
             .accessibilityIdentifier("home.hero.primaryAction")
             if let title = secondaryTitle(page) {
-                HomeIndexMoreMenu(title: title, action: { onSecondary(page) },
+                if referenceLayout {
+                    Rectangle()
+                        .fill(Color.white.opacity(contrast == .increased ? 0.65 : 0.24))
+                        .frame(width: 1, height: 22)
+                        .accessibilityHidden(true)
+                }
+                HomeIndexMoreMenu(title: title,
+                                  tintColor: referenceLayout ? .white : .ppTextPrimary,
+                                  action: { onSecondary(page) },
                                   onInteractionChanged: onInteractionChanged)
                     .frame(width: 44, height: 44)
+                    .background {
+                        if referenceLayout {
+                            RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
+                                .fill(Color.white.opacity(contrast == .increased ? 0.24 : 0.14))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
+                                        .strokeBorder(
+                                            Color.white.opacity(contrast == .increased ? 0.90 : 0.26),
+                                            lineWidth: contrast == .increased ? 1.5 : 0.75
+                                        )
+                                }
+                                .frame(width: 34, height: 34)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .padding(.trailing, referenceLayout ? -5 : 0)
             }
         }
-        .padding(.vertical, PPSpace.xxs)
+        .padding(.vertical, referenceLayout ? 0 : PPSpace.xxs)
         .id(page.presentationID)
     }
 }
@@ -370,6 +559,7 @@ struct HomeCompanionIndexPages: View {
 @available(iOS 15.0, *)
 private struct HomeIndexMoreMenu: UIViewRepresentable {
     let title: String
+    var tintColor: UIColor = .ppTextPrimary
     let action: () -> Void
     let onInteractionChanged: (Bool) -> Void
 
@@ -380,12 +570,13 @@ private struct HomeIndexMoreMenu: UIViewRepresentable {
         button.setPreferredSymbolConfiguration(
             UIImage.SymbolConfiguration(textStyle: .body, scale: .medium), forImageIn: .normal
         )
-        button.tintColor = .ppTextPrimary
+        button.tintColor = tintColor
         button.accessibilityIdentifier = "home.hero.secondaryAction"
         return button
     }
 
     func updateUIView(_ button: MenuButton, context: Context) {
+        button.tintColor = tintColor
         button.onInteractionChanged = onInteractionChanged
         button.activateItem = action
         button.accessibilityLabel = HomeModelAdapter.localized("home_provider_category_more", fallback: "More")
@@ -428,55 +619,77 @@ private struct HomeIndexMoreMenu: UIViewRepresentable {
     }
 }
 
-private struct HomePetHeroHeaderWave: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: .zero)
-        path.addLine(to: CGPoint(x: rect.width * 0.72, y: 0))
-        path.addCurve(
-            to: CGPoint(x: rect.width * 0.38, y: rect.height * 0.62),
-            control1: CGPoint(x: rect.width * 0.58, y: rect.height * 0.02),
-            control2: CGPoint(x: rect.width * 0.52, y: rect.height * 0.74)
-        )
-        path.addCurve(
-            to: CGPoint(x: 0, y: rect.height * 0.48),
-            control1: CGPoint(x: rect.width * 0.20, y: rect.height * 0.50),
-            control2: CGPoint(x: rect.width * 0.12, y: rect.height * 0.34)
-        )
-        path.closeSubpath()
-        return path
+/// The approved OFF-hero F treatment: two offset sheets behind a clean photo
+/// window. The content remains a normal photo/illustration; no cutout or second
+/// image request is required. Logical offsets mirror in RTL.
+@available(iOS 15.0, *)
+private struct HomeOffHeroPhotoStack<Content: View>: View {
+    let side: CGFloat
+    let accent: UIColor
+    let content: Content
+
+    init(side: CGFloat, accent: UIColor, @ViewBuilder content: () -> Content) {
+        self.side = side
+        self.accent = accent
+        self.content = content()
+    }
+
+    @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var sign: CGFloat { layoutDirection == .rightToLeft ? 1 : -1 }
+    private var cardSide: CGFloat { OffHeroMetrics.stackCardSide(for: side) }
+
+    var body: some View {
+        ZStack {
+            HomeOffHeroStackCard()
+                .fill(Color(uiColor: accent).opacity(
+                    reduceTransparency ? 1 : (colorScheme == .dark ? 0.34 : 0.23)
+                ))
+                .frame(width: side * 0.81, height: side * 0.81)
+                .rotationEffect(.degrees(-10 * sign))
+                .offset(x: 4 * sign, y: 7)
+
+            HomeOffHeroStackCard()
+                .fill(Color(uiColor: .ppSecondarySurface))
+                .overlay {
+                    HomeOffHeroStackCard()
+                        .stroke(Color(uiColor: .ppSurface).opacity(reduceTransparency ? 1 : 0.96),
+                                lineWidth: 1.4)
+                }
+                .frame(width: cardSide, height: cardSide)
+                .rotationEffect(.degrees(4 * sign))
+                .offset(x: 2 * sign, y: 2)
+
+            content
+                .frame(width: cardSide, height: cardSide)
+                .clipShape(HomeOffHeroStackCard())
+                .overlay {
+                    HomeOffHeroStackCard()
+                        .stroke(Color(uiColor: .ppSurface).opacity(0.96), lineWidth: 1.25)
+                }
+                .rotationEffect(.degrees(4 * sign))
+                .offset(x: 2 * sign, y: 2)
+        }
+        .frame(width: OffHeroMetrics.plateFrameSide(for: side), height: OffHeroMetrics.plateFrameSide(for: side))
+        .accessibilityHidden(true)
     }
 }
 
-private struct HomePetPortraitBlob: Shape {
+private struct HomeOffHeroStackCard: Shape {
     func path(in rect: CGRect) -> Path {
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + rect.width * x, y: rect.minY + rect.height * y)
+        }
         var path = Path()
-        path.move(to: CGPoint(x: rect.width * 0.20, y: rect.height * 0.10))
-        path.addCurve(
-            to: CGPoint(x: rect.width * 0.82, y: rect.height * 0.12),
-            control1: CGPoint(x: rect.width * 0.38, y: rect.height * -0.02),
-            control2: CGPoint(x: rect.width * 0.72, y: rect.height * 0.00)
-        )
-        path.addCurve(
-            to: CGPoint(x: rect.width * 0.94, y: rect.height * 0.72),
-            control1: CGPoint(x: rect.width * 1.02, y: rect.height * 0.28),
-            control2: CGPoint(x: rect.width * 1.00, y: rect.height * 0.56)
-        )
-        path.addCurve(
-            to: CGPoint(x: rect.width * 0.26, y: rect.height * 0.94),
-            control1: CGPoint(x: rect.width * 0.80, y: rect.height * 1.02),
-            control2: CGPoint(x: rect.width * 0.44, y: rect.height * 1.02)
-        )
-        path.addCurve(
-            to: CGPoint(x: rect.width * 0.06, y: rect.height * 0.36),
-            control1: CGPoint(x: rect.width * 0.04, y: rect.height * 0.78),
-            control2: CGPoint(x: rect.width * -0.02, y: rect.height * 0.52)
-        )
-        path.addCurve(
-            to: CGPoint(x: rect.width * 0.20, y: rect.height * 0.10),
-            control1: CGPoint(x: rect.width * 0.10, y: rect.height * 0.18),
-            control2: CGPoint(x: rect.width * 0.12, y: rect.height * 0.08)
-        )
+        path.move(to: p(0.50, 0.015))
+        path.addCurve(to: p(0.985, 0.46), control1: p(0.86, 0.015), control2: p(0.985, 0.10))
+        path.addLine(to: p(0.985, 0.55))
+        path.addCurve(to: p(0.50, 0.985), control1: p(0.985, 0.89), control2: p(0.87, 0.985))
+        path.addCurve(to: p(0.015, 0.55), control1: p(0.13, 0.985), control2: p(0.015, 0.89))
+        path.addLine(to: p(0.015, 0.46))
+        path.addCurve(to: p(0.50, 0.015), control1: p(0.015, 0.10), control2: p(0.14, 0.015))
         path.closeSubpath()
         return path
     }

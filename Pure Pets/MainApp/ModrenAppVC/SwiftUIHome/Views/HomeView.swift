@@ -887,16 +887,19 @@ struct HomeView: View {
                 )
             }
             .background {
-                Color.ppSurfaceElevated
-                    .overlay { offHeroDiscoveryWash }
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+                if contrast != .increased {
+                    offHeroDiscoveryWash
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
             }
         }
         .background {
             ZStack {
                 Color.ppSurfaceElevated
-                offHeroCardWash
+                if contrast != .increased {
+                    offHeroCardWash
+                }
             }
         }
         .clipShape(outline)
@@ -2813,32 +2816,14 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Group {
-                if hasPet || !signedIn || order != nil {
-                    // Preserve the original identity action for existing profiles,
-                    // guests and active-order states.
-                    identity()
-                } else {
-                    // Restore the original no-profile hero composition.
-                    HStack(alignment: .center, spacing: PPSpace.md) {
-                        HomeCompanionTag(pet: nil, accent: .ppAccentText, showsAdd: false)
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(verbatim: copy("home_living_welcome", "My companion"))
-                                .font(HomeFont.bold(22))
-                                .foregroundStyle(Color.ppTextPrimary)
-                                .accessibilityAddTraits(.isHeader)
-                            Text(verbatim: copy("home_living_welcome_detail", "Profile and care reminders"))
-                                .font(HomeFont.subheadline())
-                                .foregroundStyle(secondaryInk)
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
+            if hasPet {
+                identity()
+                    .padding(.horizontal, PPSpace.base)
+                    .padding(.vertical, 6)
             }
-            .padding(.horizontal, PPSpace.base)
-            .padding(.vertical, 6)
 
             primaryAction
+                .padding(.top, hasPet ? 0 : primaryPanelInset)
                 .onAppear {
                     orbitApplicationActive = UIApplication.shared.applicationState == .active
                     orbitVisible = true
