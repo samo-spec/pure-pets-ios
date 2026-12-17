@@ -69,7 +69,14 @@ class OffHeroLayoutContractTests(unittest.TestCase):
         middle = INDEX.split("private func referenceMiddleSection(_ page: HomeHeroPage) -> some View", 1)[1].split(
             "private func referenceTopSection(", 1
         )[0]
+        self.assertIn("RoundedRectangle", INDEX.split("private var middleSectionShape:", 1)[1].split("private func referenceMiddleSection", 1)[0])
+        self.assertIn("OffHeroMetrics.middleSectionCornerRadius", INDEX)
+        self.assertIn("PPCorner.small", INDEX)
         self.assertIn("offHeroBrandBandBackground", middle)
+        self.assertIn(".clipShape(shape)", middle)
+        self.assertIn(".contentShape(shape)", middle)
+        self.assertIn(".padding(.horizontal, OffHeroMetrics.middleSectionHorizontalInset)", middle)
+        self.assertIn(".padding(.vertical, OffHeroMetrics.middleSectionOuterVerticalPadding)", middle)
         self.assertIn("Color.ppPrimary", middle)
         self.assertIn("Color.ppPrimaryDarker", middle)
 

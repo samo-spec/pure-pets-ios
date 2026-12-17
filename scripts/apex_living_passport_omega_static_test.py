@@ -70,4 +70,29 @@ class PassportTests(unittest.TestCase):
         self.assertIn('minHeight: HomeVisualTokens.minimumTouchTarget', V)
         self.assertIn('chevron.forward', V)
         self.assertIn('isRightToLeft: Language.isRTL()', PRIMARY)
+    def test_primary_panel_corners_and_gentle_greeting_when_no_pet_or_guest(self):
+        # Inner burgundy panel matches outer hero corner radius (HomeVisualTokens.cardCorner)
+        panel_shape = V.split('private var primaryPanelShape:', 1)[1].split('private let primaryPanelInset', 1)[0]
+        self.assertIn('RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner, style: .continuous)', panel_shape)
+        # Gentle greeting renders only when no pet profile is active (guest or signed-in without pet)
+        self.assertIn('} else {\n                gentleGreeting', V)
+        self.assertIn('home.hero.gentleGreeting', V)
+        # Guest privacy: never expose cached user name when not signed in
+        self.assertIn('guard store.state.isUserLoggedIn', H)
+        self.assertIn('greetingUserName: petID == nil ? livingCompanionGreetingName : nil', H)
+        # Localized greeting keys present in both Arabic and English
+        base = Path(__file__).resolve().parents[1] / 'Pure Pets'
+        for lang in ('ar', 'en'):
+            strings = (base / f'{lang}.lproj' / 'Localizable.strings').read_text()
+            for key in (
+                'home_living_greeting_morning',
+                'home_living_greeting_afternoon',
+                'home_living_greeting_evening',
+                'home_living_greeting_morning_name',
+                'home_living_greeting_afternoon_name',
+                'home_living_greeting_evening_name',
+                'home_living_greeting_guest_subtitle',
+                'home_living_greeting_signed_subtitle',
+            ):
+                self.assertIn(f'"{key}"', strings)
 if __name__ == '__main__': unittest.main()

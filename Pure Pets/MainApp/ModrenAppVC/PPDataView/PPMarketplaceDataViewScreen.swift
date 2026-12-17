@@ -351,13 +351,6 @@ struct PPMarketplaceDataViewScreen: View {
             .overlay(alignment: .bottom) {
                 bottomNavigationFade
             }
-            .overlayPreferenceValue(PPMarketplaceQuickFilterAnchorKey.self) { anchors in
-                PPMarketplaceQuickFilterOverlay(
-                    store: store,
-                    anchors: anchors,
-                    motionIsDisabled: contentMotionIsDisabled
-                )
-            }
         }
         .background {
             PPMarketplaceAtmosphere(

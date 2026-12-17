@@ -1,0 +1,47 @@
+{
+  "platform": "ios",
+  "profile": "OMEGA",
+  "mode": "redesign",
+  "kind": "redesign",
+  "target": "Pure Pets Users iOS — Confirmed Order Success Screen (PPOrderSuccessViewController in PPOrderDetailsRouter.m)",
+  "domain": "Pure Pets consumer commerce post-checkout confirmed order receipt and next-step handoff",
+  "purpose": "Reinvent the full-screen confirmed order success screen from first principles so customers feel immediate emotional warmth and certainty, can verify exact confirmed order facts (reference, payment truth, order summary when available) with zero visual clutter or RTL defects, see all actions above the fold without clipping, and seamlessly transition to Order Details, Continue Shopping, or Home.",
+  "primaryOutcome": "Instantly confirm order receipt and payment truth, optionally copy the order reference with clear feedback, and choose View Order, Continue Shopping, or Home cleanly on the first viewport.",
+  "risk": "high",
+  "uncertainty": "medium",
+  "budgetMinutes": 180,
+  "constraints": [
+    "Code-only UIKit Objective-C inside PPOrderDetailsRouter.m preserving PPOrderDetailsRouter.h public Objective-C and Swift bridging contract",
+    "Use source-verified Pure Pets design tokens (PPDesignTokens.h, UIColor+PPTheme / PurePets-DesignSystem.swift) and Beiruti via GM helpers with UIFontMetrics Dynamic Type scaling",
+    "Arabic RTL primary and English LTR secondary with strict logical leading/trailing layout and fixed-width rail geometry so RTL never misaligns",
+    "Full Light and Dark mode adaptation with dynamic traitCollection layer refresh via pp_setBorderColor:/pp_setShadowColor: and traitCollectionDidChange:",
+    "Full VoiceOver accessibility, AX5 reflow, and Reduce Motion equivalence with lifecycle-bounded motion (no stuck confetti layers, no orphan repeating animations)",
+    "Zero fabricated fulfillment progress, zero invented ETAs, zero payment-capture claims beyond model truth (isCashOnDelivery + hasCapturedPayment)",
+    "User-owned Xcode GUI build/test policy: source-only edits, no xcodebuild/simulator execution"
+  ],
+  "preservedContracts": [
+    "PPOrderDetailsRouter +presentCheckoutSuccessFrom:order:message: signature and NS_SWIFT_NAME(presentCheckoutSuccess(from:order:message:))",
+    "Only PPCheckoutResultSuccess (state == 1) routes to full-screen PPOrderSuccessViewController; pending verification and cancellation remain untouched",
+    "PPOrderSuccessActionViewOrder, PPOrderSuccessActionContinueShopping, PPOrderSuccessActionHome routing and checkout-stack cleanup",
+    "PPOrder model truth: displayOrderReference, isCashOnDelivery, hasCapturedPayment, optional totalAmount/currency/items count",
+    "All existing localized keys in ar.lproj/Localizable.strings and en.lproj/Localizable.strings plus scripts/orion_order_success_presentation_test.py assertions",
+    "Single-dismiss idempotency guard (_finishing) preventing double-tap race conditions"
+  ],
+  "sourceEvidenceIds": [
+    "router-impl",
+    "router-header",
+    "order-model",
+    "design-tokens",
+    "design-system-colors",
+    "localization-ar",
+    "localization-en",
+    "baseline-screenshot"
+  ],
+  "capabilities": {
+    "modelReasoning": true,
+    "imageInspection": true,
+    "renderer": true,
+    "nativeBuild": false,
+    "deviceRuntime": false
+  }
+}

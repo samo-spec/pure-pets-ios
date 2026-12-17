@@ -1063,6 +1063,7 @@ struct PPMarketplaceHero: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var presentedMenuID: String?
 
     private var heroMotionIsDisabled: Bool {
         reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
@@ -1131,6 +1132,7 @@ struct PPMarketplaceHero: View {
                     .foregroundStyle(Color(uiColor: store.accentColor).opacity(0.8))
                     .scaleEffect(x: store.isRightToLeft ? -1 : 1, y: 1)
                     .frame(width: PPSpace.md)
+                    .opacity(store.isReplacingContext ? 0.45 : 1)
                     .animation(heroMotionIsDisabled ? nil : PPMarketplaceMenuMotion.contextMorph, value: store.accentColor)
                     .accessibilityHidden(true)
                 subKindMenu
@@ -1139,64 +1141,99 @@ struct PPMarketplaceHero: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("pp.marketplace.category")
         .disabled(store.isReplacingContext)
-        .opacity(store.isReplacingContext ? 0.55 : 1)
     }
 
     private var mainKindMenu: some View {
-        let isPresented = store.activeQuickFilterMenuID == "main-kind"
-        return Button {
-            store.toggleQuickFilterMenu(for: "main-kind")
-        } label: {
+        PPMenuHelper(
+            items: {
+                let selectedID = store.currentMainKindID
+                return store.mainKindChoices.map { choice in
+                    PPMenuHelperItem(
+                        id: String(choice.id),
+                        title: choice.title,
+                        systemImage: "pawprint.fill",
+                        isSelected: choice.id == selectedID
+                    )
+                }
+            },
+            accessibilityLabel: PPMarketplaceText.formatted(
+                "marketplace_category_main_kind_format",
+                store.currentMainKindTitle
+            ),
+            accessibilityValue: store.currentMainKindTitle,
+            accessibilityHint: PPMarketplaceText.localized("marketplace_category_main_kind_hint"),
+            accessibilityIdentifier: "pp.marketplace.category.main-kind",
+            accessibilityTraits: [.button, .header],
+            onPresentationChange: { isPresented in
+                updatePresentedMenu(id: "main-kind", isPresented: isPresented)
+            },
+            onSelect: { item in
+                guard let id = Int(item.id),
+                      let choice = store.mainKindChoices.first(where: { $0.id == id }) else {
+                    return
+                }
+                store.applyMainKindShortcut(choice)
+            }
+        ) {
             categoryMenuLabel(
                 text: store.currentMainKindTitle,
                 primary: true,
-                isMenuPresented: isPresented
+                isMenuPresented: presentedMenuID == "main-kind"
             )
         }
-        .buttonStyle(.plain)
         .disabled(store.isReplacingContext)
-        .accessibilityLabel(PPMarketplaceText.formatted(
-            "marketplace_category_main_kind_format",
-            store.currentMainKindTitle
-        ))
-        .accessibilityValue(store.currentMainKindTitle)
-        .accessibilityAddTraits(.isHeader)
-        .accessibilityHint(
-            PPMarketplaceText.localized("marketplace_category_main_kind_hint")
-        )
-        .accessibilityIdentifier("pp.marketplace.category.main-kind")
-        .anchorPreference(
-            key: PPMarketplaceQuickFilterAnchorKey.self,
-            value: .bounds
-        ) { ["main-kind": $0] }
     }
 
     private var subKindMenu: some View {
-        let isPresented = store.activeQuickFilterMenuID == "sub-kind"
-        return Button {
-            store.toggleQuickFilterMenu(for: "sub-kind")
-        } label: {
+        PPMenuHelper(
+            items: {
+                let selectedID = store.currentSubKindID
+                return store.subKindChoices.map { choice in
+                    PPMenuHelperItem(
+                        id: String(choice.id),
+                        title: choice.title,
+                        systemImage: "tag.fill",
+                        isSelected: choice.id == selectedID
+                    )
+                }
+            },
+            accessibilityLabel: PPMarketplaceText.formatted(
+                "marketplace_category_subkind_format",
+                store.currentSubKindTitle
+            ),
+            accessibilityValue: store.currentSubKindTitle,
+            accessibilityHint: PPMarketplaceText.localized("marketplace_category_subkind_hint"),
+            accessibilityIdentifier: "pp.marketplace.category.subkind",
+            onPresentationChange: { isPresented in
+                updatePresentedMenu(id: "sub-kind", isPresented: isPresented)
+            },
+            onSelect: { item in
+                guard let id = Int(item.id),
+                      let choice = store.subKindChoices.first(where: { $0.id == id }) else {
+                    return
+                }
+                store.applySubKindShortcut(choice)
+            }
+        ) {
             categoryMenuLabel(
                 text: store.currentSubKindTitle,
                 primary: false,
-                isMenuPresented: isPresented
+                isMenuPresented: presentedMenuID == "sub-kind"
             )
         }
-        .buttonStyle(.plain)
         .disabled(store.isReplacingContext)
-        .accessibilityLabel(PPMarketplaceText.formatted(
-            "marketplace_category_subkind_format",
-            store.currentSubKindTitle
-        ))
-        .accessibilityValue(store.currentSubKindTitle)
-        .accessibilityHint(
-            PPMarketplaceText.localized("marketplace_category_subkind_hint")
-        )
-        .accessibilityIdentifier("pp.marketplace.category.subkind")
-        .anchorPreference(
-            key: PPMarketplaceQuickFilterAnchorKey.self,
-            value: .bounds
-        ) { ["sub-kind": $0] }
+    }
+
+    private func updatePresentedMenu(id: String, isPresented: Bool) {
+        let nextID: String? = isPresented ? id : (presentedMenuID == id ? nil : presentedMenuID)
+        guard presentedMenuID != nextID else { return }
+        if heroMotionIsDisabled {
+            presentedMenuID = nextID
+        } else {
+            withAnimation(PPMarketplaceMenuMotion.selection) {
+                presentedMenuID = nextID
+            }
+        }
     }
 
     private func categoryMenuLabel(
@@ -1231,8 +1268,6 @@ struct PPMarketplaceHero: View {
                 )
                 .rotationEffect(.degrees(isMenuPresented ? 180 : 0))
                 .accessibilityHidden(true)
-
-            Spacer(minLength: 0)
         }
         .padding(.vertical, primary ? 2 : 1)
         .frame(minHeight: 44)
@@ -1431,736 +1466,19 @@ private struct PPMarketplaceSmartContextPill: View {
 private enum PPMarketplaceMenuTypography {
     // Matches PPSearchChoiceButton: GM.boldFontWithSize(PPFontHeadline).
     // GM resolves to Beiruti-Bold at the requested size + 1pt.
-    static let option = Font.custom("Beiruti-Bold", size: 17, relativeTo: .body)
     static let rail = Font.custom("Beiruti-Bold", size: 16, relativeTo: .body)
-    static let supporting = Font.custom("Beiruti-Medium", size: 16, relativeTo: .body)
 }
 
 private enum PPMarketplaceMenuMotion {
-    static let presentation = Animation.spring(response: 0.24, dampingFraction: 0.84)
-    static let dismissal = Animation.spring(response: 0.20, dampingFraction: 0.95)
     static let selection = Animation.spring(response: 0.22, dampingFraction: 0.86)
     static let section = Animation.spring(response: 0.26, dampingFraction: 0.88)
     static let contextMorph = Animation.spring(response: 0.28, dampingFraction: 0.90)
-    static let press = Animation.easeOut(duration: 0.10)
-    static let selectionConfirmDelay: TimeInterval = 0.11
-    static let shortcutCommitDelay: TimeInterval = 0.09
-
-    static func rowEntrance(index: Int) -> Animation {
-        Animation.spring(response: 0.22, dampingFraction: 0.88)
-            .delay(Double(min(max(index, 0), 7)) * 0.014)
-    }
-
-    static func menuTransition(for placement: PPMarketplaceMenuPlacement) -> AnyTransition {
-        .asymmetric(
-            insertion: .opacity
-                .combined(with: .scale(scale: 0.84, anchor: placement.anchorPoint))
-                .combined(with: .offset(y: placement.originOffsetY)),
-            removal: .opacity
-                .combined(with: .scale(scale: 0.88, anchor: placement.anchorPoint))
-                .combined(with: .offset(y: placement.originOffsetY * 0.6))
-        )
-    }
-
-    static let checkmarkTransition = AnyTransition.opacity
-        .combined(with: .scale(scale: 0.55))
 
     static let selectionTransition = AnyTransition.opacity
         .combined(with: .scale(scale: 0.84))
 
     static let textTransition = AnyTransition.opacity
         .combined(with: .offset(y: 3))
-}
-
-private struct PPMarketplaceMenuPlacement {
-    let size: CGSize
-    let center: CGPoint
-    let anchorPoint: UnitPoint
-    let originOffsetY: CGFloat
-}
-
-@available(iOS 15.0, *)
-private struct PPMarketplaceMenuOptionPressStyle: ButtonStyle {
-    let motionIsDisabled: Bool
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
-    @Environment(\.scenePhase) private var scenePhase
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed && !shouldReduceMotion ? 0.975 : 1)
-            .opacity(configuration.isPressed ? 0.86 : 1)
-            .animation(
-                shouldReduceMotion ? nil : PPMarketplaceMenuMotion.press,
-                value: configuration.isPressed
-            )
-    }
-
-    private var shouldReduceMotion: Bool {
-        motionIsDisabled || reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
-    }
-}
-
-@available(iOS 15.0, *)
-private struct PPMarketplacePopoverChromeModifier: ViewModifier {
-    let label: String
-    let identifier: String
-    let dismiss: () -> Void
-
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    private let cornerRadius: CGFloat = 28
-
-    func body(content: Content) -> some View {
-        content
-            .background {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(reduceTransparency ? Color.ppSurface : Color.ppSurface.opacity(0.92))
-                    .overlay {
-                        if !reduceTransparency {
-                            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                                .fill(.regularMaterial)
-                                .opacity(0.42)
-                        }
-                    }
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(
-                        Color.ppSeparator.opacity(contrast == .increased ? 1 : 0.52),
-                        lineWidth: contrast == .increased ? 1.5 : 1
-                    )
-            }
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            .shadow(
-                color: contrast == .increased ? .clear : Color.black.opacity(0.13),
-                radius: 22,
-                y: 11
-            )
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(label)
-            .accessibilityAction(.escape) { dismiss() }
-            .accessibilityIdentifier(identifier)
-    }
-}
-
-@available(iOS 15.0, *)
-private struct PPMarketplacePopoverOptionRow: View {
-    let rowIndex: Int
-    let iconName: String
-    let title: String
-    let isSelected: Bool
-    let accent: UIColor
-    let selectionNamespace: Namespace.ID
-    let motionIsDisabled: Bool
-    let accessibilityIdentifier: String
-    let action: () -> Void
-
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var hasAppeared = false
-
-    private var rowCornerRadius: CGFloat { 16 }
-
-    var body: some View {
-        let shouldStagger = !motionIsDisabled && rowIndex < 8
-
-        Button(action: action) {
-            HStack(spacing: PPSpace.md) {
-                Image(systemName: iconName)
-                    .font(.system(size: 17, weight: isSelected ? .semibold : .medium))
-                    .foregroundStyle(isSelected ? Color(uiColor: accent) : Color.ppTextPrimary)
-                    .frame(width: 22)
-                    .scaleEffect(isSelected && !motionIsDisabled ? 1.05 : 1.0)
-                    .accessibilityHidden(true)
-
-                Text(title)
-                    .font(PPMarketplaceMenuTypography.option)
-                    .foregroundStyle(isSelected ? Color(uiColor: accent) : Color.ppTextPrimary)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Spacer(minLength: PPSpace.sm)
-
-                if isSelected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Color(uiColor: accent))
-                        .transition(
-                            motionIsDisabled
-                                ? .identity
-                                : PPMarketplaceMenuMotion.checkmarkTransition
-                        )
-                        .accessibilityHidden(true)
-                }
-            }
-            .padding(.horizontal, PPSpace.md)
-            .frame(minHeight: dynamicTypeSize.isAccessibilitySize ? 64 : 52)
-            .background {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: rowCornerRadius, style: .continuous)
-                        .fill(
-                            Color(uiColor: accent).opacity(
-                                colorScheme == .dark ? 0.19 : 0.10
-                            )
-                        )
-                        .overlay {
-                            RoundedRectangle(cornerRadius: rowCornerRadius, style: .continuous)
-                                .strokeBorder(
-                                    contrast == .increased
-                                        ? Color(uiColor: accent)
-                                        : Color(uiColor: accent).opacity(0.24),
-                                    lineWidth: contrast == .increased ? 1.5 : 0.8
-                                )
-                        }
-                        .matchedGeometryEffect(
-                            id: "marketplace.popover.selectionPill",
-                            in: selectionNamespace
-                        )
-                }
-            }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PPMarketplaceMenuOptionPressStyle(motionIsDisabled: motionIsDisabled))
-        .opacity(shouldStagger && !hasAppeared ? 0.01 : 1)
-        .offset(y: shouldStagger && !hasAppeared ? 6 : 0)
-        .onAppear {
-            guard shouldStagger else {
-                hasAppeared = true
-                return
-            }
-            withAnimation(PPMarketplaceMenuMotion.rowEntrance(index: rowIndex)) {
-                hasAppeared = true
-            }
-        }
-        .onDisappear {
-            hasAppeared = false
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityIdentifier(accessibilityIdentifier)
-    }
-}
-
-private struct PPMarketplaceQuickChoice: Identifiable {
-    let id: String
-    let title: String
-    let iconName: String
-}
-
-@available(iOS 15.0, *)
-private struct PPMarketplaceQuickChoicePopover: View {
-    let menuID: String
-    let menuTitle: String
-    let options: [PPMarketplaceQuickChoice]
-    let selectedID: String
-    let accent: UIColor
-    let motionIsDisabled: Bool
-    let dismiss: () -> Void
-    let select: (String) -> Void
-
-    @Namespace private var selectionNamespace
-    @State private var pendingSelectionID: String?
-    @State private var commitWorkItem: DispatchWorkItem?
-
-    private var effectiveSelectedID: String {
-        pendingSelectionID ?? selectedID
-    }
-
-    var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            LazyVStack(spacing: 0) {
-                ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
-                    let isSelected = option.id == effectiveSelectedID
-                    PPMarketplacePopoverOptionRow(
-                        rowIndex: index,
-                        iconName: option.iconName,
-                        title: option.title,
-                        isSelected: isSelected,
-                        accent: accent,
-                        selectionNamespace: selectionNamespace,
-                        motionIsDisabled: motionIsDisabled,
-                        accessibilityIdentifier: "pp.marketplace.quick-choice-menu.\(menuID).option.\(option.id)"
-                    ) {
-                        handleTap(optionID: option.id)
-                    }
-                }
-            }
-            .padding(.vertical, 8)
-            .animation(
-                motionIsDisabled ? nil : PPMarketplaceMenuMotion.selection,
-                value: effectiveSelectedID
-            )
-        }
-        .modifier(
-            PPMarketplacePopoverChromeModifier(
-                label: menuTitle,
-                identifier: "pp.marketplace.quick-choice-menu.\(menuID)",
-                dismiss: dismiss
-            )
-        )
-        .onChange(of: menuID) { _ in
-            cancelPendingCommit()
-        }
-        .onChange(of: selectedID) { _ in
-            pendingSelectionID = nil
-        }
-        .onDisappear {
-            cancelPendingCommit()
-        }
-    }
-
-    private func handleTap(optionID: String) {
-        cancelPendingCommit()
-        guard optionID != selectedID else {
-            dismiss()
-            return
-        }
-        guard !motionIsDisabled else {
-            select(optionID)
-            return
-        }
-        UISelectionFeedbackGenerator().selectionChanged()
-        withAnimation(PPMarketplaceMenuMotion.selection) {
-            pendingSelectionID = optionID
-        }
-        let work = DispatchWorkItem { [optionID] in
-            commitWorkItem = nil
-            select(optionID)
-        }
-        commitWorkItem = work
-        DispatchQueue.main.asyncAfter(
-            deadline: .now() + PPMarketplaceMenuMotion.shortcutCommitDelay,
-            execute: work
-        )
-    }
-
-    private func cancelPendingCommit() {
-        commitWorkItem?.cancel()
-        commitWorkItem = nil
-        pendingSelectionID = nil
-    }
-}
-
-@available(iOS 15.0, *)
-struct PPMarketplaceQuickFilterAnchorKey: PreferenceKey {
-    static var defaultValue: [String: Anchor<CGRect>] = [:]
-
-    static func reduce(
-        value: inout [String: Anchor<CGRect>],
-        nextValue: () -> [String: Anchor<CGRect>]
-    ) {
-        value.merge(nextValue()) { _, next in next }
-    }
-}
-
-@available(iOS 15.0, *)
-struct PPMarketplaceQuickFilterOverlay: View {
-    @ObservedObject var store: PPMarketplaceDataViewStore
-    let anchors: [String: Anchor<CGRect>]
-    let motionIsDisabled: Bool
-
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var isSuppressingMenuAnimation = false
-
-    var body: some View {
-        GeometryReader { proxy in
-            let animationsDisabled = shouldReduceMotion || isSuppressingMenuAnimation
-
-            ZStack(alignment: .topLeading) {
-                if let filterID = store.activeQuickFilterMenuID,
-                   anchors[filterID] != nil {
-                    dismissalSurface
-                        .frame(width: proxy.size.width, height: proxy.size.height)
-                        .transition(animationsDisabled ? .identity : .opacity)
-                        .zIndex(0)
-                }
-
-                if let filterID = store.activeQuickFilterMenuID,
-                   let anchor = anchors[filterID] {
-                    let placement = resolvedPlacement(
-                        filterID: filterID,
-                        anchorRect: proxy[anchor],
-                        containerSize: proxy.size
-                    )
-                    menuContent(
-                        filterID: filterID,
-                        placement: placement
-                    )
-                    .id(filterID)
-                    .transition(
-                        animationsDisabled
-                            ? .identity
-                            : PPMarketplaceMenuMotion.menuTransition(for: placement)
-                    )
-                    .zIndex(1)
-                }
-            }
-            .frame(width: proxy.size.width, height: proxy.size.height)
-            .animation(
-                animationsDisabled
-                    ? nil
-                    : (store.activeQuickFilterMenuID == nil
-                        ? PPMarketplaceMenuMotion.dismissal
-                        : PPMarketplaceMenuMotion.presentation),
-                value: store.activeQuickFilterMenuID
-            )
-            .transaction { transaction in
-                if animationsDisabled {
-                    transaction.animation = nil
-                    transaction.disablesAnimations = true
-                }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
-                dismissQuickFilterMenuWithoutAnimation()
-            }
-            .onDisappear {
-                dismissQuickFilterMenuWithoutAnimation()
-            }
-        }
-    }
-
-    private var shouldReduceMotion: Bool {
-        motionIsDisabled || reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
-    }
-
-    private var scrimOpacity: Double {
-        if reduceTransparency {
-            return 0.14
-        }
-        return colorScheme == .dark ? 0.24 : 0.08
-    }
-
-    private func dismissQuickFilterMenuWithoutAnimation() {
-        isSuppressingMenuAnimation = true
-        store.dismissQuickFilterMenu(animated: false)
-        DispatchQueue.main.async {
-            isSuppressingMenuAnimation = false
-        }
-    }
-
-    private func resolvedPlacement(
-        filterID: String,
-        anchorRect: CGRect,
-        containerSize: CGSize
-    ) -> PPMarketplaceMenuPlacement {
-        let count: Int
-        if filterID == "main-kind" {
-            count = store.mainKindChoices.count
-        } else if filterID == "sub-kind" {
-            count = store.subKindChoices.count
-        } else if filterID == "layout" {
-            count = PPMarketplaceLayout.allCases.count
-        } else if filterID == "provider" {
-            count = store.providerOptions.count + 1
-        } else {
-            count = max(1, store.quickFilterOptions(for: filterID).count)
-        }
-        let size = resolvedMenuSize(optionCount: count, containerSize: containerSize)
-        let center = menuCenter(anchor: anchorRect, menuSize: size, containerSize: containerSize)
-        let frameMinX = center.x - (size.width / 2)
-        let opensBelow = center.y >= anchorRect.midY
-        let rawAnchorX = (anchorRect.midX - frameMinX) / max(1, size.width)
-        let clampedAnchorX = min(max(rawAnchorX, 0.10), 0.90)
-        return PPMarketplaceMenuPlacement(
-            size: size,
-            center: center,
-            anchorPoint: UnitPoint(x: clampedAnchorX, y: opensBelow ? 0.04 : 0.96),
-            originOffsetY: opensBelow ? -10 : 10
-        )
-    }
-
-    @ViewBuilder
-    private func menuContent(
-        filterID: String,
-        placement: PPMarketplaceMenuPlacement
-    ) -> some View {
-        let confirmDelay: TimeInterval = shouldReduceMotion ? 0 : PPMarketplaceMenuMotion.selectionConfirmDelay
-
-        if filterID == "main-kind" {
-            let options = store.mainKindChoices.map {
-                PPMarketplaceQuickChoice(
-                    id: String($0.id),
-                    title: $0.title,
-                    iconName: "pawprint.fill"
-                )
-            }
-            PPMarketplaceQuickChoicePopover(
-                menuID: filterID,
-                menuTitle: store.currentMainKindTitle,
-                options: options,
-                selectedID: String(store.currentMainKindID),
-                accent: store.accentColor,
-                motionIsDisabled: shouldReduceMotion,
-                dismiss: { store.dismissQuickFilterMenu() }
-            ) { value in
-                guard let id = Int(value),
-                      let choice = store.mainKindChoices.first(where: { $0.id == id }) else {
-                    return
-                }
-                store.dismissQuickFilterMenu()
-                store.applyMainKindShortcut(choice)
-            }
-            .frame(width: placement.size.width, height: placement.size.height)
-            .position(x: placement.center.x, y: placement.center.y)
-        } else if filterID == "sub-kind" {
-            let options = store.subKindChoices.map {
-                PPMarketplaceQuickChoice(
-                    id: String($0.id),
-                    title: $0.title,
-                    iconName: "tag.fill"
-                )
-            }
-            PPMarketplaceQuickChoicePopover(
-                menuID: filterID,
-                menuTitle: store.currentSubKindTitle,
-                options: options,
-                selectedID: String(store.currentSubKindID),
-                accent: store.accentColor,
-                motionIsDisabled: shouldReduceMotion,
-                dismiss: { store.dismissQuickFilterMenu() }
-            ) { value in
-                guard let id = Int(value),
-                      let choice = store.subKindChoices.first(where: { $0.id == id }) else {
-                    return
-                }
-                store.dismissQuickFilterMenu()
-                store.applySubKindShortcut(choice)
-            }
-            .frame(width: placement.size.width, height: placement.size.height)
-            .position(x: placement.center.x, y: placement.center.y)
-        } else if filterID == "layout" {
-            let options = PPMarketplaceLayout.allCases.map {
-                PPMarketplaceQuickChoice(
-                    id: String($0.rawValue),
-                    title: PPMarketplaceText.localized($0.titleKey),
-                    iconName: $0.iconName
-                )
-            }
-            PPMarketplaceQuickChoicePopover(
-                menuID: filterID,
-                menuTitle: PPMarketplaceText.localized(store.layout.titleKey),
-                options: options,
-                selectedID: String(store.layout.rawValue),
-                accent: store.accentColor,
-                motionIsDisabled: shouldReduceMotion,
-                dismiss: { store.dismissQuickFilterMenu() }
-            ) { value in
-                guard let rawValue = Int(value),
-                      let layout = PPMarketplaceLayout(rawValue: rawValue) else {
-                    return
-                }
-                store.selectLayout(layout, dismissAfter: confirmDelay)
-            }
-            .frame(width: placement.size.width, height: placement.size.height)
-            .position(x: placement.center.x, y: placement.center.y)
-        } else if filterID == "provider", !store.providerOptions.isEmpty {
-            PPMarketplaceProviderQuickFilterPopover(
-                store: store,
-                motionIsDisabled: shouldReduceMotion,
-                dismissDelay: confirmDelay
-            )
-            .frame(width: placement.size.width, height: placement.size.height)
-            .position(x: placement.center.x, y: placement.center.y)
-        } else if let group = store.currentFilterState.groups.first(where: { $0.filterID == filterID }) {
-            let options = store.quickFilterOptions(for: filterID)
-            if !options.isEmpty {
-                PPMarketplaceQuickFilterPopover(
-                    groupID: filterID,
-                    groupTitle: group.title,
-                    options: options,
-                    selectedValue: group.selectedValue,
-                    fallbackIcon: group.chipIconName ?? "slider.horizontal.3",
-                    accent: store.accentColor,
-                    motionIsDisabled: shouldReduceMotion,
-                    dismiss: { store.dismissQuickFilterMenu() },
-                    select: { value in
-                        store.applyQuickFilter(
-                            groupID: filterID,
-                            value: value,
-                            dismissAfter: confirmDelay
-                        )
-                    }
-                )
-                .frame(width: placement.size.width, height: placement.size.height)
-                .position(x: placement.center.x, y: placement.center.y)
-            }
-        }
-    }
-
-    private var dismissalSurface: some View {
-        Button(action: { store.dismissQuickFilterMenu() }) {
-            Color.black.opacity(scrimOpacity)
-                .contentShape(Rectangle())
-                .ignoresSafeArea()
-        }
-        .buttonStyle(.plain)
-        .accessibilityHidden(true)
-    }
-
-    private func resolvedMenuSize(
-        optionCount: Int,
-        containerSize: CGSize
-    ) -> CGSize {
-        let availableWidth = max(0, containerSize.width - 24)
-        let preferredWidth = max(196, containerSize.width * 0.62)
-        let width = min(340, min(preferredWidth, availableWidth))
-        let rowHeight: CGFloat = dynamicTypeSize.isAccessibilitySize ? 68 : 56
-        let desiredHeight = CGFloat(optionCount) * rowHeight + 16
-        let maximumHeight = max(120, min(containerSize.height - 24, 480))
-        return CGSize(width: width, height: min(desiredHeight, maximumHeight))
-    }
-
-    private func menuCenter(
-        anchor: CGRect,
-        menuSize: CGSize,
-        containerSize: CGSize
-    ) -> CGPoint {
-        let halfWidth = menuSize.width / 2
-        let minimumX = halfWidth + 12
-        let maximumX = max(minimumX, containerSize.width - halfWidth - 12)
-        let proposedX = store.isRightToLeft
-            ? anchor.minX - halfWidth - 8
-            : anchor.maxX + halfWidth + 8
-        let x = min(max(proposedX, minimumX), maximumX)
-
-        let halfHeight = menuSize.height / 2
-        let minimumY = halfHeight + 12
-        let maximumY = max(minimumY, containerSize.height - halfHeight - 12)
-        let below = anchor.maxY + halfHeight + 8
-        let above = anchor.minY - halfHeight - 8
-        let proposedY = below <= maximumY
-            ? below
-            : (above >= minimumY ? above : containerSize.height / 2)
-        let y = min(max(proposedY, minimumY), maximumY)
-
-        return CGPoint(x: x, y: y)
-    }
-}
-
-@available(iOS 15.0, *)
-private struct PPMarketplaceQuickFilterPopover: View {
-    let groupID: String
-    let groupTitle: String
-    let options: [PPFilterOption]
-    let selectedValue: Int
-    let fallbackIcon: String
-    let accent: UIColor
-    let motionIsDisabled: Bool
-    let dismiss: () -> Void
-    let select: (Int) -> Void
-
-    @Namespace private var selectionNamespace
-
-    var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            LazyVStack(spacing: 0) {
-                ForEach(Array(options.enumerated()), id: \.element.value) { index, option in
-                    let isSelected = option.value == selectedValue
-                    PPMarketplacePopoverOptionRow(
-                        rowIndex: index,
-                        iconName: resolvedIcon(for: option),
-                        title: option.title,
-                        isSelected: isSelected,
-                        accent: accent,
-                        selectionNamespace: selectionNamespace,
-                        motionIsDisabled: motionIsDisabled,
-                        accessibilityIdentifier: "pp.marketplace.quick-filter-menu.\(groupID).option.\(option.value)"
-                    ) {
-                        select(option.value)
-                    }
-                }
-            }
-            .padding(.vertical, 8)
-            .animation(
-                motionIsDisabled ? nil : PPMarketplaceMenuMotion.selection,
-                value: selectedValue
-            )
-        }
-        .modifier(
-            PPMarketplacePopoverChromeModifier(
-                label: groupTitle,
-                identifier: "pp.marketplace.quick-filter-menu.\(groupID)",
-                dismiss: dismiss
-            )
-        )
-    }
-
-    private func resolvedIcon(for option: PPFilterOption) -> String {
-        guard let icon = option.iconName, !icon.isEmpty else {
-            return fallbackIcon
-        }
-        return icon
-    }
-}
-
-@available(iOS 15.0, *)
-private struct PPMarketplaceProviderQuickFilterPopover: View {
-    @ObservedObject var store: PPMarketplaceDataViewStore
-    let motionIsDisabled: Bool
-    let dismissDelay: TimeInterval
-
-    @Namespace private var selectionNamespace
-
-    var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            LazyVStack(spacing: 0) {
-                PPMarketplacePopoverOptionRow(
-                    rowIndex: 0,
-                    iconName: "square.grid.2x2.fill",
-                    title: PPMarketplaceText.localized("marketplace_all_providers"),
-                    isSelected: store.selectedProviderID == nil,
-                    accent: store.accentColor,
-                    selectionNamespace: selectionNamespace,
-                    motionIsDisabled: motionIsDisabled,
-                    accessibilityIdentifier: "pp.marketplace.quick-filter-menu.provider.option.all"
-                ) {
-                    store.selectProvider(nil, dismissAfter: dismissDelay)
-                }
-
-                ForEach(Array(store.providerOptions.enumerated()), id: \.element.providerID) { index, provider in
-                    PPMarketplacePopoverOptionRow(
-                        rowIndex: index + 1,
-                        iconName: "storefront.fill",
-                        title: provider.title,
-                        isSelected: store.selectedProviderID == provider.providerID,
-                        accent: store.accentColor,
-                        selectionNamespace: selectionNamespace,
-                        motionIsDisabled: motionIsDisabled,
-                        accessibilityIdentifier: "pp.marketplace.quick-filter-menu.provider.option.\(provider.providerID)"
-                    ) {
-                        store.selectProvider(provider.providerID, dismissAfter: dismissDelay)
-                    }
-                }
-            }
-            .padding(.vertical, 8)
-            .animation(
-                motionIsDisabled ? nil : PPMarketplaceMenuMotion.selection,
-                value: store.selectedProviderID ?? "all"
-            )
-        }
-        .modifier(
-            PPMarketplacePopoverChromeModifier(
-                label: PPMarketplaceText.localized("marketplace_providers_title"),
-                identifier: "pp.marketplace.quick-filter-menu.provider",
-                dismiss: { store.dismissQuickFilterMenu() }
-            )
-        )
-    }
 }
 
 @available(iOS 15.0, *)
@@ -2180,6 +1498,7 @@ struct PPMarketplaceCurrentDock: View {
     @Environment(\.scenePhase) private var scenePhase
     @Namespace private var sectionSelectionNamespace
     @State private var lastRefinementSignature = ""
+    @State private var presentedMenuID: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: PPSpace.sm) {
@@ -2366,49 +1685,89 @@ struct PPMarketplaceCurrentDock: View {
 
                     if store.bridge.sectionSupportsProviderFilter(store.currentSection),
                        !store.providerOptions.isEmpty {
-                        Button {
-                            store.toggleQuickFilterMenu(for: "provider")
-                        } label: {
+                        PPMenuHelper(
+                            items: {
+                                let selectedProviderID = store.selectedProviderID
+                                var items: [PPMenuHelperItem] = [
+                                    PPMenuHelperItem(
+                                        id: "__all__",
+                                        title: PPMarketplaceText.localized("marketplace_all_providers"),
+                                        systemImage: "square.grid.2x2.fill",
+                                        isSelected: selectedProviderID == nil
+                                    )
+                                ]
+                                items.append(contentsOf: store.providerOptions.map { provider in
+                                    PPMenuHelperItem(
+                                        id: "provider:\(provider.providerID)",
+                                        title: provider.title,
+                                        systemImage: "storefront.fill",
+                                        isSelected: selectedProviderID == provider.providerID
+                                    )
+                                })
+                                return items
+                            },
+                            accessibilityLabel: PPMarketplaceText.localized("dataview_filter_by_provider"),
+                            accessibilityValue: selectedProviderTitle,
+                            accessibilityIdentifier: "pp.marketplace.provider",
+                            onPresentationChange: { isPresented in
+                                updatePresentedMenu(id: "provider", isPresented: isPresented)
+                            },
+                            onSelect: { item in
+                                if item.id == "__all__" {
+                                    store.selectProvider(nil)
+                                } else if item.id.hasPrefix("provider:") {
+                                    let providerID = String(item.id.dropFirst("provider:".count))
+                                    store.selectProvider(providerID)
+                                }
+                            }
+                        ) {
                             PPMarketplaceRefinementLabel(
                                 icon: "storefront.fill",
                                 title: selectedProviderTitle,
                                 selected: store.selectedProviderID != nil,
-                                isMenuPresented: store.activeQuickFilterMenuID == "provider",
+                                isMenuPresented: presentedMenuID == "provider",
                                 accent: Color(uiColor: store.accentColor)
                             )
                         }
-                        .buttonStyle(PPMarketplacePressStyle(reduceMotion: interactionMotionIsDisabled))
                         .disabled(store.isReplacingContext)
-                        .accessibilityLabel(PPMarketplaceText.localized("dataview_filter_by_provider"))
-                        .accessibilityValue(selectedProviderTitle)
-                        .accessibilityIdentifier("pp.marketplace.provider")
-                        .anchorPreference(
-                            key: PPMarketplaceQuickFilterAnchorKey.self,
-                            value: .bounds
-                        ) { ["provider": $0] }
                         .id("refinement-provider")
                     }
 
-                    Button {
-                        store.toggleQuickFilterMenu(for: "layout")
-                    } label: {
+                    PPMenuHelper(
+                        items: {
+                            let currentLayout = store.layout
+                            return PPMarketplaceLayout.allCases.map { layout in
+                                PPMenuHelperItem(
+                                    id: String(layout.rawValue),
+                                    title: PPMarketplaceText.localized(layout.titleKey),
+                                    systemImage: layout.iconName,
+                                    isSelected: layout == currentLayout
+                                )
+                            }
+                        },
+                        accessibilityLabel: PPMarketplaceText.localized(store.layout.titleKey),
+                        accessibilityValue: PPMarketplaceText.localized(store.layout.titleKey),
+                        accessibilityIdentifier: "pp.marketplace.layout",
+                        onPresentationChange: { isPresented in
+                            updatePresentedMenu(id: "layout", isPresented: isPresented)
+                        },
+                        onSelect: { item in
+                            guard let rawValue = Int(item.id),
+                                  let layout = PPMarketplaceLayout(rawValue: rawValue) else {
+                                return
+                            }
+                            store.selectLayout(layout)
+                        }
+                    ) {
                         PPMarketplaceRefinementLabel(
                             icon: store.layout.iconName,
                             title: PPMarketplaceText.localized(store.layout.titleKey),
                             selected: false,
-                            isMenuPresented: store.activeQuickFilterMenuID == "layout",
+                            isMenuPresented: presentedMenuID == "layout",
                             accent: Color(uiColor: store.accentColor)
                         )
                     }
-                    .buttonStyle(PPMarketplacePressStyle(reduceMotion: interactionMotionIsDisabled))
                     .disabled(store.isReplacingContext)
-                    .accessibilityLabel(PPMarketplaceText.localized(store.layout.titleKey))
-                    .accessibilityValue(PPMarketplaceText.localized(store.layout.titleKey))
-                    .accessibilityIdentifier("pp.marketplace.layout")
-                    .anchorPreference(
-                        key: PPMarketplaceQuickFilterAnchorKey.self,
-                        value: .bounds
-                    ) { ["layout": $0] }
                     .id("refinement-layout")
                 }
                 .id("refinement-section-\(store.currentSection.rawValue)")
@@ -2584,29 +1943,61 @@ struct PPMarketplaceCurrentDock: View {
 
     private func quickFilterButton(group: PPFilterGroup) -> some View {
         let filterID = group.filterID
-        let menuIsPresented = store.activeQuickFilterMenuID == filterID
+        let fallbackIcon = group.chipIconName ?? "slider.horizontal.3"
 
-        return Button {
-            store.toggleQuickFilterMenu(for: filterID)
-        } label: {
+        return PPMenuHelper(
+            items: {
+                let liveGroup = store.currentFilterState.groups.first(where: { $0.filterID == filterID })
+                let selectedValue = liveGroup?.selectedValue ?? group.selectedValue
+                let resolvedFallback = liveGroup?.chipIconName ?? fallbackIcon
+                return store.quickFilterOptions(for: filterID).map { option in
+                    let iconName: String
+                    if let optionIcon = option.iconName, !optionIcon.isEmpty {
+                        iconName = optionIcon
+                    } else {
+                        iconName = resolvedFallback
+                    }
+                    return PPMenuHelperItem(
+                        id: String(option.value),
+                        title: option.title,
+                        systemImage: iconName,
+                        isSelected: option.value == selectedValue
+                    )
+                }
+            },
+            accessibilityLabel: group.title,
+            accessibilityValue: filterChipTitle(group),
+            accessibilityIdentifier: "pp.marketplace.filter.\(filterID)",
+            onPresentationChange: { isPresented in
+                updatePresentedMenu(id: filterID, isPresented: isPresented)
+            },
+            onSelect: { item in
+                guard let value = Int(item.id) else { return }
+                store.applyQuickFilter(groupID: filterID, value: value)
+            }
+        ) {
             PPMarketplaceRefinementLabel(
                 icon: activeIconName(for: group),
                 title: filterChipTitle(group),
                 selected: group.isActive(),
-                isMenuPresented: menuIsPresented,
+                isMenuPresented: presentedMenuID == filterID,
                 accent: Color(uiColor: store.accentColor)
             )
         }
-        .buttonStyle(PPMarketplacePressStyle(reduceMotion: interactionMotionIsDisabled))
         .disabled(store.isReplacingContext)
-        .accessibilityLabel(group.title)
-        .accessibilityValue(filterChipTitle(group))
-        .accessibilityIdentifier("pp.marketplace.filter.\(filterID)")
-        .anchorPreference(
-            key: PPMarketplaceQuickFilterAnchorKey.self,
-            value: .bounds
-        ) { [filterID: $0] }
         .id(refinementRailID(for: group))
+    }
+
+    private func updatePresentedMenu(id: String, isPresented: Bool) {
+        let nextID: String? = isPresented ? id : (presentedMenuID == id ? nil : presentedMenuID)
+        guard presentedMenuID != nextID else { return }
+        if interactionMotionIsDisabled {
+            presentedMenuID = nextID
+        } else {
+            withAnimation(PPMarketplaceMenuMotion.selection) {
+                presentedMenuID = nextID
+            }
+        }
     }
 
     private var selectedProviderTitle: String {

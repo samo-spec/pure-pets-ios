@@ -1,0 +1,14 @@
+555638c0cbc4fe79f31817db4f3ce07d41fd24ec56599301a2ff35e20fc081cb  Pure Pets Users IOS/DesignArtifacts/OrderSuccessAXO-2026-12-17/prototypes/C1-wax-seal-ticket-ar-light.png
+1571f0b94e645dabf53e1f41227872aff2fb24ea5cbbfd07262fc86fefbde126  Pure Pets Users IOS/DesignArtifacts/OrderSuccessAXO-2026-12-17/prototypes/C2-editorial-ribbon-ar-light.png
+b89a2d3697b2e799ad84dedb94e59482078d9704e9184fc61614e645f5c68f14  Pure Pets Users IOS/DesignArtifacts/OrderSuccessAXO-2026-12-17/prototypes/C3-care-passport-ar-light.png
+bb267a08843e136a3821b50d386b13cb57daff540f3229ff7bdc0b25a1d38e69  Pure Pets Users IOS/DesignArtifacts/OrderSuccessAXO-2026-12-17/prototypes/C4-bento-folio-ar-light.png
+61c0a1a2ca623873c839208853ca7cad8f7ed6ca7056080f33df97181bffaa01  Pure Pets Users IOS/DesignArtifacts/OrderSuccessAXO-2026-12-17/prototypes/C5-minimal-control-ar-light.png
+001e4878743140b24bed6f1791585eadb122e5eb573c6c59b920ebf27994c80e  Pure Pets Users IOS/DesignArtifacts/OrderSuccessAXO-2026-12-17/prototypes/C6-atelier-sanctuary-ar-ax5.png
+76ad9f9d3ce0360ecec258dc8a7d4ba9a0d93c8392f769ae9349b63c3b2bda42  Pure Pets Users IOS/DesignArtifacts/OrderSuccessAXO-2026-12-17/prototypes/C6-atelier-sanctuary-ar-copied.png
+1a65131af6f57f9f776a77008c21ed5a5b07c11f049f4a9844f74d1f04e5fbde  Pure Pets Users IOS/DesignArtifacts/OrderSuccessAXO-2026-12-17/prototypes/C6-atelier-sanctuary-ar-dark.png
+a6d1ea1c05e742befcfef7467110707f37135a9da8bc274386dcaa7e7bdf41b2  Pure Pets Users IOS/DesignArtifacts/OrderSuccessAXO-2026-12-17/prototypes/C6-atelier-sanctuary-ar-light.png
+d471ba5f043cc370f9363852116cbfccfe06a7762f6c2c3d8ddeea724e706e00  Pure Pets Users IOS/DesignArtifacts/OrderSuccessAXO-2026-12-17/prototypes/C6-atelier-sanctuary-en-light.png
+5d1556339bff19c37afc7d2b0bfbc1fc3b54c9eaeac67f843c86cd0788d0eaa7  Pure Pets Users IOS/DesignArtifacts/OrderSuccessAXO-2026-12-17/prototypes/C6-v2-ar-copied.png
+8fd4239c9b5568e338c3b662590f13592c842fab49a23ff0e8b16e6500f43967  Pure Pets Users IOS/DesignArtifacts/OrderSuccessAXO-2026-12-17/prototypes/C6-v2-ar-dark.png
+248717252e4fcfbb7f4255dab6cda76dd029e18b227f2aea3dbe5650a7d07725  Pure Pets Users IOS/DesignArtifacts/OrderSuccessAXO-2026-12-17/prototypes/C6-v2-ar-light.png
+0332320420a87e53af88c8d5744cf4f23ccb5df9c4e58182ee1562a079f51f9f  Pure Pets Users IOS/DesignArtifacts/OrderSuccessAXO-2026-12-17/prototypes/C6-v2-en-light-paid.png

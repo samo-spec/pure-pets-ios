@@ -255,6 +255,18 @@ struct PPMenuCardButtonStyle: ButtonStyle {
     }
 }
 
+private struct PPMenuActionTrayCellPressStyle: ButtonStyle {
+    let accent: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? accent.opacity(0.08) : Color.clear)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.985 : 1.0)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: configuration.isPressed)
+    }
+}
+
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // MARK: - 5. SHARED COMPONENTS
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -1368,6 +1380,7 @@ struct PPUserMenuPhoneView: View {
     @ObservedObject var state: PPUserMenuState
     let onAction: (PPUserMenuActionType) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.layoutDirection) private var layoutDirection
 
@@ -1506,10 +1519,12 @@ struct PPUserMenuPhoneView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    // Compact account actions are separated from identity so the profile entry no longer
-    // consumes the entire top half of the menu. Each route remains owned by the existing delegate.
+    // Unified three-compartment account action tray matching the Admin Command Center
+    // 3-column tray pattern: full-height hairline dividers, tinted squircle icon badges,
+    // centered titles, bottom semantic accent bars, and compartment press feedback.
     private var profileActionRail: some View {
-        Group {
+        let trayCorner = PPMenuPhoneSurfaceTokens.card
+        return Group {
             if usesStackedLayout {
                 VStack(spacing: 0) { profileShortcutButtons(stacked: true) }
             } else if #available(iOS 16.0, *) {
@@ -1519,28 +1534,43 @@ struct PPUserMenuPhoneView: View {
                     VStack(spacing: 0) { profileShortcutButtons(stacked: true) }
                 }
             } else {
-                VStack(spacing: 0) { profileShortcutButtons(stacked: true) }
+                HStack(spacing: 0) { profileShortcutButtons(stacked: false) }
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.horizontal, PPSpace.sm)
-        .background {
-            RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.card, style: .continuous)
-                .fill(Color.ppMenuCardSurface)
-                .overlay {
-                    RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.card, style: .continuous)
-                        .stroke(Color.ppSurfaceBorder.opacity(contrast == .increased ? 1 : 0.72), lineWidth: 1)
-                }
+        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: trayCorner, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: trayCorner, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: trayCorner, style: .continuous)
+                .strokeBorder(
+                    contrast == .increased ? Color.ppTextPrimary.opacity(0.45) : Color.ppSurfaceBorder.opacity(0.65),
+                    lineWidth: contrast == .increased ? 1.2 : 0.8
+                )
+                .allowsHitTesting(false)
         }
+        .shadow(
+            color: Color.black.opacity(colorScheme == .dark || contrast == .increased ? 0 : 0.045),
+            radius: 14,
+            x: 0,
+            y: 5
+        )
         .padding(.horizontal, PPMenuPhoneSurfaceTokens.horizontal)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("menu.hero.actionTray")
     }
 
     @ViewBuilder
     private func profileShortcutSeparator(stacked: Bool) -> some View {
+        let hairlineColor = Color.ppSurfaceBorder.opacity(contrast == .increased ? 1 : 0.65)
         if stacked {
-            Divider().padding(.horizontal, PPSpace.sm)
+            Rectangle()
+                .fill(hairlineColor)
+                .frame(height: 0.75)
+                .accessibilityHidden(true)
         } else {
-            Rectangle().fill(Color.ppSurfaceBorder.opacity(contrast == .increased ? 1 : 0.65))
-                .frame(width: 1, height: 36)
+            Rectangle()
+                .fill(hairlineColor)
+                .frame(width: 0.75)
                 .accessibilityHidden(true)
         }
     }
@@ -1584,45 +1614,75 @@ struct PPUserMenuPhoneView: View {
         stacked: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        let glyph = Image(systemName: symbol)
-            .font(.system(size: 22, weight: .medium))
-            .foregroundStyle(tint)
-            .frame(height: 28)
+        let iconPlate = Image(systemName: symbol)
+            .font(.system(size: 19, weight: .semibold))
+            .symbolRenderingMode(.monochrome)
+            .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : tint)
+            .frame(width: 42, height: 42)
+            .background(
+                tint.opacity(colorScheme == .dark ? 0.18 : 0.12),
+                in: RoundedRectangle(cornerRadius: 13, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(
+                        tint.opacity(contrast == .increased ? 0.65 : (colorScheme == .dark ? 0.28 : 0.16)),
+                        lineWidth: 0.75
+                    )
+                    .allowsHitTesting(false)
+            }
             .accessibilityHidden(true)
-        let label = Text(verbatim: title)
-            .font(PPUserMenuFont.bold(size: 13, relativeTo: .footnote))
-            .foregroundStyle(Color.ppTextPrimary)
-            .fixedSize(horizontal: false, vertical: true)
+
+        let accentBar = Capsule()
+            .fill(tint.opacity(contrast == .increased ? 1.0 : 0.85))
+            .frame(width: stacked ? 18 : 26, height: 3.5)
+            .accessibilityHidden(true)
+
         return Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             action()
         } label: {
             Group {
                 if stacked {
-                    HStack(spacing: PPSpace.md) {
-                        glyph.frame(width: 30)
-                        label
-                        Spacer(minLength: PPSpace.xs)
+                    HStack(alignment: .center, spacing: 12) {
+                        iconPlate
+                        Text(verbatim: title)
+                            .font(PPUserMenuFont.bold(size: 15.5, relativeTo: .callout))
+                            .foregroundStyle(Color.ppTextPrimary)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        accentBar
                         Image(systemName: "chevron.forward")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(Color.ppTextSecondary)
                             .accessibilityHidden(true)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
                 } else {
-                    VStack(spacing: PPSpace.xs) {
-                        glyph
-                        label.multilineTextAlignment(.center)
-                            .frame(minHeight: 34, alignment: .top)
-                            .offset(y: PPSpace.xs)
+                    VStack(alignment: .center, spacing: 8) {
+                        iconPlate
+                        Text(verbatim: title)
+                            .font(PPUserMenuFont.bold(size: 13.5, relativeTo: .footnote))
+                            .foregroundStyle(Color.ppTextPrimary)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.84)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 2)
+                        accentBar
                     }
-                    .frame(minWidth: 66, maxWidth: .infinity, minHeight: 76)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 16)
+                    .frame(minWidth: 76, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
             }
-            .padding(.horizontal, PPSpace.xs)
             .contentShape(Rectangle())
         }
-        .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.98))
+        .buttonStyle(PPMenuActionTrayCellPressStyle(accent: tint))
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityHint(loc("profile_overview_open_hint"))
         .accessibilityIdentifier(identifier)

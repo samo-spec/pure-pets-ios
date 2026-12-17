@@ -773,6 +773,7 @@
 		F2D2BC682EB7182B000A13D1 /* PPSelectPaymentVC.m in Sources */ = {isa = PBXBuildFile; fileRef = F2D2BC672EB71813000A13D1 /* PPSelectPaymentVC.m */; };
 		F2D3FD993016601F003279B3 /* AnimatedAddToCartButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2D3FD983016601F003279B3 /* AnimatedAddToCartButton.swift */; };
 		F2D3FD9B3016601F003279B3 /* PPAddToCartSuccessToast.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2D3FD9A3016601F003279B3 /* PPAddToCartSuccessToast.swift */; };
+		A17E00023016601F003279B3 /* PPMenuHelperSwiftUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A17E00013016601F003279B3 /* PPMenuHelperSwiftUI.swift */; };
 		F2D44D202F3D611200999337 /* map_dark_style.json in Resources */ = {isa = PBXBuildFile; fileRef = F2D44D1F2F3D611200999337 /* map_dark_style.json */; };
 		F2D4BC832F985D7500651473 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = F2D0C5E62C4BE1BB0023CE53 /* LaunchScreen.storyboard */; };
 		F2D5A8E22F970001009B6001 /* FullScreenImageViewerController.m in Sources */ = {isa = PBXBuildFile; fileRef = F2D5A8E12F970001009B6001 /* FullScreenImageViewerController.m */; };
@@ -2275,6 +2276,7 @@
 		F2D2BC672EB71813000A13D1 /* PPSelectPaymentVC.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PPSelectPaymentVC.m; sourceTree = "<group>"; };
 		F2D3FD983016601F003279B3 /* AnimatedAddToCartButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnimatedAddToCartButton.swift; sourceTree = "<group>"; };
 		F2D3FD9A3016601F003279B3 /* PPAddToCartSuccessToast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPAddToCartSuccessToast.swift; sourceTree = "<group>"; };
+		A17E00013016601F003279B3 /* PPMenuHelperSwiftUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPMenuHelperSwiftUI.swift; sourceTree = "<group>"; };
 		F2D44D1F2F3D611200999337 /* map_dark_style.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = map_dark_style.json; sourceTree = "<group>"; };
 		F2D5A7B42F95C0A1009B6001 /* PPHomePresentationTokens.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PPHomePresentationTokens.h; sourceTree = "<group>"; };
 		F2D5A7B52F95C0A1009B6001 /* PPMainKindsCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPMainKindsCell.swift; sourceTree = "<group>"; };
@@ -4084,6 +4086,7 @@
 				F281B46D2FCB6735009118F2 /* PPDiscountBadge.m */,
 				F281B46E2FCB6735009118F2 /* PPMenuHelper.h */,
 				F281B46F2FCB6735009118F2 /* PPMenuHelper.m */,
+				A17E00013016601F003279B3 /* PPMenuHelperSwiftUI.swift */,
 				F281B4702FCB6735009118F2 /* PPModrenSegmrnted.h */,
 				F281B4712FCB6735009118F2 /* PPModrenSegmrnted.m */,
 				F281B4742FCB6735009118F2 /* PPRatingView.h */,
@@ -6093,6 +6096,7 @@
 				F20E9DAA2CF32E5300B810EB /* selectUserVC.m in Sources */,
 				F2D3FD993016601F003279B3 /* AnimatedAddToCartButton.swift in Sources */,
 				F2D3FD9B3016601F003279B3 /* PPAddToCartSuccessToast.swift in Sources */,
+				A17E00023016601F003279B3 /* PPMenuHelperSwiftUI.swift in Sources */,
 				F20E9D6C2CF3193B00B810EB /* EmptyDataManager.m in Sources */,
 				F28CB3812E4C671C009DD547 /* AdoptPetModel.m in Sources */,
 				F29F01D52D0D08FD00FF2180 /* PKYStepper.m in Sources */,

@@ -729,6 +729,20 @@ struct HomeView: View {
         PPHomeHeroFlags.UseHeroV2 && store.state.config.useLivingCompanion && plan.containsModule(rawID: 0)
     }
 
+    private var livingCompanionGreetingName: String? {
+        guard store.state.isUserLoggedIn,
+              let user = UserManager.shared().currentUser else { return nil }
+        let explicitFirst = ((user.value(forKey: "FirstName") as? String) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if !explicitFirst.isEmpty {
+            return HomeModelAdapter.isolated(explicitFirst)
+        }
+        let best = user.ppBestDisplayName().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !best.isEmpty, !best.contains("@") else { return nil }
+        let firstToken = best.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? best
+        return firstToken.isEmpty ? nil : HomeModelAdapter.isolated(firstToken)
+    }
+
     /// Section 0 retains Console visibility/order, but its task no longer rotates.
     private var livingCompanionIndex: some View {
         let state = store.state
@@ -739,6 +753,7 @@ struct HomeView: View {
             plan: store.livingCompanionPlan(reminderTiming: reminder?.timing),
             signedIn: state.isUserLoggedIn,
             hasPet: petID != nil,
+            greetingUserName: petID == nil ? livingCompanionGreetingName : nil,
             discoveryPetName: state.isUserLoggedIn ? store.personalizedPetName : nil,
             reminderPetName: state.isUserLoggedIn ? store.selectedPriorityPet.flatMap {
                 let name = $0.name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -750,10 +765,12 @@ struct HomeView: View {
             reminderDetail: reminder?.detail,
             order: state.isUserLoggedIn ? state.featuredOrder : nil,
             cartCount: state.isUserLoggedIn ? state.cartCount : 0,
+            location: state.location,
             allowsOrderMotion: isInitialPresentationReady && !verticalScrollActive && presentedOrder == nil,
             onSelect: { action in
                 store.performLivingCompanionAction(action, petID: petID, orderID: orderID, categoryID: state.selectedMainKindID)
             },
+            onLocationTap: store.locationTapped,
             identity: {
                 HomeCompanionIdentity(
                     pets: state.isUserLoggedIn ? state.pets : [],
@@ -2720,49 +2737,6 @@ private struct HomeSelectedCarousel<Content: View>: View {
 
 // MARK: - ORION Living Companion
 
-/// The action rail joins the hero with a tighter upper edge and the hero's
-/// exact lower corner radius. Custom geometry keeps this available on iOS 15.
-private struct HomeQuickActionRailShape: Shape {
-    let topRadius: CGFloat
-    let bottomRadius: CGFloat
-
-    func path(in rect: CGRect) -> Path {
-        let limit = min(rect.width, rect.height) / 2
-        let top = min(max(0, topRadius), limit)
-        let bottom = min(max(0, bottomRadius), limit)
-        let curve: CGFloat = 0.55228475
-        var path = Path()
-
-        path.move(to: CGPoint(x: rect.minX + top, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX - top, y: rect.minY))
-        path.addCurve(
-            to: CGPoint(x: rect.maxX, y: rect.minY + top),
-            control1: CGPoint(x: rect.maxX - top + top * curve, y: rect.minY),
-            control2: CGPoint(x: rect.maxX, y: rect.minY + top - top * curve)
-        )
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - bottom))
-        path.addCurve(
-            to: CGPoint(x: rect.maxX - bottom, y: rect.maxY),
-            control1: CGPoint(x: rect.maxX, y: rect.maxY - bottom + bottom * curve),
-            control2: CGPoint(x: rect.maxX - bottom + bottom * curve, y: rect.maxY)
-        )
-        path.addLine(to: CGPoint(x: rect.minX + bottom, y: rect.maxY))
-        path.addCurve(
-            to: CGPoint(x: rect.minX, y: rect.maxY - bottom),
-            control1: CGPoint(x: rect.minX + bottom - bottom * curve, y: rect.maxY),
-            control2: CGPoint(x: rect.minX, y: rect.maxY - bottom + bottom * curve)
-        )
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + top))
-        path.addCurve(
-            to: CGPoint(x: rect.minX + top, y: rect.minY),
-            control1: CGPoint(x: rect.minX, y: rect.minY + top - top * curve),
-            control2: CGPoint(x: rect.minX + top - top * curve, y: rect.minY)
-        )
-        path.closeSubpath()
-        return path
-    }
-}
-
 /// The existing Home hero's configured position and identity remain unchanged.
 /// One stable, non-rotating decision surface presents real, source-owned facts.
 @available(iOS 15.0, *)
@@ -2770,6 +2744,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
     let plan: HomeLivingCompanionPlan
     let signedIn: Bool
     let hasPet: Bool
+    let greetingUserName: String?
     let discoveryPetName: String?
     let reminderPetName: String?
     let discoveryCategoryTitle: String?
@@ -2778,15 +2753,16 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
     let reminderDetail: String?
     let order: HomeOrderModel?
     let cartCount: Int
+    let location: HomeLocationModel
     let allowsOrderMotion: Bool
     let onSelect: (HomeLivingCompanionAction) -> Void
+    let onLocationTap: () -> Void
     let identity: () -> Identity
     let scopeLine: () -> ScopeLine
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
@@ -2820,10 +2796,15 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                 identity()
                     .padding(.horizontal, PPSpace.base)
                     .padding(.vertical, 6)
+            } else {
+                gentleGreeting
+                    .padding(.horizontal, PPSpace.base)
+                    .padding(.top, PPSpace.md)
+                    .padding(.bottom, PPSpace.sm)
             }
 
             primaryAction
-                .padding(.top, hasPet ? 0 : primaryPanelInset)
+                .padding(.top, 0)
                 .onAppear {
                     orbitApplicationActive = UIApplication.shared.applicationState == .active
                     orbitVisible = true
@@ -2855,7 +2836,6 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
 
             discoveryDeck
                 .padding(.top, PPSpace.xs)
-                .padding(.bottom, PPSpace.sm)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.ppSurface)
@@ -2870,46 +2850,228 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         .accessibilityIdentifier("home.livingCompanion")
     }
 
-    /// Resolve the existing brand palette against the actual SwiftUI appearance
-    /// on every render, including the first frame before any pet data arrives.
-    /// No category-switch animation or delayed palette state owns this color.
+    /// Matches Admin Home POS "Today's Gross Sales" (`registerLedger`):
+    /// elevated porcelain surface (`Color.ppElevatedSurface`) overlaid with a
+    /// soft diagonal brand blush gradient (`Color.ppAccentText.opacity(0.09)` → `.clear`).
     private var primaryFill: Color {
-        Color(uiColor: resolvedPrimaryBrandColor)
+        Color.ppElevatedSurface
     }
 
-    private var resolvedPrimaryBrandColor: UIColor {
-        let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
-        return UIColor.ppPrimaryDarker.resolvedColor(with: traits)
+    private var primaryInk: Color {
+        Color.ppTextPrimary
     }
 
-    private var primaryInk: Color { .white }
+    private var primaryAccentInk: Color {
+        contrast == .increased ? Color.ppTextPrimary : Color.ppAccentText
+    }
 
     private var primaryPanelBorder: Color {
-        primaryInk.opacity(contrast == .increased ? 0.92 : 0.22)
+        if contrast == .increased {
+            return Color.ppTextPrimary.opacity(0.62)
+        }
+        return scheme == .dark
+            ? Color.ppSurfaceBorder.opacity(0.45)
+            : Color.ppAccentText.opacity(0.06)
+    }
+
+    private var greetingLocationTitle: String {
+        let trimmed = location.areaName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            return HomeModelAdapter.isolated(trimmed)
+        }
+        switch location.presentation {
+        case .loading:
+            return copy("home_pulse_location_loading", "Locating…")
+        case .denied, .restricted:
+            return copy("home_pulse_location_denied", "Choose manually")
+        case .failed:
+            return copy("home_pulse_location_failed", "Location unavailable")
+        case .notDetermined, .ready:
+            return copy("home_pulse_choose_area", "Choose area")
+        }
+    }
+
+    private var greetingLocationSymbol: String {
+        switch location.presentation {
+        case .loading:
+            return "location.circle"
+        case .denied, .restricted:
+            return "location.slash.fill"
+        case .failed:
+            return "exclamationmark.triangle.fill"
+        case .notDetermined, .ready:
+            return location.isManual ? "mappin.circle.fill" : "location.fill"
+        }
+    }
+
+    private var gentleGreeting: some View {
+        let hour = Calendar.current.component(.hour, from: Date())
+        let symbol: String
+        let titleText: String
+        if (5..<12).contains(hour) {
+            symbol = "sun.horizon.fill"
+            if let name = greetingUserName, signedIn {
+                titleText = String(format: copy("home_living_greeting_morning_name", "Good morning, %@"), name)
+            } else {
+                titleText = copy("home_living_greeting_morning", "Good morning")
+            }
+        } else if (12..<17).contains(hour) {
+            symbol = "sun.max.fill"
+            if let name = greetingUserName, signedIn {
+                titleText = String(format: copy("home_living_greeting_afternoon_name", "Good afternoon, %@"), name)
+            } else {
+                titleText = copy("home_living_greeting_afternoon", "Good afternoon")
+            }
+        } else {
+            symbol = "moon.stars.fill"
+            if let name = greetingUserName, signedIn {
+                titleText = String(format: copy("home_living_greeting_evening_name", "Good evening, %@"), name)
+            } else {
+                titleText = copy("home_living_greeting_evening", "Good evening")
+            }
+        }
+        let subtitleText = signedIn
+            ? copy("home_living_greeting_signed_subtitle", "Glad to have you on Pure Pets")
+            : copy("home_living_greeting_guest_subtitle", "Welcome to Pure Pets")
+        let glyphInk = contrast == .increased ? Color.ppTextPrimary : Color.ppAccentText
+
+        let identityBlock = HStack(alignment: .center, spacing: PPSpace.sm) {
+            if typeSize < .xxLarge {
+                Image(systemName: symbol)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(glyphInk)
+                    .frame(width: 34, height: 34)
+                    .background(
+                        Color.ppAccentText.opacity(contrast == .increased ? 0.18 : 0.10),
+                        in: Circle()
+                    )
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: PPSpace.xxs) {
+                Text(verbatim: titleText)
+                    .font(HomeFont.bold(18))
+                    .foregroundStyle(Color.ppTextPrimary)
+                Text(verbatim: subtitleText)
+                    .font(HomeFont.medium(14))
+                    .foregroundStyle(secondaryInk)
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+
+        return Group {
+            if typeSize >= .xxLarge {
+                VStack(alignment: .leading, spacing: PPSpace.sm) {
+                    identityBlock
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    greetingLocationControl(stacked: true)
+                }
+            } else if #available(iOS 16.0, *) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .center, spacing: PPSpace.sm) {
+                        identityBlock.fixedSize()
+                        Spacer(minLength: PPSpace.xs)
+                        greetingLocationControl(stacked: false).fixedSize()
+                    }
+                    HStack(alignment: .center, spacing: PPSpace.sm) {
+                        identityBlock
+                            .layoutPriority(1)
+                        Spacer(minLength: PPSpace.xs)
+                        greetingLocationControl(stacked: false)
+                            .frame(minWidth: 96, alignment: .trailing)
+                    }
+                    VStack(alignment: .leading, spacing: PPSpace.xs) {
+                        identityBlock
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        greetingLocationControl(stacked: true)
+                    }
+                }
+            } else {
+                HStack(alignment: .center, spacing: PPSpace.sm) {
+                    identityBlock
+                        .layoutPriority(1)
+                    Spacer(minLength: PPSpace.xs)
+                    greetingLocationControl(stacked: false)
+                        .frame(minWidth: 96, alignment: .trailing)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("home.hero.gentleGreeting")
+    }
+
+    private func greetingLocationControl(stacked: Bool) -> some View {
+        let areaTitle = greetingLocationTitle
+        let areaLabel = copy("home_pulse_location_label", "Area")
+        let areaHint = copy("home_location_sheet_subtitle", "Choose the area used to find pets, stores and services near you.")
+        let glyphInk = contrast == .increased ? Color.ppTextPrimary : Color.ppAccentText
+
+        return Button(action: onLocationTap) {
+            HStack(spacing: PPSpace.xs) {
+                Image(systemName: greetingLocationSymbol)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(glyphInk)
+                    .accessibilityHidden(true)
+
+                Text(verbatim: areaTitle)
+                    .font(HomeFont.semiBold(14))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .lineLimit(stacked ? nil : 1)
+                    .truncationMode(.tail)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: stacked)
+
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(secondaryInk)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, PPSpace.sm + 2)
+            .padding(.vertical, 7)
+            .frame(minHeight: 34)
+            .background(Color.ppSecondarySurface, in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(
+                    HomeVisualTokens.cardBorder(colorScheme: scheme, contrast: contrast),
+                    lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast)
+                )
+            }
+            .frame(
+                minWidth: HomeVisualTokens.minimumTouchTarget,
+                minHeight: HomeVisualTokens.minimumTouchTarget,
+                alignment: stacked ? .leading : .trailing
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HomeCardPressStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: [areaLabel, areaTitle].joined(separator: ", ")))
+        .accessibilityHint(Text(verbatim: areaHint))
+        .accessibilityIdentifier("home.hero.greetingLocation")
     }
 
     private var primaryPanelShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
+        RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner, style: .continuous)
     }
 
-    // Keep the red panel clearly nested within the hero's outer surface.
+    // Keep the middle panel clearly nested within the hero's outer surface.
     // The inset stays external to the clipping shape so the panel remains a
     // single clean continuous surface with no internal geometry changes.
     private let primaryPanelInset: CGFloat = PPSpace.md
 
-    /// An opaque, deterministic gradient. It never shares a timeline or an
-    /// entrance/pet-selection animation transaction with the emblem.
+    /// Matches Admin Home POS `registerLedger`: opaque elevated surface overlaid
+    /// with a soft directional topLeading-to-bottomTrailing brand blush wash.
+    /// SwiftUI mirrors `.topLeading`/`.bottomTrailing` automatically for RTL/LTR.
     private var primaryPanelBackground: some View {
-        let rtl = layoutDirection == .rightToLeft
-        let readingEdge = UnitPoint(x: rtl ? 1 : 0, y: 0)
-        let emblemEdge = UnitPoint(x: rtl ? 0 : 1, y: 0.5)
-        return ZStack {
+        ZStack {
             primaryFill
             if contrast != .increased {
                 LinearGradient(
-                    colors: [primaryShade(0.78), primaryShade(0.96), primaryShade(1.07)],
-                    startPoint: readingEdge,
-                    endPoint: emblemEdge
+                    colors: [Color.ppAccentText.opacity(0.09), .clear],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
                 )
             }
         }
@@ -2919,19 +3081,10 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         .accessibilityHidden(true)
     }
 
-    private func primaryShade(_ multiplier: CGFloat) -> Color {
-        var red: CGFloat = 0
-        var green: CGFloat = 0
-        var blue: CGFloat = 0
-        var alpha: CGFloat = 0
-        guard resolvedPrimaryBrandColor.getRed(&red, green: &green, blue: &blue, alpha: &alpha) else {
-            return primaryFill
-        }
-        return Color(red: Double(red * multiplier), green: Double(green * multiplier),
-                     blue: Double(blue * multiplier))
-    }
+    private let primaryEmblemSide: CGFloat = 58
+    private let primaryEmblemCorner: CGFloat = 18
 
-    /// This halo is measured from the actual circular icon, not from guessed
+    /// This halo is measured from the actual emblem plate, not from guessed
     /// panel coordinates. Only this small decorative region is time-driven.
     @ViewBuilder
     private var primaryEmblemHalo: some View {
@@ -2948,24 +3101,37 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
     }
 
     private func primaryHaloRings(phase: Double?) -> some View {
-        Canvas { context, size in
+        let isDark = scheme == .dark
+        return Canvas { context, size in
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
             let wave = phase.map {
                 (1 - cos($0 * 2 * Double.pi)) * 0.5
             } ?? 0.35
-            let radius = CGFloat(44 + wave * 3) * 1.65
-            let bounds = CGRect(x: center.x - radius, y: center.y - radius,
-                                width: radius * 2, height: radius * 2)
-            // Match the emblem plate without stacking two translucent fills
-            // over the center icon.
-            var plate = Path(ellipseIn: bounds)
-            plate.addEllipse(in: CGRect(x: center.x - 30, y: center.y - 30,
-                                        width: 60, height: 60))
-            context.fill(plate, with: .color(primaryEmblemPlateFill.opacity(0.65)),
-                         style: FillStyle(eoFill: true))
-            let opacity = (0.30 + wave * 0.13) * 0.65
-            context.stroke(Path(ellipseIn: bounds),
-                           with: .color(.white.opacity(opacity)), lineWidth: 1.15)
+            let outerSide = CGFloat(82 + wave * 6) * 1.55
+            let bounds = CGRect(
+                x: center.x - outerSide / 2,
+                y: center.y - outerSide / 2,
+                width: outerSide,
+                height: outerSide
+            )
+            let innerBounds = CGRect(
+                x: center.x - primaryEmblemSide / 2,
+                y: center.y - primaryEmblemSide / 2,
+                width: primaryEmblemSide,
+                height: primaryEmblemSide
+            )
+            var aura = Path(ellipseIn: bounds)
+            aura.addRoundedRect(
+                in: innerBounds,
+                cornerSize: CGSize(width: primaryEmblemCorner, height: primaryEmblemCorner),
+                style: .continuous
+            )
+            let fillOpacity = (isDark ? 0.08 : 0.04) + wave * (isDark ? 0.03 : 0.02)
+            context.fill(
+                aura,
+                with: .color(Color.ppAccentText.opacity(fillOpacity)),
+                style: FillStyle(eoFill: true)
+            )
         }
         .frame(width: 162, height: 162)
         .allowsHitTesting(false)
@@ -2992,9 +3158,11 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                     HStack(alignment: .top, spacing: PPSpace.xs) {
                         Image(systemName: "shippingbox")
                             .font(.subheadline.weight(.medium))
+                            .foregroundStyle(primaryAccentInk)
                             .accessibilityHidden(true)
                         Text(verbatim: [orderLabel, reference].compactMap { $0 }.joined(separator: "  ·  "))
                             .font(HomeFont.medium(15))
+                            .foregroundStyle(secondaryInk)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                     }
@@ -3024,10 +3192,10 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                         statusTitle: order.statusTitle,
                         statusHint: order.statusHint,
                         fallbackStatusSymbol: order.symbol,
-                        accent: primaryFill,
+                        accent: Color.ppSurface,
                         isRightToLeft: Language.isRTL(),
                         presentation: .companion,
-                        companionForeground: primaryInk,
+                        companionForeground: primaryAccentInk,
                         showsFooter: false,
                         animatesContinuously: allowsOrderMotion
                     )
@@ -3042,6 +3210,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                             if let stage {
                                 Text(verbatim: stage)
                                     .font(HomeFont.footnote())
+                                    .foregroundStyle(secondaryInk)
                             }
                             primaryRouteLabel(actionTitle, action: action)
                         }
@@ -3052,6 +3221,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                             if let stage {
                                 Text(verbatim: stage)
                                     .font(HomeFont.footnote())
+                                    .foregroundStyle(secondaryInk)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
@@ -3093,6 +3263,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                 .font(.subheadline.weight(.semibold))
                 .accessibilityHidden(true)
         }
+        .foregroundStyle(primaryAccentInk)
     }
 
     // The store exposes a name only for a valid, explicitly matching pet
@@ -3114,32 +3285,43 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         VStack(alignment: .leading, spacing: PPSpace.xxs) {
             Text(verbatim: headline)
                 .font(HomeFont.bold(isOrder ? 25 : 23))
+                .foregroundStyle(primaryInk)
                 .modifier(HomePassportStatusTransition(value: headline, enabled: statusMotionAllowed && isOrder))
             if let explanation, !explanation.isEmpty {
                 Text(verbatim: explanation)
                     .font(HomeFont.callout())
-                    .foregroundStyle(primaryInk.opacity(0.94))
+                    .foregroundStyle(secondaryInk)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
     }
 
     private var primaryEmblemPlateFill: Color {
-        primaryInk.opacity(contrast == .increased ? 0.22 : 0.12)
+        Color.ppSurface
     }
 
     private func primaryEmblem(_ action: HomeLivingCompanionAction) -> some View {
         let icon = action == .stores && discoveryPetName != nil ? discoveryCategorySymbol : symbol(action)
+        let emblemShape = RoundedRectangle(cornerRadius: primaryEmblemCorner, style: .continuous)
         return ZStack {
-            Circle()
+            emblemShape
                 .fill(primaryEmblemPlateFill)
-            Circle()
-                .strokeBorder(primaryInk.opacity(contrast == .increased ? 0.85 : 0.27), lineWidth: 1)
+            emblemShape
+                .strokeBorder(
+                    primaryAccentInk.opacity(contrast == .increased ? 0.85 : (scheme == .dark ? 0.22 : 0.10)),
+                    lineWidth: contrast == .increased ? 1.5 : 0.75
+                )
             Image(systemName: icon)
-                .font(.system(size: 29, weight: .medium))
-                .foregroundStyle(primaryInk)
+                .font(.system(size: 26, weight: .medium))
+                .foregroundStyle(primaryAccentInk)
         }
-        .frame(width: 60, height: 60)
+        .frame(width: primaryEmblemSide, height: primaryEmblemSide)
+        .shadow(
+            color: Color.ppAccentText.opacity(scheme == .dark || contrast == .increased ? 0 : 0.07),
+            radius: 10,
+            x: 0,
+            y: 4
+        )
         .background { primaryEmblemHalo }
         // Keep the original layout footprint; the larger halo overflows behind
         // the content and is clipped by the existing primaryPanelShape.
@@ -3240,16 +3422,18 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                 }
             }
             .padding(.horizontal, PPSpace.base)
+            .padding(.bottom, PPSpace.sm)
         } else {
             VStack(spacing: PPSpace.sm) {
                 if hasCompanionPass {
                     discoveryLink(.pets, stacked: true, featured: true)
                         .padding(.horizontal, PPSpace.base)
+                        .padding(.bottom, marketplace.isEmpty ? PPSpace.sm : 0)
                 }
                 if marketplace.count == 3, typeSize < .xxLarge {
                     discoveryQuickActionRail(marketplace)
-                        // Match the hero's side margins to its lower breathing room.
-                        .padding(.horizontal, PPSpace.sm)
+                        .padding(.horizontal, primaryPanelInset)
+                        .padding(.bottom, primaryPanelInset)
                 } else if !marketplace.isEmpty {
                     HStack(alignment: .top, spacing: PPSpace.sm) {
                         ForEach(marketplace) { action in
@@ -3257,72 +3441,140 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                         }
                     }
                     .padding(.horizontal, PPSpace.base)
+                    .padding(.bottom, PPSpace.sm)
                 }
             }
         }
     }
 
-    /// One shared action instrument, not three separate mini-cards.
-    /// Equal columns, quiet separators and category-colored icon plates make
-    /// the destinations legible without competing with the hero's primary task.
+    /// AXIOM OMEGA Luminous Rose-Porcelain Companion Tray:
+    /// A single sculpted action instrument that harmonizes with the rose-blushed
+    /// middle panel while staying clearly subordinate to the primary task.
+    /// Elevated white squircle medallions, tapered hairline dividers, three
+    /// distinct WCAG-AA+ category hues, and per-bay tactile press feedback make
+    /// every destination unmistakably interactive without boxy mini-cards.
     private func discoveryQuickActionRail(_ actions: [HomeLivingCompanionAction]) -> some View {
-        let railShape = HomeQuickActionRailShape(
-            topRadius: 8,
-            bottomRadius: HomeVisualTokens.cardCorner
+        let railShape = RoundedRectangle(
+            cornerRadius: HomeVisualTokens.quickActionCorner,
+            style: .continuous
         )
 
         return HStack(spacing: 0) {
             ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
                 if index > 0 {
-                    Rectangle()
-                        .fill(Color.ppSeparator.opacity(contrast == .increased ? 1 : 0.72))
-                        .frame(width: 1, height: 38)
-                        .padding(.horizontal, PPSpace.xxs)
-                        .accessibilityHidden(true)
+                    discoveryRailDivider
                 }
 
                 discoveryRailLink(action)
                     .frame(maxWidth: .infinity)
             }
         }
-        .padding(.horizontal, PPSpace.xs)
-        .padding(.vertical, PPSpace.xs)
-        .background {
-            railShape.fill(Color.ppSecondarySurface.opacity(scheme == .dark ? 0.72 : 0.46))
-        }
+        .padding(.horizontal, PPSpace.xs + 2)
+        .padding(.vertical, PPSpace.xs + 2)
+        .background { discoveryRailBackground(shape: railShape) }
         .clipShape(railShape)
+        .overlay {
+            railShape.strokeBorder(
+                discoveryRailBorderColor,
+                lineWidth: contrast == .increased ? 1.5 : 0.85
+            )
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("home.livingCompanion.quickActionRail")
     }
 
+    @ViewBuilder
+    private func discoveryRailBackground(shape: RoundedRectangle) -> some View {
+        if contrast == .increased {
+            shape.fill(Color.ppSecondarySurface)
+        } else {
+            ZStack {
+                LinearGradient(
+                    colors: scheme == .dark
+                        ? [Color.ppElevatedSurface, Color.ppSecondarySurface]
+                        : [Color.ppSurfaceOverlay, Color.ppWarmPorcelain],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                LinearGradient(
+                    colors: scheme == .dark
+                        ? [Color.ppAccentText.opacity(0.08), .clear]
+                        : [Color.ppSoftRose.opacity(0.45), .clear],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            }
+            .overlay(alignment: .top) {
+                if scheme != .dark {
+                    Rectangle()
+                        .fill(Color.white.opacity(0.65))
+                        .frame(height: 0.75)
+                }
+            }
+            .clipShape(shape)
+            .transaction { $0.animation = nil }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private var discoveryRailBorderColor: Color {
+        if contrast == .increased {
+            return Color.ppTextPrimary.opacity(0.62)
+        }
+        return scheme == .dark
+            ? Color.ppSurfaceBorder.opacity(0.70)
+            : Color.ppSurfaceBorder
+    }
+
+    private var discoveryRailDivider: some View {
+        let dividerColor: Color = contrast == .increased
+            ? Color.ppTextPrimary.opacity(0.55)
+            : Color.ppSurfaceBorder.opacity(scheme == .dark ? 0.85 : 0.95)
+        return LinearGradient(
+            colors: [.clear, dividerColor, .clear],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .frame(width: 1, height: 46)
+        .padding(.horizontal, PPSpace.xxs)
+        .accessibilityHidden(true)
+    }
+
+    private func railDestinationAccent(_ action: HomeLivingCompanionAction) -> Color {
+        switch action {
+        case .stores:
+            return .ppAccentText
+        case .services:
+            return scheme == .dark ? .ppCareAccent : .ppCarePrimaryAction
+        case .supplies:
+            return .ppMenuPetsAccent
+        default:
+            return destinationAccent(action)
+        }
+    }
+
     private func discoveryRailLink(_ action: HomeLivingCompanionAction) -> some View {
-        let accent = destinationAccent(action)
+        let accent = railDestinationAccent(action)
         return Button {
             onSelect(action)
         } label: {
-            VStack(spacing: PPSpace.xs) {
-                Image(systemName: symbol(action))
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : accent)
-                    .frame(width: 42, height: 42)
-                    .background {
-                        RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
-                            .fill(contrast == .increased ? Color.ppSurface : accent.opacity(0.085))
-                    }
-                    .accessibilityHidden(true)
-
-                Text(verbatim: destinationName(action))
-                    .font(HomeFont.semiBold(15))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.82)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity)
-            }
-            .frame(maxWidth: .infinity, minHeight: 76)
-            .contentShape(Rectangle())
+            Text(verbatim: destinationName(action))
+                .font(HomeFont.bold(14.5))
+                .foregroundStyle(Color.ppTextPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.84)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
         }
-        .buttonStyle(HomeCardPressStyle())
+        .buttonStyle(
+            HomeHeroRailCellPressStyle(
+                symbol: symbol(action),
+                accent: accent
+            )
+        )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: cta(action)))
         .accessibilityHint(Text(verbatim: detail(action)))
@@ -3454,6 +3706,77 @@ private struct HomePassportStatusTransition: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// Per-bay tactile press style for the Living Companion hero's bottom
+/// destination tray. Elevates each category icon onto a crisp porcelain
+/// medallion, echoes Pure Pets' signature bottom accent capsule, and
+/// illuminates only the pressed bay without continuous animation cost.
+@available(iOS 15.0, *)
+private struct HomeHeroRailCellPressStyle: ButtonStyle {
+    let symbol: String
+    let accent: Color
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var scheme
+
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed
+        let ink = contrast == .increased ? Color.ppTextPrimary : accent
+        let medallionShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let bayShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+
+        return VStack(spacing: PPSpace.xs + 2) {
+            ZStack {
+                medallionShape
+                    .fill(Color.ppSurface)
+                if scheme == .dark, contrast != .increased {
+                    medallionShape
+                        .fill(accent.opacity(pressed ? 0.14 : 0.10))
+                }
+                medallionShape
+                    .strokeBorder(
+                        contrast == .increased
+                            ? Color.ppTextPrimary
+                            : accent.opacity(scheme == .dark ? (pressed ? 0.42 : 0.28) : (pressed ? 0.34 : 0.18)),
+                        lineWidth: contrast == .increased ? 1.5 : 0.75
+                    )
+                Image(systemName: symbol)
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(ink)
+            }
+            .frame(width: 44, height: 44)
+            .shadow(
+                color: (scheme == .dark || contrast == .increased)
+                    ? .clear
+                    : accent.opacity(pressed ? 0.04 : 0.10),
+                radius: pressed ? 2 : 6,
+                x: 0,
+                y: pressed ? 1 : 3
+            )
+            .scaleEffect(pressed && !reduceMotion ? 0.93 : 1)
+            .accessibilityHidden(true)
+
+            configuration.label
+
+            Capsule()
+                .fill(ink.opacity(contrast == .increased ? 1 : (pressed ? 1 : 0.78)))
+                .frame(width: pressed && !reduceMotion ? 26 : 18, height: 2.5)
+                .accessibilityHidden(true)
+        }
+        .padding(.vertical, PPSpace.sm)
+        .padding(.horizontal, PPSpace.xs)
+        .frame(maxWidth: .infinity, minHeight: 82)
+        .background {
+            bayShape.fill(ink.opacity(pressed ? (reduceMotion ? 0.14 : 0.10) : 0))
+        }
+        .contentShape(Rectangle())
+        .animation(
+            reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.78),
+            value: pressed
+        )
     }
 }
 

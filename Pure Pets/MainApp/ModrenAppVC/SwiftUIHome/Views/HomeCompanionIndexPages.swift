@@ -12,7 +12,11 @@ private enum OffHeroMetrics {
     static let scopeToSpreadSpacing: CGFloat = PPSpace.md
     static let spreadColumnSpacing: CGFloat = PPSpace.md
     static let titleToSubtitleSpacing: CGFloat = PPSpace.xs
-    static let middleSectionVerticalPadding: CGFloat = PPSpace.xs + PPSpace.xxs
+    static let middleSectionCornerRadius: CGFloat = PPCorner.small
+    static let middleSectionHorizontalInset: CGFloat = PPSpace.md
+    static let middleSectionOuterVerticalPadding: CGFloat = PPSpace.sm
+    static let middleSectionInnerHorizontalPadding: CGFloat = PPSpace.md
+    static let middleSectionInnerVerticalPadding: CGFloat = PPSpace.xs + PPSpace.xxs
     static let footerVerticalPadding: CGFloat = PPSpace.md
 
     static let plateRatio: CGFloat = 0.40
@@ -132,7 +136,11 @@ struct HomeCompanionIndexPages: View {
         VStack(alignment: .leading, spacing: 0) {
             referenceTopSection(page)
 
+            offHeroHairline(opacity: 0.65)
+
             referenceMiddleSection(page)
+
+            offHeroHairline(opacity: 0.45)
 
             HomeCompanionIdentity(
                 pets: pets,
@@ -152,11 +160,38 @@ struct HomeCompanionIndexPages: View {
         }
     }
 
+    private func offHeroHairline(opacity: Double) -> some View {
+        Rectangle()
+            .fill(contrast == .increased ? Color.ppTextPrimary : Color.ppSeparator.opacity(opacity))
+            .frame(height: contrast == .increased ? 1.5 : 0.5)
+            .accessibilityHidden(true)
+    }
+
+    private var middleSectionShape: RoundedRectangle {
+        RoundedRectangle(
+            cornerRadius: OffHeroMetrics.middleSectionCornerRadius,
+            style: .continuous
+        )
+    }
+
     private func referenceMiddleSection(_ page: HomeHeroPage) -> some View {
-        routeLine(page)
-            .padding(.horizontal, OffHeroMetrics.horizontalInset)
-            .padding(.vertical, OffHeroMetrics.middleSectionVerticalPadding)
+        let shape = middleSectionShape
+        return routeLine(page)
+            .padding(.horizontal, OffHeroMetrics.middleSectionInnerHorizontalPadding)
+            .padding(.vertical, OffHeroMetrics.middleSectionInnerVerticalPadding)
             .background { offHeroBrandBandBackground }
+            .clipShape(shape)
+            .overlay {
+                shape.strokeBorder(
+                    contrast == .increased ? Color.white.opacity(0.92) : Color.white.opacity(0.22),
+                    lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast)
+                )
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+            .contentShape(shape)
+            .padding(.horizontal, OffHeroMetrics.middleSectionHorizontalInset)
+            .padding(.vertical, OffHeroMetrics.middleSectionOuterVerticalPadding)
             .accessibilityElement(children: .contain)
     }
 
@@ -175,16 +210,6 @@ struct HomeCompanionIndexPages: View {
                     endPoint: end
                 )
             }
-        }
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(contrast == .increased ? Color.ppTextPrimary : Color.white.opacity(0.18))
-                .frame(height: contrast == .increased ? 1.5 : 0.5)
-        }
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(contrast == .increased ? Color.ppTextPrimary : Color.black.opacity(scheme == .dark ? 0.26 : 0.08))
-                .frame(height: contrast == .increased ? 1.5 : 0.5)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -533,10 +558,10 @@ struct HomeCompanionIndexPages: View {
                     .frame(width: 44, height: 44)
                     .background {
                         if referenceLayout {
-                            RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
+                            RoundedRectangle(cornerRadius: PPCorner.verysmall, style: .continuous)
                                 .fill(Color.white.opacity(contrast == .increased ? 0.24 : 0.14))
                                 .overlay {
-                                    RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
+                                    RoundedRectangle(cornerRadius: PPCorner.verysmall, style: .continuous)
                                         .strokeBorder(
                                             Color.white.opacity(contrast == .increased ? 0.90 : 0.26),
                                             lineWidth: contrast == .increased ? 1.5 : 0.75

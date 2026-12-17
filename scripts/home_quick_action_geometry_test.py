@@ -49,35 +49,31 @@ class GeometryContract(unittest.TestCase):
         self.assertIn("horizonSignalGradient", dock)
         self.assertIn("separatorStrokeIncreasedContrastWidth", dock)
 
-    def test_home_hero_companion_rail_is_borderless_with_asymmetric_hero_corners(self):
+    def test_home_hero_companion_rail_uses_uniform_continuous_corners_and_porcelain_tray(self):
         rail = block(
             SCREEN,
             "private func discoveryQuickActionRail(_ actions: [HomeLivingCompanionAction]) -> some View {",
             "private func discoveryRailLink(_ action: HomeLivingCompanionAction) -> some View {",
         )
-        self.assertIn("HomeQuickActionRailShape(", rail)
-        self.assertIn("topRadius: 8", rail)
-        self.assertIn("bottomRadius: HomeVisualTokens.cardCorner", rail)
-        self.assertIn(".background {", rail)
-        self.assertIn("railShape.fill(Color.ppSecondarySurface", rail)
+        self.assertIn("RoundedRectangle(", rail)
+        self.assertIn("cornerRadius: HomeVisualTokens.quickActionCorner", rail)
+        self.assertIn("style: .continuous", rail)
+        self.assertNotIn("HomeQuickActionRailShape", SCREEN)
+        self.assertIn(".background { discoveryRailBackground(shape: railShape) }", rail)
+        self.assertIn("Color.ppSurfaceOverlay, Color.ppWarmPorcelain", rail)
+        self.assertIn("Color.ppSoftRose.opacity(0.45), .clear", rail)
         self.assertIn(".clipShape(railShape)", rail)
-        self.assertNotIn(".stroke(", rail)
-        self.assertNotIn(".strokeBorder(", rail)
-        self.assertNotIn(".overlay {", rail)
+        self.assertIn("discoveryRailBorderColor", rail)
+        self.assertIn("discoveryRailDivider", rail)
         self.assertIn("home.livingCompanion.quickActionRail", rail)
         self.assertIn("discoveryRailLink(action)", rail)
-        self.assertIn("Rectangle()", rail)
-        self.assertIn(".frame(width: 1, height: 38)", rail)
 
-    def test_living_hero_rail_side_insets_match_its_bottom_inset_only(self):
+    def test_living_hero_rail_has_equal_leading_trailing_and_bottom_insets(self):
         surface = block(
             SCREEN,
             "private struct HomeLivingCompanionSurface",
             "// MARK: - Sovereign V12 contextual shortcut deck",
         )
-        body = surface.split("var body: some View", 1)[1].split("private var primaryFill:", 1)[0]
-        self.assertIn(".padding(.bottom, PPSpace.sm)", body)
-
         deck = block(
             surface,
             "private var discoveryDeck: some View {",
@@ -92,15 +88,8 @@ class GeometryContract(unittest.TestCase):
             "private func discoveryQuickActionRail(",
         )
         rail_call = actions.split("discoveryQuickActionRail(marketplace)", 1)[1].split("} else if", 1)[0]
-        self.assertIn(".padding(.horizontal, PPSpace.sm)", rail_call)
+        self.assertIn(".padding(.horizontal, primaryPanelInset)", rail_call)
+        self.assertIn(".padding(.bottom, primaryPanelInset)", rail_call)
         self.assertIn(".padding(.horizontal, PPSpace.base)", actions)
-        shape = block(
-            SCREEN,
-            "private struct HomeQuickActionRailShape: Shape {",
-            "/// The existing Home hero's configured position and identity remain unchanged.",
-        )
-        self.assertIn("let topRadius: CGFloat", shape)
-        self.assertIn("let bottomRadius: CGFloat", shape)
-        self.assertIn("func path(in rect: CGRect) -> Path", shape)
 if __name__ == "__main__":
     unittest.main()

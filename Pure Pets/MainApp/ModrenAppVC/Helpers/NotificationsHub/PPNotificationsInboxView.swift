@@ -58,7 +58,6 @@ struct PPNotificationsInboxView: View {
                 }
             }
             .padding(.top, PPSpace.md)
-            .padding(.horizontal, PPSpace.screenMargin)
             .padding(.bottom, max(PPHubMetrics.listBaseBottomInset, bottomClearance))
         }
         .scrollIndicatorsHiddenCompat()
@@ -94,7 +93,7 @@ struct PPNotificationsInboxView: View {
                         .accessibilityLabel(PPHubFormat("notifications_inbox_unread_count_format", "\(unreadCount)"))
                 }
             }
-            .padding(.horizontal, PPSpace.xs)
+            .padding(.horizontal, PPSpace.screenMargin)
             .padding(.bottom, PPSpace.xxs)
             .accessibilityIdentifier("notificationsHub.section.\(section.id)")
 
@@ -119,7 +118,7 @@ struct PPNotificationsInboxView: View {
                         Rectangle()
                             .fill(Color.ppBorder.opacity(0.62))
                             .frame(height: 0.75)
-                            .padding(.leading, 62)
+                            .padding(.leading, PPSpace.screenMargin + 44 + PPSpace.md)
                             .accessibilityHidden(true)
                     }
                 }
@@ -143,8 +142,10 @@ private struct PPNotificationInboxRow: View {
     let item: PPNotificationInboxItem
     let metaText: String
 
+    @Environment(\.colorSchemeContrast) private var contrast
+
     var body: some View {
-        HStack(alignment: .top, spacing: PPSpace.md) {
+        HStack(alignment: .center, spacing: PPSpace.md) {
             iconContainer
 
             VStack(alignment: .leading, spacing: PPSpace.xxs) {
@@ -175,28 +176,31 @@ private struct PPNotificationInboxRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            ZStack(alignment: .topTrailing) {
-                Image(systemName: "chevron.forward")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.ppTextSecondary.opacity(0.58))
-                    .accessibilityHidden(true)
-
+            HStack(alignment: .center, spacing: PPSpace.sm) {
                 if !item.isRead {
                     Circle()
                         .fill(Color.ppPrimary)
                         .frame(width: 8, height: 8)
-                        .offset(x: 3, y: -3)
                         .accessibilityHidden(true)
                 }
+
+                Image(systemName: "chevron.forward")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(
+                        contrast == .increased
+                            ? Color.ppTextPrimary
+                            : Color.ppTextSecondary.opacity(0.62)
+                    )
+                    .accessibilityHidden(true)
             }
-            .frame(minWidth: 14, minHeight: 16)
-            .padding(.top, PPSpace.xs)
+            .fixedSize()
         }
-        .padding(.horizontal, PPSpace.sm)
+        .padding(.horizontal, PPSpace.screenMargin)
         .padding(.vertical, PPSpace.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background {
-            RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
-                .fill(Color.ppPrimary.opacity(item.isRead ? 0 : 0.045))
+            Rectangle()
+                .fill(Color.ppPrimary.opacity(item.isRead ? 0 : (contrast == .increased ? 0.10 : 0.055)))
         }
         .contentShape(Rectangle())
     }
@@ -214,16 +218,19 @@ private struct PPNotificationInboxRow: View {
     }
 }
 
-/// Quiet press feedback keeps the timeline responsive without card-scale motion.
+/// Quiet full-width press feedback keeps the edge-to-edge timeline responsive.
 private struct PPNotificationInboxRowStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.986 : 1.0)
-            .opacity(configuration.isPressed ? 0.93 : 1.0)
+            .overlay {
+                Rectangle()
+                    .fill(Color.ppPrimary.opacity(configuration.isPressed ? 0.08 : 0))
+                    .allowsHitTesting(false)
+            }
             .animation(
-                reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.82),
+                reduceMotion ? nil : .easeOut(duration: 0.14),
                 value: configuration.isPressed
             )
     }

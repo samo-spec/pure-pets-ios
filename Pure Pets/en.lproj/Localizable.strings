@@ -6522,6 +6522,15 @@
 "order_success_tracking_hint" = "Open your order for the latest confirmed progress and delivery updates.";
 "order_success_journey_subtitle" = "We’ll guide you through every stage until your order arrives.";
 "order_success_home" = "Back to Home";
+"order_success_home_short" = "Home";
+"order_success_copy_short" = "Copy";
+"order_success_copied_short" = "Copied";
+"order_success_confirmed_total" = "Confirmed total";
+"order_success_items_single" = "1 item";
+"order_success_items_count" = "%ld items";
+"order_success_payment_badge_cod" = "Cash on Delivery";
+"order_success_payment_badge_paid" = "Paid in Full";
+"order_success_payment_badge_pending" = "Check details";
 
 "profile_workspace_unsaved" = "Unsaved changes — tap Save to apply.";
 "profile_workspace_no_changes" = "No unsaved changes";
@@ -6671,6 +6680,14 @@
 
 "home_living_pet_care_passed" = "Reminder date passed for %@";
 "home_living_pet_care_upcoming" = "Upcoming care for %@";
+"home_living_greeting_morning" = "Good morning";
+"home_living_greeting_afternoon" = "Good afternoon";
+"home_living_greeting_evening" = "Good evening";
+"home_living_greeting_morning_name" = "Good morning, %@";
+"home_living_greeting_afternoon_name" = "Good afternoon, %@";
+"home_living_greeting_evening_name" = "Good evening, %@";
+"home_living_greeting_guest_subtitle" = "Welcome to Pure Pets";
+"home_living_greeting_signed_subtitle" = "Glad to have you on Pure Pets";
 
 "settings_index_location" = "Browsing location";
 
