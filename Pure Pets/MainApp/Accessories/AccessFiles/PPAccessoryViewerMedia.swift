@@ -21,9 +21,17 @@ struct PPAccessoryRemoteImageView: View {
     var avatarFitsContent: Bool = false
     var isRemoteLoadingEnabled: Bool = true
     var fadeDuration: TimeInterval = 0.2
+    /// Uses the Universal Cell's `PPUniversalAdaptiveProductImageView` canvas so
+    /// product photographs stay aspect-fit (zero cropping) while extending the
+    /// nearest edge pixels seamlessly across any unused container space.
+    var usesAdaptiveProductMedia: Bool = false
     var onImageLoaded: ((UIImage) -> Void)? = nil
 
     @State private var blurHashImage: UIImage?
+    @State private var loadedAdaptiveImage: UIImage?
+    @State private var loadedAdaptiveURL: String?
+    @State private var loadedAdaptiveScope: String?
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
 
     init(
         urlString: String?,
@@ -37,6 +45,7 @@ struct PPAccessoryRemoteImageView: View {
         avatarFitsContent: Bool = false,
         isRemoteLoadingEnabled: Bool = true,
         fadeDuration: TimeInterval = 0.2,
+        usesAdaptiveProductMedia: Bool = false,
         onImageLoaded: ((UIImage) -> Void)? = nil
     ) {
         self.urlString = urlString
@@ -50,13 +59,19 @@ struct PPAccessoryRemoteImageView: View {
         self.avatarFitsContent = avatarFitsContent
         self.isRemoteLoadingEnabled = isRemoteLoadingEnabled
         self.fadeDuration = max(0, fadeDuration)
+        self.usesAdaptiveProductMedia = usesAdaptiveProductMedia
         self.onImageLoaded = onImageLoaded
     }
 
     /// Resolved aspect behaviour for the rendered image.
     private var resolvedContentMode: ContentMode {
-        guard isAvatar else { return contentMode }
-        return avatarFitsContent ? .fit : .fill
+        if isAvatar {
+            return avatarFitsContent ? .fit : .fill
+        }
+        if usesAdaptiveProductMedia {
+            return .fit
+        }
+        return contentMode
     }
 
     var body: some View {
@@ -82,34 +97,10 @@ struct PPAccessoryRemoteImageView: View {
                     Image(systemName: "person.crop.circle.fill")
                         .resizable()
                         .aspectRatio(contentMode: resolvedContentMode)
-                        .foregroundStyle(Color.ppPrimary)
+                        .foregroundStyle(accentTheme.ink)
                 }
             } else if isRemoteLoadingEnabled {
-                AppRemoteImage(
-                    urlString: urlString,
-                    cacheKey: cacheKey,
-                    displaySize: displaySize,
-                    contentMode: resolvedContentMode,
-                    fadeDuration: fadeDuration,
-                    showsRetryAction: !isAvatar,
-                    onImageLoaded: onImageLoaded
-                ) {
-                    loadingPlaceholder
-                } failurePlaceholder: {
-                    if isAvatar {
-                        avatarFallback
-                    } else {
-                        VStack(spacing: 10) {
-                            Image(systemName: "photo.badge.exclamationmark")
-                                .font(.system(size: 26, weight: .semibold))
-                            Text(PPAccessoryViewerL10n.text("Retry"))
-                                .font(PPAccessoryTypography.calloutBold)
-                        }
-                        .foregroundStyle(PPAccessoryPalette.inkSecondary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                    }
-                }
+                remoteImageContent
             } else {
                 loadingPlaceholder
             }
@@ -121,9 +112,71 @@ struct PPAccessoryRemoteImageView: View {
         .onChange(of: blurHash) { _ in
             decodeBlurHashIfNeeded()
         }
+        .onChange(of: urlString) { _ in
+            loadedAdaptiveImage = nil
+            loadedAdaptiveURL = nil
+            loadedAdaptiveScope = nil
+        }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(.isImage)
+    }
+
+    @ViewBuilder
+    private var remoteImageContent: some View {
+        let expectedURL = urlString
+        let expectedScope = AppRemoteImagePipeline.bindingScope
+        AppRemoteImage(
+            urlString: urlString,
+            cacheKey: cacheKey,
+            displaySize: displaySize,
+            contentMode: resolvedContentMode,
+            fadeDuration: fadeDuration,
+            showsRetryAction: !isAvatar,
+            onImageLoaded: { image in
+                if usesAdaptiveProductMedia,
+                   !isAvatar,
+                   expectedURL == urlString,
+                   expectedScope == AppRemoteImagePipeline.bindingScope {
+                    loadedAdaptiveImage = image
+                    loadedAdaptiveURL = expectedURL
+                    loadedAdaptiveScope = expectedScope
+                }
+                onImageLoaded?(image)
+            }
+        ) {
+            loadingPlaceholder
+        } failurePlaceholder: {
+            remoteFailurePlaceholder
+        }
+
+        if usesAdaptiveProductMedia,
+           !isAvatar,
+           let loadedAdaptiveImage,
+           loadedAdaptiveURL == urlString,
+           loadedAdaptiveScope == expectedScope {
+            PPAccessoryAdaptiveProductImageRepresentable(image: loadedAdaptiveImage)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder
+    private var remoteFailurePlaceholder: some View {
+        if isAvatar {
+            avatarFallback
+        } else {
+            VStack(spacing: 10) {
+                Image(systemName: "photo.badge.exclamationmark")
+                    .font(.system(size: 26, weight: .semibold))
+                Text(PPAccessoryViewerL10n.text("Retry"))
+                    .font(PPAccessoryTypography.calloutBold)
+            }
+            .foregroundStyle(PPAccessoryPalette.inkSecondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
     }
 
     private var loadingPlaceholder: some View {
@@ -132,11 +185,15 @@ struct PPAccessoryRemoteImageView: View {
             if let blurHashImage {
                 Image(uiImage: blurHashImage)
                     .resizable()
-                    .aspectRatio(contentMode: resolvedContentMode)
+                    .aspectRatio(
+                        contentMode: usesAdaptiveProductMedia && !isAvatar
+                            ? .fill
+                            : resolvedContentMode
+                    )
             }
             if isRemoteLoadingEnabled && !isAvatar {
                 ProgressView()
-                    .tint(PPAccessoryPalette.accent)
+                    .tint(accentTheme.ink)
                     .accessibilityLabel(
                         PPAccessoryViewerL10n.text(
                             "accessory_view_loading_image"
@@ -172,11 +229,11 @@ struct PPAccessoryRemoteImageView: View {
             if let initials = cleanInitials(from: fallbackInitials), !initials.isEmpty {
                 Text(initials)
                     .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(PPAccessoryPalette.brand)
+                    .foregroundStyle(accentTheme.ink)
             } else {
                 Image(systemName: "person.crop.circle.fill")
                     .font(.system(size: 32, weight: .semibold))
-                    .foregroundStyle(PPAccessoryPalette.brand.opacity(0.85))
+                    .foregroundStyle(accentTheme.ink.opacity(0.85))
             }
         }
     }
@@ -211,6 +268,48 @@ struct PPAccessoryRemoteImageView: View {
                 return
             }
             blurHashImage = image
+        }
+    }
+}
+
+/// Bridges the Universal Cell's `PPUniversalAdaptiveProductImageView` into the
+/// product detail media gallery so product imagery fills its canvas edge-to-edge
+/// while staying aspect-fit without cropping.
+private struct PPAccessoryAdaptiveProductImageRepresentable: UIViewRepresentable {
+    let image: UIImage
+
+    @available(iOS 16.0, *)
+    func sizeThatFits(
+        _ proposal: ProposedViewSize,
+        uiView: PPUniversalAdaptiveProductImageView,
+        context: Context
+    ) -> CGSize? {
+        guard let width = proposal.width, let height = proposal.height,
+              width.isFinite, height.isFinite, width > 0, height > 0 else {
+            return nil
+        }
+        return CGSize(width: width, height: height)
+    }
+
+    func makeUIView(context: Context) -> PPUniversalAdaptiveProductImageView {
+        let view = PPUniversalAdaptiveProductImageView()
+        view.contentMode = .scaleAspectFit
+        view.clipsToBounds = true
+        view.isUserInteractionEnabled = false
+        view.isAccessibilityElement = false
+        view.adaptiveProductMedia = true
+        return view
+    }
+
+    func updateUIView(_ view: PPUniversalAdaptiveProductImageView, context: Context) {
+        view.adaptivePlaceholder = nil
+        view.adaptiveProductMedia = true
+        if view.image !== image {
+            view.image = image
+        }
+        if !view.bounds.isEmpty {
+            view.setNeedsLayout()
+            view.layoutIfNeeded()
         }
     }
 }

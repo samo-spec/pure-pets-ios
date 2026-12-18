@@ -52,6 +52,12 @@ typedef NS_ENUM(NSInteger, PPAccessoryLiveUpdateStatus) {
 + (BOOL)isRTL NS_SWIFT_NAME(isRTL());
 + (nullable NSString *)currentUserID NS_SWIFT_NAME(currentUserID());
 
++ (BOOL)usesCategoryAccentColors NS_SWIFT_NAME(usesCategoryAccentColors());
++ (nullable UIColor *)categoryAccentColorForAccessory:(nullable PetAccessory *)accessory
+    NS_SWIFT_NAME(categoryAccentColor(for:));
++ (UIColor *)resolvedAccentColorForAccessory:(nullable PetAccessory *)accessory
+    NS_SWIFT_NAME(resolvedAccentColor(for:));
+
 + (NSString *)localizedTextForKey:(NSString *)key
                          fallback:(NSString *)fallback
     NS_SWIFT_NAME(localizedText(key:fallback:));

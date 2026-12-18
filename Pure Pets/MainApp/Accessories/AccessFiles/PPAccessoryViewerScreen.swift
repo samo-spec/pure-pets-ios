@@ -40,8 +40,19 @@ struct PPAccessoryViewerScreen: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
     private let bottomScreenSpacing = PPSpace.base
+
+    private var accentTheme: PPAccessoryAccentTheme {
+        PPAccessoryAccentTheme(
+            accent: store.accentColor,
+            isUsingBrandAccent: store.isUsingBrandAccent,
+            colorScheme: colorScheme,
+            colorSchemeContrast: colorSchemeContrast
+        )
+    }
 
     var body: some View {
         // AccessViewerVC is already pushed by the UIKit navigation controller.
@@ -50,6 +61,8 @@ struct PPAccessoryViewerScreen: View {
         screenBody
             .background(Color.ppBackground)
             .ignoresSafeArea(.all, edges: .bottom)
+            .tint(accentTheme.ink)
+            .environment(\.ppAccessoryAccentTheme, accentTheme)
         .environment(
             \.layoutDirection,
             PPAccessoryViewerLegacyBridge.isRTL()

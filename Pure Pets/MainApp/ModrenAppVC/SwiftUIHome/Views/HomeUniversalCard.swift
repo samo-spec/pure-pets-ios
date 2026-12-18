@@ -372,6 +372,8 @@ private struct HomeUniversalCompatibilityCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @AppStorage("PPShowProductProviders") private var showProductProviders = false
+    @AppStorage("PPUserShowProductProviders") private var userShowProductProviders = true
     @ScaledMetric(relativeTo: .headline) private var titleMinimumHeight: CGFloat = 26
 
     @Environment(\.homeProductInformationRegions) private var informationRegions
@@ -471,14 +473,14 @@ private struct HomeUniversalCompatibilityCard: View {
                             HomeRemoteImage(
                                 urlString: viewModel.imageURL,
                                 placeholder: viewModel.image ?? viewModel.placeholder,
-                                contentMode: fullWidthServiceMedia ? .scaleAspectFill : .scaleAspectFit,
+                                contentMode: (fullWidthServiceMedia || isAdvertisement) ? .scaleAspectFill : .scaleAspectFit,
                                 cacheKey: card.id,
                                 displaySize: CGSize(width: 240, height: mediaHeight)
                             )
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                    .padding(usesProductMedia || fullWidthServiceMedia ? 0 : 6)
+                    .padding(usesProductMedia || fullWidthServiceMedia || isAdvertisement ? 0 : 6)
                 }
                 .frame(maxWidth: .infinity)
                 .homeDiscoverServiceMediaFrame(fullWidth: fullWidthServiceMedia,
@@ -548,18 +550,68 @@ private struct HomeUniversalCompatibilityCard: View {
                                 Text(adSubtitle)
                                     .font(HomeFont.caption1())
                                     .foregroundStyle(Color.ppTextSecondary)
-                                    .lineLimit(1)
+                                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                             }
                         }
 
-                        HStack(alignment: .firstTextBaseline, spacing: PPSpace.xs) {
-                            Text(viewModel.priceText)
-                                .font(.custom("Beiruti-Bold", size: 23, relativeTo: .title2))
-                                .foregroundStyle(Color.ppTextPrimary)
-                                .fixedSize(horizontal: false, vertical: true)
+                        availability
 
-                            if viewModel.hasOffer, !viewModel.discountText.isEmpty {
-                                PPDiscountBadge(localizedText: viewModel.discountText, style: .inline)
+                        let showsInlineStockBadge = !isAdvertisement && !viewModel.availabilityText.isEmpty
+                        let stockTone = PPUniversalStockAvailabilityBadge.tone(
+                            from: PPUniversalCellSwiftUIBridge.availabilityTone(for: viewModel, context: card.context)
+                        )
+                        Group {
+                            if showsInlineStockBadge {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    if dynamicTypeSize.isAccessibilitySize {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(viewModel.priceText)
+                                                .font(.custom("Beiruti-Bold", size: 22, relativeTo: .title2))
+                                                .foregroundStyle(Color.ppTextPrimary)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                            PPUniversalStockAvailabilityBadge(
+                                                text: viewModel.availabilityText,
+                                                tone: stockTone,
+                                                compact: true,
+                                                singleLine: false
+                                            )
+                                        }
+                                    } else {
+                                        HStack(alignment: .center, spacing: 6) {
+                                            Text(viewModel.priceText)
+                                                .font(.custom("Beiruti-Bold", size: 22, relativeTo: .title2))
+                                                .foregroundStyle(Color.ppTextPrimary)
+                                                .lineLimit(1)
+                                                .fixedSize(horizontal: true, vertical: false)
+                                            Spacer(minLength: 4)
+                                            PPUniversalStockAvailabilityBadge(
+                                                text: viewModel.availabilityText,
+                                                tone: stockTone,
+                                                compact: true,
+                                                singleLine: true
+                                            )
+                                        }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                    if viewModel.hasOffer, !viewModel.discountText.isEmpty {
+                                        PPDiscountBadge(localizedText: viewModel.discountText, style: .inline)
+                                    }
+                                }
+                                .padding(.top, 5)
+                                .overlay(alignment: .top) {
+                                    PPUniversalFadedHairline(tint: Color.ppSeparator)
+                                }
+                            } else {
+                                HStack(alignment: .firstTextBaseline, spacing: PPSpace.xs) {
+                                    Text(viewModel.priceText)
+                                        .font(.custom("Beiruti-Bold", size: 23, relativeTo: .title2))
+                                        .foregroundStyle(Color.ppTextPrimary)
+                                        .fixedSize(horizontal: false, vertical: true)
+
+                                    if viewModel.hasOffer, !viewModel.discountText.isEmpty {
+                                        PPDiscountBadge(localizedText: viewModel.discountText, style: .inline)
+                                    }
+                                }
                             }
                         }
                     }
@@ -572,13 +624,21 @@ private struct HomeUniversalCompatibilityCard: View {
                     .accessibilityAction {
                         onTap()
                     }
-                    availability
                 }
                 .homeProductInformationRegion(.commerceBody, enabled: !isAdvertisement && card.kind != .service && card.context != .forServices,
                                               mediaCredit: mediaCredit,
                                               onMeasure: { if measuredBodyHeight != $0 { measuredBodyHeight = $0 } })
-                action
-                    .frame(maxWidth: .infinity)
+                if !isAdvertisement && !(showProductProviders && userShowProductProviders) {
+                    action
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 7)
+                        .overlay(alignment: .top) {
+                            PPUniversalFadedHairline(tint: Color.ppSeparator)
+                        }
+                } else {
+                    action
+                        .frame(maxWidth: .infinity)
+                }
             }
             .padding(.horizontal, PPSpace.xs)
             .padding(.top, PPSpace.sm)
@@ -618,7 +678,7 @@ private struct HomeUniversalCompatibilityCard: View {
 
     private var availability: some View {
         VStack(alignment: .leading, spacing: 2) {
-            if !viewModel.availabilityText.isEmpty {
+            if isAdvertisement, !viewModel.availabilityText.isEmpty {
                 Text(viewModel.availabilityText)
             }
             if let variantInfo = viewModel.variantInfoText, !variantInfo.isEmpty {

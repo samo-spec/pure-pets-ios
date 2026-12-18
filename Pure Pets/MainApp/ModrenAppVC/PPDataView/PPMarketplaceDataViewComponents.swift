@@ -765,7 +765,18 @@ private struct PPMarketplaceLiveDockBackgroundContent: View {
     let isRightToLeft: Bool
     let accent: Color
 
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var pulseProgress: CGFloat = 1.0
+    @State private var pulseActive = false
+
+    private var seamPulseMotionDisabled: Bool {
+        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active || contrast == .increased
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -781,6 +792,10 @@ private struct PPMarketplaceLiveDockBackgroundContent: View {
                 isRightToLeft: isRightToLeft,
                 amplitude: amplitude
             )
+            let seamShape = PPMarketplaceLivingApertureStrokeShape(
+                isRightToLeft: isRightToLeft,
+                amplitude: amplitude
+            )
 
             ZStack(alignment: .bottom) {
                 // Matching opaque backing as the dock approaches its pin edge.
@@ -788,19 +803,59 @@ private struct PPMarketplaceLiveDockBackgroundContent: View {
                     .opacity(isPinned ? 1 : collapseProgress)
                     .clipShape(canopyClip)
 
-                PPMarketplaceLivingApertureStrokeShape(
-                    isRightToLeft: isRightToLeft,
-                    amplitude: amplitude
-                )
-                .stroke(
-                    contrast == .increased ? Color.ppTextPrimary : Color.ppSeparator.opacity(0.52),
-                    lineWidth: contrast == .increased ? 2 : 0.75
-                )
+                seamShape
+                    .stroke(
+                        contrast == .increased ? Color.ppTextPrimary : Color.ppSeparator.opacity(0.52),
+                        lineWidth: contrast == .increased ? 2 : 0.75
+                    )
+
+                if pulseActive && !seamPulseMotionDisabled && proxy.size.width > 0 {
+                    let width = proxy.size.width
+                    let beamWidth = max(72, min(180, width * 0.44))
+                    let startX = isRightToLeft ? (width + beamWidth * 0.5) : (-beamWidth * 0.5)
+                    let endX = isRightToLeft ? (-beamWidth * 0.5) : (width + beamWidth * 0.5)
+                    let currentX = startX + (endX - startX) * pulseProgress
+                    let fadeEnvelope = sin(min(max(pulseProgress, 0), 1) * .pi)
+
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0.0),
+                            .init(color: accent.opacity(colorScheme == .dark ? 0.85 : 0.65), location: 0.45),
+                            .init(color: Color.white.opacity(colorScheme == .dark ? 0.90 : 0.75), location: 0.55),
+                            .init(color: .clear, location: 1.0)
+                        ],
+                        startPoint: isRightToLeft ? .trailing : .leading,
+                        endPoint: isRightToLeft ? .leading : .trailing
+                    )
+                    .frame(width: beamWidth, height: canopyHeight)
+                    .position(x: currentX, y: canopyHeight * 0.5)
+                    .mask(
+                        seamShape.stroke(Color.white, lineWidth: 2.0)
+                    )
+                    .opacity(Double(fadeEnvelope))
+                }
             }
             .frame(width: proxy.size.width, height: canopyHeight)
             .offset(y: -topExtension)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+            .onChange(of: pulseToken) { _ in
+                guard !seamPulseMotionDisabled else {
+                    pulseActive = false
+                    pulseProgress = 1.0
+                    return
+                }
+                var reset = Transaction()
+                reset.animation = nil
+                reset.disablesAnimations = true
+                withTransaction(reset) {
+                    pulseProgress = 0.0
+                    pulseActive = true
+                }
+                withAnimation(.easeOut(duration: 0.46)) {
+                    pulseProgress = 1.0
+                }
+            }
         }
     }
 }
@@ -1056,6 +1111,7 @@ struct PPMarketplaceHero: View {
     @ObservedObject var store: PPMarketplaceDataViewStore
     let availableWidth: CGFloat
     let showsBackControl: Bool
+    var isEntrancePresented: Bool = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
@@ -1069,12 +1125,34 @@ struct PPMarketplaceHero: View {
         reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
     }
 
+    private var heroEntranceResolved: Bool {
+        heroMotionIsDisabled || isEntrancePresented
+    }
+
     var body: some View {
         // A field guide: orientation first, then the animal and its breed.
         // The taxonomy is the heading itself, with no second selection owner.
         VStack(alignment: .leading, spacing: PPSpace.md) {
             topContextRail
+                .opacity(heroEntranceResolved ? 1 : 0)
+                .offset(y: heroEntranceResolved ? 0 : -10)
+                .scaleEffect(heroEntranceResolved ? 1 : 0.985, anchor: .top)
+                .animation(
+                    heroMotionIsDisabled
+                        ? nil
+                        : .spring(response: 0.38, dampingFraction: 0.86).delay(0.01),
+                    value: isEntrancePresented
+                )
             browseCommands
+                .opacity(heroEntranceResolved ? 1 : 0)
+                .offset(y: heroEntranceResolved ? 0 : 12)
+                .scaleEffect(heroEntranceResolved ? 1 : 0.974, anchor: .topLeading)
+                .animation(
+                    heroMotionIsDisabled
+                        ? nil
+                        : .spring(response: 0.43, dampingFraction: 0.84).delay(0.048),
+                    value: isEntrancePresented
+                )
         }
         .padding(.horizontal, horizontalInset)
         .padding(.top, PPSpace.xs)
@@ -1384,6 +1462,24 @@ private struct PPMarketplaceSmartContextPill: View {
         "\(store.currentSection.rawValue)|\(context.title)|\(context.subtitle)|\(context.systemImageName)"
     }
 
+    private var contextCopyTransition: AnyTransition {
+        guard !pillMotionIsDisabled else { return .identity }
+        switch store.contentPresentationIntent {
+        case .sectionChange(let direction), .navigation(let direction):
+            let logicalDirection: CGFloat = direction >= 0 ? 1 : -1
+            let physicalDirection = store.isRightToLeft ? -logicalDirection : logicalDirection
+            return .asymmetric(
+                insertion: .opacity.combined(with: .offset(x: physicalDirection * 14, y: 2)),
+                removal: .opacity.combined(with: .offset(x: -physicalDirection * 12, y: -2))
+            )
+        case .refinement, .initial:
+            return .asymmetric(
+                insertion: .opacity.combined(with: .offset(y: 6)),
+                removal: .opacity.combined(with: .offset(y: -4))
+            )
+        }
+    }
+
     var body: some View {
         Button {
             guard !store.isReplacingContext else { return }
@@ -1402,11 +1498,7 @@ private struct PPMarketplaceSmartContextPill: View {
                     }
                 }
                 .id("context-copy-\(contextTransitionKey)")
-                .transition(
-                    pillMotionIsDisabled
-                        ? .identity
-                        : .opacity.combined(with: .offset(y: 4))
-                )
+                .transition(contextCopyTransition)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1420,7 +1512,10 @@ private struct PPMarketplaceSmartContextPill: View {
                     .transition(
                         pillMotionIsDisabled
                             ? .identity
-                            : .opacity.combined(with: .scale(scale: 0.78))
+                            : .asymmetric(
+                                insertion: .opacity.combined(with: .scale(scale: 0.68)),
+                                removal: .opacity.combined(with: .scale(scale: 0.82))
+                            )
                     )
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Color(uiColor: store.accentColor))
@@ -1470,12 +1565,14 @@ private enum PPMarketplaceMenuTypography {
 }
 
 private enum PPMarketplaceMenuMotion {
-    static let selection = Animation.spring(response: 0.22, dampingFraction: 0.86)
-    static let section = Animation.spring(response: 0.26, dampingFraction: 0.88)
-    static let contextMorph = Animation.spring(response: 0.28, dampingFraction: 0.90)
+    static let selection = Animation.spring(response: 0.24, dampingFraction: 0.84)
+    static let section = Animation.spring(response: 0.34, dampingFraction: 0.82)
+    static let contextMorph = Animation.spring(response: 0.32, dampingFraction: 0.86)
 
-    static let selectionTransition = AnyTransition.opacity
-        .combined(with: .scale(scale: 0.84))
+    static let selectionTransition = AnyTransition.asymmetric(
+        insertion: .opacity.combined(with: .scale(scale: 0.64)),
+        removal: .opacity.combined(with: .scale(scale: 0.82))
+    )
 
     static let textTransition = AnyTransition.opacity
         .combined(with: .offset(y: 3))
@@ -1487,6 +1584,7 @@ struct PPMarketplaceCurrentDock: View {
     let showsPinnedBackControl: Bool
     let statusBarHeight: CGFloat
     var seamDriver: PPMarketplaceSeamDriver? = nil
+    var isEntrancePresented: Bool = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -1500,10 +1598,23 @@ struct PPMarketplaceCurrentDock: View {
     @State private var lastRefinementSignature = ""
     @State private var presentedMenuID: String?
 
+    private var dockEntranceResolved: Bool {
+        interactionMotionIsDisabled || isEntrancePresented
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: PPSpace.sm) {
             sectionRail
             actionRail
+                .opacity(dockEntranceResolved ? 1 : 0)
+                .offset(y: dockEntranceResolved ? 0 : 12)
+                .scaleEffect(dockEntranceResolved ? 1 : 0.985, anchor: .top)
+                .animation(
+                    interactionMotionIsDisabled
+                        ? nil
+                        : .spring(response: 0.44, dampingFraction: 0.85).delay(0.115),
+                    value: isEntrancePresented
+                )
         }
         .padding(.bottom, PPMarketplaceTopDeckMetrics.dockBottomPadding)
         .background {
@@ -1519,10 +1630,11 @@ struct PPMarketplaceCurrentDock: View {
     }
 
     private var sectionRail: some View {
-        ScrollViewReader { proxy in
+        let semanticSign: CGFloat = store.isRightToLeft ? -1 : 1
+        return ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: PPSpace.xs) {
-                    ForEach(store.sections) { descriptor in
+                    ForEach(Array(store.sections.enumerated()), id: \.element.id) { index, descriptor in
                         let selected = descriptor.rawValue == store.currentSection.rawValue
                         Button {
                             store.selectSection(descriptor)
@@ -1538,6 +1650,22 @@ struct PPMarketplaceCurrentDock: View {
                         }
                         .buttonStyle(PPMarketplacePressStyle(reduceMotion: interactionMotionIsDisabled))
                         .disabled(store.isReplacingContext)
+                        .opacity(dockEntranceResolved ? 1 : 0)
+                        .offset(
+                            x: dockEntranceResolved ? 0 : semanticSign * 14,
+                            y: dockEntranceResolved ? 0 : 8
+                        )
+                        .scaleEffect(
+                            dockEntranceResolved ? 1 : 0.94,
+                            anchor: store.isRightToLeft ? .topTrailing : .topLeading
+                        )
+                        .animation(
+                            interactionMotionIsDisabled
+                                ? nil
+                                : .spring(response: 0.42, dampingFraction: 0.82)
+                                    .delay(0.07 + Double(min(index, 4)) * 0.028),
+                            value: isEntrancePresented
+                        )
                         .zIndex(selected ? 1 : 0)
                         .accessibilityLabel(PPMarketplaceText.localized(descriptor.titleKey))
                         .accessibilityHint(PPMarketplaceText.localized("marketplace_section_select_hint"))
@@ -1665,8 +1793,12 @@ struct PPMarketplaceCurrentDock: View {
         }
         let physicalDirection = store.isRightToLeft ? -logicalDirection : logicalDirection
         return .asymmetric(
-            insertion: .opacity.combined(with: .offset(x: physicalDirection * 14)),
-            removal: .opacity.combined(with: .offset(x: -physicalDirection * 10))
+            insertion: .opacity
+                .combined(with: .offset(x: physicalDirection * 18, y: 2))
+                .combined(with: .scale(scale: 0.985, anchor: .top)),
+            removal: .opacity
+                .combined(with: .offset(x: -physicalDirection * 14, y: -1))
+                .combined(with: .scale(scale: 0.99, anchor: .top))
         )
     }
 
@@ -2119,13 +2251,13 @@ private struct PPMarketplaceRefinementLabel: View {
                                 namespace: selectionNamespace
                             )
                         )
-                        .transition(motionIsDisabled ? .identity : .opacity)
+                        .transition(usesTravellingPill || motionIsDisabled ? .identity : .opacity)
                 }
             }
         }
         .scaleEffect(isMenuPresented && !motionIsDisabled ? 1.03 : 1.0)
         .animation(
-            motionIsDisabled ? nil : PPMarketplaceMenuMotion.selection,
+            motionIsDisabled ? nil : (usesTravellingPill ? PPMarketplaceMenuMotion.section : PPMarketplaceMenuMotion.selection),
             value: labelAnimationKey
         )
         .contentShape(RoundedRectangle(cornerRadius: railCornerRadius, style: .continuous))
@@ -2479,11 +2611,12 @@ struct PPMarketplaceLoadingState: View {
                         for: layout
                     )
                 ) {
-                    ForEach(PPMarketplaceSkeletonSlot.allCases.prefix(4)) { _ in
+                    ForEach(Array(PPMarketplaceSkeletonSlot.allCases.prefix(4).enumerated()), id: \.element.id) { index, _ in
                         PPMarketplaceSkeletonCard(
                             horizontal: layout == .compact
                                 && !dynamicTypeSize.isAccessibilitySize,
-                            minimumHeight: skeletonMinimumHeight
+                            minimumHeight: skeletonMinimumHeight,
+                            ordinal: index
                         )
                     }
                 }
@@ -2494,7 +2627,8 @@ struct PPMarketplaceLoadingState: View {
                             ForEach(Array(PPMarketplaceSkeletonSlot.allCases.enumerated()).filter { $0.offset % skeletonColumnCount == column }, id: \.element.id) { entry in
                                 PPMarketplaceSkeletonCard(
                                     horizontal: false,
-                                    minimumHeight: skeletonMinimumHeight + CGFloat(entry.offset % 3) * 24
+                                    minimumHeight: skeletonMinimumHeight + CGFloat(entry.offset % 3) * 24,
+                                    ordinal: entry.offset
                                 )
                             }
                         }
@@ -2506,17 +2640,19 @@ struct PPMarketplaceLoadingState: View {
                     columns: skeletonColumns,
                     spacing: PPMarketplaceContentGeometry.mosaicLineSpacing
                 ) {
-                    ForEach(PPMarketplaceSkeletonSlot.allCases) { _ in
+                    ForEach(Array(PPMarketplaceSkeletonSlot.allCases.enumerated()), id: \.element.id) { index, _ in
                         PPMarketplaceSkeletonCard(
                             horizontal: false,
-                            minimumHeight: skeletonMinimumHeight
+                            minimumHeight: skeletonMinimumHeight,
+                            ordinal: index
                         )
                     }
                 }
             } else {
                 PPMarketplaceSkeletonCard(
                     horizontal: false,
-                    minimumHeight: skeletonMinimumHeight
+                    minimumHeight: skeletonMinimumHeight,
+                    ordinal: 0
                 )
             }
         }
@@ -2573,8 +2709,20 @@ private enum PPMarketplaceSkeletonSlot: String, CaseIterable, Identifiable {
 private struct PPMarketplaceSkeletonCard: View {
     let horizontal: Bool
     let minimumHeight: CGFloat
+    var ordinal: Int = 0
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var isRevealed = false
+
+    private var skeletonMotionDisabled: Bool {
+        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
+    }
 
     var body: some View {
+        let resolved = skeletonMotionDisabled || isRevealed
         Group {
             if horizontal {
                 HStack(spacing: PPSpace.md) {
@@ -2610,6 +2758,26 @@ private struct PPMarketplaceSkeletonCard: View {
                 .strokeBorder(Color.ppMarketplaceSeparator.opacity(0.18), lineWidth: 1)
         }
         .redacted(reason: .placeholder)
+        .opacity(resolved ? 1 : 0)
+        .offset(y: resolved ? 0 : 12)
+        .scaleEffect(resolved ? 1 : 0.976, anchor: .top)
+        .animation(
+            skeletonMotionDisabled
+                ? nil
+                : .spring(response: 0.38, dampingFraction: 0.86)
+                    .delay(Double(min(max(ordinal, 0), 5)) * 0.028),
+            value: isRevealed
+        )
+        .onAppear {
+            guard !isRevealed else { return }
+            if skeletonMotionDisabled {
+                isRevealed = true
+            } else {
+                DispatchQueue.main.async {
+                    isRevealed = true
+                }
+            }
+        }
     }
 
     private var skeletonMedia: some View {
@@ -2837,7 +3005,11 @@ private struct PPMarketplacePressStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .opacity(configuration.isPressed ? 0.78 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+            .opacity(configuration.isPressed ? 0.82 : 1)
+            .scaleEffect(reduceMotion || !configuration.isPressed ? 1.0 : 0.965)
+            .animation(
+                reduceMotion ? nil : .spring(response: 0.20, dampingFraction: 0.78),
+                value: configuration.isPressed
+            )
     }
 }

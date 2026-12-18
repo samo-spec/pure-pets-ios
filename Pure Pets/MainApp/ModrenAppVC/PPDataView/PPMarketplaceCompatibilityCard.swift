@@ -14,6 +14,8 @@ struct PPMarketplaceCompatibilityCard: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @AppStorage("PPShowProductProviders") private var showProductProviders = false
+    @AppStorage("PPUserShowProductProviders") private var userShowProductProviders = true
     @State private var quantity = 0
     @State private var notificationLoading = false
     @State private var notificationRegistered = false
@@ -281,7 +283,7 @@ struct PPMarketplaceCompatibilityCard: View {
                 Text(viewModel.subtitle)
                     .font(HomeFont.footnote())
                     .foregroundStyle(Color.ppMarketplaceTextSecondary)
-                    .lineLimit(layout == .focus ? 3 : 1)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : (layout == .focus ? 3 : 2))
             }
 
             if !viewModel.location.isEmpty {
@@ -291,41 +293,23 @@ struct PPMarketplaceCompatibilityCard: View {
                     .lineLimit(1)
             }
 
-            HStack(alignment: .firstTextBaseline, spacing: PPSpace.xs) {
-                Text(viewModel.priceText)
-                    .font(.custom("Beiruti-Bold", size: layout == .focus ? 26 : 24, relativeTo: .title2))
-                    .foregroundStyle(Color.ppMarketplaceTextPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+            let showsInlineStockBadge = !viewModel.availabilityText.isEmpty
+            let stockTone = PPUniversalStockAvailabilityBadge.tone(
+                from: PPUniversalCellSwiftUIBridge.availabilityTone(for: viewModel, context: context)
+            )
 
-                if viewModel.hasOffer, !viewModel.discountText.isEmpty {
-                    Text(viewModel.discountText)
-                        .font(HomeFont.bold(12))
-                        .foregroundStyle(Color(uiColor: bridge.accentColor))
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 0)
-            }
-
-            if !viewModel.availabilityText.isEmpty || (viewModel.variantInfoText?.isEmpty == false) || (!showsMediaMeasurement && metadataText?.isEmpty == false) {
+            if (viewModel.variantInfoText?.isEmpty == false) || (!showsMediaMeasurement && metadataText?.isEmpty == false) {
                 HStack(alignment: .center, spacing: 4) {
-                    if !viewModel.availabilityText.isEmpty {
-                        Text(viewModel.availabilityText)
-                            .foregroundStyle(Color(red: 0x10 / 255.0, green: 0xB9 / 255.0, blue: 0x81 / 255.0))
-                            .lineLimit(1)
-                    }
-
-                    if !viewModel.availabilityText.isEmpty, let variantInfo = viewModel.variantInfoText, !variantInfo.isEmpty {
-                        Text("•")
-                            .foregroundStyle(Color.ppMarketplaceTextSecondary.opacity(0.45))
-                    }
-
                     if let variantInfo = viewModel.variantInfoText, !variantInfo.isEmpty {
                         Text(variantInfo)
                             .font(HomeFont.bold(11.5))
                             .foregroundStyle(usesQuantity ? Color.ppPrimary : Color(uiColor: bridge.accentColor))
                             .lineLimit(1)
+                    }
+
+                    if (viewModel.variantInfoText?.isEmpty == false), !showsMediaMeasurement, let meta = metadataText, !meta.isEmpty {
+                        Text("•")
+                            .foregroundStyle(Color.ppMarketplaceTextSecondary.opacity(0.45))
                     }
 
                     if !showsMediaMeasurement, let meta = metadataText, !meta.isEmpty {
@@ -344,13 +328,68 @@ struct PPMarketplaceCompatibilityCard: View {
                 .lineLimit(1)
             }
 
+            VStack(alignment: .leading, spacing: 2) {
+                if dynamicTypeSize.isAccessibilitySize && showsInlineStockBadge {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(viewModel.priceText)
+                            .font(.custom("Beiruti-Bold", size: layout == .focus ? 25 : 23, relativeTo: .title2))
+                            .foregroundStyle(Color.ppMarketplaceTextPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        PPUniversalStockAvailabilityBadge(
+                            text: viewModel.availabilityText,
+                            tone: stockTone,
+                            compact: layout == .compact,
+                            singleLine: false
+                        )
+                    }
+                } else {
+                    HStack(alignment: .center, spacing: 6) {
+                        Text(viewModel.priceText)
+                            .font(.custom("Beiruti-Bold", size: layout == .focus ? 25 : 23, relativeTo: .title2))
+                            .foregroundStyle(Color.ppMarketplaceTextPrimary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .fixedSize(horizontal: true, vertical: false)
+
+                        Spacer(minLength: 4)
+
+                        if showsInlineStockBadge {
+                            PPUniversalStockAvailabilityBadge(
+                                text: viewModel.availabilityText,
+                                tone: stockTone,
+                                compact: layout == .compact,
+                                singleLine: true
+                            )
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                if viewModel.hasOffer, !viewModel.discountText.isEmpty {
+                    Text(viewModel.discountText)
+                        .font(HomeFont.bold(12))
+                        .foregroundStyle(Color(uiColor: bridge.accentColor))
+                        .lineLimit(1)
+                }
+            }
+            .padding(.top, 5)
+            .overlay(alignment: .top) {
+                PPUniversalFadedHairline(tint: Color.ppSeparator)
+            }
+
             if !usesQuantity {
                 Spacer(minLength: 2)
             }
 
+            let showsPriceToCTASeparator = !(showProductProviders && userShowProductProviders)
             action
-                .padding(.top, usesQuantity ? 1 : 0)
+                .padding(.top, showsPriceToCTASeparator ? 7 : (usesQuantity ? 1 : 0))
                 .padding(.bottom, 0)
+                .overlay(alignment: .top) {
+                    if showsPriceToCTASeparator {
+                        PPUniversalFadedHairline(tint: Color.ppSeparator)
+                    }
+                }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }

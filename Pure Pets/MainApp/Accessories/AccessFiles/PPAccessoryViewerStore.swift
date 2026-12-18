@@ -39,6 +39,8 @@ final class PPAccessoryViewerStore: ObservableObject {
     @Published private(set) var pricePulseToken = 0
     @Published private(set) var scrollToSuggestionsToken = 0
     @Published private(set) var bannerMessage: String?
+    @Published private(set) var accentColor: UIColor = .ppPrimary
+    @Published private(set) var isUsingBrandAccent = true
 
     /// Option definitions configured for this product family (e.g. Color, Size, Weight).
     @Published private(set) var optionDefinitions: [PPAccessoryViewerOptionDefinition] = []
@@ -74,6 +76,7 @@ final class PPAccessoryViewerStore: ObservableObject {
     private var preparedCheckoutCartQuantity: Int?
     private var liveRegistration: Any?
     private var cartObserver: NSObjectProtocol?
+    private var accentPreferenceObserver: NSObjectProtocol?
 
     private enum CartMutationPresentation: Equatable {
         case cart
@@ -103,6 +106,7 @@ final class PPAccessoryViewerStore: ObservableObject {
                 )
             )
         }
+        refreshAccentColor()
 
         cartObserver = NotificationCenter.default.addObserver(
             forName: Notification.Name("CartUpdated"),
@@ -113,6 +117,18 @@ final class PPAccessoryViewerStore: ObservableObject {
                 self?.refreshCartState()
             }
         }
+
+        accentPreferenceObserver = NotificationCenter.default.addObserver(
+            forName: Notification.Name(
+                "PPMarketplaceAccentColorPreferenceDidChangeNotification"
+            ),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.refreshAccentColor()
+            }
+        }
     }
 
     deinit {
@@ -121,8 +137,28 @@ final class PPAccessoryViewerStore: ObservableObject {
         if let cartObserver {
             NotificationCenter.default.removeObserver(cartObserver)
         }
+        if let accentPreferenceObserver {
+            NotificationCenter.default.removeObserver(accentPreferenceObserver)
+        }
         if let registration = liveRegistration as? NSObject {
             registration.perform(Selector(("remove")))
+        }
+    }
+
+    func refreshAccentColor() {
+        let usesCategoryAccent =
+            PPAccessoryViewerLegacyBridge.usesCategoryAccentColors()
+        let categoryAccent = usesCategoryAccent
+            ? PPAccessoryViewerLegacyBridge.categoryAccentColor(for: accessory)
+            : nil
+        let nextIsUsingBrand = (categoryAccent == nil)
+        let nextAccent = categoryAccent ?? UIColor.ppPrimary
+
+        if isUsingBrandAccent != nextIsUsingBrand {
+            isUsingBrandAccent = nextIsUsingBrand
+        }
+        if !accentColor.isEqual(nextAccent) {
+            accentColor = nextAccent
         }
     }
 
@@ -824,6 +860,7 @@ final class PPAccessoryViewerStore: ObservableObject {
     }
 
     func resume() {
+        refreshAccentColor()
         guard didLoad else { return }
 
         if !didStartSupplementaryLoads {
@@ -1554,6 +1591,7 @@ final class PPAccessoryViewerStore: ObservableObject {
 
         accessory = variantAccessory
         snapshot = nextSnapshot
+        refreshAccentColor()
         currentVariant = variant
         selectedOptions = variant.selectedOptions
         livePhase = nextSnapshot.isUnavailable ? .deleted : .current
@@ -1674,6 +1712,7 @@ final class PPAccessoryViewerStore: ObservableObject {
                     )
                     self.accessory = updatedAccessory
                     self.snapshot = nextSnapshot
+                    self.refreshAccentColor()
                     self.livePhase = nextSnapshot.isUnavailable
                         ? .deleted
                         : .current

@@ -21,6 +21,226 @@ enum PPAccessoryPalette {
     static let sand = Color.ppBackground
 }
 
+/// Contrast-aware color theme for the product detail viewer.
+///
+/// Follows the shared Pure Pets Colors Design System preference
+/// (`pp.marketplace.usesMainKindAccentColors`): uses Pure Pets brand tokens in
+/// Brand Color mode (or for all-categories/multi-category items), and adapts
+/// every accent, solid CTA fill, tinted card, and ambient wash to the item's
+/// `MainKindsModel.kindColor` in Pet Category Colors mode while preserving
+/// WCAG AA contrast in Light, Dark, and Increased Contrast appearances.
+struct PPAccessoryAccentTheme: Equatable {
+    let accent: Color
+    let ink: Color
+    let fill: Color
+    let onFill: Color
+    let darker: Color
+    let softFill: Color
+    let quietFill: Color
+    let iconFill: Color
+    let canvasWash: Color
+    let isUsingBrandAccent: Bool
+
+    static let brand = PPAccessoryAccentTheme(
+        accent: .ppPrimary,
+        isUsingBrandAccent: true,
+        colorScheme: .light,
+        colorSchemeContrast: .standard
+    )
+
+    init(
+        accent: UIColor,
+        isUsingBrandAccent: Bool,
+        colorScheme: ColorScheme,
+        colorSchemeContrast: ColorSchemeContrast
+    ) {
+        let isDark = (colorScheme == .dark)
+        let isHighContrast = (colorSchemeContrast == .increased)
+
+        let traits = UITraitCollection(traitsFrom: [
+            UITraitCollection(userInterfaceStyle: isDark ? .dark : .light),
+            UITraitCollection(accessibilityContrast: isHighContrast ? .high : .normal)
+        ])
+        let resolvedRaw = isUsingBrandAccent ? nil : Self.opaque(accent.resolvedColor(with: traits))
+        guard let raw = resolvedRaw else {
+            self.isUsingBrandAccent = true
+            self.accent = Color.ppPrimary
+            self.ink = Color.ppAccentText
+            self.fill = Color.ppPrimary
+            self.onFill = .white
+            self.darker = isDark ? Color.ppAccentText : Color.ppPrimaryDarker
+            self.softFill = isDark
+                ? Color.ppSecondarySurface.opacity(0.76)
+                : Color.ppSoftRose.opacity(0.52)
+            self.quietFill = PPAccessorySubviewBackground.quietFill
+            self.iconFill = PPAccessorySubviewBackground.iconFill
+            self.canvasWash = Color.ppSurfaceOverlay.opacity(0.64)
+            return
+        }
+
+        let surface = UIColor.ppSurfaceRaised.resolvedColor(with: traits)
+        let text = UIColor.ppTextPrimary.resolvedColor(with: traits)
+        let requiredContrast: CGFloat = isHighContrast ? 5.5 : 4.5
+
+        let resolvedInkUI = Self.resolvedInk(
+            base: raw,
+            surface: surface,
+            text: text,
+            required: requiredContrast
+        )
+        let buttonPair = Self.resolvedButtonColors(
+            base: raw,
+            isDark: isDark,
+            required: requiredContrast
+        )
+        let darkerUI = Self.resolvedInk(
+            base: Self.blend(
+                resolvedInkUI,
+                toward: isDark ? .white : .black,
+                amount: 0.16
+            ),
+            surface: surface,
+            text: text,
+            required: requiredContrast
+        )
+
+        let rawColor = Color(uiColor: raw)
+        self.isUsingBrandAccent = false
+        self.accent = rawColor
+        self.ink = Color(uiColor: resolvedInkUI)
+        self.fill = Color(uiColor: buttonPair.fill)
+        self.onFill = buttonPair.onFill
+        self.darker = Color(uiColor: darkerUI)
+        self.softFill = rawColor.opacity(isDark ? 0.16 : 0.09)
+        self.quietFill = rawColor.opacity(isDark ? 0.12 : 0.055)
+        self.iconFill = rawColor.opacity(isDark ? 0.18 : 0.10)
+        self.canvasWash = rawColor.opacity(isDark ? 0.10 : 0.065)
+    }
+
+    private static func rgbaComponents(
+        _ color: UIColor
+    ) -> (r: CGFloat, g: CGFloat, b: CGFloat, a: CGFloat)? {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        if color.getRed(&r, green: &g, blue: &b, alpha: &a) {
+            return (
+                min(max(r, 0), 1),
+                min(max(g, 0), 1),
+                min(max(b, 0), 1),
+                min(max(a, 0), 1)
+            )
+        }
+        var white: CGFloat = 0
+        if color.getWhite(&white, alpha: &a) {
+            let clamped = min(max(white, 0), 1)
+            return (clamped, clamped, clamped, min(max(a, 0), 1))
+        }
+        return nil
+    }
+
+    private static func opaque(_ color: UIColor) -> UIColor? {
+        guard let c = rgbaComponents(color), c.a >= 0.12 else { return nil }
+        return UIColor(red: c.r, green: c.g, blue: c.b, alpha: 1)
+    }
+
+    private static func blend(
+        _ first: UIColor,
+        toward target: UIColor,
+        amount: CGFloat
+    ) -> UIColor {
+        guard let c1 = rgbaComponents(first),
+              let c2 = rgbaComponents(target) else {
+            return first
+        }
+        let ratio = min(max(amount, 0), 1)
+        return UIColor(
+            red: c1.r + (c2.r - c1.r) * ratio,
+            green: c1.g + (c2.g - c1.g) * ratio,
+            blue: c1.b + (c2.b - c1.b) * ratio,
+            alpha: c1.a + (c2.a - c1.a) * ratio
+        )
+    }
+
+    private static func linearized(_ component: CGFloat) -> CGFloat {
+        component <= 0.04045
+            ? component / 12.92
+            : pow((component + 0.055) / 1.055, 2.4)
+    }
+
+    private static func relativeLuminance(_ color: UIColor) -> CGFloat {
+        guard let c = rgbaComponents(color) else { return 0 }
+        return 0.2126 * linearized(c.r)
+            + 0.7152 * linearized(c.g)
+            + 0.0722 * linearized(c.b)
+    }
+
+    private static func contrastRatio(
+        _ first: UIColor,
+        _ second: UIColor
+    ) -> CGFloat {
+        let l1 = relativeLuminance(first)
+        let l2 = relativeLuminance(second)
+        return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+    }
+
+    private static func resolvedInk(
+        base: UIColor,
+        surface: UIColor,
+        text: UIColor,
+        required: CGFloat
+    ) -> UIColor {
+        let steps: [CGFloat] = [0.0, 0.14, 0.24, 0.34, 0.45, 0.58, 0.72, 0.85]
+        for amount in steps {
+            let candidate = amount == 0
+                ? base
+                : blend(base, toward: text, amount: amount)
+            if contrastRatio(candidate, surface) >= required {
+                return candidate
+            }
+        }
+        return text
+    }
+
+    private static func resolvedButtonColors(
+        base: UIColor,
+        isDark: Bool,
+        required: CGFloat
+    ) -> (fill: UIColor, onFill: Color) {
+        let white = UIColor(red: 1, green: 1, blue: 1, alpha: 1)
+        let darkInk = UIColor(red: 0.165, green: 0.114, blue: 0.129, alpha: 1)
+        let adjustedBase: UIColor
+        if isDark && relativeLuminance(base) < 0.04 {
+            adjustedBase = blend(base, toward: white, amount: 0.14)
+        } else {
+            adjustedBase = base
+        }
+
+        let darkenSteps: [CGFloat] = [0.0, 0.12, 0.20, 0.28, 0.36, 0.44]
+        for amount in darkenSteps {
+            let candidate = amount == 0
+                ? adjustedBase
+                : blend(adjustedBase, toward: .black, amount: amount)
+            if contrastRatio(candidate, white) >= required {
+                return (candidate, .white)
+            }
+        }
+        if contrastRatio(adjustedBase, darkInk) >= required {
+            return (adjustedBase, Color(uiColor: darkInk))
+        }
+        return (blend(adjustedBase, toward: .black, amount: 0.56), .white)
+    }
+}
+
+private struct PPAccessoryAccentThemeKey: EnvironmentKey {
+    static let defaultValue = PPAccessoryAccentTheme.brand
+}
+
+extension EnvironmentValues {
+    var ppAccessoryAccentTheme: PPAccessoryAccentTheme {
+        get { self[PPAccessoryAccentThemeKey.self] }
+        set { self[PPAccessoryAccentThemeKey.self] = newValue }
+    }
+}
+
 enum PPAccessorySubviewBackground {
     static let clear = Color.clear
     static let baseSurface = Color.ppForeground
@@ -62,6 +282,7 @@ private struct PPAccessoryBottomFaceSurface: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
 
     var body: some View {
         shape
@@ -69,7 +290,7 @@ private struct PPAccessoryBottomFaceSurface: View {
             .overlay {
                 shape.strokeBorder(
                     isCommerce
-                        ? PPAccessoryPalette.brand.opacity(
+                        ? accentTheme.accent.opacity(
                             colorSchemeContrast == .increased ? 0.42 : 0.18
                         )
                         : Color.ppSurfaceBorder,
@@ -192,6 +413,8 @@ struct PPAccessoryPressStyle: ButtonStyle {
 /// Static, product-first canvas inspired by the warm blush marketplace surfaces.
 /// The product viewer does not need a moving atmospheric layer behind its media.
 struct PPAccessoryBeachCanvas: View {
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
+
     var body: some View {
         ZStack {
             Color.ppBackground
@@ -199,7 +422,7 @@ struct PPAccessoryBeachCanvas: View {
             LinearGradient(
                 colors: [
                     Color.clear,
-                    Color.ppSurfaceOverlay.opacity(0.64)
+                    accentTheme.canvasWash
                 ],
                 startPoint: .leading,
                 endPoint: .trailing
@@ -352,6 +575,8 @@ struct PPAccessoryViewerTopBar: View {
 struct PPAccessoryViewerNavBarSmartPill: View {
     let snapshot: PPAccessoryViewerSnapshot
 
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
+
     var body: some View {
         HStack(spacing: PPSpace.sm) {
             mediaAvatar
@@ -413,14 +638,14 @@ struct PPAccessoryViewerNavBarSmartPill: View {
             .overlay(Circle().stroke(Color.white.opacity(0.24), lineWidth: 1))
         } else {
             ZStack {
-                Color.ppPrimary.opacity(0.12)
+                accentTheme.accent.opacity(0.12)
                 Image(systemName: "shippingbox.fill")
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Color.ppPrimary)
+                    .foregroundStyle(accentTheme.ink)
             }
             .frame(width: 36, height: 36)
             .clipShape(Circle())
-            .overlay(Circle().stroke(Color.ppPrimary.opacity(0.2), lineWidth: 1))
+            .overlay(Circle().stroke(accentTheme.accent.opacity(0.2), lineWidth: 1))
         }
     }
 
@@ -435,7 +660,7 @@ struct PPAccessoryViewerNavBarSmartPill: View {
                 )
             )
             .fontWeight(.heavy)
-            .foregroundStyle(Color.ppPrimary)
+            .foregroundStyle(accentTheme.ink)
             .lineLimit(1)
             .minimumScaleFactor(0.72)
             .padding(.horizontal, 6)
@@ -555,6 +780,7 @@ struct PPAccessoryShorelineGallery: View {
     @State private var selection = 0
     @State private var showsMediaViewer = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
 
     var body: some View {
         VStack(spacing: showsGalleryRail ? PPSpace.sm : 0) {
@@ -673,7 +899,8 @@ struct PPAccessoryShorelineGallery: View {
                     accessibilityLabel: mediaLabel(index),
                     cacheKey: item.id,
                     isRemoteLoadingEnabled: mediaLoadingEnabled,
-                    fadeDuration: 0.08
+                    fadeDuration: 0.08,
+                    usesAdaptiveProductMedia: true
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -769,11 +996,11 @@ struct PPAccessoryShorelineGallery: View {
             VStack(spacing: 14) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 28, style: .continuous)
-                        .fill(PPAccessorySubviewBackground.iconFill)
+                        .fill(accentTheme.iconFill)
                         .frame(width: 108, height: 108)
                     Image(systemName: "shippingbox.fill")
                         .font(.system(size: 40, weight: .medium))
-                        .foregroundStyle(PPAccessoryPalette.accent)
+                        .foregroundStyle(accentTheme.ink)
                 }
                 Text(
                     PPAccessoryViewerL10n.text(
@@ -838,7 +1065,7 @@ struct PPAccessoryShorelineGallery: View {
                         )
                         .stroke(
                             selection == index
-                                ? PPAccessoryPalette.accent
+                                ? accentTheme.accent
                                 : PPAccessoryPalette.ink.opacity(0.12),
                             lineWidth: selection == index ? 2 : 1
                         )
@@ -859,7 +1086,7 @@ struct PPAccessoryShorelineGallery: View {
                     .foregroundStyle(PPAccessoryPalette.ink)
                     .frame(width: 42, height: 42)
                     .ppAccessorySubviewBackground(
-                        PPAccessorySubviewBackground.quietFill,
+                        accentTheme.quietFill,
                         in: Circle(),
                         stroke: PPAccessorySubviewBackground.controlStroke
                     )
@@ -903,6 +1130,7 @@ struct PPAccessoryProductIdentity: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 12 : 16) {
@@ -967,7 +1195,7 @@ struct PPAccessoryProductIdentity: View {
                     )
                     .frame(width: 40, height: 40)
                     .ppAccessorySubviewBackground(
-                        PPAccessorySubviewBackground.quietFill,
+                        accentTheme.quietFill,
                         in: Circle(),
                         stroke: PPAccessorySubviewBackground.faintStroke,
                         lineWidth: 0.8
@@ -1007,7 +1235,7 @@ struct PPAccessoryProductIdentity: View {
             .font(PPAccessoryTypography.price)
             .bold()
             .fontWeight(.heavy)
-            .foregroundStyle(Color.ppPrimary)
+            .foregroundStyle(accentTheme.ink)
             .lineLimit(1)
             .minimumScaleFactor(0.78)
             .layoutPriority(2)
@@ -1072,6 +1300,7 @@ struct PPAccessoryPetFitCard: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: PPSpace.md) {
@@ -1092,13 +1321,13 @@ struct PPAccessoryPetFitCard: View {
                 style: .continuous
             ),
             stroke: colorSchemeContrast == .increased
-                ? PPAccessoryPalette.brand.opacity(0.72)
-                : PPAccessoryPalette.brand.opacity(0.24),
+                ? accentTheme.accent.opacity(0.72)
+                : accentTheme.accent.opacity(0.24),
             lineWidth: colorSchemeContrast == .increased ? 1.5 : 1
         )
         .overlay(alignment: .leading) {
             Capsule(style: .continuous)
-                .fill(PPAccessoryPalette.brand)
+                .fill(accentTheme.accent)
                 .frame(width: 4)
                 .padding(.vertical, PPSpace.lg)
                 .accessibilityHidden(true)
@@ -1118,14 +1347,14 @@ struct PPAccessoryPetFitCard: View {
                 cornerRadius: PPCorner.small,
                 style: .continuous
             )
-            .fill(PPAccessoryPalette.brand.opacity(0.11))
+            .fill(accentTheme.accent.opacity(0.11))
 
             Image("pawprint4")
                 .renderingMode(.template)
                 .resizable()
                 .scaledToFit()
                 .frame(width: 22, height: 22)
-                .foregroundStyle(PPAccessoryPalette.brand)
+                .foregroundStyle(accentTheme.ink)
                 .accessibilityHidden(true)
         }
         .frame(width: 48, height: 48)
@@ -1195,10 +1424,10 @@ struct PPAccessoryPetFitCard: View {
                         : "chevron.down"
                 )
                 .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(PPAccessoryPalette.brand)
+                .foregroundStyle(accentTheme.ink)
                 .frame(width: 44, height: 44)
                 .background(
-                    PPAccessoryPalette.brand.opacity(0.09),
+                    accentTheme.accent.opacity(0.09),
                     in: Circle()
                 )
                 .accessibilityHidden(true)
@@ -1213,15 +1442,13 @@ struct PPAccessoryPetFitCard: View {
     }
 
     private var petFitFactFill: Color {
-        colorScheme == .dark
-            ? Color.ppSecondarySurface.opacity(0.76)
-            : Color.ppSoftRose.opacity(0.52)
+        accentTheme.softFill
     }
 
     private var petFitFactStroke: Color {
         colorSchemeContrast == .increased
-            ? PPAccessoryPalette.brand.opacity(0.55)
-            : PPAccessoryPalette.brand.opacity(colorScheme == .dark ? 0.20 : 0.16)
+            ? accentTheme.accent.opacity(0.55)
+            : accentTheme.accent.opacity(colorScheme == .dark ? 0.20 : 0.16)
     }
 
     @ViewBuilder
@@ -1260,12 +1487,12 @@ struct PPAccessoryPetFitCard: View {
                         .resizable()
                         .scaledToFit()
                         .frame(width: 14, height: 14)
-                        .foregroundStyle(PPAccessoryPalette.brand)
+                        .foregroundStyle(accentTheme.ink)
                         .accessibilityHidden(true)
                 } else {
                     Image(systemName: fact.symbol)
                         .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(PPAccessoryPalette.brand)
+                        .foregroundStyle(accentTheme.ink)
                         .accessibilityHidden(true)
                 }
 
@@ -1306,16 +1533,16 @@ struct PPAccessoryPetFitCard: View {
                         .resizable()
                         .scaledToFit()
                         .frame(width: 16, height: 16)
-                        .foregroundStyle(PPAccessoryPalette.brand)
+                        .foregroundStyle(accentTheme.ink)
                 } else {
                     Image(systemName: fact.symbol)
                         .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(PPAccessoryPalette.brand)
+                        .foregroundStyle(accentTheme.ink)
                 }
             }
             .frame(width: 32, height: 32)
             .background(
-                PPAccessoryPalette.brand.opacity(0.09),
+                accentTheme.accent.opacity(0.09),
                 in: RoundedRectangle(
                     cornerRadius: PPSpace.sm,
                     style: .continuous
@@ -1421,6 +1648,7 @@ struct PPAccessoryDecisionRibbon: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: PPSpace.md) {
@@ -1445,7 +1673,7 @@ struct PPAccessoryDecisionRibbon: View {
             .padding(.vertical, PPSpace.sm)
             .frame(maxWidth: .infinity, alignment: .leading)
             .ppAccessorySubviewBackground(
-                PPAccessorySubviewBackground.quietFill,
+                accentTheme.quietFill,
                 in: RoundedRectangle(
                     cornerRadius: PPCorner.medium,
                     style: .continuous
@@ -1545,7 +1773,7 @@ struct PPAccessoryDecisionRibbon: View {
                     value: PPAccessoryViewerL10n.text(
                         "accessory_view_refreshing"
                     ),
-                    color: PPAccessoryPalette.sea
+                    color: accentTheme.ink
                 )
             )
         case .stale:
@@ -1633,7 +1861,7 @@ struct PPAccessoryDecisionRibbon: View {
                     symbol: "mappin.and.ellipse",
                     title: PPAccessoryViewerL10n.text("Location"),
                     value: snapshot.location,
-                    color: PPAccessoryPalette.sea
+                    color: accentTheme.ink
                 )
             )
         }
@@ -1646,7 +1874,7 @@ struct PPAccessoryDecisionRibbon: View {
                     symbol: "calendar.badge.clock",
                     title: PPAccessoryViewerL10n.text("ExpiryDateTitle"),
                     value: snapshot.expiryDate,
-                    color: PPAccessoryPalette.brandDarker
+                    color: accentTheme.darker
                 )
             )
         }
@@ -1689,6 +1917,16 @@ private extension PPAccessoryViewerDetailTone {
         case .ink:   return PPAccessoryPalette.inkSecondary
         }
     }
+
+    func resolvedColor(with theme: PPAccessoryAccentTheme) -> Color {
+        switch self {
+        case .sea:   return theme.ink
+        case .sun:   return PPAccessoryPalette.warning
+        case .coral: return theme.accent
+        case .palm:  return PPAccessoryPalette.success
+        case .ink:   return PPAccessoryPalette.inkSecondary
+        }
+    }
 }
 
 @available(iOS 16.0, *)
@@ -1702,6 +1940,7 @@ struct PPAccessoryDetailRail: View {
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
 
     @State private var selectedDetailId: String? = nil
     @State private var appeared = false
@@ -1769,8 +2008,8 @@ struct PPAccessoryDetailRail: View {
                     .fill(
                         LinearGradient(
                             colors: [
-                                PPAccessoryPalette.brand.opacity(colorScheme == .dark ? 0.22 : 0.12),
-                                PPAccessoryPalette.brand.opacity(colorScheme == .dark ? 0.10 : 0.05)
+                                accentTheme.accent.opacity(colorScheme == .dark ? 0.22 : 0.12),
+                                accentTheme.accent.opacity(colorScheme == .dark ? 0.10 : 0.05)
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
@@ -1780,14 +2019,14 @@ struct PPAccessoryDetailRail: View {
                     .overlay {
                         Circle()
                             .strokeBorder(
-                                PPAccessoryPalette.brand.opacity(colorScheme == .dark ? 0.35 : 0.18),
+                                accentTheme.accent.opacity(colorScheme == .dark ? 0.35 : 0.18),
                                 lineWidth: 0.75
                             )
                     }
 
                 Image(systemName: "sparkles")
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(PPAccessoryPalette.brand)
+                    .foregroundStyle(accentTheme.ink)
             }
             .accessibilityHidden(true)
 
@@ -1897,7 +2136,7 @@ struct PPAccessoryDetailRail: View {
     // MARK: - Interactive Spec Insight Banner
 
     private func specInsightBanner(_ detail: PPAccessoryViewerDetailItem) -> some View {
-        let accent = detail.tone.accessoryAccentColor
+        let accent = detail.tone.resolvedColor(with: accentTheme)
         let isDark = colorScheme == .dark
 
         return HStack(alignment: .top, spacing: PPSpace.sm + 2) {
@@ -1970,7 +2209,7 @@ struct PPAccessoryDetailRail: View {
         fillsWidth: Bool
     ) -> some View {
         let isSelected = selectedDetailId == detail.id
-        let accent = detail.tone.accessoryAccentColor
+        let accent = detail.tone.resolvedColor(with: accentTheme)
         let isDark = colorScheme == .dark
 
         return Button {
@@ -2284,7 +2523,7 @@ struct PPAccessoryDetailRail: View {
 
     private func accessibleSpecRow(_ detail: PPAccessoryViewerDetailItem, index: Int) -> some View {
         let isSelected = selectedDetailId == detail.id
-        let accent = detail.tone.accessoryAccentColor
+        let accent = detail.tone.resolvedColor(with: accentTheme)
         let isDark = colorScheme == .dark
 
         return Button {
@@ -2378,19 +2617,19 @@ struct PPAccessoryDetailRail: View {
         HStack(alignment: .center, spacing: PPSpace.md) {
             ZStack {
                 Circle()
-                    .fill(PPAccessoryPalette.brand.opacity(colorScheme == .dark ? 0.18 : 0.08))
+                    .fill(accentTheme.accent.opacity(colorScheme == .dark ? 0.18 : 0.08))
                     .frame(width: 42, height: 42)
                     .overlay {
                         Circle()
                             .strokeBorder(
-                                PPAccessoryPalette.brand.opacity(colorScheme == .dark ? 0.32 : 0.18),
+                                accentTheme.accent.opacity(colorScheme == .dark ? 0.32 : 0.18),
                                 lineWidth: 0.75
                             )
                     }
 
                 Image(systemName: "shield.lefthalf.filled")
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(PPAccessoryPalette.brand)
+                    .foregroundStyle(accentTheme.ink)
             }
 
             VStack(alignment: .leading, spacing: 2) {
@@ -2415,7 +2654,7 @@ struct PPAccessoryDetailRail: View {
         .overlay {
             RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
                 .strokeBorder(
-                    PPAccessoryPalette.brand.opacity(colorScheme == .dark ? 0.28 : 0.14),
+                    accentTheme.accent.opacity(colorScheme == .dark ? 0.28 : 0.14),
                     lineWidth: 0.75
                 )
         }
@@ -2444,6 +2683,7 @@ struct PPAccessorySourceIsland: View {
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
 
     /// Sized against the two-line name block beside it rather than as a hero
     /// element, and scaled with Dynamic Type so the pairing holds at every size.
@@ -2615,7 +2855,7 @@ struct PPAccessorySourceIsland: View {
             if owner.isVerified {
                 Image(systemName: "checkmark.seal.fill")
                     .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Color.ppPrimary)
+                    .foregroundStyle(accentTheme.ink)
                     .background(Circle().fill(Color.white))
                     .offset(x: 3, y: 3)
                     .accessibilityHidden(true)
@@ -2623,13 +2863,13 @@ struct PPAccessorySourceIsland: View {
         }
         .frame(width: size, height: size)
         .clipShape(avatarShape)
-        .shadow(color: Color.ppPrimary.opacity(0.14), radius: 8, x: 0, y: 4)
+        .shadow(color: accentTheme.accent.opacity(0.14), radius: 8, x: 0, y: 4)
         .overlay(
             avatarShape
                 .strokeBorder(
                     LinearGradient(
                         colors: [
-                            Color.ppPrimary.opacity(0.32),
+                            accentTheme.accent.opacity(0.32),
                             Color.white.opacity(0.60)
                         ],
                         startPoint: .topLeading,
@@ -2690,7 +2930,7 @@ struct PPAccessorySourceIsland: View {
                     : PPAccessoryViewerL10n.text("provider_rating_no_reviews")
             )
             .font(PPAccessoryTypography.captionBold)
-            .foregroundStyle(Color.ppPrimary)
+            .foregroundStyle(accentTheme.ink)
             .lineLimit(1)
             .minimumScaleFactor(0.80)
         }
@@ -2736,7 +2976,7 @@ struct PPAccessorySourceIsland: View {
                 ? PPAccessoryPalette.success.opacity(
                     colorSchemeContrast == .increased ? 0.18 : 0.10
                 )
-                : PPAccessorySubviewBackground.quietFill,
+                : accentTheme.quietFill,
             in: Capsule()
         )
         .accessibilityElement(children: .combine)
@@ -2775,10 +3015,10 @@ struct PPAccessorySourceIsland: View {
 
             Image(systemName: "chevron.forward")
                 .font(.system(size: 13, weight: .black))
-                .foregroundStyle(PPAccessoryPalette.brand)
+                .foregroundStyle(accentTheme.ink)
                 .frame(width: 30, height: 30)
                 .background(
-                    PPAccessoryPalette.brand.opacity(
+                    accentTheme.accent.opacity(
                         colorSchemeContrast == .increased ? 0.16 : 0.08
                     ),
                     in: Circle()
@@ -3112,7 +3352,7 @@ struct PPAccessorySourceIsland: View {
             return PPAccessoryPalette.ink
         case .chat:
             return enabled
-                ? PPAccessoryPalette.brand
+                ? accentTheme.ink
                 : PPAccessoryPalette.inkSecondary
         case .profile:
             return enabled
@@ -3128,18 +3368,18 @@ struct PPAccessorySourceIsland: View {
         switch style {
         case .neutral:
             return enabled
-                ? PPAccessorySubviewBackground.quietFill
-                : PPAccessorySubviewBackground.quietFill.opacity(0.54)
+                ? accentTheme.quietFill
+                : accentTheme.quietFill.opacity(0.54)
         case .chat:
             return enabled
-                ? PPAccessoryPalette.brand.opacity(
+                ? accentTheme.accent.opacity(
                     colorSchemeContrast == .increased ? 0.18 : 0.10
                 )
-                : PPAccessorySubviewBackground.quietFill.opacity(0.54)
+                : accentTheme.quietFill.opacity(0.54)
         case .profile:
             return enabled
                 ? PPAccessorySubviewBackground.baseSurface.opacity(0.76)
-                : PPAccessorySubviewBackground.quietFill.opacity(0.54)
+                : accentTheme.quietFill.opacity(0.54)
         }
     }
 
@@ -3153,13 +3393,13 @@ struct PPAccessorySourceIsland: View {
                 enabled ? 1 : 0.56
             )
         case .chat:
-            return PPAccessoryPalette.brand.opacity(
+            return accentTheme.accent.opacity(
                 enabled
                     ? (colorSchemeContrast == .increased ? 0.68 : 0.36)
                     : 0.14
             )
         case .profile:
-            return PPAccessoryPalette.brand.opacity(
+            return accentTheme.accent.opacity(
                 enabled
                     ? (colorSchemeContrast == .increased ? 0.42 : 0.18)
                     : 0.10
@@ -3269,7 +3509,7 @@ struct PPAccessorySourceIsland: View {
 
     private var sellerPawTint: Color {
         colorScheme == .dark
-            ? PPAccessoryPalette.accent
+            ? accentTheme.accent
         : PPAccessoryPalette.deepSea.opacity(0.0)
     }
 
@@ -3348,9 +3588,11 @@ struct PPAccessorySourceIsland: View {
 }
 
 struct PPAccessoryDescriptionAccentLine: View {
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
+
     var body: some View {
         RoundedRectangle(cornerRadius: 2, style: .continuous)
-            .fill(PPAccessoryPalette.brand)
+            .fill(accentTheme.accent)
             .frame(width: 4)
             .accessibilityHidden(true)
     }
@@ -3360,6 +3602,7 @@ struct PPAccessoryEditorialDescription: View {
     let text: String
     @State private var expanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
@@ -3410,7 +3653,7 @@ struct PPAccessoryEditorialDescription: View {
                             : "chevron.down"
                     )
                     .font(PPAccessoryTypography.calloutBold)
-                    .foregroundStyle(PPAccessoryPalette.sea)
+                    .foregroundStyle(accentTheme.ink)
                     .frame(minHeight: 44)
                 }
                 .buttonStyle(.plain)
@@ -3643,6 +3886,7 @@ struct PPAccessoryPersistentDecisionBar: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
 
     var body: some View {
         Group {
@@ -4096,7 +4340,7 @@ struct PPAccessoryPersistentDecisionBar: View {
         store.livePhase == .stale ||
             store.livePhase == .refreshing
             ? PPAccessoryPalette.warning
-            : PPAccessoryPalette.brand
+            : accentTheme.ink
     }
 
 
@@ -4187,11 +4431,11 @@ struct PPAccessoryPersistentDecisionBar: View {
             HStack(spacing: PPSpace.sm) {
                 Image(systemName: "message.fill")
                     .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(PPAccessorySubviewBackground.baseSurface)
+                    .foregroundStyle(accentTheme.onFill)
                     .accessibilityHidden(true)
                 Text(PPAccessoryViewerL10n.text("Chat"))
                     .font(PPAccessoryTypography.bodyBold)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(accentTheme.onFill)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
             }
@@ -4201,7 +4445,7 @@ struct PPAccessoryPersistentDecisionBar: View {
                 minHeight: PPBottomDecisionBarGeometry.controlHeight
             )
             .background(
-                PPAccessoryPalette.brand,
+                accentTheme.fill,
                 in: RoundedRectangle(
                     cornerRadius: PPBottomDecisionBarGeometry.controlRadius,
                     style: .continuous
@@ -4223,7 +4467,7 @@ struct PPAccessoryPersistentDecisionBar: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(PPAccessoryPalette.brand)
+            .foregroundStyle(accentTheme.ink)
             .padding(.horizontal, PPSpace.sm)
             .frame(
                 maxWidth: .infinity,
@@ -4384,14 +4628,14 @@ struct PPAccessoryPersistentDecisionBar: View {
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(accentTheme.onFill)
             .padding(.horizontal, PPSpace.base)
             .frame(
                 maxWidth: .infinity,
                 minHeight: PPBottomDecisionBarGeometry.controlHeight
             )
             .background(
-                PPAccessoryPalette.brand,
+                accentTheme.fill,
                 in: RoundedRectangle(
                     cornerRadius:
                         PPBottomDecisionBarGeometry.controlRadius,
@@ -4453,6 +4697,7 @@ struct PPAccessoryPersistentDecisionBarLoading: View {
     let bottomInset: CGFloat
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
 
     var body: some View {
         VStack(spacing: PPSpace.sm) {
@@ -4524,7 +4769,7 @@ struct PPAccessoryPersistentDecisionBarLoading: View {
             Spacer(minLength: PPSpace.sm)
 
             RoundedRectangle(cornerRadius: PPSpace.xs)
-                .fill(PPAccessoryPalette.brand.opacity(0.18))
+                .fill(accentTheme.accent.opacity(0.18))
                 .frame(width: 64, height: 18)
         }
         .padding(.horizontal, PPSpace.sm)
@@ -4584,7 +4829,7 @@ struct PPAccessoryPersistentDecisionBarLoading: View {
             cornerRadius: PPBottomDecisionBarGeometry.controlRadius,
             style: .continuous
         )
-        .fill(PPAccessoryPalette.brand.opacity(0.20))
+        .fill(accentTheme.accent.opacity(0.20))
         .frame(maxWidth: .infinity)
         .frame(height: 50)
     }
@@ -4621,6 +4866,8 @@ struct PPAccessoryViewerLoadingState: View {
     let viewportHeight: CGFloat
     let viewportWidth: CGFloat
     let close: () -> Void
+
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
 
     private var ink: Color { PPAccessoryPalette.ink.opacity(0.12) }
     private var heroHeight: CGFloat {
@@ -4678,7 +4925,7 @@ struct PPAccessoryViewerLoadingState: View {
                 }
                 .accessibilityLabel(PPAccessoryViewerL10n.text("Back"))
                 Spacer()
-                ProgressView().tint(PPAccessoryPalette.brand)
+                ProgressView().tint(accentTheme.ink)
                 Text(PPAccessoryViewerL10n.text("accessory_view_loading_product"))
                     .font(PPAccessoryTypography.body)
                     .foregroundStyle(PPAccessoryPalette.inkSecondary)
@@ -4701,6 +4948,8 @@ struct PPAccessoryViewerErrorState: View {
     let message: String
     let retry: () -> Void
     let close: () -> Void
+
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
 
     var body: some View {
         ZStack {
@@ -4735,7 +4984,7 @@ struct PPAccessoryViewerErrorState: View {
                             .foregroundStyle(PPAccessoryPalette.ink)
                             .frame(maxWidth: .infinity, minHeight: 52)
                             .ppAccessorySubviewBackground(
-                                PPAccessorySubviewBackground.quietFill,
+                                accentTheme.quietFill,
                                 in: Capsule(),
                                 stroke: PPAccessorySubviewBackground.controlStroke
                             )
@@ -4743,10 +4992,10 @@ struct PPAccessoryViewerErrorState: View {
                     Button(action: retry) {
                         Text(PPAccessoryViewerL10n.text("Retry"))
                             .font(PPAccessoryTypography.bodyBold)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(accentTheme.onFill)
                             .frame(maxWidth: .infinity, minHeight: 52)
                             .ppAccessorySubviewBackground(
-                                PPAccessoryPalette.brand,
+                                accentTheme.fill,
                                 in: Capsule(),
                                 stroke: nil
                             )
@@ -4760,27 +5009,39 @@ struct PPAccessoryViewerErrorState: View {
     }
 }
 
+private struct PPAccessorySectionTitleView: View {
+    let title: String
+    let symbol: String
+
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(accentTheme.ink)
+            Text(title)
+                .font(PPAccessoryTypography.headline)
+                .foregroundStyle(PPAccessoryPalette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+        }
+    }
+}
+
 @ViewBuilder
 func sectionTitle(
     _ title: String,
     symbol: String
 ) -> some View {
-    HStack(spacing: 10) {
-        Image(systemName: symbol)
-            .font(.system(size: 16, weight: .semibold))
-            .foregroundStyle(PPAccessoryPalette.accent)
-        Text(title)
-            .font(PPAccessoryTypography.headline)
-            .foregroundStyle(PPAccessoryPalette.ink)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityAddTraits(.isHeader)
-        Spacer(minLength: 0)
-    }
+    PPAccessorySectionTitleView(title: title, symbol: symbol)
 }
 
 struct PPAccessoryPriceHaloView: ViewModifier {
     let pulseToken: Int
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
     @State private var haloScale: CGFloat = 1.0
     @State private var haloOpacity: Double = 0.0
     @State private var haloBlur: CGFloat = 0.0
@@ -4793,9 +5054,9 @@ struct PPAccessoryPriceHaloView: ViewModifier {
                         .fill(
                             LinearGradient(
                                 colors: [
-                                    PPAccessoryPalette.brand.opacity(0.38),
-                                    PPAccessoryPalette.accent.opacity(0.30),
-                                    PPAccessoryPalette.brand.opacity(0.08)
+                                    accentTheme.accent.opacity(0.38),
+                                    accentTheme.ink.opacity(0.30),
+                                    accentTheme.accent.opacity(0.08)
                                 ],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
@@ -4871,6 +5132,7 @@ struct PPAccessoryVariantSelectorSection: View {
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
 
     var body: some View {
         switch store.variantsPhase {
@@ -4942,8 +5204,8 @@ struct PPAccessoryVariantSelectorSection: View {
 
     private var consoleStroke: Color {
         colorSchemeContrast == .increased
-            ? PPAccessoryPalette.brand.opacity(0.66)
-            : PPAccessoryPalette.brand.opacity(colorScheme == .dark ? 0.26 : 0.18)
+            ? accentTheme.accent.opacity(0.66)
+            : accentTheme.accent.opacity(colorScheme == .dark ? 0.26 : 0.18)
     }
 
     /// A single brand sweep across the console's top edge the moment a different
@@ -4955,7 +5217,7 @@ struct PPAccessoryVariantSelectorSection: View {
                 LinearGradient(
                     colors: [
                         Color.clear,
-                        PPAccessoryPalette.brand.opacity(0.9),
+                        accentTheme.accent.opacity(0.9),
                         Color.clear
                     ],
                     startPoint: .leading,
@@ -5074,7 +5336,7 @@ struct PPAccessoryVariantSelectorSection: View {
             HStack(spacing: PPSpace.sm) {
                 Image(systemName: "square.grid.2x2.fill")
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(PPAccessoryPalette.brand)
+                    .foregroundStyle(accentTheme.ink)
                     .accessibilityHidden(true)
 
                 Text(
@@ -5092,7 +5354,7 @@ struct PPAccessoryVariantSelectorSection: View {
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(
-                        PPAccessorySubviewBackground.quietFill,
+                        accentTheme.quietFill,
                         in: Capsule(style: .continuous)
                     )
 
@@ -5178,7 +5440,7 @@ struct PPAccessoryVariantSelectorSection: View {
                     }
                 }
                 .background(
-                    PPAccessorySubviewBackground.quietFill,
+                    accentTheme.quietFill,
                     in: RoundedRectangle(
                         cornerRadius: PPCorner.small,
                         style: .continuous
@@ -5239,7 +5501,7 @@ struct PPAccessoryVariantSelectorSection: View {
             combinationSearchFocused = false
         }
         .font(PPAccessoryTypography.calloutBold)
-        .foregroundStyle(PPAccessoryPalette.brand)
+        .foregroundStyle(accentTheme.ink)
         .frame(minHeight: 44)
         .buttonStyle(.plain)
     }
@@ -5274,7 +5536,7 @@ struct PPAccessoryVariantSelectorSection: View {
                 action: action
             )
             .font(PPAccessoryTypography.calloutBold)
-            .foregroundStyle(PPAccessoryPalette.brand)
+            .foregroundStyle(accentTheme.ink)
             .frame(minHeight: 44)
             .buttonStyle(.plain)
             .disabled(
@@ -5327,6 +5589,7 @@ private struct PPAccessoryOptionGroup: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
 
     private struct OptionEntry: Identifiable {
         let value: PPAccessoryViewerOptionValue
@@ -5436,7 +5699,7 @@ private struct PPAccessoryOptionGroup: View {
                     store.retryVariants()
                 }
                 .font(PPAccessoryTypography.captionBold)
-                .foregroundStyle(PPAccessoryPalette.brand)
+                .foregroundStyle(accentTheme.ink)
                 .frame(minHeight: 44)
                 .buttonStyle(.plain)
                 .disabled(!store.canChangeVariant)
@@ -5502,12 +5765,12 @@ private struct PPAccessoryOptionGroup: View {
             if isSelected {
                 Image(systemName: "checkmark")
                     .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(PPAccessoryPalette.brand)
+                    .foregroundStyle(accentTheme.ink)
                     .accessibilityHidden(true)
             } else if isPending {
                 ProgressView()
                     .controlSize(.mini)
-                    .tint(PPAccessoryPalette.brand)
+                    .tint(accentTheme.ink)
             }
 
             Text(PPAccessoryViewerL10n.isolated(value.displayName))
@@ -5520,7 +5783,7 @@ private struct PPAccessoryOptionGroup: View {
                     status == .notOffered
                         ? PPAccessoryPalette.inkSecondary
                         : (isSelected
-                            ? PPAccessoryPalette.brand
+                            ? accentTheme.ink
                             : PPAccessoryPalette.ink)
                 )
                 .lineLimit(1)
@@ -5548,14 +5811,14 @@ private struct PPAccessoryOptionGroup: View {
         .frame(height: 36)
         .background(
             isSelected
-                ? PPAccessoryPalette.brand.opacity(colorSchemeContrast == .increased ? 0.20 : 0.10)
-                : PPAccessorySubviewBackground.quietFill,
+                ? accentTheme.accent.opacity(colorSchemeContrast == .increased ? 0.20 : 0.10)
+                : accentTheme.quietFill,
             in: shape
         )
         .overlay {
             shape.strokeBorder(
                 isSelected
-                    ? PPAccessoryPalette.brand
+                    ? accentTheme.accent
                     : (status == .incompatible
                         ? PPAccessoryPalette.warning.opacity(0.6)
                         : PPAccessorySubviewBackground.faintStroke),
@@ -5725,6 +5988,7 @@ private struct PPAccessoryOptionSwatch: View {
 
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
 
     private var color: Color {
         Color(red: components.red, green: components.green, blue: components.blue)
@@ -5750,7 +6014,7 @@ private struct PPAccessoryOptionSwatch: View {
     var body: some View {
         ZStack {
             Circle()
-                .strokeBorder(PPAccessoryPalette.brand, lineWidth: 2)
+                .strokeBorder(accentTheme.accent, lineWidth: 2)
                 .opacity(selected ? 1 : 0)
                 .scaleEffect(selected ? 1 : 0.84)
 
@@ -5777,7 +6041,7 @@ private struct PPAccessoryOptionSwatch: View {
 
                 ProgressView()
                     .controlSize(.small)
-                    .tint(PPAccessoryPalette.brand)
+                    .tint(accentTheme.ink)
             }
         }
         .frame(width: diameter, height: diameter)
@@ -5785,7 +6049,7 @@ private struct PPAccessoryOptionSwatch: View {
             if selected {
                 badge(
                     symbol: "checkmark",
-                    tint: PPAccessoryPalette.brand,
+                    tint: accentTheme.ink,
                     weight: .black
                 )
             } else if adjusts {
@@ -5864,6 +6128,7 @@ private struct PPAccessoryOptionSpecTile: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
 
     private var isSelected: Bool { status == .selected }
 
@@ -5925,7 +6190,7 @@ private struct PPAccessoryOptionSpecTile: View {
         }
         .shadow(
             color: isSelected
-                ? PPAccessoryPalette.brand.opacity(0.16)
+                ? accentTheme.accent.opacity(0.16)
                 : Color.clear,
             radius: isSelected ? 9 : 0,
             y: isSelected ? 4 : 0
@@ -5945,11 +6210,11 @@ private struct PPAccessoryOptionSpecTile: View {
             if pending {
                 ProgressView()
                     .controlSize(.mini)
-                    .tint(PPAccessoryPalette.brand)
+                    .tint(accentTheme.ink)
             } else if isSelected {
                 Image(systemName: "checkmark")
                     .font(.system(size: 11, weight: .black))
-                    .foregroundStyle(PPAccessoryPalette.brand)
+                    .foregroundStyle(accentTheme.ink)
             } else if status == .incompatible {
                 Image(systemName: "arrow.triangle.2.circlepath")
                     .font(.system(size: 10, weight: .bold))
@@ -5962,18 +6227,18 @@ private struct PPAccessoryOptionSpecTile: View {
 
     private var fill: Color {
         if isSelected {
-            return PPAccessoryPalette.brand.opacity(
+            return accentTheme.accent.opacity(
                 colorScheme == .dark ? 0.20 : 0.09
             )
         }
         if status == .notOffered {
             return Color.clear
         }
-        return PPAccessorySubviewBackground.quietFill
+        return accentTheme.quietFill
     }
 
     private var stroke: Color {
-        if isSelected { return PPAccessoryPalette.brand }
+        if isSelected { return accentTheme.accent }
         if colorSchemeContrast == .increased {
             return PPAccessoryPalette.inkSecondary
         }
@@ -6001,6 +6266,8 @@ private struct PPAccessoryOptionChoiceLabel: View {
     let pending: Bool
     let unavailable: Bool
     var adjusts: Bool = false
+
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
 
     var body: some View {
         HStack(alignment: .center, spacing: PPSpace.md) {
@@ -6049,11 +6316,11 @@ private struct PPAccessoryOptionChoiceLabel: View {
                     if pending {
                         ProgressView()
                             .controlSize(.small)
-                            .tint(PPAccessoryPalette.brand)
+                            .tint(accentTheme.ink)
                     } else if selected {
                         Image(systemName: "checkmark")
                             .font(.system(size: 13, weight: .black))
-                            .foregroundStyle(PPAccessoryPalette.brand)
+                            .foregroundStyle(accentTheme.ink)
                     } else if adjusts {
                         Image(systemName: "arrow.triangle.2.circlepath")
                             .font(.system(size: 11, weight: .bold))
@@ -6091,6 +6358,7 @@ private struct PPAccessoryVariantResolutionBar: View {
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: PPSpace.sm) {
@@ -6108,7 +6376,7 @@ private struct PPAccessoryVariantResolutionBar: View {
         .padding(.vertical, compact ? PPSpace.sm : PPSpace.md)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            PPAccessorySubviewBackground.quietFill,
+            accentTheme.quietFill,
             in: RoundedRectangle(
                 cornerRadius: PPCorner.small,
                 style: .continuous
@@ -6281,7 +6549,7 @@ private struct PPAccessoryVariantResolutionBar: View {
             HStack(alignment: .top, spacing: PPSpace.sm) {
                 ProgressView()
                     .controlSize(.small)
-                    .tint(PPAccessoryPalette.brand)
+                    .tint(accentTheme.ink)
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 1) {
@@ -6308,7 +6576,7 @@ private struct PPAccessoryVariantResolutionBar: View {
                 store.cancelVariantSelection()
             }
             .font(PPAccessoryTypography.calloutBold)
-            .foregroundStyle(PPAccessoryPalette.brand)
+            .foregroundStyle(accentTheme.ink)
             .frame(minHeight: 44)
             .buttonStyle(.plain)
         }
@@ -6343,7 +6611,7 @@ private struct PPAccessoryVariantResolutionBar: View {
                     store.retryVariantSelection()
                 }
                 .font(PPAccessoryTypography.calloutBold)
-                .foregroundStyle(PPAccessoryPalette.brand)
+                .foregroundStyle(accentTheme.ink)
                 .frame(minHeight: 44)
                 .buttonStyle(.plain)
                 .disabled(!store.canChangeVariant)
@@ -6469,6 +6737,7 @@ private struct PPAccessoryCommerceDock: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
 
     // MARK: Mode
 
@@ -6540,7 +6809,7 @@ private struct PPAccessoryCommerceDock: View {
             .fill(Color.ppForeground)
             .overlay {
                 if !reduceTransparency {
-                    shape.fill(PPAccessoryPalette.brand.opacity(colorScheme == .dark ? 0.045 : 0.025))
+                    shape.fill(accentTheme.accent.opacity(colorScheme == .dark ? 0.045 : 0.025))
                 }
             }
             .overlay {
@@ -6651,7 +6920,7 @@ private struct PPAccessoryCommerceDock: View {
                 .font(.system(size: 13, weight: .black))
                 .foregroundStyle(
                     enabled
-                        ? PPAccessoryPalette.brand
+                        ? accentTheme.ink
                         : PPAccessoryPalette.inkSecondary.opacity(0.45)
                 )
                 .frame(width: 44, height: dockControlHeight)
@@ -6716,7 +6985,7 @@ private struct PPAccessoryCommerceDock: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .foregroundStyle(Color.white)
+            .foregroundStyle(commitForeground)
             .padding(.horizontal, 10)
             .frame(maxWidth: .infinity)
             .frame(height: dynamicTypeSize.isAccessibilitySize ? nil : dockControlHeight)
@@ -6724,10 +6993,10 @@ private struct PPAccessoryCommerceDock: View {
             .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 8 : 0)
             .background(commitTone, in: shape)
             .overlay {
-                shape.strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
+                shape.strokeBorder(commitForeground.opacity(0.16), lineWidth: 1)
             }
             .overlay {
-                shape.strokeBorder(Color.white.opacity(confirmationOpacity), lineWidth: 2)
+                shape.strokeBorder(commitForeground.opacity(confirmationOpacity), lineWidth: 2)
                     .scaleEffect(confirmationScale)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -6756,7 +7025,7 @@ private struct PPAccessoryCommerceDock: View {
             case .working:
                 ProgressView()
                     .controlSize(.small)
-                    .tint(Color.white)
+                    .tint(commitForeground)
                     .transition(.opacity)
             case .succeeded:
                 Image(systemName: "checkmark.circle.fill")
@@ -6816,7 +7085,16 @@ private struct PPAccessoryCommerceDock: View {
         case .failed:
             return PPAccessoryPalette.error
         case .idle, .working:
-            return PPAccessoryPalette.brand
+            return accentTheme.fill
+        }
+    }
+
+    private var commitForeground: Color {
+        switch commitPhase {
+        case .succeeded, .failed:
+            return .white
+        case .idle, .working:
+            return accentTheme.onFill
         }
     }
 
@@ -6883,7 +7161,7 @@ private struct PPAccessoryCommerceDock: View {
                     if store.isCheckoutProcessing {
                         ProgressView()
                             .controlSize(.small)
-                            .tint(PPAccessoryPalette.brand)
+                            .tint(accentTheme.ink)
                     } else {
                         Image(systemName: "creditcard.fill")
                             .font(.system(size: 17, weight: .bold))
@@ -6899,7 +7177,7 @@ private struct PPAccessoryCommerceDock: View {
                         .minimumScaleFactor(0.8)
                 }
             }
-            .foregroundStyle(PPAccessoryPalette.brand)
+            .foregroundStyle(accentTheme.ink)
             .padding(.horizontal, expanded ? PPSpace.base : 0)
             .frame(
                 minWidth: expanded
@@ -6914,7 +7192,7 @@ private struct PPAccessoryCommerceDock: View {
             )
             .overlay {
                 shape.strokeBorder(
-                    PPAccessoryPalette.brand.opacity(
+                    accentTheme.accent.opacity(
                         colorSchemeContrast == .increased ? 0.60 : 0.26
                     ),
                     lineWidth: 1
@@ -7073,7 +7351,7 @@ private struct PPAccessoryCommerceDock: View {
                             .font(.system(size: 9, weight: .black))
                             .accessibilityHidden(true)
                     }
-                    .foregroundStyle(PPAccessoryPalette.brand)
+                    .foregroundStyle(accentTheme.ink)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }

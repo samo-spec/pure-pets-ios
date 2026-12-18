@@ -13,6 +13,7 @@
 #import "PPAlertHelper.h"
 #import "PPAnalytics.h"
 #import "PPCommerceFeedbackManager.h"
+#import "PPDataViewInput.h"
 #import "PPFirebaseSessionBridge.h"
 #import "PPHUD.h"
 #import "PPImageLoaderManager.h"
@@ -301,6 +302,69 @@ static UIViewController *PPAccessoryResolvedPresenter(
     }
     NSString *authID = FIRAuth.auth.currentUser.uid;
     return authID.length > 0 ? authID : nil;
+}
+
++ (BOOL)usesCategoryAccentColors
+{
+    return [NSUserDefaults.standardUserDefaults
+        boolForKey:PPMarketplaceUsesMainKindAccentColorsPreferenceKey];
+}
+
++ (nullable UIColor *)categoryAccentColorForAccessory:(nullable PetAccessory *)accessory
+{
+    if (!accessory || accessory.isAllCategories) {
+        return nil;
+    }
+
+    NSMutableOrderedSet<NSNumber *> *uniqueCategoryIDs = [NSMutableOrderedSet orderedSet];
+    for (NSNumber *catNum in accessory.petMainCategoryIDs) {
+        NSInteger value = catNum.integerValue;
+        if (value > 0) {
+            [uniqueCategoryIDs addObject:@(value)];
+        }
+    }
+
+    NSInteger targetCategoryID = 0;
+    if (uniqueCategoryIDs.count > 1) {
+        return nil;
+    } else if (uniqueCategoryIDs.count == 1) {
+        targetCategoryID = uniqueCategoryIDs.firstObject.integerValue;
+    } else if (accessory.petMainCategoryID > 0) {
+        targetCategoryID = accessory.petMainCategoryID;
+    }
+
+    if (targetCategoryID <= 0) {
+        return nil;
+    }
+
+    MainKindsModel *model = [MainKindsModel mainKindModelForID:targetCategoryID];
+    UIColor *candidate = [model kindColor];
+    if (!candidate) {
+        return nil;
+    }
+
+    CGFloat alpha = 0.0;
+    if (![candidate getRed:NULL green:NULL blue:NULL alpha:&alpha]) {
+        if (![candidate getWhite:NULL alpha:&alpha]) {
+            alpha = CGColorGetAlpha(candidate.CGColor);
+        }
+    }
+    if (alpha < 0.12) {
+        return nil;
+    }
+
+    return candidate;
+}
+
++ (UIColor *)resolvedAccentColorForAccessory:(nullable PetAccessory *)accessory
+{
+    if ([self usesCategoryAccentColors]) {
+        UIColor *categoryAccent = [self categoryAccentColorForAccessory:accessory];
+        if (categoryAccent) {
+            return categoryAccent;
+        }
+    }
+    return [GM appPrimaryColor] ?: UIColor.ppPrimary;
 }
 
 + (NSString *)localizedTextForKey:(NSString *)key

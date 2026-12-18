@@ -117,6 +117,7 @@ struct PPMarketplaceDataViewScreen: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
     @State private var hasPresentedEntrance = false
+    @State private var hasCompletedInitialEntrance = false
     @State private var bridgeScrollInteractionIsActive = false
     @State private var dockIsPinned = false
     @State private var measuredScrollContentHeight: CGFloat = 0
@@ -142,10 +143,12 @@ struct PPMarketplaceDataViewScreen: View {
                             PPMarketplaceHero(
                                 store: store,
                                 availableWidth: proxy.size.width,
-                                showsBackControl: !dockIsPinned
+                                showsBackControl: !dockIsPinned,
+                                isEntrancePresented: hasPresentedEntrance
                             )
                             .ppMarketplaceEntrance(
-                                isPresented: hasPresentedEntrance
+                                isPresented: hasPresentedEntrance,
+                                stage: .heroShell
                             )
                             .zIndex(contextForegroundZIndex)
 
@@ -153,7 +156,8 @@ struct PPMarketplaceDataViewScreen: View {
                                 PPMarketplaceContent(
                                     store: store,
                                     availableWidth: proxy.size.width,
-                                    availableHeight: proxy.size.height
+                                    availableHeight: proxy.size.height,
+                                    hasCompletedInitialEntrance: hasCompletedInitialEntrance
                                 )
                                 .padding(
                                     .horizontal,
@@ -163,20 +167,20 @@ struct PPMarketplaceDataViewScreen: View {
                                 )
                                 .padding(.top, PPSpace.md)
                                 .opacity(
-                                    isAwaitingRetainedReplacement ? 0.78 : 1
+                                    isAwaitingRetainedReplacement ? 0.54 : 1
                                 )
                                 .offset(
                                     x: isAwaitingRetainedReplacement ? contentReplacementOffset.width : 0,
                                     y: isAwaitingRetainedReplacement ? contentReplacementOffset.height : 0
                                 )
                                 .scaleEffect(
-                                    isAwaitingRetainedReplacement ? 0.994 : 1,
+                                    isAwaitingRetainedReplacement ? 0.985 : 1,
                                     anchor: .top
                                 )
                                 .animation(
                                     contentMotionIsDisabled
                                         ? nil
-                                        : .spring(response: 0.32, dampingFraction: 0.90),
+                                        : .spring(response: 0.28, dampingFraction: 0.88),
                                     value: isAwaitingRetainedReplacement
                                 )
                                 .allowsHitTesting(!store.isReplacingContext)
@@ -188,10 +192,18 @@ struct PPMarketplaceDataViewScreen: View {
                                             accent: store.accentColor
                                         )
                                         .padding(.top, PPSpace.md)
+                                        .transition(
+                                            contentMotionIsDisabled
+                                                ? .identity
+                                                : .opacity
+                                                    .combined(with: .scale(scale: 0.90))
+                                                    .combined(with: .offset(y: -6))
+                                        )
                                     }
                                 }
                                 .ppMarketplaceEntrance(
-                                    isPresented: hasPresentedEntrance
+                                    isPresented: hasPresentedEntrance,
+                                    stage: .content
                                 )
 
                                 Color.clear
@@ -206,10 +218,12 @@ struct PPMarketplaceDataViewScreen: View {
                                     store: store,
                                     showsPinnedBackControl: dockIsPinned,
                                     statusBarHeight: proxy.safeAreaInsets.top,
-                                    seamDriver: seamDriver
+                                    seamDriver: seamDriver,
+                                    isEntrancePresented: hasPresentedEntrance
                                 )
                                 .ppMarketplaceEntrance(
-                                    isPresented: hasPresentedEntrance
+                                    isPresented: hasPresentedEntrance,
+                                    stage: .dockShell
                                 )
                                 .background {
                                     PPMarketplaceScrollStabilityController(
@@ -261,6 +275,10 @@ struct PPMarketplaceDataViewScreen: View {
                                     )
                                     .offset(y: -safeAreaTop)
                                     .frame(maxHeight: .infinity, alignment: .top)
+                                    .ppMarketplaceEntrance(
+                                        isPresented: hasPresentedEntrance,
+                                        stage: .canopy
+                                    )
                                 }
                             }
                             .allowsHitTesting(false)
@@ -393,6 +411,18 @@ struct PPMarketplaceDataViewScreen: View {
         .task {
             await presentEntranceIfNeeded()
         }
+        .onChange(of: reduceMotion) { isReduced in
+            if isReduced {
+                hasPresentedEntrance = true
+                hasCompletedInitialEntrance = true
+            }
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase != .active {
+                hasPresentedEntrance = true
+                hasCompletedInitialEntrance = true
+            }
+        }
         .onDisappear {
             endScrollGestureIfNeeded()
             store.dismissQuickFilterMenu(animated: false)
@@ -424,13 +454,13 @@ struct PPMarketplaceDataViewScreen: View {
               scenePhase == .active else { return .zero }
         switch store.contentPresentationIntent {
         case .sectionChange(let direction), .navigation(let direction):
-            let outgoingLogicalOffset: CGFloat = direction >= 0 ? -7 : 7
+            let outgoingLogicalOffset: CGFloat = direction >= 0 ? -18 : 18
             let outgoingPhysicalOffset = store.isRightToLeft
                 ? -outgoingLogicalOffset
                 : outgoingLogicalOffset
-            return CGSize(width: outgoingPhysicalOffset, height: 1)
+            return CGSize(width: outgoingPhysicalOffset, height: 4)
         case .refinement:
-            return CGSize(width: 0, height: 4)
+            return CGSize(width: 0, height: 8)
         case .initial:
             return .zero
         }
@@ -501,16 +531,131 @@ struct PPMarketplaceDataViewScreen: View {
         reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
     }
 
+    private var cellInitialLeadIn: Double {
+        hasCompletedInitialEntrance ? 0 : 0.08
+    }
+
+    private func triggerStageArrivalTransition() {
+        guard !contentMotionIsDisabled else {
+            stageArrivalOffset = .zero
+            stageArrivalScale = 1.0
+            stageArrivalOpacity = 1.0
+            return
+        }
+
+        let stagedOffset: CGSize
+        let stagedScale: CGFloat
+        let stagedOpacity: Double
+        let settleAnimation: Animation
+
+        switch store.contentPresentationIntent {
+        case .sectionChange(let direction):
+            let logicalDirection: CGFloat = direction >= 0 ? 1 : -1
+            let physicalDirection = store.isRightToLeft ? -logicalDirection : logicalDirection
+            stagedOffset = CGSize(width: physicalDirection * 22, height: 6)
+            stagedScale = 0.988
+            stagedOpacity = 0.76
+            settleAnimation = .spring(response: 0.38, dampingFraction: 0.85)
+
+        case .navigation(let direction):
+            let logicalDirection: CGFloat = direction >= 0 ? 1 : -1
+            let physicalDirection = store.isRightToLeft ? -logicalDirection : logicalDirection
+            stagedOffset = CGSize(width: physicalDirection * 14, height: 4)
+            stagedScale = 0.992
+            stagedOpacity = 0.82
+            settleAnimation = .spring(response: 0.36, dampingFraction: 0.87)
+
+        case .refinement:
+            stagedOffset = CGSize(width: 0, height: 10)
+            stagedScale = 0.99
+            stagedOpacity = 0.84
+            settleAnimation = .spring(response: 0.34, dampingFraction: 0.88)
+
+        case .initial:
+            stagedOffset = CGSize(width: 0, height: 10)
+            stagedScale = 0.992
+            stagedOpacity = 0.88
+            settleAnimation = .spring(response: 0.40, dampingFraction: 0.86)
+        }
+
+        stageArrivalToken &+= 1
+        let token = stageArrivalToken
+        var reset = Transaction()
+        reset.animation = nil
+        reset.disablesAnimations = true
+        withTransaction(reset) {
+            stageArrivalOffset = stagedOffset
+            stageArrivalScale = stagedScale
+            stageArrivalOpacity = stagedOpacity
+        }
+        DispatchQueue.main.async {
+            guard stageArrivalToken == token else { return }
+            withAnimation(settleAnimation) {
+                stageArrivalOffset = .zero
+                stageArrivalScale = 1.0
+                stageArrivalOpacity = 1.0
+            }
+        }
+    }
+
     @MainActor
     private func presentEntranceIfNeeded() async {
         guard !hasPresentedEntrance else { return }
 
-        if entranceMotionIsDisabled {
+        if entranceMotionIsDisabled || scenePhase != .active {
             hasPresentedEntrance = true
+            hasCompletedInitialEntrance = true
         } else {
-            withAnimation(.easeOut(duration: 0.18)) {
-                hasPresentedEntrance = true
-            }
+            // Allow one display frame so initial staged transforms commit
+            // before interpolating each band's spring cascade.
+            try? await Task.sleep(nanoseconds: 16_000_000)
+            guard !Task.isCancelled else { return }
+            hasPresentedEntrance = true
+            try? await Task.sleep(nanoseconds: 480_000_000)
+            guard !Task.isCancelled else { return }
+            hasCompletedInitialEntrance = true
+        }
+    }
+}
+
+@available(iOS 15.0, *)
+private enum PPMarketplaceEntranceStage {
+    case canopy
+    case heroShell
+    case dockShell
+    case content
+
+    var delay: Double {
+        switch self {
+        case .canopy: return 0.00
+        case .heroShell: return 0.01
+        case .dockShell: return 0.055
+        case .content: return 0.105
+        }
+    }
+
+    var verticalOffset: CGFloat {
+        switch self {
+        case .canopy: return -8
+        case .heroShell: return 4
+        case .dockShell: return 6
+        case .content: return 18
+        }
+    }
+
+    var initialScale: CGFloat {
+        switch self {
+        case .canopy, .heroShell, .dockShell: return 1.0
+        case .content: return 0.988
+        }
+    }
+
+    var response: Double {
+        switch self {
+        case .canopy: return 0.36
+        case .heroShell: return 0.40
+        case .dockShell: return 0.42
+        case .content: return 0.46
         }
     }
 }
@@ -518,36 +663,45 @@ struct PPMarketplaceDataViewScreen: View {
 @available(iOS 15.0, *)
 private struct PPMarketplaceEntranceModifier: ViewModifier {
     let isPresented: Bool
+    let stage: PPMarketplaceEntranceStage
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.scenePhase) private var scenePhase
 
     func body(content: Content) -> some View {
         let isResolved = entranceMotionIsDisabled || isPresented
         content
             .opacity(isResolved ? 1 : 0)
+            .scaleEffect(isResolved ? 1 : stage.initialScale, anchor: .top)
+            .offset(y: isResolved ? 0 : stage.verticalOffset)
             .allowsHitTesting(isResolved)
             .accessibilityHidden(!isResolved)
             .animation(
-                entranceMotionIsDisabled ? nil : .easeOut(duration: 0.18),
+                entranceMotionIsDisabled
+                    ? nil
+                    : .spring(response: stage.response, dampingFraction: 0.85)
+                        .delay(stage.delay),
                 value: isPresented
             )
     }
 
     private var entranceMotionIsDisabled: Bool {
-        reduceMotion || switchControlEnabled || voiceOverEnabled
+        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
     }
 }
 
 @available(iOS 15.0, *)
 private extension View {
     func ppMarketplaceEntrance(
-        isPresented: Bool
+        isPresented: Bool,
+        stage: PPMarketplaceEntranceStage = .content
     ) -> some View {
         modifier(
             PPMarketplaceEntranceModifier(
-                isPresented: isPresented
+                isPresented: isPresented,
+                stage: stage
             )
         )
     }
@@ -868,6 +1022,7 @@ private struct PPMarketplaceContent: View {
     @ObservedObject var store: PPMarketplaceDataViewStore
     let availableWidth: CGFloat
     let availableHeight: CGFloat
+    let hasCompletedInitialEntrance: Bool
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -876,6 +1031,11 @@ private struct PPMarketplaceContent: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.scenePhase) private var scenePhase
     @State private var pinterestPartition = PPMarketplacePinterestPartition()
+    @State private var cellRevealLedger = PPMarketplaceCellRevealLedger()
+    @State private var stageArrivalOffset: CGSize = .zero
+    @State private var stageArrivalScale: CGFloat = 1.0
+    @State private var stageArrivalOpacity: Double = 1.0
+    @State private var stageArrivalToken: Int = 0
 
     var body: some View {
         Group {
@@ -902,6 +1062,16 @@ private struct PPMarketplaceContent: View {
                     clearAction: store.clearAllFilters,
                     retryAction: store.retry
                 )
+                .ppMarketplaceCellEntrance(
+                    recordID: "empty-\(store.currentSection.rawValue)-\(store.cellEntranceWave)",
+                    ordinal: 0,
+                    columnCount: 1,
+                    waveID: store.cellEntranceWave,
+                    intent: store.contentPresentationIntent,
+                    isRightToLeft: store.isRightToLeft,
+                    initialLeadIn: cellInitialLeadIn,
+                    ledger: cellRevealLedger
+                )
                 .transition(stateTransition)
 
             case .offline(let message):
@@ -910,6 +1080,16 @@ private struct PPMarketplaceContent: View {
                     message: message,
                     accent: store.accentColor,
                     retryAction: store.retry
+                )
+                .ppMarketplaceCellEntrance(
+                    recordID: "offline-\(store.currentSection.rawValue)-\(store.cellEntranceWave)",
+                    ordinal: 0,
+                    columnCount: 1,
+                    waveID: store.cellEntranceWave,
+                    intent: store.contentPresentationIntent,
+                    isRightToLeft: store.isRightToLeft,
+                    initialLeadIn: cellInitialLeadIn,
+                    ledger: cellRevealLedger
                 )
                 .transition(stateTransition)
 
@@ -920,11 +1100,36 @@ private struct PPMarketplaceContent: View {
                     accent: store.accentColor,
                     retryAction: store.retry
                 )
+                .ppMarketplaceCellEntrance(
+                    recordID: "failed-\(store.currentSection.rawValue)-\(store.cellEntranceWave)",
+                    ordinal: 0,
+                    columnCount: 1,
+                    waveID: store.cellEntranceWave,
+                    intent: store.contentPresentationIntent,
+                    isRightToLeft: store.isRightToLeft,
+                    initialLeadIn: cellInitialLeadIn,
+                    ledger: cellRevealLedger
+                )
                 .transition(stateTransition)
             }
         }
+        .opacity(contentMotionIsDisabled ? 1 : stageArrivalOpacity)
+        .scaleEffect(contentMotionIsDisabled ? 1 : stageArrivalScale, anchor: .top)
+        .offset(contentMotionIsDisabled ? .zero : stageArrivalOffset)
         .environment(\.marketplaceThumbnailSize, thumbnailSize)
         .environment(\.homeImageTransitionsDisabled, true)
+        .onChange(of: store.cellEntranceWave) { newWave in
+            cellRevealLedger.prepare(for: newWave)
+            triggerStageArrivalTransition()
+        }
+        .onChange(of: contentMotionIsDisabled) { disabled in
+            if disabled {
+                stageArrivalToken &+= 1
+                stageArrivalOffset = .zero
+                stageArrivalScale = 1.0
+                stageArrivalOpacity = 1.0
+            }
+        }
         .animation(
             contentMotionIsDisabled
                 ? nil
@@ -969,6 +1174,73 @@ private struct PPMarketplaceContent: View {
 
     private var contentMotionIsDisabled: Bool {
         reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
+    }
+
+    private var cellInitialLeadIn: Double {
+        hasCompletedInitialEntrance ? 0 : 0.08
+    }
+
+    private func triggerStageArrivalTransition() {
+        guard !contentMotionIsDisabled else {
+            stageArrivalOffset = .zero
+            stageArrivalScale = 1.0
+            stageArrivalOpacity = 1.0
+            return
+        }
+
+        let stagedOffset: CGSize
+        let stagedScale: CGFloat
+        let stagedOpacity: Double
+        let settleAnimation: Animation
+
+        switch store.contentPresentationIntent {
+        case .sectionChange(let direction):
+            let logicalDirection: CGFloat = direction >= 0 ? 1 : -1
+            let physicalDirection = store.isRightToLeft ? -logicalDirection : logicalDirection
+            stagedOffset = CGSize(width: physicalDirection * 22, height: 6)
+            stagedScale = 0.988
+            stagedOpacity = 0.76
+            settleAnimation = .spring(response: 0.38, dampingFraction: 0.85)
+
+        case .navigation(let direction):
+            let logicalDirection: CGFloat = direction >= 0 ? 1 : -1
+            let physicalDirection = store.isRightToLeft ? -logicalDirection : logicalDirection
+            stagedOffset = CGSize(width: physicalDirection * 14, height: 4)
+            stagedScale = 0.992
+            stagedOpacity = 0.82
+            settleAnimation = .spring(response: 0.36, dampingFraction: 0.87)
+
+        case .refinement:
+            stagedOffset = CGSize(width: 0, height: 10)
+            stagedScale = 0.99
+            stagedOpacity = 0.84
+            settleAnimation = .spring(response: 0.34, dampingFraction: 0.88)
+
+        case .initial:
+            stagedOffset = CGSize(width: 0, height: 10)
+            stagedScale = 0.992
+            stagedOpacity = 0.88
+            settleAnimation = .spring(response: 0.40, dampingFraction: 0.86)
+        }
+
+        stageArrivalToken &+= 1
+        let token = stageArrivalToken
+        var reset = Transaction()
+        reset.animation = nil
+        reset.disablesAnimations = true
+        withTransaction(reset) {
+            stageArrivalOffset = stagedOffset
+            stageArrivalScale = stagedScale
+            stageArrivalOpacity = stagedOpacity
+        }
+        DispatchQueue.main.async {
+            guard stageArrivalToken == token else { return }
+            withAnimation(settleAnimation) {
+                stageArrivalOffset = .zero
+                stageArrivalScale = 1.0
+                stageArrivalOpacity = 1.0
+            }
+        }
     }
 
     private var catalogCardTransition: AnyTransition {
@@ -1076,6 +1348,16 @@ private struct PPMarketplaceContent: View {
                         layout: .compact,
                         bridge: store.bridge
                     )
+                    .ppMarketplaceCellEntrance(
+                        recordID: record.id,
+                        ordinal: record.ordinal,
+                        columnCount: 1,
+                        waveID: store.cellEntranceWave,
+                        intent: store.contentPresentationIntent,
+                        isRightToLeft: store.isRightToLeft,
+                        initialLeadIn: cellInitialLeadIn,
+                        ledger: cellRevealLedger
+                    )
                     .transition(catalogCardTransition)
                     .onAppear {
                         store.prefetchMarketplaceImages(after: record, targetSize: thumbnailSize)
@@ -1092,6 +1374,16 @@ private struct PPMarketplaceContent: View {
                         layout: .showcase,
                         bridge: store.bridge
                     )
+                    .ppMarketplaceCellEntrance(
+                        recordID: record.id,
+                        ordinal: record.ordinal,
+                        columnCount: 1,
+                        waveID: store.cellEntranceWave,
+                        intent: store.contentPresentationIntent,
+                        isRightToLeft: store.isRightToLeft,
+                        initialLeadIn: cellInitialLeadIn,
+                        ledger: cellRevealLedger
+                    )
                     .transition(catalogCardTransition)
                     .onAppear {
                         store.prefetchMarketplaceImages(after: record, targetSize: thumbnailSize)
@@ -1100,6 +1392,7 @@ private struct PPMarketplaceContent: View {
             }
 
         case .mosaic:
+            let columnCount = mosaicColumnCount
             VStack(alignment: .leading, spacing: PPMarketplaceContentGeometry.mosaicLineSpacing) {
                 LazyVGrid(
                     columns: mosaicColumns,
@@ -1111,6 +1404,16 @@ private struct PPMarketplaceContent: View {
                             section: record.section,
                             layout: .mosaic,
                             bridge: store.bridge
+                        )
+                        .ppMarketplaceCellEntrance(
+                            recordID: record.id,
+                            ordinal: record.ordinal,
+                            columnCount: columnCount,
+                            waveID: store.cellEntranceWave,
+                            intent: store.contentPresentationIntent,
+                            isRightToLeft: store.isRightToLeft,
+                            initialLeadIn: cellInitialLeadIn,
+                            ledger: cellRevealLedger
                         )
                         .transition(catalogCardTransition)
                         .onAppear {
@@ -1127,19 +1430,32 @@ private struct PPMarketplaceContent: View {
                     bridge: store.bridge,
                     loadMore: { store.prefetchMarketplaceImages(after: $0, targetSize: thumbnailSize) }
                 )
+                .ppMarketplaceCellEntrance(
+                    recordID: "focus-\(store.currentSection.rawValue)-\(store.cellEntranceWave)",
+                    ordinal: 0,
+                    columnCount: 1,
+                    waveID: store.cellEntranceWave,
+                    intent: store.contentPresentationIntent,
+                    isRightToLeft: store.isRightToLeft,
+                    initialLeadIn: cellInitialLeadIn,
+                    ledger: cellRevealLedger
+                )
             }
         }
     }
 
-    private var mosaicColumns: [GridItem] {
-        let count = PPMarketplaceContentGeometry.mosaicColumnCount(
+    private var mosaicColumnCount: Int {
+        PPMarketplaceContentGeometry.mosaicColumnCount(
             availableWidth: availableWidth,
             horizontalSizeClass: horizontalSizeClass,
             isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
         )
-        return Array(
+    }
+
+    private var mosaicColumns: [GridItem] {
+        Array(
             repeating: GridItem(.flexible(), spacing: PPMarketplaceContentGeometry.mosaicCellSpacing),
-            count: count
+            count: mosaicColumnCount
         )
     }
 
@@ -1185,6 +1501,16 @@ private struct PPMarketplaceContent: View {
                             layout: .pinterest,
                             bridge: store.bridge
                         )
+                        .ppMarketplaceCellEntrance(
+                            recordID: item.record.id,
+                            ordinal: item.sourceIndex,
+                            columnCount: pinterestColumnCount,
+                            waveID: store.cellEntranceWave,
+                            intent: store.contentPresentationIntent,
+                            isRightToLeft: store.isRightToLeft,
+                            initialLeadIn: cellInitialLeadIn,
+                            ledger: cellRevealLedger
+                        )
                         .transition(catalogCardTransition)
                         .accessibilitySortPriority(-Double(item.sourceIndex))
                         .onAppear {
@@ -1228,6 +1554,245 @@ private struct PPMarketplaceContent: View {
         case .accessibility5: return .accessibilityExtraExtraExtraLarge
         @unknown default: return .large
         }
+    }
+}
+
+/// Non-publishing per-wave reveal ledger so already-seen cards stay settled
+/// when scrolling back up without triggering parent view invalidations.
+@available(iOS 15.0, *)
+@MainActor
+private final class PPMarketplaceCellRevealLedger {
+    private var activeWaveID: Int = -1
+    private var revealedIDs: Set<String> = []
+
+    func prepare(for waveID: Int) {
+        guard activeWaveID != waveID else { return }
+        activeWaveID = waveID
+        revealedIDs.removeAll(keepingCapacity: true)
+    }
+
+    func hasRevealed(_ id: String, in waveID: Int) -> Bool {
+        prepare(for: waveID)
+        return revealedIDs.contains(id)
+    }
+
+    func markRevealed(_ id: String, in waveID: Int) {
+        prepare(for: waveID)
+        revealedIDs.insert(id)
+    }
+}
+
+@available(iOS 15.0, *)
+private struct PPMarketplaceCellEntranceModifier: ViewModifier {
+    let recordID: String
+    let ordinal: Int
+    let columnCount: Int
+    let waveID: Int
+    let intent: PPMarketplaceContentTransitionIntent
+    let isRightToLeft: Bool
+    let initialLeadIn: Double
+    let ledger: PPMarketplaceCellRevealLedger
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.scenePhase) private var scenePhase
+
+    @State private var isRevealed: Bool
+    @State private var revealGeneration: Int = 0
+
+    init(
+        recordID: String,
+        ordinal: Int,
+        columnCount: Int,
+        waveID: Int,
+        intent: PPMarketplaceContentTransitionIntent,
+        isRightToLeft: Bool,
+        initialLeadIn: Double,
+        ledger: PPMarketplaceCellRevealLedger
+    ) {
+        self.recordID = recordID
+        self.ordinal = max(0, ordinal)
+        self.columnCount = max(1, columnCount)
+        self.waveID = waveID
+        self.intent = intent
+        self.isRightToLeft = isRightToLeft
+        self.initialLeadIn = max(0, initialLeadIn)
+        self.ledger = ledger
+        _isRevealed = State(initialValue: ledger.hasRevealed(recordID, in: waveID))
+    }
+
+    func body(content: Content) -> some View {
+        let resolved = cellMotionIsDisabled || isRevealed
+        content
+            .opacity(resolved ? 1 : 0)
+            .scaleEffect(resolved ? 1 : stagedScale, anchor: .top)
+            .offset(resolved ? .zero : stagedOffset)
+            .animation(cellMotionIsDisabled ? nil : entranceAnimation, value: isRevealed)
+            .onAppear {
+                triggerReveal(forceReplay: false)
+            }
+            .onChange(of: waveID) { _ in
+                if ordinal < 8 {
+                    triggerReveal(forceReplay: true)
+                } else {
+                    ledger.markRevealed(recordID, in: waveID)
+                    isRevealed = true
+                }
+            }
+            .onChange(of: cellMotionIsDisabled) { disabled in
+                if disabled {
+                    revealGeneration &+= 1
+                    ledger.markRevealed(recordID, in: waveID)
+                    isRevealed = true
+                }
+            }
+            .onDisappear {
+                revealGeneration &+= 1
+                if !isRevealed {
+                    isRevealed = true
+                }
+            }
+    }
+
+    private var cellMotionIsDisabled: Bool {
+        reduceMotion || switchControlEnabled || voiceOverEnabled || scenePhase != .active
+    }
+
+    private var isViewportWaveCard: Bool {
+        ordinal < 8
+    }
+
+    private var stagedOffset: CGSize {
+        guard isViewportWaveCard else {
+            return CGSize(width: 0, height: 12)
+        }
+        switch intent {
+        case .sectionChange(let direction):
+            let logicalDirection: CGFloat = direction >= 0 ? 1 : -1
+            let physicalDirection = isRightToLeft ? -logicalDirection : logicalDirection
+            return CGSize(width: physicalDirection * 22, height: 14)
+
+        case .navigation(let direction):
+            let logicalDirection: CGFloat = direction >= 0 ? 1 : -1
+            let physicalDirection = isRightToLeft ? -logicalDirection : logicalDirection
+            return CGSize(width: physicalDirection * 15, height: 12)
+
+        case .refinement:
+            return CGSize(width: 0, height: 14)
+
+        case .initial:
+            return CGSize(width: 0, height: 22)
+        }
+    }
+
+    private var stagedScale: CGFloat {
+        guard isViewportWaveCard else { return 0.982 }
+        switch intent {
+        case .sectionChange(_):
+            return 0.956
+        case .navigation(_):
+            return 0.964
+        case .refinement:
+            return 0.968
+        case .initial:
+            return 0.952
+        }
+    }
+
+    private var staggerDelay: Double {
+        guard isViewportWaveCard else { return 0 }
+        let base: Double
+        if columnCount > 1 {
+            let row = ordinal / columnCount
+            let column = ordinal % columnCount
+            base = (Double(row) * 0.044) + (Double(column) * 0.026)
+        } else {
+            base = Double(min(ordinal, 6)) * 0.036
+        }
+        switch intent {
+        case .refinement:
+            return initialLeadIn + (base * 0.78)
+        default:
+            return initialLeadIn + base
+        }
+    }
+
+    private var entranceAnimation: Animation {
+        guard isViewportWaveCard else {
+            return .spring(response: 0.32, dampingFraction: 0.88)
+        }
+        let spring: Animation
+        switch intent {
+        case .sectionChange(_):
+            spring = .spring(response: 0.42, dampingFraction: 0.83, blendDuration: 0.05)
+        case .navigation(_):
+            spring = .spring(response: 0.40, dampingFraction: 0.85, blendDuration: 0.05)
+        case .refinement:
+            spring = .spring(response: 0.38, dampingFraction: 0.86, blendDuration: 0.04)
+        case .initial:
+            spring = .spring(response: 0.45, dampingFraction: 0.82, blendDuration: 0.05)
+        }
+        return staggerDelay > 0 ? spring.delay(staggerDelay) : spring
+    }
+
+    private func triggerReveal(forceReplay: Bool) {
+        if cellMotionIsDisabled {
+            revealGeneration &+= 1
+            ledger.markRevealed(recordID, in: waveID)
+            isRevealed = true
+            return
+        }
+
+        if !forceReplay && isRevealed {
+            ledger.markRevealed(recordID, in: waveID)
+            return
+        }
+
+        ledger.markRevealed(recordID, in: waveID)
+        revealGeneration &+= 1
+        let token = revealGeneration
+
+        if forceReplay && isRevealed {
+            var reset = Transaction()
+            reset.animation = nil
+            reset.disablesAnimations = true
+            withTransaction(reset) {
+                isRevealed = false
+            }
+        }
+
+        DispatchQueue.main.async {
+            guard revealGeneration == token else { return }
+            isRevealed = true
+        }
+    }
+}
+
+@available(iOS 15.0, *)
+private extension View {
+    func ppMarketplaceCellEntrance(
+        recordID: String,
+        ordinal: Int,
+        columnCount: Int,
+        waveID: Int,
+        intent: PPMarketplaceContentTransitionIntent,
+        isRightToLeft: Bool,
+        initialLeadIn: Double,
+        ledger: PPMarketplaceCellRevealLedger
+    ) -> some View {
+        modifier(
+            PPMarketplaceCellEntranceModifier(
+                recordID: recordID,
+                ordinal: ordinal,
+                columnCount: columnCount,
+                waveID: waveID,
+                intent: intent,
+                isRightToLeft: isRightToLeft,
+                initialLeadIn: initialLeadIn,
+                ledger: ledger
+            )
+        )
     }
 }
 

@@ -285,6 +285,8 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     @Published private(set) var isReplacingContext = false
     @Published private(set) var updateErrorMessage: String?
     @Published private(set) var contentRevision = 0
+    @Published private(set) var cellEntranceWave = 0
+    @Published private(set) var sectionTransitionWave = 0
     @Published private(set) var contentTransitionIntent: PPMarketplaceContentTransitionIntent = .initial
     @Published private(set) var contentPresentationIntent: PPMarketplaceContentTransitionIntent = .initial
     @Published var layout: PPMarketplaceLayout
@@ -304,6 +306,8 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     private var presentationStateRefreshScheduled = false
     private var awaitsBridgeContentTransition = false
     private var bridgeContextCommitPending = false
+    private var pendingCellEntranceWave = true
+    private var isAppendingBridgeItems = false
     private var allowsEmptyAdsFallback = true
     private var imagePrefetchTasks: [String: AppRemoteImageTask] = [:]
     private var prefetchedImageKeys = Set<String>()
@@ -638,8 +642,9 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     ) {
         guard descriptor.rawValue != currentSection.rawValue else { return }
         let direction = descriptor.rawValue > currentSection.rawValue ? 1 : -1
-        performMotion(.spring(response: 0.26, dampingFraction: 0.88)) {
+        performMotion(.spring(response: 0.34, dampingFraction: 0.84)) {
             prepareBridgeContentTransition(.sectionChange(direction: direction))
+            sectionTransitionWave &+= 1
             currentSection = descriptor.section
             selectedProviderID = selectedProviderIDs[descriptor.rawValue]
             providerOptions = []
@@ -708,10 +713,11 @@ final class PPMarketplaceDataViewStore: ObservableObject {
             return
         }
         cancelMarketplacePrefetch()
-        performMotion(.spring(response: 0.22, dampingFraction: 0.86)) {
+        performMotion(.spring(response: 0.32, dampingFraction: 0.85)) {
             setContentTransitionIntent(.refinement)
             layout = newLayout
             contentRevision &+= 1
+            cellEntranceWave &+= 1
         }
         let defaults = UserDefaults.standard
         defaults.set(true, forKey: "PPLayoutModeChangedByUser")
@@ -998,8 +1004,9 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         }
         group.selectedValue = value
         synchronizeMedicineFilters(in: state, changedGroupID: groupID, newValue: value)
+        pendingCellEntranceWave = true
         bridge.applyFilter(state, section: currentSection)
-        performMotion(.spring(response: 0.22, dampingFraction: 0.86)) {
+        performMotion(.spring(response: 0.28, dampingFraction: 0.86)) {
             objectWillChange.send()
             setContentTransitionIntent(.refinement)
             contentRevision &+= 1
@@ -1020,6 +1027,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         guard !isReplacingContext, let draft = filterDraft else { return }
         activeSheet = nil
         filterDraft = nil
+        pendingCellEntranceWave = true
         setContentTransitionIntent(.refinement)
         contentRevision &+= 1
         UISelectionFeedbackGenerator().selectionChanged()
@@ -1035,6 +1043,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         state.resetAll()
         selectedProviderIDs[currentSection.rawValue] = nil
         selectedProviderID = nil
+        pendingCellEntranceWave = true
         setContentTransitionIntent(.refinement)
         contentRevision &+= 1
         UISelectionFeedbackGenerator().selectionChanged()
@@ -1061,13 +1070,14 @@ final class PPMarketplaceDataViewStore: ObservableObject {
             scheduleQuickFilterDismissal(after: min(delay, 0.06), expectedMenuID: "provider")
             return
         }
-        performMotion(.spring(response: 0.22, dampingFraction: 0.86)) {
+        performMotion(.spring(response: 0.28, dampingFraction: 0.86)) {
             selectedProviderIDs[currentSection.rawValue] = providerID
             selectedProviderID = providerID
             activeSheet = nil
             setContentTransitionIntent(.refinement)
             rebuildPresentedRecords()
             contentRevision &+= 1
+            cellEntranceWave &+= 1
             rebuildNavigationContext()
         }
         UISelectionFeedbackGenerator().selectionChanged()
@@ -1133,7 +1143,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
             if usesBrandAccent != nextUsesBrandAccent {
                 usesBrandAccent = nextUsesBrandAccent
             }
-            rebuildNavigationContext()
+            rebuildNavigationContext(allowPendingCommit: includeContext == true)
         }
         if cartItemCount != nextCartItemCount {
             cartItemCount = nextCartItemCount
@@ -1165,6 +1175,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         }
         bridge.itemsDidAppend = { [weak self] _ in
             Task { @MainActor in
+                self?.isAppendingBridgeItems = true
                 self?.consumeBridgeState()
             }
         }
@@ -1251,6 +1262,8 @@ final class PPMarketplaceDataViewStore: ObservableObject {
     }
 
     private func consumeBridgeState() {
+        let isAppend = isAppendingBridgeItems
+        isAppendingBridgeItems = false
         let previousSection = currentSection.rawValue
         let incomingItems = bridge.items
 
@@ -1282,20 +1295,39 @@ final class PPMarketplaceDataViewStore: ObservableObject {
             return
         }
 
-        rawItems = incomingItems
-        rebuildProviderOptions()
-        rebuildPresentedRecords()
-        // The bridge first publishes an intentional empty loading snapshot and
-        // later publishes the replacement payload. Commit the visual content
-        // transition only for that completed payload; committing on the empty
-        // snapshot can strand a retained ScrollView offset beyond its content.
+        let shouldAdvanceEntranceWave = !isAppend && (
+            pendingCellEntranceWave
+            || awaitsBridgeContentTransition
+            || !didLoadContent
+        )
         let delaysInteractionUnlock = isReplacingContext
-        commitBridgeContentTransitionIfNeeded()
+
+        let commitUpdates = {
+            self.rawItems = incomingItems
+            self.rebuildProviderOptions()
+            self.rebuildPresentedRecords()
+            // The bridge first publishes an intentional empty loading snapshot and
+            // later publishes the replacement payload. Commit the visual content
+            // transition only for that completed payload; committing on the empty
+            // snapshot can strand a retained ScrollView offset beyond its content.
+            self.commitBridgeContentTransitionIfNeeded()
+            if shouldAdvanceEntranceWave {
+                self.pendingCellEntranceWave = false
+                self.cellEntranceWave &+= 1
+            }
+            self.isRefreshing = false
+            self.didLoadContent = true
+            self.updateErrorMessage = nil
+            self.loadState = self.records.isEmpty ? .empty : .content
+        }
+
+        if shouldAdvanceEntranceWave {
+            performMotion(resolvedPayloadCommitAnimation, commitUpdates)
+        } else {
+            commitUpdates()
+        }
+
         let committedRevision = contentRevision
-        isRefreshing = false
-        didLoadContent = true
-        updateErrorMessage = nil
-        loadState = records.isEmpty ? .empty : .content
         if records.isEmpty {
             emitEmptyStateIfNeeded()
         } else {
@@ -1463,6 +1495,17 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         contentPresentationIntent = intent
     }
 
+    private var resolvedPayloadCommitAnimation: Animation {
+        switch contentPresentationIntent {
+        case .sectionChange(_), .navigation(_):
+            return .spring(response: 0.36, dampingFraction: 0.86)
+        case .refinement:
+            return .spring(response: 0.34, dampingFraction: 0.88)
+        case .initial:
+            return .spring(response: 0.40, dampingFraction: 0.86)
+        }
+    }
+
     private func prepareBridgeContentTransition(
         _ intent: PPMarketplaceContentTransitionIntent
     ) {
@@ -1470,6 +1513,7 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         setContentTransitionIntent(intent)
         awaitsBridgeContentTransition = true
         bridgeContextCommitPending = true
+        pendingCellEntranceWave = true
         isReplacingContext = true
         if records.isEmpty {
             loadState = .loading
@@ -1502,8 +1546,8 @@ final class PPMarketplaceDataViewStore: ObservableObject {
         bridge.screenDidShowEmptyState()
     }
 
-    private func rebuildNavigationContext() {
-        guard !bridgeContextCommitPending else { return }
+    private func rebuildNavigationContext(allowPendingCommit: Bool = false) {
+        guard allowPendingCommit || !bridgeContextCommitPending else { return }
         let next = bridge.navigationContext(
             for: currentSection,
             selectedProviderID: selectedProviderID
