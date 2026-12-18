@@ -3447,12 +3447,11 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         }
     }
 
-    /// AXIOM OMEGA Luminous Rose-Porcelain Companion Tray:
-    /// A single sculpted action instrument that harmonizes with the rose-blushed
-    /// middle panel while staying clearly subordinate to the primary task.
-    /// Elevated white squircle medallions, tapered hairline dividers, three
-    /// distinct WCAG-AA+ category hues, and per-bay tactile press feedback make
-    /// every destination unmistakably interactive without boxy mini-cards.
+    /// AXIOM OMEGA H6 — Luminous Tri-Chromatic Ceramic Tray:
+    /// Clean warm-alabaster ceramic canvas (subordinate to the rose-blushed
+    /// primary panel above), directional ceramic bezel with crisp top rim,
+    /// tapered neutral dividers, per-bay radial category mist, and frosted
+    /// category-tinted medallions tuned for WCAG-AA+ contrast in Light and Dark.
     private func discoveryQuickActionRail(_ actions: [HomeLivingCompanionAction]) -> some View {
         let railShape = RoundedRectangle(
             cornerRadius: HomeVisualTokens.quickActionCorner,
@@ -3475,7 +3474,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         .clipShape(railShape)
         .overlay {
             railShape.strokeBorder(
-                discoveryRailBorderColor,
+                discoveryRailBorderStyle,
                 lineWidth: contrast == .increased ? 1.5 : 0.85
             )
             .allowsHitTesting(false)
@@ -3490,55 +3489,52 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         if contrast == .increased {
             shape.fill(Color.ppSecondarySurface)
         } else {
-            ZStack {
-                LinearGradient(
-                    colors: scheme == .dark
-                        ? [Color.ppElevatedSurface, Color.ppSecondarySurface]
-                        : [Color.ppSurfaceOverlay, Color.ppWarmPorcelain],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
+            shape
+                .fill(
+                    LinearGradient(
+                        colors: scheme == .dark
+                            ? [Color.ppElevatedSurface, Color.ppSurface]
+                            : [Color.ppElevatedSurface, Color.ppBackground],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
                 )
-                LinearGradient(
-                    colors: scheme == .dark
-                        ? [Color.ppAccentText.opacity(0.08), .clear]
-                        : [Color.ppSoftRose.opacity(0.45), .clear],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            }
-            .overlay(alignment: .top) {
-                if scheme != .dark {
+                .overlay(alignment: .top) {
                     Rectangle()
-                        .fill(Color.white.opacity(0.65))
+                        .fill(Color.white.opacity(scheme == .dark ? 0.08 : 0.90))
                         .frame(height: 0.75)
                 }
-            }
-            .clipShape(shape)
-            .transaction { $0.animation = nil }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+                .clipShape(shape)
+                .transaction { $0.animation = nil }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
 
-    private var discoveryRailBorderColor: Color {
+    private var discoveryRailBorderStyle: LinearGradient {
         if contrast == .increased {
-            return Color.ppTextPrimary.opacity(0.62)
+            let edge = Color.ppTextPrimary.opacity(0.62)
+            return LinearGradient(colors: [edge, edge], startPoint: .top, endPoint: .bottom)
         }
-        return scheme == .dark
-            ? Color.ppSurfaceBorder.opacity(0.70)
-            : Color.ppSurfaceBorder
+        return LinearGradient(
+            colors: scheme == .dark
+                ? [Color.white.opacity(0.13), Color.ppSurfaceBorder.opacity(0.55)]
+                : [Color.ppSeparator.opacity(0.90), Color.ppSurfaceBorder.opacity(0.55)],
+            startPoint: .top,
+            endPoint: .bottom
+        )
     }
 
     private var discoveryRailDivider: some View {
         let dividerColor: Color = contrast == .increased
             ? Color.ppTextPrimary.opacity(0.55)
-            : Color.ppSurfaceBorder.opacity(scheme == .dark ? 0.85 : 0.95)
+            : (scheme == .dark ? Color.white.opacity(0.12) : Color.ppSeparator.opacity(0.88))
         return LinearGradient(
             colors: [.clear, dividerColor, .clear],
             startPoint: .top,
             endPoint: .bottom
         )
-        .frame(width: 1, height: 46)
+        .frame(width: 1, height: 44)
         .padding(.horizontal, PPSpace.xxs)
         .accessibilityHidden(true)
     }
@@ -3728,20 +3724,38 @@ private struct HomeHeroRailCellPressStyle: ButtonStyle {
         let medallionShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         let bayShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
 
+        let medallionBorder: LinearGradient = contrast == .increased
+            ? LinearGradient(colors: [Color.ppTextPrimary, Color.ppTextPrimary], startPoint: .top, endPoint: .bottom)
+            : LinearGradient(
+                colors: [
+                    accent.opacity(scheme == .dark ? (pressed ? 0.46 : 0.34) : (pressed ? 0.36 : 0.22)),
+                    accent.opacity(scheme == .dark ? (pressed ? 0.24 : 0.16) : (pressed ? 0.18 : 0.10))
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+
         return VStack(spacing: PPSpace.xs + 2) {
             ZStack {
                 medallionShape
                     .fill(Color.ppSurface)
-                if scheme == .dark, contrast != .increased {
+                if contrast != .increased {
                     medallionShape
-                        .fill(accent.opacity(pressed ? 0.14 : 0.10))
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    accent.opacity(scheme == .dark ? (pressed ? 0.16 : 0.12) : (pressed ? 0.13 : 0.09)),
+                                    accent.opacity(scheme == .dark ? (pressed ? 0.09 : 0.06) : (pressed ? 0.06 : 0.03))
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
                 }
                 medallionShape
                     .strokeBorder(
-                        contrast == .increased
-                            ? Color.ppTextPrimary
-                            : accent.opacity(scheme == .dark ? (pressed ? 0.42 : 0.28) : (pressed ? 0.34 : 0.18)),
-                        lineWidth: contrast == .increased ? 1.5 : 0.75
+                        medallionBorder,
+                        lineWidth: contrast == .increased ? 1.5 : 0.8
                     )
                 Image(systemName: symbol)
                     .font(.system(size: 19, weight: .semibold))
@@ -3751,7 +3765,7 @@ private struct HomeHeroRailCellPressStyle: ButtonStyle {
             .shadow(
                 color: (scheme == .dark || contrast == .increased)
                     ? .clear
-                    : accent.opacity(pressed ? 0.04 : 0.10),
+                    : accent.opacity(pressed ? 0.04 : 0.08),
                 radius: pressed ? 2 : 6,
                 x: 0,
                 y: pressed ? 1 : 3
@@ -3762,7 +3776,7 @@ private struct HomeHeroRailCellPressStyle: ButtonStyle {
             configuration.label
 
             Capsule()
-                .fill(ink.opacity(contrast == .increased ? 1 : (pressed ? 1 : 0.78)))
+                .fill(ink.opacity(contrast == .increased ? 1 : (pressed ? 1 : 0.82)))
                 .frame(width: pressed && !reduceMotion ? 26 : 18, height: 2.5)
                 .accessibilityHidden(true)
         }
@@ -3770,7 +3784,21 @@ private struct HomeHeroRailCellPressStyle: ButtonStyle {
         .padding(.horizontal, PPSpace.xs)
         .frame(maxWidth: .infinity, minHeight: 82)
         .background {
-            bayShape.fill(ink.opacity(pressed ? (reduceMotion ? 0.14 : 0.10) : 0))
+            ZStack {
+                if contrast != .increased {
+                    RadialGradient(
+                        colors: [
+                            accent.opacity(scheme == .dark ? 0.12 : 0.055),
+                            .clear
+                        ],
+                        center: UnitPoint(x: 0.5, y: 0.28),
+                        startRadius: 2,
+                        endRadius: 56
+                    )
+                    .clipShape(bayShape)
+                }
+                bayShape.fill(ink.opacity(pressed ? (reduceMotion ? 0.14 : 0.10) : 0))
+            }
         }
         .contentShape(Rectangle())
         .animation(

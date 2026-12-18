@@ -1,0 +1,131 @@
+{
+  "valid": true,
+  "schemaVersion": "9.0",
+  "strategy": {
+    "id": "1ce16552c487a19535a5118c34b6e1a0d08c8d8f6a23807cd998b3d922adad71",
+    "tier": "SOVEREIGN",
+    "budgetStatus": "WITHIN_DECLARED_BUDGET",
+    "creativeLenses": [
+      "first-principles",
+      "category-invention",
+      "cross-domain-transfer",
+      "art-direction",
+      "optical-composition",
+      "typography",
+      "signature-interaction",
+      "native-craft",
+      "accessibility",
+      "adversarial-critique"
+    ],
+    "profile": "adaptive-invention",
+    "minimumConcepts": 6,
+    "maximumConcepts": 12,
+    "maximumRounds": 6,
+    "minimumRounds": 3,
+    "supremeRequired": true,
+    "maximumCorrectionPasses": 4,
+    "batchSize": 2,
+    "structuralDifferenceMinimum": 2,
+    "operators": [
+      "first-principles",
+      "counterfactual",
+      "cross-domain",
+      "spatial-behavioral",
+      "adversarial",
+      "synthesis"
+    ],
+    "hardGates": [
+      "usefulness",
+      "productSpecificity",
+      "discoverability",
+      "accessibilityAndRtl",
+      "implementationFeasibility",
+      "preservedContracts",
+      "recovery",
+      "meaningfulMotion"
+    ],
+    "stopPolicy": "Challenge the first viable direction against distinct task mechanisms and the creative lenses. Converge only with substantive comparative tradeoffs and diminished value; report unresolved gates at budget bounds."
+  },
+  "modelExecution": "HOST_MODEL_REQUIRED",
+  "capabilityGaps": [
+    "nativeBuild",
+    "deviceRuntime"
+  ],
+  "capabilityBoundary": "Capabilities are caller declarations used for planning; availability and execution require live host observation.",
+  "targetCertified": false,
+  "errors": [],
+  "request": {
+    "platform": "ios",
+    "profile": "OMEGA",
+    "mode": "redesign",
+    "kind": "redesign",
+    "target": "Pure Pets Users iOS — Home Living Companion Hero Bottom Action Card ONLY (discoveryQuickActionRail + HomeHeroRailCellPressStyle in HomeView.swift)",
+    "domain": "Pure Pets Users consumer home hero marketplace quick-action tray surface, color harmony, and border craft",
+    "purpose": "Reinvent ONLY the background design, colors, and borders of the last card in the Living Companion hero (Stores / Services / Supplies tray) so it harmonizes gracefully with the primary rose-blushed order card above without competing visually, elevates chromatic clarity across all three categories, and looks studio-crafted in Arabic RTL, English LTR, Light, Dark, and Increased Contrast.",
+    "primaryOutcome": "Immediate visual subordination beneath the primary order panel with crisp, luminous material separation, distinct WCAG-AA+ category color identity, and refined directional borders.",
+    "risk": "low",
+    "uncertainty": "low",
+    "budgetMinutes": 120,
+    "constraints": [
+      "Scope strictly limited to ONLY the last card in the hero (discoveryQuickActionRail, discoveryRailBackground, discoveryRailBorderColor, discoveryRailDivider, railDestinationAccent, and HomeHeroRailCellPressStyle) in Pure Pets Users IOS/Pure Pets/MainApp/ModrenAppVC/SwiftUIHome/Views/HomeView.swift",
+      "Do not modify the pet header, primary order/search card, scope line, insets, routing, copy, or accessibility identifiers",
+      "Use verified Pure Pets Design System tokens from PurePets-DesignSystem.swift only; no invented arbitrary hex palettes",
+      "Maintain >= 4.5:1 WCAG AA contrast for all text and category icons in Light, Dark, and Increased Contrast modes",
+      "Zero continuous background animations (no TimelineView or repeatForever inside the rail)",
+      "User-owned Xcode GUI build/test policy: source-only edits, no xcodebuild/simulator execution"
+    ],
+    "preservedContracts": [
+      "home.livingCompanion.quickActionRail and home.livingCompanion.explore.{stores,services,supplies} identifiers",
+      "apex_living_passport_omega_static_test.py invariants",
+      "Uniform HomeVisualTokens.quickActionCorner continuous corners and equal primaryPanelInset insets",
+      "All action routing through onSelect(action)"
+    ],
+    "sourceEvidenceIds": [
+      "home-view-quick-action-rail",
+      "pure-pets-design-system-palette",
+      "baseline-hero-screenshot",
+      "axiom-hero-last-section-static-test"
+    ],
+    "capabilities": {
+      "modelReasoning": true,
+      "imageInspection": true,
+      "renderer": true,
+      "nativeBuild": false,
+      "deviceRuntime": false
+    }
+  },
+  "engines": [
+    "creative",
+    "invention",
+    "art",
+    "optical",
+    "typography",
+    "human",
+    "ios",
+    "android",
+    "motion",
+    "performance",
+    "brand",
+    "adaptive",
+    "accessibility",
+    "adversarial",
+    "evidence",
+    "evolution"
+  ],
+  "qualityTarget": {
+    "points": 100000,
+    "perDimension": 100,
+    "independentEvidenceRequired": true
+  },
+  "craftDirectives": [
+    "Identify existing task and every source-owned action before layout exploration.",
+    "Challenge at least one radically simplified interaction and one alternative task architecture.",
+    "Use source-backed product identity, meaningful data and a falsifiable signature mechanism.",
+    "Reject duplicated controls, hidden primary actions and decorative chrome that crowds actual task content.",
+    "Inspect compact and large text layouts in Arabic RTL, English LTR, light and dark.",
+    "Use current native renders and an independent reviewer; never convert declared craft checks into an artistic score."
+  ],
+  "mode": "OMEGA",
+  "extensionPolicy": "New capability modules require scoped tests and explicit versioned contracts; never self-install.",
+  "readOnly": true
+}

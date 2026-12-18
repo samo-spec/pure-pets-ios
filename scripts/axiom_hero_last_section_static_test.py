@@ -50,19 +50,17 @@ def _extract_hex(block: str, name: str) -> str:
 
 
 class AxiomHeroLastSectionTests(unittest.TestCase):
-    def test_luminous_rose_porcelain_tray_surface_and_tapered_dividers(self):
+    def test_luminous_tri_chromatic_ceramic_tray_and_directional_bezel(self):
         for token in (
             "RoundedRectangle(\n            cornerRadius: HomeVisualTokens.quickActionCorner,\n            style: .continuous\n        )",
             "discoveryRailBackground(shape: railShape)",
-            "Color.ppSurfaceOverlay, Color.ppWarmPorcelain",
-            "Color.ppElevatedSurface, Color.ppSecondarySurface",
-            "Color.ppSoftRose.opacity(0.45), .clear",
-            "Color.ppAccentText.opacity(0.08), .clear",
-            "startPoint: .topLeading",
-            "endPoint: .bottomTrailing",
+            "Color.ppElevatedSurface, Color.ppBackground",
+            "Color.ppElevatedSurface, Color.ppSurface",
+            "Color.white.opacity(scheme == .dark ? 0.08 : 0.90)",
             "if contrast == .increased",
             "shape.fill(Color.ppSecondarySurface)",
-            "discoveryRailBorderColor",
+            "discoveryRailBorderStyle",
+            "Color.ppSeparator.opacity(0.90), Color.ppSurfaceBorder.opacity(0.55)",
             "discoveryRailDivider",
             "colors: [.clear, dividerColor, .clear]",
             ".transaction { $0.animation = nil }",
@@ -71,6 +69,7 @@ class AxiomHeroLastSectionTests(unittest.TestCase):
             "home.livingCompanion.quickActionRail",
         ):
             self.assertIn(token, RAIL)
+        self.assertNotIn("Color.ppSoftRose.opacity(0.45)", RAIL)
 
     def test_three_distinct_semantic_hues_and_preserved_routing(self):
         for token in (
@@ -89,11 +88,14 @@ class AxiomHeroLastSectionTests(unittest.TestCase):
         ):
             self.assertIn(token, RAIL)
 
-    def test_porcelain_medallions_accent_capsule_and_accessible_press_motion(self):
+    def test_frosted_ceramic_medallions_radial_halo_and_accessible_press_motion(self):
         for token in (
             "RoundedRectangle(cornerRadius: 14, style: .continuous)",
             ".fill(Color.ppSurface)",
-            ".fill(accent.opacity(pressed ? 0.14 : 0.10))",
+            "accent.opacity(scheme == .dark ? (pressed ? 0.16 : 0.12) : (pressed ? 0.13 : 0.09))",
+            "medallionBorder",
+            "RadialGradient(",
+            "accent.opacity(scheme == .dark ? 0.12 : 0.055)",
             ".frame(width: 44, height: 44)",
             "Capsule()",
             ".frame(width: pressed && !reduceMotion ? 26 : 18, height: 2.5)",
@@ -111,39 +113,37 @@ class AxiomHeroLastSectionTests(unittest.TestCase):
         light_block = DESIGN_SYSTEM.split("enum Light {", 1)[1].split("enum Dark {", 1)[0]
         dark_block = DESIGN_SYSTEM.split("enum Dark {", 1)[1].split("// MARK: - Objective-C", 1)[0]
 
-        # Light mode palette
+        # Light mode palette (H6 warm-alabaster ceramic tray + 0.055 radial mist + 0.09 medallion glaze)
         l_surf = _hex_to_rgb(_extract_hex(light_block, "surface"))
-        l_overlay = _hex_to_rgb(_extract_hex(light_block, "surfaceOverlay"))
-        l_soft_rose = _hex_to_rgb(_extract_hex(light_block, "softRose"))
-        l_porcelain = _hex_to_rgb(_extract_hex(light_block, "warmPorcelain"))
+        l_elev = _hex_to_rgb(_extract_hex(light_block, "elevatedSurface"))
+        l_bg = _hex_to_rgb(_extract_hex(light_block, "mainBackground"))
         l_text_primary = _hex_to_rgb(_extract_hex(light_block, "textPrimary"))
         l_crimson = _hex_to_rgb(_extract_hex(light_block, "accentText"))
         l_care_primary = (43.0 / 255.0, 105.0 / 255.0, 113.0 / 255.0)
         l_amber = _hex_to_rgb("9C5729")
 
-        l_tray_top = _blend(l_soft_rose, l_overlay, 0.45)
+        for accent in (l_crimson, l_care_primary, l_amber):
+            bay_bg = _blend(accent, l_elev, 0.055)
+            med_top = _blend(accent, l_surf, 0.09)
+            self.assertGreaterEqual(_contrast_ratio(l_text_primary, bay_bg), 4.5)
+            self.assertGreaterEqual(_contrast_ratio(l_text_primary, l_bg), 4.5)
+            self.assertGreaterEqual(_contrast_ratio(l_text_primary, _blend(accent, bay_bg, 0.10)), 4.5)
+            self.assertGreaterEqual(_contrast_ratio(accent, med_top), 4.5)
 
-        self.assertGreaterEqual(_contrast_ratio(l_text_primary, l_tray_top), 4.5)
-        self.assertGreaterEqual(_contrast_ratio(l_text_primary, l_porcelain), 4.5)
-        self.assertGreaterEqual(_contrast_ratio(l_text_primary, _blend(l_crimson, l_tray_top, 0.10)), 4.5)
-        self.assertGreaterEqual(_contrast_ratio(l_crimson, l_surf), 4.5)
-        self.assertGreaterEqual(_contrast_ratio(l_care_primary, l_surf), 4.5)
-        self.assertGreaterEqual(_contrast_ratio(l_amber, l_surf), 4.5)
-
-        # Dark mode palette
+        # Dark mode palette (H6 obsidian ceramic tray + 0.12 radial mist + 0.12 medallion glaze)
         d_surf = _hex_to_rgb(_extract_hex(dark_block, "surface"))
         d_elev = _hex_to_rgb(_extract_hex(dark_block, "elevatedSurface"))
-        d_sec = _hex_to_rgb(_extract_hex(dark_block, "secondarySurface"))
         d_text_primary = _hex_to_rgb(_extract_hex(dark_block, "textPrimary"))
         d_crimson = _hex_to_rgb(_extract_hex(dark_block, "accentText"))
         d_care = _hex_to_rgb(_extract_hex(dark_block, "quickActionServices"))
         d_amber = _hex_to_rgb("E8B080")
 
-        self.assertGreaterEqual(_contrast_ratio(d_text_primary, d_elev), 4.5)
-        self.assertGreaterEqual(_contrast_ratio(d_text_primary, d_sec), 4.5)
-        self.assertGreaterEqual(_contrast_ratio(d_crimson, _blend(d_crimson, d_surf, 0.10)), 4.5)
-        self.assertGreaterEqual(_contrast_ratio(d_care, _blend(d_care, d_surf, 0.10)), 4.5)
-        self.assertGreaterEqual(_contrast_ratio(d_amber, _blend(d_amber, d_surf, 0.10)), 4.5)
+        for accent in (d_crimson, d_care, d_amber):
+            bay_bg = _blend(accent, d_elev, 0.12)
+            med_top = _blend(accent, d_surf, 0.12)
+            self.assertGreaterEqual(_contrast_ratio(d_text_primary, bay_bg), 4.5)
+            self.assertGreaterEqual(_contrast_ratio(d_text_primary, d_surf), 4.5)
+            self.assertGreaterEqual(_contrast_ratio(accent, med_top), 4.5)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,10 @@
+beb7f6770047c1bf9d8eb6b3bf094a3ab74d84946ec2ad8fd57a119bb5400bb4  Pure Pets/MainApp/ModrenAppVC/SwiftUIHome/Views/HomeView.swift
+8699355d7f1f04cf3335b127b4e07b7fec8b138c2069234e2af921b8262c34c4  DesignArtifacts/HeroLastCardSurfaceAXO-2026-12-17/prototypes/H1-tri-tint-porcelain-ar-light.png
+9e695fc8ca15307af7b93456980e27cade09a7852ec529a4ebb6d4bf0db64c62  DesignArtifacts/HeroLastCardSurfaceAXO-2026-12-17/prototypes/H2-recessed-well-ar-light.png
+3b128219d248fc4d40f1d0b0879ac20adf96abe3aafb49783a4ed476953e9ece  DesignArtifacts/HeroLastCardSurfaceAXO-2026-12-17/prototypes/H3-split-bays-ar-light.png
+be65db7ddbaf0c46e2f9af732e63c1979117ad084b1d8feacb3123f437b16c8c  DesignArtifacts/HeroLastCardSurfaceAXO-2026-12-17/prototypes/H4-velvet-dock-ar-light.png
+7919e85ba567584f15ec57c5a5690dcc97d31927bb7fe11ae20263b8c17facc1  DesignArtifacts/HeroLastCardSurfaceAXO-2026-12-17/prototypes/H5-minimal-alabaster-ar-light.png
+988bd54f8a1e4eceecd1425d847f7bc2d148a5f82a11d4dc0456486f72f4a4da  DesignArtifacts/HeroLastCardSurfaceAXO-2026-12-17/prototypes/H6-ceramic-tri-chroma-ar-dark.png
+8ac8cb6add696f1819822fb53ad10edde1c89febd212f2bf1d06528d4c7552fd  DesignArtifacts/HeroLastCardSurfaceAXO-2026-12-17/prototypes/H6-ceramic-tri-chroma-ar-light.png
+1197653359b46b5ab25063afa29718a44f43a0a629fb8da7d4c5382146cd6a33  DesignArtifacts/HeroLastCardSurfaceAXO-2026-12-17/prototypes/H6-ceramic-tri-chroma-en-light.png
+9d23fd039128926eb76c73bf7e38102808974fa7483ef6261639500fe6c0a0f8  DesignArtifacts/HeroLastCardSurfaceAXO-2026-12-17/prototypes/H6-ceramic-tri-chroma-hc-light.png
