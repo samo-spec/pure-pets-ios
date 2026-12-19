@@ -11,7 +11,7 @@ This document contains the exhaustive parity matrix mapping every legacy Objecti
 | `pp_setBottomNavigationHidden:animated:` | Line 405 | `PPRootSwiftCoordinator.setBottomNavigationHidden(_:animated:)` | Preserved. Updates `isExternallyHidden` and animates opacity. |
 | `pp_setTabDockHidden:animated:` | Line 412 | `PPRootSwiftCoordinator.setDockHidden(_:animated:)` | Preserved. Updates `isDockHidden` in `PPRootStore`. |
 | `pp_currentBottomNavigationContentClearance` | Line 420 | `PPRootSwiftCoordinator.currentBottomNavigationContentClearance()` | Preserved & **Fixed (Risk #1)**. Adaptively measures overlay height + safe area. |
-| `pp_activateFloatingCartBarForSourceViewController:openCartHandler:animated:` | Line 435 | `PPRootSwiftCoordinator.activateFloatingCart(sourceViewController:openCartHandler:animated:)` | Preserved. Registers source VC, starts 6s auto-collapse timer. |
+| `pp_activateFloatingCartBarForSourceViewController:openCartHandler:animated:` | Line 435 | `PPRootSwiftCoordinator.activateFloatingCart(sourceViewController:openCartHandler:animated:)` | Registers the source and opens its cart on the first tap. The review bar stays pinned while eligible. |
 | `pp_deactivateFloatingCartBarForSourceViewController:animated:` | Line 448 | `PPRootSwiftCoordinator.deactivateFloatingCart(sourceViewController:animated:)` | Preserved. Validates source VC ownership before dismissing cart bar. |
 | `pp_openChatThreadFromNotification:animated:` | Line 460 | `PPRootSwiftCoordinator.openChatThreadFromNotification(thread:animated:)` | Preserved. Navigates directly to target chat thread. |
 
@@ -23,8 +23,8 @@ This document contains the exhaustive parity matrix mapping every legacy Objecti
 | :--- | :--- | :--- | :--- |
 | `selectedViewController` / `selectedIndex` | Active tab index (0-4) | `PPRootStore.selectedTab` | `PPRootTab` (`@Published`) |
 | `unreadChatsCount` | Unread messaging threads | `PPRootStore.unreadChatsCount` | `Int` (`@Published`) |
-| `cartFloatingBarCoordinator` | Floating cart banner state | `PPRootStore.cartState` | `PPCartFloatingBarState` (`@Published`) |
-| `cartCollapseTimer` | 6.0s auto-collapse timer | `PPRootStore.cartCollapseTimer` | `Timer?` (Main thread) |
+| `cartFloatingBarCoordinator` | Pinned cart summary | `PPRootStore.cartState` | `PPCartFloatingBarState` (`@Published`) |
+| Legacy collapse timer | Six-second timeout | Removed in SwiftUI | Cart updates preserve the action and current owner. |
 | `blockedOverlayView` | Full-screen suspended account screen | `PPBlockedAccountOverlayView` | SwiftUI View + `PPBlockedAccountState` |
 | `novaButtonView` | Floating Nova AI button | `PPRootNovaButton` | SwiftUI View + `PPRootNovaState` |
 
@@ -53,7 +53,7 @@ This document contains the exhaustive parity matrix mapping every legacy Objecti
 | `add_post_title` | Localized Key | Tab 2 Title (Create) | `PPRootTab.create.title` |
 | `chats_tab_title` | Localized Key | Tab 3 Title (Chats) | `PPRootTab.chats.title` |
 | `menu_title` | Localized Key | Tab 4 Title (User Menu) | `PPRootTab.menu.title` |
-| `Cart` | Localized Key | Floating Cart Title | `PPCartFloatingBarView.swift` |
+| `Total` and `floating_cart_count_*` | Localized Keys | Cart summary | `PPCartFloatingBarView.swift` |
 | `checkout_review_cart_action` | Localized Key | Cart CTA Button | `PPCartFloatingBarView.swift` |
 | `auth_account_blocked_title` | Localized Key | Blocked Title | `PPBlockedAccountOverlayView.swift` |
 | `auth_account_blocked_message` | Localized Key | Blocked Subtitle | `PPBlockedAccountOverlayView.swift` |

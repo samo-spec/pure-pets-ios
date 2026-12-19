@@ -72,6 +72,67 @@ static NSNumber *PPAccessoryNumberValueForKeys(NSDictionary *dict, NSArray<NSStr
 
 
 
+static BOOL PPAccessorySafeBool(id value)
+{
+    return value != nil && ![value isKindOfClass:[NSNull class]] &&
+        [value respondsToSelector:@selector(boolValue)] && [value boolValue];
+}
+
+static NSInteger PPAccessorySafeInteger(id value)
+{
+    if (value == nil || [value isKindOfClass:[NSNull class]] ||
+        ![value respondsToSelector:@selector(integerValue)]) {
+        return 0;
+    }
+    return [value integerValue];
+}
+
+static NSNumber *PPAccessorySafeNumber(id value)
+{
+    if ([value isKindOfClass:[NSNumber class]]) {
+        double numeric = [(NSNumber *)value doubleValue];
+        return isfinite(numeric) ? (NSNumber *)value : nil;
+    }
+    if (value != nil && ![value isKindOfClass:[NSNull class]] &&
+        [value respondsToSelector:@selector(doubleValue)]) {
+        double numeric = [value doubleValue];
+        return isfinite(numeric) ? @(numeric) : nil;
+    }
+    return nil;
+}
+
+static NSString *PPAccessorySafeString(id value)
+{
+    if ([value isKindOfClass:[NSString class]]) {
+        return (NSString *)value;
+    }
+    if ([value isKindOfClass:[NSNumber class]]) {
+        return [(NSNumber *)value stringValue];
+    }
+    return @"";
+}
+
+static NSDictionary *PPAccessorySanitizedSelectedOptions(id value)
+{
+    if (![value isKindOfClass:[NSDictionary class]]) {
+        return nil;
+    }
+    NSMutableDictionary *sanitized = [NSMutableDictionary dictionary];
+    NSDictionary *source = (NSDictionary *)value;
+    for (id key in source) {
+        if (![key isKindOfClass:[NSString class]]) {
+            continue;
+        }
+        id entry = source[key];
+        if ([entry isKindOfClass:[NSString class]]) {
+            sanitized[key] = entry;
+        } else if ([entry isKindOfClass:[NSNumber class]]) {
+            sanitized[key] = [(NSNumber *)entry stringValue];
+        }
+    }
+    return sanitized.count > 0 ? [sanitized copy] : nil;
+}
+
 static NSArray<NSNumber *> *PPAccessoryIntegerArray(id value) {
     if (![value isKindOfClass:NSArray.class]) return @[];
     NSMutableArray<NSNumber *> *numbers = [NSMutableArray array];
@@ -177,21 +238,23 @@ static NSArray<NSNumber *> *PPAccessoryIntegerArray(id value) {
 - (NSNumber *)calculateFinalPrice {
     // The consumer catalogue is the price authority; never apply its discounts
     // a second time to a branch inventory selling price.
-    NSNumber *effectiveBasePrice = self.price;
+    NSNumber *effectiveBasePrice = PPAccessorySafeNumber(self.price);
     if (!effectiveBasePrice) return nil;
     
     double basePrice = [effectiveBasePrice doubleValue];
     double finalPrice = basePrice;
     
     // Apply percentage discount first
-    if (self.discountPercent && [self.discountPercent doubleValue] > 0) {
-        double discount = (basePrice * [self.discountPercent doubleValue]) / 100.0;
+    NSNumber *discountPercent = PPAccessorySafeNumber(self.discountPercent);
+    if (discountPercent && [discountPercent doubleValue] > 0) {
+        double discount = (basePrice * [discountPercent doubleValue]) / 100.0;
         finalPrice = basePrice - discount;
     }
     
     // Apply absolute discount
-    if (self.discountAmount && [self.discountAmount doubleValue] > 0) {
-        finalPrice = finalPrice - [self.discountAmount doubleValue];
+    NSNumber *discountAmount = PPAccessorySafeNumber(self.discountAmount);
+    if (discountAmount && [discountAmount doubleValue] > 0) {
+        finalPrice = finalPrice - [discountAmount doubleValue];
     }
     
     // Ensure price doesn't go negative
@@ -390,18 +453,25 @@ static NSArray<NSNumber *> *PPAccessoryIntegerArray(id value) {
 - (instancetype)initWithDictionary:(NSDictionary *)dict documentID:(NSString *)docID {
     
     if (self = [super init]) {
-        _accessoryID = docID ?: @"";
-        _name = Language.isRTL ? dict[@"name"] : dict[@"nameEn"]  ?: @"";
-        _desc = dict[@"desc"] ?: @"";
-        _price = dict[@"price"] ?: @(0);
-        id finalPriceValue = dict[@"finalPrice"];
-        if ([finalPriceValue respondsToSelector:@selector(doubleValue)] &&
+        if (![dict isKindOfClass:[NSDictionary class]]) {
+            dict = @{};
+        }
+        _accessoryID = PPAccessorySafeString(docID);
+        NSString *arName = PPAccessorySafeString(dict[@"name"]);
+        NSString *enName = PPAccessorySafeString(dict[@"nameEn"]);
+        _name = Language.isRTL
+            ? (arName.length > 0 ? arName : enName)
+            : (enName.length > 0 ? enName : arName);
+        _desc = PPAccessorySafeString(dict[@"desc"]);
+        _price = PPAccessorySafeNumber(dict[@"price"]) ?: @(0);
+        NSNumber *finalPriceValue = PPAccessorySafeNumber(dict[@"finalPrice"]);
+        if (finalPriceValue != nil &&
             [_price doubleValue] <= 0.0 &&
             [finalPriceValue doubleValue] > 0.0) {
             _price = @([finalPriceValue doubleValue]);
         }
-        _discountPercent = dict[@"discountPercent"];
-        _discountAmount = dict[@"discountAmount"];
+        _discountPercent = PPAccessorySafeNumber(dict[@"discountPercent"]);
+        _discountAmount = PPAccessorySafeNumber(dict[@"discountAmount"]);
         _weightText = PPAccessoryStringValueForKeys(dict, (@[
             @"weight",
             @"weightText",
@@ -429,14 +499,14 @@ static NSArray<NSNumber *> *PPAccessoryIntegerArray(id value) {
             @"itemSize",
             @"accessorySize"
         ]));
-        _imageURLsArray = dict[@"imageURLsArray"] ?: @[];
-        _imageMeta  = dict[@"imageMeta"] ?: nil;
-        _petMainCategoryID = [dict[@"petMainCategoryID"] integerValue];
-        _petSubCategoryID = [dict[@"petSubCategoryID"] integerValue];
+        _imageURLsArray = [dict[@"imageURLsArray"] isKindOfClass:[NSArray class]] ? dict[@"imageURLsArray"] : @[];
+        _imageMeta = [dict[@"imageMeta"] isKindOfClass:[NSArray class]] ? dict[@"imageMeta"] : nil;
+        _petMainCategoryID = PPAccessorySafeInteger(dict[@"petMainCategoryID"]);
+        _petSubCategoryID = PPAccessorySafeInteger(dict[@"petSubCategoryID"]);
         _petMainCategoryIDs = PPAccessoryIntegerArray(dict[@"petMainCategoryIDs"]);
         _petSubCategoryIDs = PPAccessoryIntegerArray(dict[@"petSubCategoryIDs"]);
-        _isAllCategories = [dict[@"isAllCategories"] boolValue];
-        _isAllSubCategories = [dict[@"isAllSubCategories"] boolValue];
+        _isAllCategories = PPAccessorySafeBool(dict[@"isAllCategories"]);
+        _isAllSubCategories = PPAccessorySafeBool(dict[@"isAllSubCategories"]);
 
         if (_petMainCategoryIDs.count == 0 && _petMainCategoryID > 0) {
             _petMainCategoryIDs = @[@(_petMainCategoryID)];
@@ -448,9 +518,9 @@ static NSArray<NSNumber *> *PPAccessoryIntegerArray(id value) {
         } else if (_petSubCategoryID <= 0 && _petSubCategoryIDs.count > 0) {
             _petSubCategoryID = [_petSubCategoryIDs.firstObject integerValue];
         }
-        id catVal = dict[@"AccessoryCategoryID"] ?: dict[@"accessoryCategoryID"] ?: dict[@"categoryID"] ?: dict[@"categoryId"];
-        _AccessoryCategoryID = [catVal isKindOfClass:NSString.class] ? (NSString *)catVal : nil;
-        _cityID = [dict[@"cityID"] ?: @(0) integerValue];
+        NSString *catVal = PPAccessoryStringValueForKeys(dict, (@[@"AccessoryCategoryID", @"accessoryCategoryID", @"categoryID", @"categoryId"]));
+        _AccessoryCategoryID = catVal.length > 0 ? catVal : nil;
+        _cityID = PPAccessorySafeInteger(dict[@"cityID"]);
         id createdVal = dict[@"createdAt"];
         if ([createdVal isKindOfClass:[FIRTimestamp class]]) {
             _createdAt = [(FIRTimestamp *)createdVal dateValue];
@@ -470,14 +540,17 @@ static NSArray<NSNumber *> *PPAccessoryIntegerArray(id value) {
             }
         }
 
-        _ownerID = dict[@"ownerID"] ?: dict[@"ownerId"] ?: dict[@"userID"] ?: dict[@"userId"] ?: dict[@"sellerID"] ?: dict[@"sellerId"] ?: dict[@"providerID"] ?: dict[@"providerId"] ?: dict[@"user_id"] ?: dict[@"owner_id"] ?: @"";
+        _ownerID = PPAccessoryStringValueForKeys(dict, (@[
+            @"ownerID", @"ownerId", @"userID", @"userId", @"sellerID", @"sellerId",
+            @"providerID", @"providerId", @"user_id", @"owner_id"
+        ]));
         NSString *projectedBranchID = PPAccessoryStringValueForKeys(dict, @[@"storeBranchId"]);
         _storeBranchId = projectedBranchID.length > 0 ? projectedBranchID : nil;
         _ownerType = [dict[@"ownerType"] isKindOfClass:NSString.class] ? dict[@"ownerType"] : nil;
         _source = [dict[@"source"] isKindOfClass:NSString.class] ? dict[@"source"] : nil;
-        _blurHash = dict[@"blurHash"] ?: @"";
+        _blurHash = PPAccessorySafeString(dict[@"blurHash"]);
         _accessKindType = ({
-            NSInteger rawKind = [dict[@"accessKindType"] integerValue];
+            NSInteger rawKind = PPAccessorySafeInteger(dict[@"accessKindType"]);
             AccessKindType parsed;
             switch (rawKind) {
                 case AccessTypeFood:     parsed = AccessTypeFood;     break;
@@ -495,8 +568,8 @@ static NSArray<NSNumber *> *PPAccessoryIntegerArray(id value) {
             }
             parsed;
         });
-        _condition = [dict[@"condition"] integerValue];
-        _isNew = [dict[@"isNew"] boolValue];
+        _condition = PPAccessorySafeInteger(dict[@"condition"]);
+        _isNew = PPAccessorySafeBool(dict[@"isNew"]);
         
         // Ensure consistency between isNew and condition
         if (_condition == AccessConditionsUsed || !_isNew) {
@@ -507,28 +580,26 @@ static NSArray<NSNumber *> *PPAccessoryIntegerArray(id value) {
             _isNew = YES;
         }
         
-        _hasOffer = [dict[@"hasOffer"] boolValue];
-        _showInAppMarket = [dict[@"showInAppMarket"] boolValue];
-        _isBlocked = [dict[@"isBlocked"] boolValue];
-        _isDeleted = [dict[@"isDeleted"] boolValue];
-        _isDisabled = [dict[@"isDisabled"] boolValue];
+        _hasOffer = PPAccessorySafeBool(dict[@"hasOffer"]);
+        _showInAppMarket = PPAccessorySafeBool(dict[@"showInAppMarket"]);
+        _isBlocked = PPAccessorySafeBool(dict[@"isBlocked"]);
+        _isDeleted = PPAccessorySafeBool(dict[@"isDeleted"]);
+        _isDisabled = PPAccessorySafeBool(dict[@"isDisabled"]);
 
         // Colour-variant grouping. Absence means standalone, so an empty string is
         // normalized back to nil rather than kept — callers branch on nil.
         NSString *resolvedFamilyID = PPAccessoryStringValueForKeys(dict, @[@"productFamilyId"]);
         _productFamilyId = resolvedFamilyID.length > 0 ? resolvedFamilyID : nil;
 
-        if ([dict[@"selectedOptions"] isKindOfClass:[NSDictionary class]]) {
-            _selectedOptions = [dict[@"selectedOptions"] copy];
-        }
+        _selectedOptions = PPAccessorySanitizedSelectedOptions(dict[@"selectedOptions"]);
         NSString *combKey = PPAccessoryStringValueForKeys(dict, @[@"variantCombinationKey"]);
         _variantCombinationKey = combKey.length > 0 ? combKey : nil;
         NSString *unitId = PPAccessoryStringValueForKeys(dict, @[@"sellableUnitId"]);
         _sellableUnitId = unitId.length > 0 ? unitId : nil;
-        _isVariant = [dict[@"isVariant"] boolValue];
-        _isDefaultVariant = [dict[@"isDefaultVariant"] boolValue];
-        _variantIsArchived = [dict[@"variantIsArchived"] boolValue];
-        _variantSortOrder = [dict[@"variantSortOrder"] integerValue];
+        _isVariant = PPAccessorySafeBool(dict[@"isVariant"]);
+        _isDefaultVariant = PPAccessorySafeBool(dict[@"isDefaultVariant"]);
+        _variantIsArchived = PPAccessorySafeBool(dict[@"variantIsArchived"]);
+        _variantSortOrder = PPAccessorySafeInteger(dict[@"variantSortOrder"]);
 
         // Line-identity projections. `variantId` falls back to `sellableUnitId`
         // because the server treats them as the same identity on an order line.
@@ -543,15 +614,17 @@ static NSArray<NSNumber *> *PPAccessoryIntegerArray(id value) {
         NSString *barcodeValue = PPAccessoryStringValueForKeys(dict, @[@"barcode"]);
         _barcode = barcodeValue.length > 0 ? barcodeValue : nil;
 
-        if ([dict[@"minPrice"] respondsToSelector:@selector(doubleValue)]) {
-            _minPrice = @([dict[@"minPrice"] doubleValue]);
+        NSNumber *minPriceValue = PPAccessorySafeNumber(dict[@"minPrice"]);
+        if (minPriceValue) {
+            _minPrice = minPriceValue;
         }
-        if ([dict[@"maxPrice"] respondsToSelector:@selector(doubleValue)]) {
-            _maxPrice = @([dict[@"maxPrice"] doubleValue]);
+        NSNumber *maxPriceValue = PPAccessorySafeNumber(dict[@"maxPrice"]);
+        if (maxPriceValue) {
+            _maxPrice = maxPriceValue;
         }
-        _hasVariablePrice = [dict[@"hasVariablePrice"] boolValue];
-        _totalAvailableStock = [dict[@"totalAvailableStock"] integerValue];
-        _hasInStockVariants = [dict[@"hasInStockVariants"] boolValue];
+        _hasVariablePrice = PPAccessorySafeBool(dict[@"hasVariablePrice"]);
+        _totalAvailableStock = PPAccessorySafeInteger(dict[@"totalAvailableStock"]);
+        _hasInStockVariants = PPAccessorySafeBool(dict[@"hasInStockVariants"]);
         if ([dict[@"availableColors"] isKindOfClass:NSArray.class]) {
             _availableColors = [dict[@"availableColors"] copy];
         }
@@ -562,23 +635,25 @@ static NSArray<NSNumber *> *PPAccessoryIntegerArray(id value) {
             _searchTokens = [dict[@"searchTokens"] copy];
         }
         if ([dict[@"colorCount"] respondsToSelector:@selector(integerValue)]) {
-            _colorCount = [dict[@"colorCount"] integerValue];
+            _colorCount = PPAccessorySafeInteger(dict[@"colorCount"]);
         }
         if ([dict[@"variantCount"] respondsToSelector:@selector(integerValue)]) {
-            _variantCount = [dict[@"variantCount"] integerValue];
+            _variantCount = PPAccessorySafeInteger(dict[@"variantCount"]);
         }
 
-        _quantity = [dict[@"quantity"] integerValue];
+        _quantity = PPAccessorySafeInteger(dict[@"quantity"]);
         // F-22: the server's own verdict. A document that predates the flag has no
         // key at all, so absence must fall back to the quantity rather than to
         // `false` — defaulting a missing flag to "in stock" is the fail-open
         // behaviour this fix removes.
-        if (dict[@"noStock"] != nil && [dict[@"noStock"] respondsToSelector:@selector(boolValue)]) {
-            _serverMarkedNoStock = [dict[@"noStock"] boolValue];
+        id noStockValue = dict[@"noStock"];
+        if (noStockValue != nil && ![noStockValue isKindOfClass:[NSNull class]] &&
+            [noStockValue respondsToSelector:@selector(boolValue)]) {
+            _serverMarkedNoStock = [noStockValue boolValue];
         } else {
             _serverMarkedNoStock = (_quantity <= 0);
         }
-        _searchTitle = dict[@"searchTitle"];
+        _searchTitle = [dict[@"searchTitle"] isKindOfClass:[NSString class]] ? dict[@"searchTitle"] : nil;
         if(isPPDebugMode)
         {
             //[self applyRandomTestDiscount];

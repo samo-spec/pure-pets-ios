@@ -52,7 +52,7 @@ check("AX5 uses a taller measured surface without changing navigation topology",
       ".frame(minHeight: activeDeckHeight)" in deck and
       "destinationTile(.home)" in deck and "destinationTile(.myAds)" in deck and
       "destinationTile(.chats)" in deck and "destinationTile(.menu)" in deck and
-      "value: geo.size.height" in overlay)
+      "height: geo.size.height" in overlay)
 check("Selection motion is fast, damped and retargetable",
       "response: 0.18, dampingFraction: 0.98" in deck and
       "selectionSpring" in deck and 'id: "pp.commandDeck.activeRail"' in deck)
@@ -71,7 +71,7 @@ check("Badge and accessibility selection preserved", "PPCommandDeckUnreadBadge" 
 check("Reduce Motion and large-content accessibility", "reduceMotion ? nil : PPCommandDeckMotion.pressFeedback" in deck and ".accessibilityShowsLargeContentViewer" in deck)
 check("AX5 preview coverage includes Arabic RTL and English LTR", "Command Deck — AX5 Arabic RTL" in deck and "Command Deck — AX5 English LTR" in deck)
 check("Arabic/English layout direction retained", 'store.languageCode == "ar" ? .rightToLeft : .leftToRight' in overlay)
-dock = overlay.split("PPRootCommandDeck(store: store)", 1)[1].split("// The floating cart", 1)[0]
+dock = overlay.split("PPRootCommandDeck(store: store)", 1)[1].split("if store.shouldShowCartBar {", 1)[0]
 check("Floating dock is inset and centered within a 600pt max width",
       ".padding(.horizontal, PPCommandDeckTabBar.hostHorizontalInset)" in dock and
       ".padding(.top, PPCommandDeckTabBar.hostTopInset)" in dock and
@@ -79,12 +79,40 @@ check("Floating dock is inset and centered within a 600pt max width",
       dock.count(".frame(maxWidth: PPCommandDeckTabBar.hostMaximumWidth)") == 1 and
       ".frame(maxWidth: .infinity, alignment: .center)" in dock)
 check("Empty bottom spacer matches live safe area", "let dockBottomSpacing = store.shouldShowDock ? max(0, proxy.safeAreaInsets.bottom) : 0" in overlay and ".frame(height: dockBottomSpacing)" in dock and ".allowsHitTesting(false)" in dock and ".accessibilityHidden(true)" in dock)
-check("Physical safe area measured once", "value: geo.size.height" in overlay and "height: proxy.size.height + dockBottomSpacing" in overlay and "geo.size.height +" not in overlay and "max(bottomOverlayHeight, fallbackClearance)" in store)
+check("Physical safe area measured once", "height: geo.size.height" in overlay and "height: proxy.size.height + dockBottomSpacing" in overlay and "geo.size.height +" not in overlay and "max(measuredCart ? 0 : bottomOverlayHeight, fallbackClearance)" in store)
 check("Measured fallback includes safe area", "minimumBottomContentClearance + activeSafeAreaBottom" in store)
-check("Cart clearance unchanged", "let baseBarHeight: CGFloat = 56.0" in store and "baseBarHeight + 12.0" in store)
-# Compare actual state/navigation owners with tracked baseline; scope excludes unrelated dirty work.
+# The cart now shares the host, but has a different clearance contract.
+cart = (base / "Views/PPCartFloatingBarView.swift").read_text()
+cart_host = overlay.split("if store.shouldShowCartBar {", 1)[1].split(".passthroughTouches(true)", 1)[0]
+check("Cart surface fills the home indicator area without a second inset",
+      ".ignoresSafeArea(.container, edges: [.horizontal, .bottom])" in cart and
+      ".padding(.bottom, PPBottomDecisionBarGeometry.bottomBreathingRoom)" in cart and
+      ".padding(" not in cart_host and ".reportsBottomOverlayInteractiveFrame()" in cart_host)
+check("Cart clearance tracks the active surface and ignores stale measurements",
+      "guard isCart == shouldShowCartBar" in store and
+      "max(minimum, measuredCart ? bottomOverlayHeight : 0)" in store and
+      "isCart: measurement.isCart" in overlay and
+      "source?.pp_updateBottomNavigationInsetsIfNeeded()" in store)
+check("Cart stays visible and reviews with a single tap",
+      "collapseTimer" not in store and "isCollapsed" not in cart and
+      "guard shouldShowCartBar" in store and "PPHaptics.softImpact()\n        open()" in store and
+      "store.handleCartTapped()" in cart_host)
+check("Cart keeps accessible localized summary and responsive layout",
+      "ViewThatFits(in: .horizontal)" in cart and "copy.accessibilityValue" in cart and
+      "checkout_review_cart_action" in cart and "copy.isRTL" in cart and
+      "reduceMotion" in cart and "PPBottomDecisionBarGeometry.controlHeight" in cart)
+
+# Keep the navigation and authentication comparison independent of intentional
+# changes to cart ownership, timers and overlay height delivery.
 relative = (base / "Coordinator/PPRootStore.swift").relative_to(root)
 previous = subprocess.check_output(["git", "show", f"HEAD:{relative.as_posix()}"], cwd=root, text=True)
-check("Navigation, authentication, cart, haptics and recovery behavior unchanged",
-      store.split("// MARK: - State Mutations & Actions", 1)[1] == previous.split("// MARK: - State Mutations & Actions", 1)[1])
+def unchanged_actions(source):
+    actions = ("selectTab", "setDockHidden", "setExternallyHidden", "setUsesLegacyBar",
+               "synchronizeSelectedTab", "handleNovaTapped", "handleBlockedContactSupportCall",
+               "handleBlockedContactSupportWhatsApp", "handleBlockedSignOut",
+               "refreshSurfaceForTopViewController", "setCustomAccentColor")
+    return [source.split("public func " + name + "(", 1)[1].split("\n    }", 1)[0]
+            for name in actions]
+check("Navigation, authentication, haptics and recovery actions unchanged",
+      unchanged_actions(store) == unchanged_actions(previous))
 print(f"{len(checks)}/{len(checks)} source checks passed")

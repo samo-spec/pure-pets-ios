@@ -4,6 +4,7 @@
 //
 
 #import "PPNovaProductMessageCell.h"
+#import <Pure_Pets-Swift.h>
 #import "PPUniversalCellHelper.h"
 #import "PPUniversalCellViewModel.h"
 #import "PPImageLoaderManager.h"
@@ -26,6 +27,7 @@
 @property (nonatomic, copy) NSString *renderKey;
 @property (nonatomic, assign) BOOL hasPerformedInitialScroll;
 @property (nonatomic, assign) CGFloat lastCollectionLayoutWidth;
+@property (nonatomic, assign) CGFloat cachedCardHeight;
 @property (nonatomic, copy) NSString *lastAnimatedRenderKey;
 
 @end
@@ -51,6 +53,7 @@
     self.renderKey = nil;
     self.hasPerformedInitialScroll = NO;
     self.lastCollectionLayoutWidth = 0.0;
+    self.cachedCardHeight = 0.0;
     self.lastAnimatedRenderKey = nil;
     self.countLabel.text = nil;
     for (UICollectionViewCell *cell in self.collectionView.visibleCells) {
@@ -127,18 +130,73 @@
         [self.collectionView.topAnchor constraintEqualToAnchor:self.headerStack.bottomAnchor constant:9.0],
         [self.collectionView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor],
         [self.collectionView.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor],
-        [self.collectionView.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-20.0],
+        [self.collectionView.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-12.0],
         self.collectionHeightConstraint
     ]];
 }
 
-- (CGFloat)pp_novaProductCardHeight {
+- (CGFloat)pp_novaCardWidthForAvailableWidth:(CGFloat)availableWidth {
+    CGFloat resolvedWidth = availableWidth;
+    if (resolvedWidth <= 1.0) {
+        resolvedWidth = CGRectGetWidth(self.collectionView.bounds);
+    }
+    if (resolvedWidth <= 1.0) {
+        resolvedWidth = self.contentView.bounds.size.width > 0 ? self.contentView.bounds.size.width : self.maxWidth;
+    }
+    if (resolvedWidth <= 1.0) {
+        resolvedWidth = [UIScreen mainScreen].bounds.size.width;
+    }
+    CGFloat horizontalInset = 36.0;
+    CGFloat gap = 12.0;
+    CGFloat available = MAX(1.0, resolvedWidth - horizontalInset);
+    // Align with HomeCarouselMetrics: 2 complete cards and a peek of the 3rd.
+    CGFloat cardWidth = floor((available + gap) / 2.25);
+    return MAX(156.0, MIN(cardWidth, 184.0));
+}
+
+- (CGFloat)pp_novaFallbackCardHeight {
     if (@available(iOS 13.0, *)) {
         if (UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory)) {
-            return 512.0;
+            return 472.0;
         }
     }
-    return 392.0;
+    return 338.0;
+}
+
+- (CGFloat)pp_novaProductCardHeight {
+    if (self.cachedCardHeight > 1.0) {
+        return self.cachedCardHeight;
+    }
+    return [self pp_computeNovaProductCardHeightForAvailableWidth:self.maxWidth];
+}
+
+- (CGFloat)pp_computeNovaProductCardHeightForAvailableWidth:(CGFloat)availableWidth {
+    CGFloat fallback = [self pp_novaFallbackCardHeight];
+    if (self.products.count == 0) {
+        return fallback;
+    }
+    if (@available(iOS 16.0, *)) {
+        CGFloat cardWidth = [self pp_novaCardWidthForAvailableWidth:availableWidth];
+        UIContentSizeCategory category = self.traitCollection.preferredContentSizeCategory ?: UIContentSizeCategoryLarge;
+        CGFloat maxMeasured = 0.0;
+        for (id item in self.products) {
+            PPCellContext context = [self pp_cellContextForNovaItem:item];
+            PPUniversalCellViewModel *vm = [[PPUniversalCellViewModel alloc] initWithModel:item context:context];
+            CGFloat measured = [PPUniversalCardHostingCell novaFittingHeightForViewModel:vm
+                                                                                 context:context
+                                                                                   width:cardWidth
+                                                                     contentSizeCategory:category];
+            if (measured > maxMeasured) {
+                maxMeasured = measured;
+            }
+        }
+        if (maxMeasured > 120.0) {
+            self.cachedCardHeight = maxMeasured;
+            return maxMeasured;
+        }
+    }
+    self.cachedCardHeight = fallback;
+    return fallback;
 }
 
 - (CGFloat)pp_novaCollectionHeight {
@@ -149,6 +207,8 @@
     [super traitCollectionDidChange:previousTraitCollection];
     if (@available(iOS 13.0, *)) {
         if (previousTraitCollection.preferredContentSizeCategory != self.traitCollection.preferredContentSizeCategory) {
+            self.cachedCardHeight = 0.0;
+            [self pp_computeNovaProductCardHeightForAvailableWidth:self.maxWidth];
             CGFloat targetHeight = [self pp_novaCollectionHeight];
             if (fabs(self.collectionHeightConstraint.constant - targetHeight) > 0.5) {
                 self.collectionHeightConstraint.constant = targetHeight;
@@ -188,6 +248,10 @@
     self.collectionView.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     self.titleLabel.text = kLang(@"nova_product_results");
     self.countLabel.text = [NSString stringWithFormat:kLang(@"nova_product_count_format"), (long)self.products.count];
+    if (shouldReloadCards || widthChanged || self.cachedCardHeight <= 1.0) {
+        self.cachedCardHeight = 0.0;
+        [self pp_computeNovaProductCardHeightForAvailableWidth:maxWidth];
+    }
     CGFloat targetCollectionHeight = [self pp_novaCollectionHeight];
     if (fabs(self.collectionHeightConstraint.constant - targetCollectionHeight) > 0.5) {
         self.collectionHeightConstraint.constant = targetCollectionHeight;
@@ -264,6 +328,12 @@
         return;
     }
     self.maxWidth = maxWidth;
+    self.cachedCardHeight = 0.0;
+    [self pp_computeNovaProductCardHeightForAvailableWidth:maxWidth];
+    CGFloat targetCollectionHeight = [self pp_novaCollectionHeight];
+    if (fabs(self.collectionHeightConstraint.constant - targetCollectionHeight) > 0.5) {
+        self.collectionHeightConstraint.constant = targetCollectionHeight;
+    }
     CGPoint preservedOffset = self.collectionView.contentOffset;
     [UIView performWithoutAnimation:^{
         [self.collectionView.collectionViewLayout invalidateLayout];
@@ -356,20 +426,7 @@
 }
 
 - (CGSize)collectionView:(UICollectionView *)collectionView layout:(UICollectionViewLayout*)collectionViewLayout sizeForItemAtIndexPath:(NSIndexPath *)indexPath {
-    CGFloat availableWidth = CGRectGetWidth(collectionView.bounds);
-    if (availableWidth <= 1.0) {
-        availableWidth = self.contentView.bounds.size.width > 0 ? self.contentView.bounds.size.width : self.maxWidth;
-    }
-    if (availableWidth <= 1.0) {
-        availableWidth = [UIScreen mainScreen].bounds.size.width;
-    }
-    CGFloat horizontalInset = 36.0;
-    CGFloat gap = 12.0;
-    CGFloat available = MAX(1.0, availableWidth - horizontalInset);
-    // Align with HomeCarouselMetrics: 2 complete cards and a peek of the 3rd,
-    // with full vertical room for provider row, media, 2-line title, 2-line description, price/stock row and CTA.
-    CGFloat cardWidth = floor((available + gap) / 2.25);
-    cardWidth = MAX(156.0, MIN(cardWidth, 184.0));
+    CGFloat cardWidth = [self pp_novaCardWidthForAvailableWidth:CGRectGetWidth(collectionView.bounds)];
     return CGSizeMake(cardWidth, [self pp_novaProductCardHeight]);
 }
 

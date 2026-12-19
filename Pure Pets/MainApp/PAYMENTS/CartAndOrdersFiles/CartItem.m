@@ -15,6 +15,40 @@ static NSString *PPCartItemString(id value)
     return [value isKindOfClass:NSString.class] ? value : @"";
 }
 
+static NSDictionary<NSString *, NSString *> *PPCartItemSanitizedOptions(id value)
+{
+    if (![value isKindOfClass:NSDictionary.class]) {
+        return nil;
+    }
+    NSMutableDictionary<NSString *, NSString *> *options = [NSMutableDictionary dictionary];
+    NSDictionary *source = (NSDictionary *)value;
+    for (id key in source) {
+        if (![key isKindOfClass:NSString.class]) { continue; }
+        id entry = source[key];
+        if ([entry isKindOfClass:NSString.class]) {
+            options[key] = entry;
+        } else if ([entry isKindOfClass:NSNumber.class]) {
+            options[key] = [(NSNumber *)entry stringValue];
+        }
+    }
+    return options.count > 0 ? [options copy] : nil;
+}
+
+static NSArray<NSDictionary *> *PPCartItemSanitizedOptionsSnapshot(id value)
+{
+    if (![value isKindOfClass:NSArray.class]) {
+        return nil;
+    }
+    NSMutableArray<NSDictionary *> *snapshot = [NSMutableArray array];
+    for (id entry in (NSArray *)value) {
+        NSDictionary<NSString *, NSString *> *sanitized = PPCartItemSanitizedOptions(entry);
+        if (sanitized.count > 0) {
+            [snapshot addObject:sanitized];
+        }
+    }
+    return snapshot.count > 0 ? [snapshot copy] : nil;
+}
+
 static double PPCartItemRoundMoney(double value)
 {
     return isfinite(value) ? round(value * 100.0) / 100.0 : 0.0;
@@ -55,11 +89,13 @@ static double PPCartItemRoundMoney(double value)
 - (instancetype)initWithAccessory:(PetAccessory *)accessory quantity:(NSInteger)qty {
     self = [super init];
     if (self) {
-        _itemID = accessory.accessoryID ?: @"";
-        _name = accessory.name ?: @"";
+        _itemID = PPCartItemString(accessory.accessoryID);
+        _name = PPCartItemString(accessory.name);
 
-        double basePrice = [accessory.price doubleValue];
-        double finalPrice = [accessory.finalPrice doubleValue];
+        double basePrice = [accessory.price respondsToSelector:@selector(doubleValue)] ? [accessory.price doubleValue] : 0.0;
+        double finalPrice = [accessory.finalPrice respondsToSelector:@selector(doubleValue)] ? [accessory.finalPrice doubleValue] : 0.0;
+        if (!isfinite(basePrice) || basePrice < 0.0) { basePrice = 0.0; }
+        if (!isfinite(finalPrice) || finalPrice < 0.0) { finalPrice = 0.0; }
 
         // effectivePrice = finalPrice if a discount exists, otherwise basePrice
         if (finalPrice > 0.0f && finalPrice < basePrice - 0.009f) {
@@ -80,23 +116,23 @@ static double PPCartItemRoundMoney(double value)
             firstImage = accessory.imageURLsArray.firstObject ?: @"";
         }
         _imageURL = firstImage;
-        _providerID = accessory.ownerID ?: @"";
-        _size = accessory.size ?: @"";
+        _providerID = PPCartItemString(accessory.ownerID);
+        _size = PPCartItemString(accessory.size);
 
         _sellableUnitId = accessory.sellableUnitId.length > 0 ? accessory.sellableUnitId : _itemID;
         _variantId = accessory.variantId.length > 0 ? accessory.variantId : (_sellableUnitId ?: accessory.colorID);
-        _variantCombinationKey = accessory.variantCombinationKey ?: @"";
-        _productFamilyId = accessory.productFamilyId ?: @"";
-        _sku = accessory.sku ?: @"";
-        _barcode = accessory.barcode ?: @"";
+        _variantCombinationKey = PPCartItemString(accessory.variantCombinationKey);
+        _productFamilyId = PPCartItemString(accessory.productFamilyId);
+        _sku = PPCartItemString(accessory.sku);
+        _barcode = PPCartItemString(accessory.barcode);
         _isVariant = accessory.isVariant || (_variantCombinationKey.length > 0);
-        _selectedOptions = [accessory.selectedOptions copy];
+        _selectedOptions = PPCartItemSanitizedOptions(accessory.selectedOptions);
 
         NSMutableArray<NSString *> *parts = [NSMutableArray array];
-        if ([accessory.selectedOptions isKindOfClass:NSDictionary.class] && accessory.selectedOptions.count > 0) {
-            NSArray *sortedKeys = [accessory.selectedOptions.allKeys sortedArrayUsingSelector:@selector(compare:)];
+        if (_selectedOptions.count > 0) {
+            NSArray *sortedKeys = [_selectedOptions.allKeys sortedArrayUsingSelector:@selector(compare:)];
             for (NSString *key in sortedKeys) {
-                NSString *val = [NSString stringWithFormat:@"%@", accessory.selectedOptions[key]];
+                NSString *val = _selectedOptions[key];
                 if (val.length > 0) {
                     NSString *localizedKey = [key.lowercaseString isEqualToString:@"color"] ? kLang(@"Color") :
                                              [key.lowercaseString isEqualToString:@"size"] ? kLang(@"Size") : key.capitalizedString;
@@ -126,13 +162,15 @@ static double PPCartItemRoundMoney(double value)
 
 - (NSDictionary *)firestoreDictionary
 {
+    double safePrice = PPCartItemRoundMoney(self.price >= 0.0 ? self.price : 0.0);
+    double safeOriginalPrice = PPCartItemRoundMoney(self.originalPrice >= 0.0 ? self.originalPrice : safePrice);
     NSMutableDictionary *dict = [@{
-        @"id": self.itemID ?: @"",
-        @"itemID": self.itemID ?: @"",
-        @"type": self.type ?: @"",
-        @"name": self.name ?: @"",
-        @"price": @(self.price),
-        @"originalPrice": @(self.originalPrice),
+        @"id": PPCartItemString(self.itemID),
+        @"itemID": PPCartItemString(self.itemID),
+        @"type": PPCartItemString(self.type),
+        @"name": PPCartItemString(self.name),
+        @"price": @(safePrice),
+        @"originalPrice": @(safeOriginalPrice),
         @"qty": @(MAX(self.quantity, 0)),
         @"quantity": @(MAX(self.quantity, 0))
     } mutableCopy];
@@ -160,11 +198,13 @@ static double PPCartItemRoundMoney(double value)
     if (self.isVariant) {
         dict[@"isVariant"] = @(YES);
     }
-    if (self.selectedOptions.count > 0) {
-        dict[@"selectedOptions"] = self.selectedOptions;
+    NSDictionary<NSString *, NSString *> *safeSelectedOptions = PPCartItemSanitizedOptions(self.selectedOptions);
+    if (safeSelectedOptions.count > 0) {
+        dict[@"selectedOptions"] = safeSelectedOptions;
     }
-    if (self.selectedOptionsSnapshot.count > 0) {
-        dict[@"selectedOptionsSnapshot"] = self.selectedOptionsSnapshot;
+    NSArray<NSDictionary *> *safeOptionsSnapshot = PPCartItemSanitizedOptionsSnapshot(self.selectedOptionsSnapshot);
+    if (safeOptionsSnapshot.count > 0) {
+        dict[@"selectedOptionsSnapshot"] = safeOptionsSnapshot;
     }
     if (self.optionsSummary.length > 0) {
         dict[@"optionsSummary"] = self.optionsSummary;

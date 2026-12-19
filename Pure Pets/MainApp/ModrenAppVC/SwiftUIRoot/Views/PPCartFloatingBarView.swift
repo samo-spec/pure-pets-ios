@@ -1,12 +1,11 @@
-//
 //  PPCartFloatingBarView.swift
 //  Pure Pets
-//
 
 import SwiftUI
 
-/// Presentation only. PPRootStore owns the quantity, total, six-second collapse,
-/// haptics and expand-then-open action; the overlay owns placement and clearance.
+/// One permanent review action while the current source has a nonempty cart.
+/// Only the background crosses the safe-area boundary. The root measures the
+/// content above that boundary for the product list's trailing spacer.
 public struct PPCartFloatingBarView: View {
     public let state: PPCartFloatingBarState
     public let onTap: () -> Void
@@ -14,11 +13,11 @@ public struct PPCartFloatingBarView: View {
     private let copy: PPCartFloatingBarCopy
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.legibilityWeight) private var legibilityWeight
-    @ScaledMetric(relativeTo: .callout) private var symbolSize: CGFloat = 18
+    @Environment(\.displayScale) private var displayScale
+    @ScaledMetric(relativeTo: .headline) private var symbolSize: CGFloat = 20
 
     public init(state: PPCartFloatingBarState, onTap: @escaping () -> Void) {
         self.state = state
@@ -28,31 +27,29 @@ public struct PPCartFloatingBarView: View {
 
     public var body: some View {
         Button(action: onTap) {
-            Group {
-                if state.isCollapsed {
-                    compactContent
-                } else {
-                    expandedContent
-                }
-            }
-            .background { surface }
-            .contentShape(
-                RoundedRectangle(
-                    cornerRadius: state.isCollapsed
-                        ? PPBottomDecisionBarGeometry.utilityControlSize / 2
-                        : PPCorner.card,
-                    style: .continuous
-                )
-            )
+            content
+                .frame(maxWidth: 600)
+                .padding(.horizontal, PPSpace.base)
+                .padding(.top, PPBottomDecisionBarGeometry.contentPadding)
+                .padding(.bottom, PPBottomDecisionBarGeometry.bottomBreathingRoom)
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
         }
         .buttonStyle(PPCartFloatingBarPressStyle())
-        .animation(
-            reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.88),
-            value: state.isCollapsed
-        )
+        .background {
+            Color.ppSurfaceElevated
+                .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
+        }
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(contrast == .increased ? Color.ppTextPrimary : Color.ppSurfaceBorder)
+                .frame(height: contrast == .increased ? 1 : 1 / displayScale)
+                .ignoresSafeArea(.container, edges: .horizontal)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .transaction { transaction in
             if reduceMotion {
-                // Also suppress the store's enclosing withAnimation transaction.
                 transaction.animation = nil
                 transaction.disablesAnimations = true
             }
@@ -60,109 +57,68 @@ public struct PPCartFloatingBarView: View {
         .environment(\.layoutDirection, copy.isRTL ? .rightToLeft : .leftToRight)
         .environment(\.locale, copy.locale)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(copy.cartLabel)
-        .accessibilityValue(copy.accessibilityValue)
-        .accessibilityHint(state.isCollapsed ? copy.expandHint : copy.openHint)
+        .accessibilityLabel(Text(verbatim: copy.reviewAction))
+        .accessibilityValue(Text(verbatim: copy.accessibilityValue))
+        .accessibilityHint(Text(verbatim: copy.openHint))
         .accessibilityIdentifier("floating-cart")
     }
 
-    // MARK: - One cart, two levels of detail
-
-    private var compactContent: some View {
-        HStack(spacing: PPSpace.sm) {
-            Image(systemName: "cart.fill")
-                .font(.system(size: symbolSize, weight: .semibold))
-
-            Text(verbatim: copy.badge)
-                .font(.ppBeirutiBold(size: 20, relativeTo: .headline))
-                .monospacedDigit()
-                .fixedSize(horizontal: true, vertical: true)
+    @ViewBuilder
+    private var content: some View {
+        if #available(iOS 16.0, *), !dynamicTypeSize.isAccessibilitySize {
+            ViewThatFits(in: .horizontal) {
+                // Compare ideal widths before allowing wrapping. Keep the
+                // action anchored as the product quantities and total change.
+                HStack(spacing: PPSpace.md) {
+                    VStack(alignment: .leading, spacing: PPSpace.xxs) {
+                        summaryLabel
+                        uncompressedAmount
+                    }
+                    .fixedSize(horizontal: true, vertical: true)
+                    Spacer(minLength: 0)
+                    reviewAction(fullWidth: false)
+                        .fixedSize(horizontal: true, vertical: true)
+                }
+                stackedContent
+            }
+        } else {
+            stackedContent
         }
-        .foregroundStyle(.white)
-        .padding(.horizontal, PPSpace.base)
-        .padding(.vertical, PPSpace.md)
-        .frame(
-            minWidth: PPBottomDecisionBarGeometry.utilityControlSize,
-            minHeight: PPBottomDecisionBarGeometry.utilityControlSize
-        )
-        // Intrinsic width is intentional: the parent reports this exact hit region.
     }
 
-    private var expandedContent: some View {
+    private var stackedContent: some View {
         VStack(alignment: .leading, spacing: PPSpace.sm) {
-            contextLine
-            amountAndAction
+            if #available(iOS 16.0, *) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: PPSpace.md) {
+                        summaryLabel.fixedSize(horizontal: true, vertical: true)
+                        Spacer(minLength: 0)
+                        uncompressedAmount.fixedSize(horizontal: true, vertical: true)
+                    }
+                    stackedSummary
+                }
+            } else {
+                stackedSummary
+            }
+            reviewAction(fullWidth: true)
         }
-        .padding(.horizontal, PPSpace.lg)
-        .padding(.vertical, PPSpace.base)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    @ViewBuilder
-    private var contextLine: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: PPSpace.xs) {
-                quantityLabel
-                totalLabel
-            }
-        } else {
-            HStack(alignment: .firstTextBaseline, spacing: PPSpace.md) {
-                totalLabel
-                Spacer(minLength: PPSpace.sm)
-                quantityLabel
-                    .multilineTextAlignment(.trailing)
-            }
-        }
-    }
-
-    private var quantityLabel: some View {
-        HStack(alignment: .firstTextBaseline, spacing: PPSpace.sm) {
-            Image(systemName: "cart.fill")
-                .font(.system(size: symbolSize, weight: .semibold))
-                .foregroundStyle(accent)
-
-            Text(verbatim: copy.count)
-                .font(.ppBeirutiBold(size: 16, relativeTo: .subheadline))
-                .foregroundStyle(Color.ppTextPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private var totalLabel: some View {
-        Text(verbatim: copy.totalLabel)
-            .font(contextFont)
-            .foregroundStyle(secondaryInk)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    @ViewBuilder
-    private var amountAndAction: some View {
-        if #available(iOS 16.0, *), dynamicTypeSize < .xxxLarge {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: PPSpace.lg) {
-                    // Measure at ideal width: this candidate cannot win by
-                    // shrinking the amount before trying the stacked layout.
-                    uncompressedAmount
-                        .fixedSize(horizontal: true, vertical: true)
-                    Spacer(minLength: 0)
-                    reviewAction
-                        .fixedSize(horizontal: true, vertical: true)
-                }
-                stackedAmountAndAction
-            }
-        } else {
-            stackedAmountAndAction
-        }
-    }
-
-    private var stackedAmountAndAction: some View {
-        VStack(alignment: .leading, spacing: PPSpace.sm) {
+    private var stackedSummary: some View {
+        VStack(alignment: .leading, spacing: PPSpace.xxs) {
+            summaryLabel
             flexibleAmount
-            reviewAction
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var summaryLabel: some View {
+        Text(verbatim: copy.totalLabel + " · " + copy.count)
+            .font(contextFont)
+            .foregroundStyle(secondaryInk)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder
@@ -208,12 +164,21 @@ public struct PPCartFloatingBarView: View {
         .id(dynamicTypeSize)
     }
 
+    @ViewBuilder
     private func amountText(_ amount: String) -> some View {
-        Text(verbatim: amount)
-            .font(.ppBeirutiBold(size: 32, relativeTo: .title))
+        let readout = Text(verbatim: amount)
+            .font(.ppBeirutiBold(size: 28, relativeTo: .title))
             .monospacedDigit()
             .foregroundStyle(Color.ppTextPrimary)
             .environment(\.layoutDirection, .leftToRight)
+
+        if #available(iOS 17.0, *), !reduceMotion {
+            readout
+                .contentTransition(.numericText(value: state.totalAmount))
+                .animation(.easeOut(duration: 0.18), value: state.totalAmount)
+        } else {
+            readout
+        }
     }
 
     private var currencyLabel: some View {
@@ -230,70 +195,41 @@ public struct PPCartFloatingBarView: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var reviewAction: some View {
-        HStack(alignment: .firstTextBaseline, spacing: PPSpace.sm) {
-            Text(verbatim: copy.reviewAction)
-                .font(.ppBeirutiBold(size: 17, relativeTo: .callout))
-                .fixedSize(horizontal: false, vertical: true)
-
-            Image(systemName: "arrow.forward")
+    private func reviewAction(fullWidth: Bool) -> some View {
+        HStack(spacing: PPSpace.sm) {
+            Image(systemName: "cart.fill")
                 .font(.system(size: symbolSize, weight: .semibold))
                 .fixedSize()
+            Text(verbatim: copy.reviewAction)
+                .font(.ppBeirutiBold(size: 19, relativeTo: .headline))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .foregroundStyle(accent)
+        .foregroundStyle(.white)
+        .padding(.horizontal, PPSpace.base)
+        .padding(.vertical, PPSpace.sm)
+        .frame(
+            minWidth: fullWidth ? nil : 168,
+            maxWidth: fullWidth ? .infinity : nil,
+            minHeight: PPBottomDecisionBarGeometry.controlHeight
+        )
+        .background {
+            RoundedRectangle(
+                cornerRadius: PPBottomDecisionBarGeometry.controlRadius,
+                style: .continuous
+            )
+            .fill(contrast == .increased ? Color.ppPrimaryDarker : Color.ppPrimary)
+        }
     }
-
-    // MARK: - Opaque, semantic surfaces
 
     private var contextFont: Font {
         legibilityWeight == .bold
-            ? .ppBeirutiBold(size: 14, relativeTo: .subheadline)
-            : .ppBeirutiMedium(size: 14, relativeTo: .subheadline)
-    }
-
-    private var accent: Color {
-        contrast == .increased ? .ppTextPrimary : .ppAccentText
+            ? .ppBeirutiBold(size: 15, relativeTo: .subheadline)
+            : .ppBeirutiMedium(size: 15, relativeTo: .subheadline)
     }
 
     private var secondaryInk: Color {
         contrast == .increased ? .ppTextPrimary : .ppTextSecondary
-    }
-
-    @ViewBuilder
-    private var surface: some View {
-        if state.isCollapsed {
-            Capsule()
-                .fill(contrast == .increased ? Color.ppPrimaryDarker : .ppPrimary)
-                .overlay {
-                    Capsule().strokeBorder(
-                        Color.white.opacity(contrast == .increased ? 0.72 : 0.18),
-                        lineWidth: contrast == .increased ? 1.5 : 1
-                    )
-                }
-                .shadow(
-                    color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.12),
-                    radius: PPShadow.button.radius,
-                    y: PPShadow.button.y
-                )
-        } else {
-            RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
-                .fill(Color.ppSurfaceElevated)
-                .overlay {
-                    RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
-                        .strokeBorder(
-                            contrast == .increased
-                                ? Color.ppTextPrimary.opacity(0.5)
-                                : Color.ppSurfaceBorder,
-                            lineWidth: contrast == .increased ? 1.5 : 1
-                        )
-                }
-                .shadow(
-                    color: colorScheme == .dark
-                        ? Color.black.opacity(0.30) : PPShadow.card.color,
-                    radius: PPShadow.card.radius,
-                    y: PPShadow.card.y
-                )
-        }
     }
 }
 
@@ -396,33 +332,26 @@ private struct PPCartFloatingBarAmountFit<Number: View, Currency: View, Fallback
 private struct PPCartFloatingBarCopy {
     let isRTL: Bool
     let locale: Locale
-    let badge: String
     let count: String
     let amount: String?
     let currency: String
     let accessibilityValue: String
 
-    let cartLabel: String
     let totalLabel: String
     let reviewAction: String
     let reviewTotal: String
-    let expandHint: String
     let openHint: String
 
     init(state: PPCartFloatingBarState) {
-        cartLabel = Self.localized("a11y_btn_cart")
         totalLabel = Self.localized("Total")
         reviewAction = Self.localized("checkout_review_cart_action")
         reviewTotal = Self.localized("floating_cart_review_total")
-        expandHint = Self.localized("cart_summary_expand")
         openHint = Self.localized("a11y_btn_cart_hint")
         isRTL = Language.isRTL()
         locale = Locale(identifier: isRTL ? "ar_QA" : "en_QA")
         let formats = isRTL ? Self.arabicFormats : Self.englishFormats
         let quantity = max(0, state.itemCount)
         let exactCount = formats.count.string(from: NSNumber(value: quantity)) ?? String(quantity)
-        let badgeCount = formats.count.string(from: NSNumber(value: min(quantity, 99))) ?? String(min(quantity, 99))
-        badge = Self.isolatedNumber(quantity > 99 ? badgeCount + "+" : badgeCount)
 
         let countKey: String
         switch quantity {
@@ -443,7 +372,7 @@ private struct PPCartFloatingBarCopy {
         let displayCurrency = Self.localized("Rials")
         currency = displayCurrency
 
-        // Format the supplied finalTotal; never substitute a made-up zero or
+        // Format the supplied CartManager total; never substitute a made-up zero or
         // derive a subtotal. Excessively long values remain available to VoiceOver.
         let formattedAmount = state.totalAmount.isFinite && state.totalAmount >= 0
             ? formats.amount.string(from: NSNumber(value: state.totalAmount)) : nil
@@ -514,8 +443,7 @@ private struct PPCartFloatingBarPressFeedback: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .scaleEffect(isEnabled && isPressed && !reduceMotion ? 0.985 : 1)
-            .opacity(isEnabled ? (isPressed ? 0.90 : 1) : 0.46)
+            .opacity(isEnabled ? (isPressed ? 0.82 : 1) : 0.46)
             .animation(
                 reduceMotion ? nil : .easeOut(duration: 0.12),
                 value: isPressed

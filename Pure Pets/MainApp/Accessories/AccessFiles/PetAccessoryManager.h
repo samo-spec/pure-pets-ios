@@ -102,6 +102,12 @@ NS_ASSUME_NONNULL_BEGIN
                                  excludingAccessory:(nullable PetAccessory *)exclude
                                 completionWithError:(void (^)(NSArray<PetAccessory *> *accessories,
                                                               NSError * _Nullable error))completion;
+/// Complete owner-scoped storefront snapshot using bounded Firestore cursor reads.
++ (void)fetchProviderStorefrontSnapshotForOwnerID:(NSString *)ownerID
+                                         pharmacy:(BOOL)pharmacy
+                                   shouldContinue:(BOOL (^)(void))shouldContinue
+                                       completion:(void (^)(NSArray<PetAccessory *> *items,
+                                                            NSError * _Nullable error))completion;
 + (void)fetchPublicMarketplaceAccessoriesWithCompletion:(void (^)(NSArray<PetAccessory *> *accessories,
                                                                  NSError * _Nullable error))completion;
 /// Public catalogue preview. Category zero selects all animals. The established

@@ -18,7 +18,7 @@ This report presents the runtime risk assessment, target membership allocation, 
 | **RCR-01** | Avatar Rendering | `PPModernAvatarRenderer` via reflection | Safe reflection check with default placeholder fallback. Zero pointer casting. |
 | **RCR-02** | Lottie Linkage | Dynamic class check for `LOTAnimationView` | Checks `NSClassFromString(@"LOTAnimationView")` with SF Symbol fallback. No missing pod crash. |
 | **RCR-03** | Navigation Proxying | `PPRootNavigationDelegateProxy` | Safe selector forwarding via `responds(to:)` and `forwardingTarget(for:)`. |
-| **RCR-04** | Cart Collapse Timer | `PPRootStore` 6s timer | Main-thread scheduled timer with weak self capture and `stop()` cleanup. |
+| **RCR-04** | Pinned Cart | `PPRootStore` | No timeout. Measures content above the safe area and refreshes the active list when height changes. |
 | **RCR-05** | Touch Pass-Through | `PPRootPassthroughHostingController` | Overrides `hitTest(_:with:)` to yield touches to underlying UIKit views. |
 
 ---

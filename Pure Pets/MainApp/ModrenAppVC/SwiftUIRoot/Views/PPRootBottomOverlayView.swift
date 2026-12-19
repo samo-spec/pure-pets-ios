@@ -8,11 +8,22 @@
 import SwiftUI
 import UIKit
 
-/// Preference key tracking dynamic height of the composite bottom overlay container (Fixes Risk #1).
+/// Keep the originating surface together with the geometry when delivery
+/// moves to the next main queue turn.
+private struct PPRootBottomOverlayMeasurement: Equatable {
+    var height: CGFloat = 0
+    var safeAreaBottom: CGFloat = 0
+    var isCart = false
+}
+
 private struct PPRootBottomOverlayHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0.0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
+    static let defaultValue = PPRootBottomOverlayMeasurement()
+
+    static func reduce(
+        value: inout PPRootBottomOverlayMeasurement,
+        nextValue: () -> PPRootBottomOverlayMeasurement
+    ) {
+        value = nextValue()
     }
 }
 
@@ -45,7 +56,7 @@ private extension View {
     }
 }
 
-/// Composite bottom overlay view: full-width Command Dock plus independent floating cart bar.
+/// The Command Deck and the cart share one bottom edge and never overlap.
 public struct PPRootBottomOverlayView: View {
     @ObservedObject public var store: PPRootStore
     private let interactiveFramesDidChange: ([CGRect]) -> Void
@@ -121,21 +132,17 @@ public struct PPRootBottomOverlayView: View {
                         }
                     }
 
-                    // The floating cart remains an independent surface. Its
-                    // existing state machine hides the dock while active.
+                    // This content terminates at the safe-area guide. Its
+                    // opaque background alone extends under the home indicator.
                     if store.shouldShowCartBar {
                         PPCartFloatingBarView(state: store.cartState) {
                             store.handleCartTapped()
                         }
                         .passthroughTouches(false)
                         .reportsBottomOverlayInteractiveFrame()
-                        .padding(.horizontal, 16)
-                        .padding(
-                            .bottom,
-                            proxy.safeAreaInsets.bottom
-                                + (store.shouldShowDock ? 54 : 12)
+                        .transition(
+                            reduceMotion ? .identity : .offset(y: 8).combined(with: .opacity)
                         )
-                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                     }
                 }
                 .passthroughTouches(true)
@@ -143,7 +150,11 @@ public struct PPRootBottomOverlayView: View {
                     GeometryReader { geo in
                         Color.clear.preference(
                             key: PPRootBottomOverlayHeightKey.self,
-                            value: geo.size.height
+                            value: PPRootBottomOverlayMeasurement(
+                                height: geo.size.height,
+                                safeAreaBottom: proxy.safeAreaInsets.bottom,
+                                isCart: store.shouldShowCartBar
+                            )
                         )
                     }
                 }
@@ -153,11 +164,12 @@ public struct PPRootBottomOverlayView: View {
                 height: proxy.size.height + dockBottomSpacing,
                 alignment: .bottom
             )
-            .onPreferenceChange(PPRootBottomOverlayHeightKey.self) { measuredHeight in
+            .onPreferenceChange(PPRootBottomOverlayHeightKey.self) { measurement in
                 DispatchQueue.main.async {
                     store.updateMeasuredBottomOverlayHeight(
-                        measuredHeight,
-                        safeAreaBottom: proxy.safeAreaInsets.bottom
+                        measurement.height,
+                        safeAreaBottom: measurement.safeAreaBottom,
+                        isCart: measurement.isCart
                     )
                 }
             }

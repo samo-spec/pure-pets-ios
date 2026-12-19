@@ -3,6 +3,7 @@
 
 #import "PetAccessory.h"
 #import "PetAccessoryManager.h"
+#import "PPUniversalCellViewModel.h"
 #import "CitiesManager.h"
 #import "GM.h"
 #import "UserManager.h"
@@ -113,6 +114,39 @@ static NSArray<NSString *> *PPProviderStorefrontURLArray(id value)
 }
 
 @end
+
+@interface PPProviderStorefrontCatalogRequest ()
+@property (atomic, readwrite, getter=isCancelled) BOOL cancelled;
+@end
+
+@implementation PPProviderStorefrontCatalogRequest
+- (void)cancel { self.cancelled = YES; }
+@end
+
+static dispatch_queue_t PPStorefrontRecordBuildQueue(void)
+{
+    static dispatch_queue_t queue;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        queue = dispatch_queue_create("com.purepets.storefront.record-build", DISPATCH_QUEUE_SERIAL);
+    });
+    return queue;
+}
+
+static NSArray<PPUniversalCellViewModel *> *PPStorefrontBuildModels(
+    NSArray<PetAccessory *> *items, PPProviderStorefrontCatalogRequest *request)
+{
+    NSMutableArray<PPUniversalCellViewModel *> *models = [NSMutableArray arrayWithCapacity:items.count];
+    for (PetAccessory *item in items) {
+        if (request.isCancelled) return @[];
+        @autoreleasepool {
+            PPUniversalCellViewModel *model = [[PPUniversalCellViewModel alloc] initWithModel:item
+                context:item.isFood ? PPCellForFood : PPCellForMarket];
+            if (model) [models addObject:model];
+        }
+    }
+    return models.copy;
+}
 
 @implementation PPProviderStorefrontDataBridge
 
@@ -382,36 +416,66 @@ static NSArray<NSString *> *PPProviderStorefrontURLArray(id value)
     }];
 }
 
-+ (void)fetchStorefrontItemsForOwnerID:(NSString *)ownerID
-                    categoryIdentifier:(NSString *)categoryIdentifier
-                            seededItems:(NSArray<PetAccessory *> *)seededItems
-                             completion:(void (^)(NSArray<PetAccessory *> *, NSError * _Nullable))completion
++ (PPProviderStorefrontCatalogRequest *)fetchStorefrontCatalogForOwnerID:(NSString *)ownerID
+                                  categoryIdentifier:(NSString *)categoryIdentifier
+                                          seededItems:(NSArray<PetAccessory *> *)seededItems
+                                              preview:(void (^)(NSArray<PPUniversalCellViewModel *> *))preview
+                                           completion:(void (^)(NSArray<PPUniversalCellViewModel *> *, NSError * _Nullable))completion
 {
-    void (^finish)(NSArray<PetAccessory *> *, NSError * _Nullable) =
-        ^(NSArray<PetAccessory *> *fetchedItems, NSError * _Nullable error) {
-        NSArray<PetAccessory *> *items = [self pp_mergedStorefrontItemsWithSeededItems:seededItems
-                                                                            fetchedItems:fetchedItems
-                                                                                ownerID:ownerID
-                                                                    categoryIdentifier:categoryIdentifier];
-        dispatch_async(dispatch_get_main_queue(), ^{
-            completion(items, error);
-        });
-    };
-
+    PPProviderStorefrontCatalogRequest *request = [PPProviderStorefrontCatalogRequest new];
     if (ownerID.length == 0) {
-        finish(@[], nil);
-        return;
+        dispatch_async(dispatch_get_main_queue(), ^{ if (!request.isCancelled) completion(@[], nil); });
+        return request;
     }
 
-    if (PPProviderStorefrontIsPharmacyCategory(categoryIdentifier)) {
-        [PetAccessoryManager fetchProviderPharmacyAccessoriesForOwnerID:ownerID
-                                                       excludingAccessory:nil
-                                                      completionWithError:finish];
-    } else {
-        [PetAccessoryManager fetchProviderMarketplaceAccessoriesForOwnerID:ownerID
-                                                          excludingAccessory:nil
-                                                         completionWithError:finish];
-    }
+    // Seed the same authorized catalog quickly, on the same serial record-build
+    // queue as the final snapshot. Every delivery is guarded by the request.
+    dispatch_async(PPStorefrontRecordBuildQueue(), ^{
+        if (request.isCancelled) return;
+        NSArray<PetAccessory *> *seeds = [self pp_mergedStorefrontItemsWithSeededItems:seededItems
+                                                                      fetchedItems:@[]
+                                                                           ownerID:ownerID
+                                                                categoryIdentifier:categoryIdentifier];
+        NSArray<PPUniversalCellViewModel *> *models = PPStorefrontBuildModels(seeds, request);
+        if (models.count > 0 && !request.isCancelled) {
+            dispatch_async(dispatch_get_main_queue(), ^{ if (!request.isCancelled) preview(models); });
+        }
+    });
+
+    [PetAccessoryManager fetchProviderStorefrontSnapshotForOwnerID:ownerID
+                                                          pharmacy:PPProviderStorefrontIsPharmacyCategory(categoryIdentifier)
+                                                    shouldContinue:^BOOL { return !request.isCancelled; }
+                                                        completion:^(NSArray<PetAccessory *> *fetchedItems, NSError *error) {
+        if (request.isCancelled) return;
+        dispatch_async(PPStorefrontRecordBuildQueue(), ^{
+            if (request.isCancelled) return;
+            if (error) {
+                dispatch_async(dispatch_get_main_queue(), ^{ if (!request.isCancelled) completion(@[], error); });
+                return;
+            }
+            // The fetched snapshot is authoritative. Preserve the seed order
+            // for IDs it still contains, using fresh fetched values for each.
+            NSMutableDictionary<NSString *, PetAccessory *> *byID = [NSMutableDictionary dictionaryWithCapacity:fetchedItems.count];
+            for (PetAccessory *item in fetchedItems) {
+                if (item.accessoryID.length > 0) byID[item.accessoryID] = item;
+            }
+            NSMutableArray<PetAccessory *> *ordered = [NSMutableArray arrayWithCapacity:fetchedItems.count];
+            for (PetAccessory *seed in seededItems) {
+                NSString *key = seed.accessoryID;
+                PetAccessory *item = key.length > 0 ? byID[key] : nil;
+                if (item) { [ordered addObject:item]; [byID removeObjectForKey:key]; }
+            }
+            for (PetAccessory *item in fetchedItems) {
+                if (item.accessoryID.length > 0 && byID[item.accessoryID]) {
+                    [ordered addObject:item];
+                    [byID removeObjectForKey:item.accessoryID];
+                }
+            }
+            NSArray<PPUniversalCellViewModel *> *models = PPStorefrontBuildModels(ordered, request);
+            dispatch_async(dispatch_get_main_queue(), ^{ if (!request.isCancelled) completion(models, nil); });
+        });
+    }];
+    return request;
 }
 
 + (NSArray<PetAccessory *> *)pp_mergedStorefrontItemsWithSeededItems:(NSArray<PetAccessory *> *)seededItems
@@ -449,7 +513,9 @@ static NSArray<NSString *> *PPProviderStorefrontURLArray(id value)
     if (![item isKindOfClass:PetAccessory.class] || item.isBlocked || item.isDeleted || item.isDisabled) {
         return NO;
     }
-    if (ownerID.length > 0 && item.ownerID.length > 0 && ![item.ownerID isEqualToString:ownerID]) {
+    if (ownerID.length == 0 || ![item.ownerID isEqualToString:ownerID] ||
+        item.accessoryID.length == 0 || item.variantIsArchived ||
+        (item.isVariant && !item.isDefaultVariant)) {
         return NO;
     }
     if (PPProviderStorefrontNormalizedCategory(categoryIdentifier).length == 0) {

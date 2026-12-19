@@ -9,7 +9,11 @@ TEXT = SOURCE.read_text(encoding="utf-8")
 class StorefrontScrollMotionContract(unittest.TestCase):
     def test_cart_updates_do_not_replace_the_product_grid_identity(self):
         self.assertNotIn(".id(store.cartRevision)", TEXT)
-        self.assertIn(".id(store.legacyCartIdentity)", TEXT)
+        self.assertIn(".id(legacyCartIdentity)", TEXT)
+        self.assertIn("legacyCartIdentity: store.legacyCartIdentity", TEXT)
+        compatibility = TEXT.split("@ViewBuilder private func card", 1)[1].split("private func height", 1)[0]
+        self.assertIn(".id(legacyCartIdentity)", compatibility.split("} else {", 1)[1])
+        self.assertNotIn(".id(", compatibility.split("} else {", 1)[0])
         self.assertIn("if #unavailable(iOS 16.0) { cartRevision += 1 }", TEXT)
         self.assertIn("PPSellerCartState", TEXT)
         self.assertIn("func cartDidChange()", TEXT)
@@ -20,9 +24,9 @@ class StorefrontScrollMotionContract(unittest.TestCase):
         self.assertNotIn("@Published private(set) var cartCount", TEXT)
 
     def test_grid_product_images_receive_stable_target_decode_dimensions(self):
-        self.assertIn("marketplaceThumbnailSize(for: width)", TEXT)
+        self.assertIn("marketplaceThumbnailSize(forCardWidth: columnWidth)", TEXT)
         self.assertIn(".environment(\\.marketplaceThumbnailSize, thumbnailSize)", TEXT)
-        self.assertIn("private func marketplaceThumbnailSize(for width: CGFloat)", TEXT)
+        self.assertIn("private func marketplaceThumbnailSize(forCardWidth cardWidth: CGFloat)", TEXT)
         self.assertIn("[CGFloat(256), 384, 512, 768, 1024]", TEXT)
         self.assertIn("cardWidth * 1.2", TEXT)
 
@@ -57,6 +61,58 @@ class StorefrontScrollMotionContract(unittest.TestCase):
         self.assertIn("reduceMotion ? nil", TEXT)
         self.assertIn("accessibilityIdentifier(\"storefront.smartTitle\")", TEXT)
 
+
+    def test_snapshot_uses_cached_record_models_and_constant_time_prefetch(self):
+        prefetch = TEXT.split("func prefetchStorefrontImages(", 1)[1].split("func cancelStorefrontPrefetch", 1)[0]
+        self.assertNotIn("firstIndex(", prefetch)
+        self.assertNotIn("PPUniversalCellViewModel(", prefetch)
+        self.assertIn("displayedRecords[ordinal].id == recordID", prefetch)
+        self.assertIn("candidate.viewModel.imageURL", prefetch)
+        self.assertIn("catalog.revision == catalogRevision", prefetch)
+        self.assertIn("prefetchTokens.count < 4", prefetch)
+        self.assertIn("self.prefetchFailures.count > 64", prefetch)
+        self.assertIn("self.prefetchOrder.count > 256", prefetch)
+        self.assertIn("1...6", prefetch)
+        self.assertIn("viewModel: record.viewModel", TEXT)
+        self.assertIn("struct PPSellerProfileProductGrid: View, Equatable", TEXT)
+        self.assertIn(".equatable()", TEXT)
+
+    def test_layout_updates_and_card_delegate_do_not_retain_or_invalidate_screen(self):
+        self.assertIn("guard bottomClearance != value else { return }", TEXT)
+        self.assertIn("store.updateBottomClearance(floatingCartClearance())", TEXT)
+        self.assertIn("weak var owner: PPSellerProfileViewController?", TEXT)
+        self.assertIn("delegate: cardDelegate", TEXT)
+        self.assertIn("owner.ppCommitQuantity(model, quantity: quantity, completion: completion)", TEXT)
+
+    def test_shared_data_view_motion_and_request_lifecycle(self):
+        self.assertIn(".ppMarketplaceCellEntrance(", TEXT)
+        self.assertIn("ledger: revealLedger", TEXT)
+        self.assertIn("catalogRequest?.cancel()", TEXT)
+        self.assertIn("self.itemsToken == token", TEXT)
+        self.assertIn("catalogRefreshFailed", TEXT)
+        self.assertIn("PPMarketplaceScrollActivityProbe(onChange: store.setStorefrontScrollActive)", TEXT)
+        self.assertIn("self.pendingCatalogModels = models", TEXT)
+        self.assertIn("finishCatalogRefresh(pending)", TEXT)
+        self.assertIn("pendingCatalogModels = nil", TEXT)
+        self.assertIn("self.catalog.records.isEmpty ? .failed : .loaded", TEXT)
+        self.assertIn("guard !isRefreshingItems else { return }", TEXT)
+
+    def test_owner_catalog_uses_bounded_cursor_reader_and_background_record_builder(self):
+        bridge = (SOURCE.parent / "PPProviderStorefrontDataBridge.m").read_text(encoding="utf-8")
+        manager = (SOURCE.parent / "PetAccessoryManager.m").read_text(encoding="utf-8")
+        self.assertIn("fetchProviderStorefrontSnapshotForOwnerID:ownerID", bridge)
+        self.assertIn("return !request.isCancelled", bridge)
+        self.assertIn("dispatch_async(PPStorefrontRecordBuildQueue()", bridge)
+        self.assertIn("if (request.isCancelled) return @[]", bridge)
+        self.assertIn("PPStorefrontBuildModels(ordered, request)", bridge)
+        self.assertIn("![item.ownerID isEqualToString:ownerID]", bridge)
+        self.assertIn('queryWhereField:@"ownerID" isEqualTo:ownerID', manager)
+        self.assertIn("PPMarketplaceReadQueryPages(query, nil, YES, shouldContinue, consumeDocuments, finish)", manager)
+        self.assertIn("queryLimitedTo:PPMarketplaceCatalogReadBatchSize", manager)
+        self.assertIn("queryStartingAfterDocument:cursor", manager)
+        self.assertIn("requireCompleteServerSnapshot && snapshot.metadata.isFromCache", manager)
+        self.assertIn("[query queryLimitedTo:60]", manager)
+        self.assertIn("pp_itemPassesVisibilityAndExpiry:item", manager)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

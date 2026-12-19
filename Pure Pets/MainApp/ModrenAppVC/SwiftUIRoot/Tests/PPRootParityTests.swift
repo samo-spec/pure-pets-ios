@@ -10,7 +10,7 @@ import SwiftUI
 import UIKit
 @testable import Pure_Pets
 
-/// Comprehensive test suite validating state transitions, tab reselection, cart timers, hit testing,
+/// Comprehensive test suite validating state transitions, tab reselection, pinned cart ownership, hit testing,
 /// delegate proxies, blocked state, and lifecycle cleanup.
 @MainActor
 final class PPRootParityTests: XCTestCase {
@@ -72,27 +72,81 @@ final class PPRootParityTests: XCTestCase {
         XCTAssertTrue(mockHandler.didSelectTab)
     }
     
-    func testCartActivationAndAutoCollapseTimer() {
-        let dummyVC = UIViewController()
-        mockHandler.isEligibleSource = true
-        mockHandler.mockCartSnapshot = PPCartFloatingBarState(itemCount: 2, totalAmount: 150.0)
-        
-        store.activateFloatingCart(sourceViewController: dummyVC, openCartHandler: {}, animated: false)
-        
-        XCTAssertTrue(store.cartState.isVisible)
-        XCTAssertFalse(store.cartState.isCollapsed)
+    func testPinnedCartOpensOnFirstTapAndKeepsItsOwnerAcrossRefresh() {
+        let owner = UIViewController()
+        var opens = 0
+        mockHandler.mockCartSnapshot = .init(itemCount: 1, totalAmount: 75)
+        store.activateFloatingCart(
+            sourceViewController: owner, openCartHandler: { opens += 1 }, animated: false
+        )
+        XCTAssertTrue(store.shouldShowCartBar)
+        XCTAssertFalse(store.shouldShowDock)
         XCTAssertTrue(store.isDockHidden)
-        
-        // Test manual collapse
-        store.collapseCartBar()
-        XCTAssertTrue(store.cartState.isCollapsed)
-        
-        // Test deactivation
-        store.deactivateFloatingCart(sourceViewController: dummyVC, animated: false)
-        XCTAssertFalse(store.cartState.isVisible)
+        store.handleCartTapped()
+        XCTAssertEqual(opens, 1)
+
+        mockHandler.mockCartSnapshot = .init(itemCount: 3, totalAmount: 143.75)
+        store.refreshAllState()
+        XCTAssertTrue(store.shouldShowCartBar)
+        XCTAssertEqual(store.cartState.itemCount, 3)
+        XCTAssertEqual(store.cartState.totalAmount, 143.75)
+        store.handleCartTapped()
+        XCTAssertEqual(opens, 2)
+
+        mockHandler.mockCartSnapshot = .init()
+        store.refreshAllState()
+        XCTAssertFalse(store.shouldShowCartBar)
         XCTAssertFalse(store.isDockHidden)
+        store.handleCartTapped()
+        XCTAssertEqual(opens, 2)
     }
-    
+
+    func testCartClearanceExcludesSystemInsetAndIgnoresOutgoingDeckMeasurements() {
+        let owner = CartInsetObserver()
+        store.setUsesLegacyBar(false)
+        store.updateMeasuredBottomOverlayHeight(122, safeAreaBottom: 34)
+        mockHandler.mockCartSnapshot = .init(itemCount: 1, totalAmount: 75)
+        store.activateFloatingCart(sourceViewController: owner, openCartHandler: {}, animated: false)
+        XCTAssertEqual(store.computedBottomContentClearance, 78)
+        store.updateMeasuredBottomOverlayHeight(147.5, safeAreaBottom: 34, isCart: true)
+        XCTAssertEqual(store.computedBottomContentClearance, 148)
+        let refreshes = owner.refreshes
+        XCTAssertGreaterThan(refreshes, 0)
+        store.updateMeasuredBottomOverlayHeight(147.5, safeAreaBottom: 34, isCart: true)
+        store.updateMeasuredBottomOverlayHeight(122, safeAreaBottom: 34)
+        XCTAssertEqual(owner.refreshes, refreshes)
+        XCTAssertEqual(store.computedBottomContentClearance, 148)
+        store.updateMeasuredBottomOverlayHeight(78, safeAreaBottom: 0, isCart: true)
+        XCTAssertEqual(store.computedBottomContentClearance, 78)
+        store.deactivateFloatingCart(sourceViewController: owner, animated: false)
+        store.updateMeasuredBottomOverlayHeight(180, safeAreaBottom: 0, isCart: true)
+        XCTAssertFalse(store.shouldShowCartBar)
+        XCTAssertNotEqual(store.computedBottomContentClearance, 180)
+    }
+
+    func testCartTapHonorsBlockedStateAndSourceHandoff() {
+        let first = UIViewController()
+        let second = UIViewController()
+        var calls: [Int] = []
+        mockHandler.mockCartSnapshot = .init(itemCount: 2, totalAmount: 120)
+        store.activateFloatingCart(
+            sourceViewController: first, openCartHandler: { calls.append(1) }, animated: false
+        )
+        store.activateFloatingCart(
+            sourceViewController: second, openCartHandler: { calls.append(2) }, animated: false
+        )
+        store.deactivateFloatingCart(sourceViewController: first, animated: false)
+        mockHandler.mockSessionSnapshot = .init(isLoggedIn: true, isBlocked: true)
+        store.refreshAllState()
+        XCTAssertFalse(store.shouldShowCartBar)
+        store.handleCartTapped()
+        XCTAssertTrue(calls.isEmpty)
+        mockHandler.mockSessionSnapshot = .init(isLoggedIn: true)
+        store.refreshAllState()
+        store.handleCartTapped()
+        XCTAssertEqual(calls, [2])
+    }
+
     func testCartOwnershipValidation() {
         let ownerVC = UIViewController()
         let nonOwnerVC = UIViewController()
@@ -247,6 +301,12 @@ final class PPRootParityTests: XCTestCase {
 }
 
 // MARK: - Mocks for Testing
+
+@MainActor
+private final class CartInsetObserver: UIViewController, PPCartBarInsetUpdating {
+    private(set) var refreshes = 0
+    func pp_updateBottomNavigationInsetsIfNeeded() { refreshes += 1 }
+}
 
 @MainActor
 private final class MockRootActionHandler: PPRootActionHandling {

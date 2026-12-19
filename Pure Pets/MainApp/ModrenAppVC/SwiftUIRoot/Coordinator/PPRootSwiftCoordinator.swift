@@ -252,9 +252,19 @@ public final class PPRootSwiftCoordinator: NSObject, UITabBarControllerDelegate,
         hostingController.view.backgroundColor = .clear
         hostingController.view.translatesAutoresizingMaskIntoConstraints = false
         hostingController.isInteractivePoint = { [weak self] point in
-            self?.bottomOverlayInteractiveFrames.contains {
+            guard let self else { return false }
+            if self.store.shouldShowCartBar,
+               let view = self.bottomOverlayController?.view {
+                // The background covers the whole bottom edge. Consume touches
+                // below the button too, so hidden product controls never fire.
+                // The SwiftUI Button itself stops at the safe-area guide.
+                let top = view.safeAreaLayoutGuide.layoutFrame.maxY
+                    - self.store.computedBottomContentClearance
+                return point.y >= top
+            }
+            return self.bottomOverlayInteractiveFrames.contains {
                 $0.insetBy(dx: -8, dy: -8).contains(point)
-            } ?? false
+            }
         }
         
         host.addChild(hostingController)

@@ -10,7 +10,7 @@ import UIKit
 @available(iOS 15.0, *)
 @MainActor
 @objc(PPMarketplaceDataViewController)
-final class PPMarketplaceDataViewController: UIViewController, UIGestureRecognizerDelegate {
+final class PPMarketplaceDataViewController: UIViewController, UIGestureRecognizerDelegate, PPCartBarInsetUpdating {
     private let bridge: PPMarketplaceDataViewBridge
     private let store: PPMarketplaceDataViewStore
     private var hostingController: UIHostingController<PPMarketplaceDataViewScreen>?

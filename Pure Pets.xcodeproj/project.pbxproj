@@ -920,6 +920,10 @@
 		F3A100032FF3000100F3A003 /* PPMessagingRetryReconciliationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3A100042FF3000100F3A004 /* PPMessagingRetryReconciliationTests.swift */; };
 		F3B1D4D374BED117313D69D5 /* PPVaccinationEditorSheet.m in Sources */ = {isa = PBXBuildFile; fileRef = 9B976AF49312A9A364D18D30 /* PPVaccinationEditorSheet.m */; };
 		FA11E7C0A1B2C3D4E5F60002 /* HomeHeroV2View.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA11E7C0A1B2C3D4E5F60001 /* HomeHeroV2View.swift */; };
+		A8E100012F99000100000002 /* user-notification.caf in Resources */ = {isa = PBXBuildFile; fileRef = A8E100012F99000100000001 /* user-notification.caf */; };
+		A8E100012F99000100000003 /* user-notification.caf in Resources */ = {isa = PBXBuildFile; fileRef = A8E100012F99000100000001 /* user-notification.caf */; };
+		A8E100012F99000100000005 /* NotificationService.m in Sources */ = {isa = PBXBuildFile; fileRef = A8E100012F99000100000004 /* NotificationService.m */; };
+		A8E100012F99000100000009 /* UserNotificationService.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = A8E100012F99000100000008 /* UserNotificationService.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -936,6 +940,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = F2D0C5D42C4BE1B80023CE53;
 			remoteInfo = "Pure Pets";
+		};
+		A8E100012F99000100000010 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = F2D0C5CD2C4BE1B80023CE53 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A8E100012F9900010000000B;
+			remoteInfo = UserNotificationService;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -960,6 +971,17 @@
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 1;
+		};
+		A8E100012F9900010000000F /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A8E100012F99000100000009 /* UserNotificationService.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
 
@@ -2481,6 +2503,11 @@
 		F56AEC9C060B7F98E8DD47E0 /* Speech.framework */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = wrapper.framework; name = Speech.framework; path = System/Library/Frameworks/Speech.framework; sourceTree = SDKROOT; };
 		F5B6BF9F08404B78BF10F774 /* NovaVoicePermissionManager.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NovaVoicePermissionManager.swift; sourceTree = "<group>"; };
 		FA11E7C0A1B2C3D4E5F60001 /* HomeHeroV2View.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeHeroV2View.swift; sourceTree = "<group>"; };
+		A8E100012F99000100000001 /* user-notification.caf */ = {isa = PBXFileReference; lastKnownFileType = audio.caf; path = "user-notification.caf"; sourceTree = "<group>"; };
+		A8E100012F99000100000004 /* NotificationService.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = NotificationService.m; sourceTree = "<group>"; };
+		A8E100012F99000100000006 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A8E100012F99000100000007 /* UserNotificationService.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = UserNotificationService.entitlements; sourceTree = "<group>"; };
+		A8E100012F99000100000008 /* UserNotificationService.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = UserNotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -2536,6 +2563,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		F2D0C5F72C4BE1BB0023CE53 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A8E100012F9900010000000D /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -4843,6 +4877,7 @@
 				F25D68BD2F82761700700694 /* PrivacyInfo.xcprivacy */,
 				F273148B2F31540B00FFA0B8 /* QIBPayment.framework */,
 				F2D0C5D72C4BE1B80023CE53 /* Pure Pets */,
+				A8E100012F9900010000000A /* UserNotificationService */,
 				F2D0C5F32C4BE1BB0023CE53 /* Pure PetsTests */,
 				F2D0C5FD2C4BE1BB0023CE53 /* Pure PetsUITests */,
 				F2D0C5D62C4BE1B80023CE53 /* Products */,
@@ -4858,6 +4893,7 @@
 				F2D0C5D52C4BE1B80023CE53 /* Pure Pets.app */,
 				F2D0C5F02C4BE1BB0023CE53 /* Pure PetsTests.xctest */,
 				F2D0C5FA2C4BE1BB0023CE53 /* Pure PetsUITests.xctest */,
+				A8E100012F99000100000008 /* UserNotificationService.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -5362,6 +5398,7 @@
 				F2916F092D54A3E400FF0394 /* Beiruti-Medium.ttf */,
 				F2916F0A2D54A3E400FF0394 /* Beiruti-Regular.ttf */,
 				F2F630882F7BC98A00CC2E61 /* Beiruti-Black.ttf */,
+				A8E100012F99000100000001 /* user-notification.caf */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -5380,6 +5417,16 @@
 			path = SwiftUIHome;
 			sourceTree = "<group>";
 		};
+		A8E100012F9900010000000A /* UserNotificationService */ = {
+			isa = PBXGroup;
+			children = (
+				A8E100012F99000100000004 /* NotificationService.m */,
+				A8E100012F99000100000006 /* Info.plist */,
+				A8E100012F99000100000007 /* UserNotificationService.entitlements */,
+			);
+			path = UserNotificationService;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -5391,6 +5438,7 @@
 				F2D0C5D12C4BE1B80023CE53 /* Sources */,
 				F2D0C5D22C4BE1B80023CE53 /* Frameworks */,
 				F2D0C5D32C4BE1B80023CE53 /* Resources */,
+				A8E100012F9900010000000F /* Embed App Extensions */,
 				F291D19D2C82FDF00055B078 /* Embed Foundation Extensions */,
 				F273148F2F31548400FFA0B8 /* Embed Frameworks */,
 				F28F03932D95E399008F962A /* ShellScript */,
@@ -5400,6 +5448,7 @@
 			buildRules = (
 			);
 			dependencies = (
+				A8E100012F99000100000011 /* PBXTargetDependency */,
 			);
 			name = "Pure Pets";
 			productName = "Pure Pets";
@@ -5442,6 +5491,23 @@
 			productReference = F2D0C5FA2C4BE1BB0023CE53 /* Pure PetsUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		A8E100012F9900010000000B /* UserNotificationService */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A8E100012F99000100000014 /* Build configuration list for PBXNativeTarget "UserNotificationService" */;
+			buildPhases = (
+				A8E100012F9900010000000C /* Sources */,
+				A8E100012F9900010000000D /* Frameworks */,
+				A8E100012F9900010000000E /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = UserNotificationService;
+			productName = UserNotificationService;
+			productReference = A8E100012F99000100000008 /* UserNotificationService.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -5462,6 +5528,9 @@
 					F2D0C5F92C4BE1BB0023CE53 = {
 						CreatedOnToolsVersion = 15.4;
 						TestTargetID = F2D0C5D42C4BE1B80023CE53;
+					};
+					A8E100012F9900010000000B = {
+						CreatedOnToolsVersion = 16.0;
 					};
 				};
 			};
@@ -5495,6 +5564,7 @@
 				F2D0C5D42C4BE1B80023CE53 /* Pure Pets */,
 				F2D0C5EF2C4BE1BB0023CE53 /* Pure PetsTests */,
 				F2D0C5F92C4BE1BB0023CE53 /* Pure PetsUITests */,
+				A8E100012F9900010000000B /* UserNotificationService */,
 			);
 		};
 /* End PBXProject section */
@@ -5554,6 +5624,7 @@
 				F27714B52ED775A700B1D062 /* QBImagePicker.storyboard in Resources */,
 				F2916F0D2D54A3E400FF0394 /* Beiruti-Medium.ttf in Resources */,
 				F24F364D2D8A426B0094C6F2 /* BuyerCell.xib in Resources */,
+				A8E100012F99000100000002 /* user-notification.caf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -5568,6 +5639,14 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A8E100012F9900010000000E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A8E100012F99000100000003 /* user-notification.caf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -6503,6 +6582,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A8E100012F9900010000000C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A8E100012F99000100000005 /* NotificationService.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -6515,6 +6602,11 @@
 			isa = PBXTargetDependency;
 			target = F2D0C5D42C4BE1B80023CE53 /* Pure Pets */;
 			targetProxy = F2D0C5FB2C4BE1BB0023CE53 /* PBXContainerItemProxy */;
+		};
+		A8E100012F99000100000011 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A8E100012F9900010000000B /* UserNotificationService */;
+			targetProxy = A8E100012F99000100000010 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -6986,6 +7078,72 @@
 			};
 			name = Release;
 		};
+		A8E100012F99000100000012 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = NO;
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_ENTITLEMENTS = UserNotificationService/UserNotificationService.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 254;
+				DEVELOPMENT_TEAM = 9J4UK6N4AU;
+				GCC_PRECOMPILE_PREFIX_HEADER = NO;
+				GCC_PREFIX_HEADER = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = UserNotificationService/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.4.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.PB.Pure-Bird.UserNotificationService";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A8E100012F99000100000013 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = NO;
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_ENTITLEMENTS = UserNotificationService/UserNotificationService.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 254;
+				DEVELOPMENT_TEAM = 9J4UK6N4AU;
+				GCC_PRECOMPILE_PREFIX_HEADER = NO;
+				GCC_PREFIX_HEADER = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = UserNotificationService/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.4.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.PB.Pure-Bird.UserNotificationService";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -7024,6 +7182,15 @@
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
+		};
+		A8E100012F99000100000014 /* Build configuration list for PBXNativeTarget "UserNotificationService" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A8E100012F99000100000012 /* Debug */,
+				A8E100012F99000100000013 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
 

@@ -45,6 +45,7 @@
                                          kinds:(NSArray<NSNumber *> *)kinds
                              excludingAccessory:(nullable PetAccessory *)exclude
                     requiresAppMarketVisibility:(BOOL)requiresAppMarketVisibility
+                                 shouldContinue:(BOOL (^ _Nullable)(void))shouldContinue
                                     completion:(void (^)(NSArray<PetAccessory *> *accessories,
                                                          NSError * _Nullable error))completion;
 @end
@@ -263,6 +264,7 @@ static NSError *PPMarketplaceReadCancelled(void) {
 static void PPMarketplaceReadQueryPages(
     FIRQuery *baseQuery,
     FIRDocumentSnapshot *cursor,
+    BOOL requireCompleteServerSnapshot,
     BOOL (^shouldContinue)(void),
     void (^consumeDocuments)(NSArray<FIRQueryDocumentSnapshot *> *),
     void (^finish)(NSError *)
@@ -277,6 +279,12 @@ static void PPMarketplaceReadQueryPages(
                 finish(error ?: [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCannotParseResponse userInfo:nil]);
                 return;
             }
+            if (requireCompleteServerSnapshot && snapshot.metadata.isFromCache) {
+                // Cached pages are useful as a preview but cannot establish
+                // that items absent from the owner's complete catalog were removed.
+                finish([NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorNotConnectedToInternet userInfo:nil]);
+                return;
+            }
             NSArray<FIRQueryDocumentSnapshot *> *documents = snapshot.documents;
             @autoreleasepool { consumeDocuments(documents); }
             if (!shouldContinue()) { finish(PPMarketplaceReadCancelled()); return; }
@@ -289,7 +297,7 @@ static void PPMarketplaceReadQueryPages(
                 finish([NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCannotParseResponse userInfo:nil]);
                 return;
             }
-            PPMarketplaceReadQueryPages(baseQuery, next, shouldContinue, consumeDocuments, finish);
+            PPMarketplaceReadQueryPages(baseQuery, next, requireCompleteServerSnapshot, shouldContinue, consumeDocuments, finish);
         });
     }];
 }
@@ -410,7 +418,7 @@ static void PPMarketplaceReadQueryPages(
             dispatch_group_leave(group);
         };
         if (marketplaceReadGate && limit == 0 && !homeShelfRead) {
-            PPMarketplaceReadQueryPages(query, nil, marketplaceReadGate, consumeDocuments, finish);
+            PPMarketplaceReadQueryPages(query, nil, NO, marketplaceReadGate, consumeDocuments, finish);
         } else {
             [query getDocumentsWithCompletion:^(FIRQuerySnapshot *snapshot, NSError *error) {
                 // Home and other existing consumers retain their query semantics.
@@ -2344,6 +2352,7 @@ static void PPMarketplaceReadQueryPages(
                                               kinds:@[@(AccessTypeAccessory), @(AccessTypeFood)]
                                   excludingAccessory:exclude
                          requiresAppMarketVisibility:YES
+                                      shouldContinue:nil
                                          completion:completion];
     }
 
@@ -2355,6 +2364,20 @@ static void PPMarketplaceReadQueryPages(
                                               kinds:@[@(AccessTypePetMedicine)]
                                   excludingAccessory:exclude
                          requiresAppMarketVisibility:NO
+                                      shouldContinue:nil
+                                         completion:completion];
+    }
+
+    + (void)fetchProviderStorefrontSnapshotForOwnerID:(NSString *)ownerID
+                                             pharmacy:(BOOL)pharmacy
+                                       shouldContinue:(BOOL (^)(void))shouldContinue
+                                           completion:(void (^)(NSArray<PetAccessory *> *, NSError * _Nullable))completion
+    {
+        [self pp_fetchProviderAccessoriesForOwnerID:ownerID
+                                              kinds:pharmacy ? @[@(AccessTypePetMedicine)] : @[@(AccessTypeAccessory), @(AccessTypeFood)]
+                                  excludingAccessory:nil
+                         requiresAppMarketVisibility:!pharmacy
+                                      shouldContinue:shouldContinue
                                          completion:completion];
     }
 
@@ -2483,6 +2506,7 @@ static void PPMarketplaceReadQueryPages(
                                             kinds:(NSArray<NSNumber *> *)kinds
                                 excludingAccessory:(PetAccessory *)exclude
                        requiresAppMarketVisibility:(BOOL)requiresAppMarketVisibility
+                                    shouldContinue:(BOOL (^)(void))shouldContinue
                                        completion:(void (^)(NSArray<PetAccessory *> *accessories,
                                                             NSError * _Nullable error))completion
     {
@@ -2497,19 +2521,14 @@ static void PPMarketplaceReadQueryPages(
         NSString *excludeID = exclude.accessoryID ?: @"";
 
         FIRFirestore *db = [FIRFirestore firestore];
-        FIRQuery *query = [[[db collectionWithPath:@"petAccessories"]
-                           queryWhereField:@"ownerID" isEqualTo:ownerID]
-                           queryLimitedTo:60];
+        FIRQuery *query = [[db collectionWithPath:@"petAccessories"]
+                           queryWhereField:@"ownerID" isEqualTo:ownerID];
 
-        [query getDocumentsWithCompletion:^(FIRQuerySnapshot *snapshot, NSError *error) {
-            if (error) {
-                if (completion) completion(@[], error);
-                return;
-            }
-
-            NSMutableArray<PetAccessory *> *results = [NSMutableArray array];
-            NSMutableDictionary<NSString *, PetAccessory *> *seenFamilies = [NSMutableDictionary dictionary];
-            for (FIRDocumentSnapshot *doc in snapshot.documents ?: @[]) {
+        // One accumulator spans every cursor page, including product families.
+        NSMutableArray<PetAccessory *> *results = [NSMutableArray array];
+        NSMutableDictionary<NSString *, PetAccessory *> *seenFamilies = [NSMutableDictionary dictionary];
+        void (^consumeDocuments)(NSArray<FIRQueryDocumentSnapshot *> *) = ^(NSArray<FIRQueryDocumentSnapshot *> *documents) {
+            for (FIRDocumentSnapshot *doc in documents) {
                 if (excludeID.length > 0 && [doc.documentID isEqualToString:excludeID]) {
                     continue;
                 }
@@ -2551,9 +2570,28 @@ static void PPMarketplaceReadQueryPages(
                 [results addObject:item];
             }
 
+        };
+
+        void (^finish)(NSError *) = ^(NSError *error) {
+            if (error) {
+                if (completion) completion(@[], error);
+                return;
+            }
             NSArray<PetAccessory *> *sorted = [self pp_sortItemsByCreatedAtDescending:results];
             if (completion) completion(sorted, nil);
-        }];
+        };
+
+        if (shouldContinue) {
+            // Same bounded cursor engine as Marketplace Data View. It performs
+            // document decoding and filtering off-main and stops obsolete reads.
+            PPMarketplaceReadQueryPages(query, nil, YES, shouldContinue, consumeDocuments, finish);
+        } else {
+            [[query queryLimitedTo:60] getDocumentsWithCompletion:^(FIRQuerySnapshot *snapshot, NSError *error) {
+                if (error) { finish(error); return; }
+                consumeDocuments(snapshot.documents ?: @[]);
+                finish(nil);
+            }];
+        }
     }
 
     + (void)fetchSuggestedAccessoriesForAccess:(PetAccessory *)ad completion:(void (^)(NSArray<PetAccessory *> *accessories))completion {

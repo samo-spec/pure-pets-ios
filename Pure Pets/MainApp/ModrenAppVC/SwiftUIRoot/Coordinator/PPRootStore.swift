@@ -9,8 +9,15 @@ import Combine
 import SwiftUI
 import UIKit
 
+/// SwiftUI lists own their trailing space instead of relying on UIKit's
+/// collection/table inset traversal. Notify only the active cart source.
+@MainActor
+protocol PPCartBarInsetUpdating: AnyObject {
+    func pp_updateBottomNavigationInsetsIfNeeded()
+}
+
 /// Single source of truth for the SwiftUI Root hierarchy owning reactive states,
-/// cart collapse timers, notification subscriptions, and action dispatches via typed handler protocol.
+/// cart visibility, notification subscriptions, and action dispatches via typed handler protocol.
 @MainActor
 public final class PPRootStore: ObservableObject {
     @Published public private(set) var selectedTab: PPRootTab = .home
@@ -36,8 +43,8 @@ public final class PPRootStore: ObservableObject {
     public private(set) weak var actionHandler: PPRootActionHandling?
     
     private var notificationTokens: [NSObjectProtocol] = []
-    private var collapseTimer: Timer?
-    private var activeSourceViewController: weak_ref<UIViewController>?
+    private var measuredCart = false
+    private weak var activeSourceViewController: UIViewController?
     private var cartOpenHandler: (() -> Void)?
     private var isStarted = false
     
@@ -68,7 +75,6 @@ public final class PPRootStore: ObservableObject {
     }
     
     public func stop() {
-        invalidateCollapseTimer()
         notificationTokens.forEach { NotificationCenter.default.removeObserver($0) }
         notificationTokens.removeAll()
         isStarted = false
@@ -78,6 +84,7 @@ public final class PPRootStore: ObservableObject {
     
     public var shouldShowDock: Bool {
         !usesLegacyBar
+            && !cartState.isVisible
             && !isDockHidden
             && !isExternallyHidden
             && !sessionState.isAnyBlocked
@@ -97,9 +104,13 @@ public final class PPRootStore: ObservableObject {
     
     /// Safe-area-aware content clearance for a custom deck hosted over UIKit.
     public var computedBottomContentClearance: CGFloat {
-        if cartState.isVisible {
-            let baseBarHeight: CGFloat = 56.0
-            return ceil(baseBarHeight + 12.0)
+        if shouldShowCartBar {
+            // The list already respects the system inset. The measured cart
+            // ends at that guide, unlike the deck's explicit safe-area spacer.
+            let minimum = PPBottomDecisionBarGeometry.controlHeight
+                + PPBottomDecisionBarGeometry.contentPadding
+                + PPBottomDecisionBarGeometry.bottomBreathingRoom
+            return ceil(max(minimum, measuredCart ? bottomOverlayHeight : 0))
         }
 
         guard shouldShowDock else {
@@ -112,7 +123,7 @@ public final class PPRootStore: ObservableObject {
             // pre-measurement fallback adds the physical inset.
             let fallbackClearance =
                 PPCommandDeckTabBar.minimumBottomContentClearance + activeSafeAreaBottom
-            return ceil(max(bottomOverlayHeight, fallbackClearance))
+            return ceil(max(measuredCart ? 0 : bottomOverlayHeight, fallbackClearance))
         }
 
         return 0.0
@@ -154,13 +165,33 @@ public final class PPRootStore: ObservableObject {
         refreshSurfaceForTopViewController()
     }
     
-    public func updateMeasuredBottomOverlayHeight(_ height: CGFloat, safeAreaBottom: CGFloat) {
-        guard abs(self.bottomOverlayHeight - height) > 0.5 || abs(self.activeSafeAreaBottom - safeAreaBottom) > 0.5 else { return }
-        self.bottomOverlayHeight = height
-        self.activeSafeAreaBottom = safeAreaBottom
+    public func updateMeasuredBottomOverlayHeight(
+        _ height: CGFloat,
+        safeAreaBottom: CGFloat,
+        isCart: Bool = false
+    ) {
+        // A deferred preference from an outgoing surface must never resize
+        // the next one, even when their heights happen to match.
+        guard isCart == shouldShowCartBar,
+              height.isFinite, height >= 0,
+              safeAreaBottom.isFinite, safeAreaBottom >= 0 else { return }
+        guard measuredCart != isCart
+            || abs(bottomOverlayHeight - height) > 0.5
+            || abs(activeSafeAreaBottom - safeAreaBottom) > 0.5 else { return }
+        measuredCart = isCart
+        bottomOverlayHeight = height
+        activeSafeAreaBottom = safeAreaBottom
         actionHandler?.updateBottomNavigationClearance(computedBottomContentClearance)
+        if isCart {
+            refreshCartInsets()
+        }
     }
-    
+
+    private func refreshCartInsets() {
+        let source = activeSourceViewController as? PPCartBarInsetUpdating
+        source?.pp_updateBottomNavigationInsetsIfNeeded()
+    }
+
     public func setDockHidden(_ hidden: Bool, animated: Bool = true) {
         withAnimation(animated ? .spring(response: 0.35, dampingFraction: 0.85) : nil) {
             isDockHidden = hidden
@@ -197,76 +228,56 @@ public final class PPRootStore: ObservableObject {
         guard let handler = actionHandler,
               handler.isEligibleFloatingCartSource(sourceViewController) else { return }
         
-        activeSourceViewController = weak_ref(sourceViewController)
-        self.cartOpenHandler = openCartHandler
-        
-        let freshCart = handler.fetchCurrentCartSnapshot()
-        guard freshCart.itemCount > 0 else {
-            cartState.isVisible = false
-            return
+        let sourceChanged = activeSourceViewController !== sourceViewController
+        activeSourceViewController = sourceViewController
+        cartOpenHandler = openCartHandler
+        let snapshot = handler.fetchCurrentCartSnapshot()
+        let changed = presentCartSnapshot(snapshot, visible: snapshot.itemCount > 0, animated: animated)
+        if sourceChanged || changed {
+            handler.updateBottomNavigationClearance(computedBottomContentClearance)
+            refreshCartInsets()
         }
-        
-        withAnimation(animated ? .spring(response: 0.35, dampingFraction: 0.85) : nil) {
-            cartState = PPCartFloatingBarState(
-                itemCount: freshCart.itemCount,
-                totalAmount: freshCart.totalAmount,
-                isVisible: true,
-                isCollapsed: false
-            )
-            isDockHidden = true
-        }
-        
-        startCollapseTimer()
-        handler.updateBottomNavigationClearance(computedBottomContentClearance)
     }
-    
-    public func deactivateFloatingCart(sourceViewController: UIViewController, animated: Bool) {
-        guard activeSourceViewController?.value === sourceViewController else { return }
-        
-        invalidateCollapseTimer()
-        withAnimation(animated ? .spring(response: 0.35, dampingFraction: 0.85) : nil) {
-            cartState.isVisible = false
-            cartState.isCollapsed = false
-            isDockHidden = false
+
+    /// Visibility belongs to this source, not to the data-only CartManager snapshot.
+    @discardableResult
+    private func presentCartSnapshot(
+        _ snapshot: PPCartFloatingBarState,
+        visible: Bool,
+        animated: Bool
+    ) -> Bool {
+        var next = snapshot
+        next.isVisible = visible && snapshot.itemCount > 0
+        guard cartState != next else { return false }
+        let visibilityChanged = next.isVisible != cartState.isVisible
+        let animate = visibilityChanged && animated && !UIAccessibility.isReduceMotionEnabled
+        withAnimation(animate ? .easeOut(duration: 0.20) : nil) {
+            cartState = next
+            if visibilityChanged {
+                isDockHidden = next.isVisible
+            }
         }
-        
+        return true
+    }
+
+    public func deactivateFloatingCart(sourceViewController: UIViewController, animated: Bool) {
+        guard activeSourceViewController === sourceViewController else { return }
+        presentCartSnapshot(cartState, visible: false, animated: animated)
+        refreshCartInsets()
         activeSourceViewController = nil
         cartOpenHandler = nil
-        refreshSurfaceForTopViewController()
+        // PPBottomSurfaceCoordinator is already switching surfaces. Reapplying
+        // it here would re-enter the outgoing controller's dismissal.
+        actionHandler?.updateBottomNavigationClearance(computedBottomContentClearance)
     }
-    
+
     public func handleCartTapped() {
+        guard shouldShowCartBar, activeSourceViewController != nil,
+              let open = cartOpenHandler else { return }
         PPHaptics.softImpact()
-        if cartState.isCollapsed {
-            expandCartBar()
-            return
-        }
-        cartOpenHandler?()
+        open()
     }
-    
-    public func toggleCartCollapsed() {
-        if cartState.isCollapsed {
-            expandCartBar()
-        } else {
-            collapseCartBar()
-        }
-    }
-    
-    public func expandCartBar() {
-        invalidateCollapseTimer()
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) {
-            cartState.isCollapsed = false
-        }
-        startCollapseTimer()
-    }
-    
-    public func collapseCartBar() {
-        invalidateCollapseTimer()
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) {
-            cartState.isCollapsed = true
-        }
-    }
-    
+
     public func handleNovaTapped() {
         PPHaptics.softImpact()
         actionHandler?.handleOpenNovaChat()
@@ -290,8 +301,15 @@ public final class PPRootStore: ObservableObject {
     
     public func refreshAllState() {
         guard let handler = actionHandler else { return }
+        let wasVisible = shouldShowCartBar
         sessionState = handler.fetchCurrentSessionSnapshot()
-        cartState = handler.fetchCurrentCartSnapshot()
+        let hasSource = activeSourceViewController != nil && cartOpenHandler != nil
+        presentCartSnapshot(
+            handler.fetchCurrentCartSnapshot(),
+            visible: cartState.isVisible && hasSource,
+            animated: false
+        )
+        if wasVisible != shouldShowCartBar { refreshCartInsets() }
         unreadChatsCount = handler.fetchCurrentUnreadChatsCount()
         
         blockedState = PPBlockedAccountState(
@@ -315,20 +333,6 @@ public final class PPRootStore: ObservableObject {
     }
     
     // MARK: - Private Helpers & Observers
-    
-    private func startCollapseTimer() {
-        invalidateCollapseTimer()
-        collapseTimer = Timer.scheduledTimer(withTimeInterval: 6.0, repeats: false) { [weak self] _ in
-            Task { @MainActor in
-                self?.collapseCartBar()
-            }
-        }
-    }
-    
-    private func invalidateCollapseTimer() {
-        collapseTimer?.invalidate()
-        collapseTimer = nil
-    }
     
     private func installNotificationObservers() {
         let center = NotificationCenter.default
@@ -466,86 +470,26 @@ public final class PPRootStore: ObservableObject {
     }
     
     private func handleCartNotificationReceived() {
-        guard let handler = actionHandler else { return }
-        
-        let freshCart = handler.fetchCurrentCartSnapshot()
-        guard let topVC = handler.topVisibleViewController() else { return }
-        let isEligible = handler.isEligibleFloatingCartSource(topVC)
-        
-        if isEligible && freshCart.itemCount > 0 {
-            let effectiveSource: UIViewController = {
-                if topVC.responds(to: NSSelectorFromString("pp_isFloatingCartEligible")) {
-                    return topVC
-                }
-                var presenter = topVC.presentingViewController ?? topVC.parent
-                while let p = presenter {
-                    if p.responds(to: NSSelectorFromString("pp_isFloatingCartEligible")) {
-                        return p
-                    }
-                    presenter = p.presentingViewController ?? p.parent
-                }
-                return topVC
-            }()
-            
-            if self.activeSourceViewController?.value == nil {
-                self.activeSourceViewController = weak_ref(effectiveSource)
-            }
-            if self.cartOpenHandler == nil {
-                if effectiveSource.responds(to: NSSelectorFromString("pp_openCart")) {
-                    self.cartOpenHandler = { [weak effectiveSource] in
-                        effectiveSource?.perform(NSSelectorFromString("pp_openCart"))
-                    }
-                } else if effectiveSource.responds(to: NSSelectorFromString("onCartTapped")) {
-                    self.cartOpenHandler = { [weak effectiveSource] in
-                        effectiveSource?.perform(NSSelectorFromString("onCartTapped"))
-                    }
-                }
-            }
-            
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                cartState = PPCartFloatingBarState(
-                    itemCount: freshCart.itemCount,
-                    totalAmount: freshCart.totalAmount,
-                    isVisible: true,
-                    isCollapsed: cartState.isCollapsed
-                )
-                isDockHidden = true
-            }
-            PPHaptics.softImpact()
-            startCollapseTimer()
-            
-            handler.updateBottomNavigationClearance(computedBottomContentClearance)
-            handler.applyBottomSurface(for: effectiveSource, animated: true)
-        } else if !isEligible {
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                cartState = PPCartFloatingBarState(
-                    itemCount: freshCart.itemCount,
-                    totalAmount: freshCart.totalAmount,
-                    isVisible: false,
-                    isCollapsed: false
-                )
-                isDockHidden = false
-            }
-            handler.updateBottomNavigationClearance(computedBottomContentClearance)
-            handler.applyBottomSurface(for: topVC, animated: true)
-        } else {
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                cartState = PPCartFloatingBarState(
-                    itemCount: 0,
-                    totalAmount: 0.0,
-                    isVisible: false,
-                    isCollapsed: false
-                )
-                isDockHidden = false
-            }
-            handler.updateBottomNavigationClearance(computedBottomContentClearance)
-            handler.applyBottomSurface(for: topVC, animated: true)
-        }
-    }
-}
+        guard let handler = actionHandler,
+              let topVC = handler.topVisibleViewController() else { return }
 
-/// Utility weak reference box to prevent retain cycles with source UIViewControllers.
-private final class weak_ref<T: AnyObject> {
-    weak var value: T?
-    init(_ value: T?) { self.value = value }
+        // The surface coordinator already resolves the effective presenter,
+        // eligibility and the correct weak open handler, including on handoff.
+        let snapshot = handler.fetchCurrentCartSnapshot()
+        let eligible = handler.isEligibleFloatingCartSource(topVC)
+        let shouldPresent = eligible && snapshot.itemCount > 0
+        if !shouldPresent || activeSourceViewController === topVC {
+            let changed = presentCartSnapshot(
+                snapshot,
+                visible: shouldPresent && cartOpenHandler != nil,
+                animated: true
+            )
+            if changed {
+                handler.updateBottomNavigationClearance(computedBottomContentClearance)
+                refreshCartInsets()
+            }
+        }
+        if shouldPresent { PPHaptics.softImpact() }
+        handler.applyBottomSurface(for: topVC, animated: true)
+    }
 }

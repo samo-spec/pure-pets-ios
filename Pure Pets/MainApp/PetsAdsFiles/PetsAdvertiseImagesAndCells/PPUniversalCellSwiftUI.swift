@@ -3835,7 +3835,7 @@ private struct PPUniversalCardRenderer: View {
             horizontal: store.layout.isHorizontal && !dynamicTypeSize.isAccessibilitySize,
             mediaRatio: discoveryMediaRatio,
             minimumMediaHeight: discoveryMinimumMediaHeight,
-            fixedMediaHeight: isHomeFeedShelf ? homeMediaHeight + homeMediaCredit : nil
+            fixedMediaHeight: (isHomeFeedShelf || store.isNovaPresentation) ? homeMediaHeight + homeMediaCredit : nil
         ) {
             providerInsetDiscoveryMedia
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -4085,7 +4085,7 @@ private struct PPUniversalCardRenderer: View {
                 primaryAction
             }
         }
-        .frame(minHeight: isHomeFeedShelf ? homeCartActionHeight : (store.isHomePresentation ? 36 : 44))
+        .frame(minHeight: (isHomeFeedShelf || store.isNovaPresentation) ? homeCartActionHeight : (store.isHomePresentation ? 36 : 44))
     }
 
     /// The product information follows direction F (Cohesive Value Bar): identity
@@ -8721,6 +8721,105 @@ public final class PPUniversalCardHostingCell: UICollectionViewCell, UIContextMe
         let controller = UIHostingController(rootView: root)
         let size = controller.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
         let height = size.height.isFinite && size.height > 0 ? ceil(size.height) + 2 : 320
+        discoverySizingCache.setObject(NSNumber(value: Double(height)), forKey: key)
+        return height
+    }
+
+    /// Measures the exact Nova carousel card composition (home presentation +
+    /// Nova 2-line description + optional provider header + homeMediaHeight + CTA)
+    /// without starting network, artwork, favorite, or owner reads.
+    @objc(novaFittingHeightForViewModel:context:width:contentSizeCategory:)
+    public static func novaFittingHeight(
+        for viewModel: PPUniversalCellViewModel,
+        context: PPCellContext,
+        width: CGFloat,
+        contentSizeCategory: String
+    ) -> CGFloat {
+        let isAccessibility = serviceDynamicTypeSize(contentSizeCategory).isAccessibilitySize
+        guard width.isFinite, width > 32 else { return isAccessibility ? 472 : 338 }
+        if context == .forServices {
+            return serviceFittingHeight(
+                for: viewModel,
+                width: width,
+                contentSizeCategory: contentSizeCategory
+            )
+        }
+        let snapshot = PPUniversalLegacyCardSnapshot(
+            viewModel: viewModel,
+            delegate: nil,
+            context: context,
+            layoutMode: .cellLayoutModeMarket,
+            discountMode: .badge,
+            hideTopBadge: false,
+            showsSubtitle: true,
+            dataViewPresentation: false
+        )
+        let model = snapshot.model
+        let novaDescription = PPUniversalCellSwiftUIBridge.descriptionText(for: viewModel)
+        let showProviders = UserDefaults.standard.bool(forKey: "PPShowProductProviders")
+        let userShowProviders = UserDefaults.standard.object(forKey: "PPUserShowProductProviders") == nil
+            ? true
+            : UserDefaults.standard.bool(forKey: "PPUserShowProductProviders")
+        let isSold = (viewModel.modelObject as? PetAd)?.isSold ?? false
+        var keyParts: [String] = [
+            "nova-v1",
+            model.id,
+            String(describing: Int(round(width))),
+            contentSizeCategory,
+            String(PPUniversalCellSwiftUIBridge.isRightToLeft()),
+            String(describing: snapshot.context),
+            String(showProviders && userShowProviders),
+            model.title,
+            novaDescription ?? "",
+            model.subtitle ?? "",
+            String(describing: model.price),
+            String(describing: model.originalPrice),
+            model.priceText ?? "",
+            model.discountText ?? "",
+            model.variantInfoText ?? "",
+            model.availability?.text ?? "",
+            model.availability?.metaText ?? "",
+            String(describing: model.gender),
+            model.badgeText ?? "",
+            String(model.usesQuantityControl),
+            String(model.requiresVariantSelection),
+            String(model.isSkeleton),
+            String(isSold),
+        ]
+        let key = keyParts.map { "\($0.utf8.count):\($0)" }.joined() as NSString
+        if let cached = discoverySizingCache.object(forKey: key) {
+            return CGFloat(cached.doubleValue)
+        }
+
+        let resolvedLayout: PPUniversalCardLayout =
+            (snapshot.context == .adopt || snapshot.context == .vets) ? .pinterest : .market
+        let measurementStore = PPUniversalCardStore(
+            model: model,
+            context: snapshot.context,
+            layout: resolvedLayout,
+            discountStyle: snapshot.discountStyle,
+            palette: .purePets,
+            actions: .init(),
+            initialIsHomePresentation: true,
+            initialIsNovaPresentation: true,
+            initialNovaDescriptionText: novaDescription
+        )
+        measurementStore.viewModel = viewModel
+        let root = PPUniversalCardRenderer(
+            store: measurementStore,
+            usesIntrinsicDiscoveryHeight: true,
+            isMeasuring: true
+        )
+        .environment(\.dynamicTypeSize, serviceDynamicTypeSize(contentSizeCategory))
+        .environment(\.layoutDirection, measurementStore.isRightToLeft ? .rightToLeft : .leftToRight)
+        .fixedSize(horizontal: false, vertical: true)
+        .transaction { $0.disablesAnimations = true }
+
+        let controller = UIHostingController(rootView: root)
+        let size = controller.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+        let fallback: CGFloat = isAccessibility ? 472 : 338
+        // Add 4pt vertical buffer so discoveryCardLayout's pinned CTA never clips or scrolls unnecessarily.
+        let height = size.height.isFinite && size.height > 120 ? ceil(size.height) + 4 : fallback
         discoverySizingCache.setObject(NSNumber(value: Double(height)), forKey: key)
         return height
     }

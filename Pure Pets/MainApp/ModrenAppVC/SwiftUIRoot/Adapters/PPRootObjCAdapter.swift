@@ -138,9 +138,7 @@ public final class PPRootObjCAdapter: PPRootActionHandling {
         let total = PPRootLegacyAdapter.cartTotalAmount()
         return PPCartFloatingBarState(
             itemCount: count,
-            totalAmount: total,
-            isVisible: false, // isVisible is controlled explicitly by activateFloatingCart for eligible source VCs
-            isCollapsed: false
+            totalAmount: total
         )
     }
 

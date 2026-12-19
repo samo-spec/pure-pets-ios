@@ -844,19 +844,15 @@ static BOOL PPAppCheckErrorLooksLikeAppAttestFailure(NSError *error) {
 
 - (void)pp_resolveCurrentFCMTokenWithCompletion:(void (^)(NSString * _Nullable token))completion
 {
-    NSString *cached = PPAppDelegateTrimmedString([[NSUserDefaults standardUserDefaults] stringForKey:@"deviceToken"]);
-    if (cached.length == 0) {
-        cached = PPAppDelegateTrimmedString([FIRMessaging messaging].FCMToken);
-    }
-    if (cached.length > 0) {
-        [self pp_storeFCMTokenLocally:cached];
-        if (completion) completion(cached);
-        return;
-    }
-
+    // Always resolve the live Firebase Messaging token rather than returning a
+    // potentially stale NSUserDefaults entry ahead of the live APNs-bound token
+    // (matches Pro iOS pp_resolveNotificationRegistrationFCMTokenWithCompletion:).
     [[FIRMessaging messaging] tokenWithCompletion:^(NSString * _Nullable fcmToken, NSError * _Nullable error) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            NSString *trimmed = PPAppDelegateTrimmedString(fcmToken);
+            NSString *trimmed = error ? @"" : PPAppDelegateTrimmedString(fcmToken);
+            if (trimmed.length == 0) {
+                trimmed = PPAppDelegateTrimmedString([FIRMessaging messaging].FCMToken);
+            }
             if (trimmed.length > 0) {
                 [self pp_storeFCMTokenLocally:trimmed];
             } else if (error) {
@@ -1263,6 +1259,16 @@ static BOOL PPAppCheckErrorLooksLikeAppAttestFailure(NSError *error) {
                 NSString *osVersion = PPAppDelegateTrimmedString(UIDevice.currentDevice.systemVersion);
                 NSString *deviceModel = PPAppDelegateCurrentDeviceModel();
                 NSString *apnsTokenHex = PPAppDelegateTrimmedString(strongSelf.pp_apnsTokenHexString);
+#if !TARGET_OS_SIMULATOR
+                if (apnsTokenHex.length == 0) {
+                    strongSelf.notificationV2RegistrationNeedsForegroundRetry = YES;
+                    NSLog(@"PPLAB NotificationsV2 registration deferred | reason=%@ appId=%@ hasAPNS=no",
+                          safeReason.length > 0 ? safeReason : @"unknown",
+                          kPPNotificationV2UserAppID);
+                    [strongSelf pp_finishNotificationV2RegistrationCycle];
+                    return;
+                }
+#endif
                 NSArray<NSString *> *notificationScopes = @[@"customer.orders", @"customer.chat", @"customer.community", @"customer.marketing", @"customer.account", @"customer.manual"];
                 NSDictionary *capabilities = @{
                     @"customer": @YES,
@@ -1650,6 +1656,13 @@ fetchCompletionHandler:(void (^)(UIBackgroundFetchResult))completionHandler
                                   completion:^(BOOL didPresentInApp) {
         UNNotificationPresentationOptions options = UNNotificationPresentationOptionSound |
                                                    UNNotificationPresentationOptionBadge;
+        if (@available(iOS 14.0, *)) {
+            if (didPresentInApp) {
+                // Keep foreground order/system alerts in Notification Center so
+                // users do not lose status updates if they miss the in-app banner.
+                options |= UNNotificationPresentationOptionList;
+            }
+        }
         if (!didPresentInApp) {
             // The overlay is still primary. Only a canonical, identity-matched
             // non-chat event may use a single native visibility fallback.

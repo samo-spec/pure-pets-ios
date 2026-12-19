@@ -9,7 +9,7 @@ private final class PPMarketplaceSeamLifetime {
 }
 
 @available(iOS 15.0, *)
-private struct PPMarketplaceScrollActivityProbe: UIViewRepresentable {
+struct PPMarketplaceScrollActivityProbe: UIViewRepresentable {
     let onChange: (Bool) -> Void
 
     func makeUIView(context: Context) -> ProbeView {
@@ -1494,7 +1494,7 @@ private struct PPMarketplaceContent: View {
 /// when scrolling back up without triggering parent view invalidations.
 @available(iOS 15.0, *)
 @MainActor
-private final class PPMarketplaceCellRevealLedger {
+final class PPMarketplaceCellRevealLedger {
     private var activeWaveID: Int = -1
     private var revealedIDs: Set<String> = []
 
@@ -1703,7 +1703,7 @@ private struct PPMarketplaceCellEntranceModifier: ViewModifier {
 }
 
 @available(iOS 15.0, *)
-private extension View {
+extension View {
     func ppMarketplaceCellEntrance(
         recordID: String,
         ordinal: Int,

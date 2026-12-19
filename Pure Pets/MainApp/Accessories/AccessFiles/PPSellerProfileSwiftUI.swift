@@ -29,6 +29,28 @@ struct PPSellerProfileAlert: Identifiable {
     let messageKey: String
 }
 
+/// Stable, prepared inputs shared by masonry, card binding and prefetch.
+struct PPSellerProfileCatalogRecord: Identifiable {
+    let id: String
+    let item: PetAccessory
+    let viewModel: PPUniversalCellViewModel
+}
+
+struct PPSellerProfileCatalogSnapshot {
+    let revision = UUID()
+    let records: [PPSellerProfileCatalogRecord]
+
+    init(models: [PPUniversalCellViewModel] = []) {
+        var seen = Set<String>()
+        records = models.compactMap { model in
+            guard let item = model.modelObject as? PetAccessory,
+                  !item.accessoryID.isEmpty,
+                  seen.insert(item.accessoryID).inserted else { return nil }
+            return PPSellerProfileCatalogRecord(id: item.accessoryID, item: item, viewModel: model)
+        }
+    }
+}
+
 @MainActor
 final class PPSellerProfileStore: ObservableObject {
     enum ItemsPhase: Equatable {
@@ -39,7 +61,10 @@ final class PPSellerProfileStore: ObservableObject {
     }
 
     @Published private(set) var seller: UserModel?
-    @Published private(set) var items: [PetAccessory] = []
+    @Published private(set) var catalog = PPSellerProfileCatalogSnapshot()
+    @Published private(set) var isRefreshingItems = false
+    @Published private(set) var catalogRefreshFailed = false
+    @Published private(set) var catalogContextIdentity = UUID()
     @Published private(set) var itemsPhase: ItemsPhase = .empty
     @Published private(set) var ratingValue = 0.0
     @Published private(set) var reviewCount = 0
@@ -70,13 +95,16 @@ final class PPSellerProfileStore: ObservableObject {
     let cartState = PPSellerCartState()
     @Published private(set) var cartRevision = 0
     var legacyCartIdentity: Int { cartRevision }
-    @Published var bottomClearance: CGFloat = 0
+    @Published private(set) var bottomClearance: CGFloat = 0
 
     weak var presenter: UIViewController?
 
     private var categoryIdentifier: String?
     private var seededItems: [PetAccessory] = []
     private var itemsToken = UUID()
+    private var catalogRequest: PPProviderStorefrontCatalogRequest?
+    private var scrollInteractionActive = false
+    private var pendingCatalogModels: [PPUniversalCellViewModel]?
     private var ratingEligibilityUID = ""
     private var existingProviderRating = 0
     private var existingProviderReviewComment = ""
@@ -91,6 +119,7 @@ final class PPSellerProfileStore: ObservableObject {
     private var prefetchGeneration = 0
 
     deinit {
+        catalogRequest?.cancel()
         ratingListener?.remove()
         imagePrefetchTasks.values.forEach { $0.cancel() }
     }
@@ -265,6 +294,7 @@ final class PPSellerProfileStore: ObservableObject {
         let nextSellerID = PPProviderStorefrontDataBridge.sellerIdentifier(for: seller)
         let sellerChanged = nextSellerID != sellerID
         let categoryChanged = self.categoryIdentifier != categoryIdentifier
+        let seedsChanged = self.seededItems.map(\.accessoryID) != seededItems.map(\.accessoryID)
 
         self.seller = seller
         self.seededItems = seededItems
@@ -272,67 +302,111 @@ final class PPSellerProfileStore: ObservableObject {
 
         if sellerChanged || categoryChanged {
             resetRatingState()
-            items = []
+            catalogContextIdentity = UUID()
+            catalog = PPSellerProfileCatalogSnapshot()
             loadItems()
             startRatingListener()
             refreshRatingEligibility()
-        } else {
-            applySeededItems()
+        } else if seedsChanged && catalog.records.isEmpty {
+            loadItems()
         }
         refreshCartCount()
     }
 
+    private func publishCatalog(_ models: [PPUniversalCellViewModel]) {
+        cancelStorefrontPrefetch()
+        catalog = PPSellerProfileCatalogSnapshot(models: models)
+    }
+
     func loadItems() {
+        catalogRequest?.cancel()
+        pendingCatalogModels = nil
         cancelStorefrontPrefetch()
         let sellerID = sellerID
         let token = UUID()
         itemsToken = token
+        catalogRefreshFailed = false
 
         guard !sellerID.isEmpty else {
-            items = []
+            catalog = PPSellerProfileCatalogSnapshot()
             itemsPhase = .empty
+            isRefreshingItems = false
             return
         }
 
-        if seededItems.isEmpty {
-            itemsPhase = .loading
-        } else {
-            items = seededItems
-            itemsPhase = .loaded
-        }
+        isRefreshingItems = true
+        if catalog.records.isEmpty { itemsPhase = .loading }
 
-        PPProviderStorefrontDataBridge.fetchStorefrontItems(
+        catalogRequest = PPProviderStorefrontDataBridge.fetchStorefrontCatalog(
             ownerID: sellerID,
             categoryIdentifier: categoryIdentifier,
-            seededItems: (seededItems as NSArray) as! [PetAccessory]
-        ) { [weak self] items, error in
-            DispatchQueue.main.async {
+            seededItems: seededItems,
+            preview: { [weak self] models in
+                guard let self, self.itemsToken == token,
+                      self.catalog.records.isEmpty, !models.isEmpty else { return }
+                self.publishCatalog(models)
+                self.itemsPhase = .loaded
+            },
+            completion: { [weak self] models, error in
                 guard let self, self.itemsToken == token else { return }
-                self.items = items
-                if items.isEmpty {
-                    self.itemsPhase = error == nil ? .empty : .failed
+                self.catalogRequest = nil
+                if error != nil {
+                    self.isRefreshingItems = false
+                    // Keep a usable existing snapshot and expose retry separately.
+                    self.catalogRefreshFailed = !self.catalog.records.isEmpty
+                    self.itemsPhase = self.catalog.records.isEmpty ? .failed : .loaded
+                    return
+                }
+                if self.scrollInteractionActive && !self.catalog.records.isEmpty {
+                    // Preserve the seed/previous snapshot through a drag or
+                    // fling. Commit the prepared result as soon as scrolling settles.
+                    self.pendingCatalogModels = models
                 } else {
-                    self.itemsPhase = .loaded
+                    self.finishCatalogRefresh(models)
                 }
             }
+        )
+    }
+
+    private func finishCatalogRefresh(_ models: [PPUniversalCellViewModel]) {
+        publishCatalog(models)
+        itemsPhase = catalog.records.isEmpty ? .empty : .loaded
+        isRefreshingItems = false
+    }
+
+    func setStorefrontScrollActive(_ active: Bool) {
+        guard scrollInteractionActive != active else { return }
+        scrollInteractionActive = active
+        if !active, let pending = pendingCatalogModels {
+            pendingCatalogModels = nil
+            finishCatalogRefresh(pending)
         }
     }
 
     func retryItems() {
+        guard !isRefreshingItems else { return }
         loadItems()
+    }
+
+    func updateBottomClearance(_ value: CGFloat) {
+        // UIKit can call viewDidLayoutSubviews throughout a scroll. Publishing
+        // an unchanged inset would invalidate the complete SwiftUI catalog.
+        guard bottomClearance != value else { return }
+        bottomClearance = value
     }
 
     // Match Marketplace Data View's bounded, direction-aware image warm-up.
     // Catalogue fetching remains owned by PPProviderStorefrontDataBridge.
     func prefetchStorefrontImages(
-        after item: PetAccessory,
-        in displayedItems: [PetAccessory],
+        after ordinal: Int,
+        recordID: String,
+        in displayedRecords: [PPSellerProfileCatalogRecord],
+        catalogRevision: UUID,
         targetSize: CGSize
     ) {
-        guard itemsPhase == .loaded,
-              let ordinal = displayedItems.firstIndex(where: { $0.accessoryID == item.accessoryID }) else {
-            return
-        }
+        guard itemsPhase == .loaded, catalog.revision == catalogRevision,
+              displayedRecords.indices.contains(ordinal),
+              displayedRecords[ordinal].id == recordID else { return }
 
         let previousDirection = prefetchDirection
         let jump = lastPrefetchOrdinal.map { abs(ordinal - $0) > 8 } ?? false
@@ -346,19 +420,15 @@ final class PPSellerProfileStore: ObservableObject {
         }
 
         let generation = prefetchGeneration
-        let candidates = (1...6).compactMap { offset -> PetAccessory? in
+        let candidates = (1...6).compactMap { offset -> PPSellerProfileCatalogRecord? in
             let index = ordinal + offset * prefetchDirection
-            return displayedItems.indices.contains(index) ? displayedItems[index] : nil
+            return displayedRecords.indices.contains(index) ? displayedRecords[index] : nil
         }
         func key(for url: String) -> String {
             "\(url)|\(targetSize.width)|\(targetSize.height)"
         }
         let desired = Set(candidates.compactMap { candidate -> String? in
-            let model = PPUniversalCellViewModel(
-                model: candidate,
-                context: candidate.isFood ? .forFood : .forMarket
-            )
-            return model.imageURL.flatMap { $0.isEmpty ? nil : key(for: $0) }
+            candidate.viewModel.imageURL.flatMap { $0.isEmpty ? nil : key(for: $0) }
         })
 
         if previousDirection != prefetchDirection || jump {
@@ -372,11 +442,7 @@ final class PPSellerProfileStore: ObservableObject {
         prefetchFailures = prefetchFailures.filter { now.timeIntervalSince($0.value) < 15 }
         for candidate in candidates {
             guard prefetchTokens.count < 4 else { break }
-            let model = PPUniversalCellViewModel(
-                model: candidate,
-                context: candidate.isFood ? .forFood : .forMarket
-            )
-            guard let url = model.imageURL, !url.isEmpty else { continue }
+            guard let url = candidate.viewModel.imageURL, !url.isEmpty else { continue }
             let imageKey = key(for: url)
             guard !prefetchedImageKeys.contains(imageKey),
                   prefetchTokens[imageKey] == nil,
@@ -405,6 +471,12 @@ final class PPSellerProfileStore: ObservableObject {
                             }
                         } else {
                             self.prefetchFailures[imageKey] = Date()
+                            // Bound failure bookkeeping even during bursts of
+                            // malformed/expired image URLs in a large catalog.
+                            if self.prefetchFailures.count > 64,
+                               let oldest = self.prefetchFailures.min(by: { $0.value < $1.value })?.key {
+                                self.prefetchFailures.removeValue(forKey: oldest)
+                            }
                         }
                     }
                 }
@@ -543,11 +615,6 @@ final class PPSellerProfileStore: ObservableObject {
 
     private var isCurrentUserSeller: Bool {
         !currentUserID.isEmpty && currentUserID == sellerID
-    }
-
-    private func applySeededItems() {
-        items = seededItems
-        itemsPhase = seededItems.isEmpty ? .empty : .loaded
     }
 
     private func resetRatingState() {
@@ -695,7 +762,7 @@ private struct PPSellerProfileScreen: View {
     @State private var navigationFrame: CGRect = .zero
     @State private var expandedStory = false
     @State private var storyHeights: [Bool: CGFloat] = [:]
-    @State private var pinterestPartition = PPSellerProfilePinterestPartition()
+    @State private var catalogProjection = PPSellerProfileCatalogProjection()
     @State private var searchText = ""
     @FocusState private var searchFocused: Bool
 
@@ -703,20 +770,10 @@ private struct PPSellerProfileScreen: View {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private var visibleItems: [PetAccessory] {
-        guard !query.isEmpty else { return store.items }
-        // Search is explicitly scoped to the already-authorized catalog. It
-        // preserves source ordering, IDs, stock authority and card delegates.
-        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
-        return store.items.filter { item in
-            words.allSatisfy { item.name.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive], locale: locale) != nil }
-        }
-    }
-
     var body: some View {
         GeometryReader { viewport in
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: PPSpace.xl) {
+                LazyVStack(alignment: .leading, spacing: PPSpace.xl) {
                     storefrontIdentity
                     productsSection(width: min(viewport.size.width, 1080))
                 }
@@ -725,11 +782,18 @@ private struct PPSellerProfileScreen: View {
                 .padding(.bottom, max(PPSpace.xxxl, store.bottomClearance + PPSpace.xl))
                 .frame(maxWidth: 1080)
                 .frame(maxWidth: .infinity, alignment: .center)
+                .background {
+                    PPMarketplaceScrollActivityProbe(onChange: store.setStorefrontScrollActive)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
             }
             .coordinateSpace(name: "providerStorefrontScroll")
             .modifier(PPSellerKeyboardDismissal())
             .onPreferenceChange(PPSellerIdentityScrolledKey.self) { isScrolled in
-                guard compactIdentity != isScrolled else { return }
+                // A lazy hero may leave the hierarchy far below the fold.
+                // Only an actual measurement can change the pinned identity.
+                guard let isScrolled, compactIdentity != isScrolled else { return }
                 withAnimation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.88)) {
                     compactIdentity = isScrolled
                 }
@@ -748,7 +812,7 @@ private struct PPSellerProfileScreen: View {
                 .environment(\.locale, locale)
                 .environment(\.layoutDirection, layoutDirection)
         }
-        .onChange(of: store.sellerID) { _ in
+        .onChange(of: store.catalogContextIdentity) { _ in
             searchText = ""
             expandedStory = false
             compactIdentity = false
@@ -758,6 +822,7 @@ private struct PPSellerProfileScreen: View {
             store.cancelStorefrontPrefetch()
         }
         .onDisappear {
+            store.setStorefrontScrollActive(false)
             store.cancelStorefrontPrefetch()
         }
         .accessibilityIdentifier("sellerProfileSwiftUIScreen")
@@ -1077,7 +1142,7 @@ private struct PPSellerProfileScreen: View {
     }
 
     private func productsSection(width: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: PPSpace.base) {
+        LazyVStack(alignment: .leading, spacing: PPSpace.base) {
             HStack(alignment: .firstTextBaseline, spacing: PPSpace.md) {
                 Text(store.itemsTitle)
                     .font(.custom("Beiruti-Bold", size: 23, relativeTo: .title2))
@@ -1085,8 +1150,8 @@ private struct PPSellerProfileScreen: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                if !store.items.isEmpty {
-                    Text(isolated(number(store.items.count)))
+                if !store.catalog.records.isEmpty {
+                    Text(isolated(number(store.catalog.records.count)))
                         .font(.custom("Beiruti-Regular", size: 22, relativeTo: .title2))
                         .foregroundStyle(Color.ppTextSecondary)
                         .monospacedDigit()
@@ -1094,14 +1159,29 @@ private struct PPSellerProfileScreen: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
                         .modifier(PPStorefrontControlSurface())
-                        .accessibilityLabel(PPProviderStorefrontL10n.format("storefront_product_count_format", isolated(number(store.items.count))))
+                        .accessibilityLabel(PPProviderStorefrontL10n.format("storefront_product_count_format", isolated(number(store.catalog.records.count))))
                 }
             }
 
-            if !store.items.isEmpty {
+            if !store.catalog.records.isEmpty {
                 catalogSearch
             }
             catalogContent(width: width)
+            if store.itemsPhase == .loaded && store.isRefreshingItems {
+                ProgressView()
+                    .tint(Color.ppTextSecondary)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .accessibilityLabel(PPProviderStorefrontL10n.text("storefront_loading"))
+                    .transition(.opacity)
+            } else if store.catalogRefreshFailed {
+                PPSellerProfileItemsState(
+                    symbol: "wifi.exclamationmark",
+                    title: PPProviderStorefrontL10n.text("provider_storefront_error_message"),
+                    actionTitle: PPProviderStorefrontL10n.text("provider_retry"),
+                    action: store.retryItems
+                )
+                .transition(.opacity)
+            }
         }
     }
 
@@ -1171,8 +1251,8 @@ private struct PPSellerProfileScreen: View {
         case .empty:
             PPSellerProfileItemsState(symbol: "shippingbox", title: store.emptyItemsText, actionTitle: nil, action: nil)
         case .loaded:
-            let items = visibleItems
-            if items.isEmpty {
+            let records = catalogProjection.records(in: store.catalog, query: query, locale: locale)
+            if records.isEmpty {
                 PPSellerProfileItemsState(
                     symbol: "magnifyingglass",
                     title: PPProviderStorefrontL10n.text("storefront_search_empty"),
@@ -1181,7 +1261,7 @@ private struct PPSellerProfileScreen: View {
                 )
             } else {
                 if !query.isEmpty {
-                    Text(PPProviderStorefrontL10n.format("storefront_search_results_format", isolated(number(items.count))))
+                    Text(PPProviderStorefrontL10n.format("storefront_search_results_format", isolated(number(records.count))))
                         .font(.custom("Beiruti-Regular", size: 13, relativeTo: .caption))
                         .foregroundStyle(Color.ppTextSecondary)
                         .accessibilityIdentifier("storefront.searchResults")
@@ -1194,50 +1274,23 @@ private struct PPSellerProfileScreen: View {
                     floor((contentWidth - CGFloat(columnCount - 1) * spacing) / CGFloat(columnCount))
                 )
                 let thumbnailSize = marketplaceThumbnailSize(forCardWidth: columnWidth)
-                let columns = pinterestPartition.columns(
-                    items: items,
-                    count: columnCount,
-                    width: columnWidth,
-                    context: "\(store.sellerID)|\(query)|\(dynamicTypeSize)|\(locale.identifier)",
-                    height: { pinterestHeight(for: $0, width: columnWidth) }
+                PPSellerProfileProductGrid(
+                    records: records,
+                    revision: store.catalog.revision,
+                    context: "\(store.catalogContextIdentity)|\(query)|\(dynamicTypeSize)|\(locale.identifier)",
+                    columnCount: columnCount,
+                    columnWidth: columnWidth,
+                    thumbnailSize: thumbnailSize,
+                    spacing: spacing,
+                    accessibilitySize: dynamicTypeSize.isAccessibilitySize,
+                    isRightToLeft: layoutDirection == .rightToLeft,
+                    isSearching: !query.isEmpty,
+                    legacyCartIdentity: store.legacyCartIdentity,
+                    store: store,
+                    delegate: delegate
                 )
-
-                HStack(alignment: .top, spacing: spacing) {
-                    ForEach(columns.indices, id: \.self) { column in
-                        LazyVStack(spacing: PPMarketplaceContentGeometry.mosaicLineSpacing) {
-                            ForEach(columns[column]) { entry in
-                                let item = entry.item
-                                Group {
-                                    if #available(iOS 16.0, *) {
-                                        PPSellerProfileUniversalProductCard(
-                                            accessory: item,
-                                            delegate: delegate,
-                                            thumbnailSize: thumbnailSize
-                                        )
-                                    } else {
-                                        PPSellerProfileCompatibilityProductCard(
-                                            accessory: item,
-                                            onTap: { delegateItemTap(item) },
-                                            onAdd: { delegateQuantityChange(item, quantity: 1) }
-                                        )
-                                        .id(store.legacyCartIdentity)
-                                    }
-                                }
-                                .accessibilitySortPriority(-Double(entry.sourceIndex))
-                                .onAppear {
-                                    store.prefetchStorefrontImages(
-                                        after: item,
-                                        in: items,
-                                        targetSize: thumbnailSize
-                                    )
-                                }
-                            }
-                        }
-                        .frame(width: columnWidth, alignment: .top)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .contain)
+                .equatable()
+                .id(store.catalogContextIdentity)
             }
         }
     }
@@ -1257,40 +1310,17 @@ private struct PPSellerProfileScreen: View {
         return CGSize(width: dimension, height: dimension)
     }
 
-    private func pinterestHeight(for item: PetAccessory, width: CGFloat) -> CGFloat {
-        let model = PPUniversalCellViewModel(
-            model: item,
-            context: item.isFood ? .forFood : .forMarket
-        )
-        let ratio = model.preferredAspectRatio.isFinite && model.preferredAspectRatio > 0
-            ? min(max(model.preferredAspectRatio, 0.84), 1.20)
-            : 0.90
-        let charsPerLine = max(10, Int(width / (dynamicTypeSize.isAccessibilitySize ? 12 : 8)))
-        let titleLines = max(1, (item.name.count + charsPerLine - 1) / charsPerLine)
-        let lines = dynamicTypeSize.isAccessibilitySize ? titleLines : min(2, titleLines)
-        // Packing is an estimate only; the Universal Cell keeps its own
-        // intrinsic height and is never constrained to this estimate.
-        return width * ratio + (dynamicTypeSize.isAccessibilitySize ? 280 : 132)
-            + CGFloat(lines) * (dynamicTypeSize.isAccessibilitySize ? 32 : 22)
-    }
-
     private func number(_ value: Int) -> String { value.formatted(.number.locale(locale)) }
     private func isolated(_ value: String) -> String { "\u{2068}\(value)\u{2069}" }
 
-    private func delegateItemTap(_ item: PetAccessory) {
-        let model = PPUniversalCellViewModel(model: item, context: item.isFood ? .forFood : .forMarket)
-        delegate?.ppUniversalCell_tapCard?(model)
-    }
 
-    private func delegateQuantityChange(_ item: PetAccessory, quantity: Int) {
-        let model = PPUniversalCellViewModel(model: item, context: item.isFood ? .forFood : .forMarket)
-        delegate?.ppUniversalCell_changeQuantity?(model, quantity: quantity)
-    }
 }
 
 private struct PPSellerIdentityScrolledKey: PreferenceKey {
-    static var defaultValue = false
-    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+    static var defaultValue: Bool? = nil
+    static func reduce(value: inout Bool?, nextValue: () -> Bool?) {
+        if let next = nextValue() { value = next }
+    }
 }
 
 private struct PPSellerNavigationFrameKey: PreferenceKey {
@@ -1466,58 +1496,69 @@ private struct PPSellerProfileScaleButtonStyle: ButtonStyle {
     }
 }
 
-private struct PPSellerProfilePinterestItem: Identifiable {
-    let item: PetAccessory
-    let sourceIndex: Int
-    var id: String { item.accessoryID }
+/// Avoid filtering the full catalog again for hero, inset or cart updates.
+private final class PPSellerProfileCatalogProjection {
+    private var revision: UUID?
+    private var context = ""
+    private var cached: [PPSellerProfileCatalogRecord] = []
+
+    func records(in snapshot: PPSellerProfileCatalogSnapshot, query: String, locale: Locale) -> [PPSellerProfileCatalogRecord] {
+        let key = "\(locale.identifier)|\(query)"
+        if revision == snapshot.revision, context == key { return cached }
+        revision = snapshot.revision
+        context = key
+        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        cached = words.isEmpty ? snapshot.records : snapshot.records.filter { record in
+            words.allSatisfy { record.item.name.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive], locale: locale) != nil }
+        }
+        return cached
+    }
 }
 
-/// Keeps storefront masonry deterministic across SwiftUI updates.
-/// Existing items retain their column when catalogue records are appended.
+private struct PPSellerProfilePinterestItem: Identifiable {
+    let record: PPSellerProfileCatalogRecord
+    let sourceIndex: Int
+    var id: String { record.id }
+}
+
+/// Cached masonry, invalidated only by a catalog or geometry change.
 private final class PPSellerProfilePinterestPartition {
     private var geometryKey = ""
-    private var itemIDs: [String] = []
-    private var itemObjects: [ObjectIdentifier] = []
+    private var revision: UUID?
+    private var recordIDs: [String] = []
     private var assignments: [String: Int] = [:]
     private var cachedColumns: [[PPSellerProfilePinterestItem]] = []
 
     func columns(
-        items: [PetAccessory],
+        records: [PPSellerProfileCatalogRecord],
+        revision: UUID,
         count: Int,
         width: CGFloat,
         context: String,
-        height: (PetAccessory) -> CGFloat
+        height: (PPSellerProfileCatalogRecord) -> CGFloat
     ) -> [[PPSellerProfilePinterestItem]] {
         let key = "\(count)|\(width)|\(context)"
-        let incomingIDs = items.map(\.accessoryID)
-        let incomingObjects = items.map { ObjectIdentifier($0) }
-        if geometryKey == key, itemIDs == incomingIDs, itemObjects == incomingObjects {
-            return cachedColumns
-        }
-
-        let extendsCurrentItems = incomingIDs.count >= itemIDs.count &&
-            Array(incomingIDs.prefix(itemIDs.count)) == itemIDs
-        if geometryKey != key || !extendsCurrentItems {
+        if geometryKey == key, self.revision == revision { return cachedColumns }
+        let incomingIDs = records.map(\.id)
+        let extendsCurrentRecords = incomingIDs.count >= recordIDs.count &&
+            incomingIDs.prefix(recordIDs.count).elementsEqual(recordIDs)
+        if geometryKey != key || !extendsCurrentRecords {
             assignments.removeAll(keepingCapacity: true)
         }
         geometryKey = key
-        itemIDs = incomingIDs
-        itemObjects = incomingObjects
-
-        var columns = Array(repeating: [PPSellerProfilePinterestItem](), count: max(1, count))
-        var heights = Array(repeating: CGFloat.zero, count: max(1, count))
-        for (sourceIndex, item) in items.enumerated() {
-            let proposedHeight = height(item)
-            let safeHeight = proposedHeight.isFinite && proposedHeight > 0
-                ? proposedHeight
-                : width + 160
-            let column = assignments[item.accessoryID] ?? (heights.indices.min {
+        self.revision = revision
+        recordIDs = incomingIDs
+        let columnCount = max(1, count)
+        var columns = Array(repeating: [PPSellerProfilePinterestItem](), count: columnCount)
+        var heights = Array(repeating: CGFloat.zero, count: columnCount)
+        for (sourceIndex, record) in records.enumerated() {
+            let estimate = height(record)
+            let safeHeight = estimate.isFinite && estimate > 0 ? estimate : width + 160
+            let column = assignments[record.id] ?? (heights.indices.min {
                 heights[$0] == heights[$1] ? $0 < $1 : heights[$0] < heights[$1]
             } ?? 0)
-            assignments[item.accessoryID] = column
-            columns[column].append(
-                PPSellerProfilePinterestItem(item: item, sourceIndex: sourceIndex)
-            )
+            assignments[record.id] = column
+            columns[column].append(PPSellerProfilePinterestItem(record: record, sourceIndex: sourceIndex))
             heights[column] += safeHeight + PPMarketplaceContentGeometry.mosaicLineSpacing
         }
         cachedColumns = columns
@@ -1525,7 +1566,117 @@ private final class PPSellerProfilePinterestPartition {
     }
 }
 
+/// Like Data View, lazy cards receive a prepared record and a stable ordinal.
+/// Equatable isolation prevents the hero and pinned controls from rebinding the grid.
+private struct PPSellerProfileProductGrid: View, Equatable {
+    let records: [PPSellerProfileCatalogRecord]
+    let revision: UUID
+    let context: String
+    let columnCount: Int
+    let columnWidth: CGFloat
+    let thumbnailSize: CGSize
+    let spacing: CGFloat
+    let accessibilitySize: Bool
+    let isRightToLeft: Bool
+    let isSearching: Bool
+    let legacyCartIdentity: Int
+    let store: PPSellerProfileStore
+    let delegate: PPUniversalCellDelegate?
+
+    @State private var partition = PPSellerProfilePinterestPartition()
+    @State private var revealLedger = PPMarketplaceCellRevealLedger()
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.revision == rhs.revision &&
+        lhs.context == rhs.context &&
+        lhs.columnCount == rhs.columnCount &&
+        lhs.columnWidth == rhs.columnWidth &&
+        lhs.thumbnailSize == rhs.thumbnailSize &&
+        lhs.spacing == rhs.spacing &&
+        lhs.accessibilitySize == rhs.accessibilitySize &&
+        lhs.isRightToLeft == rhs.isRightToLeft &&
+        lhs.isSearching == rhs.isSearching &&
+        lhs.legacyCartIdentity == rhs.legacyCartIdentity &&
+        lhs.store === rhs.store &&
+        (lhs.delegate as AnyObject?) === (rhs.delegate as AnyObject?)
+    }
+
+    var body: some View {
+        let columns = partition.columns(
+            records: records,
+            revision: revision,
+            count: columnCount,
+            width: columnWidth,
+            context: context,
+            height: height
+        )
+        HStack(alignment: .top, spacing: spacing) {
+            ForEach(columns.indices, id: \.self) { column in
+                LazyVStack(spacing: PPMarketplaceContentGeometry.mosaicLineSpacing) {
+                    ForEach(columns[column]) { entry in
+                        card(entry.record)
+                            .ppMarketplaceCellEntrance(
+                                recordID: entry.id,
+                                ordinal: entry.sourceIndex,
+                                columnCount: columnCount,
+                                waveID: 0,
+                                intent: isSearching ? .refinement : .initial,
+                                isRightToLeft: isRightToLeft,
+                                initialLeadIn: 0,
+                                ledger: revealLedger
+                            )
+                            .accessibilitySortPriority(-Double(entry.sourceIndex))
+                            .onAppear {
+                                store.prefetchStorefrontImages(
+                                    after: entry.sourceIndex,
+                                    recordID: entry.id,
+                                    in: records,
+                                    catalogRevision: revision,
+                                    targetSize: thumbnailSize
+                                )
+                            }
+                    }
+                }
+                .frame(width: columnWidth, alignment: .top)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private func card(_ record: PPSellerProfileCatalogRecord) -> some View {
+        if #available(iOS 16.0, *) {
+            PPSellerProfileUniversalProductCard(
+                viewModel: record.viewModel,
+                delegate: delegate,
+                thumbnailSize: thumbnailSize
+            )
+        } else {
+            PPSellerProfileCompatibilityProductCard(
+                accessory: record.item,
+                onTap: { delegate?.ppUniversalCell_tapCard?(record.viewModel) },
+                onAdd: { delegate?.ppUniversalCell_changeQuantity?(record.viewModel, quantity: 1) }
+            )
+            .id(legacyCartIdentity)
+        }
+    }
+
+    private func height(_ record: PPSellerProfileCatalogRecord) -> CGFloat {
+        let ratio = record.viewModel.preferredAspectRatio
+        let safeRatio = ratio.isFinite && ratio > 0 ? min(max(ratio, 0.84), 1.20) : 0.90
+        let charsPerLine = max(10, Int(columnWidth / (accessibilitySize ? 12 : 8)))
+        let titleLines = max(1, (record.item.name.count + charsPerLine - 1) / charsPerLine)
+        let lines = accessibilitySize ? titleLines : min(2, titleLines)
+        return columnWidth * safeRatio + (accessibilitySize ? 280 : 132)
+            + CGFloat(lines) * (accessibilitySize ? 32 : 22)
+    }
+}
+
 private struct PPSellerProfileItemsState: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
+    @State private var appeared = false
     let symbol: String
     let title: String
     let actionTitle: String?
@@ -1553,6 +1704,13 @@ private struct PPSellerProfileItemsState: View {
         .padding(PPSpace.xl)
         .frame(maxWidth: .infinity, minHeight: 170)
         .accessibilityElement(children: .contain)
+        .opacity(reduceMotion || voiceOverEnabled || switchControlEnabled || appeared ? 1 : 0)
+        .onAppear {
+            guard !appeared else { return }
+            withAnimation(reduceMotion || voiceOverEnabled || switchControlEnabled ? nil : .easeOut(duration: 0.18)) {
+                appeared = true
+            }
+        }
     }
 }
 
@@ -1563,9 +1721,9 @@ private struct PPSellerProfileUniversalProductCard: View {
     private let delegate: PPUniversalCellDelegate?
     private let thumbnailSize: CGSize
 
-    init(accessory: PetAccessory, delegate: PPUniversalCellDelegate?, thumbnailSize: CGSize) {
-        context = accessory.isFood ? .forFood : .forMarket
-        viewModel = PPUniversalCellViewModel(model: accessory, context: context)
+    init(viewModel: PPUniversalCellViewModel, delegate: PPUniversalCellDelegate?, thumbnailSize: CGSize) {
+        context = viewModel.modelContext
+        self.viewModel = viewModel
         self.delegate = delegate
         self.thumbnailSize = thumbnailSize
     }
@@ -1775,8 +1933,32 @@ private struct PPSellerProfileRatingSheet: View {
 }
 
 @MainActor
+private final class PPSellerProfileCardDelegate: NSObject, PPUniversalCellDelegate {
+    weak var owner: PPSellerProfileViewController?
+
+    init(owner: PPSellerProfileViewController) {
+        self.owner = owner
+        super.init()
+    }
+
+    func ppUniversalCell_tapCard(_ model: PPUniversalCellViewModel) {
+        owner?.ppUniversalCell_tapCard(model)
+    }
+
+    func ppUniversalCell_changeQuantity(_ model: PPUniversalCellViewModel, quantity: Int) {
+        owner?.ppUniversalCell_changeQuantity(model, quantity: quantity)
+    }
+
+    @objc(PPUniversalCell_commitQuantity:quantity:completion:)
+    func ppCommitQuantity(_ model: PPUniversalCellViewModel, quantity: Int, completion: @escaping PPUniversalCartCompletion) {
+        guard let owner else { completion(false, true); return }
+        owner.ppCommitQuantity(model, quantity: quantity, completion: completion)
+    }
+}
+
+@MainActor
 @objc(SellerProfileVC)
-public class PPSellerProfileViewController: UIViewController, PPUniversalCellDelegate {
+public class PPSellerProfileViewController: UIViewController, PPUniversalCellDelegate, PPCartBarInsetUpdating {
     @objc public var seller: UserModel? {
         didSet { configureStoreIfNeeded() }
     }
@@ -1793,6 +1975,7 @@ public class PPSellerProfileViewController: UIViewController, PPUniversalCellDel
     @objc public weak var parentVC: UIViewController?
 
     private let store = PPSellerProfileStore()
+    private lazy var cardDelegate = PPSellerProfileCardDelegate(owner: self)
     private var hostingController: UIHostingController<AnyView>?
     private var inheritedNavigationBarHidden: Bool?
     private var inheritedInteractivePopGestureEnabled: Bool?
@@ -1910,7 +2093,7 @@ public class PPSellerProfileViewController: UIViewController, PPUniversalCellDel
 
     @objc(pp_updateBottomNavigationInsetsIfNeeded)
     public func pp_updateBottomNavigationInsetsIfNeeded() {
-        store.bottomClearance = floatingCartClearance()
+        store.updateBottomClearance(floatingCartClearance())
     }
 
     @objc(updateCollectionContentInset)
@@ -1989,7 +2172,7 @@ public class PPSellerProfileViewController: UIViewController, PPUniversalCellDel
                 onCart: { [weak self] in self?.pp_openCart() },
                 onMessage: { [weak self] in self?.openMessage() },
                 onRate: { [weak self] in self?.store.requestRating() },
-                delegate: self
+                delegate: cardDelegate
             )
             .environment(\.locale, Locale(identifier: languageCode))
             .environment(
@@ -2025,6 +2208,12 @@ public class PPSellerProfileViewController: UIViewController, PPUniversalCellDel
         guard let tabBarController,
               !view.bounds.isEmpty else {
             return 0
+        }
+
+        // The SwiftUI cart is independent of the Nova/Command Deck anchor.
+        // Its clearance is already measured above the bottom safe-area guide.
+        if let root = tabBarController as? PPRootTabBarController {
+            return root.pp_currentBottomNavigationContentClearance()
         }
 
         var bottomNavigationView: UIView?

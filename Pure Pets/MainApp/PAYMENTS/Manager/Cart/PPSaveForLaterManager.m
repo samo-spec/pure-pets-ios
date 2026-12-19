@@ -11,8 +11,36 @@
 static NSString * const PPSaveForLaterUpdatedNotification = @"PPSaveForLaterUpdatedNotification";
 static NSString * const PPSaveForLaterErrorDomain = @"com.purepets.savedForLater";
 
+static NSString *PPSaveForLaterSafeString(id value) {
+    if ([value isKindOfClass:[NSString class]]) {
+        return (NSString *)value;
+    }
+    if ([value isKindOfClass:[NSNumber class]]) {
+        return [(NSNumber *)value stringValue];
+    }
+    return @"";
+}
+
+static double PPSaveForLaterSafeDouble(id value) {
+    if (value == nil || [value isKindOfClass:[NSNull class]] ||
+        ![value respondsToSelector:@selector(doubleValue)]) {
+        return 0.0;
+    }
+    double parsed = [value doubleValue];
+    return isfinite(parsed) && parsed >= 0.0 ? parsed : 0.0;
+}
+
+static NSInteger PPSaveForLaterSafeQuantity(id value) {
+    if (value == nil || [value isKindOfClass:[NSNull class]] ||
+        ![value respondsToSelector:@selector(integerValue)]) {
+        return 1;
+    }
+    return MAX(1, [value integerValue]);
+}
+
 static NSInteger PPSaveForLaterStockQuantityFromValue(id value) {
-    if ([value respondsToSelector:@selector(integerValue)]) {
+    if (value != nil && ![value isKindOfClass:[NSNull class]] &&
+        [value respondsToSelector:@selector(integerValue)]) {
         NSInteger rawStock = [value integerValue];
         return rawStock == NSNotFound ? NSNotFound : MAX(0, rawStock);
     }
@@ -335,16 +363,18 @@ static NSString * const kPPUserFullWidthCellInSavedForLaterKey = @"userFullWidth
     [_items removeAllObjects];
     for (NSDictionary *dict in array) {
         if (![dict isKindOfClass:[NSDictionary class]]) continue;
+        NSString *itemID = PPSaveForLaterSafeString(dict[@"itemID"]);
+        if (itemID.length == 0) continue;
         CartItem *item = [[CartItem alloc] init];
-        item.itemID = dict[@"itemID"];
-        item.name = dict[@"name"];
-        item.price = [dict[@"price"] doubleValue];
-        item.originalPrice = [dict[@"originalPrice"] doubleValue];
-        item.imageURL = dict[@"imageURL"];
-        item.providerID = dict[@"providerID"];
-        item.type = [dict[@"type"] isKindOfClass:NSString.class] ? dict[@"type"] : @"";
+        item.itemID = itemID;
+        item.name = PPSaveForLaterSafeString(dict[@"name"]);
+        item.price = PPSaveForLaterSafeDouble(dict[@"price"]);
+        item.originalPrice = PPSaveForLaterSafeDouble(dict[@"originalPrice"]);
+        item.imageURL = PPSaveForLaterSafeString(dict[@"imageURL"]);
+        item.providerID = PPSaveForLaterSafeString(dict[@"providerID"]);
+        item.type = PPSaveForLaterSafeString(dict[@"type"]);
         item.stockQuantity = PPSaveForLaterStockQuantityFromValue(dict[@"stockQuantity"]);
-        item.quantity = MAX(1, [dict[@"quantity"] integerValue]);
+        item.quantity = PPSaveForLaterSafeQuantity(dict[@"quantity"]);
         [_items addObject:item];
     }
     [self postSavedForLaterUpdatedNotification];
@@ -354,18 +384,24 @@ static NSString * const kPPUserFullWidthCellInSavedForLaterKey = @"userFullWidth
     if (userID.length == 0) return;
     NSString *userKey = [NSString stringWithFormat:@"PPSaveForLaterItemsKey_%@", userID];
     NSMutableArray *serialized = [NSMutableArray array];
-    for (CartItem *item in _items) {
+    for (CartItem *item in [_items copy]) {
+        if (![item isKindOfClass:[CartItem class]]) continue;
+        NSString *safeItemID = PPSaveForLaterSafeString(item.itemID);
+        if (safeItemID.length == 0) continue;
+        double safePrice = isfinite(item.price) && item.price >= 0.0 ? item.price : 0.0;
+        double safeOriginalPrice = isfinite(item.originalPrice) && item.originalPrice >= 0.0 ? item.originalPrice : safePrice;
         NSMutableDictionary *dict = [@{
-            @"itemID": item.itemID ?: @"",
-            @"name": item.name ?: @"",
-            @"price": @(item.price),
-            @"originalPrice": @(item.originalPrice),
-            @"imageURL": item.imageURL ?: @"",
-            @"providerID": item.providerID ?: @"",
-            @"quantity": @(item.quantity)
+            @"itemID": safeItemID,
+            @"name": PPSaveForLaterSafeString(item.name),
+            @"price": @(safePrice),
+            @"originalPrice": @(safeOriginalPrice),
+            @"imageURL": PPSaveForLaterSafeString(item.imageURL),
+            @"providerID": PPSaveForLaterSafeString(item.providerID),
+            @"quantity": @(MAX(1, item.quantity))
         } mutableCopy];
-        if (item.type.length > 0) {
-            dict[@"type"] = item.type;
+        NSString *safeType = PPSaveForLaterSafeString(item.type);
+        if (safeType.length > 0) {
+            dict[@"type"] = safeType;
         }
         if (item.stockQuantity != NSNotFound) {
             dict[@"stockQuantity"] = @(MAX(0, item.stockQuantity));
@@ -408,22 +444,29 @@ static NSString * const kPPUserFullWidthCellInSavedForLaterKey = @"userFullWidth
         
         NSMutableArray<CartItem *> *remoteItems = [NSMutableArray array];
         for (FIRDocumentSnapshot *doc in snapshot.documents) {
+            if (doc.documentID.length == 0) continue;
             CartItem *item = [[CartItem alloc] init];
             item.itemID = doc.documentID;
-            item.name = doc[@"name"] ?: @"";
-            item.price = [doc[@"price"] doubleValue];
-            item.originalPrice = [doc[@"originalPrice"] doubleValue];
-            item.imageURL = doc[@"imageURL"] ?: @"";
-            item.providerID = doc[@"providerID"] ?: @"";
-            item.type = [doc[@"type"] isKindOfClass:NSString.class] ? doc[@"type"] : @"";
+            item.name = PPSaveForLaterSafeString(doc[@"name"]);
+            item.price = PPSaveForLaterSafeDouble(doc[@"price"]);
+            item.originalPrice = PPSaveForLaterSafeDouble(doc[@"originalPrice"]);
+            item.imageURL = PPSaveForLaterSafeString(doc[@"imageURL"]);
+            item.providerID = PPSaveForLaterSafeString(doc[@"providerID"]);
+            item.type = PPSaveForLaterSafeString(doc[@"type"]);
             item.stockQuantity = PPSaveForLaterStockQuantityFromValue(doc[@"stockQuantity"]);
-            item.quantity = MAX(1, [doc[@"quantity"] integerValue]);
+            item.quantity = PPSaveForLaterSafeQuantity(doc[@"quantity"]);
             [remoteItems addObject:item];
         }
         
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (strongSelf) {
-            [strongSelf updateLocalItems:remoteItems forUser:userID];
+            if ([NSThread isMainThread]) {
+                [strongSelf updateLocalItems:remoteItems forUser:userID];
+            } else {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [strongSelf updateLocalItems:remoteItems forUser:userID];
+                });
+            }
         }
     }];
 }
