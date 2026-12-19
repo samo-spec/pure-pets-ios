@@ -759,6 +759,9 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 @property (nonatomic, strong) PPBackgroundView *ambientBackgroundView;
 @property (nonatomic, strong) UIView *novaHeaderView;
 @property (nonatomic, strong) UIView *novaHeaderChromeView;
+@property (nonatomic, strong) CAGradientLayer *novaHeaderTopDeckTintLayer;
+@property (nonatomic, strong) UIView *headerThinkingRibbonView;
+@property (nonatomic, strong) CAGradientLayer *headerThinkingRibbonLayer;
 @property (nonatomic, strong) CAShapeLayer *novaHeaderLiquidBorderLayer;
 @property (nonatomic, strong) CAShapeLayer *novaHeaderLiquidHighlightLayer;
 @property (nonatomic, copy) NSArray<UIView *> *novaHeaderMotionDots;
@@ -1232,8 +1235,10 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
         self.pendingNovaScrollToBottomBlock = nil;
     }
     [self.statusDot.layer removeAllAnimations];
+    [self.headerBrandHaloView.layer removeAllAnimations];
     [self.headerBrandRingView.layer removeAllAnimations];
     [self.headerBrandMarkView.layer removeAllAnimations];
+    [self.headerThinkingRibbonLayer removeAllAnimations];
     [self.novaHeaderLiquidBorderLayer removeAllAnimations];
     [self.novaHeaderLiquidHighlightLayer removeAllAnimations];
     [self.emptyStatePulseView.layer removeAllAnimations];
@@ -4979,53 +4984,91 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
                                              surface:surface
                                          primaryText:primaryText
                                        secondaryText:secondaryText];
+    BOOL darkMode = NO;
+    BOOL increasedContrast = NO;
+    if (@available(iOS 13.0, *)) {
+        darkMode = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+        increasedContrast = self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh;
+    }
+    BOOL reduceTransparency = UIAccessibilityIsReduceTransparencyEnabled();
+
+    // Full-bleed Pure Pets Top Deck canopy (matching PPMarketplaceTopDeckBackground).
     if ([self.novaHeaderChromeView isKindOfClass:UIVisualEffectView.class]) {
-        ((UIVisualEffectView *)self.novaHeaderChromeView).effect = [UIBlurEffect effectWithStyle:[self pp_novaHeaderGlassBlurStyle]];
+        ((UIVisualEffectView *)self.novaHeaderChromeView).effect = nil;
     }
     self.novaHeaderChromeView.alpha = 1.0;
-    self.novaHeaderChromeView.backgroundColor = PPNovaDynamicColor([surface colorWithAlphaComponent:0.42],
-                                                                   [surface colorWithAlphaComponent:0.34]);
-    UIColor *chromeBorder = PPNovaDynamicColor([UIColor.whiteColor colorWithAlphaComponent:0.66],
-                                               [UIColor.whiteColor colorWithAlphaComponent:0.22]);
-    if (@available(iOS 13.0, *)) {
-        chromeBorder = [chromeBorder resolvedColorWithTraitCollection:self.traitCollection];
-    }
-    self.novaHeaderChromeView.layer.borderColor = chromeBorder.CGColor;
+    self.novaHeaderChromeView.backgroundColor = [UIColor ppSurface];
+    self.novaHeaderChromeView.layer.borderWidth = 0.0;
+    self.novaHeaderChromeView.layer.borderColor = UIColor.clearColor.CGColor;
 
-    [self pp_installNovaHeaderLiquidBorderIfNeeded];
-    UIColor *liquidBorder = PPNovaDynamicColor([UIColor.whiteColor colorWithAlphaComponent:0.56],
-                                               [UIColor.whiteColor colorWithAlphaComponent:0.20]);
-    UIColor *liquidHighlight = PPNovaDynamicColor([brand colorWithAlphaComponent:0.36],
-                                                  [UIColor.whiteColor colorWithAlphaComponent:0.42]);
-    if (@available(iOS 13.0, *)) {
-        liquidBorder = [liquidBorder resolvedColorWithTraitCollection:self.traitCollection];
-        liquidHighlight = [liquidHighlight resolvedColorWithTraitCollection:self.traitCollection];
+    if (self.novaHeaderTopDeckTintLayer) {
+        BOOL rtl = Language.isRTL;
+        self.novaHeaderTopDeckTintLayer.startPoint = rtl ? CGPointMake(1.0, 0.5) : CGPointMake(0.0, 0.5);
+        self.novaHeaderTopDeckTintLayer.endPoint = rtl ? CGPointMake(0.0, 0.5) : CGPointMake(1.0, 0.5);
+        if (reduceTransparency || increasedContrast) {
+            self.novaHeaderTopDeckTintLayer.hidden = YES;
+        } else {
+            self.novaHeaderTopDeckTintLayer.hidden = NO;
+            UIColor *leadingTint = [self pp_resolvedNovaLayerColor:[brand colorWithAlphaComponent:(darkMode ? 0.13 : 0.07)]];
+            UIColor *midTint = [self pp_resolvedNovaLayerColor:[brand colorWithAlphaComponent:(darkMode ? 0.05 : 0.024)]];
+            UIColor *clearTint = [self pp_resolvedNovaLayerColor:[brand colorWithAlphaComponent:0.0]];
+            self.novaHeaderTopDeckTintLayer.colors = @[
+                (__bridge id)leadingTint.CGColor,
+                (__bridge id)midTint.CGColor,
+                (__bridge id)clearTint.CGColor
+            ];
+            self.novaHeaderTopDeckTintLayer.locations = @[@(0.0), @(0.48), @(1.0)];
+        }
     }
-    self.novaHeaderLiquidBorderLayer.strokeColor = liquidBorder.CGColor;
-    self.novaHeaderLiquidHighlightLayer.strokeColor = liquidHighlight.CGColor;
-    self.novaHeaderLiquidHighlightLayer.shadowColor = liquidHighlight.CGColor;
-    self.headerHairlineHost.backgroundColor = PPNovaDynamicColor([UIColor.whiteColor colorWithAlphaComponent:0.20],
-                                                                 [UIColor.whiteColor colorWithAlphaComponent:0.07]);
-    self.headerBrandHaloView.backgroundColor = PPNovaDynamicColor([AppBackgroundClr colorWithAlphaComponent:0.10],
-                                                                  [AppForgroundColr colorWithAlphaComponent:0.18]);
+
+    self.novaHeaderLiquidBorderLayer.hidden = YES;
+    self.novaHeaderLiquidHighlightLayer.hidden = YES;
+
+    UIColor *separatorColor = increasedContrast
+        ? [UIColor ppTextPrimary]
+        : [[UIColor ppSeparator] colorWithAlphaComponent:(darkMode ? 0.78 : 0.68)];
+    self.headerHairlineHost.hidden = NO;
+    self.headerHairlineHost.backgroundColor = separatorColor;
+
+    if (self.headerThinkingRibbonLayer) {
+        UIColor *iris = darkMode
+            ? [UIColor colorWithRed:0.65 green:0.55 blue:0.98 alpha:1.0]
+            : [UIColor colorWithRed:0.46 green:0.35 blue:0.84 alpha:1.0];
+        UIColor *edge = [self pp_resolvedNovaLayerColor:[brand colorWithAlphaComponent:0.0]];
+        UIColor *mid = [self pp_resolvedNovaLayerColor:[brand colorWithAlphaComponent:0.78]];
+        UIColor *peak = [self pp_resolvedNovaLayerColor:iris];
+        self.headerThinkingRibbonLayer.colors = @[
+            (__bridge id)edge.CGColor,
+            (__bridge id)mid.CGColor,
+            (__bridge id)peak.CGColor,
+            (__bridge id)mid.CGColor,
+            (__bridge id)edge.CGColor
+        ];
+    }
+
+    self.headerBrandHaloView.backgroundColor = [brand colorWithAlphaComponent:(darkMode ? 0.24 : 0.16)];
     self.headerBrandHaloView.layer.shadowColor = brand.CGColor;
+    self.headerBrandHaloView.hidden = !self.novaHeaderThinkingAnimationVisible;
+    self.headerBrandRingView.backgroundColor = UIColor.clearColor;
+    self.headerBrandRingView.layer.borderColor = [self pp_resolvedNovaLayerColor:[brand colorWithAlphaComponent:(darkMode ? 0.34 : 0.20)]].CGColor;
+    self.headerBrandRingView.layer.shadowOpacity = 0.0;
+    self.headerBrandMarkView.backgroundColor = [UIColor ppSurfaceElevated];
+    self.headerBrandMarkView.layer.borderColor = [self pp_resolvedNovaLayerColor:[UIColor ppSurfaceBorder]].CGColor;
+    self.headerBrandMarkView.layer.shadowOpacity = 0.0;
+
     self.statusDot.backgroundColor = brand;
     self.statusDot.layer.shadowColor = brand.CGColor;
-    self.headerLiveCapsule.backgroundColor = PPNovaDynamicColor([surface colorWithAlphaComponent:0.58],
-                                                                [surface colorWithAlphaComponent:0.30]);
-    self.headerLiveCapsule.layer.borderColor = PPNovaDynamicColor([brand colorWithAlphaComponent:0.22],
-                                                                  [UIColor.whiteColor colorWithAlphaComponent:0.14]).CGColor;
-    self.headerBrandRingView.backgroundColor = PPNovaDynamicColor([UIColor.whiteColor colorWithAlphaComponent:0.40],
-                                                                  [UIColor.whiteColor colorWithAlphaComponent:0.08]);
-    self.headerBrandRingView.layer.borderColor = PPNovaDynamicColor([UIColor.whiteColor colorWithAlphaComponent:0.62],
-                                                                    [UIColor.whiteColor colorWithAlphaComponent:0.20]).CGColor;
-    self.headerBrandMarkView.backgroundColor = PPNovaDynamicColor([surface colorWithAlphaComponent:0.82],
-                                                                  [surface colorWithAlphaComponent:0.46]);
-    self.headerBrandMarkView.layer.borderColor = PPNovaDynamicColor([UIColor.whiteColor colorWithAlphaComponent:0.70],
-                                                                    [UIColor.whiteColor colorWithAlphaComponent:0.18]).CGColor;
+    self.statusDot.layer.shadowOpacity = 0.0;
+    self.headerLiveCapsule.backgroundColor = self.novaHeaderThinkingAnimationVisible
+        ? [brand colorWithAlphaComponent:(darkMode ? 0.20 : 0.12)]
+        : [brand colorWithAlphaComponent:(darkMode ? 0.13 : 0.08)];
+    self.headerLiveCapsule.layer.borderColor = [self pp_resolvedNovaLayerColor:[brand colorWithAlphaComponent:(self.novaHeaderThinkingAnimationVisible ? 0.36 : 0.18)]].CGColor;
+
     self.headerNameLabel.textColor = primaryText;
-    self.headerSubtitleLabel.textColor = [secondaryText colorWithAlphaComponent:0.94];
-    self.statusLabel.textColor = [primaryText colorWithAlphaComponent:0.76];
+    self.headerSubtitleLabel.textColor = [secondaryText colorWithAlphaComponent:0.92];
+    self.statusLabel.textColor = self.novaHeaderThinkingAnimationVisible
+        ? brand
+        : [primaryText colorWithAlphaComponent:0.82];
 
     NSMutableArray<UIButton *> *headerActionButtons = [NSMutableArray arrayWithCapacity:3];
     if (self.closeButton) {
@@ -5044,21 +5087,6 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
         [self pp_styleNovaHeaderNavigationButton:button];
     }
 
-    [self.novaHeaderMotionDots enumerateObjectsUsingBlock:^(UIView *dot, NSUInteger idx, __unused BOOL *stop) {
-        dot.backgroundColor = idx % 2 == 0 ? brand : PPNovaDynamicColor([UIColor.whiteColor colorWithAlphaComponent:0.92],
-                                                                        [UIColor.whiteColor colorWithAlphaComponent:0.68]);
-        dot.layer.shadowColor = brand.CGColor;
-    }];
-    self.novaHeaderChromeView.backgroundColor = UIColor.secondarySystemBackgroundColor;
-    ((UIVisualEffectView *)self.novaHeaderChromeView).effect = nil;
-    self.novaHeaderChromeView.layer.borderColor = [self pp_resolvedNovaLayerColor:UIColor.separatorColor].CGColor;
-    self.novaHeaderLiquidBorderLayer.hidden = YES;
-    self.novaHeaderLiquidHighlightLayer.hidden = YES;
-    self.headerHairlineHost.hidden = YES;
-    self.headerBrandHaloView.hidden = YES;
-    self.headerBrandRingView.layer.shadowOpacity = 0.0;
-    self.headerBrandMarkView.layer.shadowOpacity = 0.0;
-    self.statusDot.layer.shadowOpacity = 0.0;
     for (UIView *dot in self.novaHeaderMotionDots) dot.hidden = YES;
 }
 
@@ -5476,52 +5504,35 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     header.translatesAutoresizingMaskIntoConstraints = NO;
     header.backgroundColor = UIColor.clearColor;
     header.clipsToBounds = NO;
-    header.layer.shadowColor = UIColor.blackColor.CGColor;
-    header.layer.shadowOpacity = 0.0;
-    header.layer.shadowRadius = 24.0;
-    header.layer.shadowOffset = CGSizeMake(0.0, 14.0);
+    header.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     [self.view addSubview:header];
     self.novaHeaderView = header;
 
-    UIVisualEffectView *chromeView = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:[self pp_novaHeaderGlassBlurStyle]]];
+    UIVisualEffectView *chromeView = [[UIVisualEffectView alloc] initWithEffect:nil];
     chromeView.translatesAutoresizingMaskIntoConstraints = NO;
     chromeView.clipsToBounds = YES;
     chromeView.alpha = 1.0;
-    chromeView.backgroundColor = [[self pp_novaHeaderSurfaceColor] colorWithAlphaComponent:0.42];
-    chromeView.layer.cornerRadius = 36.0;
-    chromeView.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
-    chromeView.layer.borderColor = [UIColor.whiteColor colorWithAlphaComponent:0.64].CGColor;
+    chromeView.backgroundColor = [UIColor ppSurface];
+    chromeView.layer.cornerRadius = 0.0;
+    chromeView.layer.borderWidth = 0.0;
     chromeView.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     chromeView.contentView.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    if (@available(iOS 13.0, *)) {
-        chromeView.layer.cornerCurve = kCACornerCurveContinuous;
-    }
     [header addSubview:chromeView];
     self.novaHeaderChromeView = chromeView;
-    
+
+    CAGradientLayer *topDeckTintLayer = [CAGradientLayer layer];
+    topDeckTintLayer.startPoint = CGPointMake(0.0, 0.5);
+    topDeckTintLayer.endPoint = CGPointMake(1.0, 0.5);
+    [chromeView.contentView.layer addSublayer:topDeckTintLayer];
+    self.novaHeaderTopDeckTintLayer = topDeckTintLayer;
+
     UIView *contentView = [[UIView alloc] init];
     contentView.translatesAutoresizingMaskIntoConstraints = NO;
-    contentView.clipsToBounds = YES;
+    contentView.clipsToBounds = NO;
     contentView.backgroundColor = UIColor.clearColor;
     contentView.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    contentView.layer.cornerRadius = 36.0;
-    if (@available(iOS 13.0, *)) {
-        contentView.layer.cornerCurve = kCACornerCurveContinuous;
-    }
     [header addSubview:contentView];
     self.novaHeaderContentView = contentView;
-    
-    [NSLayoutConstraint activateConstraints:@[
-        [contentView.topAnchor constraintEqualToAnchor:header.topAnchor constant:8.0],
-        [contentView.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:16.0],
-        [contentView.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-16.0],
-        [contentView.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-8.0],
-        
-        [chromeView.topAnchor constraintEqualToAnchor:header.topAnchor constant:8.0],
-        [chromeView.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:16.0],
-        [chromeView.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-16.0],
-        [chromeView.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-8.0]
-    ]];
 
     LOTAnimationView *backgroundLottie = [LOTAnimationView new];
     backgroundLottie.translatesAutoresizingMaskIntoConstraints = NO;
@@ -5530,63 +5541,21 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     backgroundLottie.loopAnimation = YES;
     backgroundLottie.animationSpeed = 0.72;
     backgroundLottie.alpha = 0.0;
-    backgroundLottie.clipsToBounds = YES;
-    backgroundLottie.layer.masksToBounds = YES;
-    [contentView addSubview:backgroundLottie];
+    backgroundLottie.hidden = YES;
+    [chromeView.contentView addSubview:backgroundLottie];
     self.novaHeaderBackgroundLottie = backgroundLottie;
-    //self.currentHeaderBgAnimationName = @"novawave";
-
-    [NSLayoutConstraint activateConstraints:@[
-        [backgroundLottie.topAnchor constraintEqualToAnchor:contentView.topAnchor],
-        [backgroundLottie.leadingAnchor constraintEqualToAnchor:contentView.leadingAnchor],
-        [backgroundLottie.trailingAnchor constraintEqualToAnchor:contentView.trailingAnchor],
-        [backgroundLottie.bottomAnchor constraintEqualToAnchor:contentView.bottomAnchor]
-    ]];
- 
-
-    NSArray<NSDictionary<NSString *, NSNumber *> *> *dotSpecs = @[
-        @{@"x": @24.0,  @"y": @24.0, @"s": @3.5},
-        @{@"x": @80.0,  @"y": @82.0, @"s": @3.0},
-        @{@"x": @142.0, @"y": @38.0, @"s": @3.5},
-        @{@"x": @214.0, @"y": @116.0, @"s": @3.0},
-        @{@"x": @266.0, @"y": @66.0, @"s": @3.5}
-    ];
-    NSMutableArray<UIView *> *motionDots = [NSMutableArray arrayWithCapacity:dotSpecs.count];
-    for (NSDictionary<NSString *, NSNumber *> *spec in dotSpecs) {
-        UIView *dot = [[UIView alloc] init];
-        dot.translatesAutoresizingMaskIntoConstraints = NO;
-        dot.userInteractionEnabled = NO;
-        dot.alpha = 0.16;
-        CGFloat size = spec[@"s"].doubleValue;
-        dot.layer.cornerRadius = size / 2.0;
-        dot.layer.shadowOpacity = 0.10;
-        dot.layer.shadowRadius = 5.0;
-        dot.layer.shadowOffset = CGSizeZero;
-        [contentView addSubview:dot];
-        [NSLayoutConstraint activateConstraints:@[
-            [dot.leadingAnchor constraintEqualToAnchor:contentView.leadingAnchor constant:spec[@"x"].doubleValue],
-            [dot.topAnchor constraintEqualToAnchor:contentView.topAnchor constant:spec[@"y"].doubleValue],
-            [dot.widthAnchor constraintEqualToConstant:size],
-            [dot.heightAnchor constraintEqualToConstant:size]
-        ]];
-        [motionDots addObject:dot];
-    }
-    self.novaHeaderMotionDots = motionDots.copy;
+    self.novaHeaderMotionDots = @[];
 
     UIColor *accentColor = [self pp_novaHeaderAccentColor];
 
+    // Living halo behind Pura's medallion — wakes softly during thinking turns.
     UIView *brandHalo = [[UIView alloc] init];
     brandHalo.translatesAutoresizingMaskIntoConstraints = NO;
     brandHalo.userInteractionEnabled = NO;
-    brandHalo.backgroundColor = [AppBackgroundClr colorWithAlphaComponent:0.10];
-    brandHalo.layer.cornerRadius = 30.0;
-    brandHalo.layer.shadowColor = accentColor.CGColor;
-    brandHalo.layer.shadowOpacity = 0.14;
-    brandHalo.layer.shadowRadius = 18.0;
-    brandHalo.layer.shadowOffset = CGSizeZero;
-    if (@available(iOS 13.0, *)) {
-        brandHalo.layer.cornerCurve = kCACornerCurveContinuous;
-    }
+    brandHalo.backgroundColor = [accentColor colorWithAlphaComponent:0.16];
+    brandHalo.layer.cornerRadius = 25.0;
+    brandHalo.alpha = 0.0;
+    brandHalo.hidden = YES;
     [contentView addSubview:brandHalo];
     self.headerBrandHaloView = brandHalo;
 
@@ -5597,42 +5566,26 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     loadingLottie.loopAnimation = YES;
     loadingLottie.animationSpeed = 0.82;
     loadingLottie.alpha = 0.0;
-    loadingLottie.clipsToBounds = YES;
-    loadingLottie.layer.masksToBounds = YES;
+    loadingLottie.hidden = YES;
     [brandHalo addSubview:loadingLottie];
     self.novaLoadingLottie = loadingLottie;
-    [self pp_loadBundledNovaLoaderIntoView:loadingLottie];
 
     UIView *brandRing = [[UIView alloc] init];
     brandRing.translatesAutoresizingMaskIntoConstraints = NO;
-    brandRing.backgroundColor = [UIColor.whiteColor colorWithAlphaComponent:0.36];
-    brandRing.layer.cornerRadius = 29.0;
-    brandRing.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
-    brandRing.layer.borderColor = [UIColor.whiteColor colorWithAlphaComponent:0.62].CGColor;
-    brandRing.layer.shadowColor = UIColor.blackColor.CGColor;
-    brandRing.layer.shadowOpacity = 0.08;
-    brandRing.layer.shadowRadius = 17.0;
-    brandRing.layer.shadowOffset = CGSizeMake(0.0, 9.0);
-    if (@available(iOS 13.0, *)) {
-        brandRing.layer.cornerCurve = kCACornerCurveContinuous;
-    }
+    brandRing.backgroundColor = UIColor.clearColor;
+    brandRing.layer.cornerRadius = 22.0;
+    brandRing.layer.borderWidth = 1.0;
+    brandRing.layer.borderColor = [accentColor colorWithAlphaComponent:0.20].CGColor;
     [contentView addSubview:brandRing];
     self.headerBrandRingView = brandRing;
 
     UIView *brandMark = [[UIView alloc] init];
     brandMark.translatesAutoresizingMaskIntoConstraints = NO;
-    brandMark.backgroundColor = [[self pp_novaHeaderSurfaceColor] colorWithAlphaComponent:0.82];
+    brandMark.backgroundColor = [UIColor ppSurfaceElevated];
     brandMark.clipsToBounds = YES;
-    brandMark.layer.cornerRadius = 31.0;
-    brandMark.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
-    brandMark.layer.borderColor = [accentColor colorWithAlphaComponent:0.14].CGColor;
-    brandMark.layer.shadowColor = UIColor.blackColor.CGColor;
-    brandMark.layer.shadowOpacity = 0.07;
-    brandMark.layer.shadowRadius = 12.0;
-    brandMark.layer.shadowOffset = CGSizeMake(0.0, 7.0);
-    if (@available(iOS 13.0, *)) {
-        brandMark.layer.cornerCurve = kCACornerCurveContinuous;
-    }
+    brandMark.layer.cornerRadius = 21.0;
+    brandMark.layer.borderWidth = 1.0;
+    brandMark.layer.borderColor = [UIColor ppSurfaceBorder].CGColor;
     [contentView addSubview:brandMark];
     self.headerBrandMarkView = brandMark;
 
@@ -5643,7 +5596,6 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     identityLottie.loopAnimation = YES;
     identityLottie.animationSpeed = 0.86;
     identityLottie.alpha = 0.0;
-    identityLottie.transform = CGAffineTransformMakeScale(0.94, 0.94);
     identityLottie.clipsToBounds = YES;
     identityLottie.layer.masksToBounds = YES;
     [brandMark addSubview:identityLottie];
@@ -5661,8 +5613,8 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
         [NSLayoutConstraint activateConstraints:@[
             [avatarImageView.centerXAnchor constraintEqualToAnchor:brandMark.centerXAnchor],
             [avatarImageView.centerYAnchor constraintEqualToAnchor:brandMark.centerYAnchor],
-            [avatarImageView.widthAnchor constraintEqualToConstant:36.0],
-            [avatarImageView.heightAnchor constraintEqualToConstant:36.0]
+            [avatarImageView.widthAnchor constraintEqualToConstant:29.0],
+            [avatarImageView.heightAnchor constraintEqualToConstant:29.0]
         ]];
         identityLottie.hidden = YES;
     } else {
@@ -5671,29 +5623,24 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 
     UILabel *nameLabel = [[UILabel alloc] init];
     nameLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    nameLabel.font = [GM boldFontWithSize:22.0] ?: [UIFont systemFontOfSize:22.0 weight:UIFontWeightBold];
-    nameLabel.textColor = UIColor.whiteColor;
+    nameLabel.font = [GM boldFontWithSize:20.0] ?: [UIFont systemFontOfSize:20.0 weight:UIFontWeightBold];
+    nameLabel.textColor = [UIColor ppTextPrimary];
     nameLabel.text = kLang(@"nova_title");
-    nameLabel.textAlignment = NSTextAlignmentCenter;
+    nameLabel.textAlignment = Language.alignmentForCurrentLanguage;
     nameLabel.adjustsFontForContentSizeCategory = YES;
     nameLabel.adjustsFontSizeToFitWidth = YES;
-    nameLabel.minimumScaleFactor = 0.82;
-    if (!Language.isRTL) {
-        // Subtle premium tracking on the wordmark.
-        NSAttributedString *attr = [[NSAttributedString alloc]
-                                    initWithString:nameLabel.text
-                                    attributes:@{ NSKernAttributeName: @1.4 }];
-        nameLabel.attributedText = attr;
-    }
+    nameLabel.minimumScaleFactor = 0.84;
+    [nameLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [nameLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [contentView addSubview:nameLabel];
     self.headerNameLabel = nameLabel;
 
     UILabel *subtitleLabel = [[UILabel alloc] init];
     subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    subtitleLabel.font = [GM MidFontWithSize:PPFontCaption1] ?: [UIFont systemFontOfSize:PPFontCaption1 weight:UIFontWeightMedium];
-    subtitleLabel.textColor = [UIColor.whiteColor colorWithAlphaComponent:0.82]; // Off-white
+    subtitleLabel.font = [GM MidFontWithSize:12.5] ?: [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
+    subtitleLabel.textColor = [UIColor ppTextSecondary];
     subtitleLabel.text = kLang(@"nova_subtitle");
-    subtitleLabel.textAlignment = NSTextAlignmentCenter;
+    subtitleLabel.textAlignment = Language.alignmentForCurrentLanguage;
     subtitleLabel.numberOfLines = 1;
     subtitleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     subtitleLabel.adjustsFontForContentSizeCategory = YES;
@@ -5701,41 +5648,36 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     subtitleLabel.minimumScaleFactor = 0.86;
     [contentView addSubview:subtitleLabel];
     self.headerSubtitleLabel = subtitleLabel;
-    contentView.layer.shadowRadius = 30.0;
-    contentView.clipsToBounds = YES;
+
     UIView *liveCapsule = [[UIView alloc] init];
     liveCapsule.translatesAutoresizingMaskIntoConstraints = NO;
-    liveCapsule.backgroundColor = [[self pp_novaHeaderSurfaceColor] colorWithAlphaComponent:0.58];
-    liveCapsule.layer.cornerRadius = 15.0;
+    liveCapsule.backgroundColor = [accentColor colorWithAlphaComponent:0.08];
+    liveCapsule.layer.cornerRadius = 11.0;
     liveCapsule.layer.masksToBounds = YES;
     if (@available(iOS 13.0, *)) {
         liveCapsule.layer.cornerCurve = kCACornerCurveContinuous;
     }
-    liveCapsule.layer.borderWidth = 0.5 / UIScreen.mainScreen.scale;
-    liveCapsule.layer.borderColor = [accentColor colorWithAlphaComponent:0.22].CGColor;
+    liveCapsule.layer.borderWidth = 0.75;
+    liveCapsule.layer.borderColor = [accentColor colorWithAlphaComponent:0.18].CGColor;
+    [liveCapsule setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [liveCapsule setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
     [contentView addSubview:liveCapsule];
     self.headerLiveCapsule = liveCapsule;
-
-    UIView *liveContent = liveCapsule;
 
     UIView *accentDot = [[UIView alloc] init];
     accentDot.translatesAutoresizingMaskIntoConstraints = NO;
     accentDot.backgroundColor = accentColor;
-    accentDot.layer.cornerRadius = 3.5;
-    accentDot.layer.shadowColor = accentColor.CGColor;
-    accentDot.layer.shadowOpacity = 0.55;
-    accentDot.layer.shadowRadius = 4.0;
-    accentDot.layer.shadowOffset = CGSizeZero;
-    [liveContent addSubview:accentDot];
+    accentDot.layer.cornerRadius = 3.25;
+    [liveCapsule addSubview:accentDot];
     self.statusDot = accentDot;
 
     UILabel *statusLabel = [[UILabel alloc] init];
     statusLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    statusLabel.font = [GM MidFontWithSize:PPFontCaption2] ?: [UIFont systemFontOfSize:11.0 weight:UIFontWeightSemibold];
-    statusLabel.textColor = [AppPrimaryTextClr colorWithAlphaComponent:0.78];
+    statusLabel.font = [GM MidFontWithSize:11.5] ?: [UIFont systemFontOfSize:11.5 weight:UIFontWeightSemibold];
+    statusLabel.textColor = [AppPrimaryTextClr colorWithAlphaComponent:0.82];
     statusLabel.text = kLang(@"nova_status_online");
     statusLabel.adjustsFontForContentSizeCategory = YES;
-    [liveContent addSubview:statusLabel];
+    [liveCapsule addSubview:statusLabel];
     self.statusLabel = statusLabel;
 
     UIButton *closeButton = [self pp_makeNovaHeaderNavigationButtonWithSystemName:@"xmark"
@@ -5754,7 +5696,6 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     [contentView addSubview:closeButton];
     self.closeButton = closeButton;
 
-    // History button starts on the leading edge, then joins the trailing action cluster when collapsed.
     UIButton *historyButton = [self pp_makeNovaHeaderNavigationButtonWithSystemName:@"clock.arrow.circlepath"
                                                                               weight:UIImageSymbolWeightSemibold];
     historyButton.accessibilityLabel = kLang(@"nova_history_accessibility");
@@ -5789,124 +5730,114 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     UIView *hairlineHost = [[UIView alloc] init];
     hairlineHost.translatesAutoresizingMaskIntoConstraints = NO;
     hairlineHost.userInteractionEnabled = NO;
-    hairlineHost.backgroundColor = UIColor.clearColor;
-    [contentView addSubview:hairlineHost];
+    hairlineHost.backgroundColor = [UIColor ppSeparator];
+    [header addSubview:hairlineHost];
     self.headerHairlineHost = hairlineHost;
+
+    UIView *thinkingRibbon = [[UIView alloc] init];
+    thinkingRibbon.translatesAutoresizingMaskIntoConstraints = NO;
+    thinkingRibbon.userInteractionEnabled = NO;
+    thinkingRibbon.clipsToBounds = YES;
+    thinkingRibbon.alpha = 0.0;
+    [header addSubview:thinkingRibbon];
+    self.headerThinkingRibbonView = thinkingRibbon;
+
+    CAGradientLayer *ribbonLayer = [CAGradientLayer layer];
+    ribbonLayer.startPoint = CGPointMake(0.0, 0.5);
+    ribbonLayer.endPoint = CGPointMake(1.0, 0.5);
+    ribbonLayer.locations = @[@(-0.45), @(-0.20), @(0.0), @(0.20), @(0.45)];
+    [thinkingRibbon.layer addSublayer:ribbonLayer];
+    self.headerThinkingRibbonLayer = ribbonLayer;
 
     header.accessibilityLabel = [NSString stringWithFormat:@"%@, %@", nameLabel.text, statusLabel.text];
 
-    CGFloat topOffset = 10.0;
-
     [NSLayoutConstraint activateConstraints:@[
-        [switchButton.leadingAnchor constraintEqualToAnchor:historyButton.trailingAnchor constant:8.0],
-        [switchButton.topAnchor constraintEqualToAnchor:contentView.topAnchor constant:topOffset]
-    ]];
-
-    // Expanded bottom constraint (online status capsule)
-    self.novaHeaderExpandedBottomConstraint = [liveCapsule.bottomAnchor constraintEqualToAnchor:contentView.bottomAnchor constant:-14.0];
-
-    // Collapsed bottom constraint (avatar ring)
-    self.novaHeaderCollapsedBottomConstraint = [brandRing.bottomAnchor constraintEqualToAnchor:contentView.bottomAnchor constant:-12.0];
-    self.novaHeaderCollapsedBottomConstraint.active = NO;
-
-    // Brand Ring (Avatar) Constraints
-    self.brandRingTopConstraint = [brandRing.topAnchor constraintEqualToAnchor:contentView.topAnchor constant:topOffset];
-    self.brandRingCenterXConstraint = [brandRing.centerXAnchor constraintEqualToAnchor:contentView.centerXAnchor];
-    self.brandRingLeadingConstraint = [brandRing.leadingAnchor constraintEqualToAnchor:contentView.leadingAnchor constant:16.0];
-    self.brandRingCollapsedCenterYConstraint = [brandRing.centerYAnchor constraintEqualToAnchor:contentView.centerYAnchor];
-    self.brandRingCollapsedCenterYConstraint.active = NO;
-    self.closeButtonTopConstraint = [closeButton.topAnchor constraintEqualToAnchor:contentView.topAnchor constant:topOffset];
-    self.closeButtonCollapsedCenterYConstraint = [closeButton.centerYAnchor constraintEqualToAnchor:brandRing.centerYAnchor];
-    self.closeButtonCollapsedCenterYConstraint.active = NO;
-    self.historyButtonTopConstraint = [historyButton.topAnchor constraintEqualToAnchor:contentView.topAnchor constant:topOffset];
-    self.historyButtonCollapsedCenterYConstraint = [historyButton.centerYAnchor constraintEqualToAnchor:brandRing.centerYAnchor];
-    self.historyButtonCollapsedCenterYConstraint.active = NO;
-
-    // Name Label (Title) Constraints
-    self.nameLabelCenterXConstraint = [nameLabel.centerXAnchor constraintEqualToAnchor:contentView.centerXAnchor];
-    self.nameLabelLeadingConstraint = [nameLabel.leadingAnchor constraintEqualToAnchor:brandRing.trailingAnchor constant:14.0];
-    self.nameLabelTopConstraint = [nameLabel.topAnchor constraintEqualToAnchor:brandRing.bottomAnchor constant:3.0]; // Moved up (8.0 -> 3.0)
-    self.nameLabelCenterYConstraint = [nameLabel.centerYAnchor constraintEqualToAnchor:brandRing.centerYAnchor constant:0.0];
-
-    // Subtitle Label Constraints
-    self.subtitleLabelCenterXConstraint = [subtitleLabel.centerXAnchor constraintEqualToAnchor:contentView.centerXAnchor];
-    self.subtitleLabelLeadingConstraint = [subtitleLabel.leadingAnchor constraintEqualToAnchor:nameLabel.leadingAnchor];
-    self.subtitleLabelTopConstraint = [subtitleLabel.topAnchor constraintEqualToAnchor:nameLabel.bottomAnchor constant:2.0];
-
-    self.historyButtonLeadingConstraint = [historyButton.leadingAnchor constraintEqualToAnchor:contentView.leadingAnchor constant:12.0];
-    self.historyButtonCollapsedTrailingConstraint = [historyButton.trailingAnchor constraintEqualToAnchor:closeButton.leadingAnchor constant:-8.0];
-    self.historyButtonCollapsedTrailingConstraint.active = NO;
-    self.headerNameCollapsedTrailingConstraint = [nameLabel.trailingAnchor constraintLessThanOrEqualToAnchor:historyButton.leadingAnchor constant:-10.0];
-    self.headerNameCollapsedTrailingConstraint.active = NO;
-    self.headerSubtitleCollapsedTrailingConstraint = [subtitleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:historyButton.leadingAnchor constant:-10.0];
-    self.headerSubtitleCollapsedTrailingConstraint.active = NO;
-
-    [NSLayoutConstraint activateConstraints:@[
-        [header.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+        [header.topAnchor constraintEqualToAnchor:self.view.topAnchor],
         [header.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [header.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
 
+        [chromeView.topAnchor constraintEqualToAnchor:header.topAnchor],
+        [chromeView.leadingAnchor constraintEqualToAnchor:header.leadingAnchor],
+        [chromeView.trailingAnchor constraintEqualToAnchor:header.trailingAnchor],
+        [chromeView.bottomAnchor constraintEqualToAnchor:header.bottomAnchor],
+
+        [backgroundLottie.topAnchor constraintEqualToAnchor:chromeView.topAnchor],
+        [backgroundLottie.leadingAnchor constraintEqualToAnchor:chromeView.leadingAnchor],
+        [backgroundLottie.trailingAnchor constraintEqualToAnchor:chromeView.trailingAnchor],
+        [backgroundLottie.bottomAnchor constraintEqualToAnchor:chromeView.bottomAnchor],
+
+        // Safe-area pinned Top Deck command row (~58pt content height).
+        [contentView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:4.0],
+        [contentView.leadingAnchor constraintEqualToAnchor:header.leadingAnchor],
+        [contentView.trailingAnchor constraintEqualToAnchor:header.trailingAnchor],
+        [contentView.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-6.0],
+
+        [brandRing.leadingAnchor constraintEqualToAnchor:contentView.leadingAnchor constant:16.0],
+        [brandRing.topAnchor constraintEqualToAnchor:contentView.topAnchor constant:6.0],
+        [brandRing.bottomAnchor constraintEqualToAnchor:contentView.bottomAnchor constant:-6.0],
+        [brandRing.widthAnchor constraintEqualToConstant:44.0],
+        [brandRing.heightAnchor constraintEqualToConstant:44.0],
+
         [brandHalo.centerXAnchor constraintEqualToAnchor:brandRing.centerXAnchor],
         [brandHalo.centerYAnchor constraintEqualToAnchor:brandRing.centerYAnchor],
-        [brandHalo.widthAnchor constraintEqualToConstant:60.0],
-        [brandHalo.heightAnchor constraintEqualToConstant:60.0],
+        [brandHalo.widthAnchor constraintEqualToConstant:52.0],
+        [brandHalo.heightAnchor constraintEqualToConstant:52.0],
 
         [loadingLottie.centerXAnchor constraintEqualToAnchor:brandHalo.centerXAnchor],
         [loadingLottie.centerYAnchor constraintEqualToAnchor:brandHalo.centerYAnchor],
-        [loadingLottie.widthAnchor constraintEqualToAnchor:brandHalo.widthAnchor constant:0.0],
-        [loadingLottie.heightAnchor constraintEqualToAnchor:brandHalo.heightAnchor constant:0.0],
-
-        self.brandRingTopConstraint,
-        self.brandRingCenterXConstraint,
-        [brandRing.widthAnchor constraintEqualToConstant:48.0],
-        [brandRing.heightAnchor constraintEqualToConstant:48.0],
+        [loadingLottie.widthAnchor constraintEqualToAnchor:brandHalo.widthAnchor],
+        [loadingLottie.heightAnchor constraintEqualToAnchor:brandHalo.heightAnchor],
 
         [brandMark.centerXAnchor constraintEqualToAnchor:brandRing.centerXAnchor],
         [brandMark.centerYAnchor constraintEqualToAnchor:brandRing.centerYAnchor],
-        [brandMark.widthAnchor constraintEqualToConstant:48.0],
-        [brandMark.heightAnchor constraintEqualToConstant:48.0],
+        [brandMark.widthAnchor constraintEqualToConstant:42.0],
+        [brandMark.heightAnchor constraintEqualToConstant:42.0],
 
-        [identityLottie.topAnchor constraintEqualToAnchor:brandMark.topAnchor constant:10.0],
-        [identityLottie.leadingAnchor constraintEqualToAnchor:brandMark.leadingAnchor constant:10.0],
-        [identityLottie.trailingAnchor constraintEqualToAnchor:brandMark.trailingAnchor constant:-10.0],
-        [identityLottie.bottomAnchor constraintEqualToAnchor:brandMark.bottomAnchor constant:-10.0],
+        [identityLottie.topAnchor constraintEqualToAnchor:brandMark.topAnchor constant:8.0],
+        [identityLottie.leadingAnchor constraintEqualToAnchor:brandMark.leadingAnchor constant:8.0],
+        [identityLottie.trailingAnchor constraintEqualToAnchor:brandMark.trailingAnchor constant:-8.0],
+        [identityLottie.bottomAnchor constraintEqualToAnchor:brandMark.bottomAnchor constant:-8.0],
 
-        self.nameLabelCenterXConstraint,
-        self.nameLabelTopConstraint,
-        [nameLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:contentView.leadingAnchor constant:16.0],
-        [nameLabel.trailingAnchor constraintLessThanOrEqualToAnchor:closeButton.leadingAnchor constant:-12.0],
+        [closeButton.trailingAnchor constraintEqualToAnchor:contentView.trailingAnchor constant:-16.0],
+        [closeButton.centerYAnchor constraintEqualToAnchor:brandRing.centerYAnchor],
 
-        self.subtitleLabelCenterXConstraint,
-        self.subtitleLabelTopConstraint,
-        [subtitleLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:contentView.leadingAnchor constant:16.0],
-        [subtitleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:closeButton.leadingAnchor constant:-12.0],
+        [historyButton.trailingAnchor constraintEqualToAnchor:closeButton.leadingAnchor constant:-8.0],
+        [historyButton.centerYAnchor constraintEqualToAnchor:brandRing.centerYAnchor],
 
-        [liveCapsule.topAnchor constraintEqualToAnchor:subtitleLabel.bottomAnchor constant:8.0],
-        [liveCapsule.centerXAnchor constraintEqualToAnchor:contentView.centerXAnchor],
-        [liveCapsule.heightAnchor constraintEqualToConstant:30.0],
-        self.novaHeaderExpandedBottomConstraint,
+        [switchButton.trailingAnchor constraintEqualToAnchor:historyButton.leadingAnchor constant:-8.0],
+        [switchButton.centerYAnchor constraintEqualToAnchor:brandRing.centerYAnchor],
 
-        [accentDot.leadingAnchor constraintEqualToAnchor:liveContent.leadingAnchor constant:10.0],
-        [accentDot.centerYAnchor constraintEqualToAnchor:liveContent.centerYAnchor],
-        [accentDot.widthAnchor constraintEqualToConstant:7.0],
-        [accentDot.heightAnchor constraintEqualToConstant:7.0],
+        [nameLabel.leadingAnchor constraintEqualToAnchor:brandRing.trailingAnchor constant:11.0],
+        [nameLabel.topAnchor constraintEqualToAnchor:brandRing.topAnchor constant:1.0],
+        [nameLabel.trailingAnchor constraintLessThanOrEqualToAnchor:historyButton.leadingAnchor constant:-10.0],
 
-        [statusLabel.leadingAnchor constraintEqualToAnchor:accentDot.trailingAnchor constant:6.0],
-        [statusLabel.trailingAnchor constraintEqualToAnchor:liveContent.trailingAnchor constant:-12.0],
-        [statusLabel.centerYAnchor constraintEqualToAnchor:liveContent.centerYAnchor],
+        [liveCapsule.leadingAnchor constraintEqualToAnchor:nameLabel.trailingAnchor constant:7.0],
+        [liveCapsule.centerYAnchor constraintEqualToAnchor:nameLabel.centerYAnchor],
+        [liveCapsule.heightAnchor constraintEqualToConstant:22.0],
+        [liveCapsule.trailingAnchor constraintLessThanOrEqualToAnchor:historyButton.leadingAnchor constant:-10.0],
 
-        [hairlineHost.leadingAnchor constraintEqualToAnchor:contentView.leadingAnchor],
-        [hairlineHost.trailingAnchor constraintEqualToAnchor:contentView.trailingAnchor],
-        [hairlineHost.bottomAnchor constraintEqualToAnchor:contentView.bottomAnchor],
-        [hairlineHost.heightAnchor constraintEqualToConstant:1.0],
+        [accentDot.leadingAnchor constraintEqualToAnchor:liveCapsule.leadingAnchor constant:8.0],
+        [accentDot.centerYAnchor constraintEqualToAnchor:liveCapsule.centerYAnchor],
+        [accentDot.widthAnchor constraintEqualToConstant:6.5],
+        [accentDot.heightAnchor constraintEqualToConstant:6.5],
 
-        // Close button: top-trailing of header, auto-flips for RTL via semantic attribute.
-        self.closeButtonTopConstraint,
-        [closeButton.trailingAnchor constraintEqualToAnchor:contentView.trailingAnchor constant:-12.0],
+        [statusLabel.leadingAnchor constraintEqualToAnchor:accentDot.trailingAnchor constant:5.0],
+        [statusLabel.trailingAnchor constraintEqualToAnchor:liveCapsule.trailingAnchor constant:-9.0],
+        [statusLabel.centerYAnchor constraintEqualToAnchor:liveCapsule.centerYAnchor],
 
-        // History button: expanded on leading side; collapsed beside trailing close action.
-        self.historyButtonTopConstraint,
-        self.historyButtonLeadingConstraint
+        [subtitleLabel.leadingAnchor constraintEqualToAnchor:nameLabel.leadingAnchor],
+        [subtitleLabel.topAnchor constraintEqualToAnchor:nameLabel.bottomAnchor constant:1.0],
+        [subtitleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:historyButton.leadingAnchor constant:-10.0],
+
+        [hairlineHost.leadingAnchor constraintEqualToAnchor:header.leadingAnchor],
+        [hairlineHost.trailingAnchor constraintEqualToAnchor:header.trailingAnchor],
+        [hairlineHost.bottomAnchor constraintEqualToAnchor:header.bottomAnchor],
+        [hairlineHost.heightAnchor constraintEqualToConstant:(1.0 / UIScreen.mainScreen.scale)],
+
+        [thinkingRibbon.leadingAnchor constraintEqualToAnchor:header.leadingAnchor],
+        [thinkingRibbon.trailingAnchor constraintEqualToAnchor:header.trailingAnchor],
+        [thinkingRibbon.bottomAnchor constraintEqualToAnchor:header.bottomAnchor],
+        [thinkingRibbon.heightAnchor constraintEqualToConstant:2.5]
     ]];
 
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(pp_handleNovaHeaderTap:)];
@@ -6013,16 +5944,16 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
         return;
     }
 
-    CGRect chromeBounds = self.novaHeaderChromeView.bounds;
-    if (!CGRectIsEmpty(chromeBounds)) {
-        CGFloat chromeRadius = [self pp_novaHeaderChromeCornerRadiusForBounds:chromeBounds];
-        self.novaHeaderChromeView.layer.cornerRadius = chromeRadius;
-        self.novaHeaderContentView.layer.cornerRadius = chromeRadius;
-        if (!CGRectIsEmpty(self.novaHeaderChromeView.frame)) {
-            self.novaHeaderView.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:self.novaHeaderChromeView.frame
-                                                                             cornerRadius:chromeRadius].CGPath;
-        }
-    }
+    // Full-bleed Top Deck stays edge-to-edge with zero card rounding.
+    self.novaHeaderChromeView.layer.cornerRadius = 0.0;
+    self.novaHeaderContentView.layer.cornerRadius = 0.0;
+    self.novaHeaderView.layer.shadowOpacity = 0.0;
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    self.novaHeaderTopDeckTintLayer.frame = self.novaHeaderChromeView.bounds;
+    self.headerThinkingRibbonLayer.frame = self.headerThinkingRibbonView.bounds;
+    [CATransaction commit];
 
     NSMutableArray<UIView *> *circleViews = [NSMutableArray array];
     if (self.headerBrandHaloView) { [circleViews addObject:self.headerBrandHaloView]; }
@@ -6099,104 +6030,11 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 }
 
 - (void)pp_setNovaHeaderCollapsed:(BOOL)collapsed animated:(BOOL)animated updateInsets:(BOOL)updateInsets {
-    //collapsed = NO;
-    if (!self.novaHeaderView || self.novaHeaderCollapsed == collapsed) {
-        return;
-    }
-
+    (void)animated;
+    (void)updateInsets;
+    // The Pura Top Deck is permanently compact and single-row, so there is no
+    // disruptive expand/collapse reflow while scrolling or typing.
     self.novaHeaderCollapsed = collapsed;
-    self.novaHeaderExpandedBottomConstraint.active = !collapsed;
-    self.novaHeaderCollapsedBottomConstraint.active = collapsed;
-
-    BOOL reduceMotion = UIAccessibilityIsReduceMotionEnabled();
-    NSTimeInterval duration = (animated && !reduceMotion) ? 0.24 : 0.0;
-    CGFloat capsuleAlpha = collapsed ? 0.0 : 1.0;
-    CGFloat subtitleAlpha = collapsed ? 0.0 : 1.0;
-    CGAffineTransform textTransform = collapsed ? CGAffineTransformMakeTranslation(0.0, -8.0) : CGAffineTransformIdentity;
-    CGAffineTransform ringTransform = collapsed ? CGAffineTransformMakeScale(0.94, 0.94) : CGAffineTransformIdentity;
-    CGAffineTransform haloTransform = collapsed ? CGAffineTransformMakeScale(0.78, 0.78) : CGAffineTransformIdentity;
-    void (^changes)(void) = ^{
-        self.headerNameLabel.alpha = 1.0;
-        self.headerSubtitleLabel.alpha = subtitleAlpha;
-        self.headerLiveCapsule.alpha = capsuleAlpha;
-
-        // Toggle Layout Constraints
-        self.brandRingTopConstraint.active = !collapsed;
-        self.brandRingCenterXConstraint.active = !collapsed;
-        self.brandRingLeadingConstraint.active = collapsed;
-        self.brandRingCollapsedCenterYConstraint.active = collapsed;
-        self.closeButtonTopConstraint.active = !collapsed;
-        self.closeButtonCollapsedCenterYConstraint.active = collapsed;
-        self.historyButtonTopConstraint.active = !collapsed;
-        self.historyButtonCollapsedCenterYConstraint.active = collapsed;
-
-        self.nameLabelCenterXConstraint.active = !collapsed;
-        self.nameLabelLeadingConstraint.active = collapsed;
-
-        self.nameLabelTopConstraint.active = !collapsed;
-        self.nameLabelCenterYConstraint.active = collapsed;
-
-        self.subtitleLabelCenterXConstraint.active = !collapsed;
-        self.subtitleLabelLeadingConstraint.active = collapsed;
-        self.historyButtonLeadingConstraint.active = !collapsed;
-        self.historyButtonCollapsedTrailingConstraint.active = collapsed;
-        self.headerNameCollapsedTrailingConstraint.active = collapsed;
-        self.headerSubtitleCollapsedTrailingConstraint.active = collapsed;
-
-        // Update Alignment
-        self.headerNameLabel.textAlignment = collapsed ? NSTextAlignmentNatural : NSTextAlignmentCenter;
-        self.headerSubtitleLabel.textAlignment = collapsed ? NSTextAlignmentNatural : NSTextAlignmentCenter;
-
-        self.headerNameLabel.transform = collapsed ? CGAffineTransformIdentity : textTransform;
-        self.headerSubtitleLabel.transform = collapsed ? CGAffineTransformIdentity : textTransform;
-
-        self.headerLiveCapsule.transform = collapsed ? CGAffineTransformMakeTranslation(0.0, -10.0) : CGAffineTransformIdentity;
-        self.headerBrandHaloView.alpha = collapsed ? 0.96 : 1.0;
-        self.headerBrandHaloView.transform = haloTransform;
-        self.headerBrandRingView.transform = ringTransform;
-        self.headerBrandMarkView.transform = ringTransform;
-        self.novaRingBackgroundLottie.transform = collapsed ? CGAffineTransformMakeScale(0.96, 0.96) : CGAffineTransformIdentity;
-        self.novaHeaderBackgroundLottie.alpha = 0.0;
-        self.novaHeaderView.layer.shadowOpacity = 0.0;
-        [self.novaHeaderMotionDots enumerateObjectsUsingBlock:^(UIView *dot, NSUInteger idx, __unused BOOL *stop) {
-            dot.alpha = collapsed ? 0.08 : (idx % 2 == 0 ? 0.16 : 0.12);
-            dot.transform = collapsed ? CGAffineTransformMakeScale(0.82, 0.82) : CGAffineTransformIdentity;
-        }];
-
-        // Close button: collapse to trailing edge with reduced scale/opacity
-        CGFloat closeAlpha = 1.0;
-        CGAffineTransform closeTransform = CGAffineTransformIdentity;
-        self.closeButton.alpha = closeAlpha;
-        self.closeButton.transform = closeTransform;
-
-        // History button: collapse beside the trailing close action so history stays reachable.
-        self.historyButton.alpha = 1.0;
-        self.historyButton.transform = CGAffineTransformIdentity;
-
-        [self.view layoutIfNeeded];
-        [self pp_updateNovaHeaderCollapsedGeometry];
-        [self pp_updateNovaHeaderLiquidBorderPath];
-    };
-
-    if (updateInsets) {
-       // [self pp_applyNovaTableInsetsForCurrentHeaderState];
-    }
-
-    if (duration <= 0.0) {
-        changes();
-        [self pp_startHeaderLiveAnimations];
-        return;
-    }
-
-    [UIView animateWithDuration:duration
-                          delay:0.0
-         usingSpringWithDamping:0.91
-          initialSpringVelocity:0.12
-                        options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
-                     animations:changes
-                     completion:^(__unused BOOL finished) {
-        [self pp_startHeaderLiveAnimations];
-    }];
 }
 
 - (void)pp_applyNovaTableInsetsForCurrentHeaderState {
@@ -6333,26 +6171,14 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 }
 
 - (void)pp_handleNovaHeaderControlPressUp:(UIButton *)sender {
-    CGFloat targetAlpha = 1.0;
-    CGAffineTransform targetTransform = CGAffineTransformIdentity;
-    if (self.novaHeaderCollapsed) {
-        if (sender == self.closeButton) {
-            targetAlpha = 0.76;
-            targetTransform = CGAffineTransformMakeScale(0.90, 0.90);
-        } else if (sender == self.historyButton) {
-            targetAlpha = 0.90;
-            targetTransform = CGAffineTransformMakeScale(0.90, 0.90);
-        }
-    }
-
     [UIView animateWithDuration:UIAccessibilityIsReduceMotionEnabled() ? 0.0 : 0.18
                           delay:0.0
          usingSpringWithDamping:0.88
           initialSpringVelocity:0.18
                         options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState
                      animations:^{
-        sender.transform = targetTransform;
-        sender.alpha = targetAlpha;
+        sender.transform = CGAffineTransformIdentity;
+        sender.alpha = 1.0;
     } completion:nil];
 }
 
@@ -6479,6 +6305,7 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     [self.headerBrandHaloView.layer removeAllAnimations];
     [self.headerBrandRingView.layer removeAllAnimations];
     [self.headerBrandMarkView.layer removeAllAnimations];
+    [self.headerThinkingRibbonLayer removeAllAnimations];
     [self.novaHeaderLiquidBorderLayer removeAllAnimations];
     [self.novaHeaderLiquidHighlightLayer removeAllAnimations];
     for (UIView *dot in self.novaHeaderMotionDots) {
@@ -6495,6 +6322,74 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
     [self pp_stopHeaderLiveAnimations];
     [self.novaLoadingLottie stop];
     self.novaLoadingLottie.alpha = 0.0;
+    [self pp_applyNovaSurfaceColors];
+
+    BOOL reduceMotion = UIAccessibilityIsReduceMotionEnabled();
+    self.headerBrandHaloView.hidden = NO;
+
+    [UIView animateWithDuration:(reduceMotion ? 0.0 : 0.24)
+                          delay:0.0
+                        options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{
+        self.headerThinkingRibbonView.alpha = 1.0;
+        self.headerBrandHaloView.alpha = reduceMotion ? 0.45 : 0.55;
+    } completion:nil];
+
+    if (reduceMotion) {
+        self.headerThinkingRibbonLayer.locations = @[@(0.0), @(0.25), @(0.5), @(0.75), @(1.0)];
+        return;
+    }
+
+    CAMediaTimingFunction *smooth = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+
+    // 1) Top Deck horizon shimmer ribbon sweep (RTL-aware direction).
+    BOOL rtl = Language.isRTL;
+    NSArray<NSNumber *> *fromLocs = rtl
+        ? @[@(0.55), @(0.80), @(1.0), @(1.20), @(1.45)]
+        : @[@(-0.45), @(-0.20), @(0.0), @(0.20), @(0.45)];
+    NSArray<NSNumber *> *toLocs = rtl
+        ? @[@(-0.45), @(-0.20), @(0.0), @(0.20), @(0.45)]
+        : @[@(0.55), @(0.80), @(1.0), @(1.20), @(1.45)];
+    CABasicAnimation *ribbonSweep = [CABasicAnimation animationWithKeyPath:@"locations"];
+    ribbonSweep.fromValue = fromLocs;
+    ribbonSweep.toValue = toLocs;
+    ribbonSweep.duration = 1.35;
+    ribbonSweep.repeatCount = 40;
+    ribbonSweep.timingFunction = smooth;
+    ribbonSweep.removedOnCompletion = YES;
+    [self.headerThinkingRibbonLayer addAnimation:ribbonSweep forKey:@"axo.pura.deck.ribbon"];
+
+    // 2) Living breathing halo around Pura's medallion.
+    CABasicAnimation *haloScale = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
+    haloScale.fromValue = @(0.92);
+    haloScale.toValue = @(1.18);
+    CABasicAnimation *haloAlpha = [CABasicAnimation animationWithKeyPath:@"opacity"];
+    haloAlpha.fromValue = @(0.22);
+    haloAlpha.toValue = @(0.72);
+    CAAnimationGroup *haloGroup = [CAAnimationGroup animation];
+    haloGroup.animations = @[haloScale, haloAlpha];
+    haloGroup.duration = 1.15;
+    haloGroup.autoreverses = YES;
+    haloGroup.repeatCount = 40;
+    haloGroup.timingFunction = smooth;
+    haloGroup.removedOnCompletion = YES;
+    [self.headerBrandHaloView.layer addAnimation:haloGroup forKey:@"axo.pura.deck.halo"];
+
+    // 3) Live pulse on the status dot inside the Top Deck status pill.
+    CABasicAnimation *dotScale = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
+    dotScale.fromValue = @(0.82);
+    dotScale.toValue = @(1.30);
+    CABasicAnimation *dotOpacity = [CABasicAnimation animationWithKeyPath:@"opacity"];
+    dotOpacity.fromValue = @(0.48);
+    dotOpacity.toValue = @(1.0);
+    CAAnimationGroup *dotGroup = [CAAnimationGroup animation];
+    dotGroup.animations = @[dotScale, dotOpacity];
+    dotGroup.duration = 0.72;
+    dotGroup.autoreverses = YES;
+    dotGroup.repeatCount = 60;
+    dotGroup.timingFunction = smooth;
+    dotGroup.removedOnCompletion = YES;
+    [self.statusDot.layer addAnimation:dotGroup forKey:@"axo.pura.deck.statusDot"];
 }
 
 - (void)pp_stopThinkingHeroHeaderBackgroundIfNeededAnimated:(BOOL)animated {
@@ -6542,17 +6437,25 @@ static BOOL PPNovaOutputTypeRendersCards(PPNovaOutputType type) {
 - (void)pp_hideThinkingHeaderLottie {
     self.novaHeaderThinkingAnimationVisible = NO;
 
-    //[self pp_transitionHeaderBackgroundToAnimation:@"novawave"];
     [self pp_stopThinkingHeroHeaderBackgroundIfNeededAnimated:YES];
+    [self.headerThinkingRibbonLayer removeAllAnimations];
+    [self.headerBrandHaloView.layer removeAllAnimations];
+    [self.statusDot.layer removeAllAnimations];
+    self.statusDot.alpha = 1.0;
+    self.statusDot.transform = CGAffineTransformIdentity;
+    [self pp_applyNovaSurfaceColors];
 
     [UIView animateWithDuration:UIAccessibilityIsReduceMotionEnabled() ? 0.0 : 0.24
                           delay:0.0
                         options:UIViewAnimationOptionCurveEaseIn | UIViewAnimationOptionBeginFromCurrentState
                      animations:^{
         self.novaLoadingLottie.alpha = 0.0;
+        self.headerThinkingRibbonView.alpha = 0.0;
+        self.headerBrandHaloView.alpha = 0.0;
     } completion:^(__unused BOOL finished) {
         if (!self.novaHeaderThinkingAnimationVisible) {
             [self.novaLoadingLottie stop];
+            self.headerBrandHaloView.hidden = YES;
         }
     }];
 }

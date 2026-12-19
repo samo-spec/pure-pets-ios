@@ -24,6 +24,8 @@ final class PPNotificationsInboxStore: ObservableObject {
 
     @Published private(set) var items: [PPNotificationInboxItem] = []
     @Published private(set) var state: PPNotificationsInboxState = .loading
+    /// Document IDs currently playing the pop-back read confirmation pulse.
+    @Published private(set) var recentlyRevealedReadDocumentIDs: Set<String> = []
 
     /// Set by the hosting controller so chat / order routing keeps using the
     /// real navigation stack instead of a SwiftUI-owned one.
@@ -37,6 +39,12 @@ final class PPNotificationsInboxStore: ObservableObject {
     private var loadGeneration: Int = 0
     private var observedUID: String = ""
     private var rawPayloads: [(documentID: String, payload: [String: Any], isRead: Bool)] = []
+    private var locallyReadDocumentIDs: Set<String> = []
+    private var deferredRevealDocumentIDs: Set<String> = []
+    private var isHostVisible = false
+    private var pendingRevealTask: Task<Void, Never>?
+    private var pendingRevealFallbackTask: Task<Void, Never>?
+    private var recentlyRevealedClearTasks: [String: Task<Void, Never>] = [:]
     private var refreshContinuations: [CheckedContinuation<Void, Never>] = []
     private var hasActivated = false
 
@@ -65,11 +73,105 @@ final class PPNotificationsInboxStore: ObservableObject {
     }
 
     deinit {
+        pendingRevealTask?.cancel()
+        pendingRevealFallbackTask?.cancel()
+        recentlyRevealedClearTasks.values.forEach { $0.cancel() }
         inboxListener?.remove()
         if let handle = authStateListenerHandle {
             Auth.auth().removeStateDidChangeListener(handle)
         }
         notificationTokens.forEach { NotificationCenter.default.removeObserver($0) }
+    }
+
+    // MARK: Host visibility & pop-back read reveal
+
+    func setHostVisible(_ visible: Bool) {
+        isHostVisible = visible
+        if !visible {
+            pendingRevealTask?.cancel()
+            pendingRevealTask = nil
+            pendingRevealFallbackTask?.cancel()
+            pendingRevealFallbackTask = nil
+        }
+    }
+
+    func handleHostDidAppear() {
+        isHostVisible = true
+        scheduleDeferredReadRevealIfNeeded()
+    }
+
+    private func scheduleDeferredReadRevealIfNeeded() {
+        guard isHostVisible, !deferredRevealDocumentIDs.isEmpty else { return }
+
+        pendingRevealTask?.cancel()
+        pendingRevealFallbackTask?.cancel()
+        pendingRevealFallbackTask = nil
+
+        if UIAccessibility.isReduceMotionEnabled {
+            revealDeferredReadItems()
+            return
+        }
+
+        // Wait one brief settle beat after the pop transition lands so the user's
+        // eye sees the row smoothly transition from unread to read.
+        pendingRevealTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 90_000_000)
+            guard !Task.isCancelled else { return }
+            self?.revealDeferredReadItems()
+        }
+    }
+
+    private func scheduleRevealFallbackIfNavigationDidNotLeave(documentID: String) {
+        pendingRevealFallbackTask?.cancel()
+        pendingRevealFallbackTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_400_000_000)
+            guard !Task.isCancelled else { return }
+            guard let self, self.isHostVisible, self.deferredRevealDocumentIDs.contains(documentID) else { return }
+            self.revealDeferredReadItems(matching: [documentID])
+        }
+    }
+
+    private func revealDeferredReadItems(matching targetIDs: Set<String>? = nil) {
+        let toReveal = targetIDs.map { deferredRevealDocumentIDs.intersection($0) } ?? deferredRevealDocumentIDs
+        guard !toReveal.isEmpty else { return }
+
+        deferredRevealDocumentIDs.subtract(toReveal)
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+
+        let applyTransition = {
+            if !reduceMotion {
+                self.recentlyRevealedReadDocumentIDs.formUnion(toReveal)
+            }
+            self.items = self.mapItems(from: self.rawPayloads)
+        }
+
+        if reduceMotion {
+            applyTransition()
+        } else {
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+                applyTransition()
+            }
+            for docID in toReveal {
+                scheduleClearRecentlyRevealed(documentID: docID)
+            }
+        }
+    }
+
+    private func scheduleClearRecentlyRevealed(documentID: String) {
+        recentlyRevealedClearTasks[documentID]?.cancel()
+        recentlyRevealedClearTasks[documentID] = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 620_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.recentlyRevealedClearTasks[documentID] = nil
+            guard self.recentlyRevealedReadDocumentIDs.contains(documentID) else { return }
+            if UIAccessibility.isReduceMotionEnabled {
+                self.recentlyRevealedReadDocumentIDs.remove(documentID)
+            } else {
+                withAnimation(.easeOut(duration: 0.24)) {
+                    self.recentlyRevealedReadDocumentIDs.remove(documentID)
+                }
+            }
+        }
     }
 
     private func registerObservers() {
@@ -154,6 +256,7 @@ final class PPNotificationsInboxStore: ObservableObject {
     // MARK: Load
 
     func refresh() async {
+        deferredRevealDocumentIDs.removeAll()
         await withCheckedContinuation { continuation in
             refreshContinuations.append(continuation)
             reloadNotifications()
@@ -175,6 +278,15 @@ final class PPNotificationsInboxStore: ObservableObject {
             observedUID = uid
             rawPayloads = []
             items = []
+            locallyReadDocumentIDs.removeAll()
+            deferredRevealDocumentIDs.removeAll()
+            recentlyRevealedReadDocumentIDs.removeAll()
+            pendingRevealTask?.cancel()
+            pendingRevealTask = nil
+            pendingRevealFallbackTask?.cancel()
+            pendingRevealFallbackTask = nil
+            recentlyRevealedClearTasks.values.forEach { $0.cancel() }
+            recentlyRevealedClearTasks.removeAll()
         }
 
         loadGeneration += 1
@@ -225,15 +337,29 @@ final class PPNotificationsInboxStore: ObservableObject {
         }
     }
 
+    private func effectiveIsRead(documentID: String, serverIsRead: Bool) -> Bool {
+        if deferredRevealDocumentIDs.contains(documentID) {
+            return false
+        }
+        return serverIsRead || locallyReadDocumentIDs.contains(documentID)
+    }
+
     private func apply(documents: [QueryDocumentSnapshot]) {
         var payloads: [(documentID: String, payload: [String: Any], isRead: Bool)] = []
+        var serverReadIDs = Set<String>()
         for document in documents {
             let payload = document.data()
             if PPHubPayload.isProviderOnlyNotification(payload) { continue }
             let isRead = PPHubPayload.boolean(payload["isRead"]) || PPHubPayload.boolean(payload["read"])
+            let docID = PPHubPayload.trimmed(document.documentID)
+            if isRead {
+                serverReadIDs.insert(docID)
+            }
             payloads.append((documentID: document.documentID, payload: payload, isRead: isRead))
         }
 
+        // Prune optimistic entries once confirmed on server so the set stays bounded.
+        locallyReadDocumentIDs.subtract(serverReadIDs)
         rawPayloads = payloads
         items = mapItems(from: payloads)
         finishRefresh()
@@ -272,6 +398,7 @@ final class PPNotificationsInboxStore: ObservableObject {
 
                 let identifier = PPHubPayload.firstStringAcrossPayload(payload, keys: ["notificationId"])
                 let documentID = PPHubPayload.trimmed(entry.documentID)
+                let displayedRead = effectiveIsRead(documentID: documentID, serverIsRead: entry.isRead)
 
                 return PPNotificationInboxItem(
                     id: identifier.isEmpty ? documentID : identifier,
@@ -285,7 +412,7 @@ final class PPNotificationsInboxStore: ObservableObject {
                         from: payload["createdAt"] ?? payload["occurredAt"] ?? payload["updatedAt"]
                     ),
                     payload: payload,
-                    isRead: entry.isRead
+                    isRead: displayedRead
                 )
             }
             .sorted { lhs, rhs in
@@ -301,12 +428,21 @@ final class PPNotificationsInboxStore: ObservableObject {
 
     // MARK: Read acknowledgement
 
-    private func markItemReadIfNeeded(_ item: PPNotificationInboxItem) {
-        guard !item.isRead, !item.documentID.isEmpty else { return }
+    private func markItemReadIfNeeded(_ item: PPNotificationInboxItem, deferRevealUntilReturn: Bool) {
+        let documentID = PPHubPayload.trimmed(item.documentID)
+        guard !item.isRead, !documentID.isEmpty else { return }
 
-        let documentID = item.documentID
         let uid = observedUID
         guard !uid.isEmpty, Auth.auth().currentUser?.uid == uid else { return }
+
+        locallyReadDocumentIDs.insert(documentID)
+        if deferRevealUntilReturn {
+            deferredRevealDocumentIDs.insert(documentID)
+            scheduleRevealFallbackIfNavigationDidNotLeave(documentID: documentID)
+        } else {
+            applyImmediateAnimatedRead(documentID: documentID)
+        }
+
         Functions.functions(region: "us-central1")
             .httpsCallable("userNotificationInboxReadAck")
             .call(["notificationId": documentID]) { [weak self] _, error in
@@ -315,6 +451,8 @@ final class PPNotificationsInboxStore: ObservableObject {
                     if let error {
                         let nsError = error as NSError
                         print("[NotificationsInbox] Read acknowledgement failed | domain=\(nsError.domain) code=\(nsError.code)")
+                        guard self.observedUID == uid, Auth.auth().currentUser?.uid == uid else { return }
+                        self.rollbackFailedLocalReadState(documentID: documentID)
                         return
                     }
                     guard self.observedUID == uid, Auth.auth().currentUser?.uid == uid else { return }
@@ -323,13 +461,49 @@ final class PPNotificationsInboxStore: ObservableObject {
             }
     }
 
+    private func applyImmediateAnimatedRead(documentID: String) {
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        let applyChange = {
+            if !reduceMotion {
+                self.recentlyRevealedReadDocumentIDs.insert(documentID)
+            }
+            self.items = self.mapItems(from: self.rawPayloads)
+        }
+        if reduceMotion {
+            applyChange()
+        } else {
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+                applyChange()
+            }
+            scheduleClearRecentlyRevealed(documentID: documentID)
+        }
+    }
+
     private func applyLocalReadState(documentID: String) {
-        if let index = rawPayloads.firstIndex(where: { $0.documentID == documentID }) {
+        if let index = rawPayloads.firstIndex(where: { PPHubPayload.trimmed($0.documentID) == documentID }) {
             rawPayloads[index].isRead = true
         }
-        if let index = items.firstIndex(where: { $0.documentID == documentID }) {
-            items[index].isRead = true
+        // If this item is waiting to animate on pop-back, preserve its deferred
+        // visual state until `handleHostDidAppear()` triggers the reveal.
+        guard !deferredRevealDocumentIDs.contains(documentID) else { return }
+        if let index = items.firstIndex(where: { $0.documentID == documentID }), !items[index].isRead {
+            if UIAccessibility.isReduceMotionEnabled {
+                items[index].isRead = true
+            } else {
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+                    items[index].isRead = true
+                }
+            }
         }
+    }
+
+    private func rollbackFailedLocalReadState(documentID: String) {
+        locallyReadDocumentIDs.remove(documentID)
+        deferredRevealDocumentIDs.remove(documentID)
+        recentlyRevealedReadDocumentIDs.remove(documentID)
+        recentlyRevealedClearTasks[documentID]?.cancel()
+        recentlyRevealedClearTasks[documentID] = nil
+        items = mapItems(from: rawPayloads)
     }
 
     // MARK: Selection
@@ -340,13 +514,21 @@ final class PPNotificationsInboxStore: ObservableObject {
             title: item.title,
             subtitle: item.subtitle
         )
-        markItemReadIfNeeded(item)
+        let navigatesAway: Bool
+        switch destination {
+        case .community, .chat, .order:
+            navigatesAway = hostViewController != nil
+        case .chats, .unavailable:
+            navigatesAway = false
+        }
+        markItemReadIfNeeded(item, deferRevealUntilReturn: navigatesAway)
 
         print("PPLAB NotificationsHub select | destination=\(String(describing: destination))")
 
         switch destination {
         case let .community(route, applicationID):
             guard let host = hostViewController else {
+                revealDeferredReadItems(matching: [item.documentID])
                 PPHUD.showInfo(PPHubText("notifications_inbox_destination_unavailable"))
                 return
             }
@@ -364,6 +546,7 @@ final class PPNotificationsInboxStore: ObservableObject {
 
         case .chat:
             guard let host = hostViewController else {
+                revealDeferredReadItems(matching: [item.documentID])
                 PPHUD.showInfo(PPHubText("notifications_inbox_destination_unavailable"))
                 return
             }
@@ -380,23 +563,28 @@ final class PPNotificationsInboxStore: ObservableObject {
 
         case let .order(orderID):
             guard let host = hostViewController else {
+                revealDeferredReadItems(matching: [item.documentID])
                 PPHUD.showError(PPHubText("order_support_unavailable_no_order"))
                 return
             }
 
+            let tappedDocumentID = item.documentID
             let orderRef = Firestore.firestore().collection("Orders").document(orderID)
-            orderRef.getDocument { [weak host] snapshot, error in
+            orderRef.getDocument { [weak self, weak host] snapshot, error in
                 MainActor.assumeIsolated {
                     guard let host else {
+                        self?.revealDeferredReadItems(matching: [tappedDocumentID])
                         PPHUD.showError(PPHubText("order_support_unavailable_no_order"))
                         return
                     }
                     guard error == nil, let snapshot, snapshot.exists else {
+                        self?.revealDeferredReadItems(matching: [tappedDocumentID])
                         PPHUD.showError(PPHubText("order_support_unavailable_no_order"))
                         return
                     }
 
                     guard let order = PPOrder(from: snapshot) else {
+                        self?.revealDeferredReadItems(matching: [tappedDocumentID])
                         PPHUD.showError(PPHubText("order_support_unavailable_no_order"))
                         return
                     }

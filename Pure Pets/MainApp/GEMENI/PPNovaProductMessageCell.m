@@ -19,6 +19,7 @@
 @property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, strong) UILabel *countLabel;
 @property (nonatomic, strong) UICollectionView *collectionView;
+@property (nonatomic, strong) NSLayoutConstraint *collectionHeightConstraint;
 @property (nonatomic, strong) NSArray *products;
 @property (nonatomic, assign) CGFloat maxWidth;
 @property (nonatomic, copy) NSString *messageID;
@@ -114,6 +115,8 @@
 
     [self.contentView addSubview:self.collectionView];
 
+    self.collectionHeightConstraint = [self.collectionView.heightAnchor constraintEqualToConstant:[self pp_novaCollectionHeight]];
+
     [NSLayoutConstraint activateConstraints:@[
         [self.headerStack.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:10.0],
         [self.headerStack.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:20.0],
@@ -125,8 +128,34 @@
         [self.collectionView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor],
         [self.collectionView.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor],
         [self.collectionView.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-20.0],
-        [self.collectionView.heightAnchor constraintEqualToConstant:306.0]
+        self.collectionHeightConstraint
     ]];
+}
+
+- (CGFloat)pp_novaProductCardHeight {
+    if (@available(iOS 13.0, *)) {
+        if (UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory)) {
+            return 512.0;
+        }
+    }
+    return 392.0;
+}
+
+- (CGFloat)pp_novaCollectionHeight {
+    return [self pp_novaProductCardHeight] + 16.0;
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+    [super traitCollectionDidChange:previousTraitCollection];
+    if (@available(iOS 13.0, *)) {
+        if (previousTraitCollection.preferredContentSizeCategory != self.traitCollection.preferredContentSizeCategory) {
+            CGFloat targetHeight = [self pp_novaCollectionHeight];
+            if (fabs(self.collectionHeightConstraint.constant - targetHeight) > 0.5) {
+                self.collectionHeightConstraint.constant = targetHeight;
+                [self.collectionView.collectionViewLayout invalidateLayout];
+            }
+        }
+    }
 }
 
 - (void)configureWithMessage:(ChatMessageModel *)messageModel maxWidth:(CGFloat)maxWidth {
@@ -159,6 +188,10 @@
     self.collectionView.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     self.titleLabel.text = kLang(@"nova_product_results");
     self.countLabel.text = [NSString stringWithFormat:kLang(@"nova_product_count_format"), (long)self.products.count];
+    CGFloat targetCollectionHeight = [self pp_novaCollectionHeight];
+    if (fabs(self.collectionHeightConstraint.constant - targetCollectionHeight) > 0.5) {
+        self.collectionHeightConstraint.constant = targetCollectionHeight;
+    }
     if (shouldReloadCards) {
         [UIView performWithoutAnimation:^{
             [self.collectionView reloadData];
@@ -299,6 +332,7 @@
 
     cell.delegate = self;
     cell.isHomePresentation = YES;
+    cell.showsSubtitle = YES;
 
     [cell applyViewModel:vm
                  context:context
@@ -332,10 +366,11 @@
     CGFloat horizontalInset = 36.0;
     CGFloat gap = 12.0;
     CGFloat available = MAX(1.0, availableWidth - horizontalInset);
-    // Align with HomeCarouselMetrics: 2 complete cards and a peek of the 3rd
+    // Align with HomeCarouselMetrics: 2 complete cards and a peek of the 3rd,
+    // with full vertical room for provider row, media, 2-line title, 2-line description, price/stock row and CTA.
     CGFloat cardWidth = floor((available + gap) / 2.25);
-    cardWidth = MAX(148.0, MIN(cardWidth, 176.0));
-    return CGSizeMake(cardWidth, 290.0);
+    cardWidth = MAX(156.0, MIN(cardWidth, 184.0));
+    return CGSizeMake(cardWidth, [self pp_novaProductCardHeight]);
 }
 
 - (void)collectionView:(UICollectionView *)collectionView didHighlightItemAtIndexPath:(NSIndexPath *)indexPath {

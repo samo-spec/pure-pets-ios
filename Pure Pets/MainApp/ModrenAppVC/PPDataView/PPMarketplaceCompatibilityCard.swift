@@ -198,7 +198,7 @@ struct PPMarketplaceCompatibilityCard: View {
         }
         .overlay(alignment: .topTrailing) {
             leadingAction
-                .padding(PPSpace.sm)
+                .padding(PPUniversalCardMetrics.utilityCornerInset)
         }
         .overlay(alignment: .bottomTrailing) {
             if showsMediaMeasurement, let text = metadataText, let symbol = metadataSystemImage {

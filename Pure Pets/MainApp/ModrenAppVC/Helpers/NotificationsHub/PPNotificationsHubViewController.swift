@@ -317,10 +317,19 @@ final class PPNotificationsHubViewController: UIViewController {
         }
         navigationController?.setNavigationBarHidden(true, animated: animated)
         applyNavigationItems()
+        model.inboxStore.setHostVisible(true)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if model.selectedTab == .notifications {
+            model.inboxStore.handleHostDidAppear()
+        }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        model.inboxStore.setHostVisible(false)
         if hasStoredPreviousNavigationBarHidden {
             navigationController?.setNavigationBarHidden(previousNavigationBarHidden, animated: animated)
         }

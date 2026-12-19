@@ -141,6 +141,89 @@ class UniversalCellAdsFillAndPriceStockRowTests(unittest.TestCase):
         self.assertIn(".lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)", secondary)
         self.assertIn(".fixedSize(horizontal: false, vertical: true)", secondary)
 
+    def test_provider_verified_badge_ads_official_logo_and_semibold_advertiser_name(self):
+        seal = region(SHARED, "private func productProviderOriginSeal(isOfficial: Bool)", "private var providerAvatarPlaceholder:")
+        self.assertIn('UIImage(named: "verify_icon_colored")', seal)
+        self.assertIn('"checkmark.seal.fill"', seal)
+        self.assertNotIn('Image(systemName: isOfficial ? "checkmark"', seal)
+
+        ads_header = region(SHARED, "private var petAdAdvertiserEntryContent:", "private var petAdAdvertiserAvatarPlaceholder:")
+        self.assertIn("HomeFont.semiBold(13)", ads_header)
+        self.assertIn("petAdAdvertiserIsOfficialStore", ads_header)
+        self.assertIn('avatarString.hasPrefix("purepets://support-logo")', ads_header)
+        self.assertIn("ChatThreadModel.purePetsOfficialSupportUserID()", ads_header)
+        self.assertIn('UIImage(named: "newlogo")', ads_header)
+        self.assertIn("productProviderOriginSeal(isOfficial: true)", ads_header)
+
+    def test_ads_mode_uses_market_faded_bottom_separators(self):
+        facts = region(SHARED, "private var adsPetAdvertisementFactsRegion:", "private var petAdvertisementFacts:")
+        self.assertIn("PPUniversalFadedHairline(tint: Color.ppSeparator)", facts)
+        self.assertIn(".padding(.top, 7)", facts)
+        self.assertNotIn("Rectangle().fill(Color.ppSeparator)", facts)
+        self.assertNotIn(".overlay(alignment: .bottom)", facts)
+
+        ads = region(SHARED, "private var adsPetAdvertisementInformation:", "private var hasAdsPetAdvertisementFacts:")
+        self.assertIn("PPUniversalFadedHairline(tint: Color.ppSeparator)", ads)
+        self.assertLess(ads.index("adsPetAdvertisementFactsRegion"), ads.index("PPUniversalFadedHairline"))
+
+        header = region(SHARED, "private var petAdAdvertiserEntryContent:", "private var petAdAdvertiserIsOfficialStore:")
+        self.assertIn("PPUniversalFadedHairline(", header)
+        self.assertIn("productProviderHeaderHorizontalInset", header)
+        self.assertNotIn(".fill(Color.ppSeparator)", header)
+
+    def test_verified_badge_forces_original_rendering_and_asset_intent(self):
+        seal = region(SHARED, "private func productProviderOriginSeal(isOfficial: Bool)", "private var providerAvatarPlaceholder:")
+        self.assertIn('UIImage(named: "verify_icon_colored")', seal)
+        self.assertIn(".withRenderingMode(.alwaysOriginal)", seal)
+        self.assertIn(".renderingMode(.original)", seal)
+
+        asset_json = (ROOT / "AppAssets.xcassets/AICONS/verify_icon_colored.imageset/Contents.json").read_text()
+        self.assertIn('"template-rendering-intent" : "original"', asset_json)
+        self.assertNotIn('"template-rendering-intent" : "template"', asset_json)
+
+        helper = (Path(__file__).resolve().parents[1] / "Pure Pets/DesignFiles/Helpers/PPVerifiedBadgeHelper.m").read_text()
+        self.assertIn("UIImageRenderingModeAlwaysOriginal", helper)
+
+    def test_favorite_button_anchors_to_corner_while_keeping_44pt_hit_target(self):
+        metrics = region(SHARED, "enum PPUniversalCardMetrics {", "\n}")
+        self.assertIn("static let utilityCornerInset: CGFloat = 5", metrics)
+
+        overlay = region(SHARED, "private var mediaOverlay: some View", "private var mediaNoticeRow:")
+        self.assertIn(".padding(.top, PPUniversalCardMetrics.utilityCornerInset)", overlay)
+        self.assertIn(".padding(.horizontal, PPUniversalCardMetrics.utilityCornerInset)", overlay)
+
+        fav = region(SHARED, "private var favoriteControl: some View", "private var saveForLaterControl:")
+        self.assertIn("alignment: .topLeading", fav)
+        self.assertIn("PPUniversalCardMetrics.minimumTouchTarget", fav)
+        self.assertIn("PPUniversalCardMetrics.utilityVisualSize", fav)
+
+    def test_pura_universal_cells_display_two_line_description(self):
+        nova_cell = (ROOT / "GEMENI/PPNovaProductMessageCell.m").read_text()
+        self.assertIn("cell.showsSubtitle = YES;", nova_cell)
+        self.assertIn("return 392.0;", nova_cell)
+        self.assertIn("return 512.0;", nova_cell)
+
+        helper_h = (ROOT / "PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellHelper.h").read_text()
+        helper_m = (ROOT / "PetsAdsFiles/PetsAdvertiseImagesAndCells/PPUniversalCellHelper.m").read_text()
+        self.assertIn("descriptionTextForViewModel:", helper_h)
+        self.assertIn("NS_SWIFT_NAME(descriptionText(for:))", helper_h)
+        self.assertIn("+ (nullable NSString *)descriptionTextForViewModel:", helper_m)
+
+        nova_desc = region(SHARED, "private func novaCardDescriptionText(", "private func discoverySecondaryText(")
+        self.assertIn(".lineLimit(2)", nova_desc)
+        self.assertIn(".truncationMode(.tail)", nova_desc)
+
+        commerce = region(SHARED, "private var commerceIdentity:", "private var careMedicineInformation:")
+        self.assertIn("store.isNovaPresentation", commerce)
+        self.assertIn("novaCardDescriptionText(description)", commerce)
+
+        ads = region(SHARED, "private var adsPetAdvertisementInformation:", "private var hasAdsPetAdvertisementFacts:")
+        self.assertIn("store.isNovaPresentation", ads)
+        self.assertIn("novaCardDescriptionText(description)", ads)
+
+        service = region(SHARED, "private struct PPUniversalServiceCard:", "private enum PPUniversalServiceArtworkPlaceholder")
+        self.assertIn("store.isNovaPresentation", service)
+
 
 if __name__ == "__main__":
     unittest.main()

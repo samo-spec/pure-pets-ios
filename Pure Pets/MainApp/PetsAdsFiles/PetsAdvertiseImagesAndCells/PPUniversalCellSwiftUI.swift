@@ -13,7 +13,8 @@ import UIKit
 /// Shared visual geometry for consumer cards, including Home and UIKit hosts.
 enum PPUniversalCardMetrics {
     static let cornerRadius: CGFloat = 18
-    static let mediaCornerRadius: CGFloat = 4
+    static let mediaCornerRadius: CGFloat = 10
+    static let identityMediaCornerRadius: CGFloat = PPCorner.small
     // Service-only media geometry. The image and its canvas share one shape.
     static let serviceMediaCornerRadius: CGFloat = PPCorner.small
     static let serviceMediaHorizontalInset: CGFloat = PPSpace.sm
@@ -21,6 +22,7 @@ enum PPUniversalCardMetrics {
     static let actionCornerRadius: CGFloat = 14
     static let actionKeyCornerRadius: CGFloat = 12
     static let utilityCornerRadius: CGFloat = 10
+    static let utilityCornerInset: CGFloat = 5
     static let utilityVisualSize: CGFloat = 32
     static let minimumTouchTarget: CGFloat = 44
 }
@@ -826,13 +828,16 @@ public struct PPUniversalCardView: View {
                 dataViewPresentation: dataViewPresentation
             )
             let delegateUsesHomePresentation: Bool
+            let delegateUsesNovaPresentation: Bool
             if let delegate,
                let object = delegate as? NSObject {
                 let isHome = NSClassFromString("PPHomeViewController").map { object.isKind(of: $0) } ?? false
                 let isNova = NSClassFromString("PPNovaProductMessageCell").map { object.isKind(of: $0) } ?? false
                 delegateUsesHomePresentation = isHome || isNova
+                delegateUsesNovaPresentation = isNova
             } else {
                 delegateUsesHomePresentation = false
+                delegateUsesNovaPresentation = false
             }
             let initiallySavedForLater =
                 snapshot.showsSaveForLater &&
@@ -851,6 +856,10 @@ public struct PPUniversalCardView: View {
                 initialIsNearbyAdsSection: snapshot.isNearbyAdsSection,
                 initialIsHomePresentation:
                     isHomePresentation || delegateUsesHomePresentation,
+                initialIsNovaPresentation: delegateUsesNovaPresentation,
+                initialNovaDescriptionText: delegateUsesNovaPresentation
+                    ? PPUniversalCellSwiftUIBridge.descriptionText(for: viewModel)
+                    : nil,
                 initialIsSavedForLater: initiallySavedForLater
             )
             initialStore.viewModel = viewModel
@@ -1384,6 +1393,8 @@ private final class PPUniversalCardStore: ObservableObject {
     @Published var isNearbyAdsSection = false
     @Published var userBordersV2 = true
     @Published var isHomePresentation = false
+    @Published var isNovaPresentation = false
+    @Published var novaDescriptionText: String?
     @Published var showsOwnerRow = false
     @Published var isContextFocused = false
     @Published var isSavedForLater = false
@@ -1430,6 +1441,8 @@ private final class PPUniversalCardStore: ObservableObject {
         initialIsSuggestionsAd: Bool = false,
         initialIsNearbyAdsSection: Bool = false,
         initialIsHomePresentation: Bool = false,
+        initialIsNovaPresentation: Bool = false,
+        initialNovaDescriptionText: String? = nil,
         initialIsSavedForLater: Bool = false
     ) {
         self.model = model
@@ -1445,6 +1458,8 @@ private final class PPUniversalCardStore: ObservableObject {
         self.isSuggestionsAd = initialIsSuggestionsAd
         self.isNearbyAdsSection = initialIsNearbyAdsSection
         self.isHomePresentation = initialIsHomePresentation
+        self.isNovaPresentation = initialIsNovaPresentation
+        self.novaDescriptionText = initialNovaDescriptionText
         self.isSavedForLater = initialIsSavedForLater
         self.imagePlaceholder =
             model.placeholderImageName.flatMap { UIImage(named: $0) }
@@ -1533,6 +1548,10 @@ private final class PPUniversalCardStore: ObservableObject {
             dataViewPresenter: dataViewPresentation,
             showsSubtitle: showsSubtitle
         )
+        let resolvedNovaDescription = isNovaPresentation
+            ? PPUniversalCellSwiftUIBridge.descriptionText(for: viewModel)
+            : nil
+        self.novaDescriptionText = resolvedNovaDescription
         var resolvedSubtitle: String? = nil
         if isAdLike {
             let loc = viewModel.location.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1540,6 +1559,12 @@ private final class PPUniversalCardStore: ObservableObject {
                 resolvedSubtitle = loc
             } else {
                 resolvedSubtitle = Self.localized("ad_no_location_placeholder", fallback: "Location not specified")
+            }
+        } else if isNovaPresentation && resolvedContext != .services {
+            if let resolvedNovaDescription, !resolvedNovaDescription.isEmpty {
+                resolvedSubtitle = resolvedNovaDescription
+            } else if dataViewPresentation || showsSubtitle {
+                resolvedSubtitle = subtitle
             }
         } else if dataViewPresentation || showsSubtitle {
             resolvedSubtitle = subtitle
@@ -1727,6 +1752,8 @@ private final class PPUniversalCardStore: ObservableObject {
         isNearbyAdsSection = false
         isSuggestionsAd = false
         isHomePresentation = false
+        isNovaPresentation = false
+        novaDescriptionText = nil
         usesCarePalette = false
         palette = defaultPalette
         showsOwnerRow = false
@@ -1736,21 +1763,23 @@ private final class PPUniversalCardStore: ObservableObject {
 
     func updatePresentationHost(_ delegate: PPUniversalCellDelegate?) {
         self.delegate = delegate
-        let nextIsHomePresentation: Bool
-        if isHomePresentation {
-            nextIsHomePresentation = true
-        } else if let delegate,
+        let isHomeHost: Bool
+        let isNovaHost: Bool
+        if let delegate,
            let object = delegate as? NSObject {
-            let isHome = NSClassFromString("PPHomeViewController").map { object.isKind(of: $0) } ?? false
-            let isNova = NSClassFromString("PPNovaProductMessageCell").map { object.isKind(of: $0) } ?? false
-            nextIsHomePresentation = isHome || isNova
+            isHomeHost = NSClassFromString("PPHomeViewController").map { object.isKind(of: $0) } ?? false
+            isNovaHost = NSClassFromString("PPNovaProductMessageCell").map { object.isKind(of: $0) } ?? false
         } else {
-            nextIsHomePresentation = false
+            isHomeHost = false
+            isNovaHost = false
         }
-        guard isHomePresentation != nextIsHomePresentation else {
-            return
+        let nextIsHomePresentation = isHomePresentation || isHomeHost || isNovaHost
+        if isNovaPresentation != isNovaHost {
+            isNovaPresentation = isNovaHost
         }
-        isHomePresentation = nextIsHomePresentation
+        if isHomePresentation != nextIsHomePresentation {
+            isHomePresentation = nextIsHomePresentation
+        }
     }
 
     func refreshCartQuantity() {
@@ -2729,7 +2758,7 @@ private struct PPUniversalServiceCard: View {
     @Environment(\.homeDiscoverServiceCardWidth) private var homeDiscoverServiceCardWidth
     private var fullWidthServiceMedia: Bool { isHomeFeedShelf && isHomeDiscoverServicesShelf }
     private var expanded: Bool { store.layout == .focus }
-    private var showsDescription: Bool { expanded || store.layout == .fullWidth }
+    private var showsDescription: Bool { expanded || store.layout == .fullWidth || store.isNovaPresentation }
     private var compact: Bool { store.layout == .horizontalRow }
     private var service: ServiceModel? { store.viewModel?.modelObject as? ServiceModel }
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: PPUniversalCardMetrics.cornerRadius, style: .continuous) }
@@ -2826,11 +2855,12 @@ private struct PPUniversalServiceCard: View {
                         .padding(.bottom, PPSpace.xs)
                     VStack(alignment: .leading, spacing: condensed ? PPSpace.xs : PPSpace.sm) {
                         VStack(alignment: .leading, spacing: condensed ? PPSpace.xs : PPSpace.sm) {
-                            if showsDescription, !condensed, !note.description.isEmpty, note.description != note.title {
+                            if showsDescription, (!condensed || store.isNovaPresentation), !note.description.isEmpty, note.description != note.title {
                                 Text(note.description)
-                                    .font(HomeFont.regular(14))
+                                    .font(HomeFont.regular(store.isNovaPresentation ? 12 : 14))
                                     .foregroundStyle(Color.ppTextSecondary)
-                                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                                    .lineLimit(store.isNovaPresentation ? 2 : (typeSize.isAccessibilitySize ? nil : 2))
+                                    .truncationMode(.tail)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             reviewSummary(note)
@@ -3437,7 +3467,6 @@ private struct PPUniversalCardRenderer: View {
     @State private var measuredHomeBodyHeight: CGFloat = 0
     @ScaledMetric(relativeTo: .headline) private var homeTitleMinimumHeight: CGFloat = 26
     @ScaledMetric(relativeTo: .caption) private var discoveryNoticeMinimumHeight: CGFloat = 32
-    @ScaledMetric(relativeTo: .subheadline) private var providerNameFontSize: CGFloat = 13
     @ScaledMetric(relativeTo: .caption) private var providerCaptionFontSize: CGFloat = 10
 
     private var isCareMedicine: Bool {
@@ -3448,9 +3477,9 @@ private struct PPUniversalCardRenderer: View {
         PPUniversalCardMetrics.cornerRadius
     }
     private var mediaBottomRadius: CGFloat {
-        // Provider identity is part of this card's upper composition. When it is
-        // visible, keep the media canvas optically balanced with matching corners.
-        // Without the provider row, retain the established 4pt bottom treatment.
+        // Provider/advertiser identity sits above the media canvas. When visible,
+        // keep all four media corners optically balanced; otherwise pair the
+        // concentric top curve with the shared mediaCornerRadius at the bottom.
         showsCardIdentityEntry
             ? mediaTopRadius
             : PPUniversalCardMetrics.mediaCornerRadius
@@ -3564,12 +3593,13 @@ private struct PPUniversalCardRenderer: View {
         // that inset from the card radius preserves the same outer top curve
         // instead of giving the image a visibly tighter, independent radius.
         let radius = max(0, cardRadius - mediaOuterInset)
-        return showsCardIdentityEntry ? radius / 2 : radius
+        return showsCardIdentityEntry
+            ? min(radius, PPUniversalCardMetrics.identityMediaCornerRadius)
+            : radius
     }
 
     private var imageTopRadius: CGFloat {
-        let radius = max(0, cardRadius - mediaOuterInset - mediaContentInset)
-        return showsCardIdentityEntry ? radius / 2 : radius
+        max(0, mediaTopRadius - mediaContentInset)
     }
 
     private var imageBottomRadius: CGFloat {
@@ -3992,7 +4022,11 @@ private struct PPUniversalCardRenderer: View {
                 .homeProductTitleMeasurement(enabled: allowsAdaptiveHomeMedia) {
                     if measuredHomeTitleHeight != $0 { measuredHomeTitleHeight = $0 }
                 }
-            if let subtitle = discoveryText(store.model.subtitle) {
+            if store.isNovaPresentation {
+                if let description = novaDescriptionText {
+                    novaCardDescriptionText(description)
+                }
+            } else if let subtitle = discoveryText(store.model.subtitle) {
                 discoverySecondaryText(subtitle)
             }
         }
@@ -4217,7 +4251,11 @@ private struct PPUniversalCardRenderer: View {
                     if let identity = discoveryText(store.model.availability?.text) {
                         discoverySecondaryText(identity)
                     }
-                    if let location = discoveryText(store.model.subtitle) {
+                    if store.isNovaPresentation, let description = novaDescriptionText {
+                        novaCardDescriptionText(description)
+                    }
+                    if let location = discoveryText(store.model.subtitle),
+                       !(store.isNovaPresentation && location == novaDescriptionText) {
                         let unspecified = location == PPUniversalCardStore.localized("ad_no_location_placeholder", fallback: "Location not specified")
                         discoveryFact(location, symbol: unspecified ? "mappin.slash" : "mappin.and.ellipse", color: store.palette.secondaryInk)
                             .accessibilityLabel("\(PPUniversalCardStore.localized("location", fallback: "Location")): \(location)")
@@ -4257,10 +4295,18 @@ private struct PPUniversalCardRenderer: View {
             if let identity = discoveryText(store.model.availability?.text) {
                 discoverySecondaryText(identity)
             }
+            if store.isNovaPresentation, let description = novaDescriptionText {
+                novaCardDescriptionText(description)
+            }
             adsPetAdvertisementFactsRegion
             if hasPrice {
+                // Market value-bar rhythm: the closing price owns its own
+                // edge-faded top hairline instead of a hard rule under the facts.
                 discoveryPrice
-                    .padding(.top, 1)
+                    .padding(.top, 7)
+                    .overlay(alignment: .top) {
+                        PPUniversalFadedHairline(tint: Color.ppSeparator)
+                    }
             }
         }
         .padding(store.isHomePresentation ? 8 : 12)
@@ -4329,12 +4375,9 @@ private struct PPUniversalCardRenderer: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 7)
+            .padding(.top, 7)
             .overlay(alignment: .top) {
-                Rectangle().fill(Color.ppSeparator).frame(height: 0.5)
-            }
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(Color.ppSeparator).frame(height: 0.5)
+                PPUniversalFadedHairline(tint: Color.ppSeparator)
             }
         }
     }
@@ -4375,6 +4418,34 @@ private struct PPUniversalCardRenderer: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityLabel(store.model.title)
             .accessibilityAddTraits(.isHeader)
+    }
+
+    private var novaDescriptionText: String? {
+        guard store.isNovaPresentation,
+              let raw = store.novaDescriptionText?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else {
+            return nil
+        }
+        let cleanTitle = store.model.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if raw.caseInsensitiveCompare(cleanTitle) == .orderedSame {
+            return nil
+        }
+        if let identity = discoveryText(store.model.availability?.text),
+           raw.caseInsensitiveCompare(identity) == .orderedSame {
+            return nil
+        }
+        return raw
+    }
+
+    private func novaCardDescriptionText(_ text: String) -> some View {
+        Text(text)
+            .font(.custom("Beiruti-Medium", size: 12, relativeTo: .subheadline))
+            .foregroundStyle(discoverySecondaryInk)
+            .lineLimit(2)
+            .truncationMode(.tail)
+            .fixedSize(horizontal: false, vertical: true)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func discoverySecondaryText(_ text: String) -> some View {
@@ -4840,7 +4911,7 @@ private struct PPUniversalCardRenderer: View {
 
     private var mediaOverlay: some View {
         ZStack {
-            VStack {
+            VStack(spacing: 0) {
                 HStack(alignment: .top, spacing: 6) {
                     if store.canShowFavorite {
                         favoriteControl
@@ -4850,7 +4921,11 @@ private struct PPUniversalCardRenderer: View {
                         ownerMenu
                     }
                 }
+                .padding(.top, PPUniversalCardMetrics.utilityCornerInset)
+                .padding(.horizontal, PPUniversalCardMetrics.utilityCornerInset)
+
                 Spacer(minLength: 0)
+
                 VStack(alignment: .trailing, spacing: 4) {
                     if hasMediaNotices {
                         mediaNoticeRow
@@ -4863,12 +4938,12 @@ private struct PPUniversalCardRenderer: View {
                             .allowsHitTesting(false)
                     }
                 }
+                .padding(
+                    store.isHomePresentation
+                        ? HomeVisualTokens.productDiscountInset
+                        : 6
+                )
             }
-            .padding(
-                store.isHomePresentation
-                    ? HomeVisualTokens.productDiscountInset
-                    : 6
-            )
 
             if store.model.videoURL != nil && !store.isVideoPlaying {
                 mediaPlayControl
@@ -5300,7 +5375,8 @@ private struct PPUniversalCardRenderer: View {
                         )
                     )
                     .foregroundStyle(store.palette.secondaryInk)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                    .lineLimit(store.isNovaPresentation ? 2 : (dynamicTypeSize.isAccessibilitySize ? nil : 2))
+                    .truncationMode(.tail)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, store.isHomePresentation ? 2 : 5)
@@ -5942,15 +6018,31 @@ private struct PPUniversalCardRenderer: View {
     @ViewBuilder
     private var favoriteControl: some View {
         if isMeasuring {
-            Color.clear.frame(width: 44, height: 44)
+            Color.clear.frame(
+                width: PPUniversalCardMetrics.minimumTouchTarget,
+                height: PPUniversalCardMetrics.minimumTouchTarget
+            )
         } else {
             Button { store.tapFavorite() } label: {
-                Image(systemName: store.isFavoriteSelected ? "heart.fill" : "heart")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(store.isFavoriteSelected ? primaryActionAccent : Color.ppTextPrimary)
-                    .frame(width: 44, height: 44)
-                    .background(PPUniversalCardUtilitySurface(selected: store.isFavoriteSelected, tint: primaryActionAccent))
-                    .contentShape(Rectangle())
+                ZStack {
+                    PPUniversalCardUtilitySurface(
+                        selected: store.isFavoriteSelected,
+                        tint: primaryActionAccent
+                    )
+                    Image(systemName: store.isFavoriteSelected ? "heart.fill" : "heart")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(store.isFavoriteSelected ? primaryActionAccent : Color.ppTextPrimary)
+                }
+                .frame(
+                    width: PPUniversalCardMetrics.utilityVisualSize,
+                    height: PPUniversalCardMetrics.utilityVisualSize
+                )
+                .frame(
+                    width: PPUniversalCardMetrics.minimumTouchTarget,
+                    height: PPUniversalCardMetrics.minimumTouchTarget,
+                    alignment: .topLeading
+                )
+                .contentShape(Rectangle())
             }
             .buttonStyle(PPUniversalScaleButtonStyle())
             .disabled(store.favoriteBusy)
@@ -6215,7 +6307,7 @@ private struct PPUniversalCardRenderer: View {
             petAdAdvertiserAvatar
             VStack(alignment: .leading, spacing: 1) {
                 Text(petAdAdvertiserDisplayName)
-                    .font(.custom("Beiruti-Medium", size: providerNameFontSize))
+                    .font(HomeFont.semiBold(13))
                     .foregroundStyle(Color.ppTextPrimary)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                     .truncationMode(.tail)
@@ -6237,39 +6329,89 @@ private struct PPUniversalCardRenderer: View {
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Color.ppSeparator)
-                .frame(height: 0.5)
-                .padding(.horizontal, 12)
+            // Same edge-faded hairline and media-aligned inset as the Market
+            // provider header; official Pure Pets ads keep the brand tint.
+            PPUniversalFadedHairline(
+                tint: petAdAdvertiserIsOfficialStore
+                    ? store.palette.primary.opacity(colorScheme == .dark ? 0.30 : 0.22)
+                    : Color.ppSeparator
+            )
+            .padding(.horizontal, productProviderHeaderHorizontalInset)
         }
         .contentShape(Rectangle())
         .accessibilityIdentifier("pp.petad.advertiser.profile.\(store.model.id)")
     }
 
+    private var petAdAdvertiserIsOfficialStore: Bool {
+        guard !isMeasuring else { return false }
+        if let avatarString = ownerAvatarURL,
+           avatarString.hasPrefix("purepets://support-logo") {
+            return true
+        }
+        if let uid = ownerID?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !uid.isEmpty,
+           uid == ChatThreadModel.purePetsOfficialSupportUserID() {
+            return true
+        }
+        return false
+    }
+
     @ViewBuilder
     private var petAdAdvertiserAvatar: some View {
-        Group {
-            if !isMeasuring,
-               let avatarString = ownerAvatarURL,
-               let url = URL(string: avatarString),
-               ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
-                AppRemoteImage(
-                    url: url,
-                    cacheKey: ownerID,
-                    displaySize: CGSize(width: 32, height: 32),
-                    contentMode: .fill,
-                    showsRetryAction: false
-                ) {
-                    petAdAdvertiserAvatarPlaceholder
-                } failurePlaceholder: {
+        let isOfficialBrandMark = petAdAdvertiserIsOfficialStore
+        ZStack {
+            Group {
+                if isOfficialBrandMark {
+                    // Official Pure Pets ads use the bundled brand logo rather than an HTTP(S) avatar URL.
+                    if let image = UIImage(named: "newlogo") {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .padding(4.5)
+                    } else {
+                        petAdAdvertiserAvatarPlaceholder
+                    }
+                } else if !isMeasuring,
+                          let avatarString = ownerAvatarURL,
+                          let url = URL(string: avatarString),
+                          ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
+                    AppRemoteImage(
+                        url: url,
+                        cacheKey: ownerID,
+                        displaySize: CGSize(width: 32, height: 32),
+                        contentMode: .fill,
+                        showsRetryAction: false
+                    ) {
+                        petAdAdvertiserAvatarPlaceholder
+                    } failurePlaceholder: {
+                        petAdAdvertiserAvatarPlaceholder
+                    }
+                } else {
                     petAdAdvertiserAvatarPlaceholder
                 }
-            } else {
-                petAdAdvertiserAvatarPlaceholder
+            }
+            .frame(width: 32, height: 32)
+            .background(isOfficialBrandMark ? Color.ppSurfaceRaised : Color.clear, in: Circle())
+            .clipShape(Circle())
+            .overlay {
+                if isOfficialBrandMark {
+                    Circle()
+                        .strokeBorder(
+                            colorSchemeContrast == .increased
+                                ? Color.ppTextPrimary
+                                : store.palette.primary.opacity(0.28),
+                            lineWidth: colorSchemeContrast == .increased ? 1.0 : 0.8
+                        )
+                        .allowsHitTesting(false)
+                }
             }
         }
-        .frame(width: 32, height: 32)
-        .clipShape(Circle())
+        .overlay(alignment: .bottomTrailing) {
+            if isOfficialBrandMark {
+                productProviderOriginSeal(isOfficial: true)
+                    .offset(x: store.isRightToLeft ? -2 : 2, y: 2)
+            }
+        }
         .accessibilityHidden(true)
     }
 
@@ -6340,8 +6482,17 @@ private struct PPUniversalCardRenderer: View {
     /// portal squircle (`arrow.up.left` RTL / `arrow.up.right` LTR), and a
     /// matching edge-faded hairline aligned to the media container below.
     private var productProviderIsOfficialStore: Bool {
-        guard !isMeasuring, let avatarString = ownerAvatarURL else { return false }
-        return avatarString.hasPrefix("purepets://support-logo")
+        guard !isMeasuring else { return false }
+        if let avatarString = ownerAvatarURL,
+           avatarString.hasPrefix("purepets://support-logo") {
+            return true
+        }
+        if let uid = ownerID?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !uid.isEmpty,
+           uid == ChatThreadModel.purePetsOfficialSupportUserID() {
+            return true
+        }
+        return false
     }
 
     private var productProviderRoleSubtitle: String {
@@ -6446,9 +6597,8 @@ private struct PPUniversalCardRenderer: View {
         let isOfficialBrandMark = productProviderIsOfficialStore
         ZStack {
             Group {
-                if !isMeasuring,
-                   let avatarString = ownerAvatarURL,
-                   avatarString.hasPrefix("purepets://support-logo") {
+                if isOfficialBrandMark ||
+                    (!isMeasuring && ownerAvatarURL?.hasPrefix("purepets://support-logo") == true) {
                     // AppRemoteImage intentionally accepts HTTP(S) URLs only. The
                     // official marketplace mark is a bundled asset, not a remote URL.
                     if let image = UIImage(named: "newlogo") {
@@ -6498,20 +6648,41 @@ private struct PPUniversalCardRenderer: View {
         .accessibilityHidden(true)
     }
 
+    @ViewBuilder
     private func productProviderOriginSeal(isOfficial: Bool) -> some View {
-        ZStack {
-            Circle()
-                .fill(isOfficial ? store.palette.primary : Color.ppSecondarySurface)
-            Image(systemName: isOfficial ? "checkmark" : "storefront.fill")
-                .font(.system(size: isOfficial ? 6.5 : 6, weight: .bold))
-                .foregroundStyle(isOfficial ? Color.white : Color.ppTextSecondary)
+        if isOfficial {
+            ZStack {
+                Circle()
+                    .fill(Color.ppForeground)
+                if let verifiedImage = UIImage(named: "verify_icon_colored") {
+                    Image(uiImage: verifiedImage.withRenderingMode(.alwaysOriginal))
+                        .renderingMode(.original)
+                        .resizable()
+                        .scaledToFit()
+                        .padding(1.25)
+                } else {
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundStyle(store.palette.primary)
+                }
+            }
+            .frame(width: 15, height: 15)
+            .allowsHitTesting(false)
+        } else {
+            ZStack {
+                Circle()
+                    .fill(Color.ppSecondarySurface)
+                Image(systemName: "storefront.fill")
+                    .font(.system(size: 6, weight: .bold))
+                    .foregroundStyle(Color.ppTextSecondary)
+            }
+            .frame(width: 13, height: 13)
+            .overlay {
+                Circle()
+                    .strokeBorder(Color.ppForeground, lineWidth: 1.5)
+            }
+            .allowsHitTesting(false)
         }
-        .frame(width: 13, height: 13)
-        .overlay {
-            Circle()
-                .strokeBorder(Color.ppForeground, lineWidth: 1.5)
-        }
-        .allowsHitTesting(false)
     }
 
     private var providerAvatarPlaceholder: some View {
@@ -6576,7 +6747,22 @@ private struct PPUniversalCardRenderer: View {
         if let name = ownerName {
             HStack(spacing: 8) {
                 if let avatarString = ownerAvatarURL,
-                   let url = URL(string: avatarString) {
+                   avatarString.hasPrefix("purepets://support-logo") {
+                    Group {
+                        if let image = UIImage(named: "newlogo") {
+                            Image(uiImage: image)
+                                .resizable()
+                                .scaledToFit()
+                                .padding(3.5)
+                        } else {
+                            ownerAvatarPlaceholder
+                        }
+                    }
+                    .frame(width: 24, height: 24)
+                    .background(Color.ppSurfaceRaised, in: Circle())
+                    .clipShape(Circle())
+                } else if let avatarString = ownerAvatarURL,
+                          let url = URL(string: avatarString) {
                     AppRemoteImage(
                         url: url,
                         cacheKey: ownerID,
@@ -6599,7 +6785,7 @@ private struct PPUniversalCardRenderer: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name)
-                        .font(.custom("Beiruti-Medium", size: 13))
+                        .font(HomeFont.semiBold(13))
                         .foregroundStyle(Color(uiColor: .label))
                         .lineLimit(1)
 

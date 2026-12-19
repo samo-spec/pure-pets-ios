@@ -516,6 +516,48 @@ static NSInteger PPUniversalFamilyCartQuantity(PetAccessory *accessory)
     return showsSubtitle ? PPUniversalSwiftUISafeString(viewModel.subtitle) : @"";
 }
 
++ (nullable NSString *)descriptionTextForViewModel:(PPUniversalCellViewModel *)viewModel
+{
+    id modelObject = viewModel.ModelObject;
+    NSString *raw = @"";
+    if ([modelObject isKindOfClass:PetAccessory.class]) {
+        raw = PPUniversalSwiftUISafeString(((PetAccessory *)modelObject).desc);
+        if (raw.length == 0) {
+            raw = PPUniversalSwiftUISafeString(viewModel.subtitle);
+        }
+    } else if ([modelObject isKindOfClass:PetAd.class]) {
+        raw = PPUniversalSwiftUISafeString(((PetAd *)modelObject).adDescription);
+    } else if ([modelObject isKindOfClass:ServiceModel.class]) {
+        ServiceModel *service = (ServiceModel *)modelObject;
+        raw = PPUniversalSwiftUISafeString(service.desc);
+        if (raw.length == 0) {
+            raw = PPUniversalSwiftUISafeString(service.descriptionText);
+        }
+    } else if ([modelObject isKindOfClass:AdoptPetModel.class]) {
+        raw = PPUniversalSwiftUISafeString(((AdoptPetModel *)modelObject).details);
+    } else if ([modelObject isKindOfClass:VetModel.class]) {
+        raw = PPUniversalSwiftUISafeString(((VetModel *)modelObject).descriptionText);
+    } else {
+        raw = PPUniversalSwiftUISafeString(viewModel.subtitle);
+    }
+
+    if (raw.length == 0) {
+        return nil;
+    }
+
+    // Collapse multi-line whitespace so a 2-line preview never wastes a line on blank breaks.
+    NSArray<NSString *> *parts =
+        [raw componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSMutableArray<NSString *> *nonEmpty = [NSMutableArray arrayWithCapacity:parts.count];
+    for (NSString *part in parts) {
+        if (part.length > 0) {
+            [nonEmpty addObject:part];
+        }
+    }
+    NSString *normalized = [nonEmpty componentsJoinedByString:@" "];
+    return normalized.length > 0 ? normalized : nil;
+}
+
 + (NSString *)availabilityTextForViewModel:(PPUniversalCellViewModel *)viewModel
                                    context:(PPCellContext)context
                           horizontalLayout:(BOOL)horizontalLayout

@@ -23,6 +23,8 @@ struct PPNotificationsInboxView: View {
     /// bar's Command Deck. The timeline stays clear of the persistent deck.
     let bottomClearance: CGFloat
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     private var sections: [PPNotificationInboxSection] {
         var today: [PPNotificationInboxItem] = []
         var yesterday: [PPNotificationInboxItem] = []
@@ -71,7 +73,10 @@ struct PPNotificationsInboxView: View {
                 }
             }
         }
-        .onAppear { store.activate() }
+        .onAppear {
+            store.activate()
+            store.handleHostDidAppear()
+        }
         .accessibilityIdentifier("notificationsHub.inbox")
     }
 
@@ -90,9 +95,12 @@ struct PPNotificationsInboxView: View {
                     Text(PPHubFormat("notifications_inbox_unread_count_format", "\(unreadCount)"))
                         .font(PPHubTypography.rowMeta())
                         .foregroundStyle(Color.ppAccentText)
+                        .numericContentTransitionCompat()
+                        .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.88)))
                         .accessibilityLabel(PPHubFormat("notifications_inbox_unread_count_format", "\(unreadCount)"))
                 }
             }
+            .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.86), value: section.items.filter { !$0.isRead }.count)
             .padding(.horizontal, PPSpace.screenMargin)
             .padding(.bottom, PPSpace.xxs)
             .accessibilityIdentifier("notificationsHub.section.\(section.id)")
@@ -102,7 +110,11 @@ struct PPNotificationsInboxView: View {
                     Button {
                         store.select(item)
                     } label: {
-                        PPNotificationInboxRow(item: item, metaText: store.metaText(for: item))
+                        PPNotificationInboxRow(
+                            item: item,
+                            metaText: store.metaText(for: item),
+                            isRecentlyMarkedRead: store.recentlyRevealedReadDocumentIDs.contains(item.documentID)
+                        )
                     }
                     .buttonStyle(PPNotificationInboxRowStyle())
                     .accessibilityElement(children: .combine)
@@ -141,8 +153,17 @@ struct PPNotificationsInboxView: View {
 private struct PPNotificationInboxRow: View {
     let item: PPNotificationInboxItem
     let metaText: String
+    let isRecentlyMarkedRead: Bool
 
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var unreadBackgroundOpacity: Double {
+        if item.isRead {
+            return (isRecentlyMarkedRead && !reduceMotion) ? 0.025 : 0
+        }
+        return contrast == .increased ? 0.10 : 0.055
+    }
 
     var body: some View {
         HStack(alignment: .center, spacing: PPSpace.md) {
@@ -181,6 +202,20 @@ private struct PPNotificationInboxRow: View {
                     Circle()
                         .fill(Color.ppPrimary)
                         .frame(width: 8, height: 8)
+                        .transition(
+                            reduceMotion
+                                ? .identity
+                                : .asymmetric(
+                                    insertion: .opacity,
+                                    removal: .scale(scale: 0.2).combined(with: .opacity)
+                                )
+                        )
+                        .accessibilityHidden(true)
+                } else if isRecentlyMarkedRead && !reduceMotion {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.ppSuccess)
+                        .transition(.scale(scale: 0.45).combined(with: .opacity))
                         .accessibilityHidden(true)
                 }
 
@@ -200,8 +235,10 @@ private struct PPNotificationInboxRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             Rectangle()
-                .fill(Color.ppPrimary.opacity(item.isRead ? 0 : (contrast == .increased ? 0.10 : 0.055)))
+                .fill(Color.ppPrimary.opacity(unreadBackgroundOpacity))
         }
+        .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.86), value: item.isRead)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.28), value: isRecentlyMarkedRead)
         .contentShape(Rectangle())
     }
 
@@ -336,6 +373,15 @@ private extension View {
     func scrollIndicatorsHiddenCompat() -> some View {
         if #available(iOS 16.0, *) {
             self.scrollIndicators(.hidden)
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder
+    func numericContentTransitionCompat() -> some View {
+        if #available(iOS 16.0, *) {
+            self.contentTransition(.numericText(countsDown: true))
         } else {
             self
         }

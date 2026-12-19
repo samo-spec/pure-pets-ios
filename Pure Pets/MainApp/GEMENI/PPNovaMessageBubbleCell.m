@@ -55,13 +55,15 @@ static const CGFloat PPNovaBubbleCornerRadius = 18.0;
 static const CGFloat PPNovaBubbleWidthSearchStep = 8.0;
 static const CGFloat PPNovaTypingAnimationWidth = 64.0;
 static const CGFloat PPNovaTypingAnimationHeight = 64.0;
-static const CGFloat PPNovaThinkingSignalWidth = 58.0;
-static const CGFloat PPNovaThinkingSignalHeight = 22.0;
-static const CGFloat PPNovaThinkingDotSize = 6.0;
+static const CGFloat PPNovaThinkingSignalWidth = 78.0;
+static const CGFloat PPNovaThinkingSignalHeight = 32.0;
+static const CGFloat PPNovaThinkingDotSize = 7.5;
 static NSString * const PPNovaTypingAnimationResourceName = @"NovaTyping";
 static NSString * const PPNovaTypingBubbleFillBreathAnimationKey = @"pp_nova_typing_bubble_fill_breath";
 static NSString * const PPNovaTypingBubbleColorShiftAnimationKey = @"pp_nova_typing_bubble_color_shift";
 static NSString * const PPNovaTypingBubbleAlphaAnimationKey = @"pp_nova_typing_bubble_alpha";
+static NSString * const PPNovaTypingAvatarBreathAnimationKey = @"pp_nova_typing_avatar_breath";
+static NSString * const PPNovaTypingAuraSweepAnimationKey = @"pp_nova_typing_aura_sweep";
 
 @interface PPNovaMessageBubbleCell ()
 
@@ -318,8 +320,8 @@ static NSString * const PPNovaTypingBubbleAlphaAnimationKey = @"pp_nova_typing_b
     [self.typingSignalView.layer addSublayer:self.typingSignalGradientLayer];
 
     NSMutableArray<UIView *> *dots = [NSMutableArray arrayWithCapacity:3];
-    CGFloat firstDotLeading = 12.0;
-    CGFloat dotSpacing = 14.0;
+    CGFloat firstDotLeading = 19.0;
+    CGFloat dotSpacing = 16.0;
     for (NSInteger index = 0; index < 3; index++) {
         UIView *dotView = [[UIView alloc] init];
         dotView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -1325,7 +1327,7 @@ static NSString * const PPNovaTypingBubbleAlphaAnimationKey = @"pp_nova_typing_b
         targetWidth = MAX(targetWidth, MIN(availableWidth, comfortableWidth));
     }
     if (self.typingMode) {
-        targetWidth = MAX(targetWidth, 86.0);
+        targetWidth = MAX(targetWidth, 108.0);
     }
 
     return ceil(targetWidth);
@@ -1550,10 +1552,16 @@ static NSString * const PPNovaTypingBubbleAlphaAnimationKey = @"pp_nova_typing_b
         self.typingSignalView.alpha = 1.0;
         self.typingSignalView.layer.borderWidth = 0.0;
         self.typingSignalGradientLayer.hidden = YES;
-        for (UIView *dot in self.typingDotViews) {
-            dot.backgroundColor = brand;
-            dot.alpha = 1.0;
-        }
+        NSArray<UIColor *> *dotPalette = [self pp_thinkingDotPaletteForBrand:brand darkMode:darkMode];
+        [self.typingDotViews enumerateObjectsUsingBlock:^(UIView *dot, NSUInteger idx, __unused BOOL *stop) {
+            UIColor *dotColor = dotPalette[idx % dotPalette.count];
+            dot.backgroundColor = dotColor;
+            dot.alpha = 0.88;
+            dot.layer.shadowColor = dotColor.CGColor;
+            dot.layer.shadowOpacity = darkMode ? 0.42 : 0.24;
+            dot.layer.shadowRadius = 4.0;
+            dot.layer.shadowOffset = CGSizeZero;
+        }];
     }
 
     for (UIButton *button in self.actionStack.arrangedSubviews) {
@@ -1622,6 +1630,17 @@ static NSString * const PPNovaTypingBubbleAlphaAnimationKey = @"pp_nova_typing_b
     }
 }
 
+- (NSArray<UIColor *> *)pp_thinkingDotPaletteForBrand:(UIColor *)brand darkMode:(BOOL)darkMode {
+    UIColor *resolvedBrand = brand ?: (AppPrimaryClr ?: UIColor.systemPinkColor);
+    UIColor *iris = darkMode
+        ? [UIColor colorWithRed:0.65 green:0.55 blue:0.98 alpha:1.0]
+        : [UIColor colorWithRed:0.46 green:0.35 blue:0.84 alpha:1.0];
+    UIColor *aqua = darkMode
+        ? [UIColor colorWithRed:0.36 green:0.82 blue:0.86 alpha:1.0]
+        : [UIColor colorWithRed:0.16 green:0.62 blue:0.72 alpha:1.0];
+    return @[resolvedBrand, iris, aqua];
+}
+
 - (void)pp_startTypingAnimation {
     [self.typingAnimationView stop];
     self.typingAnimationView.hidden = YES;
@@ -1629,24 +1648,100 @@ static NSString * const PPNovaTypingBubbleAlphaAnimationKey = @"pp_nova_typing_b
     self.typingSignalView.alpha = 1.0;
     self.typingSignalView.layer.borderWidth = 0.0;
     self.typingSignalGradientLayer.hidden = YES;
-    UIColor *accent = AppPrimaryClr ?: UIColor.systemPinkColor;
-    for (UIView *dot in self.typingDotViews) {
-        dot.backgroundColor = accent;
-        dot.alpha = 1.0;
-        [dot.layer removeAllAnimations];
+
+    BOOL darkMode = NO;
+    if (@available(iOS 13.0, *)) {
+        darkMode = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     }
-    if (!self.window || UIAccessibilityIsReduceMotionEnabled() ||
-        UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
-    [self.typingDotViews enumerateObjectsUsingBlock:^(UIView *dot, NSUInteger idx, BOOL *stop) {
-        CABasicAnimation *pulse = [CABasicAnimation animationWithKeyPath:@"opacity"];
-        pulse.fromValue = @0.42;
-        pulse.toValue = @1.0;
-        pulse.duration = 0.42;
-        pulse.autoreverses = YES;
-        pulse.repeatCount = 3;
-        pulse.beginTime = [dot.layer convertTime:CACurrentMediaTime() fromLayer:nil] + idx * 0.12;
-        [dot.layer addAnimation:pulse forKey:@"orion.wait"];
+    UIColor *accent = AppPrimaryClr ?: UIColor.systemPinkColor;
+    NSArray<UIColor *> *dotPalette = [self pp_thinkingDotPaletteForBrand:accent darkMode:darkMode];
+    [self.typingDotViews enumerateObjectsUsingBlock:^(UIView *dot, NSUInteger idx, __unused BOOL *stop) {
+        UIColor *color = dotPalette[idx % dotPalette.count];
+        dot.backgroundColor = color;
+        dot.alpha = 0.88;
+        dot.layer.transform = CATransform3DIdentity;
+        dot.layer.shadowColor = color.CGColor;
+        dot.layer.shadowOpacity = darkMode ? 0.42 : 0.24;
+        dot.layer.shadowRadius = 4.0;
+        dot.layer.shadowOffset = CGSizeZero;
+        [dot.layer removeAllAnimations];
     }];
+    [self.typingAuraGradientLayer removeAllAnimations];
+    [self.avatarView.layer removeAnimationForKey:PPNovaTypingAvatarBreathAnimationKey];
+
+    if (!self.window || UIAccessibilityIsReduceMotionEnabled() ||
+        UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
+        self.typingAuraView.hidden = YES;
+        self.typingAuraView.alpha = 0.0;
+        return;
+    }
+
+    self.typingLiveMotionActive = YES;
+
+    // 1) Organic liquid shimmer sweep inside the thinking bubble surface.
+    UIColor *shimmerEdge = [UIColor clearColor];
+    UIColor *shimmerBrand = [accent colorWithAlphaComponent:(darkMode ? 0.18 : 0.11)];
+    UIColor *shimmerIris = [dotPalette[1] colorWithAlphaComponent:(darkMode ? 0.22 : 0.13)];
+    self.typingAuraGradientLayer.colors = @[
+        (__bridge id)shimmerEdge.CGColor,
+        (__bridge id)shimmerBrand.CGColor,
+        (__bridge id)shimmerIris.CGColor,
+        (__bridge id)shimmerEdge.CGColor
+    ];
+    self.typingAuraGradientLayer.locations = @[@(-0.45), @(-0.15), @(0.15), @(0.45)];
+    self.typingAuraView.hidden = NO;
+    self.typingAuraView.alpha = 1.0;
+
+    CABasicAnimation *auraSweep = [CABasicAnimation animationWithKeyPath:@"locations"];
+    auraSweep.fromValue = @[@(-0.45), @(-0.15), @(0.15), @(0.45)];
+    auraSweep.toValue = @[@(0.55), @(0.85), @(1.15), @(1.45)];
+    auraSweep.duration = 1.55;
+    auraSweep.repeatCount = 32;
+    auraSweep.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+    auraSweep.removedOnCompletion = YES;
+    [self.typingAuraGradientLayer addAnimation:auraSweep forKey:PPNovaTypingAuraSweepAnimationKey];
+
+    // 2) Buoyant tri-bead wave (lift + organic breath scale + luminous pulse).
+    CAMediaTimingFunction *easeOut = [CAMediaTimingFunction functionWithControlPoints:0.22f :1.0f :0.36f :1.0f];
+    CAMediaTimingFunction *easeIn = [CAMediaTimingFunction functionWithControlPoints:0.64f :0.0f :0.78f :0.0f];
+    CAMediaTimingFunction *smooth = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+    CFTimeInterval now = CACurrentMediaTime();
+
+    [self.typingDotViews enumerateObjectsUsingBlock:^(UIView *dot, NSUInteger idx, __unused BOOL *stop) {
+        CAKeyframeAnimation *waveY = [CAKeyframeAnimation animationWithKeyPath:@"transform.translation.y"];
+        waveY.values = @[@(0.0), @(-6.0), @(1.4), @(0.0), @(0.0)];
+        waveY.keyTimes = @[@(0.0), @(0.28), @(0.56), @(0.74), @(1.0)];
+        waveY.timingFunctions = @[easeOut, easeIn, smooth, smooth];
+
+        CAKeyframeAnimation *scale = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale"];
+        scale.values = @[@(0.86), @(1.26), @(0.92), @(0.86), @(0.86)];
+        scale.keyTimes = @[@(0.0), @(0.28), @(0.56), @(0.74), @(1.0)];
+        scale.timingFunctions = @[easeOut, easeIn, smooth, smooth];
+
+        CAKeyframeAnimation *opacity = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+        opacity.values = @[@(0.45), @(1.0), @(0.62), @(0.45), @(0.45)];
+        opacity.keyTimes = @[@(0.0), @(0.28), @(0.56), @(0.74), @(1.0)];
+        opacity.timingFunctions = @[easeOut, easeIn, smooth, smooth];
+
+        CAAnimationGroup *group = [CAAnimationGroup animation];
+        group.animations = @[waveY, scale, opacity];
+        group.duration = 1.08;
+        group.repeatCount = 42;
+        group.beginTime = [dot.layer convertTime:now fromLayer:nil] + (idx * 0.16);
+        group.removedOnCompletion = YES;
+        [dot.layer addAnimation:group forKey:@"axo.pura.thinking.wave"];
+    }];
+
+    // 3) Subtle living heartbeat on Pura's companion avatar next to the bubble.
+    CABasicAnimation *avatarBreath = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
+    avatarBreath.fromValue = @(0.96);
+    avatarBreath.toValue = @(1.06);
+    avatarBreath.duration = 0.92;
+    avatarBreath.autoreverses = YES;
+    avatarBreath.repeatCount = 45;
+    avatarBreath.timingFunction = smooth;
+    avatarBreath.removedOnCompletion = YES;
+    [self.avatarView.layer addAnimation:avatarBreath forKey:PPNovaTypingAvatarBreathAnimationKey];
 }
 
 - (void)pp_stopTypingAnimation {
@@ -1659,6 +1754,8 @@ static NSString * const PPNovaTypingBubbleAlphaAnimationKey = @"pp_nova_typing_b
     self.typingLiveMotionActive = NO;
     [self.typingAuraGradientLayer removeAllAnimations];
     [self.typingSignalGradientLayer removeAllAnimations];
+    [self.avatarView.layer removeAnimationForKey:PPNovaTypingAvatarBreathAnimationKey];
+    self.avatarView.layer.transform = CATransform3DIdentity;
     [self.bubbleMaterialView.contentView.layer removeAnimationForKey:PPNovaTypingBubbleFillBreathAnimationKey];
     [self.bubbleMaterialView.contentView.layer removeAnimationForKey:PPNovaTypingBubbleColorShiftAnimationKey];
     [self.bubbleMaterialView.contentView.layer removeAnimationForKey:PPNovaTypingBubbleAlphaAnimationKey];

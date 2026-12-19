@@ -13,7 +13,7 @@
 
     UIImageView *badge = [[UIImageView alloc] init];
     badge.translatesAutoresizingMaskIntoConstraints = NO;
-    badge.image = [UIImage imageNamed:@"verify_icon_colored"];
+    badge.image = [[UIImage imageNamed:@"verify_icon_colored"] imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
     badge.contentMode = UIViewContentModeScaleAspectFit;
     badge.hidden = YES;
 

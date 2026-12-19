@@ -1,20 +1,19 @@
 """Source-contract and WCAG contrast checks for the User Menu 3-action tray
-matching Admin Command Center's 3-column compartment tray pattern."""
+using the AXIOM OMEGA H6 Luminous Tri-Chromatic Ceramic Tray nested inside the Hero."""
 from pathlib import Path
 import re
 import unittest
 
-WORKSPACE = Path(__file__).resolve().parents[2]
 IOS_ROOT = Path(__file__).resolve().parents[1] / "Pure Pets"
 MENU = (IOS_ROOT / "MainApp/UserFiles/PPUserMenuScreen.swift").read_text(encoding="utf-8")
 DESIGN_SYSTEM = (IOS_ROOT / "DesignFiles/PP/PPStyles/PurePets-DesignSystem.swift").read_text(encoding="utf-8")
-ADMIN = (
-    WORKSPACE / "Pure Pets Admin/PurePetsAdmin/Features/CommandCenter/AdminCommandCenterScreen.swift"
-).read_text(encoding="utf-8")
 
+HERO = MENU.split("private struct PPUserMenuIdentityHeader: View", 1)[1].split(
+    "private struct PPUserMenuPreferenceRow: View", 1
+)[0]
 PHONE = MENU.split("struct PPUserMenuPhoneView: View", 1)[1].split("struct PPUserMenuPadView: View", 1)[0]
-RAIL = PHONE.split("private var profileActionRail: some View", 1)[1].split(
-    "private func profileSectionHeader(", 1
+PRESS_STYLE = MENU.split("private struct PPMenuActionTrayCellPressStyle: ButtonStyle", 1)[1].split(
+    "// ━", 1
 )[0]
 
 
@@ -56,32 +55,25 @@ def _extract_palette_hex(block: str, name: str) -> str:
 
 
 class UserMenuActionTrayPatternTests(unittest.TestCase):
-    def test_tray_matches_admin_three_column_container_and_full_height_dividers(self):
-        admin_tray = ADMIN.split("private struct CommandLaunchpadKPITray: View", 1)[1].split(
-            "private struct CommandPaymentsDeliveryLaunchpad:", 1
-        )[0]
-        self.assertIn(".frame(width: 0.75)", admin_tray)
-        self.assertIn(".frame(height: 0.75)", admin_tray)
-        self.assertIn(".clipShape(RoundedRectangle(cornerRadius:", admin_tray)
+    def test_tray_is_nested_inside_hero_with_h6_ceramic_surface_and_tapered_dividers(self):
+        self.assertIn("heroActionTray", HERO)
+        self.assertNotIn("profileActionRail", PHONE)
+        self.assertIn("RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)", HERO)
+        self.assertIn("[Color.ppElevatedSurface, Color.ppBackground]", HERO)
+        self.assertIn("[Color.ppElevatedSurface, Color.ppSurface]", HERO)
+        self.assertIn("Color.white.opacity(colorScheme == .dark ? 0.08 : 0.90)", HERO)
+        self.assertIn(".frame(width: 1, height: 44)", HERO)
+        self.assertIn("colors: [.clear, dividerColor, .clear]", HERO)
+        self.assertIn("menu.hero.actionTray", HERO)
 
-        self.assertIn("Color.ppSurface, in: RoundedRectangle(cornerRadius: trayCorner, style: .continuous)", RAIL)
-        self.assertIn(".clipShape(RoundedRectangle(cornerRadius: trayCorner, style: .continuous))", RAIL)
-        self.assertIn(".strokeBorder(", RAIL)
-        self.assertIn(".frame(width: 0.75)", RAIL)
-        self.assertIn(".frame(height: 0.75)", RAIL)
-        self.assertNotIn(".frame(width: 1, height: 36)", RAIL)
-        self.assertIn("menu.hero.actionTray", RAIL)
-
-    def test_cells_use_tinted_squircle_badge_bottom_accent_bar_and_compartment_press_style(self):
-        self.assertIn("private struct PPMenuActionTrayCellPressStyle: ButtonStyle", MENU)
-        self.assertIn("accent.opacity(0.08)", MENU.split("private struct PPMenuActionTrayCellPressStyle", 1)[1].split("// ━", 1)[0])
-        self.assertIn(".buttonStyle(PPMenuActionTrayCellPressStyle(accent: tint))", RAIL)
-        self.assertIn("RoundedRectangle(cornerRadius: 13, style: .continuous)", RAIL)
-        self.assertIn("tint.opacity(colorScheme == .dark ? 0.18 : 0.12)", RAIL)
-        self.assertIn("tint.opacity(contrast == .increased ? 0.65 : (colorScheme == .dark ? 0.28 : 0.16))", RAIL)
-        self.assertIn("let accentBar = Capsule()", RAIL)
-        self.assertIn(".frame(width: stacked ? 18 : 26, height: 3.5)", RAIL)
-        self.assertIn("Spacer(minLength: 2)", RAIL)
+    def test_cells_use_h6_frosted_medallion_radial_mist_and_accent_capsule(self):
+        self.assertIn("PPMenuActionTrayCellPressStyle(", HERO)
+        self.assertIn("RoundedRectangle(cornerRadius: 14, style: .continuous)", PRESS_STYLE)
+        self.assertIn("RadialGradient(", PRESS_STYLE)
+        self.assertIn(".frame(width: 44, height: 44)", PRESS_STYLE)
+        self.assertIn("height: 2.5", PRESS_STYLE)
+        self.assertIn("pressed && !reduceMotion ? 0.93 : 1", PRESS_STYLE)
+        self.assertIn(".spring(response: 0.22, dampingFraction: 0.78)", PRESS_STYLE)
 
     def test_three_existing_routes_identifiers_and_adaptive_ax_reflow_preserved(self):
         for token in (
@@ -97,13 +89,13 @@ class UserMenuActionTrayPatternTests(unittest.TestCase):
             "onAction(state.isLoggedIn ? .profile : .login)",
             "onAction(state.isLoggedIn ? .savedAddresses : .login)",
             "onAction(state.isLoggedIn ? .pets : .login)",
-            "if usesStackedLayout {",
+            "if usesStackedTray {",
             "ViewThatFits(in: .horizontal)",
-            "minHeight: 64",
         ):
-            self.assertIn(token, RAIL)
+            self.assertIn(token, HERO)
+        self.assertIn("minHeight: 64", PRESS_STYLE)
 
-    def test_wcag_contrast_ratios_for_all_three_icon_badges_and_labels(self):
+    def test_wcag_contrast_ratios_for_all_three_h6_medallions_and_labels(self):
         light_block = DESIGN_SYSTEM.split("enum Light {", 1)[1].split("enum Dark {", 1)[0]
         dark_block = DESIGN_SYSTEM.split("enum Dark {", 1)[1].split("// MARK: - Objective-C", 1)[0]
 
@@ -119,8 +111,9 @@ class UserMenuActionTrayPatternTests(unittest.TestCase):
             l_hex, d_hex = _extract_dynamic_hex(token)
             l_accent = _hex_to_rgb(l_hex)
             d_accent = _hex_to_rgb(d_hex)
-            l_plate = _blend(l_accent, l_surface, 0.12)
-            d_plate = _blend(d_accent, d_surface, 0.18)
+            # H6 medallion top tint: 9% light, 12% dark over Color.ppSurface
+            l_plate = _blend(l_accent, l_surface, 0.09)
+            d_plate = _blend(d_accent, d_surface, 0.12)
             self.assertGreaterEqual(_contrast_ratio(l_accent, l_plate), 4.5, f"Light contrast failed for {token}")
             self.assertGreaterEqual(_contrast_ratio(d_accent, d_plate), 4.5, f"Dark contrast failed for {token}")
 

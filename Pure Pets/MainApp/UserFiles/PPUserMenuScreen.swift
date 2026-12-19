@@ -255,15 +255,126 @@ struct PPMenuCardButtonStyle: ButtonStyle {
     }
 }
 
+/// AXIOM OMEGA H6 — Luminous Tri-Chromatic Ceramic Tray cell press style:
+/// Frosted porcelain category-tinted medallion, subtle bottom accent capsule,
+/// per-bay radial category mist, and crisp tactile spring feedback.
 private struct PPMenuActionTrayCellPressStyle: ButtonStyle {
+    let symbol: String
     let accent: Color
+    let stacked: Bool
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var scheme
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(configuration.isPressed ? accent.opacity(0.08) : Color.clear)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.985 : 1.0)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: configuration.isPressed)
+        let pressed = configuration.isPressed
+        let ink = contrast == .increased ? Color.ppTextPrimary : accent
+        let medallionShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let bayShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+
+        let medallionBorder: LinearGradient = contrast == .increased
+            ? LinearGradient(colors: [Color.ppTextPrimary, Color.ppTextPrimary], startPoint: .top, endPoint: .bottom)
+            : LinearGradient(
+                colors: [
+                    accent.opacity(scheme == .dark ? (pressed ? 0.46 : 0.34) : (pressed ? 0.36 : 0.22)),
+                    accent.opacity(scheme == .dark ? (pressed ? 0.24 : 0.16) : (pressed ? 0.18 : 0.10))
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+
+        let medallion = ZStack {
+            medallionShape
+                .fill(Color.ppSurface)
+            if contrast != .increased {
+                medallionShape
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                accent.opacity(scheme == .dark ? (pressed ? 0.16 : 0.12) : (pressed ? 0.13 : 0.09)),
+                                accent.opacity(scheme == .dark ? (pressed ? 0.09 : 0.06) : (pressed ? 0.06 : 0.03))
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+            }
+            medallionShape
+                .strokeBorder(
+                    medallionBorder,
+                    lineWidth: contrast == .increased ? 1.5 : 0.8
+                )
+            Image(systemName: symbol)
+                .font(.system(size: 19, weight: .semibold))
+                .symbolRenderingMode(.monochrome)
+                .foregroundStyle(ink)
+        }
+        .frame(width: 44, height: 44)
+        .shadow(
+            color: (scheme == .dark || contrast == .increased)
+                ? .clear
+                : accent.opacity(pressed ? 0.04 : 0.08),
+            radius: pressed ? 2 : 6,
+            x: 0,
+            y: pressed ? 1 : 3
+        )
+        .scaleEffect(pressed && !reduceMotion ? 0.93 : 1)
+        .accessibilityHidden(true)
+
+        let accentBar = Capsule()
+            .fill(ink.opacity(contrast == .increased ? 1 : (pressed ? 1 : 0.82)))
+            .frame(width: stacked ? 18 : (pressed && !reduceMotion ? 26 : 18), height: 2.5)
+            .accessibilityHidden(true)
+
+        return Group {
+            if stacked {
+                HStack(alignment: .center, spacing: 12) {
+                    medallion
+                    configuration.label
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    accentBar
+                    Image(systemName: "chevron.forward")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.ppTextSecondary)
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+            } else {
+                VStack(spacing: PPSpace.xs + 2) {
+                    medallion
+                    configuration.label
+                    accentBar
+                }
+                .padding(.vertical, PPSpace.sm)
+                .padding(.horizontal, PPSpace.xs)
+                .frame(maxWidth: .infinity, minHeight: 82)
+            }
+        }
+        .background {
+            ZStack {
+                if contrast != .increased {
+                    RadialGradient(
+                        colors: [
+                            accent.opacity(scheme == .dark ? 0.12 : 0.055),
+                            .clear
+                        ],
+                        center: stacked ? UnitPoint(x: 0.12, y: 0.5) : UnitPoint(x: 0.5, y: 0.28),
+                        startRadius: 2,
+                        endRadius: 56
+                    )
+                    .clipShape(bayShape)
+                }
+                bayShape.fill(ink.opacity(pressed ? (reduceMotion ? 0.14 : 0.10) : 0))
+            }
+        }
+        .contentShape(Rectangle())
+        .animation(
+            reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.78),
+            value: pressed
+        )
     }
 }
 
@@ -820,7 +931,12 @@ private struct PPUserMenuIdentityHeader: View {
     let onAction: (PPUserMenuActionType) -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
+
+    private var usesStackedTray: Bool {
+        typeSize >= .xxLarge
+    }
 
     private var accountTitle: String {
         state.displayName.isEmpty ? "PurePets" : state.displayName
@@ -833,52 +949,236 @@ private struct PPUserMenuIdentityHeader: View {
     }
 
     var body: some View {
-        Button {
-            onAction(state.isLoggedIn ? .profile : .login)
-        } label: {
-            VStack(alignment: .leading, spacing: 12) {
-                if typeSize.isAccessibilitySize {
-                    VStack(alignment: .leading, spacing: 12) {
-                        portrait
-                        identity
+        let heroShape = RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.hero, style: .continuous)
+
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                onAction(state.isLoggedIn ? .profile : .login)
+            } label: {
+                VStack(alignment: .leading, spacing: 10) {
+                    if typeSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: 12) {
+                            portrait
+                            identity
+                        }
+                    } else {
+                        HStack(alignment: .center, spacing: 14) {
+                            portrait
+                            identity
+                            Image(systemName: "chevron.forward")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Color.ppTextSecondary)
+                                .accessibilityHidden(true)
+                        }
                     }
-                } else {
-                    HStack(alignment: .center, spacing: 14) {
-                        portrait
-                        identity
-                        Image(systemName: "chevron.forward")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Color.ppTextSecondary)
-                            .accessibilityHidden(true)
+                    if !state.isLoggedIn {
+                        HStack(spacing: 7) {
+                            Image(systemName: "person.crop.circle.badge.plus")
+                                .font(.system(size: 15, weight: .medium))
+                                .accessibilityHidden(true)
+                            Text(loc("user_menu_login_action"))
+                                .font(PPUserMenuFont.bold(size: 17, relativeTo: .body))
+                        }
+                        .foregroundStyle(Color.ppPrimary)
                     }
                 }
-                HStack(spacing: 7) {
-                    Image(systemName: state.isLoggedIn ? "square.and.pencil" : "person.crop.circle.badge.plus")
-                        .font(.system(size: 15, weight: .medium))
-                        .accessibilityHidden(true)
-                    Text(loc(state.isLoggedIn ? "user_menu_profile_action" : "user_menu_login_action"))
-                        .font(PPUserMenuFont.bold(size: 17, relativeTo: .body))
-                }
-                .foregroundStyle(Color.ppPrimary)
+                .padding(.horizontal, 16)
+                .padding(.top, 16)
+                .padding(.bottom, 14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                RoundedRectangle(cornerRadius: PPMenuSurfaceTokens.card, style: .continuous)
-                    .fill(Color.ppMenuCardSurface)
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: PPMenuSurfaceTokens.card, style: .continuous)
-                    .strokeBorder(contrast == .increased ? Color.ppTextSecondary : Color.ppSurfaceBorder, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-            .contentShape(Rectangle())
+            .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.99))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(accountTitle)
+            .accessibilityValue(detail)
+            .accessibilityHint(loc("profile_overview_open_hint"))
+
+            heroActionTray
+                .padding(.horizontal, PPSpace.md)
+                .padding(.bottom, PPSpace.md)
         }
-        .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.99))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            heroShape.fill(Color.ppMenuCardSurface)
+        }
+        .clipShape(heroShape)
+        .overlay {
+            heroShape
+                .strokeBorder(contrast == .increased ? Color.ppTextSecondary : Color.ppSurfaceBorder, lineWidth: 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    /// AXIOM OMEGA H6 — Luminous Tri-Chromatic Ceramic Tray nested inside the Hero:
+    /// Warm-alabaster ceramic canvas, crisp top rim, directional bezel, tapered
+    /// neutral dividers, per-bay radial category mist, and frosted category-tinted medallions.
+    private var heroActionTray: some View {
+        let railShape = RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
+
+        return Group {
+            if usesStackedTray {
+                VStack(spacing: 0) { heroShortcutButtons(stacked: true) }
+            } else if #available(iOS 16.0, *) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 0) { heroShortcutButtons(stacked: false) }
+                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(spacing: 0) { heroShortcutButtons(stacked: true) }
+                }
+            } else {
+                HStack(spacing: 0) { heroShortcutButtons(stacked: false) }
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, PPSpace.xs + 2)
+        .padding(.vertical, PPSpace.xs + 2)
+        .background { heroTrayBackground(shape: railShape) }
+        .clipShape(railShape)
+        .overlay {
+            railShape.strokeBorder(
+                heroTrayBorderStyle,
+                lineWidth: contrast == .increased ? 1.5 : 0.85
+            )
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("menu.hero.actionTray")
+    }
+
+    @ViewBuilder
+    private func heroTrayBackground(shape: RoundedRectangle) -> some View {
+        if contrast == .increased {
+            shape.fill(Color.ppSecondarySurface)
+        } else {
+            shape
+                .fill(
+                    LinearGradient(
+                        colors: colorScheme == .dark
+                            ? [Color.ppElevatedSurface, Color.ppSurface]
+                            : [Color.ppElevatedSurface, Color.ppBackground],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .overlay(alignment: .top) {
+                    Rectangle()
+                        .fill(Color.white.opacity(colorScheme == .dark ? 0.08 : 0.90))
+                        .frame(height: 0.75)
+                }
+                .clipShape(shape)
+                .transaction { $0.animation = nil }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var heroTrayBorderStyle: LinearGradient {
+        if contrast == .increased {
+            let edge = Color.ppTextPrimary.opacity(0.62)
+            return LinearGradient(colors: [edge, edge], startPoint: .top, endPoint: .bottom)
+        }
+        return LinearGradient(
+            colors: colorScheme == .dark
+                ? [Color.white.opacity(0.13), Color.ppSurfaceBorder.opacity(0.55)]
+                : [Color.ppSeparator.opacity(0.90), Color.ppSurfaceBorder.opacity(0.55)],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+
+    @ViewBuilder
+    private func heroTrayDivider(stacked: Bool) -> some View {
+        let dividerColor: Color = contrast == .increased
+            ? Color.ppTextPrimary.opacity(0.55)
+            : (colorScheme == .dark ? Color.white.opacity(0.12) : Color.ppSeparator.opacity(0.88))
+        if stacked {
+            LinearGradient(
+                colors: [.clear, dividerColor, .clear],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+            .frame(height: 1)
+            .padding(.vertical, PPSpace.xxs)
+            .accessibilityHidden(true)
+        } else {
+            LinearGradient(
+                colors: [.clear, dividerColor, .clear],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(width: 1, height: 44)
+            .padding(.horizontal, PPSpace.xxs)
+            .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder
+    private func heroShortcutButtons(stacked: Bool) -> some View {
+        heroShortcutButton(
+            symbol: "square.and.pencil",
+            title: loc("profile_overview_edit_profile"),
+            tint: Color.ppMenuProfileAccent,
+            identifier: "menu.hero.shortcut.profile",
+            stacked: stacked
+        ) { onAction(state.isLoggedIn ? .profile : .login) }
+
+        heroTrayDivider(stacked: stacked)
+
+        heroShortcutButton(
+            symbol: "mappin.and.ellipse",
+            title: loc("profile_overview_saved_addresses"),
+            tint: Color.ppMenuAddressAccent,
+            identifier: "menu.hero.shortcut.addresses",
+            stacked: stacked
+        ) { onAction(state.isLoggedIn ? .savedAddresses : .login) }
+
+        heroTrayDivider(stacked: stacked)
+
+        heroShortcutButton(
+            symbol: "pawprint",
+            title: loc("profile_overview_my_pets"),
+            tint: Color.ppMenuPetsAccent,
+            identifier: "menu.hero.shortcut.pets",
+            stacked: stacked
+        ) { onAction(state.isLoggedIn ? .pets : .login) }
+    }
+
+    private func heroShortcutButton(
+        symbol: String,
+        title: String,
+        tint: Color,
+        identifier: String,
+        stacked: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            action()
+        } label: {
+            Text(verbatim: title)
+                .font(PPUserMenuFont.bold(size: stacked ? 15.5 : 14, relativeTo: stacked ? .callout : .footnote))
+                .foregroundStyle(Color.ppTextPrimary)
+                .lineLimit(stacked ? 2 : 1)
+                .minimumScaleFactor(0.82)
+                .multilineTextAlignment(stacked ? .leading : .center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: stacked ? .leading : .center)
+        }
+        .buttonStyle(
+            PPMenuActionTrayCellPressStyle(
+                symbol: symbol,
+                accent: tint,
+                stacked: stacked
+            )
+        )
+        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accountTitle)
-        .accessibilityValue(detail)
+        .accessibilityLabel(title)
         .accessibilityHint(loc("profile_overview_open_hint"))
+        .accessibilityIdentifier(identifier)
     }
 
     private var portrait: some View {
@@ -1380,7 +1680,6 @@ struct PPUserMenuPhoneView: View {
     @ObservedObject var state: PPUserMenuState
     let onAction: (PPUserMenuActionType) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.layoutDirection) private var layoutDirection
 
@@ -1400,13 +1699,10 @@ struct PPUserMenuPhoneView: View {
                     offlineStatusBanner
                 }
 
-                // New phone composition: compact identity entry, a dedicated account-action rail,
-                // then a single task-oriented activity list. The old profile-vitrine/grid stack
-                // is intentionally no longer the phone's primary composition.
+                // Unified phone hero: identity entry + nested AXIOM OMEGA H6 ceramic action tray,
+                // followed by a single task-oriented activity list.
                 PPUserMenuIdentityHeader(state: state, onAction: onAction)
                     .padding(.horizontal, PPMenuPhoneSurfaceTokens.horizontal)
-
-                profileActionRail
 
                 if state.isLoggedIn && !Self.temporarilyHidesPersonalInformationSection {
                     accountSummarySection
@@ -1517,175 +1813,6 @@ struct PPUserMenuPhoneView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    // Unified three-compartment account action tray matching the Admin Command Center
-    // 3-column tray pattern: full-height hairline dividers, tinted squircle icon badges,
-    // centered titles, bottom semantic accent bars, and compartment press feedback.
-    private var profileActionRail: some View {
-        let trayCorner = PPMenuPhoneSurfaceTokens.card
-        return Group {
-            if usesStackedLayout {
-                VStack(spacing: 0) { profileShortcutButtons(stacked: true) }
-            } else if #available(iOS 16.0, *) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 0) { profileShortcutButtons(stacked: false) }
-                        .fixedSize(horizontal: false, vertical: true)
-                    VStack(spacing: 0) { profileShortcutButtons(stacked: true) }
-                }
-            } else {
-                HStack(spacing: 0) { profileShortcutButtons(stacked: false) }
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: trayCorner, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: trayCorner, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: trayCorner, style: .continuous)
-                .strokeBorder(
-                    contrast == .increased ? Color.ppTextPrimary.opacity(0.45) : Color.ppSurfaceBorder.opacity(0.65),
-                    lineWidth: contrast == .increased ? 1.2 : 0.8
-                )
-                .allowsHitTesting(false)
-        }
-        .shadow(
-            color: Color.black.opacity(colorScheme == .dark || contrast == .increased ? 0 : 0.045),
-            radius: 14,
-            x: 0,
-            y: 5
-        )
-        .padding(.horizontal, PPMenuPhoneSurfaceTokens.horizontal)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("menu.hero.actionTray")
-    }
-
-    @ViewBuilder
-    private func profileShortcutSeparator(stacked: Bool) -> some View {
-        let hairlineColor = Color.ppSurfaceBorder.opacity(contrast == .increased ? 1 : 0.65)
-        if stacked {
-            Rectangle()
-                .fill(hairlineColor)
-                .frame(height: 0.75)
-                .accessibilityHidden(true)
-        } else {
-            Rectangle()
-                .fill(hairlineColor)
-                .frame(width: 0.75)
-                .accessibilityHidden(true)
-        }
-    }
-
-    @ViewBuilder
-    private func profileShortcutButtons(stacked: Bool) -> some View {
-        profileShortcutButton(
-            symbol: "square.and.pencil",
-            title: loc("profile_overview_edit_profile"),
-            tint: Color.ppMenuProfileAccent,
-            identifier: "menu.hero.shortcut.profile",
-            stacked: stacked
-        ) { onAction(state.isLoggedIn ? .profile : .login) }
-
-        profileShortcutSeparator(stacked: stacked)
-
-        profileShortcutButton(
-            symbol: "mappin.and.ellipse",
-            title: loc("profile_overview_saved_addresses"),
-            tint: Color.ppMenuAddressAccent,
-            identifier: "menu.hero.shortcut.addresses",
-            stacked: stacked
-        ) { onAction(state.isLoggedIn ? .savedAddresses : .login) }
-
-        profileShortcutSeparator(stacked: stacked)
-
-        profileShortcutButton(
-            symbol: "pawprint",
-            title: loc("profile_overview_my_pets"),
-            tint: Color.ppMenuPetsAccent,
-            identifier: "menu.hero.shortcut.pets",
-            stacked: stacked
-        ) { onAction(state.isLoggedIn ? .pets : .login) }
-    }
-
-    private func profileShortcutButton(
-        symbol: String,
-        title: String,
-        tint: Color,
-        identifier: String,
-        stacked: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        let iconPlate = Image(systemName: symbol)
-            .font(.system(size: 19, weight: .semibold))
-            .symbolRenderingMode(.monochrome)
-            .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : tint)
-            .frame(width: 42, height: 42)
-            .background(
-                tint.opacity(colorScheme == .dark ? 0.18 : 0.12),
-                in: RoundedRectangle(cornerRadius: 13, style: .continuous)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .strokeBorder(
-                        tint.opacity(contrast == .increased ? 0.65 : (colorScheme == .dark ? 0.28 : 0.16)),
-                        lineWidth: 0.75
-                    )
-                    .allowsHitTesting(false)
-            }
-            .accessibilityHidden(true)
-
-        let accentBar = Capsule()
-            .fill(tint.opacity(contrast == .increased ? 1.0 : 0.85))
-            .frame(width: stacked ? 18 : 26, height: 3.5)
-            .accessibilityHidden(true)
-
-        return Button {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            action()
-        } label: {
-            Group {
-                if stacked {
-                    HStack(alignment: .center, spacing: 12) {
-                        iconPlate
-                        Text(verbatim: title)
-                            .font(PPUserMenuFont.bold(size: 15.5, relativeTo: .callout))
-                            .foregroundStyle(Color.ppTextPrimary)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        accentBar
-                        Image(systemName: "chevron.forward")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Color.ppTextSecondary)
-                            .accessibilityHidden(true)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-                } else {
-                    VStack(alignment: .center, spacing: 8) {
-                        iconPlate
-                        Text(verbatim: title)
-                            .font(PPUserMenuFont.bold(size: 13.5, relativeTo: .footnote))
-                            .foregroundStyle(Color.ppTextPrimary)
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.84)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 2)
-                        accentBar
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 16)
-                    .frame(minWidth: 76, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PPMenuActionTrayCellPressStyle(accent: tint))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityHint(loc("profile_overview_open_hint"))
-        .accessibilityIdentifier(identifier)
     }
 
     private func profileSectionHeader(title: String, subtitle: String, symbol: String) -> some View {

@@ -60,6 +60,8 @@ typedef NS_ENUM(NSInteger, PPUniversalAvailabilityTone) {
                                   horizontalLayout:(BOOL)horizontalLayout
                                   dataViewPresenter:(BOOL)dataViewPresenter
                                      showsSubtitle:(BOOL)showsSubtitle;
++ (nullable NSString *)descriptionTextForViewModel:(PPUniversalCellViewModel *)viewModel
+    NS_SWIFT_NAME(descriptionText(for:));
 + (nullable NSString *)availabilityTextForViewModel:(PPUniversalCellViewModel *)viewModel
                                             context:(PPCellContext)context
                                    horizontalLayout:(BOOL)horizontalLayout
