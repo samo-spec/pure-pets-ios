@@ -855,6 +855,41 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
     }
     if (total <= 0.0) total = subtotal;
 
+    NSDictionary *review = order.itemReview;
+    NSMutableArray<NSString *> *changes = [NSMutableArray array];
+    NSString *refundText = @"";
+    if (review) {
+        subtotal = MAX(0, PPMissionDouble(review[@"revisedSubtotal"], subtotal));
+        shipping = MAX(0, PPMissionDouble(review[@"revisedShippingFee"], shipping));
+        total = MAX(0, PPMissionDouble(review[@"revisedTotal"], total));
+        NSDictionary *reasons = @{@"damaged": kLang(@"order_review_damaged"),
+                                  @"expired": kLang(@"order_review_expired"),
+                                  @"out_of_stock": kLang(@"order_review_out_of_stock")};
+        for (id value in review[@"changes"]) {
+            if (![value isKindOfClass:NSDictionary.class]) continue;
+            NSDictionary *line = value;
+            NSString *name = PPMissionFirstText(line, Language.isRTL ? @[@"name", @"nameEn"] : @[@"nameEn", @"name"]);
+            NSInteger approved = PPMissionInteger(line[@"approved"], 0);
+            NSInteger ordered = PPMissionInteger(line[@"ordered"], 0);
+            if (!name.length || approved < 0 || approved >= ordered) continue;
+            NSString *reason = reasons[PPMissionSafeString(line[@"reason"])] ?: kLang(@"order_review_unavailable");
+            NSString *change = approved == 0
+                ? [NSString stringWithFormat:kLang(@"order_review_removed"), name, (long)ordered, reason]
+                : [NSString stringWithFormat:kLang(@"order_review_reduced"), name, (long)ordered, (long)approved, reason];
+            [changes addObject:change];
+        }
+        double due = PPMissionDouble(review[@"refundDue"], 0);
+        if (due > 0) {
+            BOOL recorded = [@[@"refunded", @"partially_refunded"] containsObject:order.reviewRefundStatus ?: @""];
+            NSString *label = recorded && order.reviewSettledAmount + 0.005 >= due
+                ? kLang(@"order_review_refunded") : kLang(@"order_review_pending");
+            if ([@[@"failed", @"rejected", @"refund_failed", @"settlement_failed"] containsObject:order.reviewRefundStatus ?: @""]) {
+                label = kLang(@"order_review_refund_check");
+            }
+            refundText = [NSString stringWithFormat:@"%@  %@", label, PPMissionMoneyText(due, currency)];
+        }
+    }
+
     NSDictionary *coordinate = [self deliveryCoordinate];
     NSArray *requests = [self requestDictionaries];
     NSArray *timeline = [self timelineDictionaries:self.timelineEvents];
@@ -902,6 +937,9 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
         @"latitude": coordinate[@"latitude"] ?: @0,
         @"longitude": coordinate[@"longitude"] ?: @0,
         @"items": items,
+        @"reviewChanges": changes,
+        @"reviewRefund": refundText,
+        @"reviewOriginal": review ? PPMissionMoneyText(PPMissionDouble(review[@"originalTotal"], total), currency) : @"",
         @"timeline": timeline,
         @"requests": requests,
         @"fulfillments": fulfillments,

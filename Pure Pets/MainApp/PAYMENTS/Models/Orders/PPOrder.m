@@ -434,6 +434,16 @@ static BOOL PPOrderIsUncapturedQIBCheckoutCancellation(PPOrder *order)
     order.amount = MAX(0.0, amount);
     order.shippingFee = MAX(0.0, shippingFee);
     order.totalAmount = MAX(0.0, totalAmount);
+    NSDictionary *review = [data[@"itemReview"] isKindOfClass:NSDictionary.class] ? data[@"itemReview"] : nil;
+    if ([review[@"revisedTotal"] isKindOfClass:NSNumber.class] &&
+        [review[@"revisedSubtotal"] isKindOfClass:NSNumber.class] &&
+        [review[@"revisedShippingFee"] isKindOfClass:NSNumber.class] &&
+        [review[@"changes"] isKindOfClass:NSArray.class]) {
+        order.itemReview = review;
+        order.reviewRefundStatus = PPOrderTrimmedString(data[@"refundStatus"]);
+        order.reviewSettledAmount = [data[@"refundSettledAmount"] isKindOfClass:NSNumber.class]
+            ? MAX(0.0, [data[@"refundSettledAmount"] doubleValue]) : 0;
+    }
 
     NSString *currency = PPOrderTrimmedString(data[@"currency"]);
     order.currency = currency.length > 0 ? currency : PPOrderResolvedDefaultCurrencyCode();
@@ -577,6 +587,11 @@ static BOOL PPOrderIsUncapturedQIBCheckoutCancellation(PPOrder *order)
         @"fulfillmentOrderIDs": self.fulfillmentOrderIDs ?: @[],
         @"fulfillmentSummary": self.fulfillmentSummary ?: @{}
     } mutableCopy];
+    if (self.itemReview) {
+        dict[@"itemReview"] = self.itemReview;
+        dict[@"refundStatus"] = self.reviewRefundStatus ?: @"";
+        dict[@"refundSettledAmount"] = @(self.reviewSettledAmount);
+    }
 
     if (self.deliveryUserId.length > 0) dict[@"deliveryUserId"] = self.deliveryUserId;
     if (self.deliveryOtp.length > 0) dict[@"deliveryOtp"] = self.deliveryOtp;

@@ -862,7 +862,23 @@ struct PPOrderDetailsMissionControlScreen: View {
             }
             .accessibilityAddTraits(.isHeader)
 
-            if store.state.items.isEmpty {
+            if !store.state.reviewChanges.isEmpty {
+                VStack(alignment: .leading, spacing: PPSpace.sm) {
+                    Text(PPOrderMissionText("order_review_updated_title"))
+                        .font(PPOrderMissionTypography.headline())
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(Array(store.state.reviewChanges.enumerated()), id: \.offset) { _, text in
+                        Text(text).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if !store.state.reviewRefund.isEmpty {
+                        Text(store.state.reviewRefund).font(PPOrderMissionTypography.headline())
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .foregroundStyle(Color.ppTextPrimary)
+                Divider().overlay(Color.ppSeparator)
+            }
+            if store.state.items.isEmpty && store.state.reviewChanges.isEmpty {
                 PPOrderMissionInlineEmpty(
                     symbol: "shippingbox",
                     title: PPOrderMissionText("order_details_no_items")
@@ -913,6 +929,13 @@ struct PPOrderDetailsMissionControlScreen: View {
                     value: store.state.paymentText
                 )
                 Divider().overlay(Color.ppSeparator)
+                if !store.state.reviewOriginal.isEmpty {
+                    PPOrderMissionKeyValue(
+                        key: PPOrderMissionText("order_review_original"),
+                        value: store.state.reviewOriginal,
+                        forceLeftToRight: true
+                    )
+                }
                 PPOrderMissionKeyValue(
                     key: PPOrderMissionText("order_subtotal_label"),
                     value: store.state.subtotalText,

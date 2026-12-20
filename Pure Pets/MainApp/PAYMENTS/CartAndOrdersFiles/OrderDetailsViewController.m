@@ -4292,6 +4292,7 @@ NSString *PPOrderTimelineSubtitle(PPOrderTimelineEvent *event)
         total = MAX(0.0, order.amount) + effectiveShippingFee;
     }
     if (total <= 0.0) total = MAX(0.0, order.amount);
+    if (order.itemReview) total = MAX(0, [order.itemReview[@"revisedTotal"] doubleValue]);
     return [NSString stringWithFormat:@"%.2f %@", total, currency];
 }
 

@@ -6507,15 +6507,15 @@
 "home_shortcuts_cart_count" = "%d in your cart";
 
 /* ORION confirmed order receipt */
-"order_success_title" = "Order placed successfully";
+"order_success_title" = "Order received";
 "order_success_subtitle" = "Thank you for shopping with Pure Pets.";
-"order_success_reference" = "Order reference";
-"order_success_copy_reference" = "Copy order reference";
-"order_success_copy_reference_hint" = "Copies the order reference to your clipboard.";
-"order_success_reference_copied" = "Order reference copied";
+"order_success_reference" = "Order number";
+"order_success_copy_reference" = "Copy order number";
+"order_success_copy_reference_hint" = "Copies the order number to your clipboard.";
+"order_success_reference_copied" = "Order number copied";
 "order_success_payment_label" = "Payment";
-"order_success_payment_unknown" = "Your order has been placed. Check your order details for the latest payment status.";
-"order_success_next_steps" = "What happens next";
+"order_success_payment_unknown" = "Check payment status in order details";
+"order_success_next_steps" = "Next step";
 "order_success_received" = "Order received";
 "order_success_preparation" = "Next: preparation by the provider";
 "order_success_delivery" = "Then: delivery and handover";
@@ -6528,9 +6528,12 @@
 "order_success_confirmed_total" = "Confirmed total";
 "order_success_items_single" = "1 item";
 "order_success_items_count" = "%ld items";
-"order_success_payment_badge_cod" = "Cash on Delivery";
-"order_success_payment_badge_paid" = "Paid in Full";
+"order_success_payment_badge_cod" = "Cash due on delivery";
+"order_success_payment_badge_paid" = "Paid in full";
 "order_success_payment_badge_pending" = "Check details";
+"order_success_next_detail" = "Once the provider accepts your order, preparation and delivery follow.";
+"order_success_view_order" = "View order";
+"order_success_continue_shopping" = "Continue shopping";
 
 "profile_workspace_unsaved" = "Unsaved changes — tap Save to apply.";
 "profile_workspace_no_changes" = "No unsaved changes";
@@ -7145,3 +7148,17 @@
 "provider_companies_all_pets" = "All pets";
 "provider_companies_choose_pet" = "Choose a pet";
 "provider_companies_results_for_pet_format" = "Providers for %@";
+
+/* Official order item review */
+"order_review_updated_title" = "Your order has changed";
+"order_review_updated_body" = "Open your order to see the updated items, quantities and total.";
+"order_review_damaged" = "Damaged";
+"order_review_expired" = "Expired";
+"order_review_out_of_stock" = "Out of stock";
+"order_review_unavailable" = "Unavailable";
+"order_review_removed" = "%@ · All %ld removed · %@";
+"order_review_reduced" = "%@ · Reduced from %ld to %ld · %@";
+"order_review_original" = "Original total";
+"order_review_pending" = "Refund pending";
+"order_review_refunded" = "Refunded";
+"order_review_refund_check" = "Refund needs follow-up";

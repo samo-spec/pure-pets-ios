@@ -11,8 +11,7 @@
 - (void)configureEntryPresentationState:(NSInteger)state message:(nullable NSString *)message;
 @end
 
-
-#pragma mark - AXIOM confirmed order sanctuary
+#pragma mark - Order confirmation
 
 typedef NS_ENUM(NSInteger, PPOrderSuccessAction) {
     PPOrderSuccessActionViewOrder,
@@ -56,6 +55,32 @@ static NSInteger PPOrderSuccessItemCount(PPOrder *order)
     return totalCount;
 }
 
+// GM adds one point to Beiruti. These sizes describe the rendered design at Large.
+static UIFont *PPReceiptFont(CGFloat size, UIFontWeight weight, UIFontTextStyle style, UITraitCollection *traits)
+{
+    UIFont *font;
+    if (weight == UIFontWeightBlack) {
+        font = [GM BlackFontWithSize:size - 1.0];
+    } else if (weight == UIFontWeightBold) {
+        font = [GM boldFontWithSize:size - 1.0];
+    } else {
+        font = [GM MidFontWithSize:size - 1.0];
+    }
+    return [[UIFontMetrics metricsForTextStyle:style]
+            scaledFontForFont:font ?: [UIFont systemFontOfSize:size weight:weight]
+            compatibleWithTraitCollection:traits];
+}
+
+static UIColor *PPReceiptSuccessInk(void)
+{
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        if (traits.userInterfaceStyle == UIUserInterfaceStyleDark) {
+            return [UIColor colorWithRed:142/255.0 green:223/255.0 blue:183/255.0 alpha:1];
+        }
+        return [UIColor colorWithRed:25/255.0 green:112/255.0 blue:78/255.0 alpha:1];
+    }];
+}
+
 @interface PPOrderSuccessViewController : UIViewController
 - (instancetype)initWithOrder:(PPOrder *)order
                       message:(nullable NSString *)message
@@ -65,7 +90,6 @@ static NSInteger PPOrderSuccessItemCount(PPOrder *order)
 @implementation PPOrderSuccessViewController {
     NSString *_reference;
     NSString *_paymentCopy;
-    NSString *_paymentBadgeCopy;
     NSString *_formattedTotal;
     NSString *_itemsCountText;
     BOOL _isCashOnDelivery;
@@ -74,30 +98,31 @@ static NSInteger PPOrderSuccessItemCount(PPOrder *order)
 
     UIScrollView *_scrollView;
     UIStackView *_contentStack;
-    UIView *_actionDock;
-    UIStackView *_dockInnerStack;
-    UIStackView *_secondaryRowStack;
-    UIStackView *_ledgerRowStack;
-    UIStackView *_referenceHeaderStack;
-    UIControl *_referenceTapControl;
+    UIStackView *_actions;
+    UIStackView *_secondaryRow;
+    UIStackView *_secondaryContainer;
+    UIView *_actionSeparator;
+    UIButton *_homeButton;
+    NSArray<NSLayoutConstraint *> *_pinnedConstraints;
+    NSLayoutConstraint *_scrollToBottom;
+    NSLayoutConstraint *_preferredWidth;
+    NSLayoutConstraint *_maximumWidth;
 
     UILabel *_heading;
-    UIView *_emblem;
-    UIView *_emblemHolder;
+    UIImageView *_emblem;
     CAShapeLayer *_checkLayer;
-    UIButton *_copyButton;
-    UIButton *_primaryButton;
-    UIButton *_continueButton;
-    UIButton *_homeButton;
-
-    NSLayoutConstraint *_scrollBottomToDockConstraint;
-    NSLayoutConstraint *_scrollBottomToSafeAreaConstraint;
-    NSLayoutConstraint *_continueWidthRatioConstraint;
-    NSLayoutConstraint *_emblemWidthConstraint;
-    NSLayoutConstraint *_emblemHeightConstraint;
-    NSLayoutConstraint *_emblemHolderHeightConstraint;
+    NSLayoutConstraint *_tagHeight;
+    UILabel *_amountLabel;
+    UIStackView *_orderRow;
+    UIStackView *_referenceLine;
+    UIControl *_referenceControl;
+    UILabel *_referenceLabel;
+    UILabel *_countLabel;
+    UILabel *_copyLabel;
+    UIImageView *_copyIcon;
 
     NSUInteger _copyResetToken;
+    CGSize _layoutSize;
     BOOL _isActionsInScroll;
     BOOL _played;
     BOOL _finishing;
@@ -113,23 +138,13 @@ static NSInteger PPOrderSuccessItemCount(PPOrder *order)
         _isCashOnDelivery = [order isCashOnDelivery];
         _hasCapturedPayment = [order hasCapturedPayment];
 
-        // Payment language is strictly model-derived. A selected method is not proof of capture.
-        if (_isCashOnDelivery) {
-            _paymentCopy = _hasCapturedPayment
-                ? kLang(@"order_paid_success_subtitle")
-                : kLang(@"checkout_cod_success_subtitle");
-        } else if (_hasCapturedPayment) {
-            _paymentCopy = kLang(@"order_paid_success_subtitle");
+        // A selected payment method alone does not establish capture.
+        if (_hasCapturedPayment) {
+            _paymentCopy = kLang(@"order_success_payment_badge_paid");
+        } else if (_isCashOnDelivery) {
+            _paymentCopy = kLang(@"order_success_payment_badge_cod");
         } else {
             _paymentCopy = kLang(@"order_success_payment_unknown");
-        }
-
-        if (_hasCapturedPayment) {
-            _paymentBadgeCopy = kLang(@"order_success_payment_badge_paid");
-        } else if (_isCashOnDelivery) {
-            _paymentBadgeCopy = kLang(@"order_success_payment_badge_cod");
-        } else {
-            _paymentBadgeCopy = kLang(@"order_success_payment_badge_pending");
         }
 
         _formattedTotal = [PPOrderSuccessFormattedTotal(order) copy];
@@ -148,22 +163,15 @@ static NSInteger PPOrderSuccessItemCount(PPOrder *order)
     return self;
 }
 
-#pragma mark - Typography & Surface Primitives
+#pragma mark - Receipt typography and layout
 
-- (UIColor *)pp_accentInkColor
-{
-    return [UIColor ppAccentText] ?: AppPrimaryClr;
-}
-
-- (UILabel *)pp_label:(NSString *)text size:(CGFloat)size bold:(BOOL)bold
-                 style:(UIFontTextStyle)style color:(UIColor *)color
+- (UILabel *)pp_label:(NSString *)text size:(CGFloat)size weight:(UIFontWeight)weight
+                style:(UIFontTextStyle)style color:(UIColor *)color
 {
     UILabel *label = [[UILabel alloc] init];
-    UIFont *base = bold ? [GM boldFontWithSize:size] : [GM MidFontWithSize:size];
-    UIFont *fallback = [UIFont systemFontOfSize:size weight:bold ? UIFontWeightBold : UIFontWeightRegular];
-    label.font = [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:base ?: fallback];
+    label.font = PPReceiptFont(size, weight, style, self.traitCollection);
     label.adjustsFontForContentSizeCategory = YES;
-    label.textColor = color ?: UIColor.labelColor;
+    label.textColor = color;
     label.text = text;
     label.numberOfLines = 0;
     label.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
@@ -182,717 +190,447 @@ static NSInteger PPOrderSuccessItemCount(PPOrder *order)
     return stack;
 }
 
-- (UIView *)pp_card:(UIView *)content insets:(NSDirectionalEdgeInsets)insets
+- (UIView *)pp_rule
 {
-    UIView *card = [[UIView alloc] init];
-    card.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    card.backgroundColor = AppCardColor ?: UIColor.secondarySystemBackgroundColor;
-    card.layer.cornerRadius = PPCornerCard;
-    card.layer.cornerCurve = kCACornerCurveContinuous;
-    card.layer.borderWidth = 1.0;
-    [card pp_setBorderColor:[[UIColor ppSurfaceBorder] colorWithAlphaComponent:0.95]];
-    [card pp_setShadowColor:UIColor.blackColor];
-    card.layer.shadowOpacity = 0.04;
-    card.layer.shadowRadius = 16.0;
-    card.layer.shadowOffset = CGSizeMake(0, 6);
-
-    content.translatesAutoresizingMaskIntoConstraints = NO;
-    [card addSubview:content];
-    [NSLayoutConstraint activateConstraints:@[
-        [content.topAnchor constraintEqualToAnchor:card.topAnchor constant:insets.top],
-        [content.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-insets.bottom],
-        [content.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:insets.leading],
-        [content.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-insets.trailing]
-    ]];
-    return card;
+    UIView *rule = [[UIView alloc] init];
+    rule.backgroundColor = [UIColor ppSurfaceBorder];
+    [rule.heightAnchor constraintEqualToConstant:1.0].active = YES;
+    return rule;
 }
 
-- (UIView *)pp_iconPlate:(NSString *)symbol
-                    tint:(UIColor *)tint
-              background:(UIColor *)background
-                  border:(UIColor *)border
-             borderWidth:(CGFloat)borderWidth
-                    size:(CGFloat)size
-                  radius:(CGFloat)radius
+#pragma mark - Collar tag
+
+- (UIStackView *)pp_confirmation
 {
-    UIView *plate = [[UIView alloc] init];
-    plate.translatesAutoresizingMaskIntoConstraints = NO;
-    plate.backgroundColor = background ?: [(tint ?: AppPrimaryClr) colorWithAlphaComponent:0.10];
-    plate.layer.cornerRadius = radius;
-    plate.layer.cornerCurve = kCACornerCurveContinuous;
-    plate.layer.borderWidth = borderWidth;
-    [plate pp_setBorderColor:border ?: [(tint ?: AppPrimaryClr) colorWithAlphaComponent:0.16]];
-
-    UIImageSymbolConfiguration *symCfg = [UIImageSymbolConfiguration configurationWithPointSize:size * 0.44
-                                                                                         weight:UIImageSymbolWeightSemibold];
-    UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol withConfiguration:symCfg]];
-    icon.translatesAutoresizingMaskIntoConstraints = NO;
-    icon.contentMode = UIViewContentModeScaleAspectFit;
-    icon.tintColor = tint ?: AppPrimaryClr;
-    icon.isAccessibilityElement = NO;
-    [plate addSubview:icon];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [plate.widthAnchor constraintEqualToConstant:size],
-        [plate.heightAnchor constraintEqualToConstant:size],
-        [icon.centerXAnchor constraintEqualToAnchor:plate.centerXAnchor],
-        [icon.centerYAnchor constraintEqualToAnchor:plate.centerYAnchor]
-    ]];
-    return plate;
-}
-
-- (UIView *)pp_statusPill:(NSString *)text tint:(UIColor *)tint background:(UIColor *)background
-{
-    UIView *pill = [[UIView alloc] init];
-    pill.translatesAutoresizingMaskIntoConstraints = NO;
-    pill.backgroundColor = background;
-    pill.layer.cornerRadius = 11.0;
-    pill.layer.cornerCurve = kCACornerCurveContinuous;
-
-    UILabel *label = [self pp_label:text size:PPFontCaption1 bold:YES style:UIFontTextStyleCaption1 color:tint];
-    label.translatesAutoresizingMaskIntoConstraints = NO;
-    label.numberOfLines = 1;
-    [label setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    [label setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    [pill addSubview:label];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [label.topAnchor constraintEqualToAnchor:pill.topAnchor constant:3.0],
-        [label.bottomAnchor constraintEqualToAnchor:pill.bottomAnchor constant:-3.0],
-        [label.leadingAnchor constraintEqualToAnchor:pill.leadingAnchor constant:9.0],
-        [label.trailingAnchor constraintEqualToAnchor:pill.trailingAnchor constant:-9.0]
-    ]];
-    return pill;
-}
-
-#pragma mark - Pixel-Locked Architectural Journey Row
-
-- (UIView *)pp_journeyRow:(NSString *)title
-                   symbol:(NSString *)symbol
-                confirmed:(BOOL)confirmed
-                     last:(BOOL)last
-{
-    // Middle row is the next expected milestone without overstating provider acceptance.
-    BOOL isNext = !confirmed && !last;
-    UIColor *accentInk = [self pp_accentInkColor];
-    UIColor *plateTint = confirmed ? AppSuccessClr : (isNext ? accentInk : AppSecondaryTextClr);
-    UIColor *plateBg = confirmed
-        ? [AppSuccessClr colorWithAlphaComponent:0.12]
-        : (isNext ? (AppCardColor ?: UIColor.secondarySystemBackgroundColor)
-                  : ([UIColor ppWarmPorcelain] ?: UIColor.secondarySystemBackgroundColor));
-    UIColor *plateBorder = confirmed
-        ? [AppSuccessClr colorWithAlphaComponent:0.28]
-        : (isNext ? [AppPrimaryClr colorWithAlphaComponent:0.85]
-                  : [[UIColor ppSurfaceBorder] colorWithAlphaComponent:0.95]);
-    CGFloat plateBorderWidth = isNext ? 1.5 : 1.0;
-
-    UIView *row = [[UIView alloc] init];
-    row.translatesAutoresizingMaskIntoConstraints = NO;
-    row.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    if (isNext) {
-        row.backgroundColor = [[UIColor ppSoftRose] colorWithAlphaComponent:0.32];
-        row.layer.cornerRadius = 15.0;
-        row.layer.cornerCurve = kCACornerCurveContinuous;
-        row.layer.borderWidth = 1.0;
-        [row pp_setBorderColor:[AppPrimaryClr colorWithAlphaComponent:0.22]];
+    _emblem = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"OrderSuccessCollar"]];
+    _emblem.contentMode = UIViewContentModeScaleAspectFit;
+    _emblem.isAccessibilityElement = NO;
+    if (!UIAccessibilityIsReduceMotionEnabled()) {
+        _emblem.alpha = 0.4;
+        _emblem.transform = CGAffineTransformMakeTranslation(0, 5);
     }
+    _emblem.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
+    _tagHeight = [_emblem.heightAnchor constraintEqualToConstant:147.0];
+    _tagHeight.active = YES;
+    [_emblem setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisVertical];
 
-    // Fixed 36pt leading rail guarantees pixel-locked vertical alignment across all 3 rows in RTL, LTR, and AX5.
-    UIView *rail = [[UIView alloc] init];
-    rail.translatesAutoresizingMaskIntoConstraints = NO;
-    rail.isAccessibilityElement = NO;
-    [row addSubview:rail];
-
-    UIView *iconPlate = [self pp_iconPlate:symbol
-                                      tint:plateTint
-                                background:plateBg
-                                    border:plateBorder
-                               borderWidth:plateBorderWidth
-                                      size:34.0
-                                    radius:11.0];
-    [rail addSubview:iconPlate];
-
-    if (!confirmed) {
-        UIView *topConnector = [[UIView alloc] init];
-        topConnector.translatesAutoresizingMaskIntoConstraints = NO;
-        topConnector.backgroundColor = isNext
-            ? [AppPrimaryClr colorWithAlphaComponent:0.24]
-            : [[UIColor ppSurfaceBorder] colorWithAlphaComponent:0.95];
-        [rail insertSubview:topConnector belowSubview:iconPlate];
-        [NSLayoutConstraint activateConstraints:@[
-            [topConnector.topAnchor constraintEqualToAnchor:rail.topAnchor],
-            [topConnector.bottomAnchor constraintEqualToAnchor:iconPlate.topAnchor],
-            [topConnector.centerXAnchor constraintEqualToAnchor:rail.centerXAnchor],
-            [topConnector.widthAnchor constraintEqualToConstant:2.0]
-        ]];
-    }
-
-    if (!last) {
-        UIView *bottomConnector = [[UIView alloc] init];
-        bottomConnector.translatesAutoresizingMaskIntoConstraints = NO;
-        bottomConnector.backgroundColor = confirmed
-            ? [AppPrimaryClr colorWithAlphaComponent:0.24]
-            : [[UIColor ppSurfaceBorder] colorWithAlphaComponent:0.95];
-        [rail insertSubview:bottomConnector belowSubview:iconPlate];
-        [NSLayoutConstraint activateConstraints:@[
-            [bottomConnector.topAnchor constraintEqualToAnchor:iconPlate.bottomAnchor],
-            [bottomConnector.bottomAnchor constraintEqualToAnchor:rail.bottomAnchor],
-            [bottomConnector.centerXAnchor constraintEqualToAnchor:rail.centerXAnchor],
-            [bottomConnector.widthAnchor constraintEqualToConstant:2.0]
-        ]];
-    }
-
-    UILabel *label = [self pp_label:title
-                               size:PPFontCallout
-                               bold:(confirmed || isNext)
-                              style:UIFontTextStyleBody
-                              color:(confirmed || isNext) ? AppPrimaryTextClr : AppSecondaryTextClr];
-    label.translatesAutoresizingMaskIntoConstraints = NO;
-    [label setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-    [row addSubview:label];
-
-    CGFloat verticalPad = isNext ? 10.0 : 8.0;
-    [NSLayoutConstraint activateConstraints:@[
-        [row.heightAnchor constraintGreaterThanOrEqualToConstant:isNext ? 54.0 : 48.0],
-
-        [rail.leadingAnchor constraintEqualToAnchor:row.leadingAnchor constant:10.0],
-        [rail.topAnchor constraintEqualToAnchor:row.topAnchor],
-        [rail.bottomAnchor constraintEqualToAnchor:row.bottomAnchor],
-        [rail.widthAnchor constraintEqualToConstant:36.0],
-
-        [iconPlate.centerXAnchor constraintEqualToAnchor:rail.centerXAnchor],
-        [iconPlate.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
-
-        [label.leadingAnchor constraintEqualToAnchor:rail.trailingAnchor constant:PPSpaceMD],
-        [label.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-PPSpaceMD],
-        [label.topAnchor constraintGreaterThanOrEqualToAnchor:row.topAnchor constant:verticalPad],
-        [label.bottomAnchor constraintLessThanOrEqualToAnchor:row.bottomAnchor constant:-verticalPad],
-        [label.centerYAnchor constraintEqualToAnchor:row.centerYAnchor]
-    ]];
-
-    return row;
-}
-
-#pragma mark - Buttons
-
-- (UIButton *)pp_button:(NSString *)title
-                 symbol:(NSString *)symbol
-                 action:(SEL)action
-                  style:(NSInteger)style
-{
-    BOOL primary = style == 0;
-    BOOL tertiary = style == 2;
-    UIButtonConfiguration *configuration = [UIButtonConfiguration filledButtonConfiguration];
-    configuration.title = title;
-    UIImageSymbolConfiguration *symCfg = [UIImageSymbolConfiguration configurationWithPointSize:primary ? 16.0 : 15.0
-                                                                                         weight:UIImageSymbolWeightSemibold];
-    configuration.image = [UIImage systemImageNamed:symbol withConfiguration:symCfg];
-    configuration.imagePlacement = NSDirectionalRectEdgeLeading;
-    configuration.imagePadding = PPSpaceSM;
-    configuration.titleLineBreakMode = NSLineBreakByWordWrapping;
-    configuration.titleAlignment = UIButtonConfigurationTitleAlignmentCenter;
-    configuration.baseForegroundColor = primary
-        ? UIColor.whiteColor
-        : (tertiary ? AppSecondaryTextClr : AppPrimaryTextClr);
-    configuration.baseBackgroundColor = primary
-        ? AppPrimaryClr
-        : (tertiary
-           ? ([UIColor ppWarmPorcelain] ?: UIColor.secondarySystemBackgroundColor)
-           : (AppCardColor ?: UIColor.secondarySystemBackgroundColor));
-    configuration.cornerStyle = UIButtonConfigurationCornerStyleFixed;
-    configuration.background.cornerRadius = primary ? PPCornerMedium : 16.0;
-    if (!primary) {
-        configuration.background.strokeWidth = 1.0;
-        configuration.background.strokeColor = [UIColor ppSurfaceBorder];
-    }
-    configuration.contentInsets = NSDirectionalEdgeInsetsMake(10.0, 14.0, 10.0, 14.0);
-
-    UIButton *button = [UIButton buttonWithConfiguration:configuration primaryAction:nil];
-    button.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    button.configurationUpdateHandler = ^(UIButton *control) {
-        UIButtonConfiguration *updated = [control.configuration copy];
-        UIFont *base = [GM boldFontWithSize:primary ? PPFontBody : PPFontCallout]
-            ?: [UIFont systemFontOfSize:primary ? 17.0 : 15.0 weight:UIFontWeightSemibold];
-        UIFont *scaled = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody]
-                          scaledFontForFont:base
-                          compatibleWithTraitCollection:control.traitCollection];
-        updated.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *attributes) {
-            NSMutableDictionary *result = [attributes mutableCopy];
-            result[NSFontAttributeName] = scaled;
-            return result;
-        };
-        if (control.isHighlighted) {
-            updated.baseBackgroundColor = primary
-                ? ([UIColor ppPressedAction] ?: AppPrimaryClr)
-                : [[UIColor ppSoftRose] colorWithAlphaComponent:0.55];
-        } else {
-            updated.baseBackgroundColor = primary
-                ? AppPrimaryClr
-                : (tertiary
-                   ? ([UIColor ppWarmPorcelain] ?: UIColor.secondarySystemBackgroundColor)
-                   : (AppCardColor ?: UIColor.secondarySystemBackgroundColor));
-        }
-        control.configuration = updated;
-    };
-    [button setNeedsUpdateConfiguration];
-    [button.heightAnchor constraintGreaterThanOrEqualToConstant:primary ? 54.0 : 46.0].active = YES;
-    if (primary) {
-        [button pp_setShadowColor:AppPrimaryClr];
-        button.layer.shadowOpacity = 0.22;
-        button.layer.shadowRadius = 14.0;
-        button.layer.shadowOffset = CGSizeMake(0, 6);
-    }
-    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
-    return button;
-}
-
-- (UIButton *)pp_copyButton
-{
-    UIButtonConfiguration *configuration = [UIButtonConfiguration filledButtonConfiguration];
-    UIImageSymbolConfiguration *symCfg = [UIImageSymbolConfiguration configurationWithPointSize:13.0
-                                                                                         weight:UIImageSymbolWeightSemibold];
-    configuration.title = kLang(@"order_success_copy_short");
-    configuration.image = [UIImage systemImageNamed:@"doc.on.doc" withConfiguration:symCfg];
-    configuration.imagePlacement = NSDirectionalRectEdgeLeading;
-    configuration.imagePadding = 5.0;
-    configuration.baseForegroundColor = [self pp_accentInkColor];
-    configuration.baseBackgroundColor = [AppPrimaryClr colorWithAlphaComponent:0.09];
-    configuration.cornerStyle = UIButtonConfigurationCornerStyleFixed;
-    configuration.background.cornerRadius = 13.0;
-    configuration.background.strokeWidth = 1.0;
-    configuration.background.strokeColor = [AppPrimaryClr colorWithAlphaComponent:0.22];
-    configuration.contentInsets = NSDirectionalEdgeInsetsMake(8.0, 12.0, 8.0, 12.0);
-
-    UIButton *button = [UIButton buttonWithConfiguration:configuration primaryAction:nil];
-    button.translatesAutoresizingMaskIntoConstraints = NO;
-    button.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    button.accessibilityLabel = kLang(@"order_success_copy_reference");
-    button.accessibilityHint = kLang(@"order_success_copy_reference_hint");
-    button.accessibilityIdentifier = @"pp.order.success.copy-reference";
-    button.configurationUpdateHandler = ^(UIButton *control) {
-        UIButtonConfiguration *updated = [control.configuration copy];
-        UIFont *base = [GM boldFontWithSize:PPFontSubheadline]
-            ?: [UIFont systemFontOfSize:14.0 weight:UIFontWeightSemibold];
-        UIFont *scaled = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline]
-                          scaledFontForFont:base
-                          compatibleWithTraitCollection:control.traitCollection];
-        updated.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *attributes) {
-            NSMutableDictionary *result = [attributes mutableCopy];
-            result[NSFontAttributeName] = scaled;
-            return result;
-        };
-        control.configuration = updated;
-    };
-    [button setNeedsUpdateConfiguration];
-    [button setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    [button setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    [button.heightAnchor constraintGreaterThanOrEqualToConstant:44.0].active = YES;
-    [button addTarget:self action:@selector(pp_copyReference) forControlEvents:UIControlEventTouchUpInside];
-    return button;
-}
-
-#pragma mark - Minimal Success Emblem (C5 Pattern)
-
-- (UIView *)pp_makeEmblem
-{
-    UIView *holder = [[UIView alloc] init];
-    holder.isAccessibilityElement = NO;
-    holder.accessibilityElementsHidden = YES;
-    holder.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    _emblemHolder = holder;
-    _emblemHolderHeightConstraint = [holder.heightAnchor constraintEqualToConstant:68.0];
-    _emblemHolderHeightConstraint.active = YES;
-
-    _emblem = [[UIView alloc] initWithFrame:CGRectZero];
-    _emblem.translatesAutoresizingMaskIntoConstraints = NO;
-    BOOL isDark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
-    _emblem.backgroundColor = [AppSuccessClr colorWithAlphaComponent:isDark ? 0.18 : 0.13];
-    _emblem.layer.cornerRadius = 32.0;
-    _emblem.layer.cornerCurve = kCACornerCurveContinuous;
-    [holder addSubview:_emblem];
-
-    _emblemWidthConstraint = [_emblem.widthAnchor constraintEqualToConstant:64.0];
-    _emblemHeightConstraint = [_emblem.heightAnchor constraintEqualToConstant:64.0];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [_emblem.centerXAnchor constraintEqualToAnchor:holder.centerXAnchor],
-        [_emblem.centerYAnchor constraintEqualToAnchor:holder.centerYAnchor],
-        _emblemWidthConstraint,
-        _emblemHeightConstraint
-    ]];
-
+    // Both catalog appearances share the 130 x 144 drawing. Only the check is animated.
     _checkLayer = [CAShapeLayer layer];
     _checkLayer.fillColor = UIColor.clearColor.CGColor;
-    _checkLayer.strokeColor = [AppSuccessClr resolvedColorWithTraitCollection:self.traitCollection].CGColor;
-    _checkLayer.lineWidth = 3.8;
+    _checkLayer.strokeColor = [UIColor colorWithRed:18/255.0 green:100/255.0 blue:71/255.0 alpha:1].CGColor;
+    _checkLayer.strokeEnd = UIAccessibilityIsReduceMotionEnabled() ? 1.0 : 0.0;
     _checkLayer.lineCap = kCALineCapRound;
     _checkLayer.lineJoin = kCALineJoinRound;
     [_emblem.layer addSublayer:_checkLayer];
 
-    if (!UIAccessibilityIsReduceMotionEnabled()) {
-        _checkLayer.strokeEnd = 0.0;
-        _emblem.transform = CGAffineTransformMakeScale(0.90, 0.90);
-    } else {
-        _checkLayer.strokeEnd = 1.0;
-    }
-    return holder;
+    _heading = [self pp_label:kLang(@"order_success_title") size:42.0 weight:UIFontWeightBlack
+                       style:UIFontTextStyleLargeTitle color:AppPrimaryTextClr];
+    _heading.textAlignment = NSTextAlignmentCenter;
+    _heading.accessibilityTraits |= UIAccessibilityTraitHeader;
+    UILabel *thanks = [self pp_label:kLang(@"order_success_subtitle") size:20.0 weight:UIFontWeightMedium
+                               style:UIFontTextStyleBody color:AppSecondaryTextClr];
+    thanks.textAlignment = NSTextAlignmentCenter;
+
+    UIStackView *hero = [self pp_stack:@[_emblem, _heading, thanks] spacing:PPSpaceMDHalf];
+    [hero setCustomSpacing:PPSpaceMD afterView:_emblem];
+    return hero;
 }
 
 - (void)pp_updateEmblemPaths
 {
-    CGFloat side = CGRectGetWidth(_emblem.bounds);
-    if (side <= 0.0) return;
-    _emblem.layer.cornerRadius = side * 0.5;
+    CGRect bounds = _emblem.bounds;
+    if (CGRectIsEmpty(bounds) || CGRectEqualToRect(_checkLayer.frame, bounds)) return;
+    CGFloat scale = MIN(CGRectGetWidth(bounds) / 130.0, CGRectGetHeight(bounds) / 144.0);
+    CGAffineTransform map = CGAffineTransformMakeTranslation(CGRectGetMidX(bounds), CGRectGetMidY(bounds));
+    map = CGAffineTransformScale(map, scale, scale);
+    map = CGAffineTransformTranslate(map, 0, 8);
+    map = CGAffineTransformRotate(map, -11.0 * M_PI / 180.0);
+    map = CGAffineTransformTranslate(map, 0, 6);
+    map = CGAffineTransformRotate(map, 10.0 * M_PI / 180.0);
+    map = CGAffineTransformTranslate(map, -65, -86);
 
-    UIBezierPath *check = [UIBezierPath bezierPath];
-    [check moveToPoint:CGPointMake(side * 0.31, side * 0.52)];
-    [check addLineToPoint:CGPointMake(side * 0.44, side * 0.65)];
-    [check addLineToPoint:CGPointMake(side * 0.70, side * 0.37)];
-    _checkLayer.frame = _emblem.bounds;
-    _checkLayer.path = check.CGPath;
+    UIBezierPath *tick = [UIBezierPath bezierPath];
+    [tick moveToPoint:CGPointMake(47.5, 85.6)];
+    [tick addLineToPoint:CGPointMake(59.2, 97.1)];
+    [tick addLineToPoint:CGPointMake(83.5, 73)];
+    [tick applyTransform:map];
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _checkLayer.frame = bounds;
+    _checkLayer.path = tick.CGPath;
+    _checkLayer.lineWidth = 8.0 * scale;
+    [CATransaction commit];
 }
 
-#pragma mark - View Lifecycle
+#pragma mark - Amount and payment
+
+- (void)pp_updateAmountForWidth:(CGFloat)width
+{
+    if (!_amountLabel) return;
+    // POSIX number and currency share one baseline, including in an Arabic receipt.
+    NSRange separator = [_formattedTotal rangeOfString:@" "];
+    UIFont *amount = PPReceiptFont(48.0, UIFontWeightBlack, UIFontTextStyleLargeTitle, self.traitCollection);
+    UIFont *currency = PPReceiptFont(24.0, UIFontWeightBold, UIFontTextStyleTitle2, self.traitCollection);
+    NSMutableParagraphStyle *paragraph = [[NSMutableParagraphStyle alloc] init];
+    paragraph.baseWritingDirection = NSWritingDirectionLeftToRight;
+    paragraph.alignment = NSTextAlignmentCenter;
+    paragraph.lineBreakMode = NSLineBreakByWordWrapping;
+    NSMutableAttributedString *value = [[NSMutableAttributedString alloc] initWithString:_formattedTotal
+        attributes:@{NSFontAttributeName:amount, NSParagraphStyleAttributeName:paragraph}];
+    if (separator.location != NSNotFound) {
+        NSString *number = [_formattedTotal substringToIndex:separator.location];
+        NSString *unit = [_formattedTotal substringFromIndex:NSMaxRange(separator)];
+        CGFloat numberWidth = [number sizeWithAttributes:@{NSFontAttributeName:amount}].width;
+        CGFloat unitWidth = [unit sizeWithAttributes:@{NSFontAttributeName:currency}].width;
+        if (ceil(numberWidth + unitWidth + PPSpaceSM) > width) {
+            [value replaceCharactersInRange:separator withString:@"\n"];
+        }
+        [value addAttribute:NSFontAttributeName value:currency
+                      range:NSMakeRange(separator.location, value.length - separator.location)];
+    }
+    _amountLabel.attributedText = value;
+}
+
+- (UIView *)pp_payment
+{
+    UIStackView *payment = [self pp_stack:@[] spacing:PPSpaceMDHalf];
+    if (_formattedTotal.length > 0) {
+        if (!_hasCapturedPayment && !_isCashOnDelivery) {
+            UILabel *caption = [self pp_label:kLang(@"Total") size:17.0 weight:UIFontWeightMedium
+                                       style:UIFontTextStyleSubheadline color:AppSecondaryTextClr];
+            caption.textAlignment = NSTextAlignmentCenter;
+            [payment addArrangedSubview:caption];
+        }
+        _amountLabel = [[UILabel alloc] init];
+        _amountLabel.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
+        _amountLabel.textAlignment = NSTextAlignmentCenter;
+        _amountLabel.textColor = AppPrimaryTextClr;
+        _amountLabel.numberOfLines = 0;
+        _amountLabel.accessibilityLabel = _formattedTotal;
+        [_amountLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
+        [payment addArrangedSubview:_amountLabel];
+    }
+    UILabel *paymentText = [self pp_label:_paymentCopy size:21.0 weight:UIFontWeightBold
+                                     style:UIFontTextStyleHeadline
+                                     color:_hasCapturedPayment ? PPReceiptSuccessInk() : AppPrimaryTextClr];
+    paymentText.textAlignment = NSTextAlignmentCenter;
+    [payment addArrangedSubview:paymentText];
+    return payment;
+}
+
+#pragma mark - Reference and item count
+
+- (void)pp_showCopied:(BOOL)copied
+{
+    UIColor *ink = copied ? PPReceiptSuccessInk() : [UIColor ppAccentText];
+    _copyIcon.image = [UIImage systemImageNamed:copied ? @"checkmark" : @"doc.on.doc"];
+    _copyIcon.tintColor = ink;
+    _copyLabel.text = copied ? kLang(@"order_success_copied_short") : kLang(@"order_success_copy_short");
+    _copyLabel.textColor = ink;
+}
+
+- (void)pp_referencePressed
+{
+    _referenceControl.alpha = 0.55;
+}
+
+- (void)pp_referenceReleased
+{
+    _referenceControl.alpha = 1.0;
+}
+
+- (UIView *)pp_reference
+{
+    UILabel *caption = [self pp_label:kLang(@"order_success_reference") size:17.0 weight:UIFontWeightMedium
+                                style:UIFontTextStyleSubheadline color:AppSecondaryTextClr];
+    _referenceLabel = [self pp_label:_reference size:20.5 weight:UIFontWeightBold
+                               style:UIFontTextStyleHeadline color:AppPrimaryTextClr];
+    _referenceLabel.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
+    _referenceLabel.lineBreakMode = NSLineBreakByCharWrapping;
+    _copyIcon = [[UIImageView alloc] init];
+    _copyIcon.contentMode = UIViewContentModeScaleAspectFit;
+    [_copyIcon.widthAnchor constraintEqualToConstant:PPSpaceLG].active = YES;
+    [_copyIcon.heightAnchor constraintEqualToConstant:PPSpaceLG].active = YES;
+    _copyLabel = [self pp_label:@"" size:17.5 weight:UIFontWeightBold
+                          style:UIFontTextStyleSubheadline color:[UIColor ppAccentText]];
+    [self pp_showCopied:NO];
+
+    UIStackView *copyAction = [self pp_stack:@[_copyIcon, _copyLabel] spacing:PPSpaceXS];
+    copyAction.axis = UILayoutConstraintAxisHorizontal;
+    copyAction.alignment = UIStackViewAlignmentCenter;
+    _referenceLine = [self pp_stack:@[_referenceLabel, copyAction] spacing:PPSpaceMD];
+    _referenceLine.axis = UILayoutConstraintAxisHorizontal;
+    _referenceLine.alignment = UIStackViewAlignmentCenter;
+
+    // The number and the copy affordance share one touch target and one VoiceOver stop.
+    UIStackView *content = [self pp_stack:@[caption, _referenceLine] spacing:PPSpaceMDHalf];
+    content.alignment = UIStackViewAlignmentLeading;
+    content.translatesAutoresizingMaskIntoConstraints = NO;
+    content.userInteractionEnabled = NO;
+    _referenceControl = [[UIControl alloc] init];
+    _referenceControl.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    _referenceControl.isAccessibilityElement = YES;
+    _referenceControl.accessibilityIdentifier = @"pp.order.success.copy-reference";
+    _referenceControl.accessibilityTraits = UIAccessibilityTraitButton;
+    _referenceControl.accessibilityLabel = kLang(@"order_success_copy_reference");
+    _referenceControl.accessibilityValue = _reference;
+    _referenceControl.accessibilityHint = kLang(@"order_success_copy_reference_hint");
+    [_referenceControl addTarget:self action:@selector(pp_referencePressed)
+                forControlEvents:UIControlEventTouchDown | UIControlEventTouchDragEnter];
+    [_referenceControl addTarget:self action:@selector(pp_referenceReleased)
+                forControlEvents:UIControlEventTouchDragExit | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
+    [_referenceControl addTarget:self action:@selector(pp_copyReference) forControlEvents:UIControlEventTouchUpInside];
+    [_referenceControl addSubview:content];
+    [NSLayoutConstraint activateConstraints:@[
+        [content.topAnchor constraintEqualToAnchor:_referenceControl.topAnchor constant:PPSpaceSM],
+        [content.bottomAnchor constraintEqualToAnchor:_referenceControl.bottomAnchor constant:-PPSpaceSM],
+        [content.leadingAnchor constraintEqualToAnchor:_referenceControl.leadingAnchor],
+        [content.trailingAnchor constraintEqualToAnchor:_referenceControl.trailingAnchor],
+        [_referenceControl.heightAnchor constraintGreaterThanOrEqualToConstant:PPTouchTargetMin]
+    ]];
+    return _referenceControl;
+}
+
+- (UIView *)pp_orderSummary
+{
+    _orderRow = [self pp_stack:@[] spacing:PPSpaceBase];
+    if (_reference.length > 0) {
+        [_orderRow addArrangedSubview:[self pp_reference]];
+    }
+    if (_itemsCountText.length > 0) {
+        _countLabel = [self pp_label:_itemsCountText size:19.0 weight:UIFontWeightBold
+                               style:UIFontTextStyleHeadline color:AppPrimaryTextClr];
+        [_countLabel setContentHuggingPriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
+        [_orderRow addArrangedSubview:_countLabel];
+    }
+    _orderRow.axis = UILayoutConstraintAxisHorizontal;
+    _orderRow.alignment = UIStackViewAlignmentCenter;
+    _orderRow.layoutMarginsRelativeArrangement = YES;
+    CGFloat padding = _referenceControl ? PPSpaceMD : PPSpaceLG;
+    _orderRow.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(padding, 0, padding, 0);
+    return [self pp_stack:@[[self pp_rule], _orderRow, [self pp_rule]] spacing:0];
+}
+
+- (UIView *)pp_nextStep
+{
+    UIImageView *symbol = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"shippingbox"]];
+    symbol.contentMode = UIViewContentModeScaleAspectFit;
+    symbol.tintColor = AppSecondaryTextClr;
+    symbol.isAccessibilityElement = NO;
+    [symbol.widthAnchor constraintEqualToConstant:29.0].active = YES;
+    [symbol.heightAnchor constraintEqualToAnchor:symbol.widthAnchor].active = YES;
+    UILabel *title = [self pp_label:kLang(@"order_success_next_steps") size:21.0 weight:UIFontWeightBold
+                              style:UIFontTextStyleHeadline color:AppPrimaryTextClr];
+    title.accessibilityTraits |= UIAccessibilityTraitHeader;
+    UILabel *detail = [self pp_label:kLang(@"order_success_next_detail") size:18.5 weight:UIFontWeightMedium
+                               style:UIFontTextStyleBody color:AppSecondaryTextClr];
+    UIStackView *text = [self pp_stack:@[title, detail] spacing:PPSpaceMDHalf];
+    UIStackView *row = [self pp_stack:@[symbol, text] spacing:PPSpaceBase];
+    row.axis = UILayoutConstraintAxisHorizontal;
+    row.alignment = UIStackViewAlignmentTop;
+    return row;
+}
+
+#pragma mark - Actions
+
+- (UIButton *)pp_button:(NSString *)title action:(SEL)action primary:(BOOL)primary color:(UIColor *)ink
+{
+    UIButtonConfiguration *configuration = primary ? [UIButtonConfiguration filledButtonConfiguration]
+                                                  : [UIButtonConfiguration plainButtonConfiguration];
+    configuration.title = title;
+    configuration.titleLineBreakMode = NSLineBreakByWordWrapping;
+    configuration.titleAlignment = UIButtonConfigurationTitleAlignmentCenter;
+    configuration.baseForegroundColor = ink;
+    configuration.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceSM, PPSpaceBase, PPSpaceSM, PPSpaceBase);
+    if (primary) {
+        configuration.baseBackgroundColor = AppPrimaryClr;
+        configuration.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    }
+    UIButton *button = [UIButton buttonWithConfiguration:configuration primaryAction:nil];
+    button.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    button.titleLabel.numberOfLines = 0;
+    button.configurationUpdateHandler = ^(UIButton *control) {
+        UIButtonConfiguration *updated = [control.configuration copy];
+        UIFont *font = PPReceiptFont(primary ? 21.5 : 18.5, UIFontWeightBold, UIFontTextStyleBody, control.traitCollection);
+        updated.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *attributes) {
+            NSMutableDictionary *result = [attributes mutableCopy];
+            result[NSFontAttributeName] = font;
+            return result;
+        };
+        if (primary) {
+            updated.baseBackgroundColor = control.isHighlighted ? [UIColor ppPressedAction] : AppPrimaryClr;
+        }
+        control.configuration = updated;
+    };
+    [button setNeedsUpdateConfiguration];
+    [button.heightAnchor constraintGreaterThanOrEqualToConstant:(primary ? 58.0 : 50.0)].active = YES;
+    [button setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
+    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    return button;
+}
+
+- (void)pp_makeActions
+{
+    UIButton *viewOrder = [self pp_button:kLang(@"order_success_view_order") action:@selector(pp_viewOrder)
+                                  primary:YES color:UIColor.whiteColor];
+    UIButton *shop = [self pp_button:kLang(@"order_success_continue_shopping") action:@selector(pp_continueShopping)
+                             primary:NO color:AppPrimaryTextClr];
+    BOOL isAX = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
+    NSString *homeTitle = isAX ? kLang(@"order_success_home") : kLang(@"order_success_home_short");
+    _homeButton = [self pp_button:homeTitle action:@selector(pp_home)
+                          primary:NO color:AppSecondaryTextClr];
+    _homeButton.accessibilityLabel = kLang(@"order_success_home");
+
+    _actionSeparator = [[UIView alloc] init];
+    _actionSeparator.backgroundColor = [UIColor ppSurfaceBorder];
+    [_actionSeparator.widthAnchor constraintEqualToConstant:1.0].active = YES;
+    NSLayoutConstraint *height = [_actionSeparator.heightAnchor constraintEqualToConstant:18.0];
+    height.priority = UILayoutPriorityDefaultHigh;
+    height.active = YES;
+    _secondaryRow = [self pp_stack:@[shop, _actionSeparator, _homeButton] spacing:PPSpaceMD];
+    _secondaryRow.axis = UILayoutConstraintAxisHorizontal;
+    _secondaryRow.alignment = UIStackViewAlignmentCenter;
+    _secondaryContainer = [self pp_stack:@[_secondaryRow] spacing:0];
+    _secondaryContainer.alignment = UIStackViewAlignmentCenter;
+    _actions = [self pp_stack:@[viewOrder, _secondaryContainer] spacing:10.0];
+    _actions.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:_actions];
+}
+
+#pragma mark - Layout
 
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    self.view.backgroundColor = AppBackgroundClr ?: UIColor.systemBackgroundColor;
+    self.view.backgroundColor = [UIColor ppSurface];
     self.view.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
     self.view.accessibilityViewIsModal = YES;
-
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(pp_reduceMotionChanged)
-                                                 name:UIAccessibilityReduceMotionStatusDidChangeNotification
-                                               object:nil];
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(pp_applicationWillResignActive)
-                                                 name:UIApplicationWillResignActiveNotification
-                                               object:nil];
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center addObserver:self selector:@selector(pp_reduceMotionChanged:)
+                   name:UIAccessibilityReduceMotionStatusDidChangeNotification object:nil];
+    [center addObserver:self selector:@selector(pp_applicationWillResignActive:)
+                   name:UIApplicationWillResignActiveNotification object:nil];
 
     _scrollView = [[UIScrollView alloc] init];
     _scrollView.translatesAutoresizingMaskIntoConstraints = NO;
-    _scrollView.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    _scrollView.alwaysBounceVertical = YES;
-    _scrollView.showsVerticalScrollIndicator = NO;
-    _scrollView.backgroundColor = AppBackgroundClr ?: UIColor.systemBackgroundColor;
+    _scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    _scrollView.semanticContentAttribute = self.view.semanticContentAttribute;
+    _scrollView.backgroundColor = [UIColor ppSurface];
     [self.view addSubview:_scrollView];
 
-    // 1. Minimal C5 Top Success Emblem + Centered Title & Subtitle
-    UIView *emblem = [self pp_makeEmblem];
-    _heading = [self pp_label:kLang(@"order_success_title")
-                         size:PPFontTitle1
-                         bold:YES
-                        style:UIFontTextStyleTitle1
-                        color:AppPrimaryTextClr];
-    _heading.textAlignment = NSTextAlignmentCenter;
-    _heading.accessibilityTraits |= UIAccessibilityTraitHeader;
-
-    UILabel *subheading = [self pp_label:kLang(@"order_success_subtitle")
-                                    size:PPFontCallout
-                                    bold:NO
-                                   style:UIFontTextStyleBody
-                                   color:AppSecondaryTextClr];
-    subheading.textAlignment = NSTextAlignmentCenter;
-
-    UIStackView *hero = [self pp_stack:@[emblem, _heading, subheading] spacing:4.0];
-    [hero setCustomSpacing:10.0 afterView:emblem];
-    hero.layoutMarginsRelativeArrangement = YES;
-    hero.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(10.0, 0.0, 4.0, 0.0);
-
-    // 2. Unified Authoritative Order Receipt Card
-    NSMutableArray<UIView *> *receiptSections = [NSMutableArray array];
-
-    if (_reference.length > 0) {
-        UILabel *caption = [self pp_label:kLang(@"order_success_reference")
-                                     size:PPFontFootnote
-                                     bold:YES
-                                    style:UIFontTextStyleFootnote
-                                    color:AppSecondaryTextClr];
-
-        UILabel *reference = [self pp_label:_reference
-                                       size:PPFontTitle3
-                                       bold:YES
-                                      style:UIFontTextStyleTitle3
-                                      color:AppPrimaryTextClr];
-        reference.numberOfLines = 0;
-        reference.lineBreakMode = NSLineBreakByCharWrapping;
-        // Isolate LTR code characters while aligning flush-leading under the localized label.
-        reference.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
-        reference.textAlignment = Language.alignmentForCurrentLanguage;
-
-        _copyButton = [self pp_copyButton];
-
-        UIStackView *referenceText = [self pp_stack:@[caption, reference] spacing:2.0];
-        referenceText.translatesAutoresizingMaskIntoConstraints = NO;
-        referenceText.userInteractionEnabled = NO;
-
-        _referenceTapControl = [[UIControl alloc] init];
-        _referenceTapControl.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-        _referenceTapControl.isAccessibilityElement = NO;
-        [_referenceTapControl setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-        [_referenceTapControl addTarget:self action:@selector(pp_copyReference) forControlEvents:UIControlEventTouchUpInside];
-        [_referenceTapControl addSubview:referenceText];
-        [NSLayoutConstraint activateConstraints:@[
-            [referenceText.topAnchor constraintEqualToAnchor:_referenceTapControl.topAnchor],
-            [referenceText.bottomAnchor constraintEqualToAnchor:_referenceTapControl.bottomAnchor],
-            [referenceText.leadingAnchor constraintEqualToAnchor:_referenceTapControl.leadingAnchor],
-            [referenceText.trailingAnchor constraintEqualToAnchor:_referenceTapControl.trailingAnchor]
-        ]];
-
-        _referenceHeaderStack = [[UIStackView alloc] initWithArrangedSubviews:@[_referenceTapControl, _copyButton]];
-        _referenceHeaderStack.axis = UILayoutConstraintAxisHorizontal;
-        _referenceHeaderStack.alignment = UIStackViewAlignmentCenter;
-        _referenceHeaderStack.spacing = PPSpaceMD;
-        _referenceHeaderStack.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-
-        [receiptSections addObject:_referenceHeaderStack];
+    // Equal outer and inner gaps use spare space. If text grows, only the gaps compress.
+    UIView *start = [[UIView alloc] init];
+    UIView *end = [[UIView alloc] init];
+    [start.heightAnchor constraintEqualToConstant:0].active = YES;
+    [end.heightAnchor constraintEqualToConstant:0].active = YES;
+    _contentStack = [self pp_stack:@[start, [self pp_confirmation], [self pp_payment]] spacing:PPSpaceBase];
+    if (_reference.length || _itemsCountText.length) {
+        [_contentStack addArrangedSubview:[self pp_orderSummary]];
     }
-
-    // Conditional confirmed ledger snapshot (strictly omitted if total/items are absent).
-    if (_formattedTotal.length > 0 || _itemsCountText.length > 0) {
-        UIView *ledgerBar = [[UIView alloc] init];
-        ledgerBar.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-        ledgerBar.backgroundColor = [UIColor ppWarmPorcelain] ?: UIColor.secondarySystemBackgroundColor;
-        ledgerBar.layer.cornerRadius = 13.0;
-        ledgerBar.layer.cornerCurve = kCACornerCurveContinuous;
-
-        NSString *leadingText = kLang(@"order_success_confirmed_total");
-        if (_itemsCountText.length > 0) {
-            leadingText = [NSString stringWithFormat:@"%@ · %@", leadingText, _itemsCountText];
-        }
-        UILabel *ledgerMeta = [self pp_label:leadingText
-                                        size:PPFontFootnote
-                                        bold:YES
-                                       style:UIFontTextStyleFootnote
-                                       color:AppSecondaryTextClr];
-        [ledgerMeta setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-
-        NSMutableArray<UIView *> *ledgerItems = [NSMutableArray arrayWithObject:ledgerMeta];
-        if (_formattedTotal.length > 0) {
-            UILabel *amountLabel = [self pp_label:_formattedTotal
-                                             size:PPFontBody
-                                             bold:YES
-                                            style:UIFontTextStyleHeadline
-                                            color:AppPrimaryTextClr];
-            amountLabel.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
-            amountLabel.numberOfLines = 1;
-            [amountLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-            [amountLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-            [ledgerItems addObject:amountLabel];
-        }
-
-        _ledgerRowStack = [[UIStackView alloc] initWithArrangedSubviews:ledgerItems];
-        _ledgerRowStack.axis = UILayoutConstraintAxisHorizontal;
-        _ledgerRowStack.alignment = UIStackViewAlignmentCenter;
-        _ledgerRowStack.spacing = PPSpaceSM;
-        _ledgerRowStack.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-        _ledgerRowStack.translatesAutoresizingMaskIntoConstraints = NO;
-        [ledgerBar addSubview:_ledgerRowStack];
-
-        [NSLayoutConstraint activateConstraints:@[
-            [_ledgerRowStack.topAnchor constraintEqualToAnchor:ledgerBar.topAnchor constant:9.0],
-            [_ledgerRowStack.bottomAnchor constraintEqualToAnchor:ledgerBar.bottomAnchor constant:-9.0],
-            [_ledgerRowStack.leadingAnchor constraintEqualToAnchor:ledgerBar.leadingAnchor constant:12.0],
-            [_ledgerRowStack.trailingAnchor constraintEqualToAnchor:ledgerBar.trailingAnchor constant:-12.0]
-        ]];
-        [receiptSections addObject:ledgerBar];
-    } else if (receiptSections.count > 0) {
-        UIView *divider = [[UIView alloc] init];
-        divider.translatesAutoresizingMaskIntoConstraints = NO;
-        divider.backgroundColor = [[UIColor ppSurfaceBorder] colorWithAlphaComponent:0.80];
-        [divider.heightAnchor constraintEqualToConstant:1.0].active = YES;
-        [receiptSections addObject:divider];
-    }
-
-    // Payment truth row with semantic pill.
-    UIColor *payTint = _hasCapturedPayment
-        ? AppSuccessClr
-        : (_isCashOnDelivery ? [self pp_accentInkColor] : AppSecondaryTextClr);
-    UIColor *paySoft = _hasCapturedPayment
-        ? [AppSuccessClr colorWithAlphaComponent:0.12]
-        : (_isCashOnDelivery ? [AppPrimaryClr colorWithAlphaComponent:0.09]
-                             : ([UIColor ppWarmPorcelain] ?: UIColor.secondarySystemBackgroundColor));
-    NSString *paySymbol = _hasCapturedPayment
-        ? @"checkmark.seal.fill"
-        : (_isCashOnDelivery ? @"banknote" : @"creditcard");
-
-    UIView *paymentIcon = [self pp_iconPlate:paySymbol
-                                        tint:payTint
-                                  background:paySoft
-                                      border:[[UIColor ppSurfaceBorder] colorWithAlphaComponent:0.90]
-                                 borderWidth:1.0
-                                        size:40.0
-                                      radius:13.0];
-
-    UILabel *paymentCaption = [self pp_label:kLang(@"order_success_payment_label")
-                                        size:PPFontFootnote
-                                        bold:YES
-                                       style:UIFontTextStyleFootnote
-                                       color:AppSecondaryTextClr];
-    [paymentCaption setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-
-    UIView *paymentBadge = [self pp_statusPill:_paymentBadgeCopy tint:payTint background:paySoft];
-
-    UIStackView *paymentHeader = [[UIStackView alloc] initWithArrangedSubviews:@[paymentCaption, paymentBadge]];
-    paymentHeader.axis = UILayoutConstraintAxisHorizontal;
-    paymentHeader.alignment = UIStackViewAlignmentCenter;
-    paymentHeader.spacing = PPSpaceSM;
-    paymentHeader.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-
-    UILabel *paymentValue = [self pp_label:_paymentCopy
-                                      size:PPFontSubheadline
-                                      bold:NO
-                                     style:UIFontTextStyleBody
-                                     color:AppPrimaryTextClr];
-
-    UIStackView *paymentText = [self pp_stack:@[paymentHeader, paymentValue] spacing:3.0];
-    UIStackView *paymentRow = [[UIStackView alloc] initWithArrangedSubviews:@[paymentIcon, paymentText]];
-    paymentRow.axis = UILayoutConstraintAxisHorizontal;
-    paymentRow.alignment = UIStackViewAlignmentCenter;
-    paymentRow.spacing = PPSpaceMD;
-    paymentRow.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    [receiptSections addObject:paymentRow];
-
-    UIView *receiptCard = [self pp_card:[self pp_stack:receiptSections spacing:PPSpaceMD]
-                                 insets:NSDirectionalEdgeInsetsMake(14.0, 16.0, 14.0, 16.0)];
-
-    // 3. Pixel-Locked Architectural Journey Card
-    UILabel *journeyTitle = [self pp_label:kLang(@"order_success_next_steps")
-                                      size:PPFontTitle3
-                                      bold:YES
-                                     style:UIFontTextStyleTitle3
-                                     color:AppPrimaryTextClr];
-    journeyTitle.accessibilityTraits |= UIAccessibilityTraitHeader;
-
-    UILabel *journeySubtitle = [self pp_label:kLang(@"order_success_journey_subtitle")
-                                         size:PPFontFootnote
-                                         bold:NO
-                                        style:UIFontTextStyleFootnote
-                                        color:AppSecondaryTextClr];
-
-    UIStackView *journeyHeading = [self pp_stack:@[journeyTitle, journeySubtitle] spacing:2.0];
-    journeyHeading.layoutMarginsRelativeArrangement = YES;
-    journeyHeading.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(0, 4.0, 0, 4.0);
-
-    UIStackView *journeyRows = [self pp_stack:@[
-        [self pp_journeyRow:kLang(@"order_success_received") symbol:@"checkmark" confirmed:YES last:NO],
-        [self pp_journeyRow:kLang(@"order_success_preparation") symbol:@"shippingbox" confirmed:NO last:NO],
-        [self pp_journeyRow:kLang(@"order_success_delivery") symbol:@"car" confirmed:NO last:YES]
-    ] spacing:0.0];
-
-    UIImageView *hintIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"info.circle"]];
-    hintIcon.translatesAutoresizingMaskIntoConstraints = NO;
-    hintIcon.contentMode = UIViewContentModeScaleAspectFit;
-    hintIcon.tintColor = AppSecondaryTextClr;
-    hintIcon.isAccessibilityElement = NO;
-    [hintIcon.widthAnchor constraintEqualToConstant:15.0].active = YES;
-    [hintIcon.heightAnchor constraintEqualToConstant:15.0].active = YES;
-
-    UILabel *hintLabel = [self pp_label:kLang(@"order_success_tracking_hint")
-                                   size:PPFontFootnote
-                                   bold:NO
-                                  style:UIFontTextStyleFootnote
-                                  color:AppSecondaryTextClr];
-
-    UIStackView *hintRow = [[UIStackView alloc] initWithArrangedSubviews:@[hintIcon, hintLabel]];
-    hintRow.axis = UILayoutConstraintAxisHorizontal;
-    hintRow.alignment = UIStackViewAlignmentCenter;
-    hintRow.spacing = PPSpaceSM;
-    hintRow.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    hintRow.layoutMarginsRelativeArrangement = YES;
-    hintRow.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(8.0, 11.0, 8.0, 11.0);
-    hintRow.backgroundColor = [UIColor ppWarmPorcelain] ?: UIColor.secondarySystemBackgroundColor;
-    hintRow.layer.cornerRadius = 12.0;
-    hintRow.layer.cornerCurve = kCACornerCurveContinuous;
-
-    UIView *journeyCard = [self pp_card:[self pp_stack:@[journeyHeading, journeyRows, hintRow] spacing:10.0]
-                                 insets:NSDirectionalEdgeInsetsMake(14.0, 14.0, 12.0, 14.0)];
-
-    // 4. Adaptive Action Dock (Pinned above bottom safe area at standard sizes; joins scroll stack at AX1-AX5)
-    _primaryButton = [self pp_button:kLang(@"view_order_status")
-                              symbol:@"shippingbox.fill"
-                              action:@selector(pp_viewOrder)
-                               style:0];
-    _continueButton = [self pp_button:kLang(@"continue_shopping")
-                               symbol:@"cart"
-                               action:@selector(pp_continueShopping)
-                                style:1];
-    _homeButton = [self pp_button:kLang(@"order_success_home_short")
-                           symbol:@"house"
-                           action:@selector(pp_home)
-                            style:2];
-    _homeButton.accessibilityLabel = kLang(@"order_success_home");
-
-    _secondaryRowStack = [[UIStackView alloc] initWithArrangedSubviews:@[_continueButton, _homeButton]];
-    _secondaryRowStack.axis = UILayoutConstraintAxisHorizontal;
-    _secondaryRowStack.alignment = UIStackViewAlignmentFill;
-    _secondaryRowStack.spacing = PPSpaceSM;
-    _secondaryRowStack.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    _continueWidthRatioConstraint = [_continueButton.widthAnchor constraintEqualToAnchor:_homeButton.widthAnchor multiplier:1.45];
-    _continueWidthRatioConstraint.priority = UILayoutPriorityDefaultHigh;
-    _continueWidthRatioConstraint.active = YES;
-
-    _dockInnerStack = [self pp_stack:@[_primaryButton, _secondaryRowStack] spacing:PPSpaceSM];
-    _dockInnerStack.translatesAutoresizingMaskIntoConstraints = NO;
-
-    _actionDock = [[UIView alloc] init];
-    _actionDock.translatesAutoresizingMaskIntoConstraints = NO;
-    _actionDock.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    _actionDock.backgroundColor = [(AppBackgroundClr ?: UIColor.systemBackgroundColor) colorWithAlphaComponent:0.96];
-    [self.view addSubview:_actionDock];
-
-    UIView *dockHairline = [[UIView alloc] init];
-    dockHairline.translatesAutoresizingMaskIntoConstraints = NO;
-    dockHairline.backgroundColor = [[UIColor ppSurfaceBorder] colorWithAlphaComponent:0.85];
-    [_actionDock addSubview:dockHairline];
-    [_actionDock addSubview:_dockInnerStack];
-
-    _contentStack = [self pp_stack:@[hero, receiptCard, journeyCard] spacing:12.0];
+    [_contentStack addArrangedSubview:[self pp_nextStep]];
+    [_contentStack addArrangedSubview:end];
+    _contentStack.distribution = UIStackViewDistributionEqualSpacing;
     _contentStack.translatesAutoresizingMaskIntoConstraints = NO;
     [_scrollView addSubview:_contentStack];
+    [self pp_makeActions];
 
-    NSLayoutConstraint *preferredContentWidth = [_contentStack.widthAnchor constraintEqualToAnchor:_scrollView.frameLayoutGuide.widthAnchor constant:-2.0 * PPScreenMargin];
-    preferredContentWidth.priority = UILayoutPriorityDefaultHigh;
-
-    NSLayoutConstraint *preferredDockWidth = [_dockInnerStack.widthAnchor constraintEqualToAnchor:_actionDock.widthAnchor constant:-2.0 * PPScreenMargin];
-    preferredDockWidth.priority = UILayoutPriorityDefaultHigh;
-
-    _scrollBottomToDockConstraint = [_scrollView.bottomAnchor constraintEqualToAnchor:_actionDock.topAnchor];
-    _scrollBottomToSafeAreaConstraint = [_scrollView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor];
-
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    UILayoutGuide *frame = _scrollView.frameLayoutGuide;
+    UILayoutGuide *content = _scrollView.contentLayoutGuide;
+    _preferredWidth = [_contentStack.widthAnchor constraintEqualToAnchor:frame.widthAnchor constant:-2 * PPScreenMargin];
+    _preferredWidth.priority = UILayoutPriorityRequired - 1;
+    _maximumWidth = [_contentStack.widthAnchor constraintLessThanOrEqualToAnchor:frame.widthAnchor constant:-2 * PPScreenMargin];
+    NSLayoutConstraint *preferredHeight = [_contentStack.heightAnchor constraintEqualToAnchor:frame.heightAnchor constant:-PPSpaceMD];
+    preferredHeight.priority = UILayoutPriorityDefaultLow - 1;
     [NSLayoutConstraint activateConstraints:@[
-        [_scrollView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
-        [_scrollView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [_scrollView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        _scrollBottomToDockConstraint,
-
-        [_contentStack.topAnchor constraintEqualToAnchor:_scrollView.contentLayoutGuide.topAnchor constant:6.0],
-        [_contentStack.bottomAnchor constraintEqualToAnchor:_scrollView.contentLayoutGuide.bottomAnchor constant:-PPSpaceBase],
-        [_contentStack.centerXAnchor constraintEqualToAnchor:_scrollView.frameLayoutGuide.centerXAnchor],
+        [_scrollView.topAnchor constraintEqualToAnchor:safe.topAnchor],
+        [_scrollView.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+        [_scrollView.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+        [content.widthAnchor constraintEqualToAnchor:frame.widthAnchor],
+        [_contentStack.topAnchor constraintEqualToAnchor:content.topAnchor],
+        [_contentStack.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-PPSpaceMD],
+        [_contentStack.centerXAnchor constraintEqualToAnchor:frame.centerXAnchor],
         [_contentStack.widthAnchor constraintLessThanOrEqualToConstant:560.0],
-        [_contentStack.widthAnchor constraintLessThanOrEqualToAnchor:_scrollView.frameLayoutGuide.widthAnchor constant:-2.0 * PPScreenMargin],
-        preferredContentWidth,
-        [_scrollView.contentLayoutGuide.widthAnchor constraintEqualToAnchor:_scrollView.frameLayoutGuide.widthAnchor],
-
-        [_actionDock.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [_actionDock.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [_actionDock.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
-
-        [dockHairline.topAnchor constraintEqualToAnchor:_actionDock.topAnchor],
-        [dockHairline.leadingAnchor constraintEqualToAnchor:_actionDock.leadingAnchor],
-        [dockHairline.trailingAnchor constraintEqualToAnchor:_actionDock.trailingAnchor],
-        [dockHairline.heightAnchor constraintEqualToConstant:1.0],
-
-        [_dockInnerStack.topAnchor constraintEqualToAnchor:_actionDock.topAnchor constant:12.0],
-        [_dockInnerStack.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-10.0],
-        [_dockInnerStack.centerXAnchor constraintEqualToAnchor:_actionDock.centerXAnchor],
-        [_dockInnerStack.widthAnchor constraintLessThanOrEqualToConstant:560.0],
-        [_dockInnerStack.widthAnchor constraintLessThanOrEqualToAnchor:_actionDock.widthAnchor constant:-2.0 * PPScreenMargin],
-        preferredDockWidth
+        _maximumWidth, _preferredWidth, preferredHeight
     ]];
+    _scrollToBottom = [_scrollView.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor];
+    _pinnedConstraints = @[
+        [_scrollView.bottomAnchor constraintEqualToAnchor:_actions.topAnchor],
+        [_actions.widthAnchor constraintEqualToAnchor:_contentStack.widthAnchor],
+        [_actions.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
+        [_actions.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-PPSpaceSM]
+    ];
+    [NSLayoutConstraint activateConstraints:_pinnedConstraints];
+    [self pp_updateAdaptiveLayout];
+}
 
-    [self pp_updateAdaptiveLayoutForTraitCollection:self.traitCollection];
+- (void)pp_updateAdaptiveLayout
+{
+    if (!_actions) return;
+    UITraitCollection *traits = self.traitCollection;
+    BOOL accessible = UIContentSizeCategoryIsAccessibilityCategory(traits.preferredContentSizeCategory);
+    CGFloat width = CGRectGetWidth(self.view.safeAreaLayoutGuide.layoutFrame);
+    CGFloat height = CGRectGetHeight(self.view.safeAreaLayoutGuide.layoutFrame);
+    if (width <= 0 || height <= 0 || CGSizeEqualToSize(_layoutSize, CGSizeMake(width, height))) return;
+    _layoutSize = CGSizeMake(width, height);
+    CGFloat margin = width >= 390.0 ? PPScreenMargin + PPSpaceSM : PPScreenMargin;
+    CGFloat available = MIN(560.0, width - 2.0 * margin);
+    [self pp_updateAmountForWidth:available];
+    _preferredWidth.constant = -2.0 * margin;
+    _maximumWidth.constant = -2.0 * margin;
+    _tagHeight.constant = accessible || height < 570.0 ? 88.0 : (height < 760.0 ? 112.0 : 147.0);
+
+    if (_referenceControl) {
+        // Reserve for both copy states to keep the order number steady on repeated taps.
+        NSDictionary *attributes = @{NSFontAttributeName:_copyLabel.font};
+        CGFloat copyWidth = MAX([kLang(@"order_success_copy_short") sizeWithAttributes:attributes].width,
+                                [kLang(@"order_success_copied_short") sizeWithAttributes:attributes].width);
+        CGFloat numberWidth = [_reference sizeWithAttributes:@{NSFontAttributeName:_referenceLabel.font}].width;
+        CGFloat lineWidth = ceil(numberWidth) + PPSpaceMD + PPSpaceLG + PPSpaceXS + ceil(copyWidth);
+        CGFloat countWidth = _countLabel ? ceil(_countLabel.intrinsicContentSize.width) + PPSpaceBase : 0;
+        BOOL stackCount = accessible || lineWidth + countWidth > available;
+        BOOL stackCopy = accessible || lineWidth > available;
+        _orderRow.axis = stackCount ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+        _orderRow.alignment = stackCount ? UIStackViewAlignmentFill : UIStackViewAlignmentCenter;
+        _orderRow.spacing = stackCount ? PPSpaceXS : PPSpaceBase;
+        _referenceLine.axis = stackCopy ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+        _referenceLine.alignment = stackCopy ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
+        _referenceLine.spacing = stackCopy ? PPSpaceXS : PPSpaceMD;
+    }
+
+    UIFont *buttonFont = PPReceiptFont(18.5, UIFontWeightBold, UIFontTextStyleBody, traits);
+    NSDictionary *titleAttributes = @{NSFontAttributeName:buttonFont};
+    CGFloat titleWidth = [kLang(@"order_success_continue_shopping") sizeWithAttributes:titleAttributes].width
+                       + [kLang(@"order_success_home_short") sizeWithAttributes:titleAttributes].width;
+    BOOL stacked = accessible || ceil(titleWidth) + 4 * PPSpaceBase + 2 * PPSpaceMD + 1 > available;
+    if (stacked != (_secondaryRow.axis == UILayoutConstraintAxisVertical)) {
+        _secondaryRow.axis = stacked ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+        _actionSeparator.hidden = stacked;
+        _secondaryRow.spacing = stacked ? PPSpaceXS : PPSpaceMD;
+        _secondaryContainer.alignment = stacked ? UIStackViewAlignmentFill : UIStackViewAlignmentCenter;
+    }
+
+    BOOL inlineActions = accessible || height < 500.0;
+    if (inlineActions == _isActionsInScroll) return;
+    _isActionsInScroll = inlineActions;
+    if (inlineActions) {
+        [NSLayoutConstraint deactivateConstraints:_pinnedConstraints];
+        [_actions removeFromSuperview];
+        [_contentStack insertArrangedSubview:_actions atIndex:_contentStack.arrangedSubviews.count - 1];
+        _scrollToBottom.active = YES;
+    } else {
+        [_contentStack removeArrangedSubview:_actions];
+        [_actions removeFromSuperview];
+        _scrollToBottom.active = NO;
+        [self.view addSubview:_actions];
+        [NSLayoutConstraint activateConstraints:_pinnedConstraints];
+    }
+}
+
+- (void)viewWillLayoutSubviews
+{
+    [super viewWillLayoutSubviews];
+    [self pp_updateAdaptiveLayout];
 }
 
 - (void)viewDidLayoutSubviews
@@ -901,58 +639,7 @@ static NSInteger PPOrderSuccessItemCount(PPOrder *order)
     [self pp_updateEmblemPaths];
 }
 
-- (void)pp_updateAdaptiveLayoutForTraitCollection:(UITraitCollection *)traits
-{
-    BOOL isAX = UIContentSizeCategoryIsAccessibilityCategory(traits.preferredContentSizeCategory);
-
-    // Compact minimal circle at AX sizes so giant text gets immediate breathing room.
-    CGFloat emblemSize = isAX ? 54.0 : 64.0;
-    _emblemWidthConstraint.constant = emblemSize;
-    _emblemHeightConstraint.constant = emblemSize;
-    _emblemHolderHeightConstraint.constant = emblemSize + 4.0;
-
-    // Stack ledger & reference header vertically at AX sizes so nothing truncates.
-    _ledgerRowStack.axis = isAX ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
-    _ledgerRowStack.alignment = isAX ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
-    _referenceHeaderStack.axis = isAX ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
-    _referenceHeaderStack.alignment = isAX ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
-
-    // Secondary actions stack full-width at AX sizes with full localized Home title.
-    _secondaryRowStack.axis = isAX ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
-    _continueWidthRatioConstraint.active = !isAX;
-    UIButtonConfiguration *homeCfg = [_homeButton.configuration copy];
-    homeCfg.title = isAX ? kLang(@"order_success_home") : kLang(@"order_success_home_short");
-    _homeButton.configuration = homeCfg;
-
-    if (isAX && !_isActionsInScroll) {
-        _isActionsInScroll = YES;
-        [_dockInnerStack removeFromSuperview];
-        _actionDock.hidden = YES;
-        _scrollBottomToDockConstraint.active = NO;
-        _scrollBottomToSafeAreaConstraint.active = YES;
-        [_contentStack addArrangedSubview:_dockInnerStack];
-    } else if (!isAX && _isActionsInScroll) {
-        _isActionsInScroll = NO;
-        [_contentStack removeArrangedSubview:_dockInnerStack];
-        [_dockInnerStack removeFromSuperview];
-        _actionDock.hidden = NO;
-        _scrollBottomToSafeAreaConstraint.active = NO;
-        _scrollBottomToDockConstraint.active = YES;
-        [_actionDock addSubview:_dockInnerStack];
-        NSLayoutConstraint *preferredDockWidth = [_dockInnerStack.widthAnchor constraintEqualToAnchor:_actionDock.widthAnchor constant:-2.0 * PPScreenMargin];
-        preferredDockWidth.priority = UILayoutPriorityDefaultHigh;
-        [NSLayoutConstraint activateConstraints:@[
-            [_dockInnerStack.topAnchor constraintEqualToAnchor:_actionDock.topAnchor constant:12.0],
-            [_dockInnerStack.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-10.0],
-            [_dockInnerStack.centerXAnchor constraintEqualToAnchor:_actionDock.centerXAnchor],
-            [_dockInnerStack.widthAnchor constraintLessThanOrEqualToConstant:560.0],
-            [_dockInnerStack.widthAnchor constraintLessThanOrEqualToAnchor:_actionDock.widthAnchor constant:-2.0 * PPScreenMargin],
-            preferredDockWidth
-        ]];
-    }
-}
-
-#pragma mark - Bounded Causal Motion
+#pragma mark - Feedback
 
 - (void)viewDidAppear:(BOOL)animated
 {
@@ -960,92 +647,59 @@ static NSInteger PPOrderSuccessItemCount(PPOrder *order)
     if (_played) return;
     _played = YES;
     [self.view layoutIfNeeded];
-    [self pp_updateEmblemPaths];
-
     UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, _heading);
-
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    _checkLayer.strokeEnd = 1.0;
-    [CATransaction commit];
-
     UINotificationFeedbackGenerator *feedback = [[UINotificationFeedbackGenerator alloc] init];
     [feedback notificationOccurred:UINotificationFeedbackTypeSuccess];
 
-    if (UIAccessibilityIsReduceMotionEnabled()) {
-        _emblem.transform = CGAffineTransformIdentity;
-        return;
-    }
-
+    [self pp_stopEmblemMotion];
+    if (UIAccessibilityIsReduceMotionEnabled() || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
     CABasicAnimation *check = [CABasicAnimation animationWithKeyPath:@"strokeEnd"];
     check.fromValue = @0.0;
     check.toValue = @1.0;
-    check.duration = 0.26;
+    check.duration = 0.32;
     check.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-    [_checkLayer addAnimation:check forKey:@"axiom.receipt.check"];
+    [_checkLayer addAnimation:check forKey:@"pp.receipt.check"];
 
-    [UIView animateWithDuration:0.24
-                          delay:0.0
-         usingSpringWithDamping:0.80
-          initialSpringVelocity:0.55
-                        options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
+    _emblem.transform = CGAffineTransformMakeTranslation(0, 5);
+    _emblem.alpha = 0.4;
+    [UIView animateWithDuration:check.duration delay:0
+                        options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction
                      animations:^{
         self->_emblem.transform = CGAffineTransformIdentity;
+        self->_emblem.alpha = 1;
     } completion:nil];
 }
 
-#pragma mark - Copy Reference (Cancellable Token + Haptic + VoiceOver)
-
 - (void)pp_copyReference
 {
-    if (_reference.length == 0) return;
+    [self pp_referenceReleased];
+    if (!_reference.length || _finishing) return;
     UIPasteboard.generalPasteboard.string = _reference;
-
     UINotificationFeedbackGenerator *feedback = [[UINotificationFeedbackGenerator alloc] init];
     [feedback notificationOccurred:UINotificationFeedbackTypeSuccess];
+    [self pp_showCopied:YES];
+    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, kLang(@"order_success_reference_copied"));
 
     NSUInteger token = ++_copyResetToken;
-    UIImageSymbolConfiguration *symCfg = [UIImageSymbolConfiguration configurationWithPointSize:13.0
-                                                                                         weight:UIImageSymbolWeightBold];
-    UIButtonConfiguration *copied = [_copyButton.configuration copy];
-    copied.title = kLang(@"order_success_copied_short");
-    copied.image = [UIImage systemImageNamed:@"checkmark" withConfiguration:symCfg];
-    copied.baseForegroundColor = AppSuccessClr;
-    copied.baseBackgroundColor = [AppSuccessClr colorWithAlphaComponent:0.13];
-    copied.background.strokeColor = [AppSuccessClr colorWithAlphaComponent:0.32];
-    [_copyButton setConfiguration:copied];
-    _copyButton.accessibilityLabel = kLang(@"order_success_reference_copied");
-
-    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,
-                                    kLang(@"order_success_reference_copied"));
-
     __weak typeof(self) weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.50 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         PPOrderSuccessViewController *strongSelf = weakSelf;
-        if (!strongSelf || strongSelf->_copyResetToken != token || !strongSelf->_copyButton || !strongSelf->_copyButton.window) return;
-        UIImageSymbolConfiguration *restoreCfg = [UIImageSymbolConfiguration configurationWithPointSize:13.0
-                                                                                                 weight:UIImageSymbolWeightSemibold];
-        UIButtonConfiguration *restored = [strongSelf->_copyButton.configuration copy];
-        restored.title = kLang(@"order_success_copy_short");
-        restored.image = [UIImage systemImageNamed:@"doc.on.doc" withConfiguration:restoreCfg];
-        restored.baseForegroundColor = [strongSelf pp_accentInkColor];
-        restored.baseBackgroundColor = [AppPrimaryClr colorWithAlphaComponent:0.09];
-        restored.background.strokeColor = [AppPrimaryClr colorWithAlphaComponent:0.22];
-        [strongSelf->_copyButton setConfiguration:restored];
-        strongSelf->_copyButton.accessibilityLabel = kLang(@"order_success_copy_reference");
+        if (!strongSelf || strongSelf->_copyResetToken != token || strongSelf->_finishing) return;
+        [strongSelf pp_showCopied:NO];
     });
 }
 
-#pragma mark - Interruption, Appearance & Dismissal
-
-- (void)pp_reduceMotionChanged
+- (void)pp_reduceMotionChanged:(NSNotification *)notification
 {
     if (UIAccessibilityIsReduceMotionEnabled()) [self pp_stopEmblemMotion];
 }
 
-- (void)pp_applicationWillResignActive
+- (void)pp_applicationWillResignActive:(NSNotification *)notification
 {
     [self pp_stopEmblemMotion];
+    ++_copyResetToken;
+    [self pp_referenceReleased];
+    if (_referenceControl) [self pp_showCopied:NO];
 }
 
 - (void)viewWillDisappear:(BOOL)animated
@@ -1058,12 +712,12 @@ static NSInteger PPOrderSuccessItemCount(PPOrder *order)
 {
     [_checkLayer removeAllAnimations];
     [_emblem.layer removeAllAnimations];
-
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     _checkLayer.strokeEnd = 1.0;
     [CATransaction commit];
     _emblem.transform = CGAffineTransformIdentity;
+    _emblem.alpha = 1;
 }
 
 - (void)dealloc
@@ -1074,13 +728,18 @@ static NSInteger PPOrderSuccessItemCount(PPOrder *order)
 - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection
 {
     [super traitCollectionDidChange:previousTraitCollection];
-    [self.view pp_resolveLayerColorsRecursively];
-    BOOL isDark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
-    _emblem.backgroundColor = [AppSuccessClr colorWithAlphaComponent:isDark ? 0.18 : 0.13];
-    _checkLayer.strokeColor = [AppSuccessClr resolvedColorWithTraitCollection:self.traitCollection].CGColor;
-    _actionDock.backgroundColor = [(AppBackgroundClr ?: UIColor.systemBackgroundColor) colorWithAlphaComponent:0.96];
-    if (previousTraitCollection.preferredContentSizeCategory != self.traitCollection.preferredContentSizeCategory) {
-        [self pp_updateAdaptiveLayoutForTraitCollection:self.traitCollection];
+    if (!self.isViewLoaded) return;
+    if (![previousTraitCollection.preferredContentSizeCategory isEqualToString:self.traitCollection.preferredContentSizeCategory]) {
+        _layoutSize = CGSizeZero;
+        UIButtonConfiguration *home = [_homeButton.configuration copy];
+        home.title = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory)
+            ? kLang(@"order_success_home") : kLang(@"order_success_home_short");
+        _homeButton.configuration = home;
+        for (UIView *view in _secondaryRow.arrangedSubviews) {
+            if ([view isKindOfClass:UIButton.class]) [(UIButton *)view setNeedsUpdateConfiguration];
+        }
+        [(UIButton *)_actions.arrangedSubviews.firstObject setNeedsUpdateConfiguration];
+        [self.view setNeedsLayout];
     }
 }
 

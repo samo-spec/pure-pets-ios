@@ -447,6 +447,9 @@ struct PPOrderMissionState {
     let hasCoordinate: Bool
     let latitude: Double
     let longitude: Double
+    let reviewChanges: [String]
+    let reviewOriginal: String
+    let reviewRefund: String
     let items: [PPOrderMissionItem]
     let timeline: [PPOrderMissionTimelineEvent]
     let requests: [PPOrderMissionRequest]
@@ -545,6 +548,9 @@ struct PPOrderMissionState {
         hasCoordinate = dictionary.missionBool("hasCoordinate")
         latitude = dictionary.missionDouble("latitude")
         longitude = dictionary.missionDouble("longitude")
+        reviewChanges = dictionary.missionStrings("reviewChanges")
+        reviewOriginal = dictionary.missionString("reviewOriginal")
+        reviewRefund = dictionary.missionString("reviewRefund")
         items = dictionary.missionDictionaries("items")
             .map(PPOrderMissionItem.init)
         timeline = dictionary.missionDictionaries("timeline")

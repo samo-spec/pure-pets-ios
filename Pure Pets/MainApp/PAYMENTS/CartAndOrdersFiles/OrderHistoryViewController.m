@@ -2674,6 +2674,7 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
 
 - (double)displayAmountValueForOrder:(PPOrder *)order
 {
+    if (order.itemReview) return MAX(0, [order.itemReview[@"revisedTotal"] doubleValue]);
     double totalAmount = order.totalAmount;
     if (totalAmount > 0.0) {
         return totalAmount;
