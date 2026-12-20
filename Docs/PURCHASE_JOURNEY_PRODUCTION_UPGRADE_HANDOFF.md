@@ -1,6 +1,6 @@
 # Pure Pets Consumer iOS — Purchase Journey Upgrade Handoff
 
-Updated: 2026-11-05
+Updated: 2026-12-21
 Scope: product cards, variant selection, cart switching copy, order detail commands and tracking presentation.
 Repo: `samo-spec/pure-pets-ios`, local `main` at baseline `2588b116`.
 Status: **Client improvements implemented and source-verified; NOT yet production/release certified.**
@@ -86,6 +86,17 @@ Changed product source:
 - This handoff (new).
 
 Pre-existing dirty files before this task were `CLAUDE.md` and untracked `.cursorrules`, `AGENTS.md`, `GEMINI.md`, `project-brain.json`; left untouched. No commit/push/deploy was performed.
+
+## Phase 6 — Beiruti typography consistency (source patch applied · 2026-12-21)
+
+- Applied `PPOrderMissionTypography.body()` as the default font environment on `PPOrderDetailsMissionControlScreen`. Text without an explicit role—including order-review change explanations—now inherits Beiruti Regular.
+- Applied the same default to `PPOrderMissionSheetRoot`, covering order-detail sheets and unstyled text/editor surfaces.
+- Existing semantic roles remain intact: Beiruti Bold for headings, emphasized values and the delivery OTP (with tabular digits and LTR isolation), Medium for callouts/captions, and Regular for body copy. No font files or localization strings were changed.
+- Confirmed all four Beiruti font files are registered in `UIAppFonts` and included in the Xcode Resources phase. The root tab bar already uses the GM Beiruti Medium/Bold helpers; no tab-bar changes were needed.
+- Preserved order data, Firebase, prices, quantities, payment behavior, navigation, RTL/LTR handling, accessibility identifiers and actions.
+- Source verification: `git diff --check` passed; targeted source and font-resource registration inspection passed.
+- Native build/device preview: **NOT RUN**. The repository keeps Xcode user-owned; the current turn did not invoke `run ios users`. No simulator or XCTest was run.
+- Formal ORION plan/review tools were not exposed in this session; this remains a focused source patch, not ORION-certified visual proof.
 
 ## Continuation rule
 

@@ -3350,7 +3350,37 @@ struct HomeMainKindsScopeThread: View {
     }
 }
 
-// MARK: - Home Categories Strip (Living Habitat Ribbon with Brand Typography)
+// MARK: - Home category portraits
+
+// Keep the same numeric artwork keys as the hero. The small bundled portraits
+// are available on the first frame, even before the catalog image cache warms.
+private extension HomeHeroPetArt {
+    var railBackdrop: Color {
+        switch self {
+        case .bird:                 return Color(hex: 0xDAF2F4)
+        case .falcon, .sugarGlider: return Color(hex: 0xECEBF2)
+        case .cat, .hamster:        return Color(hex: 0xFBEADA)
+        case .dog, .turtle:         return Color(hex: 0xE7EFEB)
+        case .horse, .monkey:       return Color(hex: 0xFAE7D6)
+        case .camel:                return Color(hex: 0xF9E8D5)
+        case .gazelle:              return Color(hex: 0xE5EFE8)
+        case .sheep, .lopRabbit:    return Color(hex: 0xE3EBF7)
+        case .fish:                 return Color(hex: 0xDEF0F6)
+        case .rabbit:               return Color(hex: 0xF6E9EE)
+        }
+    }
+
+    var railScale: CGFloat {
+        switch self {
+        case .falcon: return 1.07
+        case .gazelle: return 1.06
+        case .sheep, .horse, .camel: return 1.04
+        case .dog: return 1.02
+        case .fish: return 0.95
+        default: return 1
+        }
+    }
+}
 
 @available(iOS 15.0, *)
 struct HomeCategoriesStripView: View {
@@ -3369,28 +3399,39 @@ struct HomeCategoriesStripView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
-    @ScaledMetric(relativeTo: .subheadline) private var railHeight: CGFloat = 48
-    @Namespace private var focusNamespace
+    @Environment(\.homeShelfViewportWidth) private var viewportWidth
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @ScaledMetric(relativeTo: .subheadline) private var latinCaptionSize: CGFloat = 14
 
-    // Use the same selected accent for the entire pill. Choose its ink by
-    // relative luminance so light and dark category colors both remain legible.
-    private var selectionFill: Color {
-        selectionAccent ?? Color.ppAccentText
+    // Keep about five complete portraits and a hint of the next one on a phone.
+    // Captions can grow beyond this minimum without shrinking the artwork.
+    private var portraitSide: CGFloat { min(61, max(51, viewportWidth * 0.14)) }
+    private var minimumCellWidth: CGFloat { min(76, max(56, viewportWidth * 0.155)) }
+
+    private var captionInk: Color {
+        if contrast == .increased { return .ppTextPrimary }
+        return scheme == .dark ? Color(hex: 0xE3E0E7) : Color(hex: 0x4C474D)
     }
 
+    // The accent now sits directly on the Home canvas. Keep a configured
+    // category color when it is readable there, otherwise use the brand ink.
     private var selectionInk: Color {
+        guard let selectionAccent, contrast != .increased else { return .ppAccentText }
         let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
-        let color = UIColor(selectionFill).resolvedColor(with: traits)
-        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
-        guard color.getRed(&red, green: &green, blue: &blue, alpha: &alpha) else {
-            return .white
+        func luminance(_ value: UIColor) -> CGFloat? {
+            let color = value.resolvedColor(with: traits)
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, alpha: CGFloat = 0
+            guard color.getRed(&r, green: &g, blue: &b, alpha: &alpha), alpha == 1 else { return nil }
+            func linear(_ c: CGFloat) -> CGFloat {
+                c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
         }
-        func linear(_ component: CGFloat) -> CGFloat {
-            let value = min(max(component, 0), 1)
-            return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
-        }
-        let luminance = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
-        return luminance >= 0.179 ? .black : .white
+        guard let ink = luminance(UIColor(selectionAccent)),
+              let canvas = luminance(UIColor(Color.homeCanvas)),
+              (max(ink, canvas) + 0.05) / (min(ink, canvas) + 0.05) >= 4.5
+        else { return .ppAccentText }
+        return selectionAccent
     }
 
     private var motionIsDisabled: Bool {
@@ -3401,14 +3442,11 @@ struct HomeCategoriesStripView: View {
         motionIsDisabled ? nil : .easeInOut(duration: 0.28)
     }
 
-    private var resolvedSelectedID: Int? {
-        categories.contains { HomeModelAdapter.mainKindID($0.raw) == selectedCategoryID }
-            ? selectedCategoryID : nil
-    }
-
     private var selectedScrollID: String {
-        categories.first { HomeModelAdapter.mainKindID($0.raw) == resolvedSelectedID }
-            .map { "cat-strip-\($0.id)" } ?? "cat-strip-all"
+        guard let selectedCategoryID,
+              let match = categories.first(where: { HomeModelAdapter.mainKindID($0.raw) == selectedCategoryID })
+        else { return "cat-strip-all" }
+        return "cat-strip-\(match.id)"
     }
 
     var body: some View {
@@ -3446,57 +3484,65 @@ struct HomeCategoriesStripView: View {
     private var speciesRail: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             railItems
-                .padding(.horizontal, HomeVisualTokens.contentHorizontalMargin)
+                .padding(.horizontal, PPSpace.base)
+        }
+        .overlay {
+            if !reduceTransparency && contrast != .increased {
+                HStack(spacing: 0) {
+                    edgeFade(from: .leading, to: .trailing)
+                    Spacer(minLength: 0)
+                    edgeFade(from: .trailing, to: .leading)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
         }
     }
 
+    private func edgeFade(from start: UnitPoint, to end: UnitPoint) -> some View {
+        LinearGradient(colors: [.homeCanvas, .homeCanvas.opacity(0)], startPoint: start, endPoint: end)
+            .frame(width: PPSpace.base)
+    }
+
     private var railItems: some View {
-        HStack(spacing: PPSpace.xs) {
+        let selected: Int? = selectedCategoryID.flatMap { id in
+            categories.contains { HomeModelAdapter.mainKindID($0.raw) == id } ? id : nil
+        }
+        return HStack(alignment: .top, spacing: PPSpace.sm) {
             categoryCell(nil, title: HomeModelAdapter.localized("All", fallback: "All"),
-                         isSelected: resolvedSelectedID == nil)
+                         art: nil, isSelected: selected == nil)
                 .id("cat-strip-all")
             ForEach(categories) { category in
+                let kindID = HomeModelAdapter.mainKindID(category.raw)
                 categoryCell(category, title: category.title,
-                             isSelected: HomeModelAdapter.mainKindID(category.raw) == resolvedSelectedID)
+                             art: HomeHeroPetArt(rawValue: kindID), isSelected: selected == kindID)
                     .id("cat-strip-\(category.id)")
             }
         }
         .padding(.vertical, PPSpace.xs)
     }
 
-    private func categoryCell(_ category: HomeCategoryModel?, title: String, isSelected: Bool) -> some View {
-        Button {
+    private func categoryCell(
+        _ category: HomeCategoryModel?, title: String, art: HomeHeroPetArt?, isSelected: Bool
+    ) -> some View {
+        let ink = isSelected ? selectionInk : captionInk
+        return Button {
             withAnimation(selectionAnimation) { onSelect(category) }
         } label: {
-            HStack(spacing: PPSpace.xs) {
-                if isSelected {
-                    // The filled circle contrasts with the pill, and the check
-                    // uses the pill color as a distinct second symbol layer.
-                    Image(systemName: "checkmark.circle.fill")
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(selectionFill, selectionInk)
-                        .font(.subheadline.weight(.heavy))
-                        .accessibilityHidden(true)
-                } else {
-                    Image(systemName: HomeCategoryModel.indicatorSymbol(for: category))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.homeTextSecondary)
-                        .accessibilityHidden(true)
+            VStack(spacing: 7) {
+                portrait(category, art: art, isSelected: isSelected, ink: ink)
+                    .padding(.top, 1)
+                // Reserve the bold width so the neighboring targets stay put.
+                ZStack {
+                    Text(title).font(captionFont(selected: true)).hidden()
+                    Text(title).font(captionFont(selected: isSelected))
+                        .foregroundStyle(ink)
                 }
-                Text(title)
-                    .font(HomeFont.medium(15))
-                    .foregroundStyle(isSelected ? selectionInk : Color.ppTextSecondary)
-                    .fixedSize(horizontal: true, vertical: true)
+                .fixedSize(horizontal: true, vertical: true)
             }
-            .padding(.horizontal, PPSpace.md)
-            .padding(.vertical, PPSpace.xs)
-            .frame(minWidth: 44, minHeight: max(44, railHeight))
-            .background {
-                if isSelected {
-                    selectionSurface
-                }
-            }
-            .contentShape(RoundedRectangle(cornerRadius: HomeVisualTokens.compactCardCorner + PPSpace.xs, style: .continuous))
+            .padding(.horizontal, 3)
+            .frame(minWidth: minimumCellWidth, minHeight: HomeVisualTokens.minimumTouchTarget)
+            .contentShape(Rectangle())
         }
         .buttonStyle(HomeCardPressStyle())
         .accessibilityElement(children: .ignore)
@@ -3505,13 +3551,72 @@ struct HomeCategoriesStripView: View {
         .accessibilityIdentifier(category.map { "\(accessibilityPrefix).\($0.id)" } ?? "\(accessibilityPrefix).all")
     }
 
-    @ViewBuilder
-    private var selectionSurface: some View {
-        let shape = RoundedRectangle(cornerRadius: HomeVisualTokens.compactCardCorner + PPSpace.xs, style: .continuous)
-        let surface = shape.fill(selectionFill)
-            .overlay { shape.strokeBorder(contrast == .increased ? selectionInk : Color.clear) }
-        if motionIsDisabled { surface }
-        else { surface.matchedGeometryEffect(id: "home.category.selection", in: focusNamespace) }
+    private func captionFont(selected: Bool) -> Font {
+        if isRightToLeft {
+            return selected ? HomeFont.bold(17) : HomeFont.medium(17)
+        }
+        return .system(size: latinCaptionSize, weight: selected ? .bold : .medium)
+    }
+
+    private func portrait(
+        _ category: HomeCategoryModel?, art: HomeHeroPetArt?, isSelected: Bool, ink: Color
+    ) -> some View {
+        let side = portraitSide
+        // HomeModelAdapter maps MainKinds.KindImageUrl to imageURL.
+        let fallbackImage = art.flatMap { UIImage(named: $0.fallbackAsset) } ?? category?.localImage
+        let fallback = Group {
+            if let fallbackImage {
+                Image(uiImage: fallbackImage)
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                Image(systemName: HomeCategoryModel.indicatorSymbol(for: category))
+                    .resizable()
+                    .scaledToFit()
+                    .foregroundStyle(isSelected ? Color.ppPrimary : Color(hex: 0x67616B))
+                    .frame(width: side * 0.57, height: side * 0.57)
+            }
+        }
+        return Circle()
+            .fill(art?.railBackdrop ?? Color(hex: 0xEDEAED))
+            .frame(width: side, height: side)
+            .overlay(alignment: .bottom) {
+                if category?.imageURL == nil && fallbackImage == nil {
+                    fallback.frame(width: side, height: side)
+                } else {
+                    Group {
+                        if let url = category?.imageURL {
+                            AppRemoteImage(
+                                urlString: url,
+                                displaySize: CGSize(width: side, height: side),
+                                contentMode: .fit,
+                                fadeDuration: 0,
+                                showsRetryAction: false
+                            ) {
+                                fallback
+                            } failurePlaceholder: {
+                                fallback
+                            }
+                            .allowsHitTesting(false)
+                        } else {
+                            fallback
+                        }
+                    }
+                    .frame(width: side, height: side * 0.98, alignment: .bottom)
+                    .scaleEffect(art?.railScale ?? 1, anchor: .bottom)
+                    .offset(y: side * 0.03)
+                }
+            }
+            .clipShape(Circle())
+            .overlay {
+                Circle()
+                    .strokeBorder(ink, lineWidth: contrast == .increased ? 3 : 2.25)
+                    .padding(-PPSpace.xs)
+                    .scaleEffect(isSelected || motionIsDisabled ? 1 : 0.86)
+                    .opacity(isSelected ? 1 : 0)
+                    .animation(motionIsDisabled ? nil : .easeOut(duration: 0.22), value: isSelected)
+            }
+            .accessibilityHidden(true)
     }
 
     private func scrollToSelection(_ proxy: ScrollViewProxy, animated: Bool) {
@@ -5754,10 +5859,10 @@ private struct HomeShelfPosition: ViewModifier {
         if #available(iOS 17.0, *) {
             content
                 .scrollPosition(id: $visibleID)
-                .onChange(of: visibleID) { item in
+                .onChange(of: visibleID) { _, item in
                     if let item { remember(item) }
                 }
-                .onChange(of: ids) { current in
+                .onChange(of: ids) { _, current in
                     if let item = visibleID, !current.contains(item) {
                         visibleID = current.first
                     }

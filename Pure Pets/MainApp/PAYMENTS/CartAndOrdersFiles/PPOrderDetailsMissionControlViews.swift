@@ -7,37 +7,17 @@ import MapKit
 import SwiftUI
 
 private enum PPOrderMissionColorRole {
-    
     static var journeyHistory: Color { .ppTextSecondary }
     static var commerce: Color { .ppQuickActionShopping }
-    static var financialMetadata: Color { .ppTextSecondary }
-    static var location: Color { .ppInfo }
     static var fulfillmentOperations: Color { .ppQuickActionServices }
     static var support: Color { .ppQuickActionCommunity }
     static var primaryAction: Color { .ppPrimary }
 
-    static func action(
-        kind: String,
-        isDestructive: Bool,
-        fallback: Color
-    ) -> Color {
-        if isDestructive { return .ppError }
-        switch kind {
-        case "track":
-            return .ppInfo
-        case "requests":
-            return .ppQuickActionCommunity
-        case "support":
-            return .ppQuickActionServices
-        case "return", "replacement":
-            return commerce
-        case "refund", "complaint":
-            return .ppWarning
-        case "cancel":
-            return .ppError
-        default:
-            return fallback
-        }
+    // The warm backdrop belongs to the illustrated neighbourhood only.
+    static func sky(_ scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color(red: 41 / 255, green: 34 / 255, blue: 42 / 255)
+            : Color(red: 1, green: 243 / 255, blue: 231 / 255)
     }
 }
 
@@ -48,49 +28,75 @@ struct PPOrderDetailsMissionControlScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     @State private var didCopyOtp = false
+    @State private var selectedPane: Pane = .delivery
+    @State private var isSheetRaised = false
+
+    private enum SheetAnchor: Hashable {
+        case overview, details
+    }
+
+    private enum SheetLayout {
+        static let overlap: CGFloat = 27
+        static let radius: CGFloat = 32
+        static let handleWidth: CGFloat = 40
+        static let handleHeight: CGFloat = 5
+        static let scrollClearance: CGFloat = 128
+    }
+
+    private enum Pane: String, CaseIterable {
+        case delivery, summary, help
+
+        var title: String {
+            switch self {
+            case .delivery: return PPOrderMissionText("order_neighbourhood_delivery")
+            case .summary: return PPOrderMissionText("order_neighbourhood_summary")
+            case .help: return PPOrderMissionText("order_neighbourhood_help")
+            }
+        }
+    }
 
     var body: some View {
         ZStack {
-            Color.ppBackground.ignoresSafeArea()
+            Color.ppForeground.ignoresSafeArea()
 
             VStack(spacing: 0) {
                 navigationHeader
                     .padding(.horizontal, contentInset)
                     .padding(.top, PPSpace.sm)
-                    .padding(.bottom, PPSpace.md)
+                    .padding(.bottom, PPSpace.sm)
+                    .background {
+                        headerBackground
+                            .ignoresSafeArea(edges: .top)
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isSheetRaised)
+                    }
+                    .overlay(alignment: .bottom) {
+                        if isSheetRaised && !usesColumns {
+                            Divider().overlay(Color.ppSeparator)
+                        }
+                    }
                     .zIndex(1)
 
-                ScrollView {
-                    VStack(spacing: PPSpace.lg) {
-                    if store.state.isInitialLoading {
-                        PPOrderMissionLoadingView()
-                    } else if !store.state.errorMessage.isEmpty &&
-                                store.state.orderID.isEmpty {
-                        PPOrderMissionFatalErrorView(
-                            message: store.state.errorMessage,
-                            retry: store.refresh
-                        )
-                    } else {
-                        if !store.state.errorMessage.isEmpty || store.state.isOffline {
-                            connectivityBanner
-                        }
-                        adaptiveMissionLayout
+                adaptiveMissionLayout
+                    .onChange(of: store.state.orderID) { _, _ in
+                        selectedPane = .delivery
+                        didCopyOtp = false
                     }
+                    .onChange(of: store.state.deliveryOtp) { _, _ in
+                        didCopyOtp = false
                     }
-                    .padding(.horizontal, contentInset)
-                    .padding(.top, PPSpace.base)
-                    .padding(.bottom, 128)
-                }
-                .refreshable { store.refresh() }
             }
 
             if store.isCommandRunning {
                 PPOrderMissionCommandOverlay()
             }
         }
+        // Beiruti is the screen-wide default; semantic hierarchy below
+        // continues to select the existing regular/medium/bold styles.
+        .font(PPOrderMissionTypography.body())
         .environment(
             \.layoutDirection,
             store.isRightToLeft ? .rightToLeft : .leftToRight
@@ -117,10 +123,20 @@ struct PPOrderDetailsMissionControlScreen: View {
         Color(uiColor: store.state.statusColor)
     }
 
-    private enum HeroMetric {
-        static let statusEmblem: CGFloat = 60
-        static let statusSymbol: CGFloat = 22
-        static let statusRail: CGFloat = 3
+    private var usesColumns: Bool {
+        horizontalSizeClass == .regular && !dynamicTypeSize.isAccessibilitySize
+    }
+
+    private var headerBackground: Color {
+        usesColumns || isSheetRaised ? Color.ppForeground : PPOrderMissionColorRole.sky(colorScheme)
+    }
+
+    private var unavailableMessage: String {
+        if !store.state.errorMessage.isEmpty { return store.state.errorMessage }
+        return PPOrderMissionText(
+            store.state.isOffline
+                ? "order_mission_offline_no_cache"
+                : "order_mission_permission_denied")
     }
 
     private var contentInset: CGFloat {
@@ -137,13 +153,15 @@ struct PPOrderDetailsMissionControlScreen: View {
             )
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(store.state.screenTitle.isEmpty
-                     ? PPOrderMissionText("order_details_title")
-                     : store.state.screenTitle)
-                    .font(PPOrderMissionTypography.headline())
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                    .minimumScaleFactor(0.85)
+                Text(
+                    store.state.screenTitle.isEmpty
+                        ? PPOrderMissionText("order_details_title")
+                        : store.state.screenTitle
+                )
+                .font(PPOrderMissionTypography.headline())
+                .foregroundStyle(Color.ppTextPrimary)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: PPSpace.xs) {
                     Circle()
                         .fill(connectionColor)
@@ -157,19 +175,18 @@ struct PPOrderDetailsMissionControlScreen: View {
 
             Spacer(minLength: PPSpace.sm)
 
-            navigationHeaderButton(
-                symbol: "square.and.arrow.up",
-                accessibilityLabel: PPOrderMissionText("Share"),
-                action: store.share
-            )
-
-            navigationHeaderButton(
-                symbol: "headphones",
-                fill: PPOrderMissionColorRole.support.opacity(0.16),
-                stroke: PPOrderMissionColorRole.support.opacity(0.32),
-                accessibilityLabel: PPOrderMissionText("cart_support_menu_title"),
-                action: { store.activeSheet = .support }
-            )
+            if store.state.isAuthorized && !store.state.orderID.isEmpty {
+                navigationHeaderButton(
+                    symbol: "square.and.arrow.up",
+                    accessibilityLabel: PPOrderMissionText("Share"),
+                    action: store.share
+                )
+                navigationHeaderButton(
+                    symbol: "headphones",
+                    accessibilityLabel: PPOrderMissionText("cart_support_menu_title"),
+                    action: { store.activeSheet = .support }
+                )
+            }
         }
     }
 
@@ -210,8 +227,7 @@ struct PPOrderDetailsMissionControlScreen: View {
 
     private var connectionKey: String {
         if store.state.isInitialLoading { return "order_mission_connecting" }
-        if !store.state.isAuthorized ||
-            (!store.state.errorMessage.isEmpty && !store.state.isOffline) {
+        if !store.state.isAuthorized || (!store.state.errorMessage.isEmpty && !store.state.isOffline) {
             return "order_mission_unavailable"
         }
         return store.state.isOffline
@@ -221,8 +237,7 @@ struct PPOrderDetailsMissionControlScreen: View {
 
     private var connectionColor: Color {
         if store.state.isInitialLoading { return Color.ppTextTertiary }
-        if !store.state.isAuthorized ||
-            (!store.state.errorMessage.isEmpty && !store.state.isOffline) {
+        if !store.state.isAuthorized || (!store.state.errorMessage.isEmpty && !store.state.isOffline) {
             return store.state.errorMessage.isEmpty
                 ? Color.ppTextTertiary
                 : Color.ppError
@@ -230,135 +245,335 @@ struct PPOrderDetailsMissionControlScreen: View {
         return store.state.isOffline ? Color.ppWarning : Color.ppSuccess
     }
 
-    @ViewBuilder
     private var adaptiveMissionLayout: some View {
-        if horizontalSizeClass == .regular && !dynamicTypeSize.isAccessibilitySize {
-            HStack(alignment: .top, spacing: PPSpace.lg) {
+        GeometryReader { viewport in
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(spacing: PPSpace.base) {
+                        if store.state.isInitialLoading {
+                            PPOrderMissionLoadingView()
+                        } else if !store.state.isAuthorized || store.state.orderID.isEmpty {
+                            PPOrderMissionFatalErrorView(
+                                message: unavailableMessage,
+                                retry: store.refresh
+                            )
+                        } else {
+                            orderContainers(scroll: scroll, viewportHeight: viewport.size.height)
+                        }
+                    }
+                    .padding(.horizontal, contentInset)
+                    .padding(.top, usesColumns ? PPSpace.base : 0)
+                    .padding(.bottom, SheetLayout.scrollClearance)
+                    .id(SheetAnchor.overview)
+                }
+                .refreshable { store.refresh() }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func orderContainers(scroll: ScrollViewProxy, viewportHeight: CGFloat) -> some View {
+        if usesColumns {
+            orderConnectivityNotice
+            HStack(alignment: .top, spacing: PPSpace.xl) {
                 VStack(spacing: PPSpace.lg) {
-                    hero
+                    VStack(spacing: PPSpace.base) {
+                        hero
+                        primaryOrderButton
+                    }
                     if store.state.isDeliveryOtpActive {
                         deliveryOtpCard
                     }
                     deliveryWorkspaceSection
+                    Divider().overlay(Color.ppSeparator)
                     timelineSection
                 }
-                .frame(maxWidth: .infinity)
+                .frame(minWidth: 0, maxWidth: .infinity)
 
                 VStack(spacing: PPSpace.lg) {
                     fulfillmentAndItemsSection
                     financialSection
-                    supportActivitySection
+                    Divider().overlay(Color.ppSeparator)
                     commandDeck
+                    supportActivitySection
                 }
-                .frame(width: 390)
+                .frame(minWidth: 0, maxWidth: .infinity)
             }
         } else {
-            VStack(spacing: PPSpace.lg) {
-                hero
-                if store.state.isDeliveryOtpActive {
-                    deliveryOtpCard
+            VStack(spacing: -SheetLayout.overlap) {
+                VStack(spacing: PPSpace.base) {
+                    orderConnectivityNotice
+                    hero
                 }
-                deliveryWorkspaceSection
-                timelineSection
-                fulfillmentAndItemsSection
-                financialSection
-                supportActivitySection
-                commandDeck
+                .visualEffect { overview, geometry in
+                    // Pin the overview behind the sheet without publishing scroll offsets.
+                    // Oversized text can scroll its excess height into view before pinning.
+                    let frame = geometry.frame(in: .scrollView(axis: .vertical))
+                    let overflow = max(0, frame.height - viewportHeight)
+                    return overview.offset(y: max(0, -frame.minY - overflow))
+                }
+                .allowsHitTesting(!isSheetRaised)
+                .accessibilityHidden(isSheetRaised)
+
+                VStack(spacing: 0) {
+                    sheetHandle(scroll: scroll)
+                    VStack(spacing: PPSpace.lg) {
+                        primaryOrderButton
+                        if store.state.isDeliveryOtpActive {
+                            deliveryOtpCard
+                        }
+                        panePicker
+                        switch selectedPane {
+                        case .delivery:
+                            deliveryWorkspaceSection
+                            Divider().overlay(Color.ppSeparator)
+                            timelineSection
+                        case .summary:
+                            fulfillmentAndItemsSection
+                            financialSection
+                        case .help:
+                            commandDeck
+                            Divider().overlay(Color.ppSeparator)
+                            supportActivitySection
+                        }
+                    }
+                }
+                .padding(.horizontal, contentInset)
+                .frame(
+                    maxWidth: .infinity,
+                    minHeight: max(0, viewportHeight - SheetLayout.scrollClearance),
+                    alignment: .top
+                )
+                .background {
+                    UnevenRoundedRectangle(
+                        topLeadingRadius: SheetLayout.radius,
+                        topTrailingRadius: SheetLayout.radius,
+                        style: .continuous
+                    )
+                    .fill(Color.ppForeground)
+                    .shadow(
+                        color: sheetShadow,
+                        radius: 12, y: -5
+                    )
+                    // Cover the scroll clearance below short panes, even above a tall overview.
+                    .padding(.bottom, -SheetLayout.scrollClearance)
+                }
+                .padding(.horizontal, -contentInset)
+                .zIndex(1)
+                .id(SheetAnchor.details)
+                .onGeometryChange(for: Bool.self) { geometry in
+                    geometry.frame(in: .scrollView(axis: .vertical)).minY <= 1
+                } action: { raised in
+                    isSheetRaised = raised
+                }
+                .onDisappear { isSheetRaised = false }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var orderConnectivityNotice: some View {
+        if !store.state.errorMessage.isEmpty || store.state.isOffline {
+            connectivityBanner.padding(.top, PPSpace.sm)
+        }
+    }
+
+    private var sheetShadow: Color {
+        if contrast == .increased { return .clear }
+        return Color.black.opacity(colorScheme == .dark ? 0.16 : 0.06)
+    }
+
+    private func sheetHandle(scroll: ScrollViewProxy) -> some View {
+        Button {
+            moveSheet(to: isSheetRaised ? .overview : .details, scroll: scroll)
+        } label: {
+            Capsule()
+                .fill(contrast == .increased ? Color.ppTextSecondary : Color.ppSeparator)
+                .frame(width: SheetLayout.handleWidth, height: SheetLayout.handleHeight)
+                .offset(y: -7)
+                .frame(width: 120, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(PPOrderMissionText("order_details_title"))
+        .accessibilityValue(PPOrderMissionText(isSheetRaised ? "Expanded" : "Collapsed"))
+        .accessibilityIdentifier("order.details.sheetHandle")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: moveSheet(to: .details, scroll: scroll)
+            case .decrement: moveSheet(to: .overview, scroll: scroll)
+            @unknown default: break
+            }
+        }
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 17, coordinateSpace: .global)
+                .onEnded { gesture in
+                    let delta = gesture.translation
+                    guard abs(delta.height) >= 17, abs(delta.height) > abs(delta.width) else { return }
+                    moveSheet(to: delta.height < 0 ? .details : .overview, scroll: scroll)
+                }
+        )
+    }
+
+    private func moveSheet(to anchor: SheetAnchor, scroll: ScrollViewProxy) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.32)) {
+            scroll.scrollTo(anchor, anchor: .top)
         }
     }
 
     private var hero: some View {
-        VStack(alignment: .leading, spacing: PPSpace.base) {
+        VStack(spacing: PPSpace.sm) {
             heroReferenceStrip
-            heroStatusChapter
-            heroJourneySurface
-        }
-        .padding(PPSpace.base)
-        .modifier(
-            PPOrderMissionGlassCard(
+            heroStatusCopy
+            PPOrderNeighbourhood(
+                state: store.state,
                 accent: accent,
-                emphasis: true,
-                usesAccentBorder: false
+                hasSeparateDeliveries: hasSeparateDeliveries
             )
+            .id(store.state.orderID)
+        }
+        .padding(.horizontal, contentInset)
+        .padding(.bottom, PPSpace.lg + (usesColumns ? 0 : SheetLayout.overlap))
+        .padding(.top, usesColumns ? PPSpace.sm : 0)
+        .frame(maxWidth: .infinity)
+        .background(
+            PPOrderMissionColorRole.sky(colorScheme),
+            in: RoundedRectangle(cornerRadius: usesColumns ? PPCorner.hero : 0, style: .continuous)
         )
+        .padding(.horizontal, usesColumns ? 0 : -contentInset)
+    }
+
+    @ViewBuilder
+    private var primaryOrderButton: some View {
+        if let action = primaryAction {
+            Button {
+                store.handle(action)
+            } label: {
+                Label(
+                    action.kind == "track" && store.state.isOffline
+                        ? PPOrderMissionText("order_neighbourhood_saved_history")
+                        : action.v6Title,
+                    systemImage: action.kind == "track"
+                        ? "point.topleft.down.to.point.bottomright.curvepath" : action.v6Symbol
+                )
+                .font(PPOrderMissionTypography.headline())
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, PPSpace.base)
+                .padding(.vertical, PPSpace.sm)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .foregroundStyle(
+                    Color(
+                        uiColor: PPOrderStatusContrastingForegroundColor(
+                            UIColor.ppPrimary,
+                            UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light)
+                        ))
+                )
+                .background(
+                    Color.ppPrimary, in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PPOrderMissionCommandPressStyle())
+            .accessibilityIdentifier("order.primary.\(action.kind)")
+        }
+    }
+
+    private var hasSeparateDeliveries: Bool {
+        let summary = store.state.fulfillmentSummary
+        return summary.isPartial || summary.missing > 0 || summary.total > 1 || summary.visible > 1
+            || store.state.fulfillments.count > 1
+    }
+
+    private var panePicker: some View {
+        let layout =
+            dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: PPSpace.xxs))
+            : AnyLayout(HStackLayout(spacing: PPSpace.xxs))
+        return layout {
+            ForEach(Pane.allCases, id: \.self) { pane in
+                let selected = selectedPane == pane
+                Button {
+                    selectedPane = pane
+                } label: {
+                    Text(pane.title)
+                        .font(PPOrderMissionTypography.headline(16))
+                        .foregroundStyle(selected ? Color.ppTextPrimary : Color.ppTextSecondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, PPSpace.xs)
+                        .padding(.vertical, PPSpace.xs)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background {
+                            if selected {
+                                RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
+                                    .fill(Color.ppForeground)
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
+                                            .strokeBorder(contrast == .increased ? Color.ppTextPrimary : Color.ppBorder)
+                                    }
+                                    .transition(.opacity)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("order.pane.\(pane.rawValue)")
+            }
+        }
+        .padding(PPSpace.xs)
+        .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selectedPane)
+        .accessibilityElement(children: .contain)
     }
 
     private var deliveryOtpCard: some View {
-        VStack(alignment: .leading, spacing: PPSpace.base) {
-            HStack(spacing: PPSpace.md) {
-                Image(systemName: "shield.lefthalf.filled.badge.checkmark")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(Color.ppPrimary)
-                    .frame(width: 40, height: 40)
-                    .ppOrderMissionSquircleSurface(
-                        cornerRadius: 12,
-                        fill: Color.ppPrimary.opacity(0.12),
-                        stroke: Color.ppPrimary.opacity(0.24)
-                    )
-                    .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(PPOrderMissionText("order_delivery_otp_eyebrow"))
-                        .font(PPOrderMissionTypography.caption(11.5))
-                        .tracking(store.isRightToLeft ? 0 : 0.9)
-                        .foregroundStyle(Color.ppTextTertiary)
-                    Text(PPOrderMissionText("order_delivery_otp_title"))
-                        .font(PPOrderMissionTypography.headline())
-                        .foregroundStyle(Color.ppTextPrimary)
-                }
-
-                Spacer(minLength: 0)
-
+        let layout =
+            dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: PPSpace.xs))
+            : AnyLayout(HStackLayout(spacing: PPSpace.sm))
+        return VStack(alignment: .leading, spacing: PPSpace.sm) {
+            layout {
+                Text(PPOrderMissionText("order_delivery_otp_title"))
+                    .font(PPOrderMissionTypography.headline())
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
                 Button(action: copyDeliveryOtp) {
-                    HStack(spacing: 4) {
-                        Image(systemName: didCopyOtp ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: 13, weight: .semibold))
-                        Text(PPOrderMissionText(didCopyOtp ? "order_delivery_otp_copied" : "order_delivery_otp_copy_action"))
-                            .font(PPOrderMissionTypography.caption(12))
-                    }
-                    .padding(.horizontal, PPSpace.md)
-                    .padding(.vertical, PPSpace.xs)
-                    .background(
-                        didCopyOtp ? Color.ppSuccess.opacity(0.15) : Color.ppSecondarySurface,
-                        in: Capsule()
+                    Label(
+                        PPOrderMissionText(didCopyOtp ? "order_delivery_otp_copied" : "order_delivery_otp_copy_action"),
+                        systemImage: didCopyOtp ? "checkmark" : "doc.on.doc"
                     )
-                    .foregroundStyle(didCopyOtp ? Color.ppSuccess : Color.ppPrimary)
+                    .font(PPOrderMissionTypography.headline(15))
+                    .foregroundStyle(didCopyOtp ? Color.ppSuccess : Color.ppAccentText)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(PPOrderMissionText("order_delivery_otp_copy_action"))
             }
 
-            // OTP Digits display (pinned LTR so verification digits never reverse in Arabic RTL)
+            // Keep the complete code left-to-right, including on narrow screens and in Arabic.
             Button(action: copyDeliveryOtp) {
-                HStack(spacing: PPSpace.sm) {
-                    Spacer(minLength: 0)
-                    // OTP slots are fixed positions; offset remains stable while digit values change.
-                    ForEach(Array(store.state.deliveryOtp.enumerated()), id: \.offset) { index, char in
-                        Text(String(char))
-                            .font(.system(size: 26, weight: .bold, design: .monospaced))
-                            .minimumScaleFactor(0.75)
-                            .foregroundStyle(Color.ppPrimary)
-                            .frame(minWidth: 32, maxWidth: 44, minHeight: 52)
-                            .ppOrderMissionSquircleSurface(
-                                cornerRadius: PPCorner.medium,
-                                fill: Color.ppBackground,
-                                stroke: Color.ppPrimary.opacity(0.35),
-                                lineWidth: 1.5
-                            )
-                        if index == 2 && store.state.deliveryOtp.count == 6 {
-                            Spacer()
-                                .frame(width: 8)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-                .environment(\.layoutDirection, .leftToRight)
-                .padding(.vertical, PPSpace.xs)
+                Text(verbatim: store.state.formattedDeliveryOtp)
+                    .font(PPOrderMissionTypography.title(28))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.55)
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(
+                        Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
+                    )
+                    .contentShape(Rectangle())
+                    .environment(\.layoutDirection, .leftToRight)
+                    .padding(.vertical, PPSpace.xs)
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(PPOrderMissionText("order_delivery_otp_title")): \(store.state.deliveryOtp)")
+            .accessibilityLabel(PPOrderMissionText("order_delivery_otp_title"))
+            .accessibilityValue(store.state.deliveryOtp.map { String($0) }.joined(separator: " "))
             .accessibilityHint(PPOrderMissionText("order_delivery_otp_copy_action"))
 
             // Helper text
@@ -375,60 +590,61 @@ struct PPOrderDetailsMissionControlScreen: View {
             .padding(.horizontal, PPSpace.xs)
         }
         .padding(PPSpace.base)
-        .modifier(PPOrderMissionGlassCard(accent: Color.ppPrimary, emphasis: true))
+        .background(
+            RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
+                .strokeBorder(Color.ppBorder)
+        )
     }
 
     private var courierTitleBlock: some View {
         HStack(spacing: PPSpace.md) {
-            Image(systemName: "person.fill")
-                .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(PPOrderMissionColorRole.location)
-                .frame(width: 38, height: 38)
-                .ppOrderMissionSquircleSurface(
-                    cornerRadius: 11,
-                    fill: PPOrderMissionColorRole.location.opacity(0.12),
-                    stroke: PPOrderMissionColorRole.location.opacity(0.24)
-                )
+            Image(systemName: "person.crop.circle.fill")
+                .font(.system(size: 38))
+                .foregroundStyle(Color.ppTextSecondary)
                 .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(PPOrderMissionText("order_courier_info_eyebrow"))
-                    .font(PPOrderMissionTypography.caption(11.5))
-                    .tracking(store.isRightToLeft ? 0 : 0.9)
-                    .foregroundStyle(Color.ppTextTertiary)
-
-                Text(PPOrderMissionText("order_courier_info_title"))
-                    .font(PPOrderMissionTypography.headline())
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                    .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: PPSpace.xxs) {
+                Text(
+                    store.state.deliveryDriverName.isEmpty
+                        ? PPOrderMissionText("order_courier_info_title")
+                        : store.state.deliveryDriverName
+                )
+                .font(PPOrderMissionTypography.headline())
+                .foregroundStyle(Color.ppTextPrimary)
+                .accessibilityAddTraits(.isHeader)
+                if !store.state.deliveryDriverName.isEmpty {
+                    Text(PPOrderMissionText("order_courier_info_title"))
+                        .font(PPOrderMissionTypography.callout())
+                        .foregroundStyle(Color.ppTextSecondary)
+                }
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
         }
     }
 
     @ViewBuilder
     private var courierCallButton: some View {
-        Button {
-            let phone = store.state.deliveryDriverPhone
-            let clean = phone.components(separatedBy: CharacterSet.decimalDigits.inverted).joined()
-            if let url = URL(string: "tel://\(clean)"), UIApplication.shared.canOpenURL(url) {
+        let phone = store.state.deliveryDriverPhone.trimmingCharacters(in: .whitespacesAndNewlines)
+        let digits = phone.components(separatedBy: CharacterSet.decimalDigits.inverted).joined()
+        let clean = phone.hasPrefix("+") ? "+" + digits : digits
+        if !digits.isEmpty, let url = URL(string: "tel://\(clean)"), UIApplication.shared.canOpenURL(url) {
+            Button {
                 UIApplication.shared.open(url)
+            } label: {
+                Label(PPOrderMissionText("order_courier_call_action"), systemImage: "phone.fill")
+                    .font(PPOrderMissionTypography.headline(15))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, PPSpace.md)
+                    .frame(minHeight: 44)
+                    .background(Color.ppPrimary.opacity(0.10), in: Capsule())
+                    .foregroundStyle(Color.ppAccentText)
+                    .contentShape(Capsule())
             }
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "phone.fill")
-                    .font(.system(size: 13, weight: .semibold))
-                Text(PPOrderMissionText("order_courier_call_action"))
-                    .font(PPOrderMissionTypography.caption(12.5))
-            }
-            .padding(.horizontal, PPSpace.md)
-            .frame(minHeight: 44)
-            .background(Color.ppPrimary.opacity(0.12), in: Capsule())
-            .foregroundStyle(Color.ppPrimary)
-            .contentShape(Capsule())
+            .buttonStyle(.plain)
+            .accessibilityLabel(PPOrderMissionText("order_courier_call_action"))
+            .accessibilityIdentifier("order.courier.call")
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(PPOrderMissionText("order_courier_call_action"))
     }
 
     @ViewBuilder
@@ -457,66 +673,55 @@ struct PPOrderDetailsMissionControlScreen: View {
             locale: Locale.current,
             arguments: [
                 PPOrderMissionText("order_courier_company_prefix"),
-                store.state.deliveryCompanyName
+                store.state.deliveryCompanyName,
             ]
         )
     }
 
     @ViewBuilder
     private var courierInfoContent: some View {
-        VStack(alignment: .leading, spacing: PPSpace.md) {
+        VStack(alignment: .leading, spacing: PPSpace.xxs) {
             courierHeader
-
-            VStack(alignment: .leading, spacing: PPSpace.xs) {
-                if !store.state.deliveryDriverName.isEmpty {
-                    HStack(spacing: PPSpace.sm) {
-                        Image(systemName: "person.fill")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Color.ppTextSecondary)
-                            .accessibilityHidden(true)
-                        Text(store.state.deliveryDriverName)
-                            .font(PPOrderMissionTypography.callout())
-                            .foregroundStyle(Color.ppTextPrimary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-
-                if !store.state.deliveryCompanyName.isEmpty {
-                    HStack(spacing: PPSpace.sm) {
-                        Image(systemName: "building.2.fill")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Color.ppTextSecondary)
-                            .accessibilityHidden(true)
-                        Text(courierCompanyLine)
-                            .font(PPOrderMissionTypography.caption(13))
-                            .foregroundStyle(Color.ppTextSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
+            if !store.state.deliveryCompanyName.isEmpty
+                && store.state.deliveryCompanyName != store.state.deliveryDriverName
+            {
+                Text(courierCompanyLine)
+                    .font(PPOrderMissionTypography.caption(14))
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, dynamicTypeSize.isAccessibilitySize ? 0 : 38 + PPSpace.md)
             }
-            .padding(.horizontal, PPSpace.xs)
         }
     }
 
     private var deliveryWorkspaceSection: some View {
         PPOrderMissionSection(
-            eyebrow: PPOrderMissionText("order_mission_delivery_group_eyebrow"),
-            title: PPOrderMissionText("order_mission_delivery_group_title"),
-            symbol: "truck.box.fill",
-            accent: PPOrderMissionColorRole.location
+            eyebrow: usesColumns ? PPOrderMissionText("order_mission_delivery_group_eyebrow") : nil,
+            title: usesColumns ? PPOrderMissionText("order_mission_delivery_group_title") : nil
         ) {
-            VStack(alignment: .leading, spacing: PPSpace.md) {
-                if store.state.hasCourierInfo {
-                    courierInfoContent
-                    Divider().overlay(Color.ppSeparator)
+            if hasSeparateDeliveries && !usesColumns {
+                Button {
+                    selectedPane = .summary
+                } label: {
+                    PPOrderMissionDisclosureLabel(
+                        title: PPOrderMissionText("order_neighbourhood_parcels"),
+                        symbol: "chevron.forward"
+                    )
+                    .contentShape(Rectangle())
                 }
-                destinationContent
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("order.viewDeliveries")
             }
+            if store.state.hasCourierInfo || !store.state.deliveryDriverPhone.isEmpty {
+                courierInfoContent
+                Divider().overlay(Color.ppSeparator)
+            }
+            destinationContent
         }
     }
 
     private func copyDeliveryOtp() {
-        guard !store.state.deliveryOtp.isEmpty else { return }
+        guard store.state.isAuthorized, store.state.isDeliveryOtpActive else { return }
         UIPasteboard.general.string = store.state.deliveryOtp
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         if reduceMotion {
@@ -538,185 +743,89 @@ struct PPOrderDetailsMissionControlScreen: View {
     }
 
     private var heroReferenceStrip: some View {
-        Button(action: store.copyReference) {
-            HStack(spacing: PPSpace.md) {
-                Image(systemName: "doc.text")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .frame(width: 36, height: 36)
-                    .ppOrderMissionSquircleSurface(
-                        cornerRadius: 10,
-                        fill: Color.ppSecondarySurface
+        let layout =
+            dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: PPSpace.xxs))
+            : AnyLayout(HStackLayout(spacing: PPSpace.sm))
+        return layout {
+            if !store.state.reference.isEmpty && store.state.reference != "—" {
+                Button(action: store.copyReference) {
+                    HStack(spacing: PPSpace.xs) {
+                        Text(verbatim: "#\(store.state.reference)")
+                            .font(PPOrderMissionTypography.headline(15))
+                            .environment(\.layoutDirection, .leftToRight)
+                        Image(systemName: "doc.on.doc")
+                            .font(.system(size: 13, weight: .medium))
+                    }
+                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(PPOrderMissionText("OrderID")) \(store.state.reference)")
+                .accessibilityHint(PPOrderMissionText("order_mission_copy_reference"))
+                .accessibilityIdentifier("order.copyReference")
+            }
+            if !dynamicTypeSize.isAccessibilitySize {
+                Spacer(minLength: 0)
+            }
+            if !store.state.updatedAtText.isEmpty && store.state.updatedAtText != "—" {
+                Text(
+                    String(
+                        format: PPOrderMissionText("order_neighbourhood_updated"),
+                        store.state.updatedAtText
                     )
-                    .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: PPSpace.xxs) {
-                    Text(PPOrderMissionText("order_mission_eyebrow"))
-                        .font(PPOrderMissionTypography.caption(11))
-                        .tracking(store.isRightToLeft ? 0 : 0.9)
-                        .foregroundStyle(Color.ppTextTertiary)
-
-                    Text(verbatim: "#\(store.state.reference)")
-                        .font(PPOrderMissionTypography.headline(18))
-                        .foregroundStyle(Color.ppTextPrimary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.72)
-                        .environment(\.layoutDirection, .leftToRight)
-                }
-
-                Spacer(minLength: PPSpace.sm)
-
-                Image(systemName: "doc.on.doc")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(PPOrderMissionColorRole.primaryAction)
-                    .frame(width: 32, height: 32)
-                    .ppOrderMissionSquircleSurface(
-                        cornerRadius: 9,
-                        fill: PPOrderMissionColorRole.primaryAction.opacity(0.10)
-                    )
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, PPSpace.xs)
-            .padding(.vertical, PPSpace.sm)
-            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-            .overlay(alignment: .bottom) {
-                Rectangle()
-                    .fill(Color.ppSeparator)
-                    .frame(height: 1)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            "\(PPOrderMissionText("OrderID")) \(store.state.reference)"
-        )
-        .accessibilityHint(
-            PPOrderMissionText("order_mission_copy_reference")
-        )
-    }
-
-    @ViewBuilder
-    private var heroStatusChapter: some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: PPSpace.md) {
-                    heroStatusEmblem
-                    heroStatusCopy
-                }
-            } else {
-                HStack(alignment: .center, spacing: PPSpace.base) {
-                    heroStatusEmblem
-                    heroStatusCopy
-                    Spacer(minLength: 0)
-                }
-            }
-        }
-        .padding(PPSpace.base)
-        .background(
-            Color.ppForeground,
-            in: RoundedRectangle(
-                cornerRadius: PPCorner.medium,
-                style: .continuous
-            )
-        )
-        .overlay {
-            RoundedRectangle(
-                cornerRadius: PPCorner.medium,
-                style: .continuous
-            )
-            .strokeBorder(Color.ppBorder.opacity(0.65), lineWidth: 0.75)
-        }
-        .overlay(alignment: .leading) {
-            Capsule()
-                .fill(accent)
-                .frame(width: HeroMetric.statusRail)
-                .padding(.vertical, PPSpace.md)
-        }
-    }
-
-    private var heroStatusEmblem: some View {
-        Image(systemName: store.state.statusSymbol)
-            .font(.system(size: HeroMetric.statusSymbol, weight: .bold))
-            .foregroundStyle(accent)
-            .frame(
-                width: HeroMetric.statusEmblem,
-                height: HeroMetric.statusEmblem
-            )
-            .background(
-                accent.opacity(0.14),
-                in: RoundedRectangle(
-                    cornerRadius: PPCorner.medium,
-                    style: .continuous
                 )
-            )
-            .overlay(
-                RoundedRectangle(
-                    cornerRadius: PPCorner.medium,
-                    style: .continuous
-                )
-                .stroke(accent.opacity(0.28), lineWidth: 1)
-            )
-            .symbolEffect(
-                .bounce,
-                value: reduceMotion ? 0 : store.state.statusRevision
-            )
-            .accessibilityHidden(true)
+                .font(PPOrderMissionTypography.caption(13))
+                .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .foregroundStyle(Color.ppTextSecondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var heroStatusCopy: some View {
-        VStack(alignment: .leading, spacing: PPSpace.xs) {
+        VStack(spacing: PPSpace.xs) {
             Text(store.state.statusTitle)
                 .font(PPOrderMissionTypography.display(31))
                 .foregroundStyle(Color.ppTextPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(store.state.statusHint)
-                .font(PPOrderMissionTypography.body())
-                .foregroundStyle(Color.ppTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(
-            "\(store.state.statusTitle). \(store.state.statusHint)"
-        )
-    }
-
-    private var heroJourneySurface: some View {
-        Group {
-            if #available(iOS 17.0, *) {
-                PPOrderLivingHandoffRail(
-                    statusKey: store.state.statusKey,
-                    statusTitle: store.state.statusTitle,
-                    statusHint: store.state.statusHint,
-                    updatedAtText: store.state.updatedAtText,
-                    fallbackStatusSymbol: store.state.statusSymbol,
-                    accent: accent,
-                    isRightToLeft: store.isRightToLeft,
-                    presentation: .hero,
-                    titleForStep: { key, fallback in
-                        Self.stepTitle(for: key, fallback: fallback)
-                    }
-                )
-                .id(store.state.orderID)
-            } else {
-                // Older layout: show the actual update, not an invented
-                // completion percentage derived from a status enum.
-                Label(store.state.updatedAtText, systemImage: "clock.arrow.circlepath")
-                    .font(PPOrderMissionTypography.caption())
+            if !store.state.statusHint.isEmpty {
+                Text(store.state.statusHint)
+                    .font(PPOrderMissionTypography.body())
                     .foregroundStyle(Color.ppTextSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding(.horizontal, PPSpace.xs)
-        .padding(.vertical, PPSpace.xs)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("order.status")
+    }
+
+    private var milestones: some View {
+        PPOrderLivingHandoffRail(
+            statusKey: store.state.statusKey,
+            statusTitle: store.state.statusTitle,
+            statusHint: store.state.statusHint,
+            updatedAtText: store.state.updatedAtText,
+            fallbackStatusSymbol: store.state.statusSymbol,
+            accent: accent,
+            isRightToLeft: store.isRightToLeft,
+            presentation: .compact,
+            showsFooter: false,
+            animatesContinuously: false,
+            titleForStep: { key, fallback in
+                Self.stepTitle(for: key, fallback: fallback)
+            }
+        )
+        .id(store.state.orderID)
     }
 
     private var timelineSection: some View {
-        PPOrderMissionSection(
-            eyebrow: PPOrderMissionText("order_mission_journey_eyebrow"),
-            title: PPOrderMissionText("order_tracking_title"),
-            symbol: "point.topleft.down.to.point.bottomright.curvepath",
-            accent: PPOrderMissionColorRole.journeyHistory
-        ) {
+        PPOrderMissionSection(title: PPOrderMissionText("order_tracking_title")) {
+            if !hasSeparateDeliveries && !store.state.isOffline && store.state.errorMessage.isEmpty {
+                milestones
+            }
             if store.state.timelineLoading && store.state.timeline.isEmpty {
                 ProgressView()
                     .tint(PPOrderMissionColorRole.primaryAction)
@@ -741,36 +850,45 @@ struct PPOrderDetailsMissionControlScreen: View {
                     }
                 } else {
                     VStack(spacing: 0) {
-                        ForEach(Array(store.state.timeline.suffix(4).enumerated()), id: \.element.id) {
+                        ForEach(Array(store.state.timeline.suffix(3).reversed().enumerated()), id: \.element.id) {
                             index, event in
                             PPOrderMissionTimelineRow(
                                 event: event,
-                                accent: PPOrderMissionColorRole.journeyHistory,
-                                isLast: index == min(3, store.state.timeline.count - 1)
+                                accent: index == 0 ? accent : PPOrderMissionColorRole.journeyHistory,
+                                isLast: index == min(2, store.state.timeline.count - 1),
+                                emphasis: index == 0 ? .latest : .compact
                             )
                         }
                     }
                 }
             }
 
+            historyLink(kind: "track", title: PPOrderMissionText("order_mission_open_timeline"))
+        }
+    }
+
+    @ViewBuilder
+    private func historyLink(kind: String, title: String) -> some View {
+        if let action = visibleActions.first(where: { $0.kind == kind }) {
             Button {
-                store.activeSheet = .timeline
+                store.handle(action)
             } label: {
                 PPOrderMissionDisclosureLabel(
-                    title: PPOrderMissionText("order_mission_open_timeline"),
-                    symbol: "arrow.up.forward"
+                    title: title,
+                    symbol: action.isEligible ? "chevron.forward" : "lock.fill"
                 )
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityHint(action.isEligible ? "" : action.message)
+            .accessibilityIdentifier("order.history.\(kind)")
         }
     }
 
     private var fulfillmentAndItemsSection: some View {
         PPOrderMissionSection(
-            eyebrow: PPOrderMissionText("order_mission_fulfillment_group_eyebrow"),
-            title: PPOrderMissionText("order_mission_fulfillment_group_title"),
-            symbol: "square.3.layers.3d",
-            accent: PPOrderMissionColorRole.fulfillmentOperations
+            eyebrow: usesColumns ? PPOrderMissionText("order_mission_fulfillment_group_eyebrow") : nil,
+            title: usesColumns ? PPOrderMissionText("order_mission_fulfillment_group_title") : nil
         ) {
             VStack(alignment: .leading, spacing: PPSpace.md) {
                 if store.state.hasFulfillmentData {
@@ -806,8 +924,7 @@ struct PPOrderDetailsMissionControlScreen: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            if !store.state.fulfillmentErrorMessage.isEmpty ||
-                store.state.fulfillmentSummary.isPartial {
+            if !store.state.fulfillmentErrorMessage.isEmpty || store.state.fulfillmentSummary.isPartial {
                 PPOrderMissionInlineNotice(
                     symbol: "exclamationmark.triangle",
                     text: store.state.fulfillmentErrorMessage.isEmpty
@@ -817,12 +934,9 @@ struct PPOrderDetailsMissionControlScreen: View {
                 )
             }
 
-            ForEach(
-                Array(store.state.fulfillments.enumerated()),
-                id: \.element.id
-            ) { index, fulfillment in
+            ForEach(store.state.fulfillments) { fulfillment in
                 VStack(spacing: 0) {
-                    if index > 0 {
+                    if fulfillment.id != store.state.fulfillments.first?.id {
                         Divider()
                             .overlay(Color.ppSeparator)
                             .padding(.leading, PPSpace.sm)
@@ -838,8 +952,7 @@ struct PPOrderDetailsMissionControlScreen: View {
                 }
             }
 
-            if store.state.fulfillments.isEmpty &&
-                !store.state.fulfillmentLoading {
+            if store.state.fulfillments.isEmpty && !store.state.fulfillmentLoading {
                 PPOrderMissionInlineEmpty(
                     symbol: "square.3.layers.3d.slash",
                     title: PPOrderMissionText(
@@ -862,7 +975,7 @@ struct PPOrderDetailsMissionControlScreen: View {
             }
             .accessibilityAddTraits(.isHeader)
 
-            if !store.state.reviewChanges.isEmpty {
+            if !store.state.reviewChanges.isEmpty || !store.state.reviewRefund.isEmpty {
                 VStack(alignment: .leading, spacing: PPSpace.sm) {
                     Text(PPOrderMissionText("order_review_updated_title"))
                         .font(PPOrderMissionTypography.headline())
@@ -878,19 +991,16 @@ struct PPOrderDetailsMissionControlScreen: View {
                 .foregroundStyle(Color.ppTextPrimary)
                 Divider().overlay(Color.ppSeparator)
             }
-            if store.state.items.isEmpty && store.state.reviewChanges.isEmpty {
+            if store.state.items.isEmpty && store.state.reviewChanges.isEmpty && store.state.reviewRefund.isEmpty {
                 PPOrderMissionInlineEmpty(
                     symbol: "shippingbox",
                     title: PPOrderMissionText("order_details_no_items")
                 )
             } else {
                 LazyVStack(spacing: 0) {
-                    ForEach(
-                        Array(store.state.items.enumerated()),
-                        id: \.element.id
-                    ) { index, item in
+                    ForEach(store.state.items) { item in
                         VStack(spacing: 0) {
-                            if index > 0 {
+                            if item.id != store.state.items.first?.id {
                                 Divider()
                                     .overlay(Color.ppSeparator)
                                     .padding(.leading, PPSpace.sm)
@@ -913,12 +1023,7 @@ struct PPOrderDetailsMissionControlScreen: View {
     }
 
     private var financialSection: some View {
-        PPOrderMissionSection(
-            eyebrow: PPOrderMissionText("order_mission_finance_eyebrow"),
-            title: PPOrderMissionText("order_mission_settlement"),
-            symbol: "creditcard",
-            accent: PPOrderMissionColorRole.financialMetadata
-        ) {
+        PPOrderMissionSection(title: PPOrderMissionText("order_mission_settlement")) {
             VStack(spacing: PPSpace.md) {
                 PPOrderMissionKeyValue(
                     key: PPOrderMissionText("OrderDate"),
@@ -967,12 +1072,7 @@ struct PPOrderDetailsMissionControlScreen: View {
     }
 
     private var supportActivitySection: some View {
-        PPOrderMissionSection(
-            eyebrow: PPOrderMissionText("order_mission_support_eyebrow"),
-            title: PPOrderMissionText("order_requests_history_title"),
-            symbol: "tray.full",
-            accent: PPOrderMissionColorRole.support
-        ) {
+        PPOrderMissionSection(title: PPOrderMissionText("order_requests_history_title")) {
             if store.state.supportLoading && store.state.requests.isEmpty {
                 ProgressView()
                     .tint(PPOrderMissionColorRole.primaryAction)
@@ -1003,24 +1103,96 @@ struct PPOrderDetailsMissionControlScreen: View {
                 }
             }
 
-            Button {
-                store.activeSheet = .requests
-            } label: {
-                PPOrderMissionDisclosureLabel(
-                    title: PPOrderMissionText("order_mission_open_requests"),
-                    symbol: "arrow.up.forward"
-                )
-            }
-            .buttonStyle(.plain)
+            historyLink(kind: "requests", title: PPOrderMissionText("order_mission_open_requests"))
         }
     }
 
+    private var visibleActions: [PPOrderMissionAction] {
+        store.state.actions.filter(\.isVisible)
+    }
+
+    private var heroRanking: [String] {
+        let deliveredLike = visibleActions.contains {
+            $0.kind == "return" || $0.kind == "replacement"
+        }
+        return deliveredLike
+            ? ["track", "support", "return", "replacement", "refund", "complaint", "cancel"]
+            : ["track", "support", "cancel", "complaint", "refund", "return", "replacement"]
+    }
+
+    // The app's existing eligibility decisions remain authoritative on every update.
+    private var primaryAction: PPOrderMissionAction? {
+        let eligible = visibleActions.filter { $0.isEligible && !$0.isDestructive }
+        for kind in heroRanking where kind == "track" || kind == "support" {
+            if let action = eligible.first(where: { $0.kind == kind }) { return action }
+        }
+        return nil
+    }
+
+    private var gridActions: [PPOrderMissionAction] {
+        let primaryID = primaryAction?.id
+        let rank = heroRanking
+        return visibleActions.filter {
+            $0.isEligible && $0.id != primaryID && $0.kind != "requests"
+        }
+        .sorted { first, second in
+            if first.isDestructive != second.isDestructive { return !first.isDestructive }
+            return (rank.firstIndex(of: first.kind) ?? rank.count) < (rank.firstIndex(of: second.kind) ?? rank.count)
+        }
+    }
+
+    @ViewBuilder
     private var commandDeck: some View {
-        PPOrderMissionCommandOrbit(
-            actions: store.state.actions.filter(\.isVisible),
-            accent: PPOrderMissionColorRole.primaryAction,
-            handle: store.handle
-        )
+        let ready = gridActions
+        let locked = visibleActions.filter { !$0.isEligible }
+        if !ready.isEmpty || !locked.isEmpty {
+            PPOrderMissionSection(title: PPOrderMissionText("order_neighbourhood_actions")) {
+                ForEach(ready) { action in
+                    Button(role: action.isDestructive ? .destructive : nil) {
+                        store.handle(action)
+                    } label: {
+                        HStack(spacing: PPSpace.md) {
+                            Image(systemName: action.v6Symbol)
+                                .font(.system(size: 17, weight: .medium))
+                                .frame(width: 24)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: PPSpace.xxs) {
+                                Text(action.v6Title)
+                                    .font(PPOrderMissionTypography.headline(17))
+                                if !action.v6Subtitle.isEmpty {
+                                    Text(action.v6Subtitle)
+                                        .font(PPOrderMissionTypography.caption(14))
+                                        .foregroundStyle(Color.ppTextSecondary)
+                                }
+                            }
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.forward")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Color.ppTextSecondary)
+                                .accessibilityHidden(true)
+                        }
+                        .foregroundStyle(action.isDestructive ? Color.ppError : Color.ppTextPrimary)
+                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PPOrderMissionCommandPressStyle())
+                    .accessibilityLabel(action.v6Title)
+                    .accessibilityHint(action.v6Subtitle)
+                    .accessibilityIdentifier("order.action.\(action.kind)")
+                }
+                if !locked.isEmpty {
+                    Text(PPOrderMissionText("order_mission_command_locked_title"))
+                        .font(PPOrderMissionTypography.headline(15))
+                        .foregroundStyle(Color.ppTextSecondary)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(locked) { action in
+                        PPOrderMissionLockedRow(action: action)
+                    }
+                }
+            }
+        }
     }
 
     private var connectivityBanner: some View {
@@ -1062,6 +1234,147 @@ struct PPOrderDetailsMissionControlScreen: View {
     }
 }
 
+/// This is a milestone illustration. All geographic information stays in the destination map.
+@available(iOS 17.0, *)
+private struct PPOrderNeighbourhood: View {
+    let state: PPOrderMissionState
+    let accent: Color
+    let hasSeparateDeliveries: Bool
+
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.colorScheme) private var colorScheme
+
+    private enum Stop: Equatable {
+        case store, awaitingPickup, collected, onTheWay, home, unavailable
+
+        var marker: CGFloat {
+            switch self {
+            case .store, .awaitingPickup: return 0.18
+            case .collected: return 0.35
+            case .onTheWay: return 0.55
+            case .home: return 0.83
+            case .unavailable: return 0.5
+            }
+        }
+
+        var scooter: CGFloat? {
+            switch self {
+            case .awaitingPickup: return 0.38
+            case .collected: return 0.41
+            case .onTheWay: return 0.55
+            default: return nil
+            }
+        }
+    }
+
+    private var stop: Stop {
+        guard !hasSeparateDeliveries, !state.isOffline, state.errorMessage.isEmpty,
+            state.fulfillmentErrorMessage.isEmpty
+        else { return .unavailable }
+        switch state.statusKey {
+        case "pending", "preparing_for_shipment", "ready_for_delivery": return .store
+        case "delivery_partner_assigned", "delivery_assigned", "awaiting_handover": return .awaitingPickup
+        case "picked_up", "handed_over": return .collected
+        case "on_the_way", "in_transit", "out_for_delivery":
+            return state.fulfillments.first?.status == "handed_over" ? .collected : .onTheWay
+        case "delivered", "completed": return .home
+        default: return .unavailable
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: PPSpace.xs) {
+            GeometryReader { proxy in
+                street(size: proxy.size, rtl: direction == .rightToLeft)
+                    .environment(\.layoutDirection, .leftToRight)
+            }
+            .aspectRatio(2.45, contentMode: .fit)
+
+            if !dynamicTypeSize.isAccessibilitySize && stop != .unavailable {
+                HStack(spacing: 0) {
+                    Text(PPOrderMissionText("order_neighbourhood_store"))
+                        .frame(maxWidth: .infinity)
+                    Spacer().frame(maxWidth: .infinity)
+                    Text(PPOrderMissionText("order_neighbourhood_home"))
+                        .frame(maxWidth: .infinity)
+                }
+                .font(PPOrderMissionTypography.headline(14))
+                .foregroundStyle(Color.ppTextPrimary)
+            }
+        }
+        .frame(maxWidth: 450)
+        .accessibilityHidden(true)
+    }
+
+    private func street(size: CGSize, rtl: Bool) -> some View {
+        let width = size.width
+        let height = size.height
+        let sky = PPOrderMissionColorRole.sky(colorScheme)
+        let stage = stop
+        let sign: CGFloat = rtl ? -1 : 1
+        let movement: Animation? =
+            reduceMotion || stage == .unavailable
+            ? nil : .easeInOut(duration: 0.42)
+        return ZStack(alignment: .bottom) {
+            if stage != .unavailable {
+                Ellipse()
+                    .fill(Color.ppTextPrimary.opacity(0.13))
+                    .frame(width: width * 0.73, height: height * 0.13)
+                    .overlay {
+                        Path { path in
+                            path.move(to: CGPoint(x: 0, y: height * 0.065))
+                            path.addLine(to: CGPoint(x: width * 0.73, y: height * 0.065))
+                        }
+                        .stroke(sky, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
+                    }
+                    .offset(y: -height * 0.08)
+            }
+            miniature(.bottomTrailing, side: width * 0.33)
+                .offset(x: -sign * width * 0.35)
+            miniature(.bottomLeading, side: width * 0.33)
+                .offset(x: sign * width * 0.35)
+            if let position = stage.scooter {
+                miniature(.topTrailing, side: width * 0.21)
+                    .scaleEffect(x: rtl ? 1 : -1, y: 1)
+                    .offset(x: sign * width * (position - 0.5), y: -height * 0.01)
+                    .animation(movement, value: position)
+            }
+            marker(stage: stage, sky: sky)
+                .offset(x: sign * width * (stage.marker - 0.5), y: 36 - height)
+                .animation(movement, value: stage)
+                .id(stage == .unavailable)
+        }
+        .frame(width: width, height: height, alignment: .bottom)
+    }
+
+    // Clip the original 2×2 artwork in place so all three portraits share one cached asset.
+    private func miniature(_ quadrant: Alignment, side: CGFloat) -> some View {
+        Image("OrderNeighbourhood")
+            .resizable()
+            .frame(width: side * 2, height: side * 2)
+            .frame(width: side, height: side, alignment: quadrant)
+            .clipped()
+    }
+
+    private func marker(stage: Stop, sky: Color) -> some View {
+        let symbol = hasSeparateDeliveries ? "shippingbox.fill" : (stage == .home ? "checkmark" : state.statusSymbol)
+        return ZStack {
+            Rectangle().fill(accent)
+                .frame(width: 10, height: 10)
+                .rotationEffect(.degrees(45))
+                .offset(y: 14)
+            Circle().fill(accent)
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(Color.ppForeground)
+        }
+        .frame(width: 34, height: 34)
+        .background(Circle().fill(sky).padding(-3))
+    }
+}
+
 struct PPOrderMissionGlassCard: ViewModifier {
     let accent: Color
     var emphasis = false
@@ -1076,7 +1389,8 @@ struct PPOrderMissionGlassCard: ViewModifier {
             cornerRadius: emphasis ? PPCorner.hero : PPCorner.card,
             style: .continuous
         )
-        let border = contrast == .increased
+        let border =
+            contrast == .increased
             ? Color.ppTextPrimary.opacity(0.52)
             : (emphasis && usesAccentBorder
                 ? accent.opacity(0.24)
@@ -1115,7 +1429,8 @@ private struct PPOrderMissionInsetSurface: ViewModifier {
             cornerRadius: PPCorner.medium,
             style: .continuous
         )
-        let border = contrast == .increased
+        let border =
+            contrast == .increased
             ? Color.ppTextPrimary.opacity(0.52)
             : Color.ppBorder.opacity(0.80)
 
@@ -1133,102 +1448,91 @@ private struct PPOrderMissionInsetSurface: ViewModifier {
     }
 }
 
-struct PPOrderMissionSection<Content: View>: View {
-    let eyebrow: String
-    let title: String
-    let symbol: String
-    let accent: Color
-    @ViewBuilder let content: Content
-    @Environment(\.layoutDirection) private var layoutDirection
+private struct PPOrderMissionSection<Content: View>: View {
+    let eyebrow: String?
+    let title: String?
+    let content: Content
 
-    init(
-        eyebrow: String,
-        title: String,
-        symbol: String,
-        accent: Color,
-        @ViewBuilder content: () -> Content
-    ) {
+    init(eyebrow: String? = nil, title: String?, @ViewBuilder content: () -> Content) {
         self.eyebrow = eyebrow
         self.title = title
-        self.symbol = symbol
-        self.accent = accent
         self.content = content()
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PPSpace.base) {
-            HStack(spacing: PPSpace.md) {
-                Image(systemName: symbol)
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(accent)
-                    .frame(width: 38, height: 38)
-                    .ppOrderMissionSquircleSurface(
-                        cornerRadius: 11,
-                        fill: accent.opacity(0.18),
-                        stroke: accent.opacity(0.32)
-                    )
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(eyebrow)
-                        .font(PPOrderMissionTypography.caption(11))
-                        .tracking(layoutDirection == .rightToLeft ? 0 : 0.9)
-                        .foregroundStyle(Color.ppTextTertiary)
+        VStack(alignment: .leading, spacing: PPSpace.md) {
+            if let title {
+                VStack(alignment: .leading, spacing: PPSpace.xxs) {
+                    if let eyebrow {
+                        Text(eyebrow)
+                            .font(PPOrderMissionTypography.caption(12))
+                            .foregroundStyle(Color.ppTextSecondary)
+                    }
                     Text(title)
-                        .font(PPOrderMissionTypography.headline())
+                        .font(PPOrderMissionTypography.headline(20))
                         .foregroundStyle(Color.ppTextPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                 }
-                Spacer(minLength: 0)
             }
             content
         }
-        .padding(PPSpace.base)
-        .modifier(PPOrderMissionGlassCard(accent: accent))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
 struct PPOrderMissionTimelineRow: View {
+    enum Emphasis { case full, latest, compact }
+
     let event: PPOrderMissionTimelineEvent
     let accent: Color
     let isLast: Bool
+    var emphasis: Emphasis = .full
 
     var body: some View {
         HStack(alignment: .top, spacing: PPSpace.md) {
-            VStack(spacing: 0) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(accent.opacity(0.18))
-                    Image(systemName: event.symbol)
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(accent)
-                }
-                .frame(width: 32, height: 32)
-                if !isLast {
-                    Rectangle()
-                        .fill(accent.opacity(0.32))
-                        .frame(width: 1.5, height: 42)
-                }
-            }
-            VStack(alignment: .leading, spacing: 2) {
+            Image(systemName: event.symbol)
+                .font(.system(size: emphasis == .latest ? 17 : 13, weight: .semibold))
+                .foregroundStyle(accent)
+                .frame(width: 34, height: 34)
+                .background(accent.opacity(emphasis == .latest ? 0.15 : 0.07), in: Circle())
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: PPSpace.xs) {
                 Text(event.title)
-                    .font(PPOrderMissionTypography.callout())
+                    .font(
+                        emphasis == .latest ? PPOrderMissionTypography.headline() : PPOrderMissionTypography.callout(16)
+                    )
                     .foregroundStyle(Color.ppTextPrimary)
-                if !event.subtitle.isEmpty {
+                if emphasis != .compact && !event.subtitle.isEmpty {
                     Text(event.subtitle)
+                        .font(PPOrderMissionTypography.callout())
+                        .foregroundStyle(Color.ppTextSecondary)
+                }
+                if !event.dateText.isEmpty && event.dateText != "—" {
+                    Text(event.dateText)
                         .font(PPOrderMissionTypography.caption())
                         .foregroundStyle(Color.ppTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Text(event.dateText)
-                    .font(PPOrderMissionTypography.caption(12))
-                    .foregroundStyle(Color.ppTextTertiary)
             }
-            Spacer(minLength: 0)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.bottom, isLast ? 0 : PPSpace.base)
+        .background(alignment: .leading) {
+            if !isLast {
+                Rectangle()
+                    .fill(Color.ppSeparator)
+                    .frame(width: 1.5)
+                    .frame(width: 34)
+                    .padding(.top, 34)
+            }
         }
         .accessibilityElement(children: .combine)
     }
 }
 
+@available(iOS 17.0, *)
 private struct PPOrderMissionItemRow: View {
     let item: PPOrderMissionItem
     let accent: Color
@@ -1236,7 +1540,11 @@ private struct PPOrderMissionItemRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(spacing: PPSpace.md) {
+        let layout =
+            dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: PPSpace.sm))
+            : AnyLayout(HStackLayout(spacing: PPSpace.md))
+        return layout {
             AppRemoteImage(
                 urlString: item.imageURL,
                 cacheKey: item.itemID,
@@ -1280,8 +1588,10 @@ private struct PPOrderMissionItemRow: View {
                 .font(PPOrderMissionTypography.caption())
                 .foregroundStyle(Color.ppTextSecondary)
             }
-            Spacer(minLength: PPSpace.sm)
-            VStack(alignment: .trailing, spacing: PPSpace.xs) {
+            if !dynamicTypeSize.isAccessibilitySize {
+                Spacer(minLength: PPSpace.sm)
+            }
+            VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing, spacing: PPSpace.xs) {
                 Text(item.lineTotalText)
                     .font(PPOrderMissionTypography.callout())
                     .foregroundStyle(Color.ppTextPrimary)
@@ -1294,6 +1604,7 @@ private struct PPOrderMissionItemRow: View {
             }
         }
         .padding(.vertical, PPSpace.sm)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityHint(
@@ -1304,6 +1615,7 @@ private struct PPOrderMissionItemRow: View {
     }
 }
 
+@available(iOS 17.0, *)
 private struct PPOrderMissionKeyValue: View {
     let key: String
     let value: String
@@ -1311,13 +1623,20 @@ private struct PPOrderMissionKeyValue: View {
     var forceLeftToRight = false
 
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: PPSpace.sm) {
+        let layout =
+            dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: PPSpace.xs))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: PPSpace.sm))
+        return layout {
             Text(key)
                 .font(PPOrderMissionTypography.callout())
                 .foregroundStyle(Color.ppTextSecondary)
-            Spacer(minLength: PPSpace.sm)
+            if !dynamicTypeSize.isAccessibilitySize {
+                Spacer(minLength: PPSpace.sm)
+            }
             Text(value)
                 .font(
                     emphasized
@@ -1325,7 +1644,8 @@ private struct PPOrderMissionKeyValue: View {
                         : PPOrderMissionTypography.callout()
                 )
                 .foregroundStyle(Color.ppTextPrimary)
-                .multilineTextAlignment(.trailing)
+                .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+                .fixedSize(horizontal: false, vertical: true)
                 .environment(
                     \.layoutDirection,
                     forceLeftToRight ? .leftToRight : layoutDirection
@@ -1352,6 +1672,7 @@ struct PPOrderMissionDisclosureLabel: View {
     }
 }
 
+@available(iOS 17.0, *)
 struct PPOrderMissionInlineEmpty: View {
     let symbol: String
     let title: String
@@ -1410,13 +1731,18 @@ struct PPOrderMissionInlineNotice: View {
     }
 }
 
+@available(iOS 17.0, *)
 private struct PPOrderMissionFulfillmentSummaryView: View {
     let summary: PPOrderMissionFulfillmentSummary
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(spacing: PPSpace.sm) {
+        let layout =
+            dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: PPSpace.sm))
+            : AnyLayout(HStackLayout(spacing: PPSpace.sm))
+        return layout {
             summaryMetric(
                 value: summary.total,
                 title: PPOrderMissionText("order_mission_total_groups"),
@@ -1457,6 +1783,7 @@ private struct PPOrderMissionFulfillmentSummaryView: View {
     }
 }
 
+@available(iOS 17.0, *)
 struct PPOrderMissionFulfillmentRow: View {
     let fulfillment: PPOrderMissionFulfillment
 
@@ -1464,12 +1791,16 @@ struct PPOrderMissionFulfillmentRow: View {
 
     var body: some View {
         let color = Color(uiColor: fulfillment.statusColor)
-        HStack(spacing: PPSpace.md) {
+        let layout =
+            dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: PPSpace.sm))
+            : AnyLayout(HStackLayout(spacing: PPSpace.md))
+        return layout {
             Text(String(format: "%02d", fulfillment.sequence))
                 .font(PPOrderMissionTypography.caption())
                 .foregroundStyle(color)
                 .environment(\.layoutDirection, .leftToRight)
-                .frame(width: 32, height: 32)
+                .frame(minWidth: 32, minHeight: 32)
                 .ppOrderMissionSquircleSurface(
                     cornerRadius: 9,
                     fill: color.opacity(0.18),
@@ -1483,13 +1814,15 @@ struct PPOrderMissionFulfillmentRow: View {
                 Text(
                     verbatim: "\(fulfillment.statusTitle) • \(fulfillment.itemCountText)"
                 )
-                    .font(PPOrderMissionTypography.caption())
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                    .fixedSize(horizontal: false, vertical: true)
+                .font(PPOrderMissionTypography.caption())
+                .foregroundStyle(Color.ppTextSecondary)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: PPSpace.sm)
-            VStack(alignment: .trailing, spacing: 2) {
+            if !dynamicTypeSize.isAccessibilitySize {
+                Spacer(minLength: PPSpace.sm)
+            }
+            VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing, spacing: 2) {
                 Text(fulfillment.subtotalText)
                     .font(PPOrderMissionTypography.callout())
                     .foregroundStyle(Color.ppTextPrimary)
@@ -1505,6 +1838,7 @@ struct PPOrderMissionFulfillmentRow: View {
     }
 }
 
+@available(iOS 17.0, *)
 private struct PPOrderMissionRequestPreview: View {
     let request: PPOrderMissionRequest
 
@@ -1529,8 +1863,8 @@ private struct PPOrderMissionRequestPreview: View {
                 Text(
                     verbatim: "\(request.statusTitle) • \(request.createdAtText)"
                 )
-                    .font(PPOrderMissionTypography.caption())
-                    .foregroundStyle(Color.ppTextSecondary)
+                .font(PPOrderMissionTypography.caption())
+                .foregroundStyle(Color.ppTextSecondary)
             }
             Spacer(minLength: PPSpace.sm)
             Image(systemName: "chevron.forward")
@@ -1543,450 +1877,7 @@ private struct PPOrderMissionRequestPreview: View {
     }
 }
 
-private struct PPOrderMissionCommandOrbit: View {
-    let actions: [PPOrderMissionAction]
-    let accent: Color
-    let handle: (PPOrderMissionAction) -> Void
-
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.layoutDirection) private var layoutDirection
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var visibleActions: [PPOrderMissionAction] {
-        actions.filter(\.isVisible)
-    }
-
-    private var readyActions: [PPOrderMissionAction] {
-        visibleActions.filter(\.isEligible)
-    }
-
-    private var lockedActions: [PPOrderMissionAction] {
-        visibleActions.filter { !$0.isEligible }
-    }
-
-    /// Highest-value next step, derived purely from the bridge action contract.
-    /// Return/replacement tiles are only visible for delivered-like orders, so
-    /// their presence re-prioritizes the hero toward after-delivery workflows.
-    private var heroAction: PPOrderMissionAction? {
-        heroRanking.lazy.compactMap { kind in
-            readyActions.first { $0.kind == kind }
-        }.first
-    }
-
-    private var heroRanking: [String] {
-        let deliveredLike = visibleActions.contains {
-            $0.kind == "return" || $0.kind == "replacement"
-        }
-        // Let customers follow their order or get help before offering
-        // destructive/dispute actions. Eligibility still comes from the bridge.
-        return deliveredLike
-            ? ["track", "support", "return", "replacement", "refund", "complaint", "cancel"]
-            : ["track", "support", "cancel", "complaint", "refund", "return", "replacement"]
-    }
-
-    private var gridActions: [PPOrderMissionAction] {
-        guard let hero = heroAction else { return readyActions }
-        return readyActions.filter { $0.id != hero.id }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: PPSpace.base) {
-            deckHeader
-            if visibleActions.isEmpty {
-                emptyDeck
-            } else {
-                if let hero = heroAction {
-                    PPOrderMissionHeroCommand(
-                        action: hero,
-                        accent: accent,
-                        handle: { perform($0) }
-                    )
-                }
-                if !gridActions.isEmpty {
-                    readyGrid
-                }
-                if !lockedActions.isEmpty {
-                    lockedSection
-                }
-                deckFooter
-            }
-        }
-        .padding(PPSpace.base)
-        .modifier(PPOrderMissionGlassCard(accent: accent))
-        .accessibilityElement(children: .contain)
-    }
-
-    private var deckHeader: some View {
-        HStack(spacing: PPSpace.md) {
-            Image(systemName: "command")
-                .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(accent)
-                .frame(width: 38, height: 38)
-                .ppOrderMissionSquircleSurface(
-                    cornerRadius: 11,
-                    fill: LinearGradient(
-                        colors: [accent.opacity(0.24), accent.opacity(0.07)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    stroke: accent.opacity(0.32)
-                )
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(PPOrderMissionText("order_mission_command_eyebrow"))
-                    .font(PPOrderMissionTypography.caption(11))
-                    .tracking(layoutDirection == .rightToLeft ? 0 : 0.9)
-                    .foregroundStyle(Color.ppTextTertiary)
-                Text(PPOrderMissionText("order_mission_command_deck"))
-                    .font(PPOrderMissionTypography.headline())
-                    .foregroundStyle(Color.ppTextPrimary)
-            }
-
-            Spacer(minLength: PPSpace.sm)
-
-            readinessPill
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(
-            String(
-                format: PPOrderMissionText("order_mission_command_ready_a11y"),
-                readyActions.count,
-                visibleActions.count
-            )
-        )
-    }
-
-    private var readinessPill: some View {
-        let count = readyActions.count
-        let isReady = count > 0
-        let tint = isReady ? accent : Color.ppTextTertiary
-        return HStack(spacing: PPSpace.xs) {
-            Circle()
-                .fill(isReady ? tint : Color.ppTextTertiary)
-                .frame(width: 6, height: 6)
-            Text(
-                isReady
-                    ? String(
-                        format: PPOrderMissionText("order_mission_command_ready_format"),
-                        count
-                    )
-                    : PPOrderMissionText("order_mission_command_none_ready")
-            )
-            .font(PPOrderMissionTypography.caption(12))
-            .foregroundStyle(Color.ppTextPrimary)
-        }
-        .padding(.horizontal, PPSpace.md)
-        .padding(.vertical, 6)
-        .background(tint.opacity(0.14), in: Capsule())
-        .overlay(Capsule().stroke(tint.opacity(0.30), lineWidth: 1))
-        .accessibilityHidden(true)
-    }
-
-    private var readyGrid: some View {
-        LazyVGrid(
-            columns: dynamicTypeSize.isAccessibilitySize
-                ? [GridItem(.flexible())]
-                : [GridItem(.flexible()), GridItem(.flexible())],
-            spacing: PPSpace.md
-        ) {
-            ForEach(gridActions) { action in
-                Button {
-                    perform(action)
-                } label: {
-                    PPOrderMissionActionTile(action: action, accent: accent)
-                }
-                .buttonStyle(PPOrderMissionCommandPressStyle())
-                .accessibilityValue(PPOrderMissionText("order_mission_available"))
-                .accessibilityHint(action.message)
-            }
-        }
-    }
-
-    private var lockedSection: some View {
-        VStack(alignment: .leading, spacing: PPSpace.sm) {
-            HStack(spacing: PPSpace.sm) {
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Color.ppTextTertiary)
-                    .accessibilityHidden(true)
-                Text(PPOrderMissionText("order_mission_command_locked_title"))
-                    .font(PPOrderMissionTypography.caption(11.5))
-                    .tracking(layoutDirection == .rightToLeft ? 0 : 0.9)
-                    .foregroundStyle(Color.ppTextTertiary)
-                Spacer(minLength: 0)
-                Text(
-                    String(
-                        format: PPOrderMissionText("order_mission_command_unavailable_format"),
-                        lockedActions.count
-                    )
-                )
-                .font(PPOrderMissionTypography.caption(12))
-                .foregroundStyle(Color.ppTextSecondary)
-                .accessibilityHidden(true)
-            }
-            ForEach(lockedActions) { action in
-                PPOrderMissionLockedRow(action: action)
-            }
-        }
-        .padding(PPSpace.md)
-        .background(
-            Color.ppSurfaceOverlay,
-            in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
-                .strokeBorder(Color.ppBorder.opacity(0.80), lineWidth: 0.75)
-        }
-        .accessibilityElement(children: .contain)
-    }
-
-    private var deckFooter: some View {
-        VStack(spacing: PPSpace.sm) {
-            Rectangle()
-                .fill(Color.ppSeparator)
-                .frame(height: 1)
-            HStack(spacing: PPSpace.xs) {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Color.ppTextTertiary)
-                    .accessibilityHidden(true)
-                Text(PPOrderMissionText("order_mission_command_footer"))
-                    .font(PPOrderMissionTypography.caption(11.5))
-                    .foregroundStyle(Color.ppTextTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-            }
-        }
-    }
-
-    private var emptyDeck: some View {
-        HStack(spacing: PPSpace.md) {
-            Image(systemName: "command")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(Color.ppTextTertiary)
-                .frame(width: 40, height: 40)
-                .ppOrderMissionSquircleSurface(
-                    cornerRadius: 12,
-                    fill: Color.ppSurfaceOverlay
-                )
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(PPOrderMissionText("order_mission_command_empty_title"))
-                    .font(PPOrderMissionTypography.callout())
-                    .foregroundStyle(Color.ppTextPrimary)
-                Text(PPOrderMissionText("order_mission_command_empty_message"))
-                    .font(PPOrderMissionTypography.caption())
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(PPSpace.md)
-        .background(
-            Color.ppSurfaceOverlay,
-            in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
-                .strokeBorder(Color.ppBorder.opacity(0.80), lineWidth: 0.75)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func perform(_ action: PPOrderMissionAction) {
-        if !reduceMotion {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        }
-        handle(action)
-    }
-}
-
-private struct PPOrderMissionHeroCommand: View {
-    let action: PPOrderMissionAction
-    let accent: Color
-    let handle: (PPOrderMissionAction) -> Void
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.layoutDirection) private var layoutDirection
-    @Environment(\.colorScheme) private var colorScheme
-
-    private var actionColor: Color {
-        PPOrderMissionColorRole.action(
-            kind: action.kind,
-            isDestructive: action.isDestructive,
-            fallback: accent
-        )
-    }
-
-    var body: some View {
-        let color = actionColor
-        let shape = RoundedRectangle(
-            cornerRadius: PPCorner.medium,
-            style: .continuous
-        )
-        let iconShape = RoundedRectangle(
-            cornerRadius: PPCorner.verysmall + 4,
-            style: .continuous
-        )
-
-        Button {
-            if !reduceMotion {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            }
-            handle(action)
-        } label: {
-            HStack(spacing: PPSpace.md) {
-                Image(systemName: action.v6Symbol)
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(color)
-                    .frame(width: 48, height: 48)
-                    .background(
-                        color.opacity(colorScheme == .dark ? 0.22 : 0.12),
-                        in: iconShape
-                    )
-                    .overlay(
-                        iconShape.stroke(color.opacity(colorScheme == .dark ? 0.38 : 0.22), lineWidth: 1)
-                    )
-                    .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(PPOrderMissionText("order_mission_command_primary_eyebrow"))
-                        .font(PPOrderMissionTypography.caption(10.5))
-                        .tracking(layoutDirection == .rightToLeft ? 0 : 1.0)
-                        .foregroundStyle(color)
-                    Text(action.v6Title)
-                        .font(PPOrderMissionTypography.headline(18))
-                        .foregroundStyle(Color.ppTextPrimary)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                    Text(action.v6Subtitle)
-                        .font(PPOrderMissionTypography.caption(12))
-                        .foregroundStyle(Color.ppTextSecondary)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                }
-
-                Spacer(minLength: PPSpace.sm)
-
-                Image(systemName: "arrow.up.forward")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(color)
-                    .frame(width: 32, height: 32)
-                    .ppOrderMissionSquircleSurface(
-                        cornerRadius: 9,
-                        fill: color.opacity(0.12),
-                        stroke: color.opacity(0.22)
-                    )
-                    .accessibilityHidden(true)
-            }
-            .padding(PPSpace.base)
-            .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
-            .background(
-                Color.ppForeground,
-                in: shape
-            )
-            .overlay(
-                shape.strokeBorder(
-                    color.opacity(colorScheme == .dark ? 0.35 : 0.22),
-                    lineWidth: 1.2
-                )
-            )
-            .overlay(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(color)
-                    .frame(width: 3.5)
-                    .padding(.vertical, PPSpace.md)
-            }
-            .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.16 : 0.04), radius: 10, x: 0, y: 4)
-        }
-        .buttonStyle(PPOrderMissionCommandPressStyle())
-        .accessibilityLabel(action.v6Title)
-        .accessibilityHint(action.v6Subtitle)
-    }
-}
-
-private struct PPOrderMissionActionTile: View {
-    let action: PPOrderMissionAction
-    let accent: Color
-
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.layoutDirection) private var layoutDirection
-
-    private var actionColor: Color {
-        PPOrderMissionColorRole.action(
-            kind: action.kind,
-            isDestructive: action.isDestructive,
-            fallback: accent
-        )
-    }
-
-    var body: some View {
-        let shape = RoundedRectangle(
-            cornerRadius: PPCorner.medium,
-            style: .continuous
-        )
-        let iconShape = RoundedRectangle(
-            cornerRadius: PPCorner.verysmall + 3,
-            style: .continuous
-        )
-        let color = actionColor
-
-        HStack(spacing: PPSpace.sm + 2) {
-            Image(systemName: action.v6Symbol)
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(color)
-                .frame(width: 38, height: 38)
-                .background(
-                    color.opacity(colorScheme == .dark ? 0.22 : 0.10),
-                    in: iconShape
-                )
-                .overlay(
-                    iconShape.stroke(color.opacity(colorScheme == .dark ? 0.38 : 0.22), lineWidth: 1)
-                )
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(action.v6Title)
-                    .font(PPOrderMissionTypography.headline(14))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                    .minimumScaleFactor(0.85)
-
-                Text(action.v6Subtitle)
-                    .font(PPOrderMissionTypography.caption(11))
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                    .minimumScaleFactor(0.80)
-            }
-
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, PPSpace.md)
-        .padding(.vertical, PPSpace.sm + 2)
-        .frame(maxWidth: .infinity, minHeight: 62)
-        .background(
-            Color.ppForeground,
-            in: shape
-        )
-        .overlay(
-            shape.strokeBorder(
-                color.opacity(colorScheme == .dark ? 0.30 : 0.18),
-                lineWidth: 1
-            )
-        )
-        .shadow(
-            color: Color.black.opacity(colorScheme == .dark ? 0.14 : 0.035),
-            radius: 8,
-            x: 0,
-            y: 3
-        )
-    }
-}
-
+@available(iOS 17.0, *)
 private struct PPOrderMissionLockedRow: View {
     let action: PPOrderMissionAction
 
@@ -2008,9 +1899,8 @@ private struct PPOrderMissionLockedRow: View {
                     .foregroundStyle(Color.ppTextSecondary)
                 if !action.message.isEmpty {
                     Text(action.message)
-                        .font(PPOrderMissionTypography.caption(11.5))
-                        .foregroundStyle(Color.ppTextTertiary)
-                        .lineLimit(2)
+                        .font(PPOrderMissionTypography.caption())
+                        .foregroundStyle(Color.ppTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -2030,7 +1920,7 @@ private struct PPOrderMissionCommandPressStyle: ButtonStyle {
                 configuration.isPressed && !reduceMotion ? 0.975 : 1
             )
             .opacity(configuration.isPressed ? 0.94 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
@@ -2126,30 +2016,75 @@ private struct PPOrderMissionDestinationCard: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var mapExpanded = false
+
+    private var canMap: Bool {
+        state.hasCoordinate
+            && CLLocationCoordinate2DIsValid(
+                CLLocationCoordinate2D(latitude: state.latitude, longitude: state.longitude)
+            ) && (state.latitude != 0 || state.longitude != 0)
+    }
+
     private var primaryLine: String {
         if !state.destinationStreet.isEmpty { return state.destinationStreet }
         if !state.destinationLocality.isEmpty { return state.destinationLocality }
-        return PPOrderMissionText(state.hasCoordinate
-            ? "order_mission_pinned_destination"
-            : "order_mission_address_unavailable")
+        return PPOrderMissionText(
+            canMap
+                ? "order_mission_pinned_destination"
+                : "order_mission_address_unavailable")
+    }
+
+    private var destinationMap: some View {
+        PPOrderMissionMap(
+            latitude: state.latitude,
+            longitude: state.longitude,
+            annotationTitle: primaryLine
+        )
+        .frame(maxWidth: .infinity)
+        .frame(height: mapExpanded ? 276 : 136)
+        .clipShape(RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+        .accessibilityHidden(true)
+        .overlay(alignment: .topTrailing) {
+            Button {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
+                    mapExpanded.toggle()
+                }
+            } label: {
+                Image(
+                    systemName: mapExpanded
+                        ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
+                )
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Color.ppTextPrimary)
+                .frame(width: 44, height: 44)
+                .background(Color.ppForeground, in: RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("order.destination.resizeMap")
+            .accessibilityLabel(
+                PPOrderMissionText(
+                    mapExpanded
+                        ? "order_neighbourhood_collapse_map" : "order_neighbourhood_expand_map")
+            )
+            .padding(PPSpace.sm)
+        }
+        .padding(.bottom, PPSpace.md)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: PPSpace.md) {
-                Label {
-                    Text(PPOrderMissionText("DeliveryLocation"))
-                        .font(PPOrderMissionTypography.headline(15))
-                        .foregroundStyle(Color.ppTextSecondary)
-                } icon: {
-                    Image(systemName: "mappin.and.ellipse")
-                        .foregroundStyle(Color.ppPrimary)
-                }
-                .accessibilityAddTraits(.isHeader)
+                Text(PPOrderMissionText("DeliveryLocation"))
+                    .font(PPOrderMissionTypography.callout())
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .accessibilityAddTraits(.isHeader)
 
                 VStack(alignment: .leading, spacing: PPSpace.xs) {
                     Text(primaryLine)
-                        .font(PPOrderMissionTypography.title(25))
+                        .font(PPOrderMissionTypography.headline(19))
+                        .fixedSize(horizontal: false, vertical: true)
                         .foregroundStyle(Color.ppTextPrimary)
                     if !state.destinationStreet.isEmpty && !state.destinationLocality.isEmpty {
                         Text(state.destinationLocality)
@@ -2178,26 +2113,15 @@ private struct PPOrderMissionDestinationCard: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, PPSpace.md)
+            .padding(.bottom, PPSpace.md)
 
-            if state.hasCoordinate {
-                PPOrderMissionMap(
-                    latitude: state.latitude,
-                    longitude: state.longitude,
-                    annotationTitle: primaryLine
-                )
-                .frame(maxWidth: .infinity)
-                .frame(height: 132)
-                .clipShape(
-                    RoundedRectangle(
-                        cornerRadius: PPCorner.medium,
-                        style: .continuous
-                    )
-                )
+            if canMap && !state.isOffline {
+                destinationMap
             }
 
-            if state.hasCoordinate || state.addressEditable || hasPendingChange || state.addressEditChecking ||
-                state.addressEditRetryable || !state.addressEditMessage.isEmpty || state.isDeliveryStarted {
+            if canMap || state.addressEditable || hasPendingChange || state.addressEditChecking
+                || state.addressEditRetryable || !state.addressEditMessage.isEmpty || state.isDeliveryStarted
+            {
                 Divider().overlay(Color.ppSeparator)
                 VStack(alignment: .leading, spacing: PPSpace.xs) {
                     if hasPendingChange && !state.isOffline {
@@ -2221,8 +2145,9 @@ private struct PPOrderMissionDestinationCard: View {
                             Text(state.addressEditMessage)
                                 .fixedSize(horizontal: false, vertical: true)
                         } icon: {
-                            Image(systemName: state.isOffline ? "wifi.slash" :
-                                (state.addressEditRetryable ? "info.circle" : "lock"))
+                            Image(
+                                systemName: state.isOffline
+                                    ? "wifi.slash" : (state.addressEditRetryable ? "info.circle" : "lock"))
                         }
                         .font(PPOrderMissionTypography.callout())
                         .foregroundStyle(Color.ppTextSecondary)
@@ -2265,14 +2190,15 @@ private struct PPOrderMissionDestinationCard: View {
         if state.addressEditable || (hasPendingChange && !state.isOffline) {
             Button(action: changeAddress) {
                 Label(
-                    PPOrderMissionText(hasPendingChange
-                        ? "order_mission_retry_address_change" : "order_mission_change_delivery_address"),
+                    PPOrderMissionText(
+                        hasPendingChange
+                            ? "order_mission_retry_address_change" : "order_mission_change_delivery_address"),
                     systemImage: hasPendingChange ? "arrow.clockwise" : "pencil"
                 )
-                    .padding(.horizontal, PPSpace.md)
-                    .frame(minHeight: 44)
-                    .background(Color.ppPrimary.opacity(0.09), in: Capsule())
-                    .contentShape(Rectangle())
+                .padding(.horizontal, PPSpace.md)
+                .frame(minHeight: 44)
+                .background(Color.ppPrimary.opacity(0.09), in: Capsule())
+                .contentShape(Rectangle())
             }
             .font(PPOrderMissionTypography.headline(15))
             .foregroundStyle(Color.ppPrimary)
@@ -2285,11 +2211,11 @@ private struct PPOrderMissionDestinationCard: View {
                     PPOrderMissionText("order_mission_change_delivery_address"),
                     systemImage: "lock.fill"
                 )
-                    .padding(.horizontal, PPSpace.md)
-                    .frame(minHeight: 44)
-                    .background(Color.ppTextTertiary.opacity(0.08), in: Capsule())
-                    .overlay(Capsule().stroke(Color.ppSeparator.opacity(0.6), lineWidth: 1))
-                    .contentShape(Rectangle())
+                .padding(.horizontal, PPSpace.md)
+                .frame(minHeight: 44)
+                .background(Color.ppTextTertiary.opacity(0.08), in: Capsule())
+                .overlay(Capsule().stroke(Color.ppSeparator.opacity(0.6), lineWidth: 1))
+                .contentShape(Rectangle())
             }
             .font(PPOrderMissionTypography.headline(15))
             .foregroundStyle(Color.ppTextTertiary)
@@ -2308,7 +2234,7 @@ private struct PPOrderMissionDestinationCard: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("order.destination.retry")
         }
-        if state.hasCoordinate {
+        if canMap {
             Button(action: openMap) {
                 Label(PPOrderMissionText("order_mission_open_maps"), systemImage: "map")
                     .frame(minWidth: 44, minHeight: 44, alignment: .leading)
@@ -2366,8 +2292,8 @@ private struct PPOrderMissionMap: UIViewRepresentable {
         let annotation = context.coordinator.destination
         if annotation.title != annotationTitle { annotation.title = annotationTitle }
         let isInstalled = map.annotations.contains { $0 === annotation }
-        guard !isInstalled || annotation.coordinate.latitude != latitude ||
-            annotation.coordinate.longitude != longitude else { return }
+        guard !isInstalled || annotation.coordinate.latitude != latitude || annotation.coordinate.longitude != longitude
+        else { return }
         annotation.coordinate = coordinate
         if !isInstalled { map.addAnnotation(annotation) }
         map.setRegion(

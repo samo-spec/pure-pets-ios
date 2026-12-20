@@ -3272,7 +3272,23 @@ NSString *PPOrderTimelineSubtitle(PPOrderTimelineEvent *event)
             [UserManager showPromptOnTopController];
             return;
         }
-        [[ChManager sharedManager] openSupportChatFromController:self];
+        NSString *orderID = [self safeString:self.order.orderId];
+        NSMutableDictionary<NSString *, id> *preview = [NSMutableDictionary dictionary];
+        if (orderID.length > 0) {
+            preview[@"orderId"] = orderID;
+            NSString *orderNum = [self safeString:self.order.orderNumber];
+            preview[@"orderNumber"] = orderNum.length > 0 ? orderNum : orderID;
+            preview[@"status"] = [self safeString:self.order.rawStatus];
+            preview[@"deliveryStatus"] = [self safeString:self.order.deliveryStatus];
+            preview[@"totalAmount"] = @(self.order.totalAmount > 0 ? self.order.totalAmount : self.order.amount);
+            NSString *curr = [self safeString:self.order.currency];
+            preview[@"currency"] = curr.length > 0 ? curr : @"QAR";
+            preview[@"itemCount"] = @(self.order.items.count);
+        }
+        [[ChManager sharedManager] openSupportChatFromController:self
+                                             initialInquiryDraft:nil
+                                                 attachedOrderID:orderID.length > 0 ? orderID : nil
+                                                    orderPreview:preview.count > 0 ? preview : nil];
     }]];
     [sheet addAction:[UIAlertAction actionWithTitle:kLang(@"cancel")
                                               style:UIAlertActionStyleCancel

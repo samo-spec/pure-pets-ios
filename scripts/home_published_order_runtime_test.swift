@@ -104,8 +104,8 @@ struct HomeViewState {
             }
             contexts += 1
         }
-        // Hero first removes duplicate routes. Hidden, later and OFF heroes
-        // leave Explore complete, in its original Admin position.
+        // Shop remains in Explore, even when the guest hero also offers shopping.
+        // A preceding Services link still removes the redundant Services row.
         var launch = HomeViewState(config: HomeConfigModel(sections: [
             HomeConfigSection(id: 0, type: "hero", isVisible: true),
             HomeConfigSection(id: 1, type: "quick", isVisible: true)
@@ -114,10 +114,31 @@ struct HomeViewState {
         let launchPlan = PPHomePresentationResolver.plan(for: launch)
         let guestHero = HomeLivingCompanionPolicy.resolve(signedIn: false, hasPet: false, hasOrder: false,
             hasCart: false, reminder: nil, online: true)
-        precondition(PPHomePresentationResolver.ecosystemLauncherActions(for: launch, plan: launchPlan,
-            precedingHero: guestHero).map(\.id) == ["food", "vet", "pharmacy"])
-        precondition(PPHomePresentationResolver.ecosystemLauncherActions(for: launch, plan: launchPlan)
-            .map(\.id) == launch.priorityActions.map(\.id))
+        let exploreIDs = ["shop", "food", "vet", "pharmacy"]
+        precondition(
+            PPHomePresentationResolver.ecosystemLauncherActions(
+                for: launch, plan: launchPlan,
+                precedingHero: guestHero
+            ).map(\.id) == exploreIDs)
+        var partial = launch
+        partial.priorityActions.removeAll { $0.id == "shop" }
+        precondition(
+            PPHomePresentationResolver.ecosystemLauncherActions(
+                for: partial, plan: launchPlan,
+                precedingHero: guestHero
+            ).map(\.id) == ["food", "vet", "pharmacy"])
+        let hidden = HomeViewState(
+            config: HomeConfigModel(sections: [
+                HomeConfigSection(id: 1, type: "quick", isVisible: false),
+            ]))
+        precondition(
+            PPHomePresentationResolver.ecosystemLauncherActions(
+                for: launch,
+                plan: PPHomePresentationResolver.plan(for: hidden), precedingHero: guestHero
+            ).isEmpty)
+        precondition(
+            PPHomePresentationResolver.ecosystemLauncherActions(for: launch, plan: launchPlan)
+                .map(\.id) == launch.priorityActions.map(\.id))
         // Exhaustive decision surface combinations; stale private flags on a guest must never leak.
         var livingChecks = 0
         let timings: [HomeLivingReminderTiming?] = [nil, .upcoming, .datePassed]
@@ -131,6 +152,10 @@ struct HomeViewState {
                 let plan = HomeLivingCompanionPolicy.resolve(signedIn: signedIn, hasPet: pet, hasOrder: order, hasCart: cart, reminder: reminder, online: online)
                 let expected: HomeLivingCompanionAction = !online ? .retry : !signedIn ? .shop : order ? .trackOrder : pet && reminder != nil ? .care : cart ? .cart : pet ? .stores : .pets
                 precondition(plan.primary == expected)
+                precondition(
+                    PPHomePresentationResolver.ecosystemLauncherActions(
+                        for: launch, plan: launchPlan, precedingHero: plan
+                    ).map(\.id) == exploreIDs)
                 if online && !signedIn { precondition(plan.primary.shortcut == .shop) }
                 let all = [plan.primary] + plan.activity + plan.discovery
                 precondition(Set(all).count == all.count && plan.activity.count <= 2)

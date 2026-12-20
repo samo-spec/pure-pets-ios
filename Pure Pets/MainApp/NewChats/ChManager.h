@@ -100,6 +100,10 @@ typedef void (^ChMessageObservationCompletion)(NSArray<ChatMessageModel *> *mess
 - (void)openSupportChatFromController:(UIViewController *)controller;
 - (void)openSupportChatFromController:(UIViewController *)controller
                   initialInquiryDraft:(nullable NSString *)initialInquiryDraft;
+- (void)openSupportChatFromController:(UIViewController *)controller
+                  initialInquiryDraft:(nullable NSString *)initialInquiryDraft
+                      attachedOrderID:(nullable NSString *)attachedOrderID
+                         orderPreview:(nullable NSDictionary<NSString *, id> *)orderPreview;
 /// A topic is attached only to outgoing messages from this presentation.
 - (void)openSupportChatFromController:(UIViewController *)controller
                   initialInquiryDraft:(nullable NSString *)initialInquiryDraft

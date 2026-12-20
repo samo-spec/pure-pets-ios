@@ -146,6 +146,10 @@ static ChatMessageStatus PPChatMessageStatusFromValue(id value)
         _replyToMessageID = dict[@"replyTo"] ?: dict[@"reply_to"];
         _isForwarded = [dict[@"isForwarded"] ?: dict[@"is_forwarded"] boolValue];
 
+        if (!_isDeleted && [dict[@"orderCard"] isKindOfClass:NSDictionary.class]) {
+            _orderCard = dict[@"orderCard"];
+        }
+
         // Encryption (future-proof)
         _isEncrypted = [dict[@"isEncrypted"] ?: dict[@"is_encrypted"] boolValue];
         _encryptionVersion = dict[@"encryptionVersion"] ?: dict[@"encryption_version"];
@@ -264,6 +268,7 @@ static ChatMessageStatus PPChatMessageStatusFromValue(id value)
 
     [coder encodeObject:self.replyToMessageID forKey:@"replyTo"];
     [coder encodeBool:self.isForwarded forKey:@"isForwarded"];
+    if (self.orderCard) [coder encodeObject:self.orderCard forKey:@"orderCard"];
 
     [coder encodeBool:self.isEncrypted forKey:@"isEncrypted"];
     [coder encodeObject:self.encryptionVersion forKey:@"encryptionVersion"];
@@ -316,6 +321,10 @@ static ChatMessageStatus PPChatMessageStatusFromValue(id value)
 
         _replyToMessageID = [coder decodeObjectOfClass:NSString.class forKey:@"replyTo"];
         _isForwarded = [coder decodeBoolForKey:@"isForwarded"];
+        if (!_isDeleted && [coder containsValueForKey:@"orderCard"]) {
+            NSSet *orderCardClasses = [NSSet setWithObjects:NSDictionary.class, NSString.class, NSNumber.class, NSNull.class, nil];
+            _orderCard = [coder decodeObjectOfClasses:orderCardClasses forKey:@"orderCard"];
+        }
 
         _isEncrypted = [coder decodeBoolForKey:@"isEncrypted"];
         _encryptionVersion = [coder decodeObjectOfClass:NSString.class forKey:@"encryptionVersion"];
@@ -499,7 +508,12 @@ static ChatMessageStatus PPChatMessageStatusFromValue(id value)
             self.isDownloading = NO;
             self.transferProgress = 0.0;
             self.replyToMessageID = nil;
+            self.orderCard = nil;
         }
+    }
+
+    if (!self.isDeleted && [dict[@"orderCard"] isKindOfClass:NSDictionary.class]) {
+        self.orderCard = dict[@"orderCard"];
     }
 
     if (dict[@"isEdited"]) {

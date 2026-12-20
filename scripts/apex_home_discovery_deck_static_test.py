@@ -18,16 +18,17 @@ class DiscoveryDeckTests(unittest.TestCase):
         self.assertIn('detail(action)', DECK)
         self.assertIn('discovery: discovery.filter { $0 != primary }', POLICY)
 
-    def test_featured_action_and_marketplace_tiles_follow_plan(self):
+    def test_featured_action_and_text_links_follow_plan(self):
         self.assertIn('let hasCompanionPass = actions.first == .pets', DECK)
         self.assertIn('let destinations = actions.filter { $0 != .pets }', DECK)
         self.assertIn('if hasCompanionPass {', DECK)
         self.assertIn('discoveryLink(.pets, featured: true)', DECK)
         self.assertIn('if !destinations.isEmpty', DECK)
         self.assertIn('discoveryQuickActionRail(destinations)', DECK)
-        self.assertIn('discoveryRailLink(.stores, placement: .storefront)', DECK)
-        self.assertIn('discoveryRailLink(action, placement: .row)', DECK)
-        self.assertIn('discoveryRailLink(action, placement: .paired)', DECK)
+        self.assertIn('discoveryRailLink(action, expanded: false)', DECK)
+        self.assertIn('discoveryRailLink(action, expanded: true)', DECK)
+        self.assertIn('Text(verbatim: destinationName(action))', DECK)
+        self.assertNotIn('Image(decorative: "homeQuickStores")', DECK)
 
     def test_dynamic_type_and_unfamiliar_plan_fallback(self):
         self.assertIn('typeSize >= .xxLarge', DECK)

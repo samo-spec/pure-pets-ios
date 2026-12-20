@@ -543,6 +543,8 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
                  initialInquiryDraft:(nullable NSString *)initialInquiryDraft
                     fromController:(UIViewController *)controller
                        generalTopic:(nullable NSString *)topic
+                    attachedOrderID:(nullable NSString *)attachedOrderID
+                       orderPreview:(nullable NSDictionary<NSString *, id> *)orderPreview
                          canPresent:(BOOL (^ _Nullable)(void))canPresent
                          completion:(void (^ _Nullable)(BOOL presented))completion
 {
@@ -605,6 +607,11 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
             thread.otherUser = supportUser;
             thread.startsSupportInquiry = YES;
             thread.launchSupportTopic = topic;
+            NSString *safeAttachedOrderID = PPSupportTrimmedString(attachedOrderID);
+            if (safeAttachedOrderID.length > 0) {
+                thread.launchAttachedOrderID = safeAttachedOrderID;
+                thread.launchAttachedOrderPreview = orderPreview;
+            }
 
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (![[FIRAuth auth].currentUser.uid isEqualToString:customerID] ||
@@ -613,7 +620,7 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
                     return;
                 }
                 NSString *draft = PPSupportTrimmedString(initialInquiryDraft);
-                if (draft.length > 0 || topic.length > 0) {
+                if (draft.length > 0 || topic.length > 0 || safeAttachedOrderID.length > 0) {
                     BOOL didPresent = [PPOverlayCoordinator pp_openChatThread:thread
                                                              supportInquiryDraft:draft
                                                                           fromVC:strongController];
@@ -669,12 +676,43 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
                   initialInquiryDraft:(nullable NSString *)initialInquiryDraft
 {
     [self openSupportChatFromController:controller initialInquiryDraft:initialInquiryDraft
-                          generalTopic:nil canPresent:nil completion:nil];
+                          generalTopic:nil attachedOrderID:nil orderPreview:nil canPresent:nil completion:nil];
+}
+
+- (void)openSupportChatFromController:(UIViewController *)controller
+                  initialInquiryDraft:(nullable NSString *)initialInquiryDraft
+                      attachedOrderID:(nullable NSString *)attachedOrderID
+                         orderPreview:(nullable NSDictionary<NSString *, id> *)orderPreview
+{
+    [self openSupportChatFromController:controller
+                  initialInquiryDraft:initialInquiryDraft
+                          generalTopic:nil
+                       attachedOrderID:attachedOrderID
+                          orderPreview:orderPreview
+                            canPresent:nil
+                            completion:nil];
 }
 
 - (void)openSupportChatFromController:(UIViewController *)controller
                   initialInquiryDraft:(nullable NSString *)initialInquiryDraft
                           generalTopic:(nullable NSString *)topic
+                            canPresent:(BOOL (^ _Nullable)(void))canPresent
+                            completion:(void (^ _Nullable)(BOOL presented))completion
+{
+    [self openSupportChatFromController:controller
+                  initialInquiryDraft:initialInquiryDraft
+                          generalTopic:topic
+                       attachedOrderID:nil
+                          orderPreview:nil
+                            canPresent:canPresent
+                            completion:completion];
+}
+
+- (void)openSupportChatFromController:(UIViewController *)controller
+                  initialInquiryDraft:(nullable NSString *)initialInquiryDraft
+                          generalTopic:(nullable NSString *)topic
+                       attachedOrderID:(nullable NSString *)attachedOrderID
+                          orderPreview:(nullable NSDictionary<NSString *, id> *)orderPreview
                             canPresent:(BOOL (^ _Nullable)(void))canPresent
                             completion:(void (^ _Nullable)(BOOL presented))completion
 {
@@ -719,6 +757,8 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
                       initialInquiryDraft:safeDraft
                          fromController:controller
                            generalTopic:topic
+                        attachedOrderID:attachedOrderID
+                           orderPreview:orderPreview
                              canPresent:canPresent
                              completion:completion];
     }];
@@ -937,7 +977,10 @@ static void PPSupportPresentUnavailableAlert(UIViewController *controller, NSStr
     }
 
     BOOL isSupportMessage = [resolvedReceiverID isEqualToString:PURE_PETS_OFFICIAL_USER_ID];
-    if (isSupportMessage && msg.outgoingSupportTopic.length) {
+    NSString *attachedOrderID = PPSupportTrimmedString(msg.outgoingAttachedOrderID);
+    if (isSupportMessage && attachedOrderID.length > 0) {
+        serverMessage[@"attachedOrderId"] = attachedOrderID;
+    } else if (isSupportMessage && msg.outgoingSupportTopic.length) {
         serverMessage[@"supportTopic"] = msg.outgoingSupportTopic;
     } else if (isSupportMessage && msg.continuesSupportTopic) {
         serverMessage[@"continueSupportTopic"] = @YES;

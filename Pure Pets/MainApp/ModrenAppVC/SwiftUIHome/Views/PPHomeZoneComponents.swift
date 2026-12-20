@@ -5226,31 +5226,25 @@ struct PPHomeIPadEcosystemWorkstation: View {
     }
 }
 
-/// A single storefront for the available shopping and care destinations.
-/// The resolver owns section visibility. Only supplied actions can open routes.
+/// Explore presents only destinations supplied by the Home resolver.
 @available(iOS 15.0, *)
 struct PPHomeEcosystemLauncher: View {
     let featuredAction: HomePriorityAction?
     let featuredPet: HomePetModel?
     let actions: [HomePriorityAction]
-    var mainKindAccent: Color = .homeBrand
-    var shopCategoryAccent: Color? = nil
     let onSelect: (HomePriorityAction) -> Void
 
     @Environment(\.homeShelfViewportWidth) private var viewportWidth
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.redactionReasons) private var redaction
 
     private enum Metrics {
-        static let minimumSplitWidth: CGFloat = 355
-        static let shopFraction: CGFloat = 0.37
-        static let rowHeight: CGFloat = 60
+        static let minimumSplitWidth: CGFloat = 320
+        static let shopFraction: CGFloat = 0.40
+        static let rowHeight: CGFloat = 48
         static let iconSide: CGFloat = 23
-        static let rowGap: CGFloat = 9
-        static let rowInset = PPSpace.md + PPSpace.xxs
     }
 
     // Exclude community and adoption as before. Resolve by ID so a partial
@@ -5266,8 +5260,11 @@ struct PPHomeEcosystemLauncher: View {
         return actions.first { $0.id == "pet" }
     }
 
+    private var compact: Bool { viewportWidth < 375 }
+    private var panelInset: CGFloat { compact ? PPSpace.sm : PPSpace.md }
+
     private var shopWidth: CGFloat {
-        let contentWidth = viewportWidth - 2 * HomeVisualTokens.contentHorizontalMargin
+        let contentWidth = viewportWidth - 2 * (HomeVisualTokens.contentHorizontalMargin + panelInset)
         return max(0, contentWidth) * Metrics.shopFraction
     }
 
@@ -5287,9 +5284,13 @@ struct PPHomeEcosystemLauncher: View {
     private var loading: Bool { redaction.contains(.placeholder) }
     private var detailInk: Color { contrast == .increased ? .ppTextPrimary : .ppTextSecondary }
 
-    private var shopInk: Color {
-        if contrast == .increased { return .ppTextPrimary }
-        return colorScheme == .dark ? .ppQuickActionShopping : .homeBrandDeep
+    private func title(for action: HomePriorityAction) -> String {
+        switch action.id {
+        case "shop" where !loading:
+            return HomeModelAdapter.localized("home_ecosystem_shop", fallback: action.title)
+        case "pet": return featuredPet?.name ?? action.title
+        default: return action.title
+        }
     }
 
     var body: some View {
@@ -5306,7 +5307,7 @@ struct PPHomeEcosystemLauncher: View {
 
                 VStack(spacing: 0) {
                     if !visible.isEmpty {
-                        storefront(visible)
+                        destinationsPanel(visible)
                     }
                     if let petAction {
                         row(petAction, split: false, showRule: !visible.isEmpty)
@@ -5327,44 +5328,53 @@ struct PPHomeEcosystemLauncher: View {
     }
 
     @ViewBuilder
-    private func storefront(_ visible: [HomePriorityAction]) -> some View {
-        // Home publishes the measured viewport before a lazy row is built.
-        // Both the skeleton and loaded state therefore use the same first layout.
+    private func destinationsPanel(_ visible: [HomePriorityAction]) -> some View {
+        // Two or more side rows can support an illustrated tile. Keep short
+        // responses, narrow windows and accessibility sizes in reading order.
         if viewportWidth >= Metrics.minimumSplitWidth,
-           dynamicTypeSize < .xxLarge, visible.count == 5,
-           let shop = visible.first, shop.id == "shop" {
-            HStack(spacing: 0) {
+            dynamicTypeSize < .xxLarge, visible.count >= 3,
+            let shop = visible.first, shop.id == "shop"
+        {
+            HStack(spacing: PPSpace.md) {
                 shopPanel(shop)
                     .frame(width: shopWidth)
-                    .overlay(alignment: .trailing) {
-                        rule.frame(width: ruleWidth)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
                 rows(Array(visible.dropFirst()), split: true)
             }
             .fixedSize(horizontal: false, vertical: true)
+            .padding(panelInset)
         } else {
             rows(visible, split: false)
         }
     }
 
     private func shopPanel(_ shop: HomePriorityAction) -> some View {
-        Button {
+        let label = title(for: shop)
+        return Button {
             onSelect(shop)
         } label: {
-            VStack(spacing: PPSpace.md) {
-                copy(title: shop.title, detail: shop.subtitle, isShop: true, centered: true)
-                disclosure(isShop: true)
+            VStack(spacing: PPSpace.xs) {
+                Image("homeStorefrontBag")
+                    .renderingMode(.original)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 74, height: 66)
+                    .opacity(loading ? 0.13 : 1)
+                    .accessibilityHidden(true)
+                HStack(spacing: 6) {
+                    Text(verbatim: label)
+                        .font(HomeFont.bold(17))
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    disclosure(isShop: true)
+                }
             }
+            .padding(.horizontal, PPSpace.sm)
+            .frame(maxWidth: .infinity, minHeight: 100, maxHeight: .infinity)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(PPStorefrontShopPressStyle(
-            accent: shopCategoryAccent ?? mainKindAccent,
-            reduceMotion: reduceMotion,
-            loading: loading
-        ))
+        .buttonStyle(HomeQuickActionPressStyle(placement: .shop))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: shop.title))
+        .accessibilityLabel(Text(verbatim: label))
         .accessibilityValue(Text(verbatim: shop.subtitle))
         .accessibilityIdentifier("home_launcher_provisions")
         .accessibilitySortPriority(1)
@@ -5373,7 +5383,16 @@ struct PPHomeEcosystemLauncher: View {
     private func rows(_ items: [HomePriorityAction], split: Bool) -> some View {
         VStack(spacing: 0) {
             ForEach(items) { action in
-                row(action, split: split, showRule: action.id != items.first?.id)
+                if split && action.id != items.first?.id {
+                    Rectangle()
+                        .fill(contrast == .increased ? rule : Color.ppSeparator.opacity(0.72))
+                        .frame(height: 1)
+                        .padding(.horizontal, 7)
+                        .frame(height: PPSpace.xs)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+                row(action, split: split, showRule: !split && action.id != items.first?.id)
             }
         }
         .frame(maxWidth: .infinity)
@@ -5384,10 +5403,10 @@ struct PPHomeEcosystemLauncher: View {
     private func row(_ action: HomePriorityAction, split: Bool, showRule: Bool) -> some View {
         let isShop = action.id == "shop"
         let isPet = action.id == "pet"
-        let title = isPet ? (featuredPet?.name ?? action.title) : action.title
+        let label = title(for: action)
         let detail = isPet ? (featuredPet?.breedOrCategory ?? action.subtitle) : action.subtitle
-        let inset = split ? Metrics.rowInset : PPSpace.base
-        let gap = split ? Metrics.rowGap : PPSpace.md
+        let inset = split ? (compact ? PPSpace.xs : PPSpace.sm) : PPSpace.base
+        let gap: CGFloat = split ? (compact ? 6 : 10) : PPSpace.md
 
         return Button {
             if !isShop && !isPet {
@@ -5396,16 +5415,28 @@ struct PPHomeEcosystemLauncher: View {
             onSelect(action)
         } label: {
             HStack(spacing: gap) {
-                glyph(for: action)
-                copy(title: title, detail: detail, isShop: isShop, centered: false)
+                glyph(for: action, compact: split && compact)
+                VStack(alignment: .leading, spacing: PPSpace.xxs) {
+                    Text(verbatim: label)
+                        .font(HomeFont.bold(split ? 16.5 : 18))
+                        .foregroundStyle(Color.ppTextPrimary)
+                    if !split && !detail.isEmpty {
+                        Text(verbatim: detail)
+                            .font(HomeFont.subheadline())
+                            .foregroundStyle(detailInk)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 disclosure(isShop: isShop)
             }
             .padding(.horizontal, inset)
-            .padding(.vertical, split ? Metrics.rowGap : PPSpace.md)
-            .frame(maxWidth: .infinity, minHeight: Metrics.rowHeight, alignment: .leading)
+            .padding(.vertical, split ? PPSpace.xs : PPSpace.md)
+            .frame(maxWidth: .infinity, minHeight: split ? Metrics.rowHeight : 60, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(PPHomeSurfacePressStyle(reduceMotion: reduceMotion))
+        .buttonStyle(HomeQuickActionPressStyle(placement: .row))
         .hoverEffect(.highlight)
         .overlay(alignment: .top) {
             if showRule {
@@ -5417,91 +5448,95 @@ struct PPHomeEcosystemLauncher: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: title))
+        .accessibilityLabel(Text(verbatim: label))
         .accessibilityValue(Text(verbatim: detail))
         .accessibilityIdentifier(isShop ? "home_launcher_provisions" : "home_launcher_\(action.id)")
     }
 
-    private func copy(title: String, detail: String, isShop: Bool, centered: Bool) -> some View {
-        VStack(alignment: centered ? .center : .leading, spacing: centered ? PPSpace.xs : PPSpace.xxs) {
-            Text(verbatim: title)
-                .font(HomeFont.bold(isShop ? (centered ? 24 : 22) : 18))
-                .foregroundStyle(isShop ? shopInk : Color.ppTextPrimary)
-            if !detail.isEmpty {
-                Text(verbatim: detail)
-                    .font(HomeFont.subheadline())
-                    .foregroundStyle(detailInk)
-            }
-        }
-        .multilineTextAlignment(centered ? .center : .leading)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
-    }
-
-    private func glyph(for action: HomePriorityAction) -> some View {
+    private func glyph(for action: HomePriorityAction, compact: Bool) -> some View {
+        let side: CGFloat = compact ? 20 : Metrics.iconSide
         let image: Image
+        let ink: Color
         switch action.id {
-        case "shop": image = Image("homeStorefrontShop")
-        case "food": image = Image("pet-food")
-        case "vet": image = Image("homeStorefrontVet")
-        case "pharmacy": image = Image("homeStorefrontPharmacy")
-        case "services": image = Image("homeStorefrontServices")
-        case "pet": image = Image("homeStorefrontPet")
-        default: image = Image(systemName: action.systemImage)
+        case "shop":
+            image = Image("homeStorefrontShop")
+            ink = .ppAccentText
+        case "food":
+            image = Image("pet-food")
+            ink = .ppMenuPetsAccent
+        case "vet":
+            image = Image("homeStorefrontVet")
+            ink = .ppMenuAddressAccent
+        case "pharmacy":
+            image = Image("homeStorefrontPharmacy")
+            ink = colorScheme == .dark ? .ppCareAccent : .ppCarePrimaryAction
+        case "services":
+            image = Image("homeStorefrontServices")
+            ink = .ppMenuProfileAccent
+        case "pet":
+            image = Image("homeStorefrontPet")
+            ink = .ppTextPrimary
+        default:
+            image = Image(systemName: action.systemImage)
+            ink = .ppTextPrimary
         }
         return image
             .renderingMode(.template)
             .resizable()
             .scaledToFit()
-            .frame(width: Metrics.iconSide, height: Metrics.iconSide)
-            .foregroundStyle(action.id == "shop" ? shopInk : Color.ppTextPrimary)
+            .frame(width: side, height: side)
+            .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : ink)
             .opacity(loading ? 0.13 : 1)
             .accessibilityHidden(true)
     }
 
     private func disclosure(isShop: Bool) -> some View {
-        Image(systemName: isShop ? "arrow.forward" : "chevron.forward")
-            .font(.system(size: isShop ? 16 : 12, weight: .semibold))
-            .foregroundStyle(isShop ? shopInk : detailInk)
-            .frame(width: isShop ? 18 : 14, height: 18)
+        Image(systemName: "chevron.forward")
+            .font(.system(size: isShop ? 10 : 12, weight: .bold))
+            .foregroundStyle(isShop && contrast != .increased ? Color.ppAccentText : detailInk)
             .opacity(loading ? 0 : 1)
             .accessibilityHidden(true)
     }
 }
 
-/// Keep the column seam stationary while the bag responds to the native
-/// press lifecycle, including cancellation when Home starts scrolling.
+/// Shared native press feedback for the hero links and Explore destinations.
+/// The label remains in the hierarchy when a press is cancelled by scrolling.
 @available(iOS 15.0, *)
-private struct PPStorefrontShopPressStyle: ButtonStyle {
-    let accent: Color
-    let reduceMotion: Bool
-    let loading: Bool
+struct HomeQuickActionPressStyle: ButtonStyle {
+    enum Placement {
+        case link, shop, row
+
+        var cornerRadius: CGFloat {
+            switch self {
+            case .link: return 14
+            case .shop: return 17
+            case .row: return PPCorner.small
+            }
+        }
+    }
+
+    let placement: Placement
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var scheme
 
     func makeBody(configuration: Configuration) -> some View {
-        let feedback: Animation? = reduceMotion ? nil : .easeOut(duration: 0.15)
-        return VStack(spacing: PPSpace.md) {
-            Image("homeStorefrontBag")
-                .renderingMode(.original)
-                .resizable()
-                .scaledToFit()
-                .frame(maxWidth: 103)
-                .opacity(loading ? 0.13 : 1)
-                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.965 : 1)
-                .animation(feedback, value: configuration.isPressed)
-                .accessibilityHidden(true)
-            configuration.label
-        }
-        .padding(.horizontal, PPSpace.sm)
-        .padding(.vertical, PPSpace.base)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background {
-            (loading ? Color.ppSurface : Color.ppSurfaceOverlay)
-                .overlay {
-                    accent.opacity(configuration.isPressed ? 0.10 : 0)
-                        .animation(feedback, value: configuration.isPressed)
+        let pressed = configuration.isPressed
+        let shape = RoundedRectangle(cornerRadius: placement.cornerRadius, style: .continuous)
+        let shade = contrast == .increased ? 0.18 : (scheme == .dark ? 0.12 : 0.06)
+        return configuration.label
+            .background {
+                if placement == .shop {
+                    shape.fill(Color(hex: scheme == .dark ? 0x442532 : 0xFFF0F3))
                 }
-        }
-        .contentShape(Rectangle())
+                shape.fill(Color.ppTextPrimary.opacity(pressed ? shade : 0))
+                if placement == .shop && contrast == .increased {
+                    shape.strokeBorder(Color.ppTextPrimary, lineWidth: 1.5)
+                }
+            }
+            .scaleEffect(pressed && !reduceMotion ? 0.972 : 1)
+            .contentShape(Rectangle())
+            .animation(reduceMotion ? nil : .easeOut(duration: pressed ? 0.08 : 0.14), value: pressed)
     }
 }
 

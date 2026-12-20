@@ -32,13 +32,18 @@ class GeometryContract(unittest.TestCase):
         self.assertIn("RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)", launcher)
         self.assertEqual(launcher.count(".clipShape(shape)"), 1)
         self.assertIn("shape.strokeBorder(rule, lineWidth: ruleWidth)", launcher)
-        self.assertIn("minimumSplitWidth: CGFloat = 355", launcher)
-        self.assertIn("shopFraction: CGFloat = 0.37", launcher)
-        self.assertIn("viewportWidth - 2 * HomeVisualTokens.contentHorizontalMargin", launcher)
+        self.assertIn("minimumSplitWidth: CGFloat = 320", launcher)
+        self.assertIn("shopFraction: CGFloat = 0.40", launcher)
+        self.assertIn("viewportWidth - 2 * (HomeVisualTokens.contentHorizontalMargin + panelInset)", launcher)
         self.assertIn(".frame(width: shopWidth)", launcher)
-        self.assertIn("rowHeight: CGFloat = 60", launcher)
-        self.assertIn("minHeight: Metrics.rowHeight", launcher)
-        self.assertIn(".overlay(alignment: .trailing)", launcher)
+        self.assertIn("HStack(spacing: PPSpace.md)", launcher)
+        self.assertIn(".padding(panelInset)", launcher)
+        self.assertIn("rowHeight: CGFloat = 48", launcher)
+        self.assertIn("minHeight: split ? Metrics.rowHeight : 60", launcher)
+        self.assertIn(".frame(height: PPSpace.xs)", launcher)
+        self.assertIn("minHeight: 100, maxHeight: .infinity", launcher)
+        self.assertIn("if split && action.id != items.first?.id", launcher)
+        self.assertIn(".padding(.horizontal, 7)", launcher)
         self.assertIn(".padding(.leading, isPet ? 0 : inset + Metrics.iconSide + gap)", launcher)
 
     def test_marketplace_seam_has_no_blurred_glow(self):
@@ -49,30 +54,32 @@ class GeometryContract(unittest.TestCase):
         self.assertIn("horizonSignalGradient", dock)
         self.assertIn("separatorStrokeIncreasedContrastWidth", dock)
 
-    def test_home_hero_storefront_spans_both_rows_with_one_inset_divider(self):
+    def test_hero_shares_one_text_row_for_two_and_three_destinations(self):
         rail = block(SCREEN, "private func discoveryQuickActionRail(", "private func destinationText(")
-        split = block(rail, "else if actions.first == .stores {", "} else {")
+        compact = block(rail, "} else {", ".accessibilityElement(")
         self.assertIn("viewportWidth - 2 * (HomeVisualTokens.contentHorizontalMargin + primaryPanelInset)", rail)
-        self.assertIn("HStack(spacing: PPSpace.md)", split)
-        self.assertIn("discoveryRailLink(.stores, placement: .storefront)", split)
-        self.assertIn(".frame(width: width * 0.40)", split)
-        self.assertIn("ForEach(actions.dropFirst())", split)
-        self.assertIn("discoveryRailLink(action, placement: .row)", split)
-        self.assertIn("if action != actions.last", split)
-        self.assertEqual(split.count("discoveryRule"), 1)
-        self.assertIn(".frame(height: PPSpace.xs)", split)
-        self.assertIn(".frame(width: 51, height: 51)", rail)
-        self.assertIn("minHeight: 100", rail)
+        self.assertIn("HStack(spacing: 0)", compact)
+        self.assertIn("ForEach(actions)", compact)
+        self.assertIn("discoveryRailLink(action, expanded: false)", compact)
+        self.assertNotIn("dropFirst()", compact)
+        self.assertIn("minWidth: 0, maxWidth: .infinity, minHeight: 48", rail)
         self.assertIn("home.livingCompanion.quickActionRail", rail)
+
+    def test_top_rule_is_shared_across_compact_and_expanded_links(self):
+        rule = block(SCREEN, "private var discoveryRule: some View", "private func discoveryQuickActionRail(")
+        for token in ("Ellipse().fill(Color.ppSeparator)", "contrast == .increased",
+                      "Rectangle().fill(Color.ppTextSecondary)", ".padding(.horizontal, primaryTextInset)",
+                      ".allowsHitTesting(false)", ".accessibilityHidden(true)"):
+            self.assertIn(token, rule)
+        rail = block(SCREEN, "private func discoveryQuickActionRail(", "private func discoveryRailLink(")
+        self.assertEqual(rail.count("discoveryRule"), 1)
+        self.assertLess(rail.index("discoveryRule"), rail.index("if expanded {"))
 
     def test_hero_handles_primary_stores_and_larger_text(self):
         rail = block(SCREEN, "private func discoveryQuickActionRail(", "private func destinationText(")
-        pair = block(rail, "HStack(spacing: 9)", ".fixedSize(")
-        self.assertIn("ForEach(actions)", pair)
-        self.assertIn("discoveryRailLink(action, placement: .paired)", pair)
-        self.assertNotIn(".stores", pair)
         self.assertIn("typeSize >= .xxLarge || width < 250", rail)
-        self.assertIn("discoveryRailLink(action, placement: .expanded)", rail)
+        self.assertIn("discoveryRailLink(action, expanded: true)", rail)
+        self.assertIn("minHeight: 84", rail)
         self.assertNotIn(".lineLimit(1)", rail)
         self.assertNotIn("UIScreen.main", rail)
 
@@ -97,7 +104,7 @@ class GeometryContract(unittest.TestCase):
         )
         rail_call = actions.split("discoveryQuickActionRail(destinations)", 1)[1].split("}", 1)[0]
         self.assertIn(".padding(.horizontal, primaryPanelInset)", rail_call)
-        self.assertIn(".padding(.bottom, PPSpace.md)", rail_call)
+        self.assertIn(".padding(.bottom, 6)", rail_call)
         self.assertIn(".padding(.horizontal, PPSpace.base)", actions)
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,4 @@
-"""Source contracts for the Home storefront. Native layout needs device review."""
+"""Source contracts for the Explore section. Native layout needs device review."""
 import json
 import re
 import unittest
@@ -35,7 +35,9 @@ class ExploreContract(unittest.TestCase):
         for token in (
             "viewportWidth >= Metrics.minimumSplitWidth",
             "dynamicTypeSize < .xxLarge",
-            "visible.count == 5",
+            "visible.count >= 3",
+            "HomeQuickActionPressStyle(placement: .shop)",
+            "if !split && !detail.isEmpty",
             'shop.id == "shop"',
             "shopPanel(shop)",
             "rows(Array(visible.dropFirst()), split: true)",
@@ -55,16 +57,33 @@ class ExploreContract(unittest.TestCase):
             ".accessibilityLabel(",
             ".accessibilityValue(",
             "accessibilityReduceMotion",
-            "PPHomeSurfacePressStyle",
-            "configuration.isPressed && !reduceMotion",
+            "HomeQuickActionPressStyle(placement: .row)",
+            "pressed && !reduceMotion",
             ".disabled(loading)",
             ".accessibilityHidden(loading)",
-            '"arrow.forward"',
             '"chevron.forward"',
         ):
             self.assertIn(token, SECTION)
 
-    def test_storefront_artwork_is_bundled(self):
+    def test_shop_stays_visible_beside_food_vet_and_pharmacy(self):
+        policy = (VIEWS.parent / "Presentation/PPHomePresentationPlan.swift").read_text()
+        resolver = policy.split("static func ecosystemLauncherActions(", 1)[1].split(
+            "static func ecosystemLauncherFeaturedAction(", 1)[0]
+        self.assertIn("guard plan.containsModule(rawID: PPHomeSectionRegistry.quickActions)", resolver)
+        self.assertNotIn("precedingHero?.primary != .shop", resolver)
+        self.assertIn('action.id != "services" || precedingHero?.discovery.contains(.services) != true', resolver)
+        self.assertIn('HomeModelAdapter.localized("home_ecosystem_shop", fallback: action.title)', SECTION)
+        for language, shop in (("ar", "تسوق"), ("en", "Shop")):
+            strings = (APP / f"{language}.lproj/Localizable.strings").read_text()
+            self.assertEqual(strings.count(f'"home_ecosystem_shop" = "{shop}";'), 1)
+        tile = SECTION.split("private func shopPanel(", 1)[1].split("private func rows(", 1)[0]
+        self.assertIn('Image("homeStorefrontBag")', tile)
+        self.assertIn(".renderingMode(.original)", tile)
+        self.assertNotIn("homeQuickStores", SECTION)
+        self.assertIn('Image("pet-food")', SECTION)
+        self.assertIn("accessibilityValue(Text(verbatim: shop.subtitle))", tile)
+
+    def test_shop_and_row_artwork_is_bundled(self):
         names = set(re.findall(r'Image\("(homeStorefront\w+)"\)', SECTION))
         self.assertEqual(names, {"homeStorefront" + suffix for suffix in (
             "Bag", "Shop", "Vet", "Services", "Pharmacy", "Pet"

@@ -413,14 +413,10 @@ enum PPHomePresentationResolver {
         let eligible = state.priorityActions.filter {
             !PPHomePresentationFlags.launcherExcludedActionIDs.contains($0.id)
         }
-        // Only omit identical routes already presented by the preceding hero.
-        // Stores opens the provider directory, Shop opens scoped accessories.
+        // Shop anchors Explore even for guests with a contextual shopping CTA.
+        // Services still appears here when the hero does not already offer it.
         let distinct = eligible.filter { action in
-            switch action.id {
-            case "shop": return precedingHero?.primary != .shop
-            case "services": return precedingHero?.discovery.contains(.services) != true
-            default: return true
-            }
+            action.id != "services" || precedingHero?.discovery.contains(.services) != true
         }
         return Array((distinct.isEmpty ? eligible : distinct)
             .prefix(PPHomePresentationLimits.ecosystemLauncherSecondaryActions))

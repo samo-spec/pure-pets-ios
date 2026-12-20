@@ -216,8 +216,8 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             self.outgoingSupport = OutgoingSupportContext(
                 topic: isSupport ? thread.launchSupportTopic : nil,
                 continuesTopic: isSupport && !thread.startsSupportInquiry &&
-                    thread.launchSupportTopic == nil && supportInquiryDraft == nil &&
-                    petAdContext == nil && accessoryContext == nil
+                    thread.launchSupportTopic == nil && thread.launchAttachedOrderID == nil &&
+                    supportInquiryDraft == nil && petAdContext == nil && accessoryContext == nil
             )
             self.screenState.configure(
                 thread: thread,
@@ -225,6 +225,15 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
                 petAdContext: petAdContext,
                 accessoryContext: accessoryContext
             )
+            if isSupport,
+               let attachedOrderID = thread.launchAttachedOrderID?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !attachedOrderID.isEmpty {
+                var previewMap = thread.launchAttachedOrderPreview ?? [:]
+                previewMap["orderId"] = attachedOrderID
+                self.screenState.pendingAttachedOrderCard = PPMessagingOrderCard(dictionary: previewMap)
+            } else if !isSupport {
+                self.screenState.pendingAttachedOrderCard = nil
+            }
 
             if let supportInquiryDraft {
                 self.prepareSupportOrderInquiry(
@@ -455,6 +464,15 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         relay.delegate = delegate
         relay.onSendText = { [weak self] text in
             self?.sendTextThroughExistingPipeline(text)
+        }
+        relay.onSendPendingOrderCard = { [weak self] in
+            self?.sendPendingAttachedOrderCard()
+        }
+        relay.onRemovePendingOrderCard = { [weak self] in
+            self?.screenState.pendingAttachedOrderCard = nil
+        }
+        relay.onOpenOrder = { [weak self] orderID in
+            self?.presentOrderDetails(orderID: orderID)
         }
         relay.onEdit = { [weak self] original, text, completion in
             guard let self, let thread = self.chatThread, !thread.id.isEmpty,
@@ -1609,6 +1627,9 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         if let revision = message.editRevision, !message.isDeleted {
             payload["editRevision"] = revision
         }
+        if !message.isDeleted, let orderCard = message.orderCard {
+            payload["orderCard"] = orderCard
+        }
         if !message.isDeleted, let replyToMessageID = message.replyToMessageID {
             payload["replyToMessageID"] = replyToMessageID
         }
@@ -1664,6 +1685,16 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         message.receiverID = receiverID
         message.timestamp = Date()
         message.messageType = .text
+        var optimisticOrderCard: [String: Any]? = nil
+        if let pendingCard = screenState.pendingAttachedOrderCard,
+           ChatThreadModel.isSupportThread(thread) {
+            message.outgoingAttachedOrderID = pendingCard.orderId
+            message.outgoingSupportTopic = nil
+            message.continuesSupportTopic = false
+            message.orderCard = pendingCard.asDictionary
+            optimisticOrderCard = pendingCard.asDictionary
+            screenState.pendingAttachedOrderCard = nil
+        }
         let replyToMessageID = screenState.composerReplyMessageID
         message.replyToMessageID = replyToMessageID
 
@@ -1671,7 +1702,8 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             messageID: message.id,
             text: text,
             senderID: senderID,
-            replyToMessageID: replyToMessageID
+            replyToMessageID: replyToMessageID,
+            orderCard: optimisticOrderCard
         )
         screenState.clearReplyComposer()
 
@@ -1679,6 +1711,82 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             self?.sendMessageModel(message, threadID: threadID, senderID: senderID)
         }
         sendMessageModel(message, threadID: threadID, senderID: senderID)
+    }
+
+    private func sendPendingAttachedOrderCard() {
+        guard let thread = chatThread,
+              ChatThreadModel.isSupportThread(thread),
+              !thread.id.isEmpty,
+              let pendingCard = screenState.pendingAttachedOrderCard else {
+            return
+        }
+        let draftText = screenState.composerState.message.trimmingCharacters(in: .whitespacesAndNewlines)
+        let senderID = UserManager.shared().currentUser?.id ?? ""
+        let receiverID = Self.outgoingReceiverID(for: thread, senderID: senderID)
+        guard !senderID.isEmpty, !receiverID.isEmpty, senderID != receiverID else { return }
+
+        let message = ChatMessageModel()
+        message.id = UUID().uuidString
+        message.text = draftText.isEmpty ? "Order #\(pendingCard.orderNumber)" : draftText
+        message.senderID = senderID
+        message.receiverID = receiverID
+        message.timestamp = Date()
+        message.messageType = .text
+        message.outgoingAttachedOrderID = pendingCard.orderId
+        message.orderCard = pendingCard.asDictionary
+
+        screenState.pendingAttachedOrderCard = nil
+        if !draftText.isEmpty {
+            screenState.composerState.message = ""
+        }
+        screenState.appendOptimisticText(
+            messageID: message.id,
+            text: message.text,
+            senderID: senderID,
+            replyToMessageID: nil,
+            orderCard: pendingCard.asDictionary
+        )
+        let threadID = thread.id
+        pendingMessageRetries[message.id] = { [weak self] in
+            self?.sendMessageModel(message, threadID: threadID, senderID: senderID)
+        }
+        sendMessageModel(message, threadID: threadID, senderID: senderID)
+    }
+
+    private func presentOrderDetails(orderID rawOrderID: String) {
+        let orderID = rawOrderID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !orderID.isEmpty else { return }
+        guard let authenticatedUID = Auth.auth().currentUser?.uid, !authenticatedUID.isEmpty else {
+            PPHUD.showError(ppLocalized("order_support_unavailable_no_order"))
+            return
+        }
+        Firestore.firestore().collection("Orders").document(orderID).getDocument { [weak self] snapshot, error in
+            self?.onMain {
+                guard let self else { return }
+                guard error == nil,
+                      let snapshot,
+                      snapshot.exists,
+                      let data = snapshot.data() else {
+                    PPHUD.showError(self.ppLocalized("order_support_unavailable_no_order"))
+                    return
+                }
+                let ownerUID = (data["userId"] as? String ?? data["uid"] as? String ?? "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !ownerUID.isEmpty, ownerUID == authenticatedUID,
+                      let order = PPOrder(from: snapshot) else {
+                    PPHUD.showError(self.ppLocalized("order_support_unavailable_no_order"))
+                    return
+                }
+                let detailsVC = PPOrderDetailsRouter.controller(with: order)
+                if let nav = self.navigationController {
+                    nav.pushViewController(detailsVC, animated: true)
+                } else {
+                    let nav = UINavigationController(rootViewController: detailsVC)
+                    nav.modalPresentationStyle = .fullScreen
+                    self.present(nav, animated: true)
+                }
+            }
+        }
     }
 
     private func sendStickerThroughExistingPipeline(
@@ -2534,6 +2642,7 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
 final class PPMessagingScreenState: ObservableObject {
     @Published private(set) var messages: [PPMessagingMessageSnapshot] = []
     @Published var isLoading = true
+    @Published var pendingAttachedOrderCard: PPMessagingOrderCard?
     @Published var initialLoadCompleted = false
     @Published var connectionInterrupted = false
     @Published var isLoadingOlder = false
@@ -2956,7 +3065,8 @@ final class PPMessagingScreenState: ObservableObject {
         messageID: String,
         text: String,
         senderID: String,
-        replyToMessageID: String?
+        replyToMessageID: String?,
+        orderCard: [String: Any]? = nil
     ) {
         guard !messages.contains(where: { $0.id == messageID }) else { return }
 
@@ -2972,6 +3082,9 @@ final class PPMessagingScreenState: ObservableObject {
         ]
         if let replyToMessageID {
             payload["replyToMessageID"] = replyToMessageID
+        }
+        if let orderCard {
+            payload["orderCard"] = orderCard
         }
 
         let snapshot = PPMessagingMessageSnapshot(
@@ -3252,6 +3365,56 @@ final class PPMessagingScreenState: ObservableObject {
     }
 }
 
+struct PPMessagingOrderCard: Equatable, Hashable {
+    let orderId: String
+    let orderNumber: String
+    let status: String
+    let deliveryStatus: String
+    let totalAmount: Double
+    let currency: String
+    let itemCount: Int
+    let firstItemTitle: String
+    let firstItemImageUrl: String
+
+    init?(dictionary: [String: Any]?) {
+        guard let map = dictionary else { return nil }
+        let oid = (map["orderId"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !oid.isEmpty else { return nil }
+        orderId = oid
+        let num = (map["orderNumber"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        orderNumber = num.isEmpty ? oid : num
+        status = (map["status"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        deliveryStatus = (map["deliveryStatus"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        totalAmount = (map["totalAmount"] as? NSNumber)?.doubleValue ?? (map["totalAmount"] as? Double ?? 0)
+        let curr = (map["currency"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        currency = curr.isEmpty ? "QAR" : curr
+        itemCount = max(0, (map["itemCount"] as? NSNumber)?.intValue ?? (map["itemCount"] as? Int ?? 0))
+        firstItemTitle = (map["firstItemTitle"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        firstItemImageUrl = (map["firstItemImageUrl"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var asDictionary: [String: Any] {
+        var dict: [String: Any] = [
+            "orderId": orderId,
+            "orderNumber": orderNumber,
+            "status": status,
+            "totalAmount": totalAmount,
+            "currency": currency,
+            "itemCount": itemCount
+        ]
+        if !deliveryStatus.isEmpty { dict["deliveryStatus"] = deliveryStatus }
+        if !firstItemTitle.isEmpty { dict["firstItemTitle"] = firstItemTitle }
+        if !firstItemImageUrl.isEmpty { dict["firstItemImageUrl"] = firstItemImageUrl }
+        return dict
+    }
+
+    var formattedTotal: String {
+        let isArabic = (Language.currentLanguageCode() ?? "ar").hasPrefix("ar")
+        let currLabel = (currency.uppercased() == "QAR" && isArabic) ? "ر.ق" : currency
+        return String(format: "%.2f %@", totalAmount, currLabel)
+    }
+}
+
 struct PPMessagingMessageSnapshot: Identifiable {
     let id: String
     let text: String
@@ -3274,6 +3437,7 @@ struct PPMessagingMessageSnapshot: Identifiable {
     let isEdited: Bool
     let editRevision: Int?
     let replyToMessageID: String?
+    let orderCard: PPMessagingOrderCard?
     let isOutgoing: Bool
     let canUnsend: Bool
     let failureText: String?
@@ -3314,6 +3478,7 @@ struct PPMessagingMessageSnapshot: Identifiable {
         isEdited = payload.ppBool("isEdited") && !isDeleted
         editRevision = (payload["editRevision"] as? NSNumber)?.intValue
         replyToMessageID = payload.ppString("replyToMessageID")
+        orderCard = isDeleted ? nil : PPMessagingOrderCard(dictionary: payload["orderCard"] as? [String: Any])
         isOutgoing = payload.ppBool("isOutgoing") || senderID == currentUserID
         canUnsend = payload.ppBool("canUnsend")
         self.failureText = failureText
@@ -3350,6 +3515,7 @@ struct PPMessagingMessageSnapshot: Identifiable {
         isEdited = !isDeleted && source.isEdited
         editRevision = isDeleted ? nil : source.editRevision
         replyToMessageID = unsent ? nil : source.replyToMessageID
+        orderCard = unsent ? nil : source.orderCard
         isOutgoing = source.isOutgoing
         canUnsend = unsent ? false : source.canUnsend
         self.failureText = unsent ? nil : failureText
@@ -3453,6 +3619,9 @@ final class PPMessagingActionRelay {
     var onStickerSelected: ((PPChatSticker, String, @escaping (Result<Void, Error>) -> Void) -> Void)?
     var onContextRequested: ((String?) -> Void)?
     var onActionRequested: ((PPMessagingAction, String?) -> Void)?
+    var onOpenOrder: ((String) -> Void)?
+    var onSendPendingOrderCard: (() -> Void)?
+    var onRemovePendingOrderCard: (() -> Void)?
 
     func sendText(_ text: String) {
         if let delegate {

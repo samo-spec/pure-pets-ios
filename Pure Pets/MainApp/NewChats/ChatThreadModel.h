@@ -16,6 +16,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Presentation only. Never serialized or restored from the shared thread.
 @property (nonatomic, copy, nullable) NSString *launchSupportTopic;
+@property (nonatomic, copy, nullable) NSString *launchAttachedOrderID;
+@property (nonatomic, copy, nullable) NSDictionary<NSString *, id> *launchAttachedOrderPreview;
 @property (nonatomic, assign) BOOL startsSupportInquiry;
 
 #pragma mark - Firestore-backed fields (SOURCE OF TRUTH)

@@ -79,7 +79,7 @@
     [self attachScreen:app name:@"APEX search scope capsule rail — Accessories selected"];
 }
 
-- (void)testHomeHeroQuickActionsUseStorefrontOrPairedDestinations {
+- (void)testHomeHeroQuickActionsUseTextLinksOrAccessibleRows {
     XCUIApplication *app = [self launchHomeWithArguments:@[]];
     XCUIElement *rail = [[app descendantsMatchingType:XCUIElementTypeAny]
         matchingIdentifier:@"home.livingCompanion.quickActionRail"].firstMatch;
@@ -131,28 +131,64 @@
             XCTAssertGreaterThanOrEqual(CGRectGetMinY(button.frame), previousBottom - 1.0);
             previousBottom = CGRectGetMaxY(button.frame);
         }
-    } else if (buttons.count == 3) {
-        CGRect stores = buttons.firstObject.frame;
-        XCTAssertEqualWithAccuracy(CGRectGetWidth(stores), width * 0.40, 1.0);
-        XCTAssertEqualWithAccuracy(CGRectGetMinY(stores), CGRectGetMinY(services), 1.0);
-        XCTAssertEqualWithAccuracy(CGRectGetMaxY(stores), CGRectGetMaxY(care), 1.0);
-        XCTAssertEqualWithAccuracy(CGRectGetMinX(services), CGRectGetMinX(care), 1.0);
-        XCTAssertEqualWithAccuracy(CGRectGetMinY(care) - CGRectGetMaxY(services), 4.0, 1.0);
-        XCTAssertGreaterThanOrEqual(CGRectGetHeight(services), 48.0);
-        XCTAssertGreaterThanOrEqual(CGRectGetHeight(care), 48.0);
-        XCTAssertFalse(CGRectIntersectsRect(stores, services));
-        XCTAssertFalse(CGRectIntersectsRect(stores, care));
-        XCTAssertEqualWithAccuracy(width - CGRectGetWidth(stores) - CGRectGetWidth(services), 12.0, 1.0);
     } else {
-        XCTAssertEqualWithAccuracy(CGRectGetMinY(services), CGRectGetMinY(care), 1.0);
-        XCTAssertGreaterThanOrEqual(CGRectGetHeight(services), 54.0);
-        XCTAssertGreaterThanOrEqual(CGRectGetHeight(care), 54.0);
-        XCTAssertEqualWithAccuracy(width - CGRectGetWidth(services) - CGRectGetWidth(care), 9.0, 1.0);
+        CGRect previous = CGRectNull;
+        for (XCUIElement *button in buttons) {
+            const CGRect frame = button.frame;
+            XCTAssertEqualWithAccuracy(CGRectGetWidth(frame), width / buttons.count, 1.0);
+            XCTAssertEqualWithAccuracy(CGRectGetMinY(frame), CGRectGetMinY(services), 1.0);
+            XCTAssertGreaterThanOrEqual(CGRectGetHeight(frame), 48.0);
+            if (!CGRectIsNull(previous)) {
+                XCTAssertEqualWithAccuracy(fabs(CGRectGetMidX(frame) - CGRectGetMidX(previous)),
+                                           CGRectGetWidth(frame), 1.0);
+            }
+            previous = frame;
+        }
     }
     [self attachScreen:app name:@"Home quick actions"];
     [[elements matchingIdentifier:careID].firstMatch tap];
     XCTAssertTrue([[elements matchingIdentifier:@"petCare.sectionRail"].firstMatch waitForExistenceWithTimeout:15],
                   @"Care must open the directory, even when no pet profile exists.");
+}
+
+- (void)testExploreKeepsShopFoodVeterinaryAndPharmacy {
+    XCUIApplication *app = [self launchHomeWithArguments:@[]];
+    XCUIElementQuery *elements = [app descendantsMatchingType:XCUIElementTypeAny];
+    XCUIElement *shop = [elements matchingIdentifier:@"home_launcher_provisions"].firstMatch;
+    XCUIElement *food = [elements matchingIdentifier:@"home_launcher_food"].firstMatch;
+    XCUIElement *vet = [elements matchingIdentifier:@"home_launcher_vet"].firstMatch;
+    XCUIElement *pharmacy = [elements matchingIdentifier:@"home_launcher_pharmacy"].firstMatch;
+    XCUIElement *scroll = app.scrollViews[@"home.verticalScroll"];
+    XCTAssertTrue([scroll waitForExistenceWithTimeout:20]);
+    for (NSInteger step = 0; step < 8 && !pharmacy.isHittable; step++) {
+        [scroll swipeUpWithVelocity:XCUIGestureVelocitySlow];
+    }
+    for (XCUIElement *button in @[shop, food, vet, pharmacy]) {
+        XCTAssertTrue([button waitForExistenceWithTimeout:5]);
+        XCTAssertGreaterThan(button.label.length, 0U);
+        XCTAssertGreaterThanOrEqual(CGRectGetHeight(button.frame), 44.0);
+        XCTAssertGreaterThanOrEqual(CGRectGetWidth(button.frame), 44.0);
+    }
+    XCTAssertTrue([shop.label isEqualToString:@"Shop"] || [shop.label isEqualToString:@"تسوق"]);
+    XCTAssertTrue(pharmacy.isHittable);
+    XCTAssertLessThanOrEqual(CGRectGetMaxY(food.frame), CGRectGetMinY(vet.frame));
+    XCTAssertLessThanOrEqual(CGRectGetMaxY(vet.frame), CGRectGetMinY(pharmacy.frame));
+    if (CGRectGetMaxY(shop.frame) <= CGRectGetMinY(food.frame)) {
+        // Full-width accessibility and narrow-window fallback.
+        XCTAssertEqualWithAccuracy(CGRectGetWidth(shop.frame), CGRectGetWidth(food.frame), 1.0);
+    } else {
+        // Works with Shop at either logical leading edge, including RTL.
+        XCTAssertEqualWithAccuracy(CGRectGetMinY(shop.frame), CGRectGetMinY(food.frame), 1.0);
+        XCTAssertGreaterThanOrEqual(CGRectGetMaxY(shop.frame) + 1.0, CGRectGetMaxY(pharmacy.frame));
+        for (XCUIElement *row in @[food, vet, pharmacy]) {
+            XCTAssertFalse(CGRectIntersectsRect(shop.frame, row.frame));
+            XCTAssertEqualWithAccuracy(CGRectGetMinX(row.frame), CGRectGetMinX(food.frame), 1.0);
+            XCTAssertGreaterThanOrEqual(CGRectGetHeight(row.frame), 48.0);
+        }
+        CGFloat available = CGRectGetWidth(shop.frame) + CGRectGetWidth(food.frame) + 12.0;
+        XCTAssertEqualWithAccuracy(CGRectGetWidth(shop.frame), available * 0.40, 1.0);
+    }
+    [self attachScreen:app name:@"Explore Pure Pets — Shop and care actions"];
 }
 
 - (void)testCompanionSwitcherUsesHalfHeightAndCompactRows {

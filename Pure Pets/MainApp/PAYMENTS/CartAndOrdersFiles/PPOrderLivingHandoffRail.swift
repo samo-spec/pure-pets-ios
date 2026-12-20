@@ -21,7 +21,7 @@ struct PPOrderLivingHandoffRail: View {
             switch self {
             case .hero: return 62
             case .compact: return 48
-            case .companion: return 11
+            case .companion: return 20
             }
         }
 
@@ -67,6 +67,8 @@ struct PPOrderLivingHandoffRail: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
     @State private var canonicalVisible = false
+    @State private var companionVisible = false
+    @State private var companionApplicationActive = false
     @Environment(\.colorScheme) private var colorScheme
 
     init(
@@ -182,7 +184,15 @@ struct PPOrderLivingHandoffRail: View {
         Group {
             if presentation == .companion {
                 if let currentIndex {
-                    companionStages(currentIndex)
+                    visibleCompanionStages(currentIndex)
+                        .onAppear { companionApplicationActive = UIApplication.shared.applicationState == .active }
+                        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                            companionApplicationActive = true
+                        }
+                        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+                            companionApplicationActive = false
+                        }
+                        .onDisappear { companionVisible = false }
                 }
             } else if let currentIndex {
                 visibleCanonicalRail(currentIndex)
@@ -193,38 +203,170 @@ struct PPOrderLivingHandoffRail: View {
         .environment(\.layoutDirection, resolvedLayoutDirection)
     }
 
-    /// The Home action owns the localized stage label. Its marks use the
-    /// same ordered keys as order details and move only on confirmed updates.
+    @ViewBuilder
+    private func visibleCompanionStages(_ current: Int) -> some View {
+        if #available(iOS 18.0, *) {
+            companionStages(current)
+                .onAppear { companionVisible = true }
+                .onScrollVisibilityChange(threshold: 0.5) { companionVisible = $0 }
+        } else {
+            companionStages(current)
+                .onAppear { companionVisible = true }
+        }
+    }
+
+    /// Only the current step animates to feel alive while an order is running.
+    /// The track and the Home button's spoken position always represent the
+    /// same confirmed order status.
     private func companionStages(_ current: Int) -> some View {
-        let motion = animatesContinuously && !reduceMotion && !voiceOverEnabled &&
-            !switchControlEnabled && scenePhase == .active
+        let terminal = normalizedStatusKey == "delivered" || normalizedStatusKey == "completed"
+        let motion =
+            animatesContinuously && companionVisible && !reduceMotion
+            && !voiceOverEnabled && !switchControlEnabled && !terminal && companionApplicationActive
+        let ink = contrastingInk
+        let completedOpacity: Double = colorScheme == .dark ? 0.92 : 0.88
+        let upcomingOpacity: Double = colorScheme == .dark ? 0.30 : 0.22
         return HStack(spacing: 4.5) {
             ForEach(Self.journeySteps.indices, id: \.self) { index in
-                Capsule()
-                    .fill(companionForeground.opacity(index <= current ? 1 : 0.14))
-                    .frame(height: 5)
-                    .overlay {
-                        if contrast == .increased && index > current {
-                            Capsule().strokeBorder(companionForeground, lineWidth: 1)
+                if index == current {
+                    Group {
+                        if motion {
+                            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { frame in
+                                let phase =
+                                    frame.date.timeIntervalSinceReferenceDate
+                                    .truncatingRemainder(dividingBy: 2.0) / 2.0
+                                let breath = CGFloat((1 - cos(phase * 2 * .pi)) / 2)
+                                let rippleLinear = CGFloat(min(1.0, phase / 0.85))
+                                let rippleInverse = 1 - rippleLinear
+                                let ripple = 1 - rippleInverse * rippleInverse * rippleInverse
+                                companionCurrentStep(
+                                    ink: ink,
+                                    breath: breath,
+                                    ripple: ripple,
+                                    shimmerPhase: CGFloat(phase),
+                                    isAnimating: true
+                                )
+                            }
+                        } else {
+                            companionCurrentStep(
+                                ink: ink,
+                                breath: 0,
+                                ripple: 0,
+                                shimmerPhase: 0,
+                                isAnimating: false
+                            )
                         }
                     }
-                    .overlay {
-                        if index == current {
-                            Circle()
-                                .fill(companionForeground)
-                                .frame(width: presentation.activeDiameter, height: presentation.activeDiameter)
-                                .overlay {
-                                    Circle().strokeBorder(accent, lineWidth: 1)
-                                    Circle().fill(accent).frame(width: 3, height: 3)
-                                }
-                                .transition(.opacity)
+                    .transition(.opacity)
+                } else {
+                    Capsule()
+                        .fill(
+                            index < current
+                                ? companionForeground.opacity(completedOpacity)
+                                : companionForeground.opacity(upcomingOpacity)
+                        )
+                        .frame(height: 5)
+                        .overlay {
+                            if index > current {
+                                Capsule().strokeBorder(
+                                    companionForeground.opacity(contrast == .increased ? 1 : 0.22),
+                                    lineWidth: contrast == .increased ? 1 : 0.6
+                                )
+                            }
                         }
-                    }
+                }
             }
         }
+        .padding(.horizontal, PPSpace.xs)
         .frame(height: presentation.railHeight)
         .animation(motion ? .easeOut(duration: 0.18) : nil, value: current)
         .accessibilityHidden(true)
+    }
+
+    private func companionCurrentStep(
+        ink: Color,
+        breath: CGFloat,
+        ripple: CGFloat,
+        shimmerPhase: CGFloat,
+        isAnimating: Bool
+    ) -> some View {
+        // LinearGradient's leading/trailing points already mirror under resolvedLayoutDirection.
+        let sweep = shimmerPhase
+        let shimmerStart = max(0, sweep - 0.32)
+        let shimmerEnd = min(1, sweep + 0.32)
+        return Capsule()
+            .fill(Color.clear)
+            .frame(height: 5.5)
+            .overlay {
+                Capsule()
+                    .fill(accent)
+                    .overlay {
+                        if isAnimating {
+                            Capsule()
+                                .fill(
+                                    LinearGradient(
+                                        stops: [
+                                            .init(color: .clear, location: shimmerStart),
+                                            .init(color: ink.opacity(0.45), location: sweep),
+                                            .init(color: .clear, location: shimmerEnd)
+                                        ],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
+                                )
+                        }
+                    }
+                    .scaleEffect(x: 1, y: isAnimating ? 1 + 0.14 * breath : 1)
+            }
+            .overlay {
+                companionMarker(ink: ink, breath: breath, ripple: ripple, isAnimating: isAnimating)
+            }
+    }
+
+    private func companionMarker(
+        ink: Color,
+        breath: CGFloat,
+        ripple: CGFloat,
+        isAnimating: Bool
+    ) -> some View {
+        let diameter = presentation.activeDiameter
+        let rippleScale = 1 + 0.78 * ripple
+        let rippleOpacity = Double((1 - ripple) * (1 - ripple)) * 0.58
+        let coreSize = 3.6 + 1.0 * breath
+        return ZStack {
+            if isAnimating {
+                Circle()
+                    .stroke(accent.opacity(rippleOpacity), lineWidth: 1.6)
+                    .frame(width: diameter, height: diameter)
+                    .scaleEffect(rippleScale)
+            } else {
+                Circle()
+                    .stroke(accent.opacity(0.24), lineWidth: 1.2)
+                    .frame(width: diameter + 4, height: diameter + 4)
+            }
+
+            Circle()
+                .fill(accent)
+                .frame(width: diameter, height: diameter)
+                .shadow(
+                    color: accent.opacity(isAnimating ? 0.32 + 0.26 * Double(breath) : 0.22),
+                    radius: isAnimating ? 3.5 + 2.0 * breath : 2,
+                    x: 0,
+                    y: 0
+                )
+                .overlay {
+                    Circle().strokeBorder(
+                        contrast == .increased
+                            ? Color.ppTextPrimary
+                            : Color.white.opacity(colorScheme == .dark ? 0.88 : 0.96),
+                        lineWidth: contrast == .increased ? 1.2 : 1.15
+                    )
+                    Circle()
+                        .fill(ink)
+                        .frame(width: coreSize, height: coreSize)
+                }
+                .scaleEffect(1 + 0.18 * breath)
+        }
     }
 
     @ViewBuilder

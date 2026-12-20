@@ -1,4 +1,4 @@
-"""Source and asset checks for the Home storefront. Native interaction requires an iPhone."""
+"""Source and asset checks for Home links and Shop. Native interaction requires an iPhone."""
 import json
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -15,8 +15,9 @@ SURFACE = HOME_VIEW.split("private struct HomeLivingCompanionSurface", 1)[1].spl
 RAIL = SURFACE.split("private func discoveryQuickActionRail(", 1)[1].split(
     "private func discoveryLink(", 1
 )[0]
-PRESS_STYLE = SURFACE.split("private struct HomeHeroRailCellPressStyle: ButtonStyle {", 1)[1].split(
-    "private struct HomeCompanionDestinationPressStyle: ButtonStyle {", 1
+ZONES = (IOS_ROOT / "MainApp/ModrenAppVC/SwiftUIHome/Views/PPHomeZoneComponents.swift").read_text()
+PRESS_STYLE = ZONES.split("struct HomeQuickActionPressStyle: ButtonStyle {", 1)[1].split(
+    "private struct HomeDestinationLine: View", 1
 )[0]
 
 
@@ -49,9 +50,8 @@ def _extract_hex(block: str, name: str) -> str:
 
 
 class AxiomHeroLastSectionTests(unittest.TestCase):
-    def test_storefront_and_outline_symbols_are_local_vectors(self):
+    def test_only_expanded_links_use_local_outline_symbols(self):
         for asset, intent, box, side in (
-            ("homeQuickStores", "original", 40, 38),
             ("homeQuickStoresLine", "template", 24, 24),
             ("homeQuickServicesLine", "template", 24, 24),
             ("homeQuickCareLine", "template", 24, 24),
@@ -64,10 +64,13 @@ class AxiomHeroLastSectionTests(unittest.TestCase):
             svg = ET.parse(folder / manifest["images"][0]["filename"]).getroot()
             self.assertEqual(svg.attrib["viewBox"], f"0 0 {box} {box}")
             self.assertEqual((svg.attrib["width"], svg.attrib["height"]), (str(side), str(side)))
-        self.assertIn('Image(decorative: "homeQuickStores")', RAIL)
+        self.assertNotIn('Image(decorative: "homeQuickStores")', RAIL)
+        compact = RAIL.split("if expanded {", 2)[2].split("} else {", 1)[1].split(".buttonStyle(", 1)[0]
+        self.assertNotIn("quickActionGlyph", compact)
+        self.assertIn("quickActionArrow(size: 12, color: accent)", compact)
         self.assertIn('case .careDirectory: return "homeQuickCareLine"', RAIL)
         self.assertIn('case .services: return "homeQuickServicesLine"', RAIL)
-        self.assertIn(".renderingMode(.original)", RAIL)
+        self.assertNotIn(".renderingMode(.original)", RAIL)
         self.assertIn(".renderingMode(.template)", RAIL)
         self.assertIn("HomeFont.bold(16.5)", RAIL)
         for removed in ("RadialGradient(", "LinearGradient(", "medallion", "Capsule()", ".shadow("):
@@ -95,7 +98,7 @@ class AxiomHeroLastSectionTests(unittest.TestCase):
                 self.assertIn(f'case .careDirectory: return copy("{key}"', SURFACE)
 
     def test_accessible_direct_buttons_and_finite_press_feedback(self):
-        for token in ("Button { onSelect(action) }", "HomeHeroRailCellPressStyle(",
+        for token in ("Button { onSelect(action) }", "HomeQuickActionPressStyle(",
                       r"home.livingCompanion.explore.\(action.rawValue)", "accessibilityLabel(Text(verbatim: cta(action)))",
                       "accessibilityHint(Text(verbatim: detail(action)))", "typeSize >= .xxLarge",
                       "destinationText(action, featured: false, expanded: true)", "chevron.forward"):
@@ -106,8 +109,8 @@ class AxiomHeroLastSectionTests(unittest.TestCase):
             self.assertIn(token, PRESS_STYLE)
         for token in ("TimelineView", "repeatForever", "onTapGesture"):
             self.assertNotIn(token, RAIL + PRESS_STYLE)
-        self.assertLess(PRESS_STYLE.index("shape.fill(fill)"), PRESS_STYLE.index("pressed ? shade : 0"))
-        self.assertIn("tinted && contrast == .increased", PRESS_STYLE)
+        self.assertLess(PRESS_STYLE.index("shape.fill(Color(hex:"), PRESS_STYLE.index("pressed ? shade : 0"))
+        self.assertIn("placement == .shop && contrast == .increased", PRESS_STYLE)
 
     def test_text_contrast_on_surface_and_press(self):
         for section in ("Light", "Dark"):
@@ -116,8 +119,8 @@ class AxiomHeroLastSectionTests(unittest.TestCase):
             secondary = _hex_to_rgb(_extract_hex(palette, "textSecondary"))
             surface = _hex_to_rgb(_extract_hex(palette, "surface"))
             normal = 0.12 if section == "Dark" else 0.06
-            fills = re.findall(r"scheme == \.dark \? 0x([A-F0-9]{6}) : 0x([A-F0-9]{6})", RAIL)
-            self.assertEqual(len(fills), 3)
+            fills = re.findall(r"scheme == \.dark \? 0x([A-F0-9]{6}) : 0x([A-F0-9]{6})", PRESS_STYLE)
+            self.assertEqual(len(fills), 1)
             tiles = [_hex_to_rgb(dark if section == "Dark" else light) for dark, light in fills]
             for background in [surface, *tiles]:
                 for alpha in (0.0, normal, 0.18):

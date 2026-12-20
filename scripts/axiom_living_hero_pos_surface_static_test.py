@@ -80,10 +80,11 @@ class AxiomLivingHeroPosSurfaceTests(unittest.TestCase):
         self.assertIn("RoundedRectangle(cornerRadius: primaryEmblemCorner, style: .continuous)", emblem)
         self.assertIn("Color.ppSurface", SURFACE.split("private var primaryEmblemPlateFill:", 1)[1].split("private func primaryEmblem(", 1)[0])
         self.assertIn(".foregroundStyle(primaryAccentInk)", emblem)
-        # Active order rail adapts cleanly on the light/dark blush panel
+
+    def test_home_rail_uses_the_status_accent_and_adaptive_neutral_track(self):
         rail_call = PRIMARY.split("PPOrderLivingHandoffRail(", 1)[1].split(".id(order.id)", 1)[0]
-        self.assertIn("accent: Color.ppSurface", rail_call)
-        self.assertIn("companionForeground: primaryAccentInk", rail_call)
+        self.assertIn("accent: Color(uiColor: PPOrderStatusAccentColorForKey(order.statusKey))", rail_call)
+        self.assertIn("companionForeground: secondaryInk", rail_call)
 
     def test_greeting_trailing_location_instrument_uses_real_home_store_owner_and_handles_all_states(self):
         self.assertIn("location: state.location", CALL_SITE)

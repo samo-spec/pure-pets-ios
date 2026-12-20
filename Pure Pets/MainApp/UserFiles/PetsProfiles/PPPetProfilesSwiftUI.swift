@@ -343,478 +343,445 @@ private extension PPPetProfile {
         let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return value.isEmpty ? PPPetLang("pet_name_placeholder") : value
     }
-
-    var ppDisplayBreed: String {
-        let primary = (breed ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if !primary.isEmpty { return primary }
-        let category = (categoryName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return category.isEmpty ? PPPetLang("pet_breed_unknown") : category
-    }
-
-    var ppDisplayDetail: String {
-        let age = displayAgeText()
-        return age.isEmpty ? ppDisplayBreed : "\(ppDisplayBreed)  •  \(age)"
-    }
 }
 
-// MARK: - Pet folio
+// MARK: - My Pets
 
-/// List-only components. The shared editor primitives above keep their existing contract.
-private struct PPPetFolioPortrait: View {
-    let image: UIImage?
-    let size: CGFloat
+/// The index and page share a single edge. Leading is the right in Arabic.
+private struct PPPetIndexLayout {
+    let width: CGFloat
+    let typeSize: DynamicTypeSize
 
-    var body: some View {
-        ZStack {
-            Color.ppSecondarySurface
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                Image(systemName: "pawprint.fill")
-                    .font(.system(size: size * 0.28, weight: .medium))
-                    .foregroundStyle(Color.ppPrimary)
-            }
+    var margin: CGFloat {
+        if width >= 600 { return 32 }
+        return (width * (width < 364 ? 0.035 : 0.046)).rounded()
+    }
+
+    var bodyWidth: CGFloat {
+        max(0, min(PPPetProfileMetrics.contentMaxWidth, width - 2 * margin))
+    }
+
+    var above: Bool { typeSize >= .xxxLarge || width < 310 }
+    var tabWidth: CGFloat {
+        above ? min(188, bodyWidth * 0.56) : min(136, (width * 0.24).rounded())
+    }
+    var portrait: CGFloat { above ? 65 : min(72, (width * 0.15).rounded()) }
+    var inset: CGFloat { width < 342 ? 13 : min(26, (width * 0.048).rounded()) }
+    var pageContent: CGFloat { bodyWidth - (above ? 0 : tabWidth) - inset * 2 }
+    var stackDates: Bool { typeSize >= .xLarge || pageContent < 218 }
+    var stackActions: Bool { typeSize.isAccessibilitySize || (pageContent < 220 && typeSize >= .xLarge) }
+}
+
+extension PPPetProfile {
+    fileprivate var ppHasRecord: Bool {
+        !petID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    // The image cache continues to use the controller's original key. Unsaved
+    // profiles, including same-name pets, still need distinct selection IDs.
+    fileprivate var ppIndexID: String {
+        ppHasRecord ? ppStableIdentifier : "local-\(ObjectIdentifier(self))"
+    }
+
+    fileprivate var ppIndexSpecies: String {
+        switch categoryId {
+        case 1: return PPPetLang("pet_index_bird")
+        case 5: return PPPetLang("pet_index_cat")
+        case 6: return PPPetLang("pet_index_dog")
+        default:
+            let value = (categoryName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return value.isEmpty ? PPPetLang("pet_unknown") : value
         }
-        .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
-        .accessibilityHidden(true)
+    }
+
+    fileprivate var ppIndexDetails: String {
+        let species = ppIndexSpecies
+        var parts = [species]
+        let breedName = (breed ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !breedName.isEmpty, breedName.localizedCaseInsensitiveCompare(species) != .orderedSame,
+            breedName.localizedCaseInsensitiveCompare(categoryName ?? "") != .orderedSame
+        {
+            parts.append(breedName)
+        }
+        if (1...3600).contains(ageInMonths) {
+            var age = DateComponents()
+            if ageInMonths >= 12 { age.year = ageInMonths / 12 }
+            if ageInMonths % 12 > 0 { age.month = ageInMonths % 12 }
+            let formatter = Language.isRTL() ? PPPetIndexAge.arabic : PPPetIndexAge.english
+            parts.append(formatter.string(from: age) ?? displayAgeText())
+        }
+        return parts.map { "\u{2068}\($0)\u{2069}" }.joined(separator: "  ·  ")
     }
 }
 
-private struct PPPetFolioDefaultMark: View {
-    var body: some View {
-        Label(PPPetLang("pet_profiles_default_badge"), systemImage: "star.fill")
-            .font(PPPetProfileFont.caption())
-            .foregroundStyle(Color.ppTextPrimary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(Color.ppSecondarySurface, in: Capsule())
-            .fixedSize(horizontal: false, vertical: true)
+private enum PPPetIndexAge {
+    static let arabic = formatter("ar_QA")
+    static let english = formatter("en_QA")
+
+    private static func formatter(_ identifier: String) -> DateComponentsFormatter {
+        let formatter = DateComponentsFormatter()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: identifier)
+        formatter.calendar = calendar
+        formatter.allowedUnits = [.year, .month]
+        formatter.zeroFormattingBehavior = .dropAll
+        formatter.unitsStyle = .full
+        return formatter
     }
 }
 
-private struct PPPetFolioMenu: View {
+/// The menu and the portrait's long press use the same editor and confirmation routes.
+private struct PPPetIndexActions: View {
     let pet: PPPetProfile
     let onEdit: () -> Void
     let onMakeDefault: () -> Void
     let onDelete: () -> Void
 
     var body: some View {
-        Menu {
-            Button(action: onEdit) {
-                Label(PPPetLang("pet_folio_edit_profile"), systemImage: "pencil")
-            }
-            if !pet.isDefaultPet {
-                Button(action: onMakeDefault) {
-                    Label(PPPetLang("pet_default_action"), systemImage: "star")
-                }
-                .disabled(pet.petID.isEmpty)
-            }
-            Button(role: .destructive, action: onDelete) {
-                Label(PPPetLang("Delete"), systemImage: "trash")
-            }
-            .disabled(pet.petID.isEmpty)
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 19, weight: .semibold))
-                .foregroundStyle(Color.ppTextPrimary)
-                .frame(width: 48, height: 48)
-                .background(Color.ppSecondarySurface, in: Circle())
-                .contentShape(Circle())
+        Button(action: onEdit) {
+            Label(PPPetLang("pet_folio_edit_profile"), systemImage: "pencil")
         }
-        .accessibilityLabel(String(format: PPPetLang("pet_folio_actions_format"), pet.ppDisplayName))
+        if !pet.isDefaultPet {
+            Button(action: onMakeDefault) {
+                Label(PPPetLang("pet_default_action"), systemImage: "star")
+            }
+            .disabled(!pet.ppHasRecord)
+        }
+        Button(role: .destructive, action: onDelete) {
+            Label(PPPetLang("Delete"), systemImage: "trash")
+        }
+        .disabled(!pet.ppHasRecord)
     }
 }
 
-private struct PPPetFolioRecord: View {
+private struct PPPetIndexTab: View {
     let pet: PPPetProfile
     let image: UIImage?
-    let availableWidth: CGFloat
-    let onEdit: () -> Void
-    let onOpenPassport: () -> Void
-    let onMakeDefault: () -> Void
-    let onDelete: () -> Void
+    let layout: PPPetIndexLayout
+    let selected: Bool
+    let actions: PPPetIndexActions
+    let onTap: () -> Void
 
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorSchemeContrast) private var contrast
 
-    private var stacksIdentity: Bool {
-        dynamicTypeSize.isAccessibilitySize || availableWidth < 300
+    private var accent: Color {
+        contrast == .increased ? .ppTextPrimary : .ppPrimary
     }
 
-    private var usesSpread: Bool {
-        availableWidth >= 720 && !dynamicTypeSize.isAccessibilitySize
-    }
-
-    private var portraitSize: CGFloat {
-        usesSpread ? 160 : (stacksIdentity ? 112 : 96)
-    }
-
-    private var nextDueDate: Date? {
-        pet.vaccinations.compactMap { $0.nextDueDate }.min()
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if usesSpread {
-                HStack(alignment: .top, spacing: 14) {
-                    identitySurface
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    careSurface
-                        .frame(width: min(320, max(280, availableWidth * 0.34)), alignment: .leading)
-                }
-            } else {
-                identitySurface
-                careSurface
+    private var placeholder: String {
+        if #available(iOS 17.0, *) {
+            switch pet.categoryId {
+            case 1: return "bird"
+            case 5: return "cat"
+            case 6: return "dog"
+            default: break
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .contain)
-    }
-
-    private var identitySurface: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                if pet.isDefaultPet {
-                    PPPetFolioDefaultMark()
-                } else {
-                    Text(PPPetLang("pet_folio_profile"))
-                        .font(PPPetProfileFont.caption())
-                        .foregroundStyle(Color.ppTextSecondary)
-                        .padding(.top, 9)
-                }
-                Spacer(minLength: 0)
-                PPPetFolioMenu(pet: pet, onEdit: onEdit, onMakeDefault: onMakeDefault, onDelete: onDelete)
-            }
-            if stacksIdentity || usesSpread {
-                VStack(alignment: .leading, spacing: 12) {
-                    portrait
-                    identity
-                }
-            } else {
-                HStack(alignment: .center, spacing: 16) {
-                    portrait
-                    identity
-                }
-            }
-            editButton
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(contrast == .increased ? Color.ppTextSecondary : Color.ppSurfaceBorder,
-                              lineWidth: contrast == .increased ? 1.5 : 0.75)
-                .allowsHitTesting(false)
-        }
-    }
-
-    private var careSurface: some View {
-        vaccinationRecord
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(contrast == .increased ? Color.ppTextSecondary : Color.ppSurfaceBorder,
-                                  lineWidth: contrast == .increased ? 1.5 : 0.75)
-                    .allowsHitTesting(false)
-            }
-    }
-
-    private var editButton: some View {
-        Button(action: onOpenPassport) {
-            HStack(spacing: 10) {
-                Text(PPPetLang("passport_folio_open"))
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Image(systemName: "book.closed")
-                    .accessibilityHidden(true)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PPPetProfilePrimaryButtonStyle())
-        .accessibilityHint(PPPetLang("passport_folio_open_hint"))
+        return "pawprint.fill"
     }
 
     private var portrait: some View {
-        Button(action: onOpenPassport) {
-            PPPetFolioPortrait(image: image, size: portraitSize)
+        ZStack {
+            Color.ppSecondarySurface
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Image(systemName: placeholder)
+                    .font(.system(size: layout.portrait * 0.47, weight: .regular))
+                    .foregroundStyle(Color.ppTextPrimary)
+            }
         }
-        .buttonStyle(PPPetProfilePressStyle())
-        .accessibilityLabel(String(format: PPPetLang("pet_profiles_image_accessibility_format"), pet.ppDisplayName))
-        .accessibilityHint(PPPetLang("passport_folio_open_hint"))
+        .frame(width: layout.portrait, height: layout.portrait)
+        .clipShape(Circle())
+        .overlay {
+            if selected {
+                Circle().stroke(accent, lineWidth: contrast == .increased ? 3 : 2)
+                    .padding(-4)
+            }
+        }
+        .accessibilityHidden(true)
     }
 
-    private var identity: some View {
-        VStack(alignment: .leading, spacing: 14) {
+    var body: some View {
+        Button(action: onTap) {
+            VStack(spacing: 8) {
+                portrait
+                Text(pet.ppDisplayName)
+                    .font(.custom("Beiruti-Bold", size: layout.width < 364 ? 16 : 17.5, relativeTo: .body))
+                    .foregroundStyle(selected ? accent : Color.ppTextPrimary)
+                    .lineLimit(layout.above ? nil : 1)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 5)
+            }
+            .padding(.top, 12)
+            .padding(.bottom, 10)
+            .frame(width: layout.tabWidth)
+            .background {
+                if selected {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .fill(Color.ppSurface)
+                        .overlay(alignment: layout.above ? .bottom : .trailing) {
+                            Rectangle().fill(Color.ppSurface)
+                                .frame(width: layout.above ? nil : 20, height: layout.above ? 20 : nil)
+                        }
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PPPetProfilePressStyle())
+        .accessibilityLabel(
+            String(
+                format: PPPetLang(
+                    selected && pet.ppHasRecord
+                        ? "pet_index_open_format" : "pet_folio_select_format"), pet.ppDisplayName)
+        )
+        .accessibilityValue(pet.isDefaultPet ? PPPetLang("pet_profiles_default_badge") : "")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityAction(named: Text(PPPetLang("pet_folio_edit_profile")), actions.onEdit)
+        .accessibilityIdentifier("myPets.portrait")
+        .contextMenu { actions }
+    }
+}
+
+// MARK: - Selected pet
+
+private struct PPPetIndexRecord: View {
+    let pet: PPPetProfile
+    let layout: PPPetIndexLayout
+    let actions: PPPetIndexActions
+    let onOpenPassport: () -> Void
+
+    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var referenceDate = Date()
+
+    private var accent: Color {
+        contrast == .increased ? .ppTextPrimary : .ppPrimary
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            actionRow
             Text(pet.ppDisplayName)
-                .font(PPPetProfileFont.largeTitle())
+                .font(.custom("Beiruti-Bold", size: 39, relativeTo: .largeTitle))
                 .foregroundStyle(Color.ppTextPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
+                .padding(.vertical, 3)
 
-            VStack(alignment: .leading, spacing: 6) {
-                identityField(PPPetLang("passport_species"), value: (pet.categoryName?.isEmpty == false ? pet.categoryName : nil) ?? PPPetLang("passport_unknown"))
-                if let breed = pet.breed, !breed.isEmpty, breed != pet.categoryName {
-                    identityField(PPPetLang("pet_folio_breed"), value: breed)
-                }
-                identityField(PPPetLang("pet_folio_age"), value: pet.displayAgeText())
+            Text(pet.ppIndexDetails)
+                .font(.custom("Beiruti-Medium", size: 17.5, relativeTo: .body))
+                .foregroundStyle(Color.ppTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Button(action: onOpenPassport) {
+                Label(PPPetLang("pet_index_open"), systemImage: "book")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.center)
             }
+            .buttonStyle(PPPetFolioActionStyle())
+            .disabled(!pet.ppHasRecord)
+            .accessibilityHint(PPPetLang("passport_folio_open_hint"))
+            .accessibilityIdentifier("myPets.openRecord")
+            .padding(.vertical, 20)
+
+            Divider()
+            vaccinations
+                .padding(.top, 9)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .multilineTextAlignment(.leading)
-        .accessibilitySortPriority(4)
-    }
-
-    private func identityField(_ label: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label)
-                .font(PPPetProfileFont.caption())
-                .foregroundStyle(Color.ppTextSecondary)
-            Text(value)
-                .font(PPPetProfileFont.body())
-                .foregroundStyle(Color.ppTextPrimary)
-                .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, layout.inset)
+        .padding(.top, 9)
+        .padding(.bottom, 18)
+        .accessibilityElement(children: .contain)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            referenceDate = Date()
         }
-        .accessibilityElement(children: .combine)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            referenceDate = Date()
+        }
     }
 
-    private var vaccinationRecord: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "cross.case.fill")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Color.ppPrimary)
-                    .frame(width: 42, height: 42)
-                    .background(Color.ppSoftRose, in: Circle())
-                    .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(PPPetLang("pet_folio_care_title"))
-                        .font(PPPetProfileFont.headline())
-                        .foregroundStyle(Color.ppTextPrimary)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(PPPetLang("pet_folio_vaccines_detail"))
-                        .font(PPPetProfileFont.footnote())
+    private var actionRow: some View {
+        HStack(spacing: 6) {
+            if pet.isDefaultPet {
+                HStack(spacing: 5) {
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(accent)
+                        .accessibilityHidden(true)
+                    Text(PPPetLang("pet_profiles_default_badge"))
+                        .font(.custom("Beiruti-Bold", size: 15, relativeTo: .subheadline))
                         .foregroundStyle(Color.ppTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                Text(pet.vaccinations.count, format: .number)
-                    .font(PPPetProfileFont.largeTitle())
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .monospacedDigit()
             }
+            Spacer(minLength: 0)
+            Menu {
+                actions
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .frame(width: PPPetProfileMetrics.minimumHitSize, height: PPPetProfileMetrics.minimumHitSize)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(String(format: PPPetLang("pet_folio_actions_format"), pet.ppDisplayName))
+            .padding(.trailing, -8)
+        }
+    }
 
-            if let nextDueDate {
-                HStack(alignment: .center, spacing: 10) {
-                    Image(systemName: "calendar.badge.clock")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(Color.ppCareAccent)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(PPPetLang("pet_vaccine_next_due"))
-                            .font(PPPetProfileFont.caption())
-                            .foregroundStyle(Color.ppTextSecondary)
-                        Text(nextDueDate, style: .date)
-                            .font(PPPetProfileFont.body())
-                            .foregroundStyle(Color.ppTextPrimary)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
+    private func isPast(_ date: Date) -> Bool {
+        Calendar.current.compare(date, to: referenceDate, toGranularity: .day) == .orderedAscending
+    }
+
+    /// Put the closest upcoming date, or the most recent past date, on its own
+    /// vaccination row. Preserve source order for the rest of the preview.
+    private var preview: [PPPetVaccinationRecord] {
+        let records = pet.vaccinations
+        var upcoming: (index: Int, date: Date)?
+        var previous: (index: Int, date: Date)?
+        for (index, record) in records.enumerated() {
+            guard let date = record.nextDueDate else { continue }
+            if isPast(date) {
+                if date > (previous?.date ?? .distantPast) { previous = (index, date) }
+            } else if date < (upcoming?.date ?? .distantFuture) {
+                upcoming = (index, date)
+            }
+        }
+        guard let index = upcoming?.index ?? previous?.index, index != 0 else {
+            return Array(records.prefix(2))
+        }
+        return [records[index], records[0]]
+    }
+
+    private var vaccinations: some View {
+        let records = preview
+        return VStack(alignment: .leading, spacing: 0) {
+            if layout.stackActions {
+                vaccineTitle
+                editVaccinations.frame(maxWidth: .infinity, alignment: .trailing)
+            } else {
+                HStack(spacing: 5) {
+                    vaccineTitle
                     Spacer(minLength: 0)
+                    editVaccinations
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            } else if pet.vaccinations.isEmpty {
+            }
+            if records.isEmpty {
                 Text(PPPetLang("pet_folio_vaccines_empty"))
                     .font(PPPetProfileFont.body())
                     .foregroundStyle(Color.ppTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .padding(.vertical, 12)
             } else {
-                Text(PPPetCountText("pet_profiles_vaccine_count_format", count: pet.vaccinations.count))
-                    .font(PPPetProfileFont.medium())
-                    .foregroundStyle(Color.ppTextSecondary)
-            }
-
-            // A read-only preview, not a second route pretending to open a vaccine screen.
-            // The existing editor remains the owner of every vaccination mutation.
-            ForEach(Array(pet.vaccinations.prefix(2).enumerated()), id: \.offset) { _, record in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(record.name.isEmpty ? PPPetLang("pet_vaccine_name") : record.name)
-                        .font(PPPetProfileFont.body())
-                        .foregroundStyle(Color.ppTextPrimary)
-                    if let date = record.nextDueDate {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(PPPetLang("pet_vaccine_next_due"))
-                            Text(date, style: .date)
-                        }
-                        .font(PPPetProfileFont.footnote())
-                        .foregroundStyle(Color.ppTextSecondary)
-                    }
+                ForEach(records.indices, id: \.self) { index in
+                    if index > 0 { Divider() }
+                    vaccinationRow(records[index])
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, 14)
-                .overlay(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 1)
-                        .fill(contrast == .increased ? Color.ppTextPrimary : Color.ppCareAccent)
-                        .frame(width: 2)
-                        .accessibilityHidden(true)
-                }
-                .accessibilityElement(children: .combine)
             }
-            if pet.vaccinations.count > 2 {
-                Text(PPPetCountText("pet_folio_more_records_format", count: pet.vaccinations.count - 2))
-                    .font(PPPetProfileFont.footnote())
-                    .foregroundStyle(Color.ppTextSecondary)
+            if pet.vaccinations.count > records.count {
+                Button(action: actions.onEdit) {
+                    Text(PPPetCountText("pet_folio_more_records_format", count: pet.vaccinations.count - records.count))
+                        .font(PPPetProfileFont.medium())
+                        .foregroundStyle(accent)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, minHeight: PPPetProfileMetrics.minimumHitSize, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PPPetProfilePressStyle())
+                .accessibilityHint(PPPetLang("pet_folio_edit_hint"))
             }
         }
-        .padding(18)
-        .multilineTextAlignment(.leading)
-        .accessibilityElement(children: .contain)
-        .accessibilitySortPriority(2)
     }
-}
 
-private struct PPPetFolioSelector: View {
-    let pet: PPPetProfile
-    let image: UIImage?
-    let isSelected: Bool
-    let isVertical: Bool
-    let onSelect: () -> Void
-    let onEdit: () -> Void
-    let onMakeDefault: () -> Void
-    let onDelete: () -> Void
+    private var vaccineTitle: some View {
+        HStack(spacing: 6) {
+            Text(PPPetLang("pet_section_vaccinations"))
+                .font(.custom("Beiruti-Bold", size: layout.width < 364 ? 19 : 21, relativeTo: .headline))
+                .fixedSize(horizontal: false, vertical: true)
+            Text(pet.vaccinations.count, format: .number)
+                .font(.custom("Beiruti-Bold", size: 16, relativeTo: .subheadline))
+                .foregroundStyle(Color.ppTextSecondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .frame(minWidth: 24)
+                .background(Color.ppBackground, in: Capsule())
+        }
+        .foregroundStyle(Color.ppTextPrimary)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
 
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    var body: some View {
-        Button(action: onSelect) {
-            HStack(spacing: 12) {
-                PPPetFolioPortrait(image: image, size: 40)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(pet.ppDisplayName)
-                        .font(PPPetProfileFont.headline())
-                        .foregroundStyle(Color.ppTextPrimary)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if pet.isDefaultPet {
-                        Label(PPPetLang("pet_profiles_default_badge"), systemImage: "star.fill")
-                            .font(PPPetProfileFont.caption())
-                            .foregroundStyle(Color.ppTextSecondary)
-                    }
-                }
-                if isVertical { Spacer(minLength: 0) }
-                if isSelected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppPrimary)
-                        .accessibilityHidden(true)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(minHeight: 56)
-            .frame(maxWidth: isVertical ? .infinity : nil, alignment: .leading)
-            .background(isSelected ? Color.ppSurface : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .strokeBorder(isSelected ? (contrast == .increased ? Color.ppTextPrimary : Color.ppPrimary) : Color.ppSurfaceBorder,
-                                  lineWidth: isSelected ? 1.5 : 0.75)
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+    private var editVaccinations: some View {
+        Button(action: actions.onEdit) {
+            Text(PPPetLang("Edit"))
+                .font(PPPetProfileFont.headline())
+                .foregroundStyle(accent)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(
+                    minWidth: PPPetProfileMetrics.minimumHitSize,
+                    minHeight: PPPetProfileMetrics.minimumHitSize, alignment: .trailing
+                )
+                .contentShape(Rectangle())
         }
         .buttonStyle(PPPetProfilePressStyle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(String(format: PPPetLang("pet_folio_select_format"), pet.ppDisplayName))
-        .accessibilityValue(pet.isDefaultPet ? PPPetLang("pet_profiles_default_badge") : "")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityAction(named: PPPetLang("pet_folio_edit_profile"), onEdit)
-        .accessibilityAction(named: PPPetLang("Delete"), onDelete)
-        .contextMenu {
-            Button(action: onEdit) {
-                Label(PPPetLang("pet_folio_edit_profile"), systemImage: "pencil")
-            }
-            if !pet.isDefaultPet {
-                Button(action: onMakeDefault) {
-                    Label(PPPetLang("pet_default_action"), systemImage: "star")
-                }
-                .disabled(pet.petID.isEmpty)
-            }
-            Button(role: .destructive, action: onDelete) {
-                Label(PPPetLang("Delete"), systemImage: "trash")
-            }
-            .disabled(pet.petID.isEmpty)
-        }
+        .accessibilityLabel(PPPetLang("pet_index_edit_vaccines"))
+        .accessibilityHint(PPPetLang("pet_folio_edit_hint"))
+        .accessibilityIdentifier("myPets.editVaccinations")
     }
-}
 
-private struct PPPetFolioState: View {
-    let isLoading: Bool
-    let onAction: () -> Void
-
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            if isLoading {
-                ProgressView()
-                    .tint(.ppPrimary)
-                    .accessibilityLabel(PPPetLang("Loading"))
-                Text(PPPetLang("Loading"))
-                    .font(PPPetProfileFont.title())
-                    .foregroundStyle(Color.ppTextPrimary)
-                HStack(spacing: 20) {
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .fill(Color.ppSurfaceBorder)
-                        .frame(width: dynamicTypeSize.isAccessibilitySize ? 64 : 112, height: 144)
-                    VStack(alignment: .leading, spacing: 16) {
-                        RoundedRectangle(cornerRadius: 4).fill(Color.ppSurfaceBorder).frame(height: 24)
-                        RoundedRectangle(cornerRadius: 4).fill(Color.ppSurfaceBorder).frame(height: 12)
-                        RoundedRectangle(cornerRadius: 4).fill(Color.ppSurfaceBorder).frame(width: 64, height: 12)
+    private func vaccinationRow(_ record: PPPetVaccinationRecord) -> some View {
+        let due = record.nextDueDate
+        let name = record.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = Text(verbatim: name.isEmpty ? PPPetLang("pet_vaccine_name") : name)
+            .font(.custom("Beiruti-Bold", size: 20, relativeTo: .headline))
+            .foregroundStyle(Color.ppTextPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+        return Group {
+            if layout.stackDates {
+                VStack(alignment: .leading, spacing: 4) {
+                    title
+                    vaccineTiming(due)
+                    if let due { dateValue(due) }
+                }
+            } else {
+                HStack(alignment: .center, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        title
+                        if due != nil { vaccineTiming(due) }
+                    }
+                    Spacer(minLength: 0)
+                    if let due {
+                        dateValue(due)
+                    } else {
+                        vaccineTiming(nil)
                     }
                 }
-                .accessibilityHidden(true)
-            } else {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 34, weight: .medium))
-                    .foregroundStyle(Color.ppPrimary)
-                    .frame(width: 88, height: 88)
-                    .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-                    .accessibilityHidden(true)
-                Text(PPPetLang("pet_profiles_error_title"))
-                    .font(PPPetProfileFont.largeTitle())
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Text(PPPetLang("pet_profiles_error_subtitle"))
-                    .font(PPPetProfileFont.body())
-                    .foregroundStyle(Color.ppTextSecondary)
-                Button(action: onAction) {
-                    Label(PPPetLang("Retry"), systemImage: "arrow.clockwise")
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .buttonStyle(PPPetFolioActionStyle())
-                .frame(maxWidth: 340)
             }
         }
-        .multilineTextAlignment(.leading)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(24)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .ppPetSurface(elevation: false)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 59, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func vaccineTiming(_ date: Date?) -> some View {
+        let key = date.map { isPast($0) ? "pet_index_past" : "pet_index_next" } ?? "pet_index_undated"
+        return Text(PPPetLang(key))
+            .font(.custom("Beiruti-Medium", size: 16, relativeTo: .subheadline))
+            .foregroundStyle(Color.ppTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func dateValue(_ date: Date) -> some View {
+        Text(date, style: .date)
+            .font(.custom("Beiruti-Medium", size: 17, relativeTo: .body))
+            .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppCarePrimaryAction)
+            .multilineTextAlignment(layout.stackDates ? .leading : .trailing)
+            .fixedSize(horizontal: false, vertical: true)
+            .layoutPriority(1)
     }
 }
-
-// MARK: - The first page
 
 /// Opaque action treatment keeps the list legible with Reduce Transparency.
 /// Dark appearance uses the dark canvas as ink on the lighter action token.
@@ -825,203 +792,143 @@ private struct PPPetFolioActionStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(PPPetProfileFont.headline())
+            .font(.custom("Beiruti-Bold", size: 20, relativeTo: .headline))
             .foregroundStyle(colorScheme == .dark ? Color.ppBackground : Color.white)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, minHeight: 56)
-            .background(configuration.isPressed ? Color.ppPressedAction : Color.ppPrimary,
-                        in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(
+                configuration.isPressed ? Color.ppPressedAction : Color.ppPrimary,
+                in: RoundedRectangle(cornerRadius: 15, style: .continuous)
+            )
             .opacity(isEnabled ? 1 : 0.5)
             .scaleEffect(reduceMotion || !configuration.isPressed || !isEnabled ? 1 : 0.985)
-            .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.86),
-                       value: configuration.isPressed)
+            .animation(
+                reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.86),
+                value: configuration.isPressed)
     }
 }
 
-/// An unfilled cover, never a fabricated pet or care record. All enrollment
-/// continues through the controller's existing Add callback.
-private struct PPPetFolioEmptyCover: View {
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var contrast
+// MARK: - First visit and recovery
+
+private struct PPPetIndexStatus: View {
+    let loading: Bool
+    let failed: Bool
+    let onAdd: () -> Void
+    let onRetry: () -> Void
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(Color.ppSurface)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .strokeBorder(Color.ppSurfaceBorder, lineWidth: 1)
+        VStack(spacing: 22) {
+            if loading {
+                ProgressView().tint(.ppPrimary).accessibilityHidden(true)
+                Text(PPPetLang("pet_index_loading"))
+                    .font(PPPetProfileFont.title())
+                    .accessibilityAddTraits(.isHeader)
+            } else {
+                if failed {
+                    Image(systemName: "exclamationmark.circle")
+                        .font(.system(size: 44, weight: .regular))
+                        .foregroundStyle(Color.ppCarePrimaryAction)
+                        .accessibilityHidden(true)
+                } else {
+                    PPPetIndexWelcomeArt()
+                        .frame(width: 174, height: 146)
+                        .accessibilityHidden(true)
                 }
-                .padding(.leading, 12)
-                .padding(.top, 12)
 
-            VStack(spacing: 16) {
-                HStack(alignment: .center, spacing: 12) {
-                    Text(PPPetLang("pet_folio_cover_title"))
-                        .font(PPPetProfileFont.caption())
-                        .foregroundStyle(Color.ppTextPrimary)
-                    Spacer(minLength: 0)
-                    Image(systemName: "heart")
-                        .font(.system(size: 15, weight: .medium))
+                VStack(spacing: 8) {
+                    Text(PPPetLang(failed ? "pet_profiles_error_title" : "pet_index_first_title"))
+                        .font(.custom("Beiruti-Bold", size: 27, relativeTo: .title))
+                        .accessibilityAddTraits(.isHeader)
+                    Text(PPPetLang(failed ? "pet_profiles_error_subtitle" : "pet_index_first_detail"))
+                        .font(PPPetProfileFont.body())
                         .foregroundStyle(Color.ppTextSecondary)
                 }
-
-                Image(systemName: "pawprint.fill")
-                    .font(.system(size: 54, weight: .regular))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .frame(width: 112, height: 112)
-                    .background(Color.ppSurface, in: Circle())
-                    .overlay {
-                        Circle().strokeBorder(Color.ppSurfaceBorder, lineWidth: 1)
-                    }
-                    .frame(maxWidth: .infinity)
-
-                Text(PPPetLang("pet_folio_cover_note"))
-                    .font(PPPetProfileFont.medium())
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                Button(action: failed ? onRetry : onAdd) {
+                    Label(
+                        PPPetLang(failed ? "Retry" : "pet_add_title"),
+                        systemImage: failed ? "arrow.clockwise" : "plus"
+                    )
                     .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.vertical, 20)
-            .padding(.leading, 36)
-            .padding(.trailing, 24)
-            .frame(maxWidth: .infinity)
-            .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .overlay(alignment: .leading) {
-                // The binding follows reading direction, including Arabic.
-                Rectangle()
-                    .fill(contrast == .increased ? Color.ppTextSecondary : Color.ppSurfaceBorder)
-                    .frame(width: 1)
-                    .padding(.leading, 16)
-                    .padding(.vertical, 16)
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .strokeBorder(contrast == .increased ? Color.ppTextSecondary : Color.ppSurfaceBorder,
-                                  lineWidth: contrast == .increased ? 1.5 : 1)
-            }
-            .padding(.trailing, 8)
-            .padding(.bottom, 10)
-        }
-        .frame(maxWidth: 320)
-        .shadow(color: contrast == .increased ? .clear : Color.black.opacity(colorScheme == .dark ? 0.12 : 0.045),
-                radius: 12, x: 0, y: 8)
-        .accessibilityHidden(true)
-        .allowsHitTesting(false)
-    }
-}
-
-private struct PPPetFolioWelcome: View {
-    let availableWidth: CGFloat
-    let onAdd: () -> Void
-
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    private var usesSpread: Bool {
-        availableWidth >= 720 && !dynamicTypeSize.isAccessibilitySize
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 28) {
-            if usesSpread {
-                HStack(alignment: .center, spacing: 48) {
-                    PPPetFolioEmptyCover()
-                        .frame(width: 320)
-                    invitation
-                        .frame(maxWidth: 440, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.vertical, 24)
-            } else {
-                if !dynamicTypeSize.isAccessibilitySize {
-                    PPPetFolioEmptyCover()
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                }
-                invitation
-            }
-
-            VStack(spacing: 20) {
-                Rectangle()
-                    .fill(contrast == .increased ? Color.ppTextSecondary : Color.ppSurfaceBorder)
-                    .frame(height: 1)
-                    .accessibilityHidden(true)
-
-                if dynamicTypeSize.isAccessibilitySize || availableWidth < 330 {
-                    VStack(alignment: .leading, spacing: 20) {
-                        feature("pet_folio_details_label", symbol: "pawprint")
-                        feature("pet_folio_vaccines_label", symbol: "cross.case")
-                        feature("pet_folio_reminders_label", symbol: "bell")
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    HStack(alignment: .top, spacing: 16) {
-                        feature("pet_folio_details_label", symbol: "pawprint")
-                        feature("pet_folio_vaccines_label", symbol: "cross.case")
-                        feature("pet_folio_reminders_label", symbol: "bell")
-                    }
-                }
+                .buttonStyle(PPPetFolioActionStyle())
+                .frame(maxWidth: 310)
             }
         }
-        .frame(maxWidth: 880, alignment: .leading)
+        .multilineTextAlignment(.center)
+        .foregroundStyle(Color.ppTextPrimary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 24)
         .frame(maxWidth: .infinity)
-        .multilineTextAlignment(.leading)
-    }
-
-    private var invitation: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(PPPetLang("pet_folio_empty_title"))
-                    .font(PPPetProfileFont.largeTitle())
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                Text(PPPetLang("pet_folio_empty_detail"))
-                    .font(PPPetProfileFont.body())
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Button(action: onAdd) {
-                HStack(spacing: 12) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 17, weight: .semibold))
-                        .accessibilityHidden(true)
-                    Text(PPPetLang("pet_profiles_add_first"))
-                        .font(PPPetProfileFont.headline())
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .buttonStyle(PPPetFolioActionStyle())
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func feature(_ key: String, symbol: String) -> some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize || availableWidth < 330 {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Image(systemName: symbol).accessibilityHidden(true)
-                    Text(PPPetLang(key))
-                }
-            } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    Image(systemName: symbol).accessibilityHidden(true)
-                    Text(PPPetLang(key))
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .font(PPPetProfileFont.medium())
-        .foregroundStyle(Color.ppTextSecondary)
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityElement(children: .combine)
     }
 }
 
-// MARK: - List screen
+/// An empty basket with two companions, drawn once in the first-visit state.
+private struct PPPetIndexWelcomeArt: View {
+    var body: some View {
+        Canvas { context, _ in
+            let ink = GraphicsContext.Shading.color(Color.ppTextPrimary)
+            let pen = StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round)
+            let basket = Path(ellipseIn: CGRect(x: 21, y: 71, width: 132, height: 61))
+            context.fill(basket, with: .color(.ppWarmPorcelain))
+            context.stroke(basket, with: ink, style: pen)
+
+            var cat = Path()
+            cat.move(to: CGPoint(x: 34, y: 104))
+            cat.addQuadCurve(to: CGPoint(x: 23, y: 39), control: CGPoint(x: 10, y: 84))
+            cat.addLine(to: CGPoint(x: 43, y: 53))
+            cat.addQuadCurve(to: CGPoint(x: 74, y: 52), control: CGPoint(x: 58, y: 47))
+            cat.addLine(to: CGPoint(x: 94, y: 34))
+            cat.addLine(to: CGPoint(x: 95, y: 76))
+            cat.addQuadCurve(to: CGPoint(x: 56, y: 110), control: CGPoint(x: 98, y: 107))
+            cat.closeSubpath()
+            context.fill(cat, with: .color(.ppSurface))
+            context.stroke(cat, with: ink, style: pen)
+
+            let dog = Path(ellipseIn: CGRect(x: 87, y: 34, width: 70, height: 77))
+            context.fill(dog, with: .color(.ppSurface))
+            context.stroke(dog, with: ink, style: pen)
+            for x in [81, 140] {
+                let ear = Path(ellipseIn: CGRect(x: CGFloat(x), y: 40, width: 23, height: 36))
+                context.fill(ear, with: .color(.ppSoftRose))
+                context.stroke(ear, with: ink, style: pen)
+            }
+            for point in [
+                CGPoint(x: 48, y: 73), CGPoint(x: 70, y: 73),
+                CGPoint(x: 115, y: 66), CGPoint(x: 132, y: 66),
+            ] {
+                var eye = Path()
+                eye.move(to: CGPoint(x: point.x - 3, y: point.y))
+                eye.addQuadCurve(
+                    to: CGPoint(x: point.x + 3, y: point.y),
+                    control: CGPoint(x: point.x, y: point.y + 4))
+                context.stroke(eye, with: ink, style: pen)
+            }
+            for point in [CGPoint(x: 59, y: 82), CGPoint(x: 124, y: 77)] {
+                context.fill(Path(ellipseIn: CGRect(x: point.x - 4, y: point.y, width: 8, height: 5)), with: ink)
+            }
+            var detail = Path()
+            detail.move(to: CGPoint(x: 36, y: 82))
+            detail.addLine(to: CGPoint(x: 17, y: 79))
+            detail.move(to: CGPoint(x: 37, y: 90))
+            detail.addLine(to: CGPoint(x: 19, y: 94))
+            detail.move(to: CGPoint(x: 34, y: 111))
+            detail.addQuadCurve(to: CGPoint(x: 141, y: 111), control: CGPoint(x: 85, y: 92))
+            context.stroke(detail, with: ink, style: pen)
+            for x in [40, 108] {
+                let paw = Path(ellipseIn: CGRect(x: CGFloat(x), y: 97, width: 20, height: 14))
+                context.fill(paw, with: .color(.ppSurface))
+                context.stroke(paw, with: ink, style: pen)
+            }
+            var heart = context.resolve(Image(systemName: "heart.fill"))
+            heart.shading = .color(.ppPrimary)
+            context.draw(heart, in: CGRect(x: 59, y: 9, width: 21, height: 18))
+        }
+    }
+}
+
+// MARK: - Profile browser
 
 struct PPPetProfilesListScreen: View {
     @ObservedObject var store: PPPetProfilesListStore
@@ -1035,75 +942,73 @@ struct PPPetProfilesListScreen: View {
     let onMakeDefault: (PPPetProfile) -> Void
     let onDelete: (PPPetProfile) -> Void
 
-    // Selection is a local browsing choice, never an optimistic default-pet write.
     @State private var selectedID: String?
     @State private var refreshRequestID = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private var selectedPet: PPPetProfile? {
-        if let selectedID, let pet = store.pets.first(where: { $0.ppStableIdentifier == selectedID }) {
+        if let selectedID, let pet = store.pets.first(where: { $0.ppIndexID == selectedID }) {
             return pet
         }
         return store.pets.first(where: \.isDefaultPet) ?? store.pets.first
     }
-
-    private var vaccinationCount: Int { store.pets.reduce(0) { $0 + $1.vaccinations.count } }
 
     private var showsWelcome: Bool {
         store.pets.isEmpty && !store.isLoading && !store.hasError
     }
 
     var body: some View {
-        GeometryReader { geometry in
-            let margin: CGFloat = geometry.size.width >= 600 ? 32 : 20
-            let contentWidth = max(0, min(1120, geometry.size.width - margin * 2))
-            let sidebar = contentWidth >= 820 && !dynamicTypeSize.isAccessibilitySize && store.pets.count > 1
-
+        GeometryReader { proxy in
+            let layout = PPPetIndexLayout(width: proxy.size.width, typeSize: dynamicTypeSize)
             VStack(spacing: 0) {
                 navigation
+                    .frame(maxWidth: layout.bodyWidth + 16)
+                    .padding(.horizontal, max(0, layout.margin - 8))
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        introduction
-                        if store.isLoading && store.pets.isEmpty {
-                            PPPetFolioState(isLoading: true, onAction: requestRefresh)
-                        } else if store.hasError && store.pets.isEmpty {
-                            PPPetFolioState(isLoading: false, onAction: requestRefresh)
-                        } else if store.pets.isEmpty {
-                            PPPetFolioWelcome(availableWidth: contentWidth, onAdd: onAdd)
-                        } else if let pet = selectedPet {
+                    VStack(alignment: .leading, spacing: 17) {
+                        if let pet = selectedPet {
+                            Text(PPPetLang("pet_folio_title"))
+                                .font(.custom("Beiruti-Bold", size: 37, relativeTo: .largeTitle))
+                                .foregroundStyle(Color.ppTextPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityAddTraits(.isHeader)
+                                .padding(.horizontal, 4)
                             if store.hasError { retainedError }
-                            if sidebar {
-                                HStack(alignment: .top, spacing: 32) {
-                                    VStack(alignment: .leading, spacing: 24) {
-                                        roster(vertical: true)
-                                        reminders
-                                    }
-                                    .frame(width: 240)
-                                    folio(for: pet, width: contentWidth - 272)
-                                }
-                            } else {
-                                if store.pets.count > 1 { roster(vertical: dynamicTypeSize.isAccessibilitySize) }
-                                folio(for: pet, width: contentWidth)
-                                reminders
-                            }
-                            totals
+                            browser(pet: pet, layout: layout)
+                            reminders
+                        } else {
+                            PPPetIndexStatus(
+                                loading: store.isLoading,
+                                failed: store.hasError,
+                                onAdd: onAdd,
+                                onRetry: requestRefresh
+                            )
+                            .frame(minHeight: max(0, proxy.size.height - 135))
                         }
                     }
-                    .frame(maxWidth: contentWidth, alignment: .leading)
+                    .frame(width: layout.bodyWidth, alignment: .leading)
                     .frame(maxWidth: .infinity)
-                    .padding(.horizontal, margin)
-                    .padding(.top, 8)
-                    .padding(.bottom, 32)
+                    .padding(.top, 12)
+                    .padding(.bottom, 28)
                 }
                 .refreshable { await onRefresh() }
             }
         }
-        .background(Color.ppBackground.ignoresSafeArea())
+        .background {
+            ZStack {
+                Color.ppBackground
+                if colorScheme == .light { Color.ppWarmPorcelain.opacity(0.48) }
+            }
+            .ignoresSafeArea()
+        }
         .multilineTextAlignment(.leading)
         .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
         .environment(\.locale, Locale(identifier: Language.isRTL() ? "ar_QA" : "en_QA"))
         .onAppear { retainSelection() }
-        .onChange(of: store.pets.map(\.ppStableIdentifier)) { _ in retainSelection() }
+        .onChange(of: store.pets.map(\.ppIndexID)) { _ in retainSelection() }
         .task(id: refreshRequestID) {
             guard refreshRequestID > 0 else { return }
             await onRefresh()
@@ -1112,103 +1017,218 @@ struct PPPetProfilesListScreen: View {
     }
 
     private var navigation: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 2) {
             Button(action: onBack) {
-                Image(systemName: "chevron.backward")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .frame(
-                        width: PPPetProfileMetrics.minimumHitSize,
-                        height: PPPetProfileMetrics.minimumHitSize
-                    )
-                    .ppPetNavigationSurface()
-                    .contentShape(
-                        RoundedRectangle(
-                            cornerRadius: PPPetProfileMetrics.navigationControlRadius,
-                            style: .continuous
-                        )
-                    )
+                navigationIcon("chevron.backward")
             }
             .accessibilityLabel(PPPetLang("Back"))
 
-            Spacer(minLength: 0)
-
+            Spacer(minLength: 4)
             Menu {
-                Button(action: requestRefresh) {
-                    Label(PPPetLang("pet_profiles_refresh_accessibility"), systemImage: "arrow.clockwise")
-                }
-                .disabled(store.isLoading)
-                Button(action: onReminders) {
-                    Label(PPPetLang("pet_reminders_tab"), systemImage: "bell")
+                if store.pets.isEmpty {
+                    manageActions
+                } else {
+                    Section {
+                        manageActions
+                    } header: {
+                        Text(verbatim: collectionSummary)
+                    }
                 }
             } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .frame(
-                        width: PPPetProfileMetrics.minimumHitSize,
-                        height: PPPetProfileMetrics.minimumHitSize
-                    )
-                    .ppPetNavigationSurface()
-                    .contentShape(
-                        RoundedRectangle(
-                            cornerRadius: PPPetProfileMetrics.navigationControlRadius,
-                            style: .continuous
-                        )
-                    )
+                navigationIcon("ellipsis")
             }
             .accessibilityLabel(PPPetLang("pet_profiles_manage"))
 
             if !showsWelcome {
                 Button(action: onAdd) {
-                    Group {
-                        if dynamicTypeSize.isAccessibilitySize {
-                            Image(systemName: "plus")
-                                .font(.system(size: 17, weight: .semibold))
-                                .frame(
-                                    width: PPPetProfileMetrics.minimumHitSize,
-                                    height: PPPetProfileMetrics.minimumHitSize
-                                )
-                        } else {
-                            Label(PPPetLang("pet_add_title"), systemImage: "plus")
-                                .font(PPPetProfileFont.medium())
+                    HStack(spacing: 5) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 17, weight: .semibold))
+                        if !dynamicTypeSize.isAccessibilitySize {
+                            Text(PPPetLang("pet_index_add"))
+                                .font(.custom("Beiruti-Bold", size: 19, relativeTo: .headline))
                                 .fixedSize(horizontal: false, vertical: true)
-                                .padding(.horizontal, 14)
-                                .frame(minHeight: PPPetProfileMetrics.minimumHitSize)
                         }
                     }
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .ppPetNavigationSurface(fill: .ppSecondarySurface)
-                    .contentShape(
-                        RoundedRectangle(
-                            cornerRadius: PPPetProfileMetrics.navigationControlRadius,
-                            style: .continuous
-                        )
-                    )
+                    .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppPrimary)
+                    .padding(.horizontal, 8)
+                    .frame(minWidth: PPPetProfileMetrics.minimumHitSize, minHeight: PPPetProfileMetrics.minimumHitSize)
+                    .contentShape(Rectangle())
                 }
                 .accessibilityLabel(PPPetLang("pet_add_title"))
+                .accessibilityIdentifier("myPets.add")
             }
         }
         .buttonStyle(PPPetProfilePressStyle())
-        .foregroundStyle(Color.ppTextPrimary)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 8)
-        .background(Color.ppBackground)
+        .padding(.vertical, 3)
     }
 
-    private var introduction: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(PPPetLang("pet_folio_title"))
-                .font(.custom("Beiruti-Bold", size: 34, relativeTo: .largeTitle))
-                .foregroundStyle(Color.ppTextPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            Text(PPPetLang("pet_folio_subtitle"))
-                .font(PPPetProfileFont.body())
-                .foregroundStyle(Color.ppTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+    private func navigationIcon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 19, weight: .semibold))
+            .foregroundStyle(Color.ppTextPrimary)
+            .frame(width: PPPetProfileMetrics.minimumHitSize, height: PPPetProfileMetrics.minimumHitSize)
+            .contentShape(Rectangle())
+    }
+
+    private var collectionSummary: String {
+        let count = store.pets.reduce(0) { $0 + $1.vaccinations.count }
+        let pets = PPPetCountText("pet_profiles_profile_count_accessibility_format", count: store.pets.count)
+        return pets + " · " + PPPetCountText("pet_profiles_vaccine_count_format", count: count)
+    }
+
+    @ViewBuilder private var manageActions: some View {
+        Button(action: requestRefresh) {
+            Label(PPPetLang("pet_profiles_refresh_accessibility"), systemImage: "arrow.clockwise")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .disabled(store.isLoading)
+        Button(action: onReminders) {
+            Label(PPPetLang("pet_reminders_tab"), systemImage: "bell")
+        }
+    }
+
+    @ViewBuilder private func browser(pet: PPPetProfile, layout: PPPetIndexLayout) -> some View {
+        if layout.above {
+            VStack(alignment: .leading, spacing: 0) {
+                index(pet: pet, layout: layout)
+                page(pet: pet, layout: layout)
+            }
+        } else {
+            // Bound a long index to the height of the page, so switching a pet
+            // never requires scrolling back up to find the corresponding record.
+            page(pet: pet, layout: layout)
+                .padding(.leading, layout.tabWidth)
+                .overlay(alignment: .leading) {
+                    index(pet: pet, layout: layout)
+                        .frame(width: layout.tabWidth)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                }
+        }
+    }
+
+    private func page(pet: PPPetProfile, layout: PPPetIndexLayout) -> some View {
+        let joinsTop = store.pets.first?.ppIndexID == pet.ppIndexID
+        let offset: CGFloat = Language.isRTL() ? -12 : 12
+        return PPPetIndexRecord(
+            pet: pet, layout: layout, actions: actions(for: pet),
+            onOpenPassport: { onOpenPassport(pet) }
+        )
+        .id(pet.ppIndexID)
+        .transition(
+            reduceMotion
+                ? .identity
+                : .asymmetric(
+                    insertion: .opacity.combined(with: .offset(x: offset, y: 0)),
+                    removal: .identity
+                )
+        )
+        .frame(maxWidth: .infinity, minHeight: layout.above ? 0 : 407, alignment: .topLeading)
+        .background(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .fill(Color.ppSurface)
+                .overlay(alignment: .topLeading) {
+                    if joinsTop {
+                        Rectangle().fill(Color.ppSurface).frame(width: 26, height: 26)
+                    }
+                }
+        }
+    }
+
+    @ViewBuilder private func index(pet: PPPetProfile, layout: PPPetIndexLayout) -> some View {
+        let id = pet.ppIndexID
+        if !layout.above && store.pets.count <= 3 {
+            VStack(spacing: 8) { tabs(selection: id, layout: layout) }
+                .accessibilityElement(children: .contain)
+                .accessibilitySortPriority(2)
+        } else {
+            ScrollViewReader { proxy in
+                ScrollView(layout.above ? .horizontal : .vertical, showsIndicators: true) {
+                    if layout.above {
+                        HStack(alignment: .bottom, spacing: 5) { tabs(selection: id, layout: layout) }
+                    } else {
+                        LazyVStack(spacing: 8) { tabs(selection: id, layout: layout) }
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: layout.above)
+                .onAppear { proxy.scrollTo(id) }
+                .onChange(of: id) { newID in proxy.scrollTo(newID) }
+                .onChange(of: store.pets.map(\.ppIndexID)) { _ in proxy.scrollTo(id) }
+                .onChange(of: layout.above) { _ in proxy.scrollTo(id) }
+                .accessibilitySortPriority(2)
+            }
+        }
+    }
+
+    private func tabs(selection: String, layout: PPPetIndexLayout) -> some View {
+        ForEach(store.pets, id: \.ppIndexID) { pet in
+            PPPetIndexTab(
+                pet: pet,
+                image: store.images[pet.ppStableIdentifier],
+                layout: layout,
+                selected: pet.ppIndexID == selection,
+                actions: actions(for: pet),
+                onTap: {
+                    if pet.ppIndexID == selection {
+                        if pet.ppHasRecord { onOpenPassport(pet) } else { onSelect(pet) }
+                    } else {
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.20)) {
+                            selectedID = pet.ppIndexID
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    private func actions(for pet: PPPetProfile) -> PPPetIndexActions {
+        PPPetIndexActions(
+            pet: pet, onEdit: { onSelect(pet) },
+            onMakeDefault: { onMakeDefault(pet) }, onDelete: { onDelete(pet) }
+        )
+    }
+
+    private var reminders: some View {
+        Button(action: onReminders) {
+            HStack(spacing: 14) {
+                Image(systemName: "bell")
+                    .font(.system(size: 20, weight: .regular))
+                    .frame(width: 44, height: 44)
+                    .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(PPPetLang("pet_reminders_tab"))
+                        .font(.custom("Beiruti-Bold", size: 20, relativeTo: .headline))
+                    Text(PPPetLang("pet_index_reminder_scope"))
+                        .font(.custom("Beiruti-Medium", size: 16, relativeTo: .subheadline))
+                        .foregroundStyle(Color.ppTextSecondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.forward")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(Color.ppTextPrimary)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PPPetProfilePressStyle())
+        .accessibilityIdentifier("myPets.reminders")
+    }
+
+    private func retainSelection() {
+        guard let pet = selectedPet else {
+            if !store.isLoading { selectedID = nil }
+            return
+        }
+        selectedID = pet.ppIndexID
+    }
+
+    private func requestRefresh() {
+        guard !store.isLoading else { return }
+        refreshRequestID &+= 1
     }
 
     private var retainedError: some View {
@@ -1236,125 +1256,5 @@ struct PPPetProfilesListScreen: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-    }
-
-    private func folio(for pet: PPPetProfile, width: CGFloat) -> some View {
-        PPPetFolioRecord(
-            pet: pet, image: store.images[pet.ppStableIdentifier], availableWidth: width,
-            onEdit: { onSelect(pet) }, onOpenPassport: { onOpenPassport(pet) },
-            onMakeDefault: { onMakeDefault(pet) }, onDelete: { onDelete(pet) }
-        )
-    }
-
-    private func roster(vertical: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(PPPetLang("pet_folio_all_pets"))
-                .font(PPPetProfileFont.headline())
-                .foregroundStyle(Color.ppTextPrimary)
-                .accessibilityAddTraits(.isHeader)
-            if vertical {
-                LazyVStack(spacing: 10) {
-                    ForEach(store.pets, id: \.ppStableIdentifier) { pet in selector(for: pet, vertical: true) }
-                }
-            } else {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 10) {
-                        ForEach(store.pets, id: \.ppStableIdentifier) { pet in
-                            selector(for: pet, vertical: false)
-                        }
-                    }
-                    .padding(.vertical, 2)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private func selector(for pet: PPPetProfile, vertical: Bool) -> some View {
-        PPPetFolioSelector(
-            pet: pet, image: store.images[pet.ppStableIdentifier],
-            isSelected: selectedPet?.ppStableIdentifier == pet.ppStableIdentifier, isVertical: vertical,
-            onSelect: { selectedID = pet.ppStableIdentifier },
-            onEdit: { onSelect(pet) }, onMakeDefault: { onMakeDefault(pet) }, onDelete: { onDelete(pet) }
-        )
-    }
-
-    private var reminders: some View {
-        Button(action: onReminders) {
-            HStack(alignment: .center, spacing: 14) {
-                Image(systemName: "bell")
-                    .font(.system(size: 23, weight: .regular))
-                    .frame(width: 40)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(PPPetLang("pet_reminders_tab"))
-                        .font(PPPetProfileFont.headline())
-                        .foregroundStyle(Color.ppTextPrimary)
-                    Text(PPPetLang("pet_folio_reminders_detail"))
-                        .font(PPPetProfileFont.footnote())
-                        .foregroundStyle(Color.ppTextSecondary)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: Language.isRTL() ? "chevron.backward" : "chevron.forward")
-                    .font(.system(size: 13, weight: .semibold))
-                    .accessibilityHidden(true)
-            }
-            .foregroundStyle(Color.ppTextPrimary)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PPPetProfilePressStyle())
-        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(Color.ppSurfaceBorder, lineWidth: 0.75)
-                .allowsHitTesting(false)
-        }
-        .accessibilityHint(PPPetLang("pet_folio_reminders_detail"))
-    }
-
-    private var totals: some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 8) {
-                    totalItem("pet_profiles_profile_count_label", value: store.pets.count, symbol: "pawprint.fill")
-                    totalItem("pet_profiles_vaccination_count_label", value: vaccinationCount, symbol: "cross.case.fill")
-                }
-            } else {
-                HStack(spacing: 10) {
-                    totalItem("pet_profiles_profile_count_label", value: store.pets.count, symbol: "pawprint.fill")
-                    totalItem("pet_profiles_vaccination_count_label", value: vaccinationCount, symbol: "cross.case.fill")
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func totalItem(_ key: String, value: Int, symbol: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .semibold))
-                .accessibilityHidden(true)
-            Text(PPPetLang(key))
-            Text(value, format: .number)
-                .font(PPPetProfileFont.headline())
-                .monospacedDigit()
-        }
-        .font(PPPetProfileFont.footnote())
-        .foregroundStyle(Color.ppTextSecondary)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(Color.ppSecondarySurface, in: Capsule())
-        .accessibilityElement(children: .combine)
-    }
-
-    private func retainSelection() {
-        selectedID = selectedPet?.ppStableIdentifier
-    }
-
-    private func requestRefresh() {
-        refreshRequestID &+= 1
     }
 }

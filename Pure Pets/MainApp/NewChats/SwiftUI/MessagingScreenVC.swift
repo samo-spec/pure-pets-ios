@@ -162,43 +162,55 @@ struct MessagingScreenVC: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("pp.messaging.composer.blocked")
         } else {
-            ChatBarView(
-                state: state.composerState,
-                presentation: .messaging,
-                chatBarHeight: 54,
-                onSendText: { relay.sendText($0) },
-                onCameraTap: { relay.tapCamera() },
-                onVideoTap: { relay.tapVideo() },
-                onContactTap: { relay.tapContact() },
-                contactEnabled: relay.delegate != nil || relay.onContactTap != nil,
-                onStickerTap: { relay.selectSticker($0) },
-                onStickerSend: { sticker, messageID, completion in
-                    relay.selectSticker(sticker, messageID: messageID, completion: completion)
-                },
-                onSendAudio: { url, duration in
-                    relay.sendAudio(url: url, duration: duration)
-                },
-                onCancelReply: {
-                    relay.request(.composerCancelledReply)
-                },
-                attachedPhoto: state.attachedPhoto,
-                onRemovePhoto: { state.attachedPhoto = nil },
-                onSendPhoto: { image, caption in
-                    relay.onSendPhoto?(image, caption) ?? false
+            VStack(spacing: 0) {
+                if let pendingCard = state.pendingAttachedOrderCard {
+                    PPMessagingPendingOrderBanner(
+                        card: pendingCard,
+                        onSendNow: { relay.onSendPendingOrderCard?() },
+                        onDismiss: { relay.onRemovePendingOrderCard?() }
+                    )
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
                 }
-            )
-            // Preserve the composer's intrinsic expanded height so the
-            // transcript GeometryReader cannot squeeze attachment actions
-            // underneath the writing row.
-            .fixedSize(horizontal: false, vertical: true)
-            .layoutPriority(1)
-            .accessibilityIdentifier("pp.messaging.composer")
-            .onReceive(state.composerState.$message.dropFirst()) { text in
-                relay.delegate?.messagingHostDidChangeText(text)
+
+                ChatBarView(
+                    state: state.composerState,
+                    presentation: .messaging,
+                    chatBarHeight: 54,
+                    onSendText: { relay.sendText($0) },
+                    onCameraTap: { relay.tapCamera() },
+                    onVideoTap: { relay.tapVideo() },
+                    onContactTap: { relay.tapContact() },
+                    contactEnabled: relay.delegate != nil || relay.onContactTap != nil,
+                    onStickerTap: { relay.selectSticker($0) },
+                    onStickerSend: { sticker, messageID, completion in
+                        relay.selectSticker(sticker, messageID: messageID, completion: completion)
+                    },
+                    onSendAudio: { url, duration in
+                        relay.sendAudio(url: url, duration: duration)
+                    },
+                    onCancelReply: {
+                        relay.request(.composerCancelledReply)
+                    },
+                    attachedPhoto: state.attachedPhoto,
+                    onRemovePhoto: { state.attachedPhoto = nil },
+                    onSendPhoto: { image, caption in
+                        relay.onSendPhoto?(image, caption) ?? false
+                    }
+                )
+                // Preserve the composer's intrinsic expanded height so the
+                // transcript GeometryReader cannot squeeze attachment actions
+                // underneath the writing row.
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
+                .accessibilityIdentifier("pp.messaging.composer")
+                .onReceive(state.composerState.$message.dropFirst()) { text in
+                    relay.delegate?.messagingHostDidChangeText(text)
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 8)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
-            .padding(.bottom, 8)
             .background {
                 Color.ppBackground
             }
@@ -559,22 +571,33 @@ struct MessagingScreenVC: View {
             canDelete: message.isUnsendEligible(at: unsendEligibilityNow),
             canForward: false
         )
-        return ConversationPassageRow(
-            message: model,
-            startsPassage: starts,
-            audioCoordinator: packageAudioCoordinator,
-            actions: actions,
-            animatesEntrance: message.animatesEntrance,
-            isHighlighted: highlightedMessageID == message.id,
-            replyOffset: activeReplyGestureMessageID == message.id ? replyGestureOffset : 0,
-            maximumWidth: maximumBubbleWidth(for: message, availableWidth: width),
-            contentLayoutDirection: contentDirection,
-            documentID: message.id,
-            photo: message.isDeleted ? nil : message.localImage,
-            canReply: message.canReply && !state.isConversationBlocked,
-            isUnsending: state.unsendingMessageIDs.contains(message.id),
-            onEdit: editAction(for: message)
-        )
+        return VStack(alignment: message.isOutgoing ? .trailing : .leading, spacing: 6) {
+            if let orderCard = message.orderCard, !message.isDeleted {
+                PPMessagingOrderCardView(
+                    card: orderCard,
+                    isOutgoing: message.isOutgoing,
+                    onOpenOrder: { relay.onOpenOrder?(orderCard.orderId) }
+                )
+                .environment(\.layoutDirection, contentDirection)
+            }
+
+            ConversationPassageRow(
+                message: model,
+                startsPassage: starts,
+                audioCoordinator: packageAudioCoordinator,
+                actions: actions,
+                animatesEntrance: message.animatesEntrance,
+                isHighlighted: highlightedMessageID == message.id,
+                replyOffset: activeReplyGestureMessageID == message.id ? replyGestureOffset : 0,
+                maximumWidth: maximumBubbleWidth(for: message, availableWidth: width),
+                contentLayoutDirection: contentDirection,
+                documentID: message.id,
+                photo: message.isDeleted ? nil : message.localImage,
+                canReply: message.canReply && !state.isConversationBlocked,
+                isUnsending: state.unsendingMessageIDs.contains(message.id),
+                onEdit: editAction(for: message)
+            )
+        }
         .environment(\.layoutDirection, .leftToRight)
         .padding(.bottom, spacing)
     }
@@ -1211,5 +1234,173 @@ private struct MessagingUnreadHeading: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 12)
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct PPMessagingPendingOrderBanner: View {
+    let card: PPMessagingOrderCard
+    let onSendNow: () -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "bag.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color.ppPrimary)
+                .frame(width: 34, height: 34)
+                .background(Color.ppPrimary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("#\(card.orderNumber) · \(card.formattedTotal)")
+                    .font(.ppBeirutiSemiBold(size: 14, relativeTo: .subheadline))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .lineLimit(1)
+                Text(messagingCopy("support_order_card_attached_hint"))
+                    .font(.ppBeirutiRegular(size: 12, relativeTo: .caption))
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button(action: onSendNow) {
+                Text(messagingCopy("support_order_card_send"))
+                    .font(.ppBeirutiSemiBold(size: 12, relativeTo: .caption))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .frame(height: 30)
+                    .background(Color.ppPrimary, in: Capsule())
+            }
+
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .frame(width: 28, height: 28)
+                    .background(Color.ppSurfaceBorder.opacity(0.45), in: Circle())
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.ppPrimary.opacity(0.28), lineWidth: 1)
+        }
+    }
+}
+
+private struct PPMessagingOrderCardView: View {
+    let card: PPMessagingOrderCard
+    let isOutgoing: Bool
+    let onOpenOrder: () -> Void
+
+    private var itemCountLabel: String {
+        if card.itemCount <= 1 {
+            return messagingCopy("support_order_card_single_item")
+        }
+        return String(format: messagingCopy("support_order_card_items_format"), card.itemCount)
+    }
+
+    var body: some View {
+        HStack {
+            if isOutgoing { Spacer(minLength: 44) }
+
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    if let url = URL(string: card.firstItemImageUrl), !card.firstItemImageUrl.isEmpty {
+                        AsyncImage(url: url) { image in
+                            image.resizable().scaledToFill()
+                        } placeholder: {
+                            orderIconTile
+                        }
+                        .frame(width: 48, height: 48)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    } else {
+                        orderIconTile
+                    }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text("#\(card.orderNumber)")
+                                .font(.ppBeirutiBold(size: 15, relativeTo: .subheadline))
+                                .foregroundStyle(Color.ppTextPrimary)
+                                .lineLimit(1)
+
+                            Text(messagingCopy("support_order_card_badge"))
+                                .font(.ppBeirutiSemiBold(size: 11, relativeTo: .caption2))
+                                .foregroundStyle(Color.ppPrimary)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Color.ppPrimary.opacity(0.12), in: Capsule())
+                        }
+
+                        if !card.firstItemTitle.isEmpty {
+                            Text(card.firstItemTitle)
+                                .font(.ppBeirutiRegular(size: 13, relativeTo: .caption))
+                                .foregroundStyle(Color.ppTextSecondary)
+                                .lineLimit(1)
+                        }
+
+                        HStack(spacing: 6) {
+                            Text(card.formattedTotal)
+                                .font(.ppBeirutiSemiBold(size: 13, relativeTo: .caption))
+                                .foregroundStyle(Color.ppTextPrimary)
+                            Text("·")
+                                .foregroundStyle(Color.ppTextSecondary)
+                            Text(itemCountLabel)
+                                .font(.ppBeirutiRegular(size: 12, relativeTo: .caption2))
+                                .foregroundStyle(Color.ppTextSecondary)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+
+                HStack {
+                    if !card.status.isEmpty {
+                        Text(card.status.replacingOccurrences(of: "_", with: " ").capitalized)
+                            .font(.ppBeirutiSemiBold(size: 12, relativeTo: .caption2))
+                            .foregroundStyle(Color.ppPrimary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 3)
+                            .background(Color.ppPrimary.opacity(0.10), in: Capsule())
+                    }
+
+                    Spacer(minLength: 8)
+
+                    Button(action: onOpenOrder) {
+                        HStack(spacing: 4) {
+                            Text(messagingCopy("support_order_card_open"))
+                                .font(.ppBeirutiSemiBold(size: 12, relativeTo: .caption))
+                            Image(systemName: "chevron.forward")
+                                .font(.system(size: 10, weight: .bold))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .frame(height: 30)
+                        .background(Color.ppPrimary, in: Capsule())
+                    }
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: 296, alignment: .leading)
+            .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Color.ppPrimary.opacity(0.28), lineWidth: 1)
+            }
+
+            if !isOutgoing { Spacer(minLength: 44) }
+        }
+    }
+
+    private var orderIconTile: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.ppPrimary.opacity(0.12))
+                .frame(width: 48, height: 48)
+            Image(systemName: "bag.fill")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Color.ppPrimary)
+        }
     }
 }

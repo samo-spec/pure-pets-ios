@@ -38,6 +38,7 @@ struct PPOrderMissionSheetRoot: View {
                 )
             }
         }
+        .font(PPOrderMissionTypography.body())
         .environment(
             \.layoutDirection,
             store.isRightToLeft ? .rightToLeft : .leftToRight
@@ -58,15 +59,13 @@ private struct PPOrderMissionTimelineSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 0) {
-                    if store.state.timelineLoading &&
-                        store.state.timeline.isEmpty {
+                LazyVStack(spacing: 0) {
+                    if store.state.timelineLoading && store.state.timeline.isEmpty {
                         ProgressView()
                             .tint(accent)
                             .frame(maxWidth: .infinity, minHeight: 120)
                             .accessibilityLabel(PPOrderMissionText("Loading"))
-                    } else if !store.state.timelineErrorMessage.isEmpty &&
-                                store.state.timeline.isEmpty {
+                    } else if !store.state.timelineErrorMessage.isEmpty && store.state.timeline.isEmpty {
                         PPOrderMissionSheetEmptyState(
                             symbol: "wifi.exclamationmark",
                             title: store.state.timelineErrorMessage,
@@ -92,13 +91,14 @@ private struct PPOrderMissionTimelineSheet: View {
                             .padding(.bottom, PPSpace.base)
                         }
                         ForEach(
-                            Array(store.state.timeline.enumerated()),
+                            Array(store.state.timeline.reversed().enumerated()),
                             id: \.element.id
                         ) { index, event in
                             PPOrderMissionTimelineRow(
                                 event: event,
-                                accent: accent,
-                                isLast: index == store.state.timeline.count - 1
+                                accent: index == 0 ? accent : Color.ppTextSecondary,
+                                isLast: index == store.state.timeline.count - 1,
+                                emphasis: index == 0 ? .latest : .full
                             )
                         }
                     }

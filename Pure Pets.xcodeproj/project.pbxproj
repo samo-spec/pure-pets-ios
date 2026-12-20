@@ -486,6 +486,7 @@
 		F281B410301A5AB600040E59 /* HomeComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = F281B409301A5AB600040E59 /* HomeComponents.swift */; };
 		F281B411301A5AB600040E59 /* HomeUniversalCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = F281B40B301A5AB600040E59 /* HomeUniversalCard.swift */; };
 		F281B412301A5AB600040E59 /* HomeRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = F281B400301A5AB600040E59 /* HomeRepository.swift */; };
+		FEEA000F6C5846BFB34DDC11 /* HomeHeroPortraitStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEEA000F6C5846BFB34DDC12 /* HomeHeroPortraitStore.swift */; };
 		F281B413301A5AB600040E59 /* HomeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F281B406301A5AB600040E59 /* HomeStore.swift */; };
 		F281B414301A5AB600040E59 /* PPHomeHostingController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F281B402301A5AB600040E59 /* PPHomeHostingController.swift */; };
 		F281B415301A5AB600040E59 /* HomeRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F281B404301A5AB600040E59 /* HomeRouter.swift */; };
@@ -1838,6 +1839,7 @@
 		F281B3FD301A5AB600040E59 /* PPHomeDataBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PPHomeDataBridge.m; sourceTree = "<group>"; };
 		F281B3FF301A5AB600040E59 /* HomeModelAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeModelAdapter.swift; sourceTree = "<group>"; };
 		F281B400301A5AB600040E59 /* HomeRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeRepository.swift; sourceTree = "<group>"; };
+		FEEA000F6C5846BFB34DDC12 /* HomeHeroPortraitStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeHeroPortraitStore.swift; sourceTree = "<group>"; };
 		F281B402301A5AB600040E59 /* PPHomeHostingController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPHomeHostingController.swift; sourceTree = "<group>"; };
 		F281B404301A5AB600040E59 /* HomeRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeRouter.swift; sourceTree = "<group>"; };
 		F281B406301A5AB600040E59 /* HomeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeStore.swift; sourceTree = "<group>"; };
@@ -4064,6 +4066,7 @@
 			children = (
 				F281B3FF301A5AB600040E59 /* HomeModelAdapter.swift */,
 				F281B400301A5AB600040E59 /* HomeRepository.swift */,
+				FEEA000F6C5846BFB34DDC12 /* HomeHeroPortraitStore.swift */,
 			);
 			path = Data;
 			sourceTree = "<group>";
@@ -5806,6 +5809,7 @@
 				F281B410301A5AB600040E59 /* HomeComponents.swift in Sources */,
 				F281B411301A5AB600040E59 /* HomeUniversalCard.swift in Sources */,
 				F281B412301A5AB600040E59 /* HomeRepository.swift in Sources */,
+				FEEA000F6C5846BFB34DDC11 /* HomeHeroPortraitStore.swift in Sources */,
 				F281B413301A5AB600040E59 /* HomeStore.swift in Sources */,
 				D5A61A10B8144E2FAB31A801 /* HomeScopedShelfCache.swift in Sources */,
 				F281B414301A5AB600040E59 /* PPHomeHostingController.swift in Sources */,

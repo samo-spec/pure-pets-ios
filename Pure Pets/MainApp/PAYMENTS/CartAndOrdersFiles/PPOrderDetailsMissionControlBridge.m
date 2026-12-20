@@ -2292,8 +2292,33 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
         [UserManager showPromptOnTopController];
         return;
     }
+    NSString *orderID = PPMissionSafeString(self.order.orderId);
+    NSMutableDictionary<NSString *, id> *preview = [NSMutableDictionary dictionary];
+    if (orderID.length > 0) {
+        preview[@"orderId"] = orderID;
+        preview[@"orderNumber"] = PPMissionSafeString(self.order.orderNumber).length > 0
+            ? PPMissionSafeString(self.order.orderNumber)
+            : orderID;
+        preview[@"status"] = PPMissionSafeString(self.order.rawStatus);
+        preview[@"deliveryStatus"] = PPMissionSafeString(self.order.deliveryStatus);
+        preview[@"totalAmount"] = @(self.order.totalAmount > 0 ? self.order.totalAmount : self.order.amount);
+        preview[@"currency"] = PPMissionSafeString(self.order.currency).length > 0
+            ? PPMissionSafeString(self.order.currency)
+            : @"QAR";
+        preview[@"itemCount"] = @(self.order.items.count);
+        id firstItem = self.order.items.firstObject;
+        if ([firstItem isKindOfClass:NSDictionary.class]) {
+            NSDictionary *itemDict = (NSDictionary *)firstItem;
+            NSString *title = PPMissionSafeString(itemDict[@"name"] ?: itemDict[@"title"] ?: itemDict[@"productName"]);
+            if (title.length > 0) preview[@"firstItemTitle"] = title;
+            NSString *image = PPMissionSafeString(itemDict[@"imageUrl"] ?: itemDict[@"image"] ?: itemDict[@"thumbnailUrl"]);
+            if (image.length > 0) preview[@"firstItemImageUrl"] = image;
+        }
+    }
     [ChManager.sharedManager openSupportChatFromController:viewController
-                                      initialInquiryDraft:initialInquiry ?: @""];
+                                       initialInquiryDraft:initialInquiry ?: @""
+                                           attachedOrderID:orderID.length > 0 ? orderID : nil
+                                              orderPreview:preview.count > 0 ? preview : nil];
 }
 
 @end

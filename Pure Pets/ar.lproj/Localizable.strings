@@ -5049,6 +5049,7 @@
 "home_marketing_stage_next" = "العرض التالي";
 "home_marketing_stage_previous" = "العرض السابق";
 "home_ecosystem_launcher_title" = "استكشف بيور بتس";
+"home_ecosystem_shop" = "تسوق";
 "home_ecosystem_launcher_subtitle" = "وجهاتك الأساسية";
 "home_launcher_domain_provisions" = "مستلزمات وعناية";
 "home_launcher_domain_provisions_hint" = "عرض أقسام الطعام، التسوق، والخدمات البيطرية";
@@ -5620,6 +5621,21 @@
 "pet_folio_retained_error" = "تعذّر تحديث الملفات. آخر ملفاتك المحمّلة ما زالت معروضة.";
 "pet_folio_edit_hint" = "يفتح تفاصيل الحيوان الأليف وسجل تطعيماته";
 "pet_folio_more_records_format" = "%ld إضافية في الملف";
+"pet_folio_recorded_past_date" = "تاريخ مسجّل سابق";
+"pet_index_add" = "إضافة";
+"pet_index_open" = "فتح السجل";
+"pet_index_open_format" = "فتح سجل %@";
+"pet_index_edit_vaccines" = "تعديل التطعيمات";
+"pet_index_past" = "موعد سابق";
+"pet_index_next" = "الموعد القادم";
+"pet_index_undated" = "بدون موعد";
+"pet_index_reminder_scope" = "لكل حيواناتك الأليفة";
+"pet_index_first_title" = "أضف حيوانك الأول";
+"pet_index_first_detail" = "ابدأ بالاسم والنوع، ثم أضف التطعيمات في أي وقت.";
+"pet_index_loading" = "جارٍ تحميل الملفات";
+"pet_index_dog" = "كلب";
+"pet_index_cat" = "قطة";
+"pet_index_bird" = "طائر";
 
 /* Messaging page and sticker stage */
 "chat_passage_you" = "أنت";
@@ -7164,3 +7180,24 @@
 "order_review_pending" = "بانتظار رد المبلغ";
 "order_review_refunded" = "تم رد المبلغ";
 "order_review_refund_check" = "يلزم متابعة رد المبلغ";
+
+/* Support Phase 2 — Structured Order Card inside Chat */
+"support_order_card_badge" = "طلب مرتبط";
+"support_order_card_open" = "عرض الطلب";
+"support_order_card_send" = "إرسال البطاقة";
+"support_order_card_attached_hint" = "سيتم إرفاق تفاصيل الطلب مع رسالتك";
+"support_order_card_items_format" = "%ld أصناف";
+"support_order_card_single_item" = "صنف واحد";
+
+/* Order details */
+"order_neighbourhood_delivery" = "التوصيل";
+"order_neighbourhood_summary" = "الملخص";
+"order_neighbourhood_help" = "المساعدة";
+"order_neighbourhood_store" = "المتجر";
+"order_neighbourhood_home" = "المنزل";
+"order_neighbourhood_updated" = "آخر تحديث ⁨%@⁩";
+"order_neighbourhood_parcels" = "عرض تفاصيل الشحنات";
+"order_neighbourhood_actions" = "المساعدة بشأن الطلب";
+"order_neighbourhood_saved_history" = "عرض السجل المحفوظ";
+"order_neighbourhood_expand_map" = "تكبير خريطة التوصيل";
+"order_neighbourhood_collapse_map" = "تصغير خريطة التوصيل";

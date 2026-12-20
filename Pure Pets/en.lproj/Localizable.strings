@@ -5065,6 +5065,7 @@
 "home_marketing_stage_next" = "Next story";
 "home_marketing_stage_previous" = "Previous story";
 "home_ecosystem_launcher_title" = "Explore Pure Pets";
+"home_ecosystem_shop" = "Shop";
 "home_ecosystem_launcher_subtitle" = "Your main destinations";
 "home_launcher_domain_provisions" = "Provisions & Care";
 "home_launcher_domain_provisions_hint" = "Show food, shopping, and veterinary care";
@@ -5636,6 +5637,21 @@
 "pet_folio_retained_error" = "Couldn’t refresh. Your last loaded profiles are still here.";
 "pet_folio_edit_hint" = "Opens pet details and vaccination records";
 "pet_folio_more_records_format" = "%ld more in profile";
+"pet_folio_recorded_past_date" = "Past recorded date";
+"pet_index_add" = "Add";
+"pet_index_open" = "Open record";
+"pet_index_open_format" = "Open record for %@";
+"pet_index_edit_vaccines" = "Edit vaccinations";
+"pet_index_past" = "Past date";
+"pet_index_next" = "Next date";
+"pet_index_undated" = "Undated";
+"pet_index_reminder_scope" = "For all your pets";
+"pet_index_first_title" = "Add your first pet";
+"pet_index_first_detail" = "Start with a name and species. Add vaccination records whenever you’re ready.";
+"pet_index_loading" = "Loading profiles";
+"pet_index_dog" = "Dog";
+"pet_index_cat" = "Cat";
+"pet_index_bird" = "Bird";
 
 /* Messaging page and sticker stage */
 "chat_passage_you" = "You";
@@ -7179,3 +7195,24 @@
 "order_review_pending" = "Refund pending";
 "order_review_refunded" = "Refunded";
 "order_review_refund_check" = "Refund needs follow-up";
+
+/* Support Phase 2 — Structured Order Card inside Chat */
+"support_order_card_badge" = "Linked Order";
+"support_order_card_open" = "View Order";
+"support_order_card_send" = "Send Card";
+"support_order_card_attached_hint" = "Order details will be attached to your message";
+"support_order_card_items_format" = "%ld items";
+"support_order_card_single_item" = "1 item";
+
+/* Order details */
+"order_neighbourhood_delivery" = "Delivery";
+"order_neighbourhood_summary" = "Summary";
+"order_neighbourhood_help" = "Help";
+"order_neighbourhood_store" = "Store";
+"order_neighbourhood_home" = "Home";
+"order_neighbourhood_updated" = "Updated %@";
+"order_neighbourhood_parcels" = "View delivery groups";
+"order_neighbourhood_actions" = "Order support";
+"order_neighbourhood_saved_history" = "View saved history";
+"order_neighbourhood_expand_map" = "Enlarge delivery map";
+"order_neighbourhood_collapse_map" = "Reduce delivery map";

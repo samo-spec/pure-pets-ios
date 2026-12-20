@@ -827,15 +827,16 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     self.headerEyebrowLabel = eyebrowLabel;
     eyebrowLabel.hidden = YES;
 
+    const CGFloat avatarDiameter = 72.0;
+    const CGFloat haloDiameter = avatarDiameter + 2.0 * PPSpaceSM;
     UIView *avatarHalo = [[UIView alloc] init];
     avatarHalo.translatesAutoresizingMaskIntoConstraints = NO;
     avatarHalo.backgroundColor = [[self pp_brandColor] colorWithAlphaComponent:0.10];
-    avatarHalo.layer.cornerRadius = 38.0;
+    avatarHalo.layer.cornerRadius = haloDiameter * 0.5;
     [avatarHalo pp_setShadowColor:[[self pp_brandColor] colorWithAlphaComponent:0.26]];
     avatarHalo.layer.shadowOpacity = 0.0;
     avatarHalo.layer.shadowRadius = 28.0;
     avatarHalo.layer.shadowOffset = CGSizeMake(0.0, 14.0);
-    [cardView addSubview:avatarHalo];
 
     self.avatarPlaceholderImage = [PPModernAvatarRenderer avatarImageForName:self.draftUserName ?: self.editingUser.UserName size:96.0];
     UIImageView *avatarView = [[UIImageView alloc] initWithImage:self.avatarPlaceholderImage];
@@ -843,7 +844,7 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     avatarView.userInteractionEnabled = YES;
     avatarView.contentMode = UIViewContentModeScaleAspectFill;
     avatarView.clipsToBounds = YES;
-    avatarView.layer.cornerRadius = 31.0;
+    avatarView.layer.cornerRadius = avatarDiameter * 0.5;
     avatarView.layer.borderWidth = 3.0;
     [avatarView pp_setBorderColor:[[UIColor whiteColor] colorWithAlphaComponent:0.62]];
     [avatarHalo addSubview:avatarView];
@@ -858,11 +859,10 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     [editBadge setImage:[[UIImage systemImageNamed:@"camera.fill" withConfiguration:cameraConfig] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate] forState:UIControlStateNormal];
     editBadge.tintColor = UIColor.whiteColor;
     editBadge.backgroundColor = [self pp_brandColor];
-    editBadge.layer.cornerRadius = 22.0;
+    editBadge.layer.cornerRadius = PPTouchTargetMin * 0.5;
     editBadge.layer.borderWidth = 2.5;
     editBadge.accessibilityLabel = kLang(@"Add_Photo");
     [editBadge addTarget:self action:@selector(didTapAddPhoto) forControlEvents:UIControlEventTouchUpInside];
-    [avatarHalo addSubview:editBadge];
     self.addPhotoBtn = editBadge;
 
     UILabel *titleLabel = [[UILabel alloc] init];
@@ -871,19 +871,33 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     titleLabel.adjustsFontForContentSizeCategory = YES;
     titleLabel.accessibilityTraits |= UIAccessibilityTraitHeader;
     titleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
-    titleLabel.textAlignment = NSTextAlignmentCenter;
+    titleLabel.textAlignment = PPCompleteProfileCurrentTextAlignment();
     titleLabel.numberOfLines = 0;
-    [cardView addSubview:titleLabel];
     self.headerTitleLabel = titleLabel;
 
     UILabel *handleLabel = [[UILabel alloc] init];
     handleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    handleLabel.font = [GM MidFontWithSize:14.0] ?: [UIFont systemFontOfSize:14.0 weight:UIFontWeightSemibold];
+    UIFont *handleFont = [GM MidFontWithSize:14.0] ?: [UIFont systemFontOfSize:14.0 weight:UIFontWeightSemibold];
+    handleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline] scaledFontForFont:handleFont];
+    handleLabel.adjustsFontForContentSizeCategory = YES;
     handleLabel.textColor = UIColor.secondaryLabelColor;
-    handleLabel.textAlignment = NSTextAlignmentCenter;
-    handleLabel.numberOfLines = 1;
-    [cardView addSubview:handleLabel];
+    handleLabel.textAlignment = PPCompleteProfileCurrentTextAlignment();
+    handleLabel.numberOfLines = 0;
     self.headerHandleLabel = handleLabel;
+
+    UIStackView *identityLabels = [[UIStackView alloc] initWithArrangedSubviews:@[titleLabel, handleLabel]];
+    identityLabels.axis = UILayoutConstraintAxisVertical;
+    identityLabels.spacing = PPSpaceXXS;
+
+    UIStackView *identityRow = [[UIStackView alloc] initWithArrangedSubviews:@[avatarHalo, identityLabels]];
+    identityRow.translatesAutoresizingMaskIntoConstraints = NO;
+    identityRow.semanticContentAttribute = PPCompleteProfileCurrentSemanticAttribute();
+    identityRow.axis = UILayoutConstraintAxisHorizontal;
+    identityRow.alignment = UIStackViewAlignmentCenter;
+    identityRow.spacing = PPSpaceLG;
+    [cardView addSubview:identityRow];
+    // Keep the full camera target tappable where it extends past the halo.
+    [cardView addSubview:editBadge];
 
     UILabel *subtitleLabel = [[UILabel alloc] init];
     subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
@@ -952,38 +966,31 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
         [eyebrowLabel.widthAnchor constraintEqualToConstant:0.0],
         [eyebrowLabel.heightAnchor constraintEqualToConstant:0.0],
 
-        [avatarHalo.centerXAnchor constraintEqualToAnchor:cardView.centerXAnchor],
-        [avatarHalo.topAnchor constraintEqualToAnchor:cardView.topAnchor constant:PPSpaceSM],
-        [avatarHalo.widthAnchor constraintEqualToConstant:76.0],
-        [avatarHalo.heightAnchor constraintEqualToConstant:76.0],
-        [avatarHalo.bottomAnchor constraintLessThanOrEqualToAnchor:cardView.bottomAnchor constant:-16.0],
+        [identityRow.topAnchor constraintEqualToAnchor:cardView.topAnchor constant:PPSpaceSM],
+        [identityRow.leadingAnchor constraintEqualToAnchor:cardView.leadingAnchor constant:PPSpaceBase],
+        [identityRow.trailingAnchor constraintEqualToAnchor:cardView.trailingAnchor constant:-PPSpaceBase],
+        [avatarHalo.widthAnchor constraintEqualToConstant:haloDiameter],
+        [avatarHalo.heightAnchor constraintEqualToConstant:haloDiameter],
         [avatarView.centerXAnchor constraintEqualToAnchor:avatarHalo.centerXAnchor],
         [avatarView.centerYAnchor constraintEqualToAnchor:avatarHalo.centerYAnchor],
-        [avatarView.widthAnchor constraintEqualToConstant:62.0],
-        [avatarView.heightAnchor constraintEqualToConstant:62.0],
-        [editBadge.widthAnchor constraintEqualToConstant:44.0],
-        [editBadge.heightAnchor constraintEqualToConstant:44.0],
-        [editBadge.trailingAnchor constraintEqualToAnchor:avatarHalo.trailingAnchor constant:8.0],
-        [editBadge.bottomAnchor constraintEqualToAnchor:avatarHalo.bottomAnchor constant:4.0],
+        [avatarView.widthAnchor constraintEqualToConstant:avatarDiameter],
+        [avatarView.heightAnchor constraintEqualToConstant:avatarDiameter],
+        [editBadge.widthAnchor constraintEqualToConstant:PPTouchTargetMin],
+        [editBadge.heightAnchor constraintEqualToConstant:PPTouchTargetMin],
+        [editBadge.trailingAnchor constraintEqualToAnchor:avatarHalo.trailingAnchor constant:PPSpaceSM],
+        [editBadge.bottomAnchor constraintEqualToAnchor:avatarHalo.bottomAnchor constant:PPSpaceXS],
 
-        [titleLabel.topAnchor constraintEqualToAnchor:avatarHalo.bottomAnchor constant:PPSpaceBase],
-        [titleLabel.leadingAnchor constraintEqualToAnchor:cardView.leadingAnchor constant:16.0],
-        [titleLabel.trailingAnchor constraintEqualToAnchor:cardView.trailingAnchor constant:-16.0],
-        [handleLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:2.0],
-        [handleLabel.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
-        [handleLabel.trailingAnchor constraintEqualToAnchor:titleLabel.trailingAnchor],
         [subtitleLabel.topAnchor constraintEqualToAnchor:handleLabel.bottomAnchor],
         [subtitleLabel.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
         [subtitleLabel.trailingAnchor constraintEqualToAnchor:titleLabel.trailingAnchor],
         [subtitleLabel.heightAnchor constraintEqualToConstant:0.0],
 
-        [progressPill.topAnchor constraintEqualToAnchor:handleLabel.bottomAnchor constant:8.0],
+        [progressPill.topAnchor constraintEqualToAnchor:identityRow.bottomAnchor constant:PPSpaceMD],
         [progressPill.centerXAnchor constraintEqualToAnchor:cardView.centerXAnchor],
-        [progressPill.leadingAnchor constraintGreaterThanOrEqualToAnchor:titleLabel.leadingAnchor],
-        [progressPill.trailingAnchor constraintLessThanOrEqualToAnchor:titleLabel.trailingAnchor],
+        [progressPill.leadingAnchor constraintGreaterThanOrEqualToAnchor:identityRow.leadingAnchor],
+        [progressPill.trailingAnchor constraintLessThanOrEqualToAnchor:identityRow.trailingAnchor],
         [progressPill.heightAnchor constraintGreaterThanOrEqualToConstant:30.0],
         [identityProgress.topAnchor constraintEqualToAnchor:progressPill.bottomAnchor constant:12.0],
-        [identityProgress.topAnchor constraintGreaterThanOrEqualToAnchor:avatarHalo.bottomAnchor constant:12.0],
         [identityProgress.leadingAnchor constraintEqualToAnchor:cardView.leadingAnchor constant:16.0],
         [identityProgress.trailingAnchor constraintEqualToAnchor:cardView.trailingAnchor constant:-16.0],
         [identityProgress.heightAnchor constraintEqualToConstant:4.0],
@@ -1073,6 +1080,8 @@ static NSTextAlignment PPCompleteProfileCurrentTextAlignment(void)
     self.headerHandleLabel.textAlignment = PPCompleteProfileCurrentTextAlignment();
     self.headerSubtitleLabel.textAlignment = PPCompleteProfileCurrentTextAlignment();
     [self pp_refreshAvatarImageView];
+    // Refit the table header on the next layout pass if the name or handle wraps.
+    [self.view setNeedsLayout];
 }
 
 - (void)pp_refreshAvatarImageView

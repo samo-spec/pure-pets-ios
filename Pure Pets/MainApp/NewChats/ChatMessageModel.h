@@ -33,6 +33,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSString *outgoingSupportTopic;
 @property (nonatomic, assign) BOOL continuesSupportTopic;
 
+/// Optional, server-verified structured order attachment on support messages.
+@property (nonatomic, copy, nullable) NSDictionary<NSString *, id> *orderCard;
+@property (nonatomic, copy, nullable) NSString *outgoingAttachedOrderID;
+
 // Nova Product integration
 @property (nonatomic, copy, nullable) NSArray<PetAccessory *> *novaProducts;
 @property (nonatomic, copy, nullable) NSArray<NSDictionary<NSString *, id> *> *novaOptions;
