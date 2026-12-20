@@ -32,28 +32,59 @@ class HomeRefinements(unittest.TestCase):
             for key in ("home_discovery_no_preview", "home_shelf_pet_picks_format",
                         "home_shelf_new_arrivals", "home_context_browsing_all"):
                 self.assertEqual(strings.count(f'"{key}"'), 1)
+    def test_suitability_and_options_share_a_fact_row(self):
+        facts = DIRECT.split("private var commerceFactItems:", 1)[1].split("private var commerceFactsRegion:", 1)[0]
+        self.assertIn("boundHomeFacts?.compatibility", facts)
+        self.assertIn("store.model.variantInfoText", facts)
+        self.assertEqual(facts.count("discoveryFact("), 2)
+        self.assertIn('symbol: "pawprint"', facts)
+        self.assertEqual(facts.count("maximumLines: 2"), 2)
+        row = DIRECT.split("struct PPUniversalDiscoveryFact: View {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("dynamicTypeSize.isAccessibilitySize ? nil : maximumLines", row)
+        self.assertIn(".firstTextBaseline", row)
+        self.assertIn(".accessibilityHidden(true)", row)
+        legacy = CARD.split("private var availability: some View", 1)[1].split("private var actionHeight", 1)[0]
+        self.assertEqual(legacy.count("PPUniversalDiscoveryFact("), 2)
+        self.assertIn('symbol: "pawprint"', legacy)
+
     def test_media_is_home_only_and_bounded(self):
-        self.assertIn("fixedMediaHeight: isHomeFeedShelf ? homeMediaHeight + homeMediaCredit : nil", DIRECT)
+        self.assertIn("fixedMediaHeight: (isHomeFeedShelf || store.isNovaPresentation) ? homeMediaHeight + homeMediaCredit : nil", DIRECT)
+        self.assertIn("guard allowsAdaptiveHomeMedia else { return 0 }", DIRECT)
         self.assertIn("isHomeFeedShelf && !isMeasuring && !isAdsMode", DIRECT)
-        self.assertIn("!dynamicTypeSize.isAccessibilitySize", DIRECT)
-        self.assertIn("body - ownBody", CARD)
+        self.assertIn("guard usesProductMedia, !dynamicTypeSize.isAccessibilitySize", CARD)
         self.assertIn("heights[region].map { max(0, $0 - mediaCredit) }", CARD)
+        for source in (DIRECT, CARD):
+            self.assertIn("!dynamicTypeSize.isAccessibilitySize", source)
+            self.assertIn("HomeProductMediaCredit.resolve(", source)
+            self.assertIn("[.commerceBody]", source)
+            self.assertIn("alignment: .bottomLeading", source.split(".homeProductInformationRegion(.commerceBody", 1)[1].split("onMeasure:", 1)[0])
+
     def test_media_credit_executes_real_production_policy(self):
         policy = CARD.split("enum HomeProductMediaCredit {", 1)[1].split("/// Loaded product rails", 1)[0]
         swift = "import Foundation\n enum HomeProductMediaCredit {" + policy + r'''
-func credit(_ title: CGFloat, _ maxTitle: CGFloat?, _ body: CGFloat?, _ own: CGFloat, _ line: CGFloat = 20) -> CGFloat {
-    HomeProductMediaCredit.resolve(title: title, maximum: maxTitle, body: body, ownBody: own, oneLine: line)
+func credit(_ body: CGFloat?, _ own: CGFloat, _ photo: CGFloat = 134) -> CGFloat {
+    HomeProductMediaCredit.resolve(body: body, ownBody: own, mediaHeight: photo)
 }
-precondition(credit(20, 40, 100, 80) == 20)
-precondition(credit(20, 60, 120, 80) == 20)
-precondition(credit(20, 40, 100, 94) == 6)
-precondition(credit(20, 40, 100, 100) == 0)
-precondition(credit(40, 40, 100, 80) == 0)
-precondition(credit(0, 40, 100, 80) == 0)
-precondition(credit(20, nil, 100, 80) == 0)
-precondition(credit(20, 40, 100, 0) == 0)
-precondition(credit(20, 40, 100, 80) + (100-credit(20,40,100,80)) == 100)
-print("Nine media credit cases passed")
+// Same title with a missing fact, shorter title, both differences, and a tall outlier.
+precondition(credit(108, 80) == 28)
+precondition(credit(108, 88) == 20)
+precondition(credit(108, 60) == 48)
+precondition(credit(180, 60) == 67)
+precondition(credit(108, 108) == 0 && credit(108, 120) == 0)
+precondition(credit(nil, 80) == 0 && credit(108, 0) == 0)
+precondition(credit(.infinity, 80) == 0 && credit(108, .nan) == 0)
+precondition(credit(108, 80, 0) == 0 && credit(108, 80, .infinity) == 0)
+// Re-measuring the same shelf, then removing its tallest item, never adds height.
+for bodies: [CGFloat] in [[60, 80, 88, 108], [60, 80, 88], [60, 60], [60, 180]] {
+    let tallest = bodies.max()!
+    for own in bodies {
+        let growth = credit(tallest, own)
+        let reserved = max(own, tallest - growth)
+        precondition(134 + growth + reserved == 134 + tallest)
+        if tallest - own <= 67 { precondition(reserved == own) }
+    }
+}
+print("Mixed product rows, resizing, growth limit and invalid measurements passed")
 '''
         proc = subprocess.run(["xcrun", "swift", "-"], input=swift, text=True, capture_output=True, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stderr)

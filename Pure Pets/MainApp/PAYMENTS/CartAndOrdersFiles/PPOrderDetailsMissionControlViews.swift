@@ -274,12 +274,12 @@ struct PPOrderDetailsMissionControlScreen: View {
     @ViewBuilder
     private func orderContainers(scroll: ScrollViewProxy, viewportHeight: CGFloat) -> some View {
         if usesColumns {
-            orderConnectivityNotice
             HStack(alignment: .top, spacing: PPSpace.xl) {
                 VStack(spacing: PPSpace.lg) {
                     VStack(spacing: PPSpace.base) {
                         hero
                         primaryOrderButton
+                        orderConnectivityNotice
                     }
                     if store.state.isDeliveryOtpActive {
                         deliveryOtpCard
@@ -301,10 +301,7 @@ struct PPOrderDetailsMissionControlScreen: View {
             }
         } else {
             VStack(spacing: -SheetLayout.overlap) {
-                VStack(spacing: PPSpace.base) {
-                    orderConnectivityNotice
-                    hero
-                }
+                hero
                 .visualEffect { overview, geometry in
                     // Pin the overview behind the sheet without publishing scroll offsets.
                     // Oversized text can scroll its excess height into view before pinning.
@@ -319,6 +316,7 @@ struct PPOrderDetailsMissionControlScreen: View {
                     sheetHandle(scroll: scroll)
                     VStack(spacing: PPSpace.lg) {
                         primaryOrderButton
+                        orderConnectivityNotice
                         if store.state.isDeliveryOtpActive {
                             deliveryOtpCard
                         }
@@ -450,9 +448,7 @@ struct PPOrderDetailsMissionControlScreen: View {
                 store.handle(action)
             } label: {
                 Label(
-                    action.kind == "track" && store.state.isOffline
-                        ? PPOrderMissionText("order_neighbourhood_saved_history")
-                        : action.v6Title,
+                    action.v6Title,
                     systemImage: action.kind == "track"
                         ? "point.topleft.down.to.point.bottomright.curvepath" : action.v6Symbol
                 )
@@ -1245,6 +1241,10 @@ private struct PPOrderNeighbourhood: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
+    @State private var isVisible = false
 
     private enum Stop: Equatable {
         case store, awaitingPickup, collected, onTheWay, home, unavailable
@@ -1270,7 +1270,7 @@ private struct PPOrderNeighbourhood: View {
     }
 
     private var stop: Stop {
-        guard !hasSeparateDeliveries, !state.isOffline, state.errorMessage.isEmpty,
+        guard !hasSeparateDeliveries, state.errorMessage.isEmpty,
             state.fulfillmentErrorMessage.isEmpty
         else { return .unavailable }
         switch state.statusKey {
@@ -1287,7 +1287,7 @@ private struct PPOrderNeighbourhood: View {
     var body: some View {
         VStack(spacing: PPSpace.xs) {
             GeometryReader { proxy in
-                street(size: proxy.size, rtl: direction == .rightToLeft)
+                visibleStreet(size: proxy.size, rtl: direction == .rightToLeft)
                     .environment(\.layoutDirection, .leftToRight)
             }
             .aspectRatio(2.45, contentMode: .fit)
@@ -1306,6 +1306,25 @@ private struct PPOrderNeighbourhood: View {
         }
         .frame(maxWidth: 450)
         .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func visibleStreet(size: CGSize, rtl: Bool) -> some View {
+        if #available(iOS 18.0, *) {
+            street(size: size, rtl: rtl)
+                .onScrollVisibilityChange(threshold: 0.5) { isVisible = $0 }
+                .onDisappear { isVisible = false }
+        } else {
+            street(size: size, rtl: rtl)
+                .onAppear { isVisible = true }
+                .onDisappear { isVisible = false }
+        }
+    }
+
+    private var statusPulseAllowed: Bool {
+        isVisible && scenePhase == .active && !reduceMotion &&
+            !voiceOverEnabled && !switchControlEnabled &&
+            !state.isOffline && stop != .unavailable
     }
 
     private func street(size: CGSize, rtl: Bool) -> some View {
@@ -1339,12 +1358,16 @@ private struct PPOrderNeighbourhood: View {
                 miniature(.topTrailing, side: width * 0.21)
                     .scaleEffect(x: rtl ? 1 : -1, y: 1)
                     .offset(x: sign * width * (position - 0.5), y: -height * 0.01)
-                    .animation(movement, value: position)
+                    .animation(movement, value: state.statusRevision)
             }
-            marker(stage: stage, sky: sky)
-                .offset(x: sign * width * (stage.marker - 0.5), y: 36 - height)
-                .animation(movement, value: stage)
-                .id(stage == .unavailable)
+            ZStack {
+                if statusPulseAllowed {
+                    PPOrderStatusPulse(color: accent)
+                }
+                marker(stage: stage, sky: sky)
+            }
+            .offset(x: sign * width * (stage.marker - 0.5), y: 36 - height)
+            .animation(movement, value: state.statusRevision)
         }
         .frame(width: width, height: height, alignment: .bottom)
     }
@@ -1372,6 +1395,26 @@ private struct PPOrderNeighbourhood: View {
         }
         .frame(width: 34, height: 34)
         .background(Circle().fill(sky).padding(-3))
+    }
+}
+
+// Rendering is scoped to the visible marker. The marker itself stays stationary.
+private struct PPOrderStatusPulse: View {
+    let color: Color
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+            let elapsed = context.date.timeIntervalSinceReferenceDate
+            let phase = elapsed.truncatingRemainder(dividingBy: 1.8) / 1.8
+            let expansion = 1 - (1 - phase) * (1 - phase)
+            let opacity = 0.28 * sin(.pi * phase)
+            Circle()
+                .strokeBorder(color.opacity(opacity), lineWidth: 2)
+                .frame(width: 35 + 13 * expansion, height: 35 + 13 * expansion)
+        }
+        .frame(width: 34, height: 34)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

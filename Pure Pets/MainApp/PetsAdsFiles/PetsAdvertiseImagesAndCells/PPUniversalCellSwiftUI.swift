@@ -110,6 +110,32 @@ struct PPUniversalMediaMeasurementBadge: View {
     }
 }
 
+/// Compact metadata shared by the current and iOS 15 Home renderers.
+@available(iOS 15.0, *)
+struct PPUniversalDiscoveryFact: View {
+    let text: String
+    let symbol: String
+    var iconColor: Color = .ppTextTertiary
+    var compact = true
+    var maximumLines = 2
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Image(systemName: symbol)
+                .font(.system(size: compact ? 10.5 : 11, weight: .semibold))
+                .foregroundStyle(iconColor)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.custom("Beiruti-Medium", size: compact ? 11.5 : 13, relativeTo: .footnote))
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : maximumLines)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// AXIOM OMEGA Direction F — Cohesive Value Bar stock availability badge.
 /// Uses the same 7pt continuous squircle dialect as PPUniversalMediaMeasurementBadge,
 /// distinct semantic symbols (never color-only), and verified >= 6.3:1 ink/wash contrast
@@ -3477,8 +3503,6 @@ private struct PPUniversalCardRenderer: View {
     }
 
     @Environment(\.homeProductInformationRegions) private var homeInformationRegions
-    @ScaledMetric(relativeTo: .headline) private var adaptiveHomeTitleLine: CGFloat = 20
-    @State private var measuredHomeTitleHeight: CGFloat = 0
     @State private var measuredHomeBodyHeight: CGFloat = 0
     @ScaledMetric(relativeTo: .headline) private var homeTitleMinimumHeight: CGFloat = 26
     @ScaledMetric(relativeTo: .caption) private var discoveryNoticeMinimumHeight: CGFloat = 32
@@ -4026,17 +4050,16 @@ private struct PPUniversalCardRenderer: View {
 
     private var homeMediaCredit: CGFloat {
         guard allowsAdaptiveHomeMedia else { return 0 }
-        return HomeProductMediaCredit.resolve(title: measuredHomeTitleHeight,
-            maximum: homeInformationRegions[.title], body: homeInformationRegions[.commerceBody],
-            ownBody: measuredHomeBodyHeight, oneLine: adaptiveHomeTitleLine)
+        return HomeProductMediaCredit.resolve(
+            body: homeInformationRegions[.commerceBody],
+            ownBody: measuredHomeBodyHeight,
+            mediaHeight: homeMediaHeight
+        )
     }
 
     private var commerceIdentity: some View {
         VStack(alignment: .leading, spacing: 2) {
             discoveryTitle
-                .homeProductTitleMeasurement(enabled: allowsAdaptiveHomeMedia) {
-                    if measuredHomeTitleHeight != $0 { measuredHomeTitleHeight = $0 }
-                }
             if store.isNovaPresentation {
                 if let description = novaDescriptionText {
                     novaCardDescriptionText(description)
@@ -4067,7 +4090,7 @@ private struct PPUniversalCardRenderer: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             )
             .homeProductInformationRegion(.commerceBody, enabled: isHomeFeedShelf && !isMeasuring,
-                                          mediaCredit: homeMediaCredit,
+                                          mediaCredit: homeMediaCredit, alignment: .bottomLeading,
                                           onMeasure: { if measuredHomeBodyHeight != $0 { measuredHomeBodyHeight = $0 } })
 
             if showsAction && showsBottomCTA && !store.isContextFocused {
@@ -4121,10 +4144,12 @@ private struct PPUniversalCardRenderer: View {
     @ViewBuilder
     private var commerceFactItems: some View {
         if let note = boundHomeFacts?.compatibility {
-            Text(verbatim: note)
-                .font(HomeFont.subheadline())
-                .foregroundStyle(Color.ppTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+            discoveryFact(
+                note,
+                symbol: "pawprint",
+                color: store.palette.secondaryInk,
+                maximumLines: 2
+            )
         }
         if let variant = discoveryText(store.model.variantInfoText) {
             discoveryFact(
@@ -4486,19 +4511,11 @@ private struct PPUniversalCardRenderer: View {
         color: Color,
         maximumLines: Int = 1
     ) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Image(systemName: symbol)
-                .font(.system(size: store.isHomePresentation ? 10.5 : 11, weight: .semibold))
-                .foregroundStyle(color)
-                .accessibilityHidden(true)
-            Text(text)
-                .font(.custom("Beiruti-Medium", size: store.isHomePresentation ? 11.5 : 13, relativeTo: .footnote))
-                .foregroundStyle(discoverySecondaryInk)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : maximumLines)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityElement(children: .combine)
+        PPUniversalDiscoveryFact(
+            text: text, symbol: symbol, iconColor: color,
+            compact: store.isHomePresentation, maximumLines: maximumLines
+        )
+        .foregroundStyle(discoverySecondaryInk)
     }
 
     private var discoverySecondaryInk: Color {

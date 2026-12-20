@@ -87,7 +87,6 @@ private struct HomeProductInformationHeightEnvironmentKey: EnvironmentKey {
 }
 
 enum HomeProductInformationRegion: Hashable {
-    case title
     case identity
     case metadata
     case commerceBody
@@ -249,29 +248,12 @@ extension View {
     }
 
     func homeProductInformationRegion(_ region: HomeProductInformationRegion, enabled: Bool,
-                                      mediaCredit: CGFloat = 0,
+                                      mediaCredit: CGFloat = 0, alignment: Alignment = .topLeading,
                                       onMeasure: ((CGFloat) -> Void)? = nil) -> some View {
-        modifier(HomeProductInformationRegionModifier(region: region, enabled: enabled, mediaCredit: mediaCredit, onMeasure: onMeasure))
-    }
-
-    @ViewBuilder
-    func homeProductTitleMeasurement(enabled: Bool, onMeasure: @escaping (CGFloat) -> Void) -> some View {
-        if enabled {
-            self.fixedSize(horizontal: false, vertical: true)
-                .background {
-                    GeometryReader { bounds in
-                        Color.clear.preference(key: HomeProductInformationRegionsKey.self,
-                                               value: [.title: bounds.size.height])
-                    }
-                }
-                .onPreferenceChange(HomeProductInformationRegionsKey.self) { values in
-                    if let height = values[.title], height.isFinite, height > 0 {
-                        onMeasure(ceil(height))
-                    }
-                }
-        } else {
-            self
-        }
+        modifier(HomeProductInformationRegionModifier(
+            region: region, enabled: enabled, mediaCredit: mediaCredit,
+            alignment: alignment, onMeasure: onMeasure
+        ))
     }
 
     @ViewBuilder
@@ -299,6 +281,7 @@ private struct HomeProductInformationRegionModifier: ViewModifier {
     let region: HomeProductInformationRegion
     let enabled: Bool
     let mediaCredit: CGFloat
+    let alignment: Alignment
     let onMeasure: ((CGFloat) -> Void)?
     @Environment(\.homeProductInformationRegions) private var heights
 
@@ -320,26 +303,25 @@ private struct HomeProductInformationRegionModifier: ViewModifier {
                         onMeasure?(ceil(height))
                     }
                 }
-                .frame(minHeight: heights[region].map { max(0, $0 - mediaCredit) }, alignment: .topLeading)
+                .frame(minHeight: heights[region].map { max(0, $0 - mediaCredit) }, alignment: alignment)
         } else {
             content
         }
     }
 }
 
-/// Transfer only the measured title-height difference, up to one rendered line.
+/// Move unused space from the complete information block into the photo.
+/// A missing fact row can save more height than a shorter title. Limit growth
+/// to half the original photo height when a neighbor has unusually long text.
 enum HomeProductMediaCredit {
-    static func resolve(title: CGFloat, maximum: CGFloat?, body: CGFloat?, ownBody: CGFloat, oneLine: CGFloat) -> CGFloat {
-        guard title.isFinite, title > 0, let maximum, maximum.isFinite,
-              let body, body.isFinite, body > 0, ownBody.isFinite, ownBody > 0,
-              oneLine.isFinite, oneLine > 0 else { return 0 }
-        // Never reclaim more than the actual available shared body slack.
-        return max(0, min(maximum - title, min(body - ownBody, oneLine)))
+    static func resolve(body: CGFloat?, ownBody: CGFloat, mediaHeight: CGFloat) -> CGFloat {
+        guard let body, body.isFinite, ownBody.isFinite, ownBody > 0, body > ownBody,
+              mediaHeight.isFinite, mediaHeight > 0 else { return 0 }
+        return min(body - ownBody, floor(mediaHeight / 2))
     }
 }
 
 /// Loaded product rails share the tallest intrinsic information stack.
-/// A shorter title can transfer up to one line from shared slack into media.
 struct HomeUniversalCardSizing: DynamicProperty {
     static let productMediaHeight: CGFloat = 134
     static let advertisementMediaHeight: CGFloat = 134
@@ -460,14 +442,15 @@ private struct HomeUniversalCompatibilityCard: View {
     @ScaledMetric(relativeTo: .headline) private var titleMinimumHeight: CGFloat = 26
 
     @Environment(\.homeProductInformationRegions) private var informationRegions
-    @ScaledMetric(relativeTo: .headline) private var adaptiveTitleLine: CGFloat = 19
-    @State private var measuredTitleHeight: CGFloat = 0
     @State private var measuredBodyHeight: CGFloat = 0
 
     private var mediaCredit: CGFloat {
         guard usesProductMedia, !dynamicTypeSize.isAccessibilitySize else { return 0 }
-        return HomeProductMediaCredit.resolve(title: measuredTitleHeight,
-            maximum: informationRegions[.title], body: informationRegions[.commerceBody], ownBody: measuredBodyHeight, oneLine: adaptiveTitleLine)
+        return HomeProductMediaCredit.resolve(
+            body: informationRegions[.commerceBody],
+            ownBody: measuredBodyHeight,
+            mediaHeight: HomeUniversalCardSizing.productMediaHeight
+        )
     }
 
     @State private var quantity = 0
@@ -608,9 +591,6 @@ private struct HomeUniversalCompatibilityCard: View {
                             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : (fullWidthServiceMedia ? 1 : 3))
                             .truncationMode(.tail)
                             .frame(maxWidth: .infinity, minHeight: isAdvertisement ? titleMinimumHeight : nil, alignment: .topLeading)
-                            .homeProductTitleMeasurement(enabled: usesProductMedia && !dynamicTypeSize.isAccessibilitySize) {
-                                if measuredTitleHeight != $0 { measuredTitleHeight = $0 }
-                            }
 
                         let adSubtitle: String = {
                             if isAdvertisement {
@@ -715,7 +695,7 @@ private struct HomeUniversalCompatibilityCard: View {
                     }
                 }
                 .homeProductInformationRegion(.commerceBody, enabled: !isAdvertisement && card.kind != .service && card.context != .forServices,
-                                              mediaCredit: mediaCredit,
+                                              mediaCredit: mediaCredit, alignment: .bottomLeading,
                                               onMeasure: { if measuredBodyHeight != $0 { measuredBodyHeight = $0 } })
                 if !isAdvertisement && !(showProductProviders && userShowProductProviders) {
                     action
@@ -771,10 +751,13 @@ private struct HomeUniversalCompatibilityCard: View {
                 Text(viewModel.availabilityText)
             }
             if let compatibility = card.productFacts?.compatibility {
-                Text(verbatim: compatibility)
+                PPUniversalDiscoveryFact(text: compatibility, symbol: "pawprint")
             }
             if let variantInfo = viewModel.variantInfoText, !variantInfo.isEmpty {
-                Text(variantInfo)
+                PPUniversalDiscoveryFact(
+                    text: variantInfo,
+                    symbol: viewModel.variantInfoIconName ?? "square.2.layers.3d"
+                )
             }
             if !showsMediaMeasurement, let text = measurementText, !text.isEmpty {
                 if let symbol = measurementSymbol {
@@ -785,7 +768,7 @@ private struct HomeUniversalCompatibilityCard: View {
             }
         }
         .font(HomeFont.caption1())
-        .foregroundStyle(Color.ppTextSecondary)
+        .foregroundStyle(usesProductMedia && contrast == .increased ? Color.ppTextPrimary : .ppTextSecondary)
         .fixedSize(horizontal: false, vertical: true)
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)
