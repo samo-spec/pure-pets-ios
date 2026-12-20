@@ -25,6 +25,7 @@ public final class PPRootStore: ObservableObject {
     @Published public private(set) var unreadChatsCount: Int = 0
     @Published public private(set) var sessionState: PPRootSessionState = .init()
     @Published public private(set) var cartState: PPCartFloatingBarState = .init()
+    @Published private(set) var isConfirmingCartAddition = false
     @Published public private(set) var novaState: PPRootNovaState = .init()
     @Published public private(set) var blockedState: PPBlockedAccountState = .init()
     
@@ -33,6 +34,7 @@ public final class PPRootStore: ObservableObject {
     @Published public private(set) var usesLegacyBar: Bool = true
     @Published public private(set) var bottomOverlayHeight: CGFloat = 0.0
     @Published public private(set) var activeSafeAreaBottom: CGFloat = 0.0
+    @Published public private(set) var hostSafeAreaBottom: CGFloat = 0.0
     @Published public private(set) var customAccentColor: Color? = nil
     @Published public private(set) var customAccentUIColor: UIColor? = nil
     /// Published so the hosted SwiftUI command deck invalidates immediately
@@ -46,6 +48,7 @@ public final class PPRootStore: ObservableObject {
     private var measuredCart = false
     private weak var activeSourceViewController: UIViewController?
     private var cartOpenHandler: (() -> Void)?
+    private var cartConfirmationTask: Task<Void, Never>?
     private var isStarted = false
     
     public init(actionHandler: PPRootActionHandling? = nil) {
@@ -75,6 +78,7 @@ public final class PPRootStore: ObservableObject {
     }
     
     public func stop() {
+        clearCartConfirmation()
         notificationTokens.forEach { NotificationCenter.default.removeObserver($0) }
         notificationTokens.removeAll()
         isStarted = false
@@ -107,9 +111,8 @@ public final class PPRootStore: ObservableObject {
         if shouldShowCartBar {
             // The list already respects the system inset. The measured cart
             // ends at that guide, unlike the deck's explicit safe-area spacer.
-            let minimum = PPBottomDecisionBarGeometry.controlHeight
-                + PPBottomDecisionBarGeometry.contentPadding
-                + PPBottomDecisionBarGeometry.bottomBreathingRoom
+            let bottom = measuredCart ? activeSafeAreaBottom : max(activeSafeAreaBottom, hostSafeAreaBottom)
+            let minimum = PPCartBarLayout.minimumHeight(above: bottom)
             return ceil(max(minimum, measuredCart ? bottomOverlayHeight : 0))
         }
 
@@ -187,6 +190,13 @@ public final class PPRootStore: ObservableObject {
         }
     }
 
+    public func updateHostSafeAreaBottom(_ inset: CGFloat) {
+        guard inset.isFinite else { return }
+        let clamped = max(0.0, inset)
+        guard abs(hostSafeAreaBottom - clamped) > 0.5 else { return }
+        hostSafeAreaBottom = clamped
+    }
+
     private func refreshCartInsets() {
         let source = activeSourceViewController as? PPCartBarInsetUpdating
         source?.pp_updateBottomNavigationInsetsIfNeeded()
@@ -229,6 +239,7 @@ public final class PPRootStore: ObservableObject {
               handler.isEligibleFloatingCartSource(sourceViewController) else { return }
         
         let sourceChanged = activeSourceViewController !== sourceViewController
+        if sourceChanged { clearCartConfirmation() }
         activeSourceViewController = sourceViewController
         cartOpenHandler = openCartHandler
         let snapshot = handler.fetchCurrentCartSnapshot()
@@ -248,6 +259,11 @@ public final class PPRootStore: ObservableObject {
     ) -> Bool {
         var next = snapshot
         next.isVisible = visible && snapshot.itemCount > 0
+        // An optimistic quantity change must not inherit the last successful
+        // add's message or VoiceOver announcement while it awaits acceptance.
+        if !next.isVisible || sessionState.isAnyBlocked || next.itemCount != cartState.itemCount {
+            clearCartConfirmation()
+        }
         guard cartState != next else { return false }
         let visibilityChanged = next.isVisible != cartState.isVisible
         let animate = visibilityChanged && animated && !UIAccessibility.isReduceMotionEnabled
@@ -274,6 +290,7 @@ public final class PPRootStore: ObservableObject {
     public func handleCartTapped() {
         guard shouldShowCartBar, activeSourceViewController != nil,
               let open = cartOpenHandler else { return }
+        clearCartConfirmation()
         PPHaptics.softImpact()
         open()
     }
@@ -407,9 +424,10 @@ public final class PPRootStore: ObservableObject {
                 forName: NSNotification.Name(name),
                 object: nil,
                 queue: .main
-            ) { [weak self] _ in
-                Task { @MainActor in
-                    self?.handleCartNotificationReceived()
+            ) { [weak self] note in
+                let source = note.userInfo?["PPCartAcceptedAdditionSource"] as? UIViewController
+                Task { @MainActor [weak source] in
+                    self?.handleCartNotificationReceived(acceptedAdditionFrom: source)
                 }
             }
             notificationTokens.append(token)
@@ -469,8 +487,27 @@ public final class PPRootStore: ObservableObject {
         notificationTokens.append(contentsOf: languageTokens)
     }
     
-    private func handleCartNotificationReceived() {
-        guard let handler = actionHandler,
+    private func clearCartConfirmation() {
+        cartConfirmationTask?.cancel()
+        cartConfirmationTask = nil
+        if isConfirmingCartAddition { isConfirmingCartAddition = false }
+    }
+
+    private func showCartConfirmation() {
+        // A burst of accepted additions extends a single confirmation. Never
+        // allow an older delayed reset to hide the latest result.
+        cartConfirmationTask?.cancel()
+        if !isConfirmingCartAddition { isConfirmingCartAddition = true }
+        cartConfirmationTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(nanoseconds: 1_100_000_000) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.isConfirmingCartAddition = false
+            self?.cartConfirmationTask = nil
+        }
+    }
+
+    func handleCartNotificationReceived(acceptedAdditionFrom source: UIViewController?) {
+        guard isStarted, let handler = actionHandler,
               let topVC = handler.topVisibleViewController() else { return }
 
         // The surface coordinator already resolves the effective presenter,
@@ -491,5 +528,10 @@ public final class PPRootStore: ObservableObject {
         }
         if shouldPresent { PPHaptics.softImpact() }
         handler.applyBottomSurface(for: topVC, animated: true)
+        // A first add can mount the cart during applyBottomSurface. Do not
+        // replay the result on a different screen or a blocked session.
+        if shouldPresent, shouldShowCartBar, let source, source === activeSourceViewController {
+            showCartConfirmation()
+        }
     }
 }

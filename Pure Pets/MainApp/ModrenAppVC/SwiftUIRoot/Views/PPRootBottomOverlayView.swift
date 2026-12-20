@@ -78,6 +78,12 @@ public struct PPRootBottomOverlayView: View {
             // The outer geometry reads the system inset before the deck extends
             // its layout into that region. Reserve it exactly once, as empty space.
             let dockBottomSpacing = store.shouldShowDock ? max(0, proxy.safeAreaInsets.bottom) : 0
+            // Apply only the portion of the UIKit safeAreaLayoutGuide bottom inset
+            // not already consumed by SwiftUI's GeometryReader so the cart bar
+            // clears the home indicator once without ever double-insetting.
+            let cartSafeAreaBottomPadding = store.shouldShowCartBar
+                ? max(0, store.hostSafeAreaBottom - proxy.safeAreaInsets.bottom)
+                : 0
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
                     .passthroughTouches(true)
@@ -135,7 +141,12 @@ public struct PPRootBottomOverlayView: View {
                     // This content terminates at the safe-area guide. Its
                     // opaque background alone extends under the home indicator.
                     if store.shouldShowCartBar {
-                        PPCartFloatingBarView(state: store.cartState) {
+                        PPCartFloatingBarView(
+                            state: store.cartState,
+                            bottomSafeAreaInset: cartSafeAreaBottomPadding,
+                            consumedSafeAreaInset: proxy.safeAreaInsets.bottom,
+                            confirmingAddition: store.isConfirmingCartAddition
+                        ) {
                             store.handleCartTapped()
                         }
                         .passthroughTouches(false)
@@ -150,11 +161,17 @@ public struct PPRootBottomOverlayView: View {
                     GeometryReader { geo in
                         Color.clear.preference(
                             key: PPRootBottomOverlayHeightKey.self,
-                            value: PPRootBottomOverlayMeasurement(
-                                height: geo.size.height,
-                                safeAreaBottom: proxy.safeAreaInsets.bottom,
-                                isCart: store.shouldShowCartBar
-                            )
+                            value: store.shouldShowCartBar
+                                ? PPRootBottomOverlayMeasurement(
+                                    height: max(0, geo.size.height - cartSafeAreaBottomPadding),
+                                    safeAreaBottom: max(proxy.safeAreaInsets.bottom, store.hostSafeAreaBottom),
+                                    isCart: true
+                                )
+                                : PPRootBottomOverlayMeasurement(
+                                    height: geo.size.height,
+                                    safeAreaBottom: proxy.safeAreaInsets.bottom,
+                                    isCart: false
+                                )
                         )
                     }
                 }

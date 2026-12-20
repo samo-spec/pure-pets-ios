@@ -21,7 +21,7 @@ struct PPOrderLivingHandoffRail: View {
             switch self {
             case .hero: return 62
             case .compact: return 48
-            case .companion: return 28
+            case .companion: return 11
             }
         }
 
@@ -29,7 +29,7 @@ struct PPOrderLivingHandoffRail: View {
             switch self {
             case .hero: return 44
             case .compact: return 36
-            case .companion: return 28
+            case .companion: return 11
             }
         }
 
@@ -66,8 +66,6 @@ struct PPOrderLivingHandoffRail: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
-    @State private var companionVisible = false
-    @State private var companionApplicationActive = false
     @State private var canonicalVisible = false
     @Environment(\.colorScheme) private var colorScheme
 
@@ -184,10 +182,7 @@ struct PPOrderLivingHandoffRail: View {
         Group {
             if presentation == .companion {
                 if let currentIndex {
-                    visibleCompanionStages(currentIndex)
-                        .onAppear { companionApplicationActive = UIApplication.shared.applicationState == .active }
-                        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in companionApplicationActive = true }
-                        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in companionApplicationActive = false }
+                    companionStages(currentIndex)
                 }
             } else if let currentIndex {
                 visibleCanonicalRail(currentIndex)
@@ -198,87 +193,37 @@ struct PPOrderLivingHandoffRail: View {
         .environment(\.layoutDirection, resolvedLayoutDirection)
     }
 
-    /// Bind the local timeline to actual scroll visibility on newer iOS.
-    /// Older systems use the lazy view lifecycle; the Home scroll gate
-    /// additionally suspends work during dragging and deceleration.
-    @ViewBuilder
-    private func visibleCompanionStages(_ current: Int) -> some View {
-        if #available(iOS 18.0, *) {
-            companionStages(current)
-                .onAppear { companionVisible = true }
-                .onScrollVisibilityChange(threshold: 0.5) { visible in
-                    companionVisible = visible
-                }
-                .onDisappear { companionVisible = false }
-        } else {
-            companionStages(current)
-                .onAppear { companionVisible = true }
-                .onDisappear { companionVisible = false }
-        }
-    }
-
-    /// Filled segments are confirmed handoffs, not elapsed time. Only the
-    /// current marker breathes; future steps never animate or fill early.
+    /// The Home action owns the localized stage label. Its marks use the
+    /// same ordered keys as order details and move only on confirmed updates.
     private func companionStages(_ current: Int) -> some View {
-        let terminal = normalizedStatusKey == "delivered" || normalizedStatusKey == "completed"
-        let alive = animatesContinuously && companionVisible && !reduceMotion &&
-            !voiceOverEnabled && !switchControlEnabled && !terminal && companionApplicationActive
-
-        return HStack(spacing: 5) {
+        let motion = animatesContinuously && !reduceMotion && !voiceOverEnabled &&
+            !switchControlEnabled && scenePhase == .active
+        return HStack(spacing: 4.5) {
             ForEach(Self.journeySteps.indices, id: \.self) { index in
-                ZStack {
-                    Capsule()
-                        .fill(index <= current ? companionForeground : Color.clear)
-                        .overlay {
-                            Capsule().strokeBorder(companionForeground.opacity(contrast == .increased ? 1 : 0.75), lineWidth: 1)
+                Capsule()
+                    .fill(companionForeground.opacity(index <= current ? 1 : 0.14))
+                    .frame(height: 5)
+                    .overlay {
+                        if contrast == .increased && index > current {
+                            Capsule().strokeBorder(companionForeground, lineWidth: 1)
                         }
-                        .frame(height: 4)
-                    if index == current {
-                        Group {
-                            if alive {
-                                TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { frame in
-                                    let phase = frame.date.timeIntervalSinceReferenceDate
-                                        .truncatingRemainder(dividingBy: 2.4) / 2.4
-                                    let breath = (1 - cos(phase * 2 * .pi)) / 2
-                                    companionMarker(index: index, breath: breath, terminal: false)
-                                }
-                            } else {
-                                companionMarker(index: index, breath: 0, terminal: terminal)
-                            }
-                        }
-                        .transition(.opacity)
                     }
-                }
-                .frame(maxWidth: .infinity)
+                    .overlay {
+                        if index == current {
+                            Circle()
+                                .fill(companionForeground)
+                                .frame(width: presentation.activeDiameter, height: presentation.activeDiameter)
+                                .overlay {
+                                    Circle().strokeBorder(accent, lineWidth: 1)
+                                    Circle().fill(accent).frame(width: 3, height: 3)
+                                }
+                                .transition(.opacity)
+                        }
+                    }
             }
         }
         .frame(height: presentation.railHeight)
-        .animation(reduceMotion || !companionVisible || !animatesContinuously || !companionApplicationActive || voiceOverEnabled || switchControlEnabled
-                   ? nil : .easeOut(duration: 0.22), value: current)
-        .accessibilityHidden(true)
-    }
-
-    private func companionMarker(index: Int, breath: Double, terminal: Bool) -> some View {
-        let diameter = presentation.activeDiameter
-        return ZStack {
-            Circle()
-                .strokeBorder(companionForeground.opacity(0.48 * (1 - breath)), lineWidth: 1.2)
-                .scaleEffect(CGFloat(1 + 0.24 * breath))
-                .opacity(terminal ? 0 : 1)
-            Circle().fill(accent)
-            Circle()
-                .strokeBorder(companionForeground.opacity(contrast == .increased ? 1 : 0.55 + 0.45 * breath),
-                              lineWidth: contrast == .increased ? 1.5 : 1)
-            Circle()
-                .fill(companionForeground)
-                .frame(width: diameter * 0.86, height: diameter * 0.86)
-                .scaleEffect(CGFloat((0.76 + 0.14 * breath) / 0.86))
-            Image(systemName: terminal ? "checkmark" : Self.journeySteps[index].symbol)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(accent)
-                .scaleEffect(CGFloat(1 + 0.08 * breath))
-        }
-        .frame(width: diameter, height: diameter)
+        .animation(motion ? .easeOut(duration: 0.18) : nil, value: current)
         .accessibilityHidden(true)
     }
 

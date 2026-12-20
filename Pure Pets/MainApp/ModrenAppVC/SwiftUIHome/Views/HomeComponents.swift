@@ -5496,6 +5496,7 @@ struct HomeFeedSection: View {
     let section: HomeSectionModel
     let store: HomeStore
     let entrancePresented: Bool
+    let catalogOnly: Bool
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.homeShelfViewportWidth) private var viewportWidth
@@ -5503,7 +5504,8 @@ struct HomeFeedSection: View {
 
     private var cardSizing = HomeUniversalCardSizing()
 
-    init(section: HomeSectionModel, store: HomeStore, entrancePresented: Bool) {
+    init(section: HomeSectionModel, store: HomeStore, entrancePresented: Bool, catalogOnly: Bool = false) {
+        self.catalogOnly = catalogOnly
         self.section = section
         self.store = store
         self.entrancePresented = entrancePresented
@@ -5553,71 +5555,76 @@ struct HomeFeedSection: View {
         return min(max(1, viewport - HomeCarouselMetrics.inset * 2), baseWidth + 32)
     }
 
-    private var usesCompactDirectory: Bool {
-        switch section.kind {
-        case .advertisements, .nearbyAdvertisements, .services:
-            if case let .empty(_, _, action) = section.state {
-                return action != nil || section.seeAllTitle != nil
-            }
-            return false
-        default: return false
+    private var emptySummary: String {
+        if section.kind == .nearbyAdvertisements {
+            return HomeModelAdapter.localized("home_empty_nearby", fallback: "No listings in this area yet")
         }
+        if let category = store.homeCategoryName {
+            return String(format: HomeModelAdapter.localized("home_empty_category", fallback: "No matches for %@ yet"), category)
+        }
+        return HomeModelAdapter.localized("home_empty_section", fallback: "No matches here yet")
     }
 
-    @ViewBuilder
-    private var compactDirectoryLink: some View {
-        if case let .empty(title, message, actionTitle) = section.state,
-           let destination = actionTitle ?? section.seeAllTitle {
-            Button { store.seeAll(section.kind) } label: {
-                HStack(alignment: .center, spacing: PPSpace.sm) {
-                    Image(systemName: section.kind == .services ? "stethoscope" :
-                            (section.kind == .nearbyAdvertisements ? "location" : "pawprint"))
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(Color.ppAccentText)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: PPSpace.xs) {
-                        Text(section.kind == .services
-                            ? HomeModelAdapter.localized("home_pulse_section_services", fallback: "Services")
-                            : section.title)
-                            .font(HomeFont.bold(16))
+    /// A directory is still useful after another row showed the same items.
+    /// A real empty result, missing location and a failed request have different actions.
+    private func directoryLink(title: String?, summary: String?, action: String) -> some View {
+        Button { store.seeAll(section.kind) } label: {
+            HStack(spacing: PPSpace.sm) {
+                VStack(alignment: .leading, spacing: PPSpace.xs) {
+                    if let title {
+                        Text(verbatim: title)
+                            .font(HomeFont.bold(17))
                             .foregroundStyle(Color.ppTextPrimary)
-                        Text(actionTitle != nil ? title : HomeModelAdapter.localized(
-                            "home_discovery_no_preview", fallback: "No results to preview right now"))
+                    }
+                    if let summary {
+                        Text(verbatim: summary)
                             .font(HomeFont.subheadline())
                             .foregroundStyle(Color.ppTextSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if actionTitle != nil {
-                            Text(message).font(HomeFont.subheadline())
-                                .foregroundStyle(Color.ppTextSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Text(destination)
-                            .font(HomeFont.bold(14))
-                            .foregroundStyle(Color.ppAccentText)
                     }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.forward")
-                        .font(.system(size: 12, weight: .semibold))
+                    Text(verbatim: action)
+                        .font(HomeFont.semiBold(16))
                         .foregroundStyle(Color.ppAccentText)
-                        .accessibilityHidden(true)
                 }
-                .padding(PPSpace.sm)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .background(Color.homeSurface, in: RoundedRectangle(cornerRadius: PPCorner.card))
-                .contentShape(Rectangle())
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color.ppAccentText)
+                    .accessibilityHidden(true)
             }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("home.directory.\(section.id)")
-            .padding(.horizontal, HomeCarouselMetrics.inset)
+            .padding(.horizontal, PPSpace.base)
+            .padding(.vertical, PPSpace.md)
+            .frame(maxWidth: .infinity, minHeight: HomeVisualTokens.minimumTouchTarget, alignment: .leading)
+            .background(Color.homeSurface, in: RoundedRectangle(cornerRadius: PPCorner.card))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HomeCardPressStyle())
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("home.directory.\(section.id)")
+        .padding(.horizontal, HomeCarouselMetrics.inset)
+    }
+
+    var body: some View {
+        shelfBody.onAppear {
+            store.prepareNextProducts(after: section.id, largeText: dynamicTypeSize.isAccessibilitySize)
         }
     }
 
     @ViewBuilder
-    var body: some View {
-        if usesCompactDirectory {
-            compactDirectoryLink
-        } else {
+    private var shelfBody: some View {
+        switch section.state {
+        case .alreadyShown:
+            directoryLink(title: nil, summary: nil, action: store.directoryTitle(for: section.kind))
+        case let .empty(title, message, actionTitle):
+            if catalogOnly {
+                directoryLink(title: nil, summary: nil, action: store.directoryTitle(for: section.kind))
+            } else if let actionTitle {
+                directoryLink(title: title, summary: message, action: actionTitle)
+            } else {
+                directoryLink(title: section.title, summary: emptySummary, action: store.directoryTitle(for: section.kind))
+            }
+        default:
             standardShelf
         }
     }
@@ -5663,27 +5670,27 @@ struct HomeFeedSection: View {
                     HStack(alignment: .top, spacing: HomeCarouselMetrics.gap) {
                         railCards(cards, width: shelfWidth)
                     }
+                    .homeShelfTargets()
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, HomeCarouselMetrics.inset)
                     .padding(.vertical, PPSpace.xs)
                 }
                 .contentMarginsCompat()
+                .modifier(HomeShelfPosition(
+                    ids: cards.map(\.shelfID),
+                    restored: store.shelfPositions[section.id],
+                    remember: { [generation = store.shelfGeneration] item in
+                        store.rememberShelf(section.id, item: item, generation: generation)
+                    }
+                ))
+                .id("home-shelf-\(section.id)-\(store.shelfGeneration)")
                 .environment(\.homeProductInformationRegions, productInformationRegions)
                 .onPreferenceChange(HomeProductInformationRegionsKey.self) { heights in
                     let measured = heights.filter { $0.value.isFinite && $0.value > 0 }.mapValues { ceil($0) }
                     if productInformationRegions != measured { productInformationRegions = measured }
                 }
-            case let .empty(title, message, actionTitle):
-                HomeInlineState(
-                    symbol: "tray",
-                    title: title,
-                    message: message,
-                    actionTitle: actionTitle,
-                    action: actionTitle == nil
-                        ? nil
-                        : { store.seeAll(section.kind) }
-                )
-                .padding(.horizontal, HomeCarouselMetrics.inset)
+            case .alreadyShown, .empty:
+                EmptyView() // Directory presentation is handled above.
             case let .failed(title, message, retryTitle):
                 HomeInlineState(
                     symbol: "arrow.clockwise.circle",
@@ -5712,9 +5719,53 @@ struct HomeFeedSection: View {
             .environment(\.homeDiscoverServiceCardWidth,
                          section.kind == .services ? width : nil)
             .frame(width: width)
+            .id(card.shelfID)
         }
     }
 
+}
+
+private extension View {
+    @ViewBuilder
+    func homeShelfTargets() -> some View {
+        if #available(iOS 17.0, *) {
+            self.scrollTargetLayout()
+        } else {
+            self
+        }
+    }
+}
+
+/// Track a product, never the pixel distance from the left. The native
+/// horizontal scroll view still owns direction, inertia and accessibility.
+private struct HomeShelfPosition: ViewModifier {
+    let ids: [String]
+    let remember: (String) -> Void
+    @State private var visibleID: String?
+
+    init(ids: [String], restored: String?, remember: @escaping (String) -> Void) {
+        self.ids = ids
+        self.remember = remember
+        _visibleID = State(initialValue: restored.flatMap { ids.contains($0) ? $0 : nil })
+    }
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 17.0, *) {
+            content
+                .scrollPosition(id: $visibleID)
+                .onChange(of: visibleID) { item in
+                    if let item { remember(item) }
+                }
+                .onChange(of: ids) { current in
+                    if let item = visibleID, !current.contains(item) {
+                        visibleID = current.first
+                    }
+                }
+        } else {
+            content
+        }
+    }
 }
 
 private struct HomeShelfViewportWidthKey: EnvironmentKey {

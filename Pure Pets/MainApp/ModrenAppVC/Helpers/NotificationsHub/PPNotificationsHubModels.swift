@@ -16,19 +16,14 @@ import FirebaseFirestore
 
 // MARK: - Metrics
 
-/// Token-exact mirror of the `kPPHub*` constants from the legacy screen.
-/// Values that already exist in the Swift design system are referenced from
-/// `PPSpace` / `PPCorner` instead of being redeclared here.
 enum PPHubMetrics {
-    static let topBarHeight: CGFloat = 52
-    static let actionButtonSize: CGFloat = 48
-    static let heroHorizontalInset: CGFloat = 20
-    static let heroTopInset: CGFloat = 8
-    static let contentTopGap: CGFloat = 12
-    static let segmentIconPlateSize: CGFloat = 26
-    static let segmentIconSize: CGFloat = 14
-    /// `PPSpaceMDHalf` — the icon/title gap inside a segment.
+    static let titleInset: CGFloat = 19
+    static let trackInset: CGFloat = 14
+    static let trackPadding: CGFloat = 3
+    static let symbolSize: CGFloat = 19
     static let segmentContentSpacing: CGFloat = 6
+    static let selectionDuration: Double = 0.22
+    static let minimumContentHeight: CGFloat = 112
 
     /// The root tab controller owns the floating Command Deck clearance and
     /// raises visible list insets dynamically. Only the screen's intrinsic
@@ -40,8 +35,6 @@ enum PPHubMetrics {
     static let iconContainerCorner: CGFloat = 16
     /// `PPTouchTargetMin` has no Swift design-system mirror.
     static let touchTargetMin: CGFloat = 44
-    /// `PPAnimDurationNormal` has no Swift design-system mirror.
-    static let animationDurationNormal: Double = 0.25
 }
 
 // MARK: - Localisation
@@ -90,20 +83,14 @@ func PPHubFormat(_ key: String, _ arguments: String...) -> String {
 /// literals below are the legacy sizes already resolved to their effective
 /// value. Dynamic Type scaling replaces the `UIFontMetrics` calls.
 enum PPHubTypography {
-    static func heroEyebrow() -> Font {
-        .custom("Beiruti-Bold", size: 13, relativeTo: .caption)
+    /// Measure and render the same scaled face, including on iOS 15.
+    static func headerFont(_ scaledSize: CGFloat) -> UIFont {
+        UIFont(name: "Beiruti-Bold", size: scaledSize)
+            ?? .systemFont(ofSize: scaledSize, weight: .bold)
     }
 
-    static func heroTitle() -> Font {
-        .custom("Beiruti-Bold", size: 30, relativeTo: .largeTitle)
-    }
-
-    static func heroSubtitle() -> Font {
-        .custom("Beiruti-Medium", size: 15.5, relativeTo: .subheadline)
-    }
-
-    static func segmentTitle() -> Font {
-        .custom("Beiruti-Bold", size: 14.5, relativeTo: .callout)
+    static func width(of text: String, font: UIFont) -> CGFloat {
+        ceil((text as NSString).size(withAttributes: [.font: font]).width)
     }
 
     static func rowTitle(isRead: Bool) -> Font {

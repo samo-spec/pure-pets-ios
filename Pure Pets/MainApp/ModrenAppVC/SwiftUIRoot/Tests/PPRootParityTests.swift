@@ -107,7 +107,7 @@ final class PPRootParityTests: XCTestCase {
         store.updateMeasuredBottomOverlayHeight(122, safeAreaBottom: 34)
         mockHandler.mockCartSnapshot = .init(itemCount: 1, totalAmount: 75)
         store.activateFloatingCart(sourceViewController: owner, openCartHandler: {}, animated: false)
-        XCTAssertEqual(store.computedBottomContentClearance, 78)
+        XCTAssertEqual(store.computedBottomContentClearance, 80)
         store.updateMeasuredBottomOverlayHeight(147.5, safeAreaBottom: 34, isCart: true)
         XCTAssertEqual(store.computedBottomContentClearance, 148)
         let refreshes = owner.refreshes
@@ -116,12 +116,69 @@ final class PPRootParityTests: XCTestCase {
         store.updateMeasuredBottomOverlayHeight(122, safeAreaBottom: 34)
         XCTAssertEqual(owner.refreshes, refreshes)
         XCTAssertEqual(store.computedBottomContentClearance, 148)
-        store.updateMeasuredBottomOverlayHeight(78, safeAreaBottom: 0, isCart: true)
-        XCTAssertEqual(store.computedBottomContentClearance, 78)
+        store.updateMeasuredBottomOverlayHeight(104, safeAreaBottom: 0, isCart: true)
+        XCTAssertEqual(store.computedBottomContentClearance, 104)
         store.deactivateFloatingCart(sourceViewController: owner, animated: false)
         store.updateMeasuredBottomOverlayHeight(180, safeAreaBottom: 0, isCart: true)
         XCTAssertFalse(store.shouldShowCartBar)
         XCTAssertNotEqual(store.computedBottomContentClearance, 180)
+    }
+
+    func testHostSafeAreaBottomClampsAndPreservesCartClearance() {
+        let owner = CartInsetObserver()
+        mockHandler.mockCartSnapshot = .init(itemCount: 1, totalAmount: 90)
+        store.activateFloatingCart(sourceViewController: owner, openCartHandler: {}, animated: false)
+        store.updateHostSafeAreaBottom(34)
+        XCTAssertEqual(store.hostSafeAreaBottom, 34)
+        store.updateHostSafeAreaBottom(-10)
+        XCTAssertEqual(store.hostSafeAreaBottom, 0)
+        store.updateHostSafeAreaBottom(.nan)
+        XCTAssertEqual(store.hostSafeAreaBottom, 0)
+        store.updateHostSafeAreaBottom(34)
+        store.updateMeasuredBottomOverlayHeight(80, safeAreaBottom: 34, isCart: true)
+        XCTAssertEqual(store.computedBottomContentClearance, 80)
+    }
+
+    func testCartBarClearanceCountsTheSystemInsetOnce() {
+        for (inset, expectedGap) in [(0, 32), (12, 32), (21, 32), (24, 32), (34, 42)] {
+            let bottom = CGFloat(inset)
+            let gap = PPCartBarLayout.additionalClearance(above: bottom)
+                + bottom + PPBottomDecisionBarGeometry.bottomBreathingRoom
+            XCTAssertEqual(gap, CGFloat(expectedGap))
+            XCTAssertEqual(PPCartBarLayout.minimumHeight(above: bottom) + bottom, 72 + gap)
+        }
+    }
+
+    func testCartConfirmsOnlyTaggedAddsForCurrentSource() {
+        let owner = CartInsetObserver()
+        let other = CartInsetObserver()
+        mockHandler.topController = owner
+        store.activateFloatingCart(sourceViewController: owner, openCartHandler: {}, animated: false)
+        mockHandler.mockCartSnapshot = .init(itemCount: 1, totalAmount: 10)
+
+        store.handleCartNotificationReceived(acceptedAdditionFrom: nil)
+        XCTAssertTrue(store.shouldShowCartBar)
+        XCTAssertFalse(store.isConfirmingCartAddition)
+        store.handleCartNotificationReceived(acceptedAdditionFrom: other)
+        XCTAssertFalse(store.isConfirmingCartAddition)
+        store.handleCartNotificationReceived(acceptedAdditionFrom: owner)
+        XCTAssertTrue(store.isConfirmingCartAddition)
+        mockHandler.mockCartSnapshot = .init(itemCount: 2, totalAmount: 20)
+        store.handleCartNotificationReceived(acceptedAdditionFrom: nil)
+        XCTAssertFalse(store.isConfirmingCartAddition)
+        store.handleCartNotificationReceived(acceptedAdditionFrom: owner)
+        XCTAssertTrue(store.isConfirmingCartAddition)
+        mockHandler.mockCartSnapshot = .init(itemCount: 1, totalAmount: 10)
+        store.handleCartNotificationReceived(acceptedAdditionFrom: nil)
+        XCTAssertFalse(store.isConfirmingCartAddition)
+        store.handleCartNotificationReceived(acceptedAdditionFrom: owner)
+        store.activateFloatingCart(sourceViewController: other, openCartHandler: {}, animated: false)
+        XCTAssertFalse(store.isConfirmingCartAddition)
+        mockHandler.topController = other
+        mockHandler.mockSessionSnapshot = .init(isLoggedIn: true, isBlocked: true)
+        store.refreshAllState()
+        store.handleCartNotificationReceived(acceptedAdditionFrom: other)
+        XCTAssertFalse(store.isConfirmingCartAddition)
     }
 
     func testCartTapHonorsBlockedStateAndSourceHandoff() {
@@ -334,7 +391,8 @@ private final class MockRootActionHandler: PPRootActionHandling {
     func fetchCurrentUnreadChatsCount() -> Int { unreadCountValue }
     func fetchCurrentSessionSnapshot() -> PPRootSessionState { mockSessionSnapshot }
     func fetchCurrentCartSnapshot() -> PPCartFloatingBarState { mockCartSnapshot }
-    func topVisibleViewController() -> UIViewController? { nil }
+    weak var topController: UIViewController?
+    func topVisibleViewController() -> UIViewController? { topController }
     func isEligibleFloatingCartSource(_ viewController: UIViewController) -> Bool { isEligibleSource }
     func applyBottomSurface(for viewController: UIViewController, animated: Bool) {}
 }

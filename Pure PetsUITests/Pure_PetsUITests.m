@@ -79,18 +79,25 @@
     [self attachScreen:app name:@"APEX search scope capsule rail — Accessories selected"];
 }
 
-- (void)testHomeHeroQuickActionsRenderAsOneBalancedRail {
+- (void)testHomeHeroQuickActionsUseStorefrontOrPairedDestinations {
     XCUIApplication *app = [self launchHomeWithArguments:@[]];
     XCUIElement *rail = [[app descendantsMatchingType:XCUIElementTypeAny]
         matchingIdentifier:@"home.livingCompanion.quickActionRail"].firstMatch;
-    XCTAssertTrue([rail waitForExistenceWithTimeout:20],
-                  @"The three marketplace destinations must be presented as one unified quick-action rail.");
+    XCTAssertTrue([rail waitForExistenceWithTimeout:20], @"Quick actions must remain a single group.");
 
-    NSArray<NSString *> *identifiers = @[
-        @"home.livingCompanion.explore.stores",
-        @"home.livingCompanion.explore.services",
-        @"home.livingCompanion.explore.supplies"
-    ];
+    XCUIElementQuery *elements = [app descendantsMatchingType:XCUIElementTypeAny];
+    NSString *storesID = @"home.livingCompanion.explore.stores";
+    NSString *careID = @"home.livingCompanion.explore.careDirectory";
+    NSMutableArray<NSString *> *identifiers = [NSMutableArray arrayWithArray:@[
+        @"home.livingCompanion.explore.services", careID
+    ]];
+    if ([elements matchingIdentifier:storesID].firstMatch.exists) {
+        [identifiers insertObject:storesID atIndex:0];
+    } else {
+        // Stores can move into the primary action when a companion is selected.
+        XCTAssertTrue([elements matchingIdentifier:@"home.hero.primaryAction"].firstMatch.isHittable);
+    }
+    XCTAssertFalse([elements matchingIdentifier:@"home.livingCompanion.explore.supplies"].firstMatch.exists);
     NSMutableArray<XCUIElement *> *buttons = [NSMutableArray array];
     for (NSString *identifier in identifiers) {
         // SwiftUI's explicit accessibilityElement(children: .ignore) exposes
@@ -99,19 +106,53 @@
         XCUIElement *button = [[app descendantsMatchingType:XCUIElementTypeAny]
             matchingIdentifier:identifier].firstMatch;
         XCTAssertTrue([button waitForExistenceWithTimeout:10],
-                      @"Every original destination must remain available: %@", identifier);
+                      @"Missing quick action: %@", identifier);
         XCTAssertTrue(button.isHittable, @"Every quick action must remain directly tappable.");
         [buttons addObject:button];
     }
 
-    XCTAssertLessThanOrEqual(rail.frame.size.height, 112.0,
-                             @"The unified rail must remain spatially compact.");
-    CGFloat referenceWidth = buttons.firstObject.frame.size.width;
     for (XCUIElement *button in buttons) {
-        XCTAssertLessThan(fabs(button.frame.size.width - referenceWidth), 12.0,
-                          @"The three action zones must have balanced widths.");
+        XCTAssertGreaterThanOrEqual(CGRectGetHeight(button.frame), 44.0);
+        XCTAssertGreaterThanOrEqual(CGRectGetWidth(button.frame), 44.0);
+        XCTAssertTrue(button.label.length > 0);
     }
-    [self attachScreen:app name:@"Pure Pets unified Home Hero quick actions"];
+    CGFloat width = CGRectGetWidth(rail.frame);
+    CGRect services = buttons[buttons.count - 2].frame;
+    CGRect care = buttons.lastObject.frame;
+    XCTAssertFalse(CGRectIntersectsRect(services, care));
+    XCTAssertEqualWithAccuracy(CGRectGetWidth(services), CGRectGetWidth(care), 1.0);
+
+    if (CGRectGetWidth(services) >= width * 0.9) {
+        // Larger type and very narrow windows use full-width rows in reading order.
+        CGFloat previousBottom = CGRectGetMinY(rail.frame);
+        for (XCUIElement *button in buttons) {
+            XCTAssertEqualWithAccuracy(CGRectGetWidth(button.frame), width, 1.0);
+            XCTAssertGreaterThanOrEqual(CGRectGetHeight(button.frame), 84.0);
+            XCTAssertGreaterThanOrEqual(CGRectGetMinY(button.frame), previousBottom - 1.0);
+            previousBottom = CGRectGetMaxY(button.frame);
+        }
+    } else if (buttons.count == 3) {
+        CGRect stores = buttons.firstObject.frame;
+        XCTAssertEqualWithAccuracy(CGRectGetWidth(stores), width * 0.40, 1.0);
+        XCTAssertEqualWithAccuracy(CGRectGetMinY(stores), CGRectGetMinY(services), 1.0);
+        XCTAssertEqualWithAccuracy(CGRectGetMaxY(stores), CGRectGetMaxY(care), 1.0);
+        XCTAssertEqualWithAccuracy(CGRectGetMinX(services), CGRectGetMinX(care), 1.0);
+        XCTAssertEqualWithAccuracy(CGRectGetMinY(care) - CGRectGetMaxY(services), 4.0, 1.0);
+        XCTAssertGreaterThanOrEqual(CGRectGetHeight(services), 48.0);
+        XCTAssertGreaterThanOrEqual(CGRectGetHeight(care), 48.0);
+        XCTAssertFalse(CGRectIntersectsRect(stores, services));
+        XCTAssertFalse(CGRectIntersectsRect(stores, care));
+        XCTAssertEqualWithAccuracy(width - CGRectGetWidth(stores) - CGRectGetWidth(services), 12.0, 1.0);
+    } else {
+        XCTAssertEqualWithAccuracy(CGRectGetMinY(services), CGRectGetMinY(care), 1.0);
+        XCTAssertGreaterThanOrEqual(CGRectGetHeight(services), 54.0);
+        XCTAssertGreaterThanOrEqual(CGRectGetHeight(care), 54.0);
+        XCTAssertEqualWithAccuracy(width - CGRectGetWidth(services) - CGRectGetWidth(care), 9.0, 1.0);
+    }
+    [self attachScreen:app name:@"Home quick actions"];
+    [[elements matchingIdentifier:careID].firstMatch tap];
+    XCTAssertTrue([[elements matchingIdentifier:@"petCare.sectionRail"].firstMatch waitForExistenceWithTimeout:15],
+                  @"Care must open the directory, even when no pet profile exists.");
 }
 
 - (void)testCompanionSwitcherUsesHalfHeightAndCompactRows {

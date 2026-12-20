@@ -20,6 +20,11 @@ open class PPRootPassthroughHostingController<Content: View>: UIHostingControlle
             containerView?.isInteractivePoint = isInteractivePoint
         }
     }
+
+    /// Notifies the coordinator when UIKit updates this container's safe-area
+    /// layout guide or bounds so hosted SwiftUI overlays can mirror the live
+    /// bottom safe-area inset even when `_UIHostingView` is wrapped.
+    public var onSafeAreaInsetsDidChange: (() -> Void)?
     
     private weak var containerView: PassthroughContainerView?
     
@@ -82,6 +87,16 @@ open class PPRootPassthroughHostingController<Content: View>: UIHostingControlle
     open override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
+    }
+
+    open override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        onSafeAreaInsetsDidChange?()
+    }
+
+    open override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        onSafeAreaInsetsDidChange?()
     }
     
     open override func loadView() {

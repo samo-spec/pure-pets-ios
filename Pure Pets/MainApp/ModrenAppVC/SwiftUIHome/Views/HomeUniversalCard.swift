@@ -38,7 +38,7 @@ struct HomePreparedProductImage: UIViewRepresentable {
             adaptiveView?.adaptivePlaceholder = nil
             view.image = localImage
         } else {
-            view.image = resolvedPlaceholder
+            view.image = (url ?? "").isEmpty ? resolvedPlaceholder : nil
         }
         view.tintColor = .secondaryLabel
         guard let url, !url.isEmpty else { return }
@@ -46,8 +46,13 @@ struct HomePreparedProductImage: UIViewRepresentable {
         coordinator.task = AppRemoteImagePipeline.load(
             urlString: url, cacheKey: url, displaySize: CGSize(width: 240, height: 144)
         ) { [weak view, weak coordinator] image in
-            guard let image, coordinator?.url == url, coordinator?.generation == generation,
+            guard coordinator?.url == url, coordinator?.generation == generation,
                   coordinator?.scope == scope, AppRemoteImagePipeline.bindingScope == scope else { return }
+            coordinator?.task = nil
+            guard let image else {
+                view?.image = resolvedPlaceholder
+                return
+            }
             (view as? PPUniversalAdaptiveProductImageView)?.adaptivePlaceholder = nil
             UIView.performWithoutAnimation {
                 view?.image = image
@@ -93,6 +98,83 @@ struct HomeProductInformationRegionsKey: PreferenceKey, EnvironmentKey {
 
     static func reduce(value: inout Value, nextValue: () -> Value) {
         value.merge(nextValue(), uniquingKeysWith: max)
+    }
+}
+
+/// Display facts for one immutable Home snapshot. Never use family totals
+/// as a cart ceiling, or infer category membership from a product name.
+struct HomeProductFacts {
+    let id: String
+    let compatibility: String?
+    let measurement: String?
+    let measurementSymbol: String?
+    let family: PPUniversalAvailability?
+
+    init?(card: HomeCardModel, categoryID: Int?, categoryName: String?, categoryTitle: String?) {
+        let model = card.viewModel
+        guard let item = model.modelObject as? PetAccessory else { return nil }
+        id = card.id
+        var ids = Set((item.petMainCategoryIDs ?? []).map(\.intValue).filter { $0 > 0 })
+        if item.petMainCategoryID > 0 { ids.insert(item.petMainCategoryID) }
+        if let categoryID, let categoryName, let categoryTitle, !categoryTitle.isEmpty,
+           !item.isAllCategories, ids.count > 1, ids.contains(categoryID),
+           !model.title.localizedCaseInsensitiveContains(categoryTitle) {
+            compatibility = String(format: HomeModelAdapter.localized(
+                "home_also_suitable", fallback: "Also suitable for %@"), categoryName)
+        } else {
+            compatibility = nil
+        }
+        let size = Self.clean(item.size).map { value in
+            // Distinguish a numbered size from a weight without guessing units.
+            value.allSatisfy { $0.isNumber }
+                ? String(format: HomeModelAdapter.localized("home_numbered_size", fallback: "Size %@"), value)
+                : value
+        }
+        let weight = Self.clean(item.weightText)
+        let unit = Self.clean(item.weightUnit)
+        let weightLabel: String?
+        if let weight, weight.rangeOfCharacter(from: .letters) != nil {
+            weightLabel = weight
+        } else if let unit, let amount = weight ?? item.weight?.stringValue, !amount.isEmpty {
+            weightLabel = amount + "\u{00A0}" + unit
+        } else {
+            weightLabel = nil
+        }
+        let values = [size, weightLabel].compactMap { $0 }.map(HomeModelAdapter.isolated)
+        measurement = values.isEmpty ? nil : values.joined(separator: " • ")
+        measurementSymbol = values.isEmpty ? nil : (size == nil ? "scalemass.fill" : "ruler.fill")
+
+        if PPUniversalCellSwiftUIBridge.requiresVariantSelection(for: model) {
+            // Older catalog entries can omit both aggregate fields. In that
+            // case only the picker can establish which options can be bought.
+            let aggregate = item.hasInStockVariants || item.totalAvailableStock > 0
+            let active = !item.isBlocked && !item.isDeleted && !item.isDisabled
+            // A global family total cannot prove stock at a specific branch.
+            let available = active && (item.isPurchasable ||
+                (Self.clean(item.storeBranchId) == nil && aggregate))
+            let label = available
+                ? HomeModelAdapter.localized("home_options_available", fallback: "Options available")
+                : HomeModelAdapter.localized("home_check_options", fallback: "Check availability")
+            family = PPUniversalAvailability(text: label, tone: available ? .available : .neutral)
+        } else {
+            family = nil
+        }
+    }
+
+    private static func clean(_ input: String?) -> String? {
+        let text = input?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return text.isEmpty ? nil : text
+    }
+}
+
+private struct HomeProductFactsKey: EnvironmentKey {
+    static let defaultValue: HomeProductFacts? = nil
+}
+
+extension EnvironmentValues {
+    var homeProductFacts: HomeProductFacts? {
+        get { self[HomeProductFactsKey.self] }
+        set { self[HomeProductFactsKey.self] = newValue }
     }
 }
 
@@ -327,6 +409,7 @@ struct HomeUniversalCard: View {
             }
         }
         .environment(\.isHomeFeedShelf, true)
+        .environment(\.homeProductFacts, card.productFacts)
         .frame(maxWidth: .infinity)
         .fixedSize(horizontal: false, vertical: true)
         .homeHorizontalCellReveal(
@@ -408,11 +491,13 @@ private struct HomeUniversalCompatibilityCard: View {
 
     private var measurementText: String? {
         guard usesProductMedia, viewModel.modelObject is PetAccessory else { return nil }
+        if let facts = card.productFacts { return facts.measurement }
         return PPUniversalCellSwiftUIBridge.metadataText(for: viewModel)
     }
 
     private var measurementSymbol: String? {
-        PPUniversalCellSwiftUIBridge.metadataSystemImage(for: viewModel)
+        if let facts = card.productFacts { return facts.measurementSymbol }
+        return PPUniversalCellSwiftUIBridge.metadataSystemImage(for: viewModel)
     }
 
     private var showsMediaMeasurement: Bool {
@@ -422,6 +507,10 @@ private struct HomeUniversalCompatibilityCard: View {
             hasCompetingNotices: !viewModel.badgeText.isEmpty,
             hasVideo: viewModel.isVideoMedia
         )
+    }
+
+    private var availabilityLabel: String {
+        card.productFacts?.family?.text ?? viewModel.availabilityText
     }
 
     private var stockLimit: Int {
@@ -556,8 +645,8 @@ private struct HomeUniversalCompatibilityCard: View {
 
                         availability
 
-                        let showsInlineStockBadge = !isAdvertisement && !viewModel.availabilityText.isEmpty
-                        let stockTone = PPUniversalStockAvailabilityBadge.tone(
+                        let showsInlineStockBadge = !isAdvertisement && !availabilityLabel.isEmpty
+                        let stockTone = card.productFacts?.family?.tone ?? PPUniversalStockAvailabilityBadge.tone(
                             from: PPUniversalCellSwiftUIBridge.availabilityTone(for: viewModel, context: card.context)
                         )
                         Group {
@@ -570,7 +659,7 @@ private struct HomeUniversalCompatibilityCard: View {
                                                 .foregroundStyle(Color.ppTextPrimary)
                                                 .fixedSize(horizontal: false, vertical: true)
                                             PPUniversalStockAvailabilityBadge(
-                                                text: viewModel.availabilityText,
+                                                text: availabilityLabel,
                                                 tone: stockTone,
                                                 compact: true,
                                                 singleLine: false
@@ -585,7 +674,7 @@ private struct HomeUniversalCompatibilityCard: View {
                                                 .fixedSize(horizontal: true, vertical: false)
                                             Spacer(minLength: 4)
                                             PPUniversalStockAvailabilityBadge(
-                                                text: viewModel.availabilityText,
+                                                text: availabilityLabel,
                                                 tone: stockTone,
                                                 compact: true,
                                                 singleLine: true
@@ -680,6 +769,9 @@ private struct HomeUniversalCompatibilityCard: View {
         VStack(alignment: .leading, spacing: 2) {
             if isAdvertisement, !viewModel.availabilityText.isEmpty {
                 Text(viewModel.availabilityText)
+            }
+            if let compatibility = card.productFacts?.compatibility {
+                Text(verbatim: compatibility)
             }
             if let variantInfo = viewModel.variantInfoText, !variantInfo.isEmpty {
                 Text(variantInfo)
@@ -848,11 +940,14 @@ private struct HomeUniversalCompatibilityCard: View {
     }
 
     private var accessibilitySummary: String {
-        [
+        let facts = card.productFacts
+        let details: [String] = [
             viewModel.title,
             viewModel.priceText,
-            viewModel.availabilityText,
-            showsMediaMeasurement ? (measurementText ?? "") : "",
+            facts?.measurement ?? (showsMediaMeasurement ? (measurementText ?? "") : ""),
+            facts?.compatibility ?? "",
+            facts != nil ? (viewModel.variantInfoText ?? "") : "",
+            availabilityLabel,
             quantity > 0
                 ? String(
                     format: HomeModelAdapter.localized(
@@ -863,7 +958,7 @@ private struct HomeUniversalCompatibilityCard: View {
                 )
                 : "",
         ]
-        .filter { !$0.isEmpty }
+        return details.filter { !$0.isEmpty }
         .joined(separator: ", ")
     }
 }

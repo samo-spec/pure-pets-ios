@@ -19,19 +19,25 @@ class DiscoveryDeckTests(unittest.TestCase):
         self.assertIn('discovery: discovery.filter { $0 != primary }', POLICY)
 
     def test_featured_action_and_marketplace_tiles_follow_plan(self):
-        self.assertIn('let hasCompanionPass = visibleDiscovery.first == .pets', DECK)
-        self.assertIn('let marketplace = visibleDiscovery.filter { $0 != .pets }', DECK)
+        self.assertIn('let hasCompanionPass = actions.first == .pets', DECK)
+        self.assertIn('let destinations = actions.filter { $0 != .pets }', DECK)
         self.assertIn('if hasCompanionPass {', DECK)
-        self.assertIn('discoveryLink(.pets, stacked: true, featured: true)', DECK)
-        self.assertIn('ForEach(marketplace)', DECK)
-        self.assertIn('discoveryLink(action, stacked: false)', DECK)
+        self.assertIn('discoveryLink(.pets, featured: true)', DECK)
+        self.assertIn('if !destinations.isEmpty', DECK)
+        self.assertIn('discoveryQuickActionRail(destinations)', DECK)
+        self.assertIn('discoveryRailLink(.stores, placement: .storefront)', DECK)
+        self.assertIn('discoveryRailLink(action, placement: .row)', DECK)
+        self.assertIn('discoveryRailLink(action, placement: .paired)', DECK)
 
     def test_dynamic_type_and_unfamiliar_plan_fallback(self):
-        self.assertIn('typeSize >= .xxLarge || !supported || marketplace.count > 3', DECK)
-        self.assertIn('visibleDiscovery.contains(.pets) && !hasCompanionPass', DECK)
-        self.assertIn('ForEach(visibleDiscovery)', DECK)
-        self.assertIn('discoveryLink(action, stacked: true, featured: action == .pets)', DECK)
-        stacked_link = SURFACE.split('private func discoveryLink(', 1)[1].split('private func destinationAccent', 1)[0]
+        self.assertIn('typeSize >= .xxLarge', DECK)
+        self.assertIn('destinations == [.stores, .services, .careDirectory]', DECK)
+        self.assertIn('destinations == [.services, .careDirectory]', DECK)
+        self.assertIn('if !supported ||', DECK)
+        self.assertIn('actions.contains(.pets) && !hasCompanionPass', DECK)
+        self.assertIn('ForEach(actions)', DECK)
+        self.assertIn('discoveryLink(action, featured: action == .pets)', DECK)
+        stacked_link = SURFACE.split('private func destinationText(', 1)[1].split('private func discoveryLink', 1)[0]
         self.assertNotIn('.lineLimit(1)', stacked_link)
         self.assertIn('.fixedSize(horizontal: false, vertical: true)', stacked_link)
 
@@ -46,11 +52,14 @@ class DiscoveryDeckTests(unittest.TestCase):
         self.assertNotIn('repeatForever', STYLE)
 
     def test_order_and_identity_still_precede_discovery_deck(self):
-        body = SURFACE.split('var body: some View', 1)[1].split('private var primaryFill:', 1)[0]
+        body = SURFACE.split('var body: some View', 1)[1].split('private var primaryAccentInk:', 1)[0]
         self.assertLess(body.index('identity()'), body.index('primaryAction'))
         self.assertLess(body.index('primaryAction'), body.index('discoveryDeck'))
         self.assertIn('if hasPet {', body)
-        self.assertIn('.padding(.top, hasPet ? 0 : primaryPanelInset)', body)
+        guest = body.split('gentleGreeting', 1)[1].split('primaryAction', 1)[0]
+        self.assertIn('.padding(.trailing, primaryPanelInset)', guest)
+        self.assertIn('.padding(.top, PPSpace.md)', guest)
+        self.assertIn('.padding(.top, PPSpace.xs)', body.split('discoveryDeck', 1)[1])
 
 if __name__ == '__main__':
     unittest.main()

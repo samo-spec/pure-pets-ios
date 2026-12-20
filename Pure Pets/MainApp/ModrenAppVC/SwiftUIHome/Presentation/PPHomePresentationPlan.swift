@@ -405,21 +405,25 @@ enum PPHomePresentationResolver {
     /// actions remain in the source model and keep their other entry points.
     static func ecosystemLauncherActions(
         for state: HomeViewState,
-        plan: PPHomePresentationPlan
+        plan: PPHomePresentationPlan,
+        precedingHero: HomeLivingCompanionPlan? = nil
     ) -> [HomePriorityAction] {
         guard plan.containsModule(rawID: PPHomeSectionRegistry.quickActions)
         else { return [] }
-        return Array(
-            state.priorityActions
-                .filter {
-                    !PPHomePresentationFlags.launcherExcludedActionIDs
-                        .contains($0.id)
-                }
-                .prefix(
-                    PPHomePresentationLimits
-                        .ecosystemLauncherSecondaryActions
-                )
-        )
+        let eligible = state.priorityActions.filter {
+            !PPHomePresentationFlags.launcherExcludedActionIDs.contains($0.id)
+        }
+        // Only omit identical routes already presented by the preceding hero.
+        // Stores opens the provider directory, Shop opens scoped accessories.
+        let distinct = eligible.filter { action in
+            switch action.id {
+            case "shop": return precedingHero?.primary != .shop
+            case "services": return precedingHero?.discovery.contains(.services) != true
+            default: return true
+            }
+        }
+        return Array((distinct.isEmpty ? eligible : distinct)
+            .prefix(PPHomePresentationLimits.ecosystemLauncherSecondaryActions))
     }
 
     /// Existing My Pet action for the launcher's full-height featured slot.
@@ -553,7 +557,9 @@ enum HomeLivingReminderTiming: Equatable {
 }
 
 enum HomeLivingCompanionAction: String, Hashable, Identifiable {
-    case retry, trackOrder, care, cart, pets, search, stores, services, supplies
+    case retry, trackOrder, care, cart, pets, shop, stores, services
+    // Public directory. The separate .care action opens a personal reminder.
+    case careDirectory
     var id: String { rawValue }
     var shortcut: HomeSmartShortcut? {
         switch self {
@@ -561,9 +567,8 @@ enum HomeLivingCompanionAction: String, Hashable, Identifiable {
         case .care: return .care
         case .cart: return .cart
         case .pets: return .pets
-        case .search: return .search
-        case .supplies: return .shop
-        case .services, .stores, .retry: return nil // distinct destinations or recovery
+        case .shop: return .shop
+        case .services, .stores, .careDirectory, .retry: return nil
         }
     }
 }
@@ -585,10 +590,10 @@ enum HomeLivingCompanionPolicy {
             if hasCart { facts.append(.cart) }
         }
         let primary: HomeLivingCompanionAction = !online ? .retry
-            : facts.first ?? (signedIn ? (hasPet ? .stores : .pets) : .search)
+            : facts.first ?? (signedIn ? (hasPet ? .stores : .pets) : .shop)
         let activity = Array(facts.filter { $0 != primary }.prefix(2))
-        // Preserve the former context hero's storefront, services and supplies paths.
-        let discovery: [HomeLivingCompanionAction] = (signedIn && !hasPet ? [.pets] : []) + [.stores, .services, .supplies]
+        // A pet reminder and the public Care directory can both be available.
+        let discovery: [HomeLivingCompanionAction] = (signedIn && !hasPet ? [.pets] : []) + [.stores, .services, .careDirectory]
         return HomeLivingCompanionPlan(primary: primary, activity: activity,
             discovery: discovery.filter { $0 != primary })
     }

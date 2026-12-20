@@ -359,6 +359,7 @@ struct HomeCardModel: Identifiable {
     let kind: HomeCardKind
     let context: PPCellContext
     let viewModel: PPUniversalCellViewModel
+    var productFacts: HomeProductFacts? = nil
 
     /// IDs from different Firestore collections may have the same string value.
     var shelfID: String {
@@ -399,6 +400,8 @@ enum HomeSectionID: String, Hashable {
 enum HomeSectionRenderState {
     case loading
     case content([HomeCardModel])
+    // Every valid candidate was claimed by an earlier, visible section.
+    case alreadyShown
     case empty(title: String, message: String, actionTitle: String?)
     case failed(title: String, message: String, retryTitle: String)
 }
@@ -412,6 +415,18 @@ struct HomeSectionModel: Identifiable {
     let rawConfigSectionID: Int
     let state: HomeSectionRenderState
     var showsRetryWithContent = false
+
+    var hasPreviewCards: Bool {
+        if case let .content(cards) = state { return !cards.isEmpty }
+        return false
+    }
+
+    var isDirectory: Bool {
+        switch state {
+        case .empty, .alreadyShown: return true
+        default: return false
+        }
+    }
 }
 
 struct HomeConfigSection: Identifiable {

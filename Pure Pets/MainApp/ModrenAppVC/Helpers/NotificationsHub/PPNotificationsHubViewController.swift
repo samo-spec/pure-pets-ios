@@ -5,7 +5,7 @@
 //  SwiftUI replacement for the Objective-C `PPNotificationsHubViewController`.
 //
 //  Ownership contract preserved from the legacy screen:
-//  • The hub owns tab selection, hero copy and the single action affordance.
+//  • The hub owns tab selection and the contextual action.
 //  • Chats and Reminders remain UIKit view controllers, created once and reused
 //    across tab switches, so their state survives exactly as it did when the
 //    legacy hub added and removed them as children.
@@ -31,14 +31,6 @@ enum PPNotificationsHubTab: Int, CaseIterable {
         }
     }
 
-    var subtitleKey: String {
-        switch self {
-        case .chats: return "notifications_hub_hero_chats_subtitle_no_stories"
-        case .reminders: return "notifications_hub_hero_reminders_subtitle"
-        case .notifications: return "notifications_hub_hero_notifications_subtitle"
-        }
-    }
-
     var segmentSymbol: String {
         switch self {
         case .chats: return "bubble.left.and.bubble.right"
@@ -55,7 +47,7 @@ enum PPNotificationsHubTab: Int, CaseIterable {
         }
     }
 
-    var actionAccessibilityKey: String {
+    var actionTitleKey: String {
         switch self {
         case .chats: return "empty_chats_button"
         case .reminders: return "pet_reminder_add"
@@ -152,95 +144,146 @@ private struct PPHubChildControllerView: UIViewControllerRepresentable {
 
 // MARK: - Screen
 
+private struct PPHubHeaderHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 struct PPNotificationsHubView: View {
     @ObservedObject var model: PPNotificationsHubModel
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 30
+    @ScaledMetric(relativeTo: .headline) private var actionSize: CGFloat = 18
+    @State private var headerHeight: CGFloat = 0
 
     private var layoutDirection: LayoutDirection {
         Language.isRTL() ? .rightToLeft : .leftToRight
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            communicationHeader
-                .padding(.horizontal, PPHubMetrics.heroHorizontalInset)
-                .padding(.top, PPHubMetrics.heroTopInset)
+        GeometryReader { geometry in
+            VStack(spacing: 0) {
+                boundedHeader(in: geometry.size)
 
-            Color.clear
-                .frame(height: PPHubMetrics.contentTopGap)
-                .accessibilityHidden(true)
-
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .ignoresSafeArea(.container, edges: .bottom)
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea(.container, edges: .bottom)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.ppBackground)
         .environment(\.layoutDirection, layoutDirection)
     }
 
     // MARK: Communication header
-    // A single quiet editorial title, a contextual action and a flat channel
-    // rail replace the old hero and glass capsule. All actions remain model-owned.
-    private var communicationHeader: some View {
-        VStack(alignment: .leading, spacing: PPSpace.sm) {
-            HStack(alignment: .center, spacing: PPSpace.md) {
-                Text(PPHubText("notifications_hub_hero_eyebrow"))
-                    .font(PPHubTypography.heroTitle())
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityAddTraits(.isHeader)
 
-                actionButton
+    private func boundedHeader(in size: CGSize) -> some View {
+        // Keep part of the list reachable above the deck even in landscape at large type.
+        let limit = max(2 * PPHubMetrics.touchTargetMin,
+                        size.height - model.bottomClearance - PPHubMetrics.minimumContentHeight)
+        let header = communicationHeader(width: size.width)
+            .background {
+                GeometryReader { proxy in
+                    Color.clear.preference(key: PPHubHeaderHeightKey.self, value: proxy.size.height)
+                }
             }
+
+        return Group {
+            if headerHeight > limit {
+                ScrollView(.vertical) { header }
+                    .frame(height: limit)
+            } else {
+                header
+            }
+        }
+        .onPreferenceChange(PPHubHeaderHeightKey.self) { height in
+            if height > 0 && abs(headerHeight - height) > 0.5 {
+                headerHeight = height
+            }
+        }
+    }
+
+    private func communicationHeader(width: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
+            titleRow(width: width - 2 * PPHubMetrics.titleInset)
+                .padding(.horizontal, PPHubMetrics.titleInset)
 
             PPHubTopTabsView(
                 items: model.segmentItems,
                 selectedIndex: model.selectedTab.rawValue,
-                onSelect: { index in
-                    guard let tab = PPNotificationsHubTab(rawValue: index) else { return }
-                    if reduceMotion {
-                        model.select(tab)
-                    } else {
-                        withAnimation(.spring(response: 0.34, dampingFraction: 0.90)) {
-                            model.select(tab)
-                        }
-                    }
-                }
-            )
-
-            Text(PPHubText(model.selectedTab.subtitleKey))
-                .font(PPHubTypography.heroSubtitle())
-                .foregroundStyle(Color.ppTextSecondary)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, PPSpace.xxs)
+                availableWidth: width - 2 * PPHubMetrics.trackInset
+            ) { index in
+                guard let tab = PPNotificationsHubTab(rawValue: index) else { return }
+                model.select(tab)
+            }
+            .padding(.horizontal, PPHubMetrics.trackInset)
         }
-        .padding(.bottom, PPSpace.xs)
+        .padding(.top, PPSpace.xxs)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var actionButton: some View {
-        Button {
+    @ViewBuilder
+    private func titleRow(width: CGFloat) -> some View {
+        let title = PPHubText("notifications_hub_hero_eyebrow")
+        let action = PPHubText(model.selectedTab.actionTitleKey)
+        let titleFont = PPHubTypography.headerFont(titleSize)
+        let actionFont = PPHubTypography.headerFont(actionSize)
+        let titleWidth = PPHubTypography.width(of: title, font: titleFont)
+        // Use the widest localized command so changing channels won't move the list.
+        let actionWidth = PPNotificationsHubTab.allCases.map {
+            PPHubTypography.width(of: PPHubText($0.actionTitleKey), font: actionFont)
+        }.max() ?? 0
+        let available = width - titleWidth - PPSpace.md
+        let showIcon = !dynamicTypeSize.isAccessibilitySize
+            && available >= actionWidth + PPHubMetrics.symbolSize + PPSpace.sm
+
+        let heading = Text(title)
+            .font(Font(titleFont))
+            .foregroundStyle(Color.ppTextPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+
+        let commandLabel = HStack(spacing: PPSpace.sm) {
+            if showIcon {
+                Image(systemName: model.selectedTab.actionSymbol)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: PPHubMetrics.symbolSize, height: PPHubMetrics.symbolSize)
+                    .accessibilityHidden(true)
+            }
+            Text(action)
+                .font(Font(actionFont))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(Color.ppAccentText)
+        .frame(minWidth: PPHubMetrics.touchTargetMin, minHeight: PPHubMetrics.touchTargetMin)
+        .contentShape(Rectangle())
+
+        let command = Button {
             model.performPrimaryAction()
         } label: {
-            Image(systemName: model.selectedTab.actionSymbol)
-                .accessibilityLabel(PPHubText(model.selectedTab.actionAccessibilityKey))
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Color.ppTextPrimary)
-                .frame(width: PPHubMetrics.touchTargetMin, height: PPHubMetrics.touchTargetMin)
-                .background(Color.ppSurfaceElevated, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 13, style: .continuous)
-                        .stroke(Color.ppSurfaceBorder, lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-                .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+            commandLabel
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(PPHubText(model.selectedTab.actionAccessibilityKey))
+        .accessibilityLabel(action)
+        .accessibilityIdentifier("notificationsHub.primaryAction")
+
+        if available < max(PPHubMetrics.touchTargetMin, actionWidth) {
+            VStack(alignment: .leading, spacing: PPSpace.xs) {
+                heading
+                command
+            }
+        } else {
+            HStack(spacing: PPSpace.md) {
+                heading
+                command.layoutPriority(1)
+            }
+        }
     }
 
     // MARK: Content
@@ -250,24 +293,16 @@ struct PPNotificationsHubView: View {
             switch model.selectedTab {
             case .chats:
                 PPHubChildControllerView(controller: model.chatsController)
-                    .transition(childTransition)
             case .reminders:
                 PPHubChildControllerView(controller: model.remindersController)
-                    .transition(childTransition)
             case .notifications:
                 PPNotificationsInboxView(
                     store: model.inboxStore,
                     bottomClearance: model.bottomClearance
                 )
-                .transition(childTransition)
             }
         }
     }
-
-    private var childTransition: AnyTransition {
-        reduceMotion ? .identity : .opacity
-    }
-
 }
 
 // MARK: - Hosting controller
@@ -341,23 +376,11 @@ final class PPNotificationsHubViewController: UIViewController {
     }
 
     @objc func pp_showNotificationsInbox() {
-        if UIAccessibility.isReduceMotionEnabled {
-            model.select(.notifications)
-        } else {
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.90)) {
-                model.select(.notifications)
-            }
-        }
+        model.select(.notifications)
     }
 
     @objc func pp_showChats() {
-        if UIAccessibility.isReduceMotionEnabled {
-            model.select(.chats)
-        } else {
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.90)) {
-                model.select(.chats)
-            }
-        }
+        model.select(.chats)
     }
 
     // MARK: Chrome

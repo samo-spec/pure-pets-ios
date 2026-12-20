@@ -104,6 +104,20 @@ struct HomeViewState {
             }
             contexts += 1
         }
+        // Hero first removes duplicate routes. Hidden, later and OFF heroes
+        // leave Explore complete, in its original Admin position.
+        var launch = HomeViewState(config: HomeConfigModel(sections: [
+            HomeConfigSection(id: 0, type: "hero", isVisible: true),
+            HomeConfigSection(id: 1, type: "quick", isVisible: true)
+        ]))
+        launch.priorityActions = ["shop", "food", "vet", "pharmacy", "services"].map { HomePriorityAction(id: $0) }
+        let launchPlan = PPHomePresentationResolver.plan(for: launch)
+        let guestHero = HomeLivingCompanionPolicy.resolve(signedIn: false, hasPet: false, hasOrder: false,
+            hasCart: false, reminder: nil, online: true)
+        precondition(PPHomePresentationResolver.ecosystemLauncherActions(for: launch, plan: launchPlan,
+            precedingHero: guestHero).map(\.id) == ["food", "vet", "pharmacy"])
+        precondition(PPHomePresentationResolver.ecosystemLauncherActions(for: launch, plan: launchPlan)
+            .map(\.id) == launch.priorityActions.map(\.id))
         // Exhaustive decision surface combinations; stale private flags on a guest must never leak.
         var livingChecks = 0
         let timings: [HomeLivingReminderTiming?] = [nil, .upcoming, .datePassed]
@@ -115,11 +129,15 @@ struct HomeViewState {
                 let cart = mask & 8 != 0
                 let online = mask & 16 != 0
                 let plan = HomeLivingCompanionPolicy.resolve(signedIn: signedIn, hasPet: pet, hasOrder: order, hasCart: cart, reminder: reminder, online: online)
-                let expected: HomeLivingCompanionAction = !online ? .retry : !signedIn ? .search : order ? .trackOrder : pet && reminder != nil ? .care : cart ? .cart : pet ? .stores : .pets
+                let expected: HomeLivingCompanionAction = !online ? .retry : !signedIn ? .shop : order ? .trackOrder : pet && reminder != nil ? .care : cart ? .cart : pet ? .stores : .pets
                 precondition(plan.primary == expected)
+                if online && !signedIn { precondition(plan.primary.shortcut == .shop) }
                 let all = [plan.primary] + plan.activity + plan.discovery
                 precondition(Set(all).count == all.count && plan.activity.count <= 2)
-                precondition(all.contains(.stores) && all.contains(.services) && all.contains(.supplies))
+                let expectedDestinations: [HomeLivingCompanionAction] = expected == .stores
+                    ? [.services, .careDirectory] : [.stores, .services, .careDirectory]
+                precondition(plan.discovery.filter { $0 != .pets } == expectedDestinations)
+                precondition(!plan.discovery.contains(.care))
                 if !signedIn { precondition(!all.contains(.trackOrder) && !all.contains(.care) && !all.contains(.cart) && !all.contains(.pets)) }
                 if signedIn && !pet { precondition(all.contains(.pets) && !all.contains(.care)) }
                 if !online { precondition(plan.primary == .retry) }

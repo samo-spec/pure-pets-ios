@@ -3461,6 +3461,21 @@ private struct PPUniversalCardRenderer: View {
     @Environment(\.isHomeFeedShelf) private var isHomeFeedShelf
     @Environment(\.ppUniversalHomeShelfEntrance) private var homeShelfEntrance
     @Environment(\.marketplaceThumbnailSize) private var marketplaceThumbnailSize
+    @Environment(\.homeProductFacts) private var homeFacts
+
+    private var boundHomeFacts: HomeProductFacts? {
+        guard isHomeFeedShelf, let facts = homeFacts, facts.id == store.model.id else { return nil }
+        return facts
+    }
+
+    private var productAvailability: PPUniversalAvailability? {
+        guard let facts = boundHomeFacts else { return store.model.availability }
+        var value = facts.family ?? store.model.availability
+        value?.metaText = facts.measurement
+        value?.metaSystemImage = facts.measurementSymbol
+        return value
+    }
+
     @Environment(\.homeProductInformationRegions) private var homeInformationRegions
     @ScaledMetric(relativeTo: .headline) private var adaptiveHomeTitleLine: CGFloat = 20
     @State private var measuredHomeTitleHeight: CGFloat = 0
@@ -3784,8 +3799,8 @@ private struct PPUniversalCardRenderer: View {
     private var showsMediaMeasurement: Bool {
         isProductCommercePresentation && !isAdsMode && !store.context.isServiceLike &&
             PPUniversalMediaMeasurement.canOverlay(
-                text: store.model.availability?.metaText,
-                symbol: store.model.availability?.metaSystemImage,
+                text: productAvailability?.metaText,
+                symbol: productAvailability?.metaSystemImage,
                 dynamicTypeSize: dynamicTypeSize,
                 compact: store.layout.isHorizontal,
                 hasCompetingNotices: hasMediaNotices,
@@ -4094,16 +4109,23 @@ private struct PPUniversalCardRenderer: View {
     /// Availability Badge (trailing), cleanly separated by a 0.5pt hairline.
     /// This region contains labels only; the action slot below remains separate.
     private var hasCommerceFacts: Bool {
-        discoveryText(store.model.variantInfoText) != nil ||
-            (!showsMediaMeasurement && discoveryText(store.model.availability?.metaText) != nil)
+        boundHomeFacts?.compatibility != nil ||
+            discoveryText(store.model.variantInfoText) != nil ||
+            (!showsMediaMeasurement && discoveryText(productAvailability?.metaText) != nil)
     }
 
     private var commerceAvailabilityText: String? {
-        discoveryText(store.model.availability?.text)
+        discoveryText(productAvailability?.text)
     }
 
     @ViewBuilder
     private var commerceFactItems: some View {
+        if let note = boundHomeFacts?.compatibility {
+            Text(verbatim: note)
+                .font(HomeFont.subheadline())
+                .foregroundStyle(Color.ppTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         if let variant = discoveryText(store.model.variantInfoText) {
             discoveryFact(
                 variant,
@@ -4196,7 +4218,7 @@ private struct PPUniversalCardRenderer: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: store.model.availability?.text ?? "")
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: productAvailability?.text ?? "")
     }
 
     /// Availability is a factual state rendered as a high-contrast semantic badge
@@ -4208,7 +4230,7 @@ private struct PPUniversalCardRenderer: View {
 
     @ViewBuilder
     private func commerceAvailabilityBadge(singleLine: Bool) -> some View {
-        if let availability = store.model.availability,
+        if let availability = productAvailability,
            let text = discoveryText(availability.text) {
             PPUniversalStockAvailabilityBadge(
                 text: text,
@@ -4229,10 +4251,10 @@ private struct PPUniversalCardRenderer: View {
     /// compact measurement badge otherwise owns this fact on the media.
     @ViewBuilder
     private var commerceMetadataLine: some View {
-        if !showsMediaMeasurement, let metadata = discoveryText(store.model.availability?.metaText) {
+        if !showsMediaMeasurement, let metadata = discoveryText(productAvailability?.metaText) {
             discoveryFact(
                 metadata,
-                symbol: discoveryText(store.model.availability?.metaSystemImage) ?? "info.circle",
+                symbol: discoveryText(productAvailability?.metaSystemImage) ?? "info.circle",
                 color: store.palette.secondaryInk,
                 maximumLines: 2
             )
@@ -4931,8 +4953,8 @@ private struct PPUniversalCardRenderer: View {
                         mediaNoticeRow
                     }
                     if showsMediaMeasurement,
-                       let text = discoveryText(store.model.availability?.metaText),
-                       let symbol = store.model.availability?.metaSystemImage {
+                       let text = discoveryText(productAvailability?.metaText),
+                       let symbol = productAvailability?.metaSystemImage {
                         PPUniversalMediaMeasurementBadge(text: text, symbol: symbol)
                             .frame(maxWidth: .infinity, alignment: .trailing)
                             .allowsHitTesting(false)
@@ -5129,7 +5151,7 @@ private struct PPUniversalCardRenderer: View {
     }
 
     private var hasHomeMetadata: Bool {
-        if let availability = store.model.availability {
+        if let availability = productAvailability {
             if !availability.text.isEmpty || (!showsMediaMeasurement && availability.metaText?.isEmpty == false) {
                 return true
             }
@@ -5225,9 +5247,9 @@ private struct PPUniversalCardRenderer: View {
 
     @ViewBuilder
     private var homeAvailabilityAndOptionsRow: some View {
-        let availabilityText = discoveryText(store.model.availability?.text)
+        let availabilityText = discoveryText(productAvailability?.text)
         let variantText = discoveryText(store.model.variantInfoText)
-        let metaText = showsMediaMeasurement ? nil : discoveryText(store.model.availability?.metaText)
+        let metaText = showsMediaMeasurement ? nil : discoveryText(productAvailability?.metaText)
 
         if availabilityText != nil || variantText != nil || metaText != nil {
             VStack(alignment: .leading, spacing: isHomeFeedShelf ? 2 : 3) {
@@ -7858,7 +7880,13 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
         let fillsEmptyArea =
             contained && fillsEmptyAreaWithImageBackground
         let baseRequestSignature: String
-        if let identity = homeServiceImageIdentity, let imageURL {
+        if isHomeFeedShelf, adaptiveProductMedia, imageLoader == nil,
+           let imageURL, !imageURL.isEmpty, let cacheKey {
+            // Changing a card label or placeholder must not restart a product
+            // request. A new URL, thumbnail size or account still must.
+            let width = dynamicTypeSize.isAccessibilitySize ? 320 : 240
+            baseRequestSignature = "product|\(cacheKey)|\(imageURL)|home-\(width)x144"
+        } else if let identity = homeServiceImageIdentity, let imageURL {
             // Home uses one of two fixed thumbnail sizes; geometry and theme
             // change the placeholder but do not change the requested image.
             let width = dynamicTypeSize.isAccessibilitySize ? 320 : 240
@@ -7905,11 +7933,16 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
         }
         guard requestChanged else { return }
         context.coordinator.signature = requestSignature
+        context.coordinator.generation &+= 1
+        let generation = context.coordinator.generation
         context.coordinator.task?.cancel()
         context.coordinator.task = nil
         context.coordinator.imageView = imageView
-        imageView.image =
-            resolvedPlaceholder
+        let waitingForProduct = isHomeFeedShelf && adaptiveProductMedia &&
+            imageLoader == nil && imageURL?.isEmpty == false
+        // The reserved canvas is the loading state. A missing-photo glyph
+        // belongs only to a missing URL or a completed failure.
+        imageView.image = waitingForProduct ? nil : resolvedPlaceholder
 
         if let imageLoader, !adaptiveProductMedia || imageURL?.isEmpty != false {
             imageLoader(imageView, imageURL, placeholder, container)
@@ -7932,9 +7965,14 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
             ) { [weak coordinator] image in
                 guard let coordinator,
                       coordinator.signature == requestSignature,
+                      coordinator.generation == generation,
                       requestScope == nil || AppRemoteImagePipeline.bindingScope == requestScope,
-                      let image,
                       let targetView = coordinator.imageView else {
+                    return
+                }
+                coordinator.task = nil
+                guard let image else {
+                    if waitingForProduct { targetView.image = coordinator.placeholder }
                     return
                 }
                 if adaptiveProductMedia { targetView.adaptivePlaceholder = nil }
@@ -7996,6 +8034,7 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
         }
         var appearance: Appearance?
         var signature: String?
+        var generation: UInt = 0
         var task: AppRemoteImageTask?
         var placeholder: UIImage?
         weak var imageView: PPUniversalMirroredImageView?

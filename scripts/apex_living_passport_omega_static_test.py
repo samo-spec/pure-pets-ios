@@ -48,7 +48,7 @@ class PassportTests(unittest.TestCase):
         self.assertNotIn('home_living_welcome', V)
         self.assertIn('Button(action: onOpenProfiles)', C)
         self.assertIn('case .pets: openPetProfiles()', S)
-        self.assertIn('ForEach(visibleDiscovery)', DECK)
+        self.assertIn('ForEach(actions)', DECK)
     def test_semantic_care_and_scope(self):
         self.assertIn('reminderTiming == .datePassed ? .ppWarning : .ppCareAccent', V)
         self.assertIn('home_living_saved_activity', V)
@@ -64,9 +64,9 @@ class PassportTests(unittest.TestCase):
         self.assertIn('abs(interval) <= 48 * 3600', P)
     def test_native_accessibility_reflow_and_distinct_destinations(self):
         self.assertIn('typeSize >= .xxLarge', DECK)
-        self.assertIn('ForEach(visibleDiscovery)', DECK)
-        self.assertIn('case .services: return .ppCareAccent', DECK)
-        self.assertIn('case .supplies: return .ppQuickActionShopping', DECK)
+        self.assertIn('ForEach(actions)', DECK)
+        self.assertIn('case .services: return scheme == .dark ? .ppCareAccent : .ppCarePrimaryAction', DECK)
+        self.assertIn('case .careDirectory: return .ppMenuPetsAccent', DECK)
         self.assertIn('minHeight: HomeVisualTokens.minimumTouchTarget', V)
         self.assertIn('chevron.forward', V)
         self.assertIn('isRightToLeft: Language.isRTL()', PRIMARY)

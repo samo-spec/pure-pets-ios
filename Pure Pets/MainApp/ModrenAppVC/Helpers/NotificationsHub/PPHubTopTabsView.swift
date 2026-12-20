@@ -1,9 +1,10 @@
+//
 //  PPHubTopTabsView.swift
 //  Pure Pets
 //
-//  Communication rail: one semantic selection marker, no outer card or glow.
-//  The hub model remains the sole selection and navigation owner.
+
 import SwiftUI
+import UIKit
 
 struct PPHubTopTabItem: Identifiable, Equatable {
     let id: Int
@@ -14,106 +15,110 @@ struct PPHubTopTabItem: Identifiable, Equatable {
 struct PPHubTopTabsView: View {
     let items: [PPHubTopTabItem]
     let selectedIndex: Int
+    let availableWidth: CGFloat
     let onSelect: (Int) -> Void
 
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var colorScheme
+    @ScaledMetric(relativeTo: .callout) private var labelSize: CGFloat = 16
     @Namespace private var selectionNamespace
 
     var body: some View {
+        let font = PPHubTypography.headerFont(labelSize)
+        let innerWidth = availableWidth - 2 * PPHubMetrics.trackPadding
+        let columnWidth = innerWidth / CGFloat(max(items.count, 1))
+        // Keep equal targets. Drop symbols together before moving to stacked labels.
+        let longest = items.map { PPHubTypography.width(of: $0.title, font: font) }.max() ?? 0
+        let labelWidth = longest + 2 * PPSpace.xs
+        let iconWidth = PPHubMetrics.symbolSize + PPHubMetrics.segmentContentSpacing
+        let stacked = columnWidth < max(PPHubMetrics.touchTargetMin, labelWidth)
+        let showsIcons = columnWidth >= labelWidth + iconWidth
+
         Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(spacing: PPSpace.xs) {
-                    ForEach(items) { item in
-                        segment(for: item, expanded: true)
-                    }
+            if stacked {
+                VStack(spacing: PPSpace.xxs) {
+                    segments(font: font, showsIcons: false)
                 }
             } else {
-                HStack(alignment: .bottom, spacing: PPSpace.sm) {
-                    ForEach(items) { item in
-                        segment(for: item, expanded: false)
-                    }
+                HStack(spacing: 0) {
+                    segments(font: font, showsIcons: showsIcons)
                 }
             }
         }
-        .overlay(alignment: .bottom) {
-            if !dynamicTypeSize.isAccessibilitySize {
-                Rectangle()
-                    .fill(Color.ppBorder)
-                    .frame(height: 1)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                    .zIndex(-1)
-            }
-        }
+        .padding(PPHubMetrics.trackPadding)
+        .background(
+            Color.ppTextPrimary.opacity(colorScheme == .dark ? 0.13 : 0.06),
+            in: RoundedRectangle(cornerRadius: PPCorner.small + PPHubMetrics.trackPadding,
+                                 style: .continuous)
+        )
+        .animation(reduceMotion ? nil : .easeInOut(duration: PPHubMetrics.selectionDuration),
+                   value: selectedIndex)
         .accessibilityElement(children: .contain)
     }
 
-    private func segment(for item: PPHubTopTabItem, expanded: Bool) -> some View {
-        let isSelected = item.id == selectedIndex
-        return Button {
-            guard !isSelected else { return }
-            onSelect(item.id)
-        } label: {
-            if expanded {
-                HStack(spacing: PPSpace.md) {
-                    icon(for: item, selected: isSelected)
-                    title(for: item, selected: isSelected)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if isSelected {
-                        Image(systemName: "checkmark")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(Color.ppAccentText)
-                            .accessibilityHidden(true)
-                    }
-                }
-                .padding(.horizontal, PPSpace.sm)
-                .padding(.vertical, PPSpace.sm)
-                .frame(minHeight: PPHubMetrics.touchTargetMin)
-                .background(isSelected ? Color.ppPrimary.opacity(0.08) : Color.clear,
-                            in: RoundedRectangle(cornerRadius: PPCorner.small))
-                .contentShape(Rectangle())
-            } else {
-                VStack(spacing: PPSpace.xs) {
-                    icon(for: item, selected: isSelected)
-                    title(for: item, selected: isSelected)
-                        .multilineTextAlignment(.center)
-                    Group {
-                        if isSelected && !reduceMotion {
-                            Capsule()
-                                .fill(Color.ppAccentText)
-                                .frame(width: 28, height: 3)
-                                .matchedGeometryEffect(id: "notificationsHub.selectedTab", in: selectionNamespace)
-                        } else {
-                            Capsule()
-                                .fill(isSelected ? Color.ppAccentText : Color.clear)
-                                .frame(width: 28, height: 3)
-                        }
-                    }
+    private func segments(font: UIFont, showsIcons: Bool) -> some View {
+        ForEach(items) { item in
+            let selected = item.id == selectedIndex
+            Button {
+                guard !selected else { return }
+                onSelect(item.id)
+            } label: {
+                segmentLabel(item, font: font, selected: selected, showsIcons: showsIcons)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("notificationsHub.tab.\(item.id)")
+            .accessibilityLabel(item.title)
+            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        }
+    }
+
+    private func segmentLabel(_ item: PPHubTopTabItem, font: UIFont,
+                              selected: Bool, showsIcons: Bool) -> some View {
+        HStack(spacing: PPHubMetrics.segmentContentSpacing) {
+            if showsIcons {
+                Image(systemName: item.systemImage)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: PPHubMetrics.symbolSize, height: PPHubMetrics.symbolSize)
+                    .foregroundStyle(selected ? Color.ppAccentText : Color.ppTextSecondary)
                     .accessibilityHidden(true)
-                }
-                .padding(.top, PPSpace.sm)
-                .frame(maxWidth: .infinity, minHeight: PPHubMetrics.touchTargetMin)
-                .contentShape(Rectangle())
+            }
+            Text(item.title)
+                .font(Font(font))
+                .foregroundStyle(selected ? Color.ppTextPrimary : Color.ppTextSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(PPSpace.xs)
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: PPHubMetrics.touchTargetMin)
+        .background {
+            if selected {
+                selection(outlined: !showsIcons || differentiateWithoutColor || contrast == .increased)
             }
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("notificationsHub.tab.\(item.id)")
-        .accessibilityLabel(item.title)
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .contentShape(Rectangle())
     }
 
-    private func icon(for item: PPHubTopTabItem, selected: Bool) -> some View {
-        Image(systemName: item.systemImage)
-            .font(.body.weight(selected ? .semibold : .regular))
-            .foregroundStyle(selected ? Color.ppAccentText : Color.ppTextSecondary)
+    @ViewBuilder
+    private func selection(outlined: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
+        let fill = colorScheme == .dark ? Color.ppTextPrimary.opacity(0.10) : Color.ppSurface
+        let backing = shape.fill(fill)
+            .shadow(color: .black.opacity(0.08), radius: 2, y: 1)
+            .overlay {
+                if outlined {
+                    shape.strokeBorder(Color.ppTextPrimary, lineWidth: 1.5)
+                }
+            }
             .accessibilityHidden(true)
-    }
+            .allowsHitTesting(false)
 
-    private func title(for item: PPHubTopTabItem, selected: Bool) -> some View {
-        Text(item.title)
-            .font(PPHubTypography.segmentTitle())
-            .foregroundStyle(selected ? Color.ppAccentText : Color.ppTextSecondary)
-            .fixedSize(horizontal: false, vertical: true)
+        if reduceMotion {
+            backing
+        } else {
+            backing.matchedGeometryEffect(id: "notificationsHub.selectedTab", in: selectionNamespace)
+        }
     }
 }

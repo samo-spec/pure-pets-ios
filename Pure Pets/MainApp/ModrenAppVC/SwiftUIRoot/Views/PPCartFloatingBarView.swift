@@ -2,15 +2,39 @@
 //  Pure Pets
 
 import SwiftUI
+import UIKit
+
+/// The scroll inset includes only content above the system guide. A host with
+/// a small or missing guide still keeps controls clear of the screen corners.
+enum PPCartBarLayout {
+    static let topPadding: CGFloat = 14
+    static let minimumBottomGap: CGFloat = PPSpace.xxl
+
+    static func additionalClearance(above safeAreaBottom: CGFloat) -> CGFloat {
+        max(0, minimumBottomGap - max(0, safeAreaBottom)
+            - PPBottomDecisionBarGeometry.bottomBreathingRoom)
+    }
+
+    static func minimumHeight(above safeAreaBottom: CGFloat) -> CGFloat {
+        topPadding + PPBottomDecisionBarGeometry.controlHeight
+            + PPBottomDecisionBarGeometry.bottomBreathingRoom
+            + additionalClearance(above: safeAreaBottom)
+    }
+}
 
 /// One permanent review action while the current source has a nonempty cart.
 /// Only the background crosses the safe-area boundary. The root measures the
 /// content above that boundary for the product list's trailing spacer.
 public struct PPCartFloatingBarView: View {
     public let state: PPCartFloatingBarState
+    public let bottomSafeAreaInset: CGFloat
     public let onTap: () -> Void
 
     private let copy: PPCartFloatingBarCopy
+    private let additionalClearance: CGFloat
+    private let confirmingAddition: Bool
+
+    @Environment(\.colorScheme) private var colorScheme
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
@@ -19,8 +43,19 @@ public struct PPCartFloatingBarView: View {
     @Environment(\.displayScale) private var displayScale
     @ScaledMetric(relativeTo: .headline) private var symbolSize: CGFloat = 20
 
-    public init(state: PPCartFloatingBarState, onTap: @escaping () -> Void) {
+    public init(
+        state: PPCartFloatingBarState,
+        bottomSafeAreaInset: CGFloat = 0,
+        consumedSafeAreaInset: CGFloat = 0,
+        confirmingAddition: Bool = false,
+        onTap: @escaping () -> Void
+    ) {
         self.state = state
+        self.bottomSafeAreaInset = max(0, bottomSafeAreaInset)
+        self.additionalClearance = PPCartBarLayout.additionalClearance(
+            above: max(0, consumedSafeAreaInset) + max(0, bottomSafeAreaInset)
+        )
+        self.confirmingAddition = confirmingAddition
         self.onTap = onTap
         self.copy = PPCartFloatingBarCopy(state: state)
     }
@@ -29,22 +64,25 @@ public struct PPCartFloatingBarView: View {
         Button(action: onTap) {
             content
                 .frame(maxWidth: 600)
-                .padding(.horizontal, PPSpace.base)
-                .padding(.top, PPBottomDecisionBarGeometry.contentPadding)
+                .padding(.horizontal, PPSpace.screenMargin)
+                .padding(.top, PPCartBarLayout.topPadding)
                 .padding(.bottom, PPBottomDecisionBarGeometry.bottomBreathingRoom)
                 .frame(maxWidth: .infinity)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PPCartFloatingBarPressStyle())
+        .padding(.bottom, bottomSafeAreaInset + additionalClearance)
         .background {
-            Color.ppSurfaceElevated
+            PPCartShelf()
+                .fill(Color.ppSurfaceElevated)
+                .overlay {
+                    PPCartShelf(edgeOnly: true)
+                        .stroke(
+                            contrast == .increased ? Color.ppTextPrimary : Color.ppSurfaceBorder,
+                            lineWidth: contrast == .increased ? 1 : 1 / displayScale
+                        )
+                }
                 .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
-        }
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(contrast == .increased ? Color.ppTextPrimary : Color.ppSurfaceBorder)
-                .frame(height: contrast == .increased ? 1 : 1 / displayScale)
-                .ignoresSafeArea(.container, edges: .horizontal)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
@@ -61,11 +99,20 @@ public struct PPCartFloatingBarView: View {
         .accessibilityValue(Text(verbatim: copy.accessibilityValue))
         .accessibilityHint(Text(verbatim: copy.openHint))
         .accessibilityIdentifier("floating-cart")
+        .task(id: confirmingAddition ? state.itemCount : 0) {
+            guard confirmingAddition, UIAccessibility.isVoiceOverRunning else { return }
+            // Let back-to-back additions settle before speaking the live value.
+            do { try await Task.sleep(nanoseconds: 180_000_000) } catch { return }
+            UIAccessibility.post(
+                notification: .announcement,
+                argument: copy.addedLabel + ". " + copy.accessibilityValue
+            )
+        }
     }
 
     @ViewBuilder
     private var content: some View {
-        if #available(iOS 16.0, *), !dynamicTypeSize.isAccessibilitySize {
+        if #available(iOS 16.0, *), dynamicTypeSize < .xxLarge {
             ViewThatFits(in: .horizontal) {
                 // Compare ideal widths before allowing wrapping. Keep the
                 // action anchored as the product quantities and total change.
@@ -114,11 +161,34 @@ public struct PPCartFloatingBarView: View {
     }
 
     private var summaryLabel: some View {
-        Text(verbatim: copy.totalLabel + " · " + copy.count)
-            .font(contextFont)
-            .foregroundStyle(secondaryInk)
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
+        // Measure both phrases so confirming an add never reflows the button.
+        ZStack(alignment: .leading) {
+            Text(verbatim: copy.totalLabel + " · " + copy.count)
+                .font(legibilityWeight == .bold ? summaryBold : .ppBeirutiMedium(size: 16, relativeTo: .subheadline))
+                .foregroundStyle(secondaryInk)
+                .opacity(confirmingAddition ? 0 : 1)
+                .animation(labelFade(appearing: !confirmingAddition), value: confirmingAddition)
+            Text(verbatim: copy.addedLabel + " · " + copy.count)
+                .font(summaryBold)
+                .foregroundStyle(confirmationInk)
+                .opacity(confirmingAddition ? 1 : 0)
+                .animation(labelFade(appearing: confirmingAddition), value: confirmingAddition)
+        }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func labelFade(appearing: Bool) -> Animation? {
+        reduceMotion ? nil : .easeOut(duration: 0.075).delay(appearing ? 0.075 : 0)
+    }
+
+    private var summaryBold: Font {
+        .ppBeirutiBold(size: 16, relativeTo: .subheadline)
+    }
+
+    private var confirmationInk: Color {
+        if contrast == .increased { return .ppTextPrimary }
+        return colorScheme == .dark ? .ppSuccess : .ppCarePrimaryAction
     }
 
     @ViewBuilder
@@ -200,6 +270,16 @@ public struct PPCartFloatingBarView: View {
             Image(systemName: "cart.fill")
                 .font(.system(size: symbolSize, weight: .semibold))
                 .fixedSize()
+                .opacity(confirmingAddition ? 0 : 1)
+                .overlay {
+                    if confirmingAddition {
+                        PPCartAdditionMark()
+                            .frame(width: symbolSize, height: symbolSize)
+                            .transition(.opacity)
+                    }
+                }
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: confirmingAddition)
+                .accessibilityHidden(true)
             Text(verbatim: copy.reviewAction)
                 .font(.ppBeirutiBold(size: 19, relativeTo: .headline))
                 .multilineTextAlignment(.center)
@@ -230,6 +310,54 @@ public struct PPCartFloatingBarView: View {
 
     private var secondaryInk: Color {
         contrast == .increased ? .ppTextPrimary : .ppTextSecondary
+    }
+}
+
+/// The border follows the two upper corners. The background alone continues
+/// down to the physical bottom edge, with no second pair of rounded corners.
+private struct PPCartShelf: Shape {
+    var edgeOnly = false
+
+    func path(in rect: CGRect) -> Path {
+        let r = min(26, min(rect.height, rect.width / 2))
+        let k = r * 0.36
+        let x = rect.minX, y = rect.minY, end = rect.maxX
+        var p = Path()
+        p.move(to: CGPoint(x: x, y: y + r))
+        p.addCurve(to: CGPoint(x: x + r, y: y),
+                   control1: CGPoint(x: x, y: y + k), control2: CGPoint(x: x + k, y: y))
+        p.addLine(to: CGPoint(x: end - r, y: y))
+        p.addCurve(to: CGPoint(x: end, y: y + r),
+                   control1: CGPoint(x: end - k, y: y), control2: CGPoint(x: end, y: y + k))
+        if !edgeOnly {
+            p.addLine(to: CGPoint(x: end, y: rect.maxY))
+            p.addLine(to: CGPoint(x: x, y: rect.maxY))
+            p.closeSubpath()
+        }
+        return p
+    }
+}
+
+/// Shares the cart glyph's footprint. The button label and hit target stay put.
+private struct PPCartAdditionMark: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var drawn = false
+
+    var body: some View {
+        GeometryReader { proxy in
+            let side = min(proxy.size.width, proxy.size.height)
+            Path { path in
+                path.move(to: CGPoint(x: side * 0.10, y: side * 0.50))
+                path.addLine(to: CGPoint(x: side * 0.38, y: side * 0.76))
+                path.addLine(to: CGPoint(x: side * 0.93, y: side * 0.18))
+            }
+            .trim(from: 0, to: drawn || reduceMotion ? 1 : 0)
+            .stroke(.white, style: StrokeStyle(lineWidth: side * 0.145, lineCap: .round, lineJoin: .round))
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.27), value: drawn)
+            .onAppear { drawn = true }
+        }
+        .environment(\.layoutDirection, .leftToRight)
+        .allowsHitTesting(false)
     }
 }
 
@@ -338,12 +466,14 @@ private struct PPCartFloatingBarCopy {
     let accessibilityValue: String
 
     let totalLabel: String
+    let addedLabel: String
     let reviewAction: String
     let reviewTotal: String
     let openHint: String
 
     init(state: PPCartFloatingBarState) {
         totalLabel = Self.localized("Total")
+        addedLabel = Self.localized("AddedToCart")
         reviewAction = Self.localized("checkout_review_cart_action")
         reviewTotal = Self.localized("floating_cart_review_total")
         openHint = Self.localized("a11y_btn_cart_hint")

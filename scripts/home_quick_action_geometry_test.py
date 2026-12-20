@@ -49,26 +49,34 @@ class GeometryContract(unittest.TestCase):
         self.assertIn("horizonSignalGradient", dock)
         self.assertIn("separatorStrokeIncreasedContrastWidth", dock)
 
-    def test_home_hero_companion_rail_uses_uniform_continuous_corners_and_porcelain_tray(self):
-        rail = block(
-            SCREEN,
-            "private func discoveryQuickActionRail(_ actions: [HomeLivingCompanionAction]) -> some View {",
-            "private func discoveryRailLink(_ action: HomeLivingCompanionAction) -> some View {",
-        )
-        self.assertIn("RoundedRectangle(", rail)
-        self.assertIn("cornerRadius: HomeVisualTokens.quickActionCorner", rail)
-        self.assertIn("style: .continuous", rail)
-        self.assertNotIn("HomeQuickActionRailShape", SCREEN)
-        self.assertIn(".background { discoveryRailBackground(shape: railShape) }", rail)
-        self.assertIn("Color.ppElevatedSurface, Color.ppBackground", rail)
-        self.assertIn("Color.ppElevatedSurface, Color.ppSurface", rail)
-        self.assertIn(".clipShape(railShape)", rail)
-        self.assertIn("discoveryRailBorderStyle", rail)
-        self.assertIn("discoveryRailDivider", rail)
+    def test_home_hero_storefront_spans_both_rows_with_one_inset_divider(self):
+        rail = block(SCREEN, "private func discoveryQuickActionRail(", "private func destinationText(")
+        split = block(rail, "else if actions.first == .stores {", "} else {")
+        self.assertIn("viewportWidth - 2 * (HomeVisualTokens.contentHorizontalMargin + primaryPanelInset)", rail)
+        self.assertIn("HStack(spacing: PPSpace.md)", split)
+        self.assertIn("discoveryRailLink(.stores, placement: .storefront)", split)
+        self.assertIn(".frame(width: width * 0.40)", split)
+        self.assertIn("ForEach(actions.dropFirst())", split)
+        self.assertIn("discoveryRailLink(action, placement: .row)", split)
+        self.assertIn("if action != actions.last", split)
+        self.assertEqual(split.count("discoveryRule"), 1)
+        self.assertIn(".frame(height: PPSpace.xs)", split)
+        self.assertIn(".frame(width: 51, height: 51)", rail)
+        self.assertIn("minHeight: 100", rail)
         self.assertIn("home.livingCompanion.quickActionRail", rail)
-        self.assertIn("discoveryRailLink(action)", rail)
 
-    def test_living_hero_rail_has_equal_leading_trailing_and_bottom_insets(self):
+    def test_hero_handles_primary_stores_and_larger_text(self):
+        rail = block(SCREEN, "private func discoveryQuickActionRail(", "private func destinationText(")
+        pair = block(rail, "HStack(spacing: 9)", ".fixedSize(")
+        self.assertIn("ForEach(actions)", pair)
+        self.assertIn("discoveryRailLink(action, placement: .paired)", pair)
+        self.assertNotIn(".stores", pair)
+        self.assertIn("typeSize >= .xxLarge || width < 250", rail)
+        self.assertIn("discoveryRailLink(action, placement: .expanded)", rail)
+        self.assertNotIn(".lineLimit(1)", rail)
+        self.assertNotIn("UIScreen.main", rail)
+
+    def test_living_hero_rail_aligns_to_panel_and_leaves_bottom_space(self):
         surface = block(
             SCREEN,
             "private struct HomeLivingCompanionSurface",
@@ -87,9 +95,9 @@ class GeometryContract(unittest.TestCase):
             "@ViewBuilder private var discoveryActions:",
             "private func discoveryQuickActionRail(",
         )
-        rail_call = actions.split("discoveryQuickActionRail(marketplace)", 1)[1].split("} else if", 1)[0]
+        rail_call = actions.split("discoveryQuickActionRail(destinations)", 1)[1].split("}", 1)[0]
         self.assertIn(".padding(.horizontal, primaryPanelInset)", rail_call)
-        self.assertIn(".padding(.bottom, primaryPanelInset)", rail_call)
+        self.assertIn(".padding(.bottom, PPSpace.md)", rail_call)
         self.assertIn(".padding(.horizontal, PPSpace.base)", actions)
 if __name__ == "__main__":
     unittest.main()

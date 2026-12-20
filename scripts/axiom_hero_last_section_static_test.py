@@ -1,7 +1,6 @@
-"""AXIOM OMEGA 1.3.0 source-contract and WCAG contrast verification for the
-Living Companion hero bottom destination tray (discoveryQuickActionRail +
-discoveryRailLink + HomeHeroRailCellPressStyle). Source-only verification;
-physical-device rendering and runtime motion remain separate."""
+"""Source and asset checks for the Home storefront. Native interaction requires an iPhone."""
+import json
+import xml.etree.ElementTree as ET
 from pathlib import Path
 import re
 import unittest
@@ -50,100 +49,80 @@ def _extract_hex(block: str, name: str) -> str:
 
 
 class AxiomHeroLastSectionTests(unittest.TestCase):
-    def test_luminous_tri_chromatic_ceramic_tray_and_directional_bezel(self):
-        for token in (
-            "RoundedRectangle(\n            cornerRadius: HomeVisualTokens.quickActionCorner,\n            style: .continuous\n        )",
-            "discoveryRailBackground(shape: railShape)",
-            "Color.ppElevatedSurface, Color.ppBackground",
-            "Color.ppElevatedSurface, Color.ppSurface",
-            "Color.white.opacity(scheme == .dark ? 0.08 : 0.90)",
-            "if contrast == .increased",
-            "shape.fill(Color.ppSecondarySurface)",
-            "discoveryRailBorderStyle",
-            "Color.ppSeparator.opacity(0.90), Color.ppSurfaceBorder.opacity(0.55)",
-            "discoveryRailDivider",
-            "colors: [.clear, dividerColor, .clear]",
-            ".transaction { $0.animation = nil }",
-            ".allowsHitTesting(false)",
-            ".accessibilityHidden(true)",
-            "home.livingCompanion.quickActionRail",
+    def test_storefront_and_outline_symbols_are_local_vectors(self):
+        for asset, intent, box, side in (
+            ("homeQuickStores", "original", 40, 38),
+            ("homeQuickStoresLine", "template", 24, 24),
+            ("homeQuickServicesLine", "template", 24, 24),
+            ("homeQuickCareLine", "template", 24, 24),
         ):
-            self.assertIn(token, RAIL)
-        self.assertNotIn("Color.ppSoftRose.opacity(0.45)", RAIL)
+            self.assertIn(f'"{asset}"', RAIL)
+            folder = IOS_ROOT / "Assets.xcassets/HomeHero" / f"{asset}.imageset"
+            manifest = json.loads((folder / "Contents.json").read_text())
+            self.assertTrue(manifest["properties"]["preserves-vector-representation"])
+            self.assertEqual(manifest["properties"]["template-rendering-intent"], intent)
+            svg = ET.parse(folder / manifest["images"][0]["filename"]).getroot()
+            self.assertEqual(svg.attrib["viewBox"], f"0 0 {box} {box}")
+            self.assertEqual((svg.attrib["width"], svg.attrib["height"]), (str(side), str(side)))
+        self.assertIn('Image(decorative: "homeQuickStores")', RAIL)
+        self.assertIn('case .careDirectory: return "homeQuickCareLine"', RAIL)
+        self.assertIn('case .services: return "homeQuickServicesLine"', RAIL)
+        self.assertIn(".renderingMode(.original)", RAIL)
+        self.assertIn(".renderingMode(.template)", RAIL)
+        self.assertIn("HomeFont.bold(16.5)", RAIL)
+        for removed in ("RadialGradient(", "LinearGradient(", "medallion", "Capsule()", ".shadow("):
+            self.assertNotIn(removed, RAIL + PRESS_STYLE)
 
-    def test_three_distinct_semantic_hues_and_preserved_routing(self):
-        for token in (
-            "private func railDestinationAccent(_ action: HomeLivingCompanionAction) -> Color",
-            "case .stores:",
-            "return .ppAccentText",
-            "case .services:",
-            "return scheme == .dark ? .ppCareAccent : .ppCarePrimaryAction",
-            "case .supplies:",
-            "return .ppMenuPetsAccent",
-            "onSelect(action)",
-            "HomeHeroRailCellPressStyle(",
-            "home.livingCompanion.explore.\\(action.rawValue)",
-            "accessibilityLabel(Text(verbatim: cta(action)))",
-            "accessibilityHint(Text(verbatim: detail(action)))",
-        ):
-            self.assertIn(token, RAIL)
+    def test_directory_is_independent_of_account_reminders_and_shop(self):
+        home = IOS_ROOT / "MainApp/ModrenAppVC/SwiftUIHome"
+        policy = (home / "Presentation/PPHomePresentationPlan.swift").read_text()
+        store = (home / "State/HomeStore.swift").read_text()
+        routing = store.split("func performLivingCompanionAction(", 1)[1].split("func openSelectedPetCare", 1)[0]
+        self.assertIn("[.stores, .services, .careDirectory]", policy)
+        self.assertIn("action == .careDirectory", routing.split("switch action", 1)[0])
+        self.assertIn("guard state.selectedMainKindID == categoryID", routing)
+        self.assertIn("case .careDirectory: openPetCareDirectory()", routing)
+        self.assertIn("router.openPharmacy(mainKind: selectedMainKind)", store.split("func openPetCareDirectory()", 1)[1].split("}", 1)[0])
+        self.assertIn("let pet = selectedPet, pet.id == petID", routing)
+        self.assertIn("router.editPet(pet)", routing)
+        # The guest's main Shop button may open the marketplace. The directory cannot.
+        self.assertNotIn("exploreMarketplace()", routing.replace("case .shop: exploreMarketplace()", ""))
+        for language, name in (("ar", "الرعاية"), ("en", "Care")):
+            strings = (IOS_ROOT / f"{language}.lproj/Localizable.strings").read_text()
+            self.assertIn(f'"home_living_destination_care" = "{name}";', strings)
+            for key in ("home_pet_care_card_action", "home_pet_care_card_summary"):
+                self.assertIn(f'"{key}"', strings)
+                self.assertIn(f'case .careDirectory: return copy("{key}"', SURFACE)
 
-    def test_frosted_ceramic_medallions_radial_halo_and_accessible_press_motion(self):
-        for token in (
-            "RoundedRectangle(cornerRadius: 14, style: .continuous)",
-            ".fill(Color.ppSurface)",
-            "accent.opacity(scheme == .dark ? (pressed ? 0.16 : 0.12) : (pressed ? 0.13 : 0.09))",
-            "medallionBorder",
-            "RadialGradient(",
-            "accent.opacity(scheme == .dark ? 0.12 : 0.055)",
-            ".frame(width: 44, height: 44)",
-            "Capsule()",
-            ".frame(width: pressed && !reduceMotion ? 26 : 18, height: 2.5)",
-            ".scaleEffect(pressed && !reduceMotion ? 0.93 : 1)",
-            "bayShape.fill(ink.opacity(pressed ? (reduceMotion ? 0.14 : 0.10) : 0))",
-            "minHeight: 82",
-            "reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.78)",
-        ):
+    def test_accessible_direct_buttons_and_finite_press_feedback(self):
+        for token in ("Button { onSelect(action) }", "HomeHeroRailCellPressStyle(",
+                      r"home.livingCompanion.explore.\(action.rawValue)", "accessibilityLabel(Text(verbatim: cta(action)))",
+                      "accessibilityHint(Text(verbatim: detail(action)))", "typeSize >= .xxLarge",
+                      "destinationText(action, featured: false, expanded: true)", "chevron.forward"):
+            self.assertIn(token, RAIL)
+        for token in ("configuration.isPressed", "pressed && !reduceMotion ? 0.972 : 1",
+                      "reduceMotion ? nil", "pressed ? 0.08 : 0.14", ".contentShape(Rectangle())",
+                      "Color.ppTextPrimary.opacity(pressed ? shade : 0)"):
             self.assertIn(token, PRESS_STYLE)
-        # Zero continuous background animation cost
-        self.assertNotIn("TimelineView", PRESS_STYLE)
-        self.assertNotIn("repeatForever", PRESS_STYLE)
+        for token in ("TimelineView", "repeatForever", "onTapGesture"):
+            self.assertNotIn(token, RAIL + PRESS_STYLE)
+        self.assertLess(PRESS_STYLE.index("shape.fill(fill)"), PRESS_STYLE.index("pressed ? shade : 0"))
+        self.assertIn("tinted && contrast == .increased", PRESS_STYLE)
 
-    def test_wcag_aa_contrast_ratios_light_and_dark(self):
-        light_block = DESIGN_SYSTEM.split("enum Light {", 1)[1].split("enum Dark {", 1)[0]
-        dark_block = DESIGN_SYSTEM.split("enum Dark {", 1)[1].split("// MARK: - Objective-C", 1)[0]
-
-        # Light mode palette (H6 warm-alabaster ceramic tray + 0.055 radial mist + 0.09 medallion glaze)
-        l_surf = _hex_to_rgb(_extract_hex(light_block, "surface"))
-        l_elev = _hex_to_rgb(_extract_hex(light_block, "elevatedSurface"))
-        l_bg = _hex_to_rgb(_extract_hex(light_block, "mainBackground"))
-        l_text_primary = _hex_to_rgb(_extract_hex(light_block, "textPrimary"))
-        l_crimson = _hex_to_rgb(_extract_hex(light_block, "accentText"))
-        l_care_primary = (43.0 / 255.0, 105.0 / 255.0, 113.0 / 255.0)
-        l_amber = _hex_to_rgb("9C5729")
-
-        for accent in (l_crimson, l_care_primary, l_amber):
-            bay_bg = _blend(accent, l_elev, 0.055)
-            med_top = _blend(accent, l_surf, 0.09)
-            self.assertGreaterEqual(_contrast_ratio(l_text_primary, bay_bg), 4.5)
-            self.assertGreaterEqual(_contrast_ratio(l_text_primary, l_bg), 4.5)
-            self.assertGreaterEqual(_contrast_ratio(l_text_primary, _blend(accent, bay_bg, 0.10)), 4.5)
-            self.assertGreaterEqual(_contrast_ratio(accent, med_top), 4.5)
-
-        # Dark mode palette (H6 obsidian ceramic tray + 0.12 radial mist + 0.12 medallion glaze)
-        d_surf = _hex_to_rgb(_extract_hex(dark_block, "surface"))
-        d_elev = _hex_to_rgb(_extract_hex(dark_block, "elevatedSurface"))
-        d_text_primary = _hex_to_rgb(_extract_hex(dark_block, "textPrimary"))
-        d_crimson = _hex_to_rgb(_extract_hex(dark_block, "accentText"))
-        d_care = _hex_to_rgb(_extract_hex(dark_block, "quickActionServices"))
-        d_amber = _hex_to_rgb("E8B080")
-
-        for accent in (d_crimson, d_care, d_amber):
-            bay_bg = _blend(accent, d_elev, 0.12)
-            med_top = _blend(accent, d_surf, 0.12)
-            self.assertGreaterEqual(_contrast_ratio(d_text_primary, bay_bg), 4.5)
-            self.assertGreaterEqual(_contrast_ratio(d_text_primary, d_surf), 4.5)
-            self.assertGreaterEqual(_contrast_ratio(accent, med_top), 4.5)
+    def test_text_contrast_on_surface_and_press(self):
+        for section in ("Light", "Dark"):
+            palette = DESIGN_SYSTEM.split(f"enum {section} {{", 1)[1].split("\n    }", 1)[0]
+            ink = _hex_to_rgb(_extract_hex(palette, "textPrimary"))
+            secondary = _hex_to_rgb(_extract_hex(palette, "textSecondary"))
+            surface = _hex_to_rgb(_extract_hex(palette, "surface"))
+            normal = 0.12 if section == "Dark" else 0.06
+            fills = re.findall(r"scheme == \.dark \? 0x([A-F0-9]{6}) : 0x([A-F0-9]{6})", RAIL)
+            self.assertEqual(len(fills), 3)
+            tiles = [_hex_to_rgb(dark if section == "Dark" else light) for dark, light in fills]
+            for background in [surface, *tiles]:
+                for alpha in (0.0, normal, 0.18):
+                    self.assertGreaterEqual(_contrast_ratio(ink, _blend(ink, background, alpha)), 4.5)
+            self.assertGreaterEqual(_contrast_ratio(secondary, surface), 4.5)
 
 
 if __name__ == "__main__":

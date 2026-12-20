@@ -1669,6 +1669,9 @@ static NSString *PPMarketplaceTrimmedString(id value)
 
     NSInteger safeQuantity = MIN(quantity, stockLimit);
     BOOL adding = !existing;
+    // CartManager may update the existing line in place before completion.
+    BOOL increasing = safeQuantity > (existing ? existing.quantity : 0);
+    __weak UIViewController *origin = self.presentingViewController;
     __weak typeof(self) weakSelf = self;
     PPUniversalCartCompletion finish = ^(BOOL accepted, BOOL cancelled) {
         __strong typeof(weakSelf) self = weakSelf;
@@ -1687,8 +1690,16 @@ static NSString *PPMarketplaceTrimmedString(id value)
                 });
             }
         }
+        // Only the accepted increase carries feedback. Price refreshes, provisional
+        // snapshots, removals and rollback notifications use the ordinary payload.
+        UIViewController *source = origin;
+        NSDictionary *feedback = nil;
+        if (source && self.presentingViewController == source && accepted && !cancelled && increasing &&
+            [cart getCartItemForItemID:accessory.accessoryID].quantity == safeQuantity) {
+            feedback = @{@"PPCartAcceptedAdditionSource": source};
+        }
         [[NSNotificationCenter defaultCenter]
-            postNotificationName:kCartUpdatedNotification object:nil];
+            postNotificationName:kCartUpdatedNotification object:nil userInfo:feedback];
         if (completion) completion(accepted, cancelled);
     };
 

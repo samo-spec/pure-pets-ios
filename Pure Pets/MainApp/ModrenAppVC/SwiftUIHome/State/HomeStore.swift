@@ -187,6 +187,20 @@ final class HomeStore: ObservableObject {
     let router: HomeRouter
     let notificationBadge = HomeNotificationBadgeStore()
 
+    // Browsing position is local to this Home and deliberately unpublished.
+    // A horizontal swipe must not invalidate the vertical feed.
+    private struct ShelfContext: Equatable {
+        let account: String
+        let category: Int?
+        let pet: String?
+        let rtl: Bool
+    }
+    private var shelfContext: ShelfContext?
+    private(set) var shelfGeneration: UInt = 0
+    private(set) var shelfPositions: [Int: String] = [:]
+    private var thumbnailTasks: [String: AppRemoteImageTask] = [:]
+    private var thumbnailRequests = Set<String>()
+
     private let repository: HomeRepository
     private var mainKinds: [NSObject] = []
     private var promotions: [NSObject] = []
@@ -318,6 +332,7 @@ final class HomeStore: ObservableObject {
         refreshTimeoutTask?.cancel()
         pendingPublicFlush?.cancel()
         pendingCategoryNavigationWorkItem?.cancel()
+        thumbnailTasks.values.forEach { $0.cancel() }
         observers.forEach(NotificationCenter.default.removeObserver)
     }
 
@@ -350,6 +365,7 @@ final class HomeStore: ObservableObject {
         visible = value
         notificationBadge.setActive(visible && sceneActive)
         if !value {
+            cancelThumbnailWarmup()
             verticalScrollActive = false
             flushPublicEvents()
         }
@@ -367,6 +383,7 @@ final class HomeStore: ObservableObject {
         sceneActive = active
         notificationBadge.setActive(visible && sceneActive)
         if !active {
+            cancelThumbnailWarmup()
             verticalScrollActive = false
             flushPublicEvents()
         }
@@ -1117,7 +1134,7 @@ final class HomeStore: ObservableObject {
     /// No new data write, query, navigation owner, or inferred medical action.
     func performLivingCompanionAction(_ action: HomeLivingCompanionAction,
                                       petID: String?, orderID: String?, categoryID: Int?) {
-        if action == .stores || action == .services || action == .supplies {
+        if action == .shop || action == .stores || action == .services || action == .careDirectory {
             guard state.selectedMainKindID == categoryID else { return }
         }
         switch action {
@@ -1134,7 +1151,7 @@ final class HomeStore: ObservableObject {
             guard state.isUserLoggedIn, UserManager.shared().isUserLoggedIn(), state.cartCount > 0 else { return }
             router.openCart()
         case .pets: openPetProfiles()
-        case .search: router.openSearch()
+        case .shop: exploreMarketplace()
         case .stores:
             if let page = state.heroPages.first(where: { $0.kind == .marketplace }) {
                 performHeroAction(page)
@@ -1148,7 +1165,7 @@ final class HomeStore: ObservableObject {
             } else {
                 router.openServices(mainKind: selectedMainKind)
             }
-        case .supplies: exploreMarketplace()
+        case .careDirectory: openPetCareDirectory()
         }
     }
 
@@ -1773,6 +1790,8 @@ final class HomeStore: ObservableObject {
         switch section.state {
         case .loading:
             stateFingerprint = "loading"
+        case .alreadyShown:
+            stateFingerprint = "directory"
         case let .content(cards):
             stateFingerprint = "content:" + cards.map(\.shelfID).joined(separator: ",")
         case let .empty(title, message, actionTitle):
@@ -2509,6 +2528,11 @@ final class HomeStore: ObservableObject {
         var displayedInventoryIDs = Set<String>()
         var displayedAdvertisementIDs = Set<String>()
         var displayedServiceIDs = Set<String>()
+        // Track actual ID exclusions per published section. Non-empty source
+        // arrays alone are not evidence that an earlier preview showed them.
+        var excludedInSection = false
+        let categoryName = homeCategoryName
+        let categoryTitle = selectedCategory?.title
 
         func previewCards(
             from objects: [Any],
@@ -2525,13 +2549,24 @@ final class HomeStore: ObservableObject {
             case .service:
                 excludedIDs = displayedServiceIDs
             }
-            return HomeModelAdapter.cards(
+            var cards = HomeModelAdapter.cards(
                 from: objects,
                 context: context,
                 kind: kind,
                 limit: limit,
-                excluding: excludedIDs
+                excluding: excludedIDs,
+                onExcluded: { excludedInSection = true }
             )
+            if kind != .advertisement && kind != .service {
+                for index in cards.indices {
+                    let card = cards[index]
+                    cards[index].productFacts = HomeProductFacts(
+                        card: card, categoryID: selectedCategoryID,
+                        categoryName: categoryName, categoryTitle: categoryTitle
+                    )
+                }
+            }
+            return cards
         }
 
         let recommendationCopy = marketplaceSectionCopy(
@@ -2581,6 +2616,7 @@ final class HomeStore: ObservableObject {
         where state.config.isVisible(rawID) {
             let section: HomeSectionModel?
             var companionSection: HomeSectionModel? = nil
+            excludedInSection = false
             switch rawID {
             case HomeLegacySectionID.buyAgain.rawValue:
                 let buyAgainCards = previewCards(
@@ -2610,7 +2646,8 @@ final class HomeStore: ObservableObject {
                     rawID: rawID,
                     copy: recommendationCopy,
                     cards: recommendationCards,
-                    source: PPHomeBridgeSource.accessories.rawValue
+                    source: PPHomeBridgeSource.accessories.rawValue,
+                    hasItemsElsewhereOnHome: excludedInSection
                 )
 
                 let suggestedServiceCards = previewCards(
@@ -2632,20 +2669,24 @@ final class HomeStore: ObservableObject {
                     source: PPHomeBridgeSource.services.rawValue
                 )
             case HomeLegacySectionID.suggestionAds.rawValue:
+                let cards = previewCards(from: relevantAds, context: .forAds, kind: .advertisement, limit: 8)
                 section = makeSection(
                     kind: .advertisements,
                     rawID: rawID,
                     copy: advertisementCopy,
-                    cards: previewCards(from: relevantAds, context: .forAds, kind: .advertisement, limit: 8),
-                    source: PPHomeBridgeSource.advertisements.rawValue
+                    cards: cards,
+                    source: PPHomeBridgeSource.advertisements.rawValue,
+                    hasItemsElsewhereOnHome: excludedInSection
                 )
             case HomeLegacySectionID.suggestionAccessories.rawValue:
+                let cards = previewCards(from: relevantAccessories, context: .forMarket, kind: .accessory, limit: 8)
                 section = makeSection(
                     kind: .recommendations,
                     rawID: rawID,
                     copy: accessorySuggestionCopy,
-                    cards: previewCards(from: relevantAccessories, context: .forMarket, kind: .accessory, limit: 8),
-                    source: PPHomeBridgeSource.accessories.rawValue
+                    cards: cards,
+                    source: PPHomeBridgeSource.accessories.rawValue,
+                    hasItemsElsewhereOnHome: excludedInSection
                 )
             case HomeLegacySectionID.accessories.rawValue:
                 let cards = previewCards(from: relevantAccessories, context: .forMarket, kind: .accessory)
@@ -2655,7 +2696,7 @@ final class HomeStore: ObservableObject {
                     copy: accessoryCopy,
                     cards: cards,
                     source: PPHomeBridgeSource.accessories.rawValue,
-                    hasItemsElsewhereOnHome: !relevantAccessories.isEmpty
+                    hasItemsElsewhereOnHome: excludedInSection
                 )
             case HomeLegacySectionID.lastFood.rawValue:
                 section = makeSection(
@@ -2664,7 +2705,7 @@ final class HomeStore: ObservableObject {
                     copy: foodCopy,
                     cards: previewCards(from: relevantFood, context: .forFood, kind: .food),
                     source: PPHomeBridgeSource.food.rawValue,
-                    hasItemsElsewhereOnHome: !relevantFood.isEmpty
+                    hasItemsElsewhereOnHome: excludedInSection
                 )
             case HomeLegacySectionID.medicines.rawValue:
                 section = makeSection(
@@ -2673,21 +2714,25 @@ final class HomeStore: ObservableObject {
                     copy: medicineCopy,
                     cards: previewCards(from: relevantMedicines, context: .forMarket, kind: .medicine),
                     source: PPHomeBridgeSource.medicines.rawValue,
-                    hasItemsElsewhereOnHome: !relevantMedicines.isEmpty
+                    hasItemsElsewhereOnHome: excludedInSection
                 )
             case HomeLegacySectionID.adsNearby.rawValue:
+                let cards = previewCards(from: relevantNearbyAds, context: .forAds, kind: .advertisement)
                 section = nearbySection(
                     rawID: rawID,
-                    cards: previewCards(from: relevantNearbyAds, context: .forAds, kind: .advertisement),
-                    copy: nearbyCopy
+                    cards: cards,
+                    copy: nearbyCopy,
+                    hasItemsElsewhereOnHome: excludedInSection
                 )
             case HomeLegacySectionID.nearbyServices.rawValue:
+                let cards = previewCards(from: relevantServices, context: .forServices, kind: .service)
                 section = makeSection(
                     kind: .services,
                     rawID: rawID,
                     copy: serviceCopy,
-                    cards: previewCards(from: relevantServices, context: .forServices, kind: .service),
-                    source: PPHomeBridgeSource.services.rawValue
+                    cards: cards,
+                    source: PPHomeBridgeSource.services.rawValue,
+                    hasItemsElsewhereOnHome: excludedInSection
                 )
             default:
                 section = nil
@@ -2722,7 +2767,74 @@ final class HomeStore: ObservableObject {
                 }
             }
         }
+        reconcileShelves(result)
         return result
+    }
+
+    private func reconcileShelves(_ sections: [HomeSectionModel]) {
+        let context = ShelfContext(account: AppRemoteImagePipeline.bindingScope,
+                                   category: state.selectedMainKindID,
+                                   pet: state.selectedPetID, rtl: state.isRightToLeft)
+        if context != shelfContext {
+            shelfContext = context
+            shelfGeneration &+= 1
+            shelfPositions.removeAll()
+            cancelThumbnailWarmup()
+        }
+        shelfPositions = shelfPositions.filter { id, anchor in
+            guard let section = sections.first(where: { $0.id == id }) else { return false }
+            if case let .content(cards) = section.state {
+                return cards.contains { $0.shelfID == anchor }
+            }
+            // Retain a bookmark through a transient loading/error state.
+            return !section.isDirectory
+        }
+    }
+
+    func rememberShelf(_ id: Int, item: String, generation: UInt) {
+        guard generation == shelfGeneration,
+              let section = state.sections.first(where: { $0.id == id }),
+              case let .content(cards) = section.state,
+              cards.contains(where: { $0.shelfID == item }) else { return }
+        shelfPositions[id] = item
+    }
+
+    private func cancelThumbnailWarmup() {
+        thumbnailTasks.values.forEach { $0.cancel() }
+        thumbnailTasks.removeAll()
+        thumbnailRequests.removeAll()
+    }
+
+    /// Warm one upcoming product row, reusing the display pipeline and its
+    /// account isolation. Never start a video or prefetch the whole catalog.
+    func prepareNextProducts(after id: Int, largeText: Bool) {
+        guard visible, sceneActive, state.connectivity == .online,
+              !ProcessInfo.processInfo.isLowPowerModeEnabled,
+              shelfContext?.account == AppRemoteImagePipeline.bindingScope,
+              let index = state.sections.firstIndex(where: { $0.id == id }) else { return }
+        let width: CGFloat
+        if #available(iOS 16.0, *) { width = largeText ? 320 : 240 }
+        else { width = 240 }
+        for next in state.sections.dropFirst(index + 1) {
+            guard case let .content(cards) = next.state, let first = cards.first,
+                  first.kind != .service, first.kind != .advertisement else { continue }
+            for card in cards.prefix(2) {
+                guard thumbnailTasks.count < 2, thumbnailRequests.count < 24 else { return }
+                guard card.kind != .advertisement, card.kind != .service,
+                      !card.viewModel.isVideoMedia,
+                      let url = card.viewModel.imageURL, !url.isEmpty else { continue }
+                let key = "\(Int(width))|\(url)"
+                guard thumbnailRequests.insert(key).inserted else { continue }
+                let task = AppRemoteImagePipeline.load(
+                    urlString: url, displaySize: CGSize(width: width, height: 144),
+                    retryCount: 0, isPrefetch: true
+                ) { [weak self] _ in
+                    self?.thumbnailTasks.removeValue(forKey: key)
+                }
+                thumbnailTasks[key] = task
+            }
+            return
+        }
     }
 
     private func makeSection(
@@ -2734,6 +2846,12 @@ final class HomeStore: ObservableObject {
         source: Int,
         hasItemsElsewhereOnHome: Bool = false
     ) -> HomeSectionModel? {
+        // One request should have one loading state and one recovery action.
+        // A visible directory owns both. If Admin hides it, the preview
+        // under Suggestions remains independently recoverable.
+        let directoryOwnsStatus = rawID == HomeSuggestedServicesCompanionSectionID &&
+            state.config.isVisible(HomeLegacySectionID.nearbyServices.rawValue)
+        if directoryOwnsStatus && cards.isEmpty { return nil }
         let sources = rawID == HomeLegacySectionID.suggestions.rawValue
             ? [PPHomeBridgeSource.accessories.rawValue, PPHomeBridgeSource.advertisements.rawValue] : [source]
         var waiting = false
@@ -2763,7 +2881,9 @@ final class HomeStore: ObservableObject {
             )
         } else if waiting && cards.isEmpty {
             renderState = .loading
-        } else if cards.isEmpty && !hasItemsElsewhereOnHome {
+        } else if cards.isEmpty && hasItemsElsewhereOnHome {
+            renderState = .alreadyShown
+        } else if cards.isEmpty {
             // A configured shelf must retain its published slot even when
             // there are no matching items. The optional child shelf and
             // purchase-history-only Buy Again remain content-dependent.
@@ -2788,7 +2908,7 @@ final class HomeStore: ObservableObject {
             ),
             rawConfigSectionID: rawConfigSectionID ?? rawID,
             state: renderState,
-            showsRetryWithContent: failure != nil && !cards.isEmpty
+            showsRetryWithContent: failure != nil && !cards.isEmpty && !directoryOwnsStatus
         )
     }
 
@@ -2810,7 +2930,8 @@ final class HomeStore: ObservableObject {
     private func nearbySection(
         rawID: Int,
         cards: [HomeCardModel],
-        copy: HomeSectionCopy
+        copy: HomeSectionCopy,
+        hasItemsElsewhereOnHome: Bool
     ) -> HomeSectionModel? {
         if !state.location.hasCoordinate {
             return HomeSectionModel(
@@ -2857,7 +2978,8 @@ final class HomeStore: ObservableObject {
             rawID: rawID,
             copy: copy,
             cards: cards,
-            source: PPHomeBridgeSource.nearbyAdvertisements.rawValue
+            source: PPHomeBridgeSource.nearbyAdvertisements.rawValue,
+            hasItemsElsewhereOnHome: hasItemsElsewhereOnHome
         ) else {
             return nil
         }
@@ -3285,6 +3407,40 @@ final class HomeStore: ObservableObject {
         case .failed: return .failed
         @unknown default: return .failed
         }
+    }
+
+    var homeCategoryName: String? {
+        guard let title = selectedCategory?.title, !title.isEmpty else { return nil }
+        return HomeModelAdapter.isolated(categoryCopyForms(title: title, categoryID: state.selectedMainKindID).definite)
+    }
+
+    func directoryTitle(for kind: HomeSectionID) -> String {
+        switch kind {
+        case .services:
+            if let category = homeCategoryName {
+                return String(format: HomeModelAdapter.localized("home_browse_services_for", fallback: "Browse all services for %@"), category)
+            }
+            return HomeModelAdapter.localized("home_directory_services", fallback: "Browse all services")
+        case .advertisements:
+            return HomeModelAdapter.localized("home_directory_listings", fallback: "Browse listings")
+        case .nearbyAdvertisements:
+            return HomeModelAdapter.localized("home_directory_nearby", fallback: "Browse nearby listings")
+        case .food:
+            return HomeModelAdapter.localized("home_directory_food", fallback: "Browse food")
+        case .medicines:
+            return HomeModelAdapter.localized("home_directory_pharmacy", fallback: "Open pharmacy")
+        case .recommendations, .accessories:
+            return HomeModelAdapter.localized("home_directory_supplies", fallback: "Browse supplies")
+        case .buyAgain, .currentOrder:
+            return HomeModelAdapter.localized("ShowAll", fallback: "See all")
+        }
+    }
+
+    var shoppingTitle: String? {
+        guard let title = selectedCategory?.title, !title.isEmpty else { return nil }
+        let category = categoryCopyForms(title: title, categoryID: state.selectedMainKindID).dative
+        return String(format: HomeModelAdapter.localized("home_living_shop_for", fallback: "Shop for %@"),
+                      isolatedCategoryCopyValue(category))
     }
 
     var selectedCategory: HomeCategoryModel? {

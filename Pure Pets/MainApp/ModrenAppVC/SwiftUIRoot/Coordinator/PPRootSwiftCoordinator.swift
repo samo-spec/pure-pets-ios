@@ -74,6 +74,7 @@ public final class PPRootSwiftCoordinator: NSObject, UITabBarControllerDelegate,
         applySystemTabBarState()
 
         store.start()
+        syncHostSafeAreaBottom()
         updateOverlayZIndex()
     }
     
@@ -107,16 +108,19 @@ public final class PPRootSwiftCoordinator: NSObject, UITabBarControllerDelegate,
     
     @objc public func viewWillAppear(animated: Bool) {
         store.refreshAllState()
+        syncHostSafeAreaBottom()
         applySystemTabBarState()
     }
     
     @objc public func viewDidAppear(animated: Bool) {
         store.refreshAllState()
         store.refreshSurfaceForTopViewController()
+        syncHostSafeAreaBottom()
         applySystemTabBarState()
     }
     
     @objc public func viewDidLayoutSubviews() {
+        syncHostSafeAreaBottom()
         applySystemTabBarState()
         updateOverlayZIndex()
     }
@@ -251,6 +255,9 @@ public final class PPRootSwiftCoordinator: NSObject, UITabBarControllerDelegate,
         let hostingController = PPRootPassthroughHostingController(rootView: rootView)
         hostingController.view.backgroundColor = .clear
         hostingController.view.translatesAutoresizingMaskIntoConstraints = false
+        hostingController.onSafeAreaInsetsDidChange = { [weak self] in
+            self?.syncHostSafeAreaBottom()
+        }
         hostingController.isInteractivePoint = { [weak self] point in
             guard let self else { return false }
             if self.store.shouldShowCartBar,
@@ -279,6 +286,19 @@ public final class PPRootSwiftCoordinator: NSObject, UITabBarControllerDelegate,
         
         hostingController.didMove(toParent: host)
         self.bottomOverlayController = hostingController
+        syncHostSafeAreaBottom()
+    }
+
+    private func syncHostSafeAreaBottom() {
+        guard let view = bottomOverlayController?.view ?? hostController?.view else { return }
+        let guideInset = view.bounds.height > 0
+            ? max(0.0, view.bounds.maxY - view.safeAreaLayoutGuide.layoutFrame.maxY)
+            : 0.0
+        let resolved = max(guideInset, max(0.0, view.safeAreaInsets.bottom))
+        guard abs(store.hostSafeAreaBottom - resolved) > 0.5 else { return }
+        DispatchQueue.main.async { [weak self] in
+            self?.store.updateHostSafeAreaBottom(resolved)
+        }
     }
 
     /// A non-interactive geometry proxy preserves existing Nova positioning

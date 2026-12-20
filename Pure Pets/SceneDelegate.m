@@ -449,7 +449,6 @@ willConnectToSession:(UISceneSession *)session
         [route isEqualToString:@"order_details"] ||
         [route isEqualToString:@"payments_order"]) {
         if (orderId.length > 0) {
-            [ChManager sharedManager].isHandlingNotificationHandoff = YES;
             [self pp_navigateToOrderWithId:orderId];
             return;
         }
@@ -500,6 +499,7 @@ willConnectToSession:(UISceneSession *)session
 
 - (void)pp_navigateToOrderWithId:(NSString *)orderId {
     if (orderId.length == 0) return;
+    [ChManager sharedManager].isHandlingNotificationHandoff = NO;
 
     FIRDocumentReference *orderRef = [[[FIRFirestore firestore] collectionWithPath:@"Orders"] documentWithPath:orderId];
     __weak typeof(self) weakSelf = self;

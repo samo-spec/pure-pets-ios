@@ -92,19 +92,30 @@ enum HomeModelAdapter {
         context: PPCellContext,
         kind: HomeCardKind,
         limit: Int = 12,
-        excluding identifiers: Set<String> = []
+        excluding identifiers: Set<String> = [],
+        onExcluded: () -> Void = {}
     ) -> [HomeCardModel] {
         var seen = Set<String>()
         var result: [HomeCardModel] = []
         for object in objects {
             guard result.count < limit else { break }
-            let viewModel = PPHomeDataBridge.viewModel(
-                object: object,
-                context: context
-            )
-            let stableID = (viewModel.modelID ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !stableID.isEmpty, !identifiers.contains(stableID) else { continue }
+            // The legacy cell uses an object address when no document ID
+            // exists. That fallback cannot identify an offer on a later load.
+            let documentID: String?
+            switch object {
+            case let item as PetAccessory: documentID = item.accessoryID
+            case let service as ServiceModel: documentID = service.serviceID
+            case let ad as PetAd: documentID = ad.adID
+            default: continue
+            }
+            let stableID = (documentID ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !stableID.isEmpty else { continue }
+            guard !identifiers.contains(stableID) else {
+                onExcluded()
+                continue
+            }
             guard seen.insert(stableID).inserted else { continue }
+            let viewModel = PPHomeDataBridge.viewModel(object: object, context: context)
             result.append(
                 HomeCardModel(
                     id: stableID,
