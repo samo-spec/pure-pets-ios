@@ -46,6 +46,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// Optional hero-specific artwork. Legacy documents fall back to
 /// `KindImageUrl` at the Home presentation boundary.
 @property (nonatomic, strong, nullable) NSString *HeroImageUrl;
+/// Optional Home MainKinds horizontal-rail category icon URL.
+@property (nonatomic, strong, nullable) NSString *CategoryIconUrl;
 @property (nonatomic, strong, nullable) NSString *KindIconName;
 @property (nonatomic, strong, nullable) NSString *PetColor;
 @property (nonatomic, strong) UIImage *KindImageFile;

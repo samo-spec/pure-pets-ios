@@ -67,12 +67,14 @@ class GeometryContract(unittest.TestCase):
 
     def test_top_rule_is_shared_across_compact_and_expanded_links(self):
         rule = block(SCREEN, "private var discoveryRule: some View", "private func discoveryQuickActionRail(")
-        for token in ("Ellipse().fill(Color.ppSeparator)", "contrast == .increased",
-                      "Rectangle().fill(Color.ppTextSecondary)", ".padding(.horizontal, primaryTextInset)",
+        for token in ("Divider()", "contrast == .increased ? Color.ppTextSecondary : Color.ppSeparator",
+                      ".padding(.horizontal, primaryTextInset)",
                       ".allowsHitTesting(false)", ".accessibilityHidden(true)"):
             self.assertIn(token, rule)
         rail = block(SCREEN, "private func discoveryQuickActionRail(", "private func discoveryRailLink(")
-        self.assertEqual(rail.count("discoveryRule"), 1)
+        self.assertEqual(rail.count("discoveryRule"), 2)
+        self.assertIn("if action != actions.first { discoveryRule }", rail)
+        self.assertIn(".frame(height: 20)", rail)
         self.assertLess(rail.index("discoveryRule"), rail.index("if expanded {"))
 
     def test_hero_handles_primary_stores_and_larger_text(self):
@@ -102,9 +104,11 @@ class GeometryContract(unittest.TestCase):
             "@ViewBuilder private var discoveryActions:",
             "private func discoveryQuickActionRail(",
         )
-        rail_call = actions.split("discoveryQuickActionRail(destinations)", 1)[1].split("}", 1)[0]
-        self.assertIn(".padding(.horizontal, primaryPanelInset)", rail_call)
-        self.assertIn(".padding(.bottom, 6)", rail_call)
+        self.assertIn("discoveryQuickActionRail(destinations)", actions)
+        rail = block(surface, "private func discoveryQuickActionRail(", "private func discoveryRailLink(")
+        self.assertIn(".padding(.horizontal, primaryPanelInset)", rail)
+        self.assertIn(".padding(PPSpace.xs)", rail)
+        self.assertIn("if signedIn && showsSeparateScope", deck)
         self.assertIn(".padding(.horizontal, PPSpace.base)", actions)
 if __name__ == "__main__":
     unittest.main()

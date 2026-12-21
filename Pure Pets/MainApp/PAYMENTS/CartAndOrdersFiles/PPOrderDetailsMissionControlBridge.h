@@ -79,6 +79,12 @@ typedef void (^PPOrderMissionListResult)(NSArray<NSDictionary *> *items, NSError
 - (void)openSupportChatFromViewController:(UIViewController *)viewController
                            initialInquiry:(NSString *)initialInquiry
     NS_SWIFT_NAME(openSupportChat(from:initialInquiry:));
+- (void)openDriverChatFromViewController:(UIViewController *)viewController
+                              completion:(void (^)(NSError * _Nullable error))completion
+    NS_SWIFT_NAME(openDriverChat(from:completion:));
+- (void)openDriverWhatsAppFromViewController:(nullable UIViewController *)viewController
+                                     message:(nullable NSString *)message
+    NS_SWIFT_NAME(openDriverWhatsApp(from:message:));
 
 @end
 

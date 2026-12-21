@@ -10,35 +10,43 @@ V = H.split('private struct HomeLivingCompanionSurface',1)[1].split('// MARK: - 
 PRIMARY = V.split('private var primaryAction:',1)[1].split('private func primaryDetail',1)[0]
 DECK = V.split('// MARK: - Discovery deck',1)[1].split('private func destinationName',1)[0]
 class PassportTests(unittest.TestCase):
-    def test_order_is_one_button_and_stage_is_visible(self):
-        self.assertEqual(PRIMARY.count('Button { onSelect(action) }'),1)
-        self.assertIn('PPOrderLivingHandoffRail.stageDescription(for:', PRIMARY)
-        self.assertIn('Text(verbatim: stage)', PRIMARY)
-        self.assertIn('primaryRouteLabel(actionTitle, action: action)', PRIMARY)
-        self.assertNotIn('.background(primaryInk, in: Circle())', PRIMARY)
+    def test_primary_order_route_and_disclosure_are_siblings(self):
+        panel = PRIMARY.split('private func orderPanel(', 1)[1].split('private func reviewSummary', 1)[0]
+        route, layout = panel.split('return VStack', 1)
+        self.assertEqual(route.count('Button { onSelect(.trackOrder) }'), 1)
+        self.assertIn('home.hero.primaryAction', route)
+        self.assertNotIn('orderFooter(', route)
+        self.assertIn('PPOrderLivingHandoffRail.companionJourney(for: order.statusKey)', route)
+        self.assertIn('Text(verbatim: journey.stage)', PRIMARY)
+        for variant in ('true', 'false'):
+            self.assertIn('orderFooter(order, journey: journey, dial: '+variant+')', layout)
+        self.assertIn('expandedOrderID == order.id', layout)
+        self.assertIn('.onChange(of: order?.id) { _ in expandedOrderID = nil }', V)
+        self.assertIn('home.hero.orderProgress', PRIMARY)
+        self.assertIn('home.hero.orderSteps', PRIMARY)
         self.assertIn('.id(order.id)', PRIMARY)
-        self.assertIn('home.hero.primaryAction', PRIMARY)
+
     def test_causal_motion_only_on_confirmed_status(self):
         self.assertIn('enabled: statusMotionAllowed && isOrder', PRIMARY)
-        self.assertIn('primaryHeadlineBlock(headline, explanation: explanation, isOrder: true)', PRIMARY)
-        self.assertIn('primaryHeadlineBlock(headline, explanation: explanation, isOrder: false)', PRIMARY)
-        self.assertIn('allowsOrderMotion && !reduceMotion && !voiceOverEnabled && !switchControlEnabled && scenePhase == .active', V)
+        self.assertIn('order.includesReview ? nil : order.statusHint, isOrder: true', PRIMARY)
+        self.assertIn('primaryHeadlineBlock(title, explanation: detail, isOrder: false)', PRIMARY)
+        self.assertIn('allowsOrderMotion && !reduceMotion && !voiceOverEnabled && !switchControlEnabled && applicationActive', V)
         self.assertIn('.contentTransition(.opacity)', V)
         self.assertIn('.animation(.easeInOut(duration: 0.18), value: value)', V)
         self.assertIn('if #available(iOS 16.0, *), enabled', V)
-        # The requested decorative halo is the only local timeline; order
-        # status transitions and the surrounding panel remain finite/static.
-        halo = V.split('private var primaryEmblemHalo:',1)[1].split('private var primaryAction:',1)[0]
-        self.assertEqual(V.count('TimelineView('),1)
-        self.assertIn('TimelineView(',halo)
-        self.assertIn('if orbitMotionAllowed',halo)
-        self.assertNotIn('TimelineView',PRIMARY)
+        dial = H.split('private struct HomeCompanionOrderDial:',1)[1].split('private struct HomeLivingCompanionSurface',1)[0]
+        self.assertEqual(dial.count('TimelineView('), 1)
+        self.assertIn('if allowsMotion && visible', dial)
+        self.assertNotIn('TimelineView', PRIMARY)
+
     def test_compact_identity_is_opt_in(self):
         self.assertIn('passportStyle: true', H)
         self.assertIn('var passportStyle = false', C)
         self.assertIn('compactPassport: true', C)
         self.assertIn('var compactPassport = false', C)
-        self.assertIn('compactPassport ? 54 : 64', C)
+        self.assertIn('compactPassport || typeSize.isAccessibilitySize ? 48 : 64', C)
+        self.assertIn('browsingDetail: store.restorePetContextTitle == nil ? store.heroPetContextDetail : nil', H)
+        self.assertIn('if signedIn && showsSeparateScope', DECK)
         self.assertIn('onOpenProfiles: store.openPetProfiles', H)
     def test_duplicate_is_removed_only_when_same_action_exists(self):
         self.assertIn('if signedIn && !hasPet && order != nil', DECK)
@@ -50,7 +58,9 @@ class PassportTests(unittest.TestCase):
         self.assertIn('case .pets: openPetProfiles()', S)
         self.assertIn('ForEach(actions)', DECK)
     def test_semantic_care_and_scope(self):
-        self.assertIn('reminderTiming == .datePassed ? .ppWarning : .ppCareAccent', V)
+        self.assertIn('if reminderTiming == .datePassed { return Color.ppMenuPetsAccent }', V)
+        self.assertIn('let tint = care ? careInk : primaryAccentInk', V)
+        self.assertIn('reminderDetail.range(of: " · ", options: .backwards)', V)
         self.assertIn('home_living_saved_activity', V)
         self.assertIn('scopeAccent: store.usesCategoryAccentColors ? store.selectedCategory?.accent : nil', H)
         self.assertIn('onRestore: store.restorePetContext', H)
@@ -69,14 +79,47 @@ class PassportTests(unittest.TestCase):
         self.assertIn('case .careDirectory: return .ppMenuPetsAccent', DECK)
         self.assertIn('minHeight: HomeVisualTokens.minimumTouchTarget', V)
         self.assertIn('chevron.forward', V)
-        self.assertIn('isRightToLeft: Language.isRTL()', PRIMARY)
-    def test_primary_panel_corners_and_gentle_greeting_when_no_pet_or_guest(self):
-        # Inner burgundy panel matches outer hero corner radius (HomeVisualTokens.cardCorner)
-        panel_shape = V.split('private var primaryPanelShape:', 1)[1].split('private let primaryPanelInset', 1)[0]
-        self.assertIn('RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner, style: .continuous)', panel_shape)
-        # Gentle greeting renders only when no pet profile is active (guest or signed-in without pet)
-        self.assertIn('} else {\n                gentleGreeting', V)
+        self.assertIn('isRightToLeft: direction == .rightToLeft', PRIMARY)
+    def test_guest_browsing_changes_scope_without_opening_a_category(self):
+        self.assertIn('onGuestCategory: store.browseGuestCategory', H)
+        browser = V.split('private var guestCategoryBrowser:', 1)[1].split('private func portrait(', 1)[0]
+        self.assertIn('Picker(copy("MainCategories"', browser)
+        self.assertIn('onGuestCategory(choices[index])', browser)
+        self.assertIn('onGuestCategory(category)', browser)
+        self.assertIn('(current + choices.count - 1) % choices.count', browser)
+        self.assertIn('(current + 1) % choices.count', browser)
+        self.assertIn('previous ? "chevron.backward" : "chevron.forward"', browser)
+        self.assertIn('if !guestCategories.isEmpty', V)
+        flow = S.split('func browseGuestCategory(', 1)[1].split('func selectPet(', 1)[0]
+        self.assertIn('guard !state.isUserLoggedIn', flow)
+        self.assertIn('state.categories.first(where:', flow)
+        self.assertIn('applyCategorySelection(current, navigate: false)', flow)
+        self.assertIn('applyCategorySelection(nil, navigate: false)', flow)
+        self.assertIn('applyCategorySelection(category, navigate: true)', S)
+        self.assertEqual(flow.count('guard navigate else { return }'), 2)
+        self.assertIn('pendingCategoryNavigationWorkItem?.cancel()', flow)
+        for lang in ('ar', 'en'):
+            strings = (R.parents[2] / (lang + '.lproj') / 'Localizable.strings').read_text()
+            for key in ('Next','Previous','MainCategories','home_companion_menu_all_categories'):
+                self.assertIn('"'+key+'"', strings)
+
+    def test_guest_cover_keeps_area_and_primary_action_separate(self):
+        self.assertIn('RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner, style: .continuous)', V)
+        self.assertIn('if !signedIn {\n                guestCover', V)
+        guest = V.split('private var guestCover:', 1)[1].split('private func portrait(', 1)[0]
+        self.assertIn('gentleGreeting', guest)
         self.assertIn('home.hero.gentleGreeting', V)
+        self.assertIn('if plan.primary == .retry', guest)
+        self.assertIn('guestShopLabel(label, fullWidth: false)', guest)
+        self.assertIn('guestShopLabel(label, fullWidth: true)', guest)
+        self.assertLess(guest.index('gentleGreeting'), guest.index('guestShoppingPanel'))
+        self.assertLess(guest.index('guestShoppingPanel'), guest.index('guestCategoryBrowser'))
+        self.assertIn('Button { onSelect(.shop) }', guest)
+        self.assertNotIn('order.', guest)
+        self.assertNotIn('reminderDetail', guest)
+        self.assertIn('portrait(art, width: side)', guest)
+        self.assertIn('.id(art)', V)
+        self.assertIn('guard typeSize < .xxLarge, viewportWidth >= 360 else { return nil }', V)
         # Guest privacy: never expose cached user name when not signed in
         self.assertIn('guard store.state.isUserLoggedIn', H)
         self.assertIn('greetingUserName: petID == nil ? livingCompanionGreetingName : nil', H)

@@ -49,7 +49,8 @@ def main():
     # 2. Check PetAccessory.m
     m_file = os.path.join(ACCESS_FILES, "PetAccessory.m")
     if not check_file_contains(m_file, [
-        r'_selectedOptions\s*=\s*\[dict\[@"selectedOptions"\]\s*copy\]',
+        r'_selectedOptions\s*=\s*PPAccessorySanitizedSelectedOptions\(dict\[@"selectedOptions"\]\)',
+        r'return\s+sanitized\.count\s*>\s*0\s*\?\s*\[sanitized copy\]\s*:\s*nil',
         r'PPAccessoryStringValueForKeys\(dict,\s*@\[@"variantCombinationKey"\]\)',
         r'copy\.selectedOptions\s*=\s*\[source\.selectedOptions\s*copy\]'
     ], "PetAccessory.m dictionary parsing & deepCopy"):

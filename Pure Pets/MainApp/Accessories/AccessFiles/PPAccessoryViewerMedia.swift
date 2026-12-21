@@ -998,3 +998,261 @@ private struct PPAccessoryZoomableImage: View {
         }
     }
 }
+
+// MARK: - Product media comparison and seller inquiry
+
+/// Always use the listing's own photograph and poster. The gallery can crop
+/// proportionally. The paired comparison and fullscreen viewer keep the whole item.
+struct PPAccessoryPetMediaPreview: View {
+    let item: PPAccessoryViewerMediaItem
+    let isEnabled: Bool
+    var thumbnail = false
+    var compares = false
+
+    var body: some View {
+        PPAccessorySubviewBackground.mediaFill
+        .overlay {
+            if let url = item.imageURL, !url.isEmpty {
+                PPAccessoryRemoteImageView(
+                    urlString: url,
+                    blurHash: item.blurHash,
+                    contentMode: compares ? .fit : .fill,
+                    accessibilityLabel: "",
+                    cacheKey: item.id,
+                    displaySize: thumbnail ? CGSize(width: 44, height: 44) : nil,
+                    isRemoteLoadingEnabled: isEnabled,
+                    fadeDuration: 0.08
+                )
+            }
+            if item.isVideo {
+                Image(systemName: "play.fill")
+                    .font(.system(size: thumbnail ? 12 : 19, weight: .semibold))
+                    .foregroundStyle(thumbnail ? Color.white : PPAccessoryPalette.ink)
+                    .frame(width: thumbnail ? 36 : 48, height: thumbnail ? 36 : 48)
+                    .background(thumbnail ? Color.black.opacity(0.32) : Color.ppForeground.opacity(0.92), in: Circle())
+            }
+        }
+        .clipped()
+        .accessibilityHidden(true)
+    }
+}
+
+struct PPAccessoryPetPanel: Identifiable {
+    let id = UUID()
+    let comparing: Bool
+    let selectedIndex: Int
+    let productID: String
+    let sellerID: String
+    let accountID: String?
+}
+
+@available(iOS 16.0, *)
+struct PPAccessoryInquirySheet: View {
+    @ObservedObject var store: PPAccessoryViewerStore
+    let snapshot: PPAccessoryViewerSnapshot
+    let panel: PPAccessoryPetPanel
+    @Binding var draft: String
+    let onContinue: (String) -> Void
+    @State private var asksSeller = false
+    @State private var mediaIndex = 0
+    @State private var showsViewer = false
+    @FocusState private var editing: Bool
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.ppAccessoryAccentTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var composing: Bool { !panel.comparing || asksSeller }
+    private var question: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var titleKey: String { composing ? "accessory_view_ask_seller" : "pet_check_media" }
+    private var canAsk: Bool {
+        store.canPreparePetInquiry && snapshot.id == panel.productID &&
+            panel.sellerID == snapshot.accessory.ownerID &&
+            panel.accountID == PPAccessoryViewerLegacyBridge.currentUserID()
+    }
+
+    /// A selected video is compared with the first photo. A selected photo is
+    /// compared with the first video. Both indices refer to the original gallery.
+    private var pair: [Int] {
+        let media = snapshot.media
+        let chosen = media.indices.contains(panel.selectedIndex) ? panel.selectedIndex : nil
+        let photo: Int? = chosen.flatMap { media[$0].isVideo ? nil : $0 } ??
+            media.firstIndex { !$0.isVideo && $0.imageURL != nil }
+        let video: Int? = chosen.flatMap { media[$0].isVideo ? $0 : nil } ??
+            media.firstIndex { $0.isVideo && $0.videoURL != nil }
+        return [photo, video].compactMap { $0 }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            ScrollView {
+                VStack(alignment: .leading, spacing: PPSpace.lg) {
+                    if composing, let owner = store.owner {
+                        HStack(spacing: PPSpace.md) {
+                            PPAccessoryPetSellerAvatar(owner: owner, side: 46)
+                            VStack(alignment: .leading, spacing: PPSpace.xs) {
+                                Text(owner.name).font(PPAccessoryTypography.headline)
+                                Text(snapshot.displayTitle)
+                                    .font(PPAccessoryTypography.subheadline)
+                                    .foregroundStyle(PPAccessoryPalette.inkSecondary)
+                            }
+                        }
+                    }
+                    if !pair.isEmpty && !editing {
+                        HStack(alignment: .top, spacing: PPSpace.sm) {
+                            ForEach(pair, id: \.self) { index in
+                                preview(index)
+                            }
+                        }
+                    }
+                    if composing {
+                        composer
+                    } else {
+                        comparisonNote
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, PPSpace.screenMargin)
+                .padding(.bottom, PPSpace.base)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            footer
+        }
+        .foregroundStyle(PPAccessoryPalette.ink)
+        .background(Color.ppForeground.ignoresSafeArea())
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.fraction(0.77), .large])
+        .presentationDragIndicator(.visible)
+        .fullScreenCover(isPresented: $showsViewer) {
+            PPMediaViewer(
+                items: PPMediaItem.from(accessoryMedia: snapshot.media),
+                selection: $mediaIndex, title: snapshot.displayTitle,
+                onDismiss: { showsViewer = false }, onShare: store.share
+            )
+        }
+        .onChange(of: snapshot.media) { items in
+            mediaIndex = min(mediaIndex, max(items.count - 1, 0))
+            if items.isEmpty { showsViewer = false }
+            if !composing && !snapshot.comparisonAvailable { dismiss() }
+        }
+        .onChange(of: snapshot.id) { _ in dismiss() }
+        .onChange(of: snapshot.accessory.ownerID) { _ in dismiss() }
+    }
+
+    private var header: some View {
+        HStack(spacing: PPSpace.md) {
+            Text(PPAccessoryViewerL10n.text(titleKey))
+                .font(PPAccessoryTypography.title)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button { dismiss() } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 16, weight: .semibold))
+                    .frame(width: 44, height: 44)
+                    .background(Color.ppSecondarySurface, in: Circle())
+            }
+            .accessibilityLabel(PPAccessoryViewerL10n.text("pet_check_close"))
+        }
+        .padding(.horizontal, PPSpace.screenMargin)
+        .padding(.top, PPSpace.xl)
+        .padding(.bottom, PPSpace.base)
+    }
+
+    private func preview(_ index: Int) -> some View {
+        let item = snapshot.media[index]
+        let label = PPAccessoryViewerL10n.text(item.isVideo ? "pet_check_video" : "pet_check_photo")
+        return Button {
+            mediaIndex = index
+            showsViewer = true
+        } label: {
+            VStack(spacing: PPSpace.sm) {
+                PPAccessoryPetMediaPreview(item: item, isEnabled: store.shouldLoadRemoteMedia, compares: !composing)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: composing ? 124 : 258)
+                    .clipShape(RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+                if !composing {
+                    Text(label).font(PPAccessoryTypography.subheadlineBold)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PPAccessoryPressStyle(pressedScale: 0.98))
+        .accessibilityLabel(label)
+        .accessibilityHint(PPAccessoryViewerL10n.text("accessory_view_open_gallery"))
+    }
+
+    private var comparisonNote: some View {
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
+            Text(PPAccessoryViewerL10n.text("pet_check_compare_title"))
+                .font(PPAccessoryTypography.title)
+            Text(PPAccessoryViewerL10n.text("pet_check_compare_note"))
+                .font(PPAccessoryTypography.body)
+                .foregroundStyle(PPAccessoryPalette.inkSecondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var composer: some View {
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
+            HStack {
+                Text(PPAccessoryViewerL10n.text("pet_check_draft"))
+                    .font(PPAccessoryTypography.headline)
+                Spacer()
+                Button(PPAccessoryViewerL10n.text(editing ? "pet_check_done" : "pet_check_edit")) {
+                    editing.toggle()
+                }
+                .font(PPAccessoryTypography.bodyBold)
+                .foregroundStyle(theme.ink)
+                .frame(minWidth: 44, minHeight: 44)
+            }
+            TextEditor(text: $draft)
+                .focused($editing)
+                .scrollContentBackground(.hidden)
+                .font(PPAccessoryTypography.body)
+                .frame(minHeight: typeSize.isAccessibilitySize ? 190 : 124)
+                .padding(PPSpace.md)
+                .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: PPCorner.medium))
+                .accessibilityLabel(PPAccessoryViewerL10n.text("pet_check_draft"))
+                .accessibilityIdentifier("pp.petCheck.draft")
+            Text(PPAccessoryViewerL10n.text(question.utf16.count > 4000
+                ? "pet_check_too_long" : "pet_check_unsent"))
+                .font(PPAccessoryTypography.callout)
+                .foregroundStyle(question.utf16.count > 4000 ? PPAccessoryPalette.error : PPAccessoryPalette.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder
+    private var footer: some View {
+        if canAsk {
+            Button {
+                if composing {
+                    editing = false
+                    onContinue(question)
+                } else {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
+                        asksSeller = true
+                    }
+                }
+            } label: {
+                Label(PPAccessoryViewerL10n.text(composing ? "pet_check_continue" : "accessory_view_ask_seller"),
+                      systemImage: composing ? "bubble.left.and.bubble.right" : "message")
+                    .font(PPAccessoryTypography.headline)
+                    .foregroundStyle(theme.onFill)
+                    .padding(.vertical, PPSpace.sm)
+                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .background(theme.fill, in: RoundedRectangle(cornerRadius: PPCorner.medium))
+            }
+            .accessibilityIdentifier(composing ? "pp.petCheck.continue" : "pp.petCheck.compareAsk")
+            .buttonStyle(PPAccessoryPressStyle(pressedScale: 0.98))
+            .disabled(composing && (question.isEmpty || question.utf16.count > 4000))
+            .opacity(composing && (question.isEmpty || question.utf16.count > 4000) ? 0.55 : 1)
+            .padding(.horizontal, PPSpace.screenMargin)
+            .padding(.vertical, PPSpace.md)
+        } else if composing {
+            Text(PPAccessoryViewerL10n.text("accessory_view_contact_unavailable"))
+                .font(PPAccessoryTypography.body)
+                .padding(PPSpace.base)
+        }
+    }
+}

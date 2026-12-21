@@ -53,7 +53,7 @@ class SurfaceContractTests(unittest.TestCase):
         self.assertIn("else {\n                exceptionRail", rail)
     def test_motion_gates_and_static_exceptions(self):
         for fragment in ["canonicalVisible && !reduceMotion",
-                         "!voiceOverEnabled && !switchControlEnabled && scenePhase == .active",
+                         "!voiceOverEnabled && !switchControlEnabled && canonicalApplicationActive",
                          "let alive = canonicalMotionAllowed && !terminal",
                          'normalizedStatusKey == "delivered" || normalizedStatusKey == "completed"',
                          "minimumInterval: 1.0 / 18.0"]:

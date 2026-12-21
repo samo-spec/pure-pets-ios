@@ -3,6 +3,7 @@
 #import "PPUniversalCellViewModel.h"
 #import "PPUniversalCell.h"
 
+@class MainKindsModel;
 @class PetAccessory;
 @class UserModel;
 
@@ -68,6 +69,9 @@ typedef NS_ENUM(NSInteger, PPAccessoryLiveUpdateStatus) {
     NS_SWIFT_NAME(formattedPrice(for:quantity:));
 + (NSString *)formattedOriginalPriceForAccessory:(PetAccessory *)accessory
     NS_SWIFT_NAME(formattedOriginalPrice(for:));
+/// Present a species only when a single resolved animal category exists.
++ (nullable MainKindsModel *)petCheckKindForAccessory:(PetAccessory *)accessory
+    NS_SWIFT_NAME(petCheckKind(for:));
 + (NSString *)categoryNameForAccessory:(PetAccessory *)accessory
     NS_SWIFT_NAME(categoryName(for:));
 + (NSString *)subcategoryNameForAccessory:(PetAccessory *)accessory
@@ -242,6 +246,11 @@ fromViewController:(UIViewController *)viewController
           accessory:(PetAccessory *)accessory
 fromViewController:(UIViewController *)viewController
     NS_SWIFT_NAME(chat(owner:accessory:from:));
++ (void)chatWithOwner:(UserModel *)owner
+            accessory:(PetAccessory *)accessory
+         inquiryDraft:(nullable NSString *)draft
+   fromViewController:(UIViewController *)viewController
+    NS_SWIFT_NAME(chat(owner:accessory:inquiryDraft:from:));
 + (void)openSupportFromViewController:(UIViewController *)viewController
     NS_SWIFT_NAME(openSupport(from:));
 + (void)openCartFromViewController:(UIViewController *)viewController

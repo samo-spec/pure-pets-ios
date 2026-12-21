@@ -24,6 +24,7 @@ final class PPOrderDetailsMissionControlStore: ObservableObject {
         }
     }
     @Published private(set) var isCommandRunning = false
+    @Published private(set) var isOpeningDriverChat = false
     @Published private(set) var addresses: [PPOrderMissionAddress] = []
     @Published private(set) var addressesLoading = false
     @Published private(set) var addressesError = ""
@@ -222,6 +223,38 @@ final class PPOrderDetailsMissionControlStore: ObservableObject {
             string: "https://maps.apple.com/?ll=\(latitude),\(longitude)&q=\(label)"
         ) else { return }
         UIApplication.shared.open(apple)
+    }
+
+    func openDriverWhatsApp() {
+        let phone = state.deliveryDriverPhone.trimmingCharacters(in: .whitespacesAndNewlines)
+        let digits = phone.components(separatedBy: CharacterSet.decimalDigits.inverted).joined()
+        guard !digits.isEmpty else { return }
+        let message: String?
+        if !state.reference.isEmpty && state.reference != "—" {
+            message = String(
+                format: PPOrderMissionText("order_courier_whatsapp_prefill"),
+                state.reference
+            )
+        } else {
+            message = nil
+        }
+        let vc = presenter ?? AppManager.sharedInstance().topViewController()
+        bridge.openDriverWhatsApp(from: vc, message: message)
+    }
+
+    func openDriverChat() {
+        guard state.isAuthorized, state.canChatWithDriver, !isOpeningDriverChat else { return }
+        let presenter = presenter ?? AppManager.sharedInstance().topViewController()
+        isOpeningDriverChat = true
+        bridge.openDriverChat(from: presenter) { [weak self] error in
+            Task { @MainActor in
+                guard let self else { return }
+                self.isOpeningDriverChat = false
+                if let error {
+                    self.present(error: error)
+                }
+            }
+        }
     }
 
     func openItem(_ item: PPOrderMissionItem) {

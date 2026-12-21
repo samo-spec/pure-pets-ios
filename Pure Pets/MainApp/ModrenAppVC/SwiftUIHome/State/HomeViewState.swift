@@ -228,6 +228,7 @@ struct HomeCategoryModel: Identifiable {
     let title: String
     let imageURL: String?
     let heroImageURL: String?
+    let categoryIconURL: String?
     let localImage: UIImage?
     let accent: UIColor
     let raw: NSObject

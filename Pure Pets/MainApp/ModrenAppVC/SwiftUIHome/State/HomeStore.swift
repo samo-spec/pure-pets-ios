@@ -705,6 +705,24 @@ final class HomeStore: ObservableObject {
     }
 
     func selectCategory(_ category: HomeCategoryModel?) {
+        applyCategorySelection(category, navigate: true)
+    }
+
+    /// Guest browsing changes Home's existing scope in place. A menu may have
+    /// been opened before a sign-in or catalog refresh, so resolve it again.
+    func browseGuestCategory(_ category: HomeCategoryModel?) {
+        guard !state.isUserLoggedIn, !UserManager.shared().isUserLoggedIn(),
+              state.config.useLivingCompanion else { return }
+        if let category {
+            guard let current = state.categories.first(where: { $0.id == category.id }),
+                  HomeModelAdapter.mainKindID(current.raw) != state.selectedMainKindID else { return }
+            applyCategorySelection(current, navigate: false)
+        } else if state.selectedMainKindID != nil {
+            applyCategorySelection(nil, navigate: false)
+        }
+    }
+
+    private func applyCategorySelection(_ category: HomeCategoryModel?, navigate: Bool) {
         let candidateSectionIDs = sectionIDsAffected(
             by: PPHomeBridgeSource.mainKinds.rawValue
         )
@@ -741,6 +759,7 @@ final class HomeStore: ObservableObject {
                 )
             )
             UISelectionFeedbackGenerator().selectionChanged()
+            guard navigate else { return }
 
             // Allow the selection change spring animation (response: 0.30s - 0.32s)
             // to complete and settle before pushing to the category marketplace list.
@@ -766,6 +785,7 @@ final class HomeStore: ObservableObject {
                 )
             )
             UISelectionFeedbackGenerator().selectionChanged()
+            guard navigate else { return }
 
             let delay: TimeInterval = reduceMotion ? 0.05 : (wasAlreadySelected && marketplaceWasVisible ? 0.08 : 0.32)
             let workItem = DispatchWorkItem { [weak self] in
@@ -1725,7 +1745,7 @@ final class HomeStore: ObservableObject {
             return heroPagesFingerprint(state.promotionPages)
         case HomeLegacySectionID.mainKinds.rawValue:
             return state.categories.map {
-                [$0.id, $0.title, $0.imageURL ?? ""].joined(separator: "|")
+                [$0.id, $0.title, $0.categoryIconURL ?? "", $0.imageURL ?? ""].joined(separator: "|")
             }.joined(separator: "^")
         case HomeLegacySectionID.petProfile.rawValue:
             return state.pets.map {

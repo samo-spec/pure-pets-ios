@@ -774,6 +774,7 @@ struct HomeView: View {
             plan: store.livingCompanionPlan(reminderTiming: reminder?.timing),
             signedIn: state.isUserLoggedIn,
             hasPet: petID != nil,
+            showsSeparateScope: petID == nil || store.restorePetContextTitle != nil,
             greetingUserName: petID == nil ? livingCompanionGreetingName : nil,
             discoveryPetName: state.isUserLoggedIn ? store.personalizedPetName : nil,
             reminderPetName: state.isUserLoggedIn ? store.selectedPriorityPet.flatMap {
@@ -782,6 +783,8 @@ struct HomeView: View {
             } : nil,
             discoveryCategoryTitle: store.selectedCategory?.title,
             discoveryCategoryID: state.selectedMainKindID,
+            guestCategories: state.isUserLoggedIn ? [] : state.categories,
+            onGuestCategory: store.browseGuestCategory,
             portraitOnline: state.connectivity == .online,
             shoppingTitle: store.shoppingTitle,
             reminderTiming: reminder?.timing,
@@ -802,6 +805,7 @@ struct HomeView: View {
                     accent: petID != nil ? companionCategoryAccent : .ppPrimary,
                     showsIdentityTag: true,
                     passportStyle: true,
+                    browsingDetail: store.restorePetContextTitle == nil ? store.heroPetContextDetail : nil,
                     onSelect: store.selectPet,
                     onEdit: store.editSelectedPet,
                     onOpenProfiles: store.openPetProfiles,
@@ -2817,6 +2821,152 @@ private struct HomeHeroPortrait: View {
     }
 }
 
+/// The dial and its disclosure share the same confirmed journey. The only
+/// continuously updated layer is the small marker on the current segment.
+@available(iOS 15.0, *)
+private struct HomeCompanionOrderDial: View {
+    let journey: PPOrderLivingHandoffRail.CompanionJourney
+    let accent: Color
+    let allowsMotion: Bool
+
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var visible = false
+
+    private var key: String { journey.steps[journey.current].key }
+    private var finished: Bool { key == "delivered" || key == "completed" }
+    private var fill: Color {
+        if finished { return .ppCareSoftSurface }
+        return scheme == .dark ? Color(red: 0.22, green: 0.17, blue: 0.18)
+            : Color(red: 1, green: 0.954, blue: 0.915)
+    }
+
+    var body: some View {
+        let count = CGFloat(journey.steps.count)
+        let angle = 360 * (Double(journey.current) + 0.5) / Double(journey.steps.count)
+        let future = contrast == .increased ? Color.ppTextSecondary : accent.opacity(scheme == .dark ? 0.36 : 0.21)
+        let content = ZStack {
+            Circle().fill(fill).frame(width: 88, height: 88)
+            illustration
+            ZStack {
+                ForEach(journey.steps.indices, id: \.self) { index in
+                    Circle()
+                        .trim(from: CGFloat(index) / count + 0.011, to: CGFloat(index + 1) / count - 0.011)
+                        .stroke(index <= journey.current ? accent : future,
+                                style: StrokeStyle(lineWidth: index == journey.current ? 5.8 : 4, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+                marker
+                    .offset(y: -50)
+                    .rotationEffect(.degrees(angle))
+            }
+            .frame(width: 100, height: 100)
+            .scaleEffect(x: direction == .rightToLeft ? -1 : 1, y: 1)
+        }
+        .frame(width: 108, height: 108)
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
+        .accessibilityHidden(true)
+        if #available(iOS 18.0, *) {
+            content.onScrollVisibilityChange(threshold: 0.5) { visible = $0 }
+        } else {
+            content
+        }
+    }
+
+    @ViewBuilder private var marker: some View {
+        if allowsMotion && visible {
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { frame in
+                let phase = frame.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2)
+                let breath = CGFloat((1 - cos(phase * .pi)) / 2)
+                dot.overlay {
+                    Circle().stroke(accent.opacity(0.45 * Double(1 - breath)), lineWidth: 1.3)
+                        .scaleEffect(1 + 0.75 * breath)
+                }
+            }
+        } else {
+            dot
+        }
+    }
+
+    private var dot: some View {
+        Circle().fill(accent)
+            .frame(width: 9, height: 9)
+            .overlay { Circle().stroke(Color.ppSurface, lineWidth: 1.5) }
+    }
+
+    private var badgeSymbol: String {
+        switch key {
+        case "preparing_for_shipment": return "clock"
+        case "delivery_partner_assigned": return "person"
+        case "delivered": return "house"
+        default: return "checkmark"
+        }
+    }
+
+    private var illustration: some View {
+        let bag = key == "pending"
+        let van = key == "on_the_way"
+        return ZStack {
+            Canvas { context, size in
+                context.translateBy(x: size.width / 2, y: size.height / 2)
+                let paper = Color(red: 0.96, green: 0.73, blue: 0.53)
+                let side = Color(red: 0.81, green: 0.47, blue: 0.32)
+                let top = Color(red: 1, green: 0.87, blue: 0.68)
+                let tape = Color(red: 1, green: 0.97, blue: 0.89)
+                func polygon(_ points: [(CGFloat, CGFloat)]) -> Path {
+                    Path { path in
+                        for (index, point) in points.enumerated() {
+                            let p = CGPoint(x: point.0, y: point.1)
+                            if index == 0 { path.move(to: p) } else { path.addLine(to: p) }
+                        }
+                        path.closeSubpath()
+                    }
+                }
+                if bag {
+                    let handle = Path(ellipseIn: CGRect(x: -10, y: -24, width: 20, height: 22))
+                    context.stroke(handle, with: .color(side), lineWidth: 3.5)
+                    context.fill(Path(roundedRect: CGRect(x: -21, y: -14, width: 42, height: 40),
+                                      cornerRadius: 6), with: .color(accent))
+                } else if van {
+                    context.fill(Path(roundedRect: CGRect(x: -25, y: -16, width: 34, height: 30),
+                                      cornerRadius: 4), with: .color(paper))
+                    context.fill(polygon([(9,-7),(21,-7),(29,4),(29,14),(9,14)]), with: .color(accent))
+                    context.fill(polygon([(12,-4),(19,-4),(25,4),(12,4)]), with: .color(tape))
+                    for x: CGFloat in [-14, 18] {
+                        let wheel = CGRect(x: x - 5.5, y: 8.5, width: 11, height: 11)
+                        context.fill(Path(ellipseIn: wheel), with: .color(Color(white: 0.2)))
+                        context.fill(Path(ellipseIn: wheel.insetBy(dx: 3.5, dy: 3.5)), with: .color(tape))
+                    }
+                } else {
+                    context.fill(polygon([(-24,-15),(3,-25),(25,-13),(-1,-2)]), with: .color(top))
+                    context.fill(polygon([(-24,-15),(-1,-2),(-1,26),(-24,13)]), with: .color(side))
+                    context.fill(polygon([(-1,-2),(25,-13),(25,15),(-1,26)]), with: .color(paper))
+                    context.fill(polygon([(-15,-18.5),(-8,-21),(14,-8.5),(14,1),(10,0),(7,3),(7,-5.3)]),
+                                 with: .color(tape))
+                }
+            }
+            .frame(width: 70, height: 70)
+            Image(systemName: "pawprint.fill")
+                .font(.system(size: bag ? 22 : 13, weight: .semibold))
+                .foregroundStyle(van ? Color(red: 0.54, green: 0.23, blue: 0.16) : Color.white)
+                .offset(x: bag ? 0 : (van ? -8 : -12), y: van ? -3 : 6)
+            if !bag && !van {
+                Image(systemName: badgeSymbol)
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Color.white)
+                    .frame(width: 25, height: 25)
+                    .background(finished ? Color.ppCarePrimaryAction : Color.ppPrimary, in: Circle())
+                    .overlay { Circle().stroke(fill, lineWidth: 2) }
+                    .offset(x: 20, y: 18)
+            }
+        }
+        .environment(\.layoutDirection, .leftToRight)
+        .scaleEffect(x: van && direction == .rightToLeft ? -1 : 1, y: 1)
+    }
+}
+
 /// The existing Home hero's configured position and identity remain unchanged.
 /// One stable, non-rotating decision surface presents real, source-owned facts.
 @available(iOS 15.0, *)
@@ -2824,11 +2974,14 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
     let plan: HomeLivingCompanionPlan
     let signedIn: Bool
     let hasPet: Bool
+    let showsSeparateScope: Bool
     let greetingUserName: String?
     let discoveryPetName: String?
     let reminderPetName: String?
     let discoveryCategoryTitle: String?
     let discoveryCategoryID: Int?
+    let guestCategories: [HomeCategoryModel]
+    let onGuestCategory: (HomeCategoryModel?) -> Void
     let portraitOnline: Bool
     let shoppingTitle: String?
     let reminderTiming: HomeLivingReminderTiming?
@@ -2852,9 +3005,13 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
 
     @Environment(\.layoutDirection) private var direction
     @Environment(\.homeShelfViewportWidth) private var viewportWidth
+    // UIKit owns this hosted screen's activation lifecycle. Do not gate
+    // Living Companion motion on SwiftUI's default hosted scenePhase.
+    @State private var applicationActive = false
+    @State private var expandedOrderID: String?
 
     private var statusMotionAllowed: Bool {
-        allowsOrderMotion && !reduceMotion && !voiceOverEnabled && !switchControlEnabled && scenePhase == .active
+        allowsOrderMotion && !reduceMotion && !voiceOverEnabled && !switchControlEnabled && applicationActive
     }
 
     private var outline: RoundedRectangle {
@@ -2867,37 +3024,41 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if hasPet {
-                identity()
-                    .padding(.horizontal, PPSpace.base)
-                    .padding(.vertical, 6)
+            if !signedIn {
+                guestCover
             } else {
-                gentleGreeting
-                    .padding(.leading, PPSpace.base)
-                    .padding(.trailing, primaryPanelInset)
-                    .padding(.top, PPSpace.md)
-                    .padding(.bottom, PPSpace.sm)
+                if hasPet {
+                    identity()
+                        .padding(.horizontal, primaryTextInset)
+                        .padding(.vertical, 14)
+                } else {
+                    gentleGreeting
+                        .padding(.leading, primaryTextInset)
+                        .padding(.trailing, primaryPanelInset)
+                        .padding(.top, PPSpace.md)
+                        .padding(.bottom, PPSpace.sm)
+                }
+                discoveryRule
+                primaryAction
             }
 
-            primaryAction
-
             if !plan.activity.isEmpty {
-                VStack(alignment: .leading, spacing: PPSpace.xs) {
-                    // Cached activities remain visibly identified as saved.
+                VStack(alignment: .leading, spacing: 0) {
                     if plan.primary == .retry {
                         Text(verbatim: copy("home_living_saved_activity", "Saved activity"))
                             .font(HomeFont.semiBold(15))
                             .foregroundStyle(secondaryInk)
                             .accessibilityAddTraits(.isHeader)
+                            .padding(.horizontal, primaryTextInset)
+                            .padding(.bottom, PPSpace.sm)
                     }
                     ForEach(plan.activity) { action in
+                        discoveryRule
                         secondaryAction(action)
+                            .padding(.horizontal, primaryTextInset)
                     }
                 }
-                .padding(.horizontal, PPSpace.base)
-                .padding(.top, PPSpace.sm)
             }
-
             discoveryDeck
                 .padding(.top, PPSpace.xs)
         }
@@ -2910,6 +3071,17 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
+        .onAppear {
+            applicationActive = UIApplication.shared.applicationState == .active
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            applicationActive = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            applicationActive = false
+        }
+        .onChange(of: order?.id) { _ in expandedOrderID = nil }
+        .onChange(of: plan.primary) { _ in expandedOrderID = nil }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("home.livingCompanion")
     }
@@ -2924,10 +3096,8 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         return scheme == .dark ? Color.ppCareAccent : Color.ppCarePrimaryAction
     }
 
-    private var primaryPanelBorder: Color {
-        if contrast == .increased { return Color.ppTextPrimary.opacity(0.62) }
-        let accent = plan.primary == .care ? careInk : primaryAccentInk
-        return accent.opacity(scheme == .dark ? 0.21 : 0.09)
+    private var companionInk: Color {
+        contrast == .increased ? .ppTextPrimary : (scheme == .dark ? .ppCareAccent : .ppCarePrimaryAction)
     }
 
     private var greetingLocationTitle: String {
@@ -2960,7 +3130,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         }
     }
 
-    private var gentleGreeting: some View {
+    private var greeting: (symbol: String, title: String) {
         let hour = Calendar.current.component(.hour, from: Date())
         let symbol: String
         let titleText: String
@@ -2986,6 +3156,11 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                 titleText = copy("home_living_greeting_evening", "Good evening")
             }
         }
+        return (symbol, titleText)
+    }
+
+    private var gentleGreeting: some View {
+        let (symbol, titleText) = greeting
         let subtitleText = signedIn
             ? copy("home_living_greeting_signed_subtitle", "Glad to have you on Pure Pets")
             : copy("home_living_greeting_guest_subtitle", "Welcome to Pure Pets")
@@ -3063,10 +3238,10 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                     .foregroundStyle(secondaryInk)
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, PPSpace.md)
+            .padding(.horizontal, signedIn ? PPSpace.md : 0)
             .padding(.vertical, PPSpace.xs + PPSpace.xxs)
             .frame(minWidth: 88, minHeight: 34)
-            .background(Color.ppSecondarySurface, in: shape)
+            .background(signedIn ? Color.ppSecondarySurface : Color.clear, in: shape)
             .overlay {
                 if contrast == .increased {
                     shape.strokeBorder(Color.ppTextPrimary, lineWidth: 1.5)
@@ -3082,33 +3257,309 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         .accessibilityIdentifier("home.hero.greetingLocation")
     }
 
-    private var primaryPanelShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: HomeVisualTokens.cardCorner + 1, style: .continuous)
+    private let primaryPanelInset: CGFloat = PPSpace.md
+    private let primaryTextInset: CGFloat = PPSpace.lg
+
+    private var heroWidth: CGFloat {
+        max(0, viewportWidth - 2 * HomeVisualTokens.contentHorizontalMargin)
     }
 
-    // Keep the middle panel clearly nested within the hero's outer surface.
-    // The inset stays external to the clipping shape so the panel remains a
-    // single clean continuous surface with no internal geometry changes.
-    private let primaryPanelInset: CGFloat = PPSpace.md
-    private let primaryTextInset: CGFloat = PPSpace.base + PPSpace.xxs
+    private var useSideIllustration: Bool {
+        typeSize < .xxLarge && heroWidth >= 330
+    }
+
+    /// The header, shopping panel and category browser have separate tap targets.
+    private var guestCover: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            gentleGreeting
+                .padding(.horizontal, primaryTextInset)
+                .padding(.vertical, PPSpace.md)
+            if plan.primary == .retry {
+                discoveryRule
+                primaryAction
+            } else {
+                guestShoppingPanel
+            }
+            if !guestCategories.isEmpty {
+                guestCategoryBrowser
+            }
+        }
+    }
+
+    private var guestShoppingPanel: some View {
+        let art = petArt
+        let side = art == nil ? 0 : min(157, (heroWidth - 2 * primaryTextInset) * 0.465)
+        let inline = side > 0 && heroWidth >= 330
+        let headline = title(.shop)
+        let label = cta(.shop)
+        return Button { onSelect(.shop) } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: PPSpace.md) {
+                    Text(verbatim: headline)
+                        .font(HomeFont.bold(direction == .rightToLeft ? 29 : 26))
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if inline { guestShopLabel(label, fullWidth: false) }
+                }
+                .padding(.horizontal, primaryTextInset)
+                .padding(.trailing, max(0, side - PPSpace.xs))
+                .padding(.vertical, PPSpace.base)
+                .frame(maxWidth: .infinity, minHeight: side > 0 ? side + 12 : nil, alignment: .leading)
+                .overlay(alignment: .bottomTrailing) {
+                    if let art {
+                        portrait(art, width: side)
+                            .padding(.trailing, PPSpace.md)
+                    }
+                }
+                .clipped()
+                if !inline {
+                    guestShopLabel(label, fullWidth: true)
+                        .padding(.horizontal, primaryTextInset)
+                        .padding(.bottom, PPSpace.base)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .background(contrast == .increased ? Color.ppSurface : Color.ppWarmPorcelain)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HomeCardPressStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: label))
+        .accessibilityHint(Text(verbatim: headline))
+        .accessibilityIdentifier("home.hero.primaryAction")
+    }
+
+    private func guestShopLabel(_ label: String, fullWidth: Bool) -> some View {
+        Text(verbatim: label)
+            .font(HomeFont.bold(18))
+            .foregroundStyle(Color.white)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, PPSpace.md)
+            .padding(.vertical, PPSpace.sm)
+            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 46)
+            .background(Color.ppPrimary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    @Environment(\.accessibilityReduceTransparency) private var reduceGuestTransparency
+    @State private var guestCategoryForward = true
+
+    private var guestCategoryBrowser: some View {
+        // Match the Home rail's order, with All as the first real choice.
+        let choices: [HomeCategoryModel?] = [nil] + guestCategories.map { Optional($0) }
+        let current = choices.firstIndex { category in
+            guard let category else { return discoveryCategoryID == nil }
+            return HomeModelAdapter.mainKindID(category.raw) == discoveryCategoryID
+        } ?? 0
+        let previous = choices[(current + choices.count - 1) % choices.count]
+        let next = choices[(current + 1) % choices.count]
+        let all = copy("home_companion_menu_all_categories", "All categories")
+        let selected = choices[current]
+        let selection = Binding<Int>(
+            get: { current },
+            set: { index in
+                guard choices.indices.contains(index), index != current else { return }
+                guestCategoryForward = index > current
+                onGuestCategory(choices[index])
+            }
+        )
+        let indicator = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        return HStack(spacing: 0) {
+            if plan.primary == .shop {
+                guestCategoryArrow(previous, previous: true, all: all)
+            }
+            Menu {
+                Picker(copy("MainCategories", "Main categories"), selection: selection) {
+                    ForEach(choices.indices, id: \.self) { index in
+                        Text(verbatim: choices[index]?.title ?? all).tag(index)
+                    }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                HStack(spacing: PPSpace.xs + PPSpace.xxs) {
+                    Image(systemName: "house.fill")
+                        .font(.system(size: 13, weight: .medium))
+                        .accessibilityHidden(true)
+                    guestCategoryContent(selected) {
+                        Text(verbatim: selected?.title ?? all)
+                            .font(HomeFont.bold(18))
+                            .multilineTextAlignment(.center)
+                            .lineLimit(typeSize >= .xxLarge ? nil : 1)
+                            .minimumScaleFactor(0.78)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .accessibilityHidden(true)
+                }
+                .foregroundStyle(companionInk)
+                .padding(.horizontal, PPSpace.sm)
+                .padding(.vertical, PPSpace.xs)
+                .frame(maxWidth: typeSize >= .xxLarge ? .infinity : 220,
+                       minHeight: HomeVisualTokens.compactIconContainerSize)
+                .background(companionInk.opacity(scheme == .dark ? 0.14 : 0.09), in: indicator)
+                .frame(maxWidth: .infinity, minHeight: 51)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel(Text(verbatim: [
+                copy("a11y_tab_home", "Home"), copy("MainCategories", "Main categories")
+            ].joined(separator: ", ")))
+            .accessibilityValue(Text(verbatim: selected?.title ?? all))
+            .accessibilityIdentifier("home.hero.guest.categories")
+            if plan.primary == .shop {
+                guestCategoryArrow(next, previous: false, all: all)
+            }
+        }
+        .padding(.horizontal, PPSpace.md)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 20).onEnded { drag in
+                let dx = drag.translation.width
+                guard plan.primary == .shop, abs(dx) >= 32,
+                      abs(dx) > 1.5 * abs(drag.translation.height) else { return }
+                let forward = direction == .rightToLeft ? dx > 0 : dx < 0
+                guestCategoryForward = forward
+                onGuestCategory(forward ? next : previous)
+            }
+        )
+    }
+
+    // Animate the changing content only. The tap targets, menu and dividers stay fixed.
+    private func guestCategoryContent<Content: View>(
+        _ category: HomeCategoryModel?, @ViewBuilder content: () -> Content
+    ) -> some View {
+        ZStack {
+            content()
+                .id(category?.id)
+                .transition(guestCategoryTransition)
+        }
+        .clipped()
+        .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.92),
+                   value: discoveryCategoryID)
+    }
+
+    private var guestCategoryTransition: AnyTransition {
+        if reduceMotion { return .identity }
+        let entry: Edge = guestCategoryForward ? .trailing : .leading
+        if #available(iOS 16.0, *) { return .push(from: entry) }
+        return .asymmetric(
+            insertion: .move(edge: entry).combined(with: .opacity),
+            removal: .move(edge: guestCategoryForward ? .leading : .trailing).combined(with: .opacity)
+        )
+    }
+
+    private func guestCategoryArrow(_ category: HomeCategoryModel?, previous: Bool, all: String) -> some View {
+        let action = previous ? copy("Previous", "Previous") : copy("Next", "Next")
+        let compact = typeSize >= .xxLarge || heroWidth < 330
+        let size: CGFloat = compact ? PPSpace.xxl : PPSpace.xxxl
+        let gap = compact ? PPSpace.xs : PPSpace.md
+        let chevron = Image(systemName: previous ? "chevron.backward" : "chevron.forward")
+            .font(.system(size: 12, weight: .semibold))
+            .frame(width: 14)
+        // Leave room for the localized “All categories” label on smaller phones.
+        let centerWidth = max(150, heroWidth * 0.36)
+        // Keep the glass halo clear of the center button, even in compact layouts.
+        let minimumSide = size + gap + 14 + PPSpace.sm
+        let sideWidth = compact ? minimumSide : max(minimumSide, (heroWidth - centerWidth) / 2 - PPSpace.md)
+        return Button {
+            guestCategoryForward = !previous
+            onGuestCategory(category)
+        } label: {
+            HStack(spacing: gap) {
+                if previous { chevron }
+                guestCategoryBubble(category, previous: previous, size: size)
+                if !previous { chevron }
+            }
+            .foregroundStyle(companionInk)
+            .frame(width: sideWidth, height: 51, alignment: previous ? .leading : .trailing)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HomeCardPressStyle())
+        .accessibilityLabel(Text(verbatim: action + ", " + (category?.title ?? all)))
+        .accessibilityIdentifier(previous ? "home.hero.guest.previous" : "home.hero.guest.next")
+    }
+
+    // Keep the glass rim still while portraits slide beneath it.
+    private func guestCategoryBubble(_ category: HomeCategoryModel?, previous: Bool, size: CGFloat) -> some View {
+        let highContrast = contrast == .increased
+        let glow = reduceGuestTransparency || highContrast ? 0.0 : (scheme == .dark ? 0.28 : 0.22)
+        let portraitSize = size - PPSpace.xs
+        return guestCategoryContent(category) {
+            guestCategoryPortrait(category, previous: previous)
+                .frame(width: portraitSize, height: portraitSize)
+        }
+        .opacity(highContrast ? 1 : 0.84)
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .background {
+            guestCategoryGlass
+                .shadow(color: companionInk.opacity(glow), radius: PPSpace.xs, y: 1)
+        }
+        .overlay {
+            Circle().strokeBorder(companionInk.opacity(highContrast ? 0.72 : 0.2),
+                                  lineWidth: highContrast ? 1.5 : 0.75)
+        }
+        .accessibilityHidden(true)
+    }
 
     @ViewBuilder
-    private var primaryPanelBackground: some View {
-        if contrast == .increased {
-            Color.ppSurface
-        } else if plan.primary == .care && reminderTiming != .datePassed {
-            Color.ppCareSoftSurface
+    private var guestCategoryGlass: some View {
+        let tint = companionInk.opacity(scheme == .dark ? 0.13 : 0.07)
+        if reduceGuestTransparency || contrast == .increased {
+            Circle().fill(Color.ppSecondarySurface)
         } else {
-            let tint = plan.primary == .care ? Color.ppWarning : Color.ppAccentText
-            Color.ppElevatedSurface.overlay(tint.opacity(scheme == .dark ? 0.07 : 0.06))
+#if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                Circle().fill(Color.clear)
+                    .glassEffect(.regular.tint(tint), in: Circle())
+            } else {
+                guestCategoryGlassFallback
+            }
+#else
+            guestCategoryGlassFallback
+#endif
         }
+    }
+
+    private var guestCategoryGlassFallback: some View {
+        Circle().fill(.ultraThinMaterial)
+            .overlay {
+                Circle().fill(LinearGradient(
+                    colors: [.white.opacity(0.32), companionInk.opacity(0.05), companionInk.opacity(0.19)],
+                    startPoint: .topLeading, endPoint: .bottomTrailing
+                ))
+            }
+    }
+
+    @ViewBuilder
+    private func guestCategoryPortrait(_ category: HomeCategoryModel?, previous: Bool) -> some View {
+        if let category, let art = HomeHeroPetArt(rawValue: HomeModelAdapter.mainKindID(category.raw)) {
+            // Reuse the hero's cached or bundled art without fetching adjacent categories.
+            HomeHeroPortrait(art: art, canRefresh: false)
+                .scaleEffect(x: previous == (direction == .leftToRight) ? 1 : -1, y: 1)
+        } else if let image = category?.localImage {
+            Image(uiImage: image).resizable().scaledToFit()
+        } else {
+            Image(systemName: category == nil ? "square.grid.2x2.fill" : HomeCategoryModel.indicatorSymbol(for: category))
+                .font(.system(size: 23, weight: .medium))
+        }
+    }
+
+    private func portrait(_ art: HomeHeroPetArt, width: CGFloat) -> some View {
+        HomeHeroPortrait(art: art, canRefresh: portraitOnline && scenePhase != .background)
+            .id(art)
+            .frame(width: width, height: art == .cat ? width * 0.75 : width, alignment: .bottom)
+            .scaleEffect(x: direction == .rightToLeft ? 1 : -1, y: 1)
+            .padding(.trailing, art.trailingInset)
+            .offset(y: art == .cat ? 11 : 9)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     private var petArt: HomeHeroPetArt? {
         guard typeSize < .xxLarge, viewportWidth >= 360 else { return nil }
         // The offline retry panel keeps the same portrait without a network request.
         let offline = !portraitOnline && plan.primary == .retry
-        let guestShop = !signedIn && (plan.primary == .shop || offline)
+        let guestShop = !signedIn && plan.primary == .shop
         let matchedStore = hasPet && (plan.primary == .stores || offline)
             && discoveryPetName != nil && discoveryCategoryTitle != nil
         guard guestShop || matchedStore else { return nil }
@@ -3119,218 +3570,285 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         return HomeHeroPetArt(rawValue: discoveryCategoryID)
     }
 
-    /// Keep the visible action, text and progress inside one accessible button.
+    @ViewBuilder
     private var primaryAction: some View {
         let action = plan.primary
-        let featured = action == .trackOrder ? order : nil
-        let headline = featured.flatMap { $0.statusTitle.isEmpty ? nil : $0.statusTitle } ?? primaryHeadline(action)
-        let explanation = featured?.statusHint ?? primaryDetail(action)
-        let actionTitle = cta(action)
-        let reference = featured.flatMap { $0.reference.isEmpty ? nil : HomeModelAdapter.isolated($0.reference) }
-        let stage = featured.flatMap { PPOrderLivingHandoffRail.stageDescription(for: $0.statusKey) }
-        let context = [headline, explanation, reference, stage]
-            .compactMap { $0 }
-            .filter { !$0.isEmpty && $0 != actionTitle }
-            .joined(separator: "\n")
-
-        return Button { onSelect(action) } label: {
-            Group {
-                if let featured {
-                    orderPanel(featured, title: headline, detail: explanation, reference: reference,
-                               stage: stage, actionTitle: actionTitle)
-                } else if action == .care {
-                    carePanel(title: headline, detail: explanation, actionTitle: actionTitle)
-                } else {
-                    taskPanel(action, title: headline, detail: explanation, actionTitle: actionTitle)
+        if action == .trackOrder, let order {
+            orderPanel(order)
+        } else {
+            let headline = primaryHeadline(action)
+            let explanation = primaryDetail(action)
+            let actionTitle = cta(action)
+            Button { onSelect(action) } label: {
+                Group {
+                    if action == .care || action == .cart {
+                        carePanel(action, title: headline, detail: explanation, actionTitle: actionTitle)
+                    } else {
+                        taskPanel(action, title: headline, detail: explanation, actionTitle: actionTitle)
+                    }
                 }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(HomeCardPressStyle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityLabel(Text(verbatim: actionTitle))
+            .accessibilityValue(Text(verbatim: [headline, explanation].compactMap { $0 }
+                .filter { !$0.isEmpty && $0 != actionTitle }.joined(separator: "\n")))
+            .accessibilityIdentifier("home.hero.primaryAction")
+        }
+    }
+
+    private typealias Journey = PPOrderLivingHandoffRail.CompanionJourney
+
+    private func orderPanel(_ order: HomeOrderModel) -> some View {
+        let journey = PPOrderLivingHandoffRail.companionJourney(for: order.statusKey)
+        let headline = order.statusTitle.isEmpty ? primaryHeadline(.trackOrder) : order.statusTitle
+        let actionTitle = cta(.trackOrder)
+        let reference = order.reference.isEmpty ? copy("home_living_your_order", "Your order")
+            : HomeModelAdapter.isolated(order.reference)
+        let description = [headline, order.statusHint, reference, journey?.stage]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
+        let wide = useSideIllustration && journey != nil && heroWidth - 2 * primaryTextInset - 122 >= 168
+        let track = Button { onSelect(.trackOrder) } label: {
+            VStack(alignment: .leading, spacing: PPSpace.xs) {
+                HStack(alignment: .firstTextBaseline, spacing: PPSpace.sm) {
+                    Image(systemName: "shippingbox")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(primaryAccentInk)
+                        .accessibilityHidden(true)
+                    Text(verbatim: reference)
+                        .font(HomeFont.medium(15))
+                        .foregroundStyle(secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                primaryHeadlineBlock(headline, explanation: order.includesReview ? nil : order.statusHint, isOrder: true)
+                if order.includesReview { reviewSummary(order.statusHint) }
+                primaryRouteLabel(actionTitle, action: .trackOrder, fullWidth: !wide)
+                    .padding(.top, PPSpace.sm)
             }
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background { primaryPanelBackground }
-            .clipShape(primaryPanelShape)
-            .overlay {
-                primaryPanelShape.strokeBorder(
-                    primaryPanelBorder,
-                    lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast)
-                )
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-            }
-            .contentShape(primaryPanelShape)
+            .contentShape(Rectangle())
         }
         .buttonStyle(HomeCardPressStyle())
-        .padding(.horizontal, primaryPanelInset)
         .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(.isHeader)
         .accessibilityLabel(Text(verbatim: actionTitle))
-        .accessibilityValue(Text(verbatim: context))
+        .accessibilityValue(Text(verbatim: description))
         .accessibilityIdentifier("home.hero.primaryAction")
-    }
 
-    private func orderPanel(
-        _ order: HomeOrderModel, title: String, detail: String?, reference: String?,
-        stage: String?, actionTitle: String
-    ) -> some View {
-        let label = copy("home_living_your_order", "Your order")
-        return VStack(alignment: .leading, spacing: PPSpace.sm) {
-            HStack(alignment: .firstTextBaseline, spacing: PPSpace.xs) {
-                Image(systemName: "shippingbox")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(primaryAccentInk)
-                    .accessibilityHidden(true)
-                Text(verbatim: [label, reference].compactMap { $0 }.joined(separator: "  ·  "))
-                    .font(HomeFont.medium(15))
-                    .foregroundStyle(secondaryInk)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            primaryHeadlineBlock(title, explanation: detail, isOrder: true)
-            orderFooter(order, stage: stage, actionTitle: actionTitle)
-        }
-        .padding(.horizontal, primaryTextInset)
-        .padding(.vertical, PPSpace.md + PPSpace.xxs)
-        .frame(maxWidth: .infinity, minHeight: 160, alignment: .leading)
-    }
-
-    @ViewBuilder
-    private func orderFooter(_ order: HomeOrderModel, stage: String?, actionTitle: String) -> some View {
-        let route = primaryRouteLabel(actionTitle, action: .trackOrder)
-        if let stage {
-            let normalizedStatus = order.statusKey
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .lowercased()
-                .replacingOccurrences(of: " ", with: "_")
-                .replacingOccurrences(of: "-", with: "_")
-            let isRunningOrder = normalizedStatus != "delivered" && normalizedStatus != "completed"
-            let railAccent: Color = isRunningOrder
-                ? .ppPrimary
-                : Color(uiColor: PPOrderStatusAccentColorForKey(order.statusKey))
-            let railForeground: Color = isRunningOrder ? .ppPrimary : secondaryInk
-            let progress = VStack(alignment: .trailing, spacing: PPSpace.xxs) {
-                Text(verbatim: stage)
-                    .font(HomeFont.semiBold(14.5))
-                    .foregroundStyle(secondaryInk)
-                    .fixedSize(horizontal: false, vertical: true)
-                PPOrderLivingHandoffRail(
-                    statusKey: order.statusKey,
-                    statusTitle: order.statusTitle,
-                    statusHint: order.statusHint,
-                    fallbackStatusSymbol: order.symbol,
-                    accent: railAccent,
-                    isRightToLeft: direction == .rightToLeft,
-                    presentation: .companion,
-                    companionForeground: railForeground,
-                    showsFooter: false,
-                    animatesContinuously: statusMotionAllowed
-                )
-                .id(order.id)
-            }
-            if typeSize >= .xxLarge || viewportWidth < 350 {
-                VStack(alignment: .leading, spacing: PPSpace.sm) {
-                    progress
-                    route
+        return VStack(alignment: .leading, spacing: PPSpace.md) {
+            if let journey, wide {
+                HStack(alignment: .center, spacing: 14) {
+                    track
+                    orderFooter(order, journey: journey, dial: true)
+                        .frame(width: 108)
                 }
             } else {
-                HStack(spacing: PPSpace.md) {
-                    route.layoutPriority(1)
-                    progress
-                        .frame(minWidth: 106, maxWidth: 171)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                }
+                track
+                if let journey { orderFooter(order, journey: journey, dial: false) }
             }
-        } else {
-            // Unknown statuses retain the action without inventing a position.
-            route
-        }
-    }
-
-    private func carePanel(title: String, detail: String?, actionTitle: String) -> some View {
-        VStack(alignment: .leading, spacing: PPSpace.sm) {
-            HStack(alignment: .firstTextBaseline, spacing: PPSpace.xs + PPSpace.xxs) {
-                Image(systemName: reminderTiming == .datePassed ? "clock" : "calendar")
-                    .font(.body.weight(.medium))
-                    .accessibilityHidden(true)
-                Text(verbatim: title)
-                    .font(HomeFont.semiBold(16))
-                    .fixedSize(horizontal: false, vertical: true)
+            if let journey, expandedOrderID == order.id {
+                orderSteps(journey)
+                    .transition(.opacity)
             }
-            .foregroundStyle(careInk)
-            if let detail, !detail.isEmpty {
-                Text(verbatim: detail)
-                    .font(HomeFont.bold(24))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            primaryRouteLabel(actionTitle, action: .care)
         }
         .padding(.horizontal, primaryTextInset)
-        .padding(.vertical, PPSpace.md + PPSpace.xxs)
-        .frame(maxWidth: .infinity, minHeight: 139, alignment: .leading)
+        .padding(.vertical, 18)
+    }
+
+    /// PPOrder supplies the already formatted, localized review. Keep every
+    /// captured/original amount and every refund line, including a zero total.
+    private func reviewSummary(_ summary: String) -> some View {
+        let parts = summary.components(separatedBy: " · ").filter { !$0.isEmpty }
+        let revised = copy("order_review_revised", "Revised total")
+        let rows = parts.filter { $0.hasPrefix(revised) } + parts.filter { !$0.hasPrefix(revised) }
+        return VStack(alignment: .leading, spacing: PPSpace.xxs) {
+            ForEach(rows.indices, id: \.self) { index in
+                let row = rows[index]
+                if row.hasPrefix(revised + "  ") {
+                    let amount = String(row.dropFirst(revised.count + 2))
+                    (Text(verbatim: revised + "  ").font(HomeFont.medium(15)).foregroundColor(secondaryInk)
+                        + Text(verbatim: HomeModelAdapter.isolated(amount)).font(HomeFont.bold(17)).foregroundColor(.ppTextPrimary))
+                } else {
+                    Text(verbatim: row)
+                        .font(HomeFont.medium(15))
+                        .foregroundStyle(secondaryInk)
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func orderFooter(_ order: HomeOrderModel, journey: Journey, dial: Bool) -> some View {
+        let normalizedStatus = journey.steps[journey.current].key
+        let isRunningOrder = normalizedStatus != "delivered" && normalizedStatus != "completed"
+        let railAccent: Color = isRunningOrder
+            ? .ppPrimary
+            : Color(uiColor: PPOrderStatusAccentColorForKey(order.statusKey))
+        let railForeground: Color = isRunningOrder ? .ppPrimary : secondaryInk
+        let expanded = expandedOrderID == order.id
+        let state = expanded ? copy("order_tracking_toggle_expanded", "Expanded")
+            : copy("order_tracking_toggle_collapsed", "Collapsed")
+        return Button {
+            withAnimation(statusMotionAllowed ? .easeInOut(duration: 0.2) : nil) {
+                expandedOrderID = expanded ? nil : order.id
+            }
+        } label: {
+            VStack(spacing: PPSpace.sm) {
+                if dial {
+                    HomeCompanionOrderDial(journey: journey, accent: railAccent,
+                        allowsMotion: isRunningOrder && statusMotionAllowed)
+                        .id(order.id)
+                } else {
+                    PPOrderLivingHandoffRail(
+                        statusKey: order.statusKey,
+                        statusTitle: order.statusTitle,
+                        statusHint: order.statusHint,
+                        fallbackStatusSymbol: order.symbol,
+                        accent: railAccent,
+                        isRightToLeft: direction == .rightToLeft,
+                        presentation: .companion,
+                        companionForeground: railForeground,
+                        showsFooter: false,
+                        animatesContinuously: statusMotionAllowed
+                    )
+                    .id(order.id)
+                    .frame(minWidth: 106, maxWidth: .infinity)
+                }
+                HStack(spacing: PPSpace.xs) {
+                    Text(verbatim: journey.stage)
+                        .font(HomeFont.semiBold(15))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.semibold))
+                }
+                .foregroundStyle(isRunningOrder ? primaryAccentInk : secondaryInk)
+            }
+            .frame(maxWidth: .infinity, minHeight: HomeVisualTokens.minimumTouchTarget)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HomeCardPressStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: copy("home_living_order_progress", "Order progress")))
+        .accessibilityValue(Text(verbatim: [journey.stage, state].joined(separator: ", ")))
+        .accessibilityIdentifier("home.hero.orderProgress")
+    }
+
+    private func orderSteps(_ journey: Journey) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(journey.steps.indices, id: \.self) { index in
+                let step = journey.steps[index]
+                let current = index == journey.current
+                let title = copy(step.titleKey, step.fallbackTitle)
+                HStack(spacing: PPSpace.md) {
+                    ZStack {
+                        VStack(spacing: 0) {
+                            Rectangle().fill(index == 0 ? Color.clear :
+                                (index <= journey.current ? primaryAccentInk : Color.ppSurfaceBorder))
+                            Rectangle().fill(index == journey.steps.count - 1 ? Color.clear :
+                                (index < journey.current ? primaryAccentInk : Color.ppSurfaceBorder))
+                        }
+                        .frame(width: 1.5)
+                        Image(systemName: current ? "circle.inset.filled" : (index < journey.current ? "checkmark.circle.fill" : "circle"))
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(index <= journey.current ? primaryAccentInk : secondaryInk)
+                            .background(Color.ppSecondarySurface, in: Circle())
+                    }
+                    .frame(width: 18)
+                    .accessibilityHidden(true)
+                    Text(verbatim: title)
+                        .font(current ? HomeFont.bold(17) : HomeFont.medium(16))
+                        .foregroundStyle(current ? Color.ppTextPrimary : secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.vertical, PPSpace.xs)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: title))
+                .accessibilityAddTraits(current ? .isSelected : [])
+            }
+        }
+        .padding(PPSpace.md)
+        .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityIdentifier("home.hero.orderSteps")
+    }
+
+    private var reminderParts: (name: String, time: String?)? {
+        guard let reminderDetail, !reminderDetail.isEmpty else { return nil }
+        guard let separator = reminderDetail.range(of: " · ", options: .backwards) else {
+            return (reminderDetail, nil)
+        }
+        return (String(reminderDetail[..<separator.lowerBound]), String(reminderDetail[separator.upperBound...]))
+    }
+
+    private func carePanel(
+        _ action: HomeLivingCompanionAction, title: String, detail: String?, actionTitle: String
+    ) -> some View {
+        let care = action == .care
+        let tint = care ? careInk : primaryAccentInk
+        let name = care ? (reminderParts?.name ?? detail ?? title) : title
+        let timing = care ? reminderParts?.time : detail
+        let icon = care ? (reminderTiming == .datePassed ? "clock" : "calendar") : "cart"
+        return HStack(spacing: PPSpace.base) {
+            VStack(alignment: .leading, spacing: PPSpace.xs) {
+                Text(verbatim: care ? title : copy("Cart", "Cart"))
+                    .font(HomeFont.semiBold(17))
+                    .foregroundStyle(tint)
+                Text(verbatim: name)
+                    .font(HomeFont.bold(25))
+                    .foregroundStyle(Color.ppTextPrimary)
+                if let timing, !timing.isEmpty {
+                    Text(verbatim: timing)
+                        .font(HomeFont.medium(18))
+                        .foregroundStyle(secondaryInk)
+                }
+                primaryRouteLabel(actionTitle, action: action)
+                    .padding(.top, PPSpace.md)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if useSideIllustration {
+                Image(systemName: icon)
+                    .font(.system(size: 37, weight: .regular))
+                    .foregroundStyle(tint)
+                    .frame(width: 92, height: 92)
+                    .background(tint.opacity(scheme == .dark ? 0.18 : 0.08), in: Circle())
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(primaryTextInset)
     }
 
     private func taskPanel(
         _ action: HomeLivingCompanionAction, title: String, detail: String?, actionTitle: String
     ) -> some View {
-        let isShopping = action == .shop
-        let shoppingHeight: CGFloat = 102
         let art = petArt
-        let panelWidth = viewportWidth - 2 * (HomeVisualTokens.contentHorizontalMargin + primaryPanelInset)
-        // Reserve enough room for the question and button. A longer translation
-        // or pet name can still choose the full-width copy below.
-        let available = panelWidth - primaryTextInset - (isShopping && direction == .leftToRight ? 196 : 172)
-        let width = art.map { pet in
-            // Square portraits need to fit the shorter guest panel without cropping the face.
-            let preferred = isShopping && pet != .cat ? shoppingHeight : pet.preferredWidth
-            return min(preferred, available - pet.trailingInset - PPSpace.xs)
-        } ?? 0
-        let content = VStack(alignment: .leading, spacing: isShopping ? PPSpace.sm : PPSpace.md) {
-            if isShopping {
-                Text(verbatim: title)
-                    .font(HomeFont.bold(direction == .rightToLeft ? 25.5 : 21))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                primaryHeadlineBlock(title, explanation: detail, isOrder: false)
-            }
+        let width = min(art?.preferredWidth ?? 0, heroWidth - primaryTextInset - 180)
+        let illustrated = art != nil && width >= 96
+        return VStack(alignment: .leading, spacing: PPSpace.md) {
+            primaryHeadlineBlock(title, explanation: detail, isOrder: false)
             primaryRouteLabel(actionTitle, action: action)
         }
         .padding(.leading, primaryTextInset)
-        .padding(.vertical, PPSpace.md)
-        .frame(minHeight: isShopping ? shoppingHeight : (action == .stores ? 136 : 128), alignment: .leading)
-
-        return Group {
-            if let art, width >= (isShopping ? 80 : 96) {
-                let illustrated = content
-                    .padding(.trailing, width + art.trailingInset + PPSpace.xs)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .overlay(alignment: .bottomTrailing) {
-                        // The source faces right. Mirror only the drawing in English.
-                        HomeHeroPortrait(art: art, canRefresh: portraitOnline && scenePhase != .background)
-                            .id(art)
-                            .frame(width: width, height: art == .cat ? width * 0.75 : width, alignment: .bottom)
-                            .scaleEffect(x: direction == .rightToLeft ? 1 : -1, y: 1)
-                            .padding(.trailing, art.trailingInset)
-                            .offset(y: art == .cat ? 11 : 9)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                if #available(iOS 16.0, *) {
-                    ViewThatFits(in: .horizontal) {
-                        illustrated
-                        content.padding(.trailing, primaryTextInset)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                } else {
-                    illustrated
-                }
-            } else {
-                content.padding(.trailing, primaryTextInset)
-            }
+        .padding(.trailing, illustrated ? width + PPSpace.sm : primaryTextInset)
+        .padding(.vertical, primaryTextInset)
+        .frame(maxWidth: .infinity, minHeight: illustrated ? 168 : 128, alignment: .leading)
+        .overlay(alignment: .bottomTrailing) {
+            if let art, illustrated { portrait(art, width: width) }
         }
+        .background(illustrated && contrast != .increased ? Color.ppWarmPorcelain : Color.ppSurface)
+        .clipped()
     }
 
-    private func primaryRouteLabel(_ label: String, action: HomeLivingCompanionAction) -> some View {
+    private func primaryRouteLabel(
+        _ label: String, action: HomeLivingCompanionAction, fullWidth: Bool = false
+    ) -> some View {
         HStack(spacing: PPSpace.sm) {
-            if action != .trackOrder {
+            if action != .trackOrder && action != .cart && action != .care {
                 Image(systemName: primaryRouteSymbol(action))
                     .font(.subheadline.weight(.semibold))
                     .accessibilityHidden(true)
@@ -3338,7 +3856,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
             Text(verbatim: label)
                 .font(HomeFont.bold(16.5))
                 .fixedSize(horizontal: false, vertical: true)
-            if action == .trackOrder {
+            if action == .trackOrder || action == .cart || action == .care {
                 Image(systemName: "arrow.forward")
                     .font(.body.weight(.semibold))
                     .accessibilityHidden(true)
@@ -3347,18 +3865,14 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         .foregroundStyle(Color.white)
         .padding(.horizontal, PPSpace.base)
         .padding(.vertical, PPSpace.sm)
-        .frame(minWidth: action == .shop ? 132 : nil, minHeight: HomeVisualTokens.minimumTouchTarget)
-        .background(action == .care ? Color.ppCarePrimaryAction : Color.ppPrimary,
-                    in: RoundedRectangle(cornerRadius: action == .shop ? PPCorner.small : HomeVisualTokens.cardCorner,
-                                         style: .continuous))
+        .frame(maxWidth: action == .shop || fullWidth ? .infinity : nil, minHeight: action == .shop ? 48 : 46)
+        .background(Color.ppPrimary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private func primaryRouteSymbol(_ action: HomeLivingCompanionAction) -> String {
         switch action {
         case .retry: return "arrow.clockwise"
         case .pets: return "plus"
-        case .care: return "pawprint.fill"
-        case .cart: return "bag"
         default: return symbol(action)
         }
     }
@@ -3409,37 +3923,43 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
     private func secondaryAction(_ action: HomeLivingCompanionAction) -> some View {
         let headline = title(action)
         let information = detail(action)
-        let isCare = action == .care
-        let tint: Color = isCare
-            ? (reminderTiming == .datePassed ? .ppWarning : .ppCareAccent)
-            : .ppAccentText
+        let care = action == .care
+        let name = care ? (reminderParts?.name ?? headline) : (action == .cart ? copy("Cart", "Cart") : headline)
+        let value = care ? reminderParts?.time : information
+        let tint = care ? careInk : primaryAccentInk
+        let label = Text(verbatim: name)
+            .font(HomeFont.semiBold(16))
+            .foregroundStyle(Color.ppTextPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+        let metadata = Text(verbatim: value ?? "")
+            .font(HomeFont.medium(15))
+            .foregroundStyle(tint)
+            .fixedSize(horizontal: false, vertical: true)
         return Button { onSelect(action) } label: {
             HStack(alignment: .center, spacing: PPSpace.sm) {
-                Image(systemName: symbol(action))
+                Image(systemName: care && reminderTiming == .datePassed ? "clock" : symbol(action))
                     .font(.body.weight(.medium))
-                    .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : tint)
-                    .frame(width: 36, height: 36)
-                    .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous))
+                    .foregroundStyle(tint)
+                    .frame(width: 20)
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: PPSpace.xxs) {
-                    Text(verbatim: headline)
-                        .font(HomeFont.medium(14))
-                        .foregroundStyle(secondaryInk)
-                    Text(verbatim: information)
-                        .font(HomeFont.semiBold(16))
-                        .foregroundStyle(Color.ppTextPrimary)
+                if typeSize >= .xxLarge || heroWidth < 310 {
+                    VStack(alignment: .leading, spacing: PPSpace.xxs) {
+                        label
+                        if value != nil { metadata }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    label.frame(maxWidth: .infinity, alignment: .leading)
+                    if value != nil { metadata }
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.forward")
-                    .font(.footnote.weight(.semibold))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(secondaryInk)
                     .accessibilityHidden(true)
             }
-            .padding(PPSpace.sm)
-            .frame(maxWidth: .infinity, minHeight: HomeVisualTokens.minimumTouchTarget, alignment: .leading)
-            .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+            .multilineTextAlignment(.leading)
+            .padding(.vertical, PPSpace.sm)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(HomeCardPressStyle())
@@ -3452,10 +3972,11 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
     // MARK: - Discovery deck
     private var discoveryDeck: some View {
         VStack(alignment: .leading, spacing: PPSpace.xs) {
-            scopeLine()
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, PPSpace.base)
-
+            if signedIn && showsSeparateScope {
+                scopeLine()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, PPSpace.base)
+            }
             discoveryActions
         }
         .accessibilityElement(children: .contain)
@@ -3495,28 +4016,17 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                 }
                 if !destinations.isEmpty {
                     discoveryQuickActionRail(destinations)
-                        .padding(.horizontal, primaryPanelInset)
-                        .padding(.bottom, 6)
                 }
             }
         }
     }
 
-    // A single tapered hairline aligns with the panel text in either direction.
-    // Keep the ends at full weight when Increase Contrast is enabled.
     private var discoveryRule: some View {
-        Group {
-            if contrast == .increased {
-                Rectangle().fill(Color.ppTextSecondary)
-            } else {
-                Ellipse().fill(Color.ppSeparator)
-            }
-        }
-        .frame(height: 1)
-        .padding(.horizontal, primaryTextInset)
-        .padding(.top, PPSpace.xs)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        Divider()
+            .overlay(contrast == .increased ? Color.ppTextSecondary : Color.ppSeparator)
+            .padding(.horizontal, primaryTextInset)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     private func discoveryQuickActionRail(_ actions: [HomeLivingCompanionAction]) -> some View {
@@ -3526,26 +4036,24 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
             discoveryRule
             if expanded {
                 ForEach(actions) { action in
-                    if action != actions.first {
-                        Rectangle()
-                            .fill(contrast == .increased ? Color.ppTextSecondary : Color.ppSeparator)
-                            .frame(height: 1)
-                            .padding(.leading, 49)
-                            .padding(.trailing, PPSpace.md)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
+                    if action != actions.first { discoveryRule }
                     discoveryRailLink(action, expanded: true)
+                        .padding(.horizontal, primaryPanelInset)
                 }
             } else {
-                // When Stores is the primary action the two remaining links share the row.
                 HStack(spacing: 0) {
                     ForEach(actions) { action in
+                        if action != actions.first {
+                            Divider()
+                                .overlay(contrast == .increased ? Color.ppTextSecondary : Color.ppSeparator)
+                                .frame(height: 20)
+                                .accessibilityHidden(true)
+                        }
                         discoveryRailLink(action, expanded: false)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, PPSpace.xs)
+                .padding(PPSpace.xs)
             }
         }
         .accessibilityElement(children: .contain)
@@ -3572,15 +4080,40 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                 .padding(.vertical, 13)
                 .frame(maxWidth: .infinity, minHeight: 84, alignment: .leading)
                 .contentShape(Rectangle())
+            } else if !signedIn {
+                VStack(spacing: PPSpace.xs) {
+                    Image(decorative: quickActionGlyph(action))
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 22, height: 22)
+                        .foregroundStyle(accent)
+                        .accessibilityHidden(true)
+                    Text(verbatim: destinationName(action))
+                        .font(HomeFont.bold(17))
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.vertical, PPSpace.sm)
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 64, maxHeight: .infinity)
+                .contentShape(Rectangle())
             } else {
-                HStack(spacing: viewportWidth <= 365 ? 6 : 9) {
+                HStack(spacing: viewportWidth <= 365 ? 5 : 7) {
+                    Image(decorative: quickActionGlyph(action))
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 20, height: 20)
+                        .foregroundStyle(accent)
+                        .accessibilityHidden(true)
                     Text(verbatim: destinationName(action))
                         .font(direction == .rightToLeft ? HomeFont.bold(16.5) : HomeFont.semiBold(16))
                         .foregroundStyle(Color.ppTextPrimary)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
-                    quickActionArrow(size: 12, color: accent)
                 }
+                .padding(.vertical, PPSpace.sm)
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 48, maxHeight: .infinity)
                 .contentShape(Rectangle())
             }

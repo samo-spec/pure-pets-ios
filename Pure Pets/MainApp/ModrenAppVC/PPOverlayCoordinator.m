@@ -351,6 +351,16 @@
                    fromVC:(UIViewController *)vc
                  animated:(BOOL)animated
 {
+    return [self pp_openChatThread:thread accessoryContext:accessory
+                      inquiryDraft:nil fromVC:vc animated:animated];
+}
+
++ (BOOL)pp_openChatThread:(ChatThreadModel *)thread
+         accessoryContext:(nullable PetAccessory *)accessory
+             inquiryDraft:(nullable NSString *)draft
+                   fromVC:(UIViewController *)vc
+                 animated:(BOOL)animated
+{
     if (!PPIsUserLoggedIn) {
         [UserManager showPromptOnTopController];
         return NO;
@@ -379,7 +389,9 @@
     NSLog(@"➡️ [Chat] Presenting PPMessagingSwiftUIHostController with accessory");
 
     PPMessagingSwiftUIHostController *chat = [[PPMessagingSwiftUIHostController alloc] init];
-    if (accessory) {
+    if (accessory && draft.length) {
+        [chat configureWithChatThread:thread accessoryContext:accessory inquiryDraft:draft];
+    } else if (accessory) {
         [chat configureWithChatThread:thread accessoryContext:accessory];
     } else {
         [chat configureWithChatThread:thread];

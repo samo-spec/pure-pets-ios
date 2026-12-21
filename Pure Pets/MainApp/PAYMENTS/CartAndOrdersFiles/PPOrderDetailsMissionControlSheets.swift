@@ -3,6 +3,7 @@
 //  Pure Pets
 //
 
+import MapKit
 import PhotosUI
 import SwiftUI
 
@@ -57,6 +58,8 @@ private struct PPOrderMissionTimelineSheet: View {
     @State private var detent: PresentationDetent = .large
     @State private var expandedMap = false
     @State private var raised = false
+    @State private var recenterToken = 0
+    @State private var mapPhase: PPOrderTimelineMap.Phase = .loading
 
     private enum Anchor: Hashable { case route, events }
     private static let overlap: CGFloat = 27
@@ -65,39 +68,69 @@ private struct PPOrderMissionTimelineSheet: View {
     private var accent: Color { Color(uiColor: state.statusColor) }
     private var transition: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.3) }
 
-    var body: some View {
-        let route = PPOrderTimelineRoute(state: state)
-        GeometryReader { screen in
-            let height = mapHeight(in: screen.size)
-            ZStack(alignment: .top) {
-                if let route {
-                    PPOrderRouteArtwork(route: route, expanded: expandedMap, locality: state.destinationLocality)
-                        .frame(height: height)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
+    // A map must never turn a cancelled, offline or split order into a single delivery.
+    private var supportsDelivery: Bool {
+        let parcels = state.fulfillmentSummary
+        guard state.isAuthorized, !state.orderID.isEmpty, !state.isOffline, state.errorMessage.isEmpty,
+            state.fulfillmentErrorMessage.isEmpty, !parcels.isPartial, parcels.missing == 0,
+            parcels.total <= 1, parcels.visible <= 1, state.fulfillments.count <= 1
+        else { return false }
 
-                VStack(spacing: 0) {
-                    header(floating: route != nil && !raised)
-                    GeometryReader { viewport in
-                        let headerHeight = screen.size.height - viewport.size.height
-                        ScrollViewReader { scroll in
-                            ScrollView {
-                                VStack(spacing: 0) {
-                                    if route != nil {
-                                        routeControls(scroll)
-                                            .frame(
-                                                height: max(64, height - headerHeight - Self.overlap),
-                                                alignment: .bottom
-                                            )
-                                            .id(Anchor.route)
-                                    }
-                                    panel(scroll, hasMap: route != nil, height: viewport.size.height)
-                                        .id(Anchor.events)
+        switch state.statusKey {
+        case "pending", "preparing_for_shipment", "ready_for_delivery", "delivery_partner_assigned",
+            "delivery_assigned", "awaiting_handover", "delivery_delayed", "picked_up", "handed_over",
+            "on_the_way", "in_transit", "out_for_delivery", "delivered", "completed":
+            return true
+        default:
+            return false
+        }
+    }
+
+    // Keep milestone progress independent of map tiles and address precision.
+    private var showsDeliveryProgress: Bool {
+        supportsDelivery && state.statusKey != "delivery_delayed"
+            && (state.hasCoordinate || !state.destinationStreet.isEmpty || !state.destinationLocality.isEmpty)
+    }
+
+    private var destination: PPOrderTimelineMap.Destination? {
+        guard supportsDelivery, state.hasCoordinate else { return nil }
+        let coordinate = CLLocationCoordinate2D(latitude: state.latitude, longitude: state.longitude)
+        guard CLLocationCoordinate2DIsValid(coordinate), coordinate.latitude != 0 || coordinate.longitude != 0
+        else { return nil }
+        return PPOrderTimelineMap.Destination(
+            orderID: state.orderID, latitude: coordinate.latitude, longitude: coordinate.longitude
+        )
+    }
+
+    private var destinationSubtitle: String {
+        [state.destinationStreet, state.destinationLocality].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    var body: some View {
+        let pin = destination
+        let hasMap = pin != nil && mapPhase != .failed
+        GeometryReader { screen in
+            VStack(spacing: 0) {
+                header(floating: hasMap && !raised)
+                GeometryReader { viewport in
+                    let headerHeight = screen.size.height - viewport.size.height
+                    ScrollViewReader { scroll in
+                        ScrollView {
+                            VStack(spacing: hasMap ? -Self.overlap : 0) {
+                                if let pin, hasMap {
+                                    mapSection(pin, scroll: scroll, headerHeight: headerHeight)
+                                        .frame(height: mapHeight(in: screen.size, headerHeight: headerHeight))
+                                        .padding(.top, -headerHeight)
+                                        .id(Anchor.route)
                                 }
+
+                                panel(scroll, hasMap: hasMap, height: viewport.size.height)
+                                    .zIndex(1)
+                                    .id(Anchor.events)
                             }
-                            .scrollIndicators(.hidden)
                         }
+                        .scrollIndicators(.hidden)
+                        .scrollClipDisabled(hasMap)
                     }
                 }
             }
@@ -105,7 +138,11 @@ private struct PPOrderMissionTimelineSheet: View {
         .background(Color.ppForeground.ignoresSafeArea())
         .presentationDetents([.medium, .large], selection: $detent)
         .presentationDragIndicator(.visible)
-        .onChange(of: route != nil) { _, visible in
+        .onChange(of: pin) { _, _ in
+            expandedMap = false
+            mapPhase = .loading
+        }
+        .onChange(of: hasMap) { _, visible in
             if !visible {
                 expandedMap = false
                 raised = false
@@ -116,11 +153,12 @@ private struct PPOrderMissionTimelineSheet: View {
         }
     }
 
-    private func mapHeight(in size: CGSize) -> CGFloat {
-        if expandedMap { return max(385, size.height * 0.68) }
-        if typeSize.isAccessibilitySize { return 330 }
-        if size.height < 530 { return 295 }
-        return min(440, max(295, size.height * 0.41))
+    private func mapHeight(in size: CGSize, headerHeight: CGFloat) -> CGFloat {
+        let compact: CGFloat = typeSize.isAccessibilitySize ? 330 : min(440, max(295, size.height * 0.41))
+        let preferred = expandedMap ? max(385, size.height * 0.68) : compact
+        // Leave the handle reachable even in the medium detent and in landscape.
+        let available = size.height - (expandedMap ? 64 : 112) + Self.overlap
+        return max(headerHeight + 144 + Self.overlap, min(preferred, available))
     }
 
     private func header(floating: Bool) -> some View {
@@ -150,6 +188,7 @@ private struct PPOrderMissionTimelineSheet: View {
             }
             .buttonStyle(.plain)
             .fixedSize()
+            .accessibilityIdentifier("order.timeline.done")
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .foregroundStyle(Color.ppTextPrimary)
@@ -160,8 +199,68 @@ private struct PPOrderMissionTimelineSheet: View {
         .zIndex(1)
     }
 
+    private func mapSection(
+        _ pin: PPOrderTimelineMap.Destination,
+        scroll: ScrollViewProxy,
+        headerHeight: CGFloat
+    ) -> some View {
+        PPOrderTimelineMap(
+            pin: pin,
+            title: PPOrderMissionText("order_timeline_map_destination_title"),
+            subtitle: destinationSubtitle,
+            isInteractive: expandedMap,
+            recenterToken: recenterToken,
+            reduceMotion: reduceMotion,
+            headerHeight: headerHeight,
+            overlap: Self.overlap,
+            phase: $mapPhase
+        )
+        .id(pin)
+        .frame(maxWidth: .infinity)
+        .accessibilityLabel(PPOrderMissionText("order_timeline_map_accessibility_label"))
+        .accessibilityHint(expandedMap ? "" : PPOrderMissionText("order_timeline_map_interaction_hint"))
+        // As in Order Details, pin the map under the moving panel without publishing scroll offsets.
+        .visualEffect { map, geometry in
+            let top = geometry.frame(in: .scrollView(axis: .vertical)).minY
+            return map.offset(y: max(0, -top - headerHeight))
+        }
+        .overlay(alignment: .topLeading) {
+            if mapPhase == .loading {
+                ProgressView()
+                    .tint(Color.ppPrimary)
+                    .frame(width: 44, height: 44)
+                    .background(Color.ppForeground, in: Circle())
+                    .accessibilityLabel(PPOrderMissionText("Loading"))
+                    .allowsHitTesting(false)
+                    .padding(.top, headerHeight + PPSpace.sm)
+                    .padding(.leading, PPSpace.base)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            routeControls(scroll)
+                .padding(.top, headerHeight + PPSpace.sm)
+                .padding(.trailing, PPSpace.base)
+        }
+        .allowsHitTesting(!raised)
+        .accessibilityHidden(raised)
+    }
+
     private func routeControls(_ scroll: ScrollViewProxy) -> some View {
-        HStack(alignment: .bottom, spacing: PPSpace.md) {
+        HStack(spacing: PPSpace.sm) {
+            if expandedMap {
+                Button {
+                    recenterToken &+= 1
+                } label: {
+                    Image(systemName: "location.north.fill")
+                        .font(.system(size: 17, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                        .background(Color.ppForeground, in: Circle())
+                }
+                .accessibilityLabel(PPOrderMissionText("order_timeline_map_recenter"))
+                .accessibilityHint(PPOrderMissionText("order_timeline_map_recenter_hint"))
+                .accessibilityIdentifier("order.timeline.recenterMap")
+            }
+
             Button {
                 withAnimation(transition) {
                     detent = .large
@@ -173,32 +272,54 @@ private struct PPOrderMissionTimelineSheet: View {
                     .font(.system(size: 19, weight: .medium))
                     .frame(width: 44, height: 44)
                     .background(Color.ppForeground, in: Circle())
-                    .shadow(color: .black.opacity(0.09), radius: 5, y: 2)
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(Color.ppTextPrimary)
             .accessibilityLabel(
                 PPOrderMissionText(
                     expandedMap ? "order_neighbourhood_collapse_map" : "order_neighbourhood_expand_map"
                 )
             )
             .accessibilityIdentifier("order.timeline.resizeRoute")
-            Spacer(minLength: 0)
-            Text(PPOrderMissionText("order_tracking_illustrative_route"))
-                .font(PPOrderMissionTypography.caption())
-                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-                .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary)
-                .padding(.horizontal, PPSpace.sm)
-                .padding(.vertical, PPSpace.xs)
-                .background(Color.ppForeground, in: RoundedRectangle(cornerRadius: PPCorner.verysmall))
-                .accessibilitySortPriority(1)
         }
-        .padding(.horizontal, PPSpace.base)
-        .padding(.bottom, PPSpace.md)
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.ppTextPrimary)
+    }
+
+    private var mapNotice: some View {
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
+            if !destinationSubtitle.isEmpty {
+                Text(verbatim: destinationSubtitle)
+                    .font(PPOrderMissionTypography.body())
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(
+                PPOrderMissionText(
+                    mapPhase == .failed ? "order_timeline_map_load_failed" : "order_timeline_map_unavailable"
+                )
+            )
+            .font(PPOrderMissionTypography.callout())
+            .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+
+            if mapPhase == .failed {
+                Button {
+                    mapPhase = .loading
+                } label: {
+                    Label(PPOrderMissionText("KLang_Retry"), systemImage: "arrow.clockwise")
+                        .font(PPOrderMissionTypography.headline(15))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.ppPrimary)
+                .accessibilityIdentifier("order.timeline.retryMap")
+            }
+        }
+        .accessibilityElement(children: .contain)
     }
 
     private func panel(_ scroll: ScrollViewProxy, hasMap: Bool, height: CGFloat) -> some View {
-        // Lift an identical first entry into the summary, keeping its own event time.
+        // Lift an identical latest entry into the summary, keeping its own event time.
         // A payment, support update or distinct note remains a separate history entry.
         let latest = state.timeline.last
         let merged =
@@ -214,7 +335,10 @@ private struct PPOrderMissionTimelineSheet: View {
                     )
                 }
                 if !state.statusTitle.isEmpty {
-                    summary(date: merged ? latest?.dateText ?? "" : state.updatedAtText, hasMap: hasMap)
+                    summary(date: merged ? latest?.dateText ?? "" : state.updatedAtText)
+                }
+                if supportsDelivery && !hasMap {
+                    mapNotice
                 }
                 if state.timeline.isEmpty {
                     emptyHistory
@@ -279,6 +403,13 @@ private struct PPOrderMissionTimelineSheet: View {
         .accessibilityValue(
             PPOrderMissionText(raised ? "order_tracking_toggle_expanded" : "order_tracking_toggle_collapsed")
         )
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: move(to: .events, scroll: scroll)
+            case .decrement: move(to: .route, scroll: scroll)
+            @unknown default: break
+            }
+        }
         .highPriorityGesture(
             DragGesture(minimumDistance: 17, coordinateSpace: .global)
                 .onEnded { value in
@@ -295,7 +426,7 @@ private struct PPOrderMissionTimelineSheet: View {
         }
     }
 
-    private func summary(date: String, hasMap: Bool) -> some View {
+    private func summary(date: String) -> some View {
         VStack(alignment: .leading, spacing: PPSpace.md) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: PPSpace.sm) {
@@ -331,7 +462,7 @@ private struct PPOrderMissionTimelineSheet: View {
                     .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if hasMap && state.statusKey != "delivery_delayed" {
+            if showsDeliveryProgress {
                 let step = Int((min(1, max(0, state.statusProgress)) * 7).rounded())
                 HStack(spacing: 5) {
                     ForEach(0..<7, id: \.self) { index in
@@ -385,238 +516,135 @@ private struct PPOrderMissionTimelineSheet: View {
     }
 }
 
-// The route is a milestone illustration, never a geographic track or courier location.
-private enum PPOrderTimelineRoute {
-    case planned, collected, underway, arrived
-
-    init?(state: PPOrderMissionState) {
-        let parcels = state.fulfillmentSummary
-        guard state.isAuthorized, !state.isOffline, state.errorMessage.isEmpty,
-            state.fulfillmentErrorMessage.isEmpty, !parcels.isPartial, parcels.missing == 0,
-            parcels.total <= 1, parcels.visible <= 1, state.fulfillments.count <= 1,
-            state.hasCoordinate || !state.destinationStreet.isEmpty || !state.destinationLocality.isEmpty
-        else { return nil }
-
-        switch state.statusKey {
-        case "pending", "preparing_for_shipment", "ready_for_delivery", "delivery_partner_assigned",
-            "delivery_assigned", "awaiting_handover", "delivery_delayed":
-            self = .planned
-        case "picked_up", "handed_over": self = .collected
-        case "on_the_way", "in_transit", "out_for_delivery":
-            self = state.fulfillments.first?.status == "handed_over" ? .collected : .underway
-        case "delivered", "completed": self = .arrived
-        default: return nil
-        }
-    }
-
-    // The stops are anchored to bends in Design B, not a distance estimate.
-    var strokeEnd: CGFloat {
-        switch self {
-        case .planned: return 0
-        case .collected: return 0.05
-        case .underway: return 0.54
-        case .arrived: return 1
-        }
-    }
-}
-
 @available(iOS 17.0, *)
-private struct PPOrderRouteArtwork: View {
-    let route: PPOrderTimelineRoute
-    let expanded: Bool
-    let locality: String
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var ink: Color {
-        if route == .arrived { return scheme == .dark ? Color(hex: 0x80DF9B) : Color(hex: 0x168341) }
-        return scheme == .dark ? Color(hex: 0xD899FF) : Color(hex: 0x8735B4)
+private struct PPOrderTimelineMap: UIViewRepresentable {
+    struct Destination: Hashable {
+        let orderID: String
+        let latitude: Double
+        let longitude: Double
     }
 
-    var body: some View {
-        GeometryReader { geometry in
-            let size = geometry.size
-            // Keep the lowest turn clear of the label, even with large Arabic text.
-            let widthScale = size.width / (expanded ? 353 : 414)
-            let heightScale = typeSize.isAccessibilitySize ? max(0, size.height - 174) / 190 : size.height / 365
-            let scale = min(widthScale, heightScale)
-            let x = (size.width - 414 * scale) / 2
-            let y = (size.height - 365 * scale) / 2
-            let transform = CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: x, ty: y)
-            let road = Self.routePath.applying(transform)
-            let outline = Color.ppForeground
-            ZStack(alignment: .topLeading) {
-                streets(size: size, transform: transform)
-                mapLabels(scale: scale, x: x, y: y)
-                road.stroke(outline, style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
-                road.stroke(
-                    ink.opacity(contrast == .increased ? 1 : 0.82),
-                    style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round, dash: [4, 6])
-                )
-                road.trim(from: 0, to: route.strokeEnd)
-                    .stroke(ink, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.42), value: route.strokeEnd)
-                pin("storefront", color: Color(hex: 0x322D40))
-                    .position(x: x + 345 * scale, y: y + 127 * scale - 20)
-                pin("house", color: Color(hex: 0xC32651))
-                    .position(x: x + 72 * scale, y: y + 254 * scale - 20)
-                if route == .underway {
-                    Image(systemName: "location.fill")
-                        .font(.system(size: 16, weight: .bold))
-                        .rotationEffect(.degrees(-115))
-                        .foregroundStyle(outline)
-                        .frame(width: 36, height: 36)
-                        .background(ink, in: Circle())
-                        .overlay(Circle().stroke(outline, lineWidth: 3))
-                        .position(x: x + 211 * scale, y: y + 179 * scale)
-                }
+    enum Phase { case loading, ready, failed }
+
+    let pin: Destination
+    let title: String
+    let subtitle: String
+    let isInteractive: Bool
+    let recenterToken: Int
+    let reduceMotion: Bool
+    let headerHeight: CGFloat
+    let overlap: CGFloat
+    @Binding var phase: Phase
+
+    @MainActor
+    final class Coordinator: NSObject, MKMapViewDelegate {
+        let destination = MKPointAnnotation()
+        var lastRecenterToken = 0
+        var phase: Binding<Phase>?
+
+        private func finishLoading(_ result: Phase, on map: MKMapView) {
+            // MapKit can call its delegate during updateUIView, or after a retry/dismissal.
+            DispatchQueue.main.async { [weak self, weak map] in
+                guard let self, let map, map.delegate === self,
+                    let phase = self.phase, phase.wrappedValue == .loading
+                else { return }
+                phase.wrappedValue = result
             }
         }
-        .clipped()
-        .environment(\.layoutDirection, .leftToRight)
-    }
 
-    // Use the order's locality only. Never draw sample addresses or invented roads as real labels.
-    @ViewBuilder private func mapLabels(scale: CGFloat, x: CGFloat, y: CGFloat) -> some View {
-        let area = locality.split(separator: "·").first?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let area, !area.isEmpty {
-            Text(verbatim: area)
-                .font(PPOrderMissionTypography.headline(17))
-                .foregroundStyle(Color.ppTextSecondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(width: 140 * scale)
-                .position(x: x + 96 * scale, y: y + 125 * scale)
-                .dynamicTypeSize(...DynamicTypeSize.large)
+        func mapViewDidFinishLoadingMap(_ mapView: MKMapView) {
+            finishLoading(.ready, on: mapView)
+        }
+
+        func mapViewDidFinishRenderingMap(_ mapView: MKMapView, fullyRendered: Bool) {
+            if fullyRendered { finishLoading(.ready, on: mapView) }
+        }
+
+        func mapViewDidFailLoadingMap(_ mapView: MKMapView, withError error: Error) {
+            let failure = error as NSError
+            if failure.domain == NSURLErrorDomain && failure.code == NSURLErrorCancelled { return }
+            finishLoading(.failed, on: mapView)
+        }
+
+        func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+            guard annotation === destination else { return nil }
+            let identifier = "order.timeline.destination"
+            let marker =
+                mapView.dequeueReusableAnnotationView(withIdentifier: identifier) as? MKMarkerAnnotationView
+                ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: identifier)
+            marker.annotation = annotation
+            marker.markerTintColor = .ppPrimary
+            marker.glyphImage = UIImage(systemName: "shippingbox.fill")
+            marker.canShowCallout = true
+            marker.animatesWhenAdded = false
+            marker.titleVisibility = .adaptive
+            marker.subtitleVisibility = .hidden
+            marker.displayPriority = .required
+            marker.isAccessibilityElement = true
+            marker.accessibilityLabel = destination.title
+            marker.accessibilityValue = destination.subtitle
+            return marker
         }
     }
 
-    private func pin(_ symbol: String, color: Color) -> some View {
-        let marker = Path { path in
-            path.move(to: CGPoint(x: 1, y: 20))
-            path.addArc(
-                center: CGPoint(x: 20, y: 20), radius: 19,
-                startAngle: .degrees(180), endAngle: .degrees(360), clockwise: false)
-            path.addQuadCurve(to: CGPoint(x: 20, y: 43), control: CGPoint(x: 39, y: 32))
-            path.addQuadCurve(to: CGPoint(x: 1, y: 20), control: CGPoint(x: 1, y: 32))
-        }
-        return ZStack {
-            marker.fill(color)
-            marker.stroke(.white, style: StrokeStyle(lineWidth: 3, lineJoin: .round))
-            Image(systemName: symbol)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.white)
-                .offset(y: -2)
-        }
-        .frame(width: 40, height: 44)
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> MKMapView {
+        let map = MKMapView(frame: .zero)
+        map.isRotateEnabled = false
+        map.isPitchEnabled = false
+        map.showsCompass = false
+        map.showsScale = false
+        map.showsUserLocation = false
+        let configuration = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .muted)
+        configuration.pointOfInterestFilter = .excludingAll
+        map.preferredConfiguration = configuration
+        map.delegate = context.coordinator
+        return map
     }
 
-    // One cached set of paths for the whole neighbourhood. No map tiles, timers or location requests.
-    private func streets(size: CGSize, transform: CGAffineTransform) -> some View {
-        let dark = scheme == .dark
-        let street = Color(hex: dark ? 0x4A4B53 : 0xFFFFFF)
-        let edge = Color(hex: dark ? 0x29292B : 0xDEDDD5)
-        return Canvas(opaque: true) { context, bounds in
-            context.fill(Path(CGRect(origin: .zero, size: bounds)), with: .color(street))
-            context.concatenate(transform)
-            let city = Self.city
-            var grid = context
-            grid.translateBy(x: 206, y: 180)
-            grid.rotate(by: .degrees(-20))
-            grid.translateBy(x: -206, y: -180)
-            grid.fill(city.blocks, with: .color(Color(hex: dark ? 0x303135 : 0xEEECE7)))
-            grid.fill(city.roofs, with: .color(Color(hex: dark ? 0x36363A : 0xE5E2DC)))
-            grid.fill(city.parks, with: .color(Color(hex: dark ? 0x263F37 : 0xC6E7CE)))
-            grid.fill(city.trees, with: .color(Color(hex: 0x5CAA74).opacity(0.22)))
-            for (index, line) in Self.roads.enumerated() {
-                context.stroke(line, with: .color(edge), lineWidth: index == 1 ? 15 : 9)
-                context.stroke(line, with: .color(street), lineWidth: index == 1 ? 12 : 7)
+    func updateUIView(_ map: MKMapView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.phase = $phase
+        let collapsing = map.isScrollEnabled && !isInteractive
+        map.isScrollEnabled = isInteractive
+        map.isZoomEnabled = isInteractive
+        // Keep MapKit's attribution and callouts clear of the overlaid sheet edges.
+        map.layoutMargins = UIEdgeInsets(top: headerHeight, left: PPSpace.sm, bottom: overlap, right: PPSpace.sm)
+
+        let coordinate = CLLocationCoordinate2D(latitude: pin.latitude, longitude: pin.longitude)
+        let destination = coordinator.destination
+        let isInstalled = map.annotations.contains { $0 === destination }
+        let coordinateChanged =
+            destination.coordinate.latitude != pin.latitude || destination.coordinate.longitude != pin.longitude
+        let address = subtitle.isEmpty ? nil : subtitle
+        if destination.title != title || destination.subtitle != address {
+            destination.title = title
+            destination.subtitle = address
+            if isInstalled, let marker = map.view(for: destination) {
+                marker.accessibilityLabel = title
+                marker.accessibilityValue = address
             }
         }
-        .frame(width: size.width, height: size.height)
-    }
-
-    // Original 414 × 365 route geometry, from the shop to the delivery pin.
-    private static let routePath = Path { path in
-        path.move(to: CGPoint(x: 345, y: 127))
-        path.addLine(to: CGPoint(x: 316, y: 139))
-        path.addQuadCurve(to: CGPoint(x: 311, y: 147), control: CGPoint(x: 310, y: 141))
-        path.addLine(to: CGPoint(x: 317, y: 178))
-        path.addQuadCurve(to: CGPoint(x: 312, y: 187), control: CGPoint(x: 319, y: 184))
-        path.addLine(to: CGPoint(x: 246, y: 212))
-        path.addQuadCurve(to: CGPoint(x: 236, y: 208), control: CGPoint(x: 240, y: 214))
-        path.addLine(to: CGPoint(x: 221, y: 180))
-        path.addQuadCurve(to: CGPoint(x: 213, y: 178), control: CGPoint(x: 219, y: 176))
-        path.addLine(to: CGPoint(x: 157, y: 200))
-        path.addQuadCurve(to: CGPoint(x: 153, y: 208), control: CGPoint(x: 150, y: 202))
-        path.addLine(to: CGPoint(x: 167, y: 244))
-        path.addQuadCurve(to: CGPoint(x: 163, y: 251), control: CGPoint(x: 169, y: 249))
-        path.addLine(to: CGPoint(x: 82, y: 280))
-        path.addLine(to: CGPoint(x: 72, y: 254))
-    }
-
-    private static let roads: [Path] = [
-        Path { p in
-            p.move(to: CGPoint(x: -5, y: 165))
-            p.addQuadCurve(to: CGPoint(x: 152, y: 72), control: CGPoint(x: 112, y: 88))
-            p.addQuadCurve(to: CGPoint(x: 436, y: 11), control: CGPoint(x: 192, y: 56))
-        },
-        Path { $0.addLines([CGPoint(x: -5, y: 315), CGPoint(x: 448, y: 150)]) },
-        Path { p in
-            p.addLines([CGPoint(x: 300, y: 425), CGPoint(x: 147, y: 41)])
-            p.addQuadCurve(to: CGPoint(x: 96, y: -20), control: CGPoint(x: 127, y: 20))
-        },
-        Path { $0.addLines([CGPoint(x: -30, y: 252), CGPoint(x: 426, y: 90)]) },
-        Path { $0.addLines([CGPoint(x: -10, y: 10), CGPoint(x: 117, y: 375)]) },
-        Path { $0.addLines([CGPoint(x: 230, y: -10), CGPoint(x: 394, y: 412)]) },
-        Path { $0.addLines([CGPoint(x: -60, y: 405), CGPoint(x: 450, y: 226)]) },
-    ]
-
-    private struct City {
-        var blocks = Path()
-        var roofs = Path()
-        var parks = Path()
-        var trees = Path()
-    }
-
-    private static let city: City = {
-        var result = City()
-        var seed = 711
-        func next() -> CGFloat {
-            seed = seed * 16_807 % 2_147_483_647
-            return CGFloat(seed) / 2_147_483_647
+        if !isInstalled || coordinateChanged {
+            destination.coordinate = coordinate
+            if !isInstalled { map.addAnnotation(destination) }
         }
-        for row in -3..<10 {
-            for column in -3..<9 {
-                let x = CGFloat(column * 64)
-                let y = CGFloat(row * 51)
-                let lot = CGRect(x: x + 2, y: y + 2, width: 59, height: 46)
-                let corner = CGSize(width: 4, height: 4)
-                if next() < 0.075 {
-                    result.parks.addRoundedRect(in: lot, cornerSize: corner)
-                    for _ in 0..<10 {
-                        let r = 1 + 3 * next()
-                        let cx = x + 7 + 46 * next()
-                        let cy = y + 5 + 35 * next()
-                        result.trees.addEllipse(in: CGRect(x: cx - r, y: cy - r, width: 2 * r, height: 2 * r))
-                    }
-                } else {
-                    result.blocks.addRoundedRect(in: lot, cornerSize: corner)
-                    for i in 0..<4 {
-                        for j in 0..<3 where next() < 0.86 {
-                            let rect = CGRect(
-                                x: x + CGFloat(5 + i * 14), y: y + CGFloat(5 + j * 14),
-                                width: 5 + 7 * next(), height: 6 + 6 * next())
-                            result.roofs.addRoundedRect(in: rect, cornerSize: CGSize(width: 1, height: 1))
-                        }
-                    }
-                }
-            }
-        }
-        return result
-    }()
+
+        // A timeline refresh should not undo a customer's pan or zoom.
+        let shouldRecenter = coordinator.lastRecenterToken != recenterToken
+        guard !isInstalled || coordinateChanged || collapsing || shouldRecenter else { return }
+        coordinator.lastRecenterToken = recenterToken
+        map.setRegion(
+            MKCoordinateRegion(center: coordinate, latitudinalMeters: 720, longitudinalMeters: 720),
+            animated: isInstalled && shouldRecenter && !coordinateChanged && !reduceMotion
+        )
+    }
+
+    static func dismantleUIView(_ map: MKMapView, coordinator: Coordinator) {
+        map.delegate = nil
+        coordinator.phase = nil
+    }
 }
 
 @available(iOS 17.0, *)

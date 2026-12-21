@@ -1805,6 +1805,9 @@
 "order_courier_info_eyebrow" = "فريق التوصيل";
 "order_courier_info_title" = "مندوب التوصيل المعيّن";
 "order_courier_call_action" = "الاتصال بالمندوب";
+"order_courier_whatsapp_action" = "مراسلة المندوب عبر واتساب";
+"order_courier_chat_action" = "محادثة المندوب";
+"order_courier_whatsapp_prefill" = "مرحباً، بخصوص الطلب #%@";
 "order_courier_company_prefix" = "شركة التوصيل";
 
 "empty_cart_title" = "سلة التسوق فارغة";
@@ -2380,6 +2383,13 @@
 "order_requests_empty_subtitle" = "أي طلب إرجاع أو استرداد أو استبدال أو شكوى سترسله سيظهر هنا.";
 "order_tracking_title" = "التسلسل الزمني للطلب";
 "order_tracking_illustrative_route" = "مسار توضيحي";
+"order_timeline_map_destination_title" = "وجهة التوصيل";
+"order_timeline_map_accessibility_label" = "خريطة تعرض موقع التوصيل المحفوظ";
+"order_timeline_map_interaction_hint" = "كبّر الخريطة لتحريكها وتكبيرها. استخدم إعادة التوسيط للعودة إلى عنوان التوصيل.";
+"order_timeline_map_recenter" = "إعادة توسيط الخريطة";
+"order_timeline_map_recenter_hint" = "العودة إلى موقع التوصيل المحفوظ.";
+"order_timeline_map_unavailable" = "لا تتوفر خريطة لأن الطلب لا يحتوي على إحداثيات توصيل مؤكدة.";
+"order_timeline_map_load_failed" = "تعذر تحميل الخريطة. تحقق من اتصالك وحاول مرة أخرى.";
 "order_tracking_updates" = "تحديثات الطلب";
 "order_tracking_earlier" = "التحديثات السابقة";
 "order_tracking_empty" = "لا توجد تحديثات تتبع بعد";
@@ -7294,3 +7304,33 @@
 "ppsvc_specialty_taxi" = "توصيل واستلام";
 "ppsvc_specialty_nutrition" = "تغذية واستشارات";
 "ppsvc_photo_index" = "%1$@ من %2$@";
+
+/* Pet Check – product details */
+"pet_check_cart_review" = "راجع الكمية والتوصيل والدفع في سلتك.";
+"pet_check_close" = "إغلاق";
+"pet_check_compare" = "قارن بالفيديو";
+"pet_check_compare_note" = "قارن اللون والطراز في الصورة والفيديو. إذا لاحظت اختلافًا، اسأل البائع عن المنتج الذي سيصلك.";
+"pet_check_compare_title" = "أيّ منتج سيصلك؟";
+"pet_check_continue" = "متابعة في المحادثة";
+"pet_check_details" = "تفاصيل المنتج";
+"pet_check_done" = "تم";
+"pet_check_draft" = "مسودة الرسالة";
+"pet_check_edit" = "تعديل";
+"pet_check_generic" = "هل يناسب حيوانك الأليف؟";
+"pet_check_inquiry" = "مرحبًا، أود الاستفسار عن «%1$@». %2$@";
+"pet_check_inquiry_media" = "هل يمكن أن تؤكد لي اللون والطراز الذي سأستلمه بناءً على الصورة والفيديو؟";
+"pet_check_media" = "الصورة والفيديو";
+"pet_check_payment" = "الدفع والتوصيل";
+"pet_check_photo" = "صورة المنتج";
+"pet_check_spec_note" = "هذا هو تصنيف البائع للمنتج.";
+"pet_check_size_note" = "اسأل البائع عن المقاسات التي تحتاجها قبل الطلب.";
+"pet_check_expiry_note" = "تأكّد من تاريخ الصلاحية على العبوة التي ستستلمها.";
+"pet_check_stock_note" = "قد تتغيّر الكمية المتوفرة قبل إتمام الطلب.";
+"pet_check_location_note" = "هذا موقع المنتج في الإعلان. يعتمد التوصيل على عنوانك.";
+"pet_check_condition_note" = "حدّد البائع حالة المنتج. راجع الصور واسأل عن أي آثار للاستخدام.";
+"pet_check_species" = "هل يناسب %@؟";
+"pet_check_subtotal" = "الكمية %1$@ · %2$@ قبل التوصيل";
+"pet_check_too_long" = "اختصر رسالتك إلى ٤٠٠٠ حرف أو أقل.";
+"pet_check_unconfirmed" = "الملاءمة غير مؤكدة.";
+"pet_check_unsent" = "يمكنك تعديل الرسالة في المحادثة قبل إرسالها.";
+"pet_check_video" = "فيديو البائع";

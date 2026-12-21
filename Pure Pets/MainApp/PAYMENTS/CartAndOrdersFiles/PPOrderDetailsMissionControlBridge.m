@@ -15,8 +15,13 @@
 #import "PetAccessoryManager.h"
 #import "PetAccessory.h"
 #import "AccessViewerVC.h"
+#import "AppManager.h"
+#import "AppClasses.h"
 #import "UserManager.h"
+#import "UserModel.h"
 #import "ChManager.h"
+#import "PPOverlayCoordinator.h"
+#import "PPFirebaseSessionBridge.h"
 #import "CartManager.h"
 #import "CitiesManager.h"
 #import "PPAlertHelper.h"
@@ -368,6 +373,14 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
 @property (nonatomic, copy) NSArray<PPAddressModel *> *addresses;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, PPAddressModel *> *addressByID;
 @property (nonatomic, copy) NSString *resolvingAddressID;
+@property (nonatomic, copy) NSString *resolvedDriverUID;
+@property (nonatomic, copy) NSString *resolvingDriverUID;
+@property (nonatomic, strong, nullable) UserModel *resolvedDriverUser;
+@property (nonatomic, copy) NSString *resolvedDriverAvatarURL;
+@property (nonatomic, copy) NSString *resolvedDriverPhone;
+@property (nonatomic, copy) NSString *resolvedDriverName;
+@property (nonatomic, assign) BOOL resolvedDriverCanChat;
+@property (nonatomic, assign) BOOL hasResolvedDriverChatPreference;
 @property (nonatomic, assign) BOOL running;
 @property (nonatomic, assign) BOOL screenVisible;
 @property (nonatomic, assign) BOOL hasLoadedOrder;
@@ -397,6 +410,8 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
 - (NSString *)addressIdentifier:(PPAddressModel *)address;
 - (nullable PPAddressModel *)selectedSavedAddress;
 - (void)resolveSelectedAddressIfNeededForGeneration:(NSInteger)generation;
+- (void)resetResolvedDriverProfile;
+- (void)resolveAssignedDriverProfileIfNeededForGeneration:(NSInteger)generation;
 - (void)scheduleAuthorityTimeoutForGeneration:(NSInteger)generation;
 - (void)installAuthorizedDetailListenersForGeneration:(NSInteger)generation;
 - (NSArray<NSString *> *)normalizedFulfillmentOrderIDs;
@@ -431,6 +446,13 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
         _addresses = @[];
         _addressByID = [NSMutableDictionary dictionary];
         _resolvingAddressID = @"";
+        _resolvedDriverUID = @"";
+        _resolvingDriverUID = @"";
+        _resolvedDriverAvatarURL = @"";
+        _resolvedDriverPhone = @"";
+        _resolvedDriverName = @"";
+        _resolvedDriverCanChat = YES;
+        _hasResolvedDriverChatPreference = NO;
         _verifiedOwnerUID = @"";
         _streamErrorMessage = @"";
         _supportErrorMessage = @"";
@@ -457,6 +479,7 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
     self.hasLoadedOrder = NO;
     self.ownershipVerified = NO;
     [self resetAddressEligibility];
+    [self resetResolvedDriverProfile];
     self.verifiedOwnerUID = @"";
     self.supportLoading = YES;
     self.timelineLoading = YES;
@@ -485,6 +508,7 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
     self.hasLoadedOrder = NO;
     self.ownershipVerified = NO;
     [self resetAddressEligibility];
+    [self resetResolvedDriverProfile];
     self.verifiedOwnerUID = @"";
     self.supportLoading = YES;
     self.timelineLoading = YES;
@@ -509,6 +533,7 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
     }
     self.ownershipVerified = NO;
     [self resetAddressEligibility];
+    [self resetResolvedDriverProfile];
     self.verifiedOwnerUID = @"";
     self.stateUpdate = nil;
 }
@@ -542,6 +567,7 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
             [self stopListeners];
             self.ownershipVerified = NO;
             [self resetAddressEligibility];
+            [self resetResolvedDriverProfile];
             self.verifiedOwnerUID = @"";
             self.hasLoadedOrder = YES;
             self.streamErrorMessage = kLang(@"order_mission_permission_denied");
@@ -705,6 +731,7 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
             self.lastStatusKey = nextStatus;
             [self rebuildLineItems];
             [self resolveSelectedAddressIfNeededForGeneration:generation];
+            [self resolveAssignedDriverProfileIfNeededForGeneration:generation];
             [self updateAddressEligibilityIfNeeded];
             [self installAuthorizedDetailListenersForGeneration:generation];
             [self emitState];
@@ -903,6 +930,25 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
         ? [NSString stringWithFormat:@"%@ • %@", paymentMethod, paymentStatus]
         : paymentMethod;
 
+    NSString *driverUID = PPMissionSafeString(order.deliveryUserId);
+    BOOL matchesResolvedDriver = driverUID.length > 0 && [driverUID isEqualToString:self.resolvedDriverUID];
+    NSString *resolvedDriverName = PPMissionSafeString(order.deliveryDriverName);
+    if (resolvedDriverName.length == 0 && matchesResolvedDriver) {
+        resolvedDriverName = PPMissionSafeString(self.resolvedDriverName);
+    }
+    NSString *resolvedDriverPhone = PPMissionSafeString(order.deliveryDriverPhone);
+    if (resolvedDriverPhone.length == 0 && matchesResolvedDriver) {
+        resolvedDriverPhone = PPMissionSafeString(self.resolvedDriverPhone);
+    }
+    NSString *resolvedDriverAvatarURL = PPMissionSafeString(order.deliveryDriverAvatarURL);
+    if (resolvedDriverAvatarURL.length == 0 && matchesResolvedDriver) {
+        resolvedDriverAvatarURL = PPMissionSafeString(self.resolvedDriverAvatarURL);
+    }
+    BOOL driverCanChat = driverUID.length > 0
+        && ![driverUID isEqualToString:self.verifiedOwnerUID]
+        && !self.isOffline
+        && (!matchesResolvedDriver || !self.hasResolvedDriverChatPreference || self.resolvedDriverCanChat);
+
     NSMutableDictionary *state = [@{
         @"orderID": PPMissionSafeString(order.orderId),
         @"reference": PPMissionSafeString(order.displayOrderReference).length > 0 ? order.displayOrderReference : @"—",
@@ -958,8 +1004,11 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
         @"fulfillmentVersion": @(order.fulfillmentVersion),
         @"hasFulfillmentData": @(order.fulfillmentVersion == 1 || order.fulfillmentOrderIDs.count > 0 || order.fulfillmentSummary.count > 0),
         @"deliveryOtp": PPMissionSafeString(order.deliveryOtp),
-        @"deliveryDriverName": PPMissionSafeString(order.deliveryDriverName),
-        @"deliveryDriverPhone": PPMissionSafeString(order.deliveryDriverPhone),
+        @"deliveryDriverID": driverUID,
+        @"deliveryDriverName": resolvedDriverName,
+        @"deliveryDriverPhone": resolvedDriverPhone,
+        @"deliveryDriverAvatarURL": resolvedDriverAvatarURL,
+        @"deliveryDriverCanChat": @(driverCanChat),
         @"deliveryCompanyName": PPMissionSafeString(order.deliveryCompanyName),
         @"screenTitle": kLang(@"order_details_title")
     } mutableCopy];
@@ -1079,6 +1128,137 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
                 if (addressID.length > 0) self.addressByID[addressID] = address;
             }
             [self emitState];
+        });
+    }];
+}
+
+- (void)resetResolvedDriverProfile
+{
+    self.resolvedDriverUID = @"";
+    self.resolvingDriverUID = @"";
+    self.resolvedDriverUser = nil;
+    self.resolvedDriverAvatarURL = @"";
+    self.resolvedDriverPhone = @"";
+    self.resolvedDriverName = @"";
+    self.resolvedDriverCanChat = YES;
+    self.hasResolvedDriverChatPreference = NO;
+}
+
+- (NSString *)validatedHTTPURLString:(id)rawValue
+{
+    NSString *candidate = @"";
+    if ([rawValue isKindOfClass:NSURL.class]) {
+        candidate = PPMissionSafeString([(NSURL *)rawValue absoluteString]);
+    } else {
+        candidate = PPMissionSafeString(rawValue);
+    }
+    if (candidate.length == 0) return @"";
+    NSURL *url = [NSURL URLWithString:candidate];
+    NSString *scheme = url.scheme.lowercaseString;
+    if ([scheme isEqualToString:@"https"] || [scheme isEqualToString:@"http"]) {
+        return candidate;
+    }
+    return @"";
+}
+
+- (void)resolveAssignedDriverProfileIfNeededForGeneration:(NSInteger)generation
+{
+    if (!self.running || generation != self.generation || ![self hasCurrentOwnerAuthority]) return;
+    NSString *driverUID = PPMissionSafeString(self.order.deliveryUserId);
+    if (driverUID.length == 0) {
+        if (self.resolvedDriverUID.length > 0 || self.resolvingDriverUID.length > 0) {
+            [self resetResolvedDriverProfile];
+        }
+        return;
+    }
+    if (![self.resolvedDriverUID isEqualToString:driverUID]) {
+        [self resetResolvedDriverProfile];
+        self.resolvedDriverUID = driverUID;
+    }
+    if ([self.resolvingDriverUID isEqualToString:driverUID]) {
+        return;
+    }
+    BOOL alreadyComplete =
+        (self.resolvedDriverUser != nil)
+        && (self.resolvedDriverAvatarURL.length > 0 || self.order.deliveryDriverAvatarURL.length > 0)
+        && (self.resolvedDriverPhone.length > 0 || self.order.deliveryDriverPhone.length > 0);
+    if (alreadyComplete) {
+        return;
+    }
+
+    self.resolvingDriverUID = driverUID;
+    __weak typeof(self) weakSelf = self;
+
+    void (^fetchPublicProfileFallback)(void) = ^{
+        [UserManager.sharedManager fetchPublicProfileWithUID:driverUID
+                                                  completion:^(NSDictionary<NSString *, id> * _Nullable profile,
+                                                               NSError * _Nullable error) {
+            PPMissionOnMain(^{
+                __strong typeof(weakSelf) self = weakSelf;
+                if (!self || !self.running || generation != self.generation ||
+                    ![self hasCurrentOwnerAuthority] ||
+                    ![PPMissionSafeString(self.order.deliveryUserId) isEqualToString:driverUID]) {
+                    return;
+                }
+                if ([self.resolvingDriverUID isEqualToString:driverUID]) {
+                    self.resolvingDriverUID = @"";
+                }
+                if (error || ![profile isKindOfClass:NSDictionary.class]) {
+                    return;
+                }
+                NSString *publicAvatar = [self validatedHTTPURLString:profile[@"avatarURL"]];
+                if (publicAvatar.length > 0 && self.resolvedDriverAvatarURL.length == 0) {
+                    self.resolvedDriverAvatarURL = publicAvatar;
+                }
+                NSString *publicName = PPMissionSafeString(profile[@"displayName"]);
+                if (publicName.length > 0 && self.resolvedDriverName.length == 0) {
+                    self.resolvedDriverName = publicName;
+                }
+                [self emitState];
+            });
+        }];
+    };
+
+    [UserManager.sharedManager getOtherUserModelFromFirestoreWithUID:driverUID
+                                                          completion:^(UserModel * _Nullable user,
+                                                                       NSError * _Nullable error) {
+        PPMissionOnMain(^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self || !self.running || generation != self.generation ||
+                ![self hasCurrentOwnerAuthority] ||
+                ![PPMissionSafeString(self.order.deliveryUserId) isEqualToString:driverUID]) {
+                return;
+            }
+            if (user && !error) {
+                self.resolvedDriverUser = user;
+                NSString *avatar = [self validatedHTTPURLString:user.UserImageUrl];
+                if (avatar.length > 0) {
+                    self.resolvedDriverAvatarURL = avatar;
+                }
+                NSString *phone = PPMissionSafeString(user.MobileNo);
+                if (phone.length > 0) {
+                    self.resolvedDriverPhone = phone;
+                }
+                NSString *displayName = PPMissionSafeString([user PPBestDisplayName]);
+                if (displayName.length == 0) {
+                    displayName = PPMissionSafeString(user.UserName);
+                }
+                if (displayName.length > 0) {
+                    self.resolvedDriverName = displayName;
+                }
+                self.resolvedDriverCanChat = !user.isChatEffectivelyBlocked && user.canUseChatFeature;
+                self.hasResolvedDriverChatPreference = YES;
+                [self emitState];
+                if (self.resolvedDriverAvatarURL.length == 0) {
+                    fetchPublicProfileFallback();
+                    return;
+                }
+                if ([self.resolvingDriverUID isEqualToString:driverUID]) {
+                    self.resolvingDriverUID = @"";
+                }
+                return;
+            }
+            fetchPublicProfileFallback();
         });
     }];
 }
@@ -2311,6 +2491,91 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
                                        initialInquiryDraft:initialInquiry ?: @""
                                            attachedOrderID:orderID.length > 0 ? orderID : nil
                                               orderPreview:preview.count > 0 ? preview : nil];
+}
+
+- (void)openDriverChatFromViewController:(UIViewController *)viewController
+                              completion:(void (^)(NSError * _Nullable error))completion
+{
+    if (![self hasCurrentOwnerAuthority]) {
+        if (completion) completion(PPMissionError(403, kLang(@"order_mission_permission_denied")));
+        return;
+    }
+    if (!UserManager.sharedManager.isUserLoggedIn) {
+        [UserManager showPromptOnTopController];
+        if (completion) completion(nil);
+        return;
+    }
+    NSString *driverUID = PPMissionSafeString(self.order.deliveryUserId);
+    if (driverUID.length == 0 || [driverUID isEqualToString:self.verifiedOwnerUID]) {
+        if (completion) completion(PPMissionError(400, kLang(@"order_mission_action_unavailable")));
+        return;
+    }
+
+    UserModel *targetUser = ([self.resolvedDriverUID isEqualToString:driverUID] && self.resolvedDriverUser)
+        ? self.resolvedDriverUser
+        : nil;
+    if (!targetUser) {
+        targetUser = [[UserModel alloc] init];
+        targetUser.ID = driverUID;
+        NSString *name = PPMissionSafeString(self.order.deliveryDriverName);
+        if (name.length == 0 && [self.resolvedDriverUID isEqualToString:driverUID]) {
+            name = PPMissionSafeString(self.resolvedDriverName);
+        }
+        targetUser.UserName = name;
+        NSString *avatar = PPMissionSafeString(self.order.deliveryDriverAvatarURL);
+        if (avatar.length == 0 && [self.resolvedDriverUID isEqualToString:driverUID]) {
+            avatar = PPMissionSafeString(self.resolvedDriverAvatarURL);
+        }
+        if (avatar.length > 0) {
+            targetUser.UserImageUrl = [NSURL URLWithString:avatar];
+        }
+    }
+
+    __weak typeof(self) weakSelf = self;
+    __weak UIViewController *weakPresenter = viewController;
+    [ChManager.sharedManager createOrGetChatThreadWithUser:targetUser
+                                                completion:^(ChatThreadModel * _Nullable thread,
+                                                             NSError * _Nullable error) {
+        PPMissionOnMain(^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self || ![self hasCurrentOwnerAuthority]) {
+                if (completion) completion(PPMissionError(403, kLang(@"order_mission_permission_denied")));
+                return;
+            }
+            if (error || !thread) {
+                NSString *message = [PPFirebaseSessionBridge publicChatMessageForError:error
+                                                                           fallbackKey:@"chat_start_failed_message"];
+                if (completion) completion(PPMissionError(500, message));
+                return;
+            }
+            UIViewController *presenter = weakPresenter ?: AppManager.sharedInstance.topViewController;
+            BOOL opened = [PPOverlayCoordinator pp_openChatThread:thread petAdContext:nil fromVC:presenter];
+            if (!opened) {
+                UIViewController *fallbackPresenter = AppManager.sharedInstance.topViewController;
+                opened = [PPOverlayCoordinator pp_openChatThread:thread petAdContext:nil fromVC:fallbackPresenter];
+            }
+            if (!opened) {
+                if (completion) completion(PPMissionError(500, kLang(@"chat_start_failed_message")));
+                return;
+            }
+            if (completion) completion(nil);
+        });
+    }];
+}
+
+- (void)openDriverWhatsAppFromViewController:(nullable UIViewController *)viewController
+                                     message:(nullable NSString *)message
+{
+    NSString *phone = PPMissionSafeString(self.order.deliveryDriverPhone);
+    NSString *driverUID = PPMissionSafeString(self.order.deliveryUserId);
+    if (phone.length == 0 && driverUID.length > 0 && [driverUID isEqualToString:self.resolvedDriverUID]) {
+        phone = PPMissionSafeString(self.resolvedDriverPhone);
+    }
+    if (phone.length == 0) return;
+    UIViewController *presenter = viewController ?: AppManager.sharedInstance.topViewController;
+    [AppClasses startWhatsAppWith:phone
+                          message:message
+               fromViewController:presenter];
 }
 
 @end

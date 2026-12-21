@@ -26,6 +26,8 @@ struct PPOrderDetailsMissionControlScreen: View {
     @ObservedObject var store: PPOrderDetailsMissionControlStore
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.colorScheme) private var colorScheme
@@ -34,6 +36,11 @@ struct PPOrderDetailsMissionControlScreen: View {
     @State private var didCopyOtp = false
     @State private var selectedPane: Pane = .delivery
     @State private var isSheetRaised = false
+    @State private var entranceRevealed = false
+    @State private var entranceSettledWithoutMotion = false
+    @State private var entranceInFlight = false
+    @State private var revealedOrderID: String?
+    @State private var entranceTask: Task<Void, Never>?
 
     private enum SheetAnchor: Hashable {
         case overview, details
@@ -81,12 +88,41 @@ struct PPOrderDetailsMissionControlScreen: View {
                     .zIndex(1)
 
                 adaptiveMissionLayout
+                    .onAppear {
+                        startEntranceIfNeeded()
+                    }
+                    .onChange(of: canRevealOrderContent) { _, ready in
+                        if ready {
+                            startEntranceIfNeeded()
+                        }
+                    }
                     .onChange(of: store.state.orderID) { _, _ in
                         selectedPane = .delivery
                         didCopyOtp = false
+                        revealedOrderID = nil
+                        startEntranceIfNeeded()
                     }
                     .onChange(of: store.state.deliveryOtp) { _, _ in
                         didCopyOtp = false
+                    }
+                    .onChange(of: reduceMotion) { _, enabled in
+                        if enabled { settleEntranceImmediately() }
+                    }
+                    .onChange(of: voiceOverEnabled) { _, enabled in
+                        if enabled { settleEntranceImmediately() }
+                    }
+                    .onChange(of: switchControlEnabled) { _, enabled in
+                        if enabled { settleEntranceImmediately() }
+                    }
+                    .onReceive(
+                        NotificationCenter.default.publisher(
+                            for: UIApplication.willResignActiveNotification
+                        )
+                    ) { _ in
+                        if entranceInFlight { settleEntranceImmediately() }
+                    }
+                    .onDisappear {
+                        cancelEntranceTask()
                     }
             }
 
@@ -121,6 +157,91 @@ struct PPOrderDetailsMissionControlScreen: View {
 
     private var accent: Color {
         Color(uiColor: store.state.statusColor)
+    }
+
+    private var canRevealOrderContent: Bool {
+        !store.state.isInitialLoading && store.state.isAuthorized && !store.state.orderID.isEmpty
+    }
+
+    private var entranceMotionSuppressed: Bool {
+        reduceMotion || voiceOverEnabled || switchControlEnabled || entranceSettledWithoutMotion
+    }
+
+    private var isEntranceVisible: Bool {
+        entranceRevealed || entranceMotionSuppressed
+    }
+
+    private func entranceSpring(
+        response: Double,
+        dampingFraction: Double,
+        delay: Double = 0
+    ) -> Animation? {
+        guard !entranceMotionSuppressed else { return nil }
+        let spring = Animation.spring(response: response, dampingFraction: dampingFraction)
+        return delay > 0 ? spring.delay(delay) : spring
+    }
+
+    private func startEntranceIfNeeded() {
+        guard canRevealOrderContent else { return }
+        let currentOrderID = store.state.orderID
+        guard revealedOrderID != currentOrderID else { return }
+        revealedOrderID = currentOrderID
+
+        guard !reduceMotion,
+              !voiceOverEnabled,
+              !switchControlEnabled,
+              UIApplication.shared.applicationState == .active
+        else {
+            settleEntranceImmediately()
+            return
+        }
+
+        cancelEntranceTask()
+        var resetTransaction = Transaction(animation: nil)
+        resetTransaction.disablesAnimations = true
+        withTransaction(resetTransaction) {
+            entranceSettledWithoutMotion = false
+            entranceRevealed = false
+            entranceInFlight = true
+        }
+        entranceTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 30_000_000)
+            guard !Task.isCancelled else { return }
+            guard canRevealOrderContent,
+                  revealedOrderID == currentOrderID,
+                  !entranceMotionSuppressed,
+                  UIApplication.shared.applicationState == .active
+            else {
+                settleEntranceImmediately()
+                return
+            }
+            entranceRevealed = true
+            try? await Task.sleep(nanoseconds: 520_000_000)
+            guard !Task.isCancelled else { return }
+            entranceInFlight = false
+            entranceTask = nil
+        }
+    }
+
+    private func settleEntranceIfInFlight() {
+        guard entranceInFlight else { return }
+        settleEntranceImmediately()
+    }
+
+    private func settleEntranceImmediately() {
+        cancelEntranceTask()
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            entranceSettledWithoutMotion = true
+            entranceRevealed = true
+            entranceInFlight = false
+        }
+    }
+
+    private func cancelEntranceTask() {
+        entranceTask?.cancel()
+        entranceTask = nil
     }
 
     private var usesColumns: Bool {
@@ -266,9 +387,29 @@ struct PPOrderDetailsMissionControlScreen: View {
                     .padding(.bottom, SheetLayout.scrollClearance)
                     .id(SheetAnchor.overview)
                 }
+                .background {
+                    missionScrollBackdrop(viewportHeight: viewport.size.height)
+                }
+                .scrollContentBackground(.hidden)
+                .ppOrderDetailsScrollActivity { active in
+                    if active { settleEntranceIfInFlight() }
+                }
                 .refreshable { store.refresh() }
             }
         }
+    }
+
+    private func missionScrollBackdrop(viewportHeight: CGFloat) -> some View {
+        let topFill = (!usesColumns && !isSheetRaised)
+            ? PPOrderMissionColorRole.sky(colorScheme)
+            : Color.ppForeground
+        return ZStack(alignment: .top) {
+            Color.ppForeground
+            topFill
+                .frame(height: max(viewportHeight * 0.65, 360))
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isSheetRaised)
+        }
+        .ignoresSafeArea(edges: .horizontal)
     }
 
     @ViewBuilder
@@ -281,12 +422,20 @@ struct PPOrderDetailsMissionControlScreen: View {
                         primaryOrderButton
                         orderConnectivityNotice
                     }
-                    if store.state.isDeliveryOtpActive {
-                        deliveryOtpCard
+                    Group {
+                        if store.state.isDeliveryOtpActive {
+                            deliveryOtpCard
+                        }
+                        deliveryWorkspaceSection
+                        Divider().overlay(Color.ppSeparator)
+                        timelineSection
                     }
-                    deliveryWorkspaceSection
-                    Divider().overlay(Color.ppSeparator)
-                    timelineSection
+                    .opacity(isEntranceVisible ? 1 : 0)
+                    .offset(y: isEntranceVisible ? 0 : 14)
+                    .animation(
+                        entranceSpring(response: 0.42, dampingFraction: 0.90, delay: 0.08),
+                        value: isEntranceVisible
+                    )
                 }
                 .frame(minWidth: 0, maxWidth: .infinity)
 
@@ -298,6 +447,12 @@ struct PPOrderDetailsMissionControlScreen: View {
                     supportActivitySection
                 }
                 .frame(minWidth: 0, maxWidth: .infinity)
+                .opacity(isEntranceVisible ? 1 : 0)
+                .offset(y: isEntranceVisible ? 0 : 18)
+                .animation(
+                    entranceSpring(response: 0.44, dampingFraction: 0.92, delay: 0.11),
+                    value: isEntranceVisible
+                )
             }
         } else {
             VStack(spacing: -SheetLayout.overlap) {
@@ -364,6 +519,12 @@ struct PPOrderDetailsMissionControlScreen: View {
                 } action: { raised in
                     isSheetRaised = raised
                 }
+                .opacity(isEntranceVisible ? 1 : 0)
+                .offset(y: isEntranceVisible ? 0 : 24)
+                .animation(
+                    entranceSpring(response: 0.44, dampingFraction: 0.92, delay: 0.09),
+                    value: isEntranceVisible
+                )
                 .onDisappear { isSheetRaised = false }
             }
         }
@@ -414,6 +575,7 @@ struct PPOrderDetailsMissionControlScreen: View {
     }
 
     private func moveSheet(to anchor: SheetAnchor, scroll: ScrollViewProxy) {
+        settleEntranceIfInFlight()
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.32)) {
             scroll.scrollTo(anchor, anchor: .top)
         }
@@ -422,11 +584,25 @@ struct PPOrderDetailsMissionControlScreen: View {
     private var hero: some View {
         VStack(spacing: PPSpace.sm) {
             heroReferenceStrip
+                .opacity(isEntranceVisible ? 1 : 0)
+                .offset(y: isEntranceVisible ? 0 : 8)
+                .animation(
+                    entranceSpring(response: 0.34, dampingFraction: 0.90),
+                    value: isEntranceVisible
+                )
             heroStatusCopy
+                .opacity(isEntranceVisible ? 1 : 0)
+                .offset(y: isEntranceVisible ? 0 : 12)
+                .animation(
+                    entranceSpring(response: 0.36, dampingFraction: 0.90, delay: 0.02),
+                    value: isEntranceVisible
+                )
             PPOrderNeighbourhood(
                 state: store.state,
                 accent: accent,
-                hasSeparateDeliveries: hasSeparateDeliveries
+                hasSeparateDeliveries: hasSeparateDeliveries,
+                isEntered: isEntranceVisible,
+                animatesEntrance: !entranceMotionSuppressed
             )
             .id(store.state.orderID)
         }
@@ -445,6 +621,7 @@ struct PPOrderDetailsMissionControlScreen: View {
     private var primaryOrderButton: some View {
         if let action = primaryAction {
             Button {
+                settleEntranceIfInFlight()
                 store.handle(action)
             } label: {
                 Label(
@@ -490,6 +667,7 @@ struct PPOrderDetailsMissionControlScreen: View {
             ForEach(Pane.allCases, id: \.self) { pane in
                 let selected = selectedPane == pane
                 Button {
+                    settleEntranceIfInFlight()
                     selectedPane = pane
                 } label: {
                     Text(pane.title)
@@ -592,12 +770,123 @@ struct PPOrderDetailsMissionControlScreen: View {
         )
     }
 
+    private var isActiveDeliveryStage: Bool {
+        let activeStatuses: Set<String> = [
+            "ready_for_delivery",
+            "delivery_partner_assigned",
+            "delivery_assigned",
+            "awaiting_handover",
+            "picked_up",
+            "handed_over",
+            "on_the_way",
+            "in_transit",
+            "out_for_delivery"
+        ]
+        return activeStatuses.contains(store.state.statusKey)
+    }
+
+    private var courierInitials: String {
+        let parts = store.state.deliveryDriverName
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(whereSeparator: \.isWhitespace)
+        guard let first = parts.first else { return "" }
+        let firstChar = String(first.prefix(1)).uppercased()
+        if parts.count > 1, let last = parts.last {
+            return firstChar + String(last.prefix(1)).uppercased()
+        }
+        return firstChar
+    }
+
+    private var courierAvatarFallback: some View {
+        ZStack {
+            Circle()
+                .fill(accent.opacity(colorScheme == .dark ? 0.24 : 0.13))
+            if !courierInitials.isEmpty {
+                Text(courierInitials)
+                    .font(PPOrderMissionTypography.headline(17))
+                    .foregroundStyle(accent)
+            } else {
+                Image(systemName: "person.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(accent)
+            }
+        }
+    }
+
+    private var courierAvatar: some View {
+        let side: CGFloat = 48
+        return ZStack(alignment: .bottomTrailing) {
+            Group {
+                if !store.state.deliveryDriverAvatarURL.isEmpty {
+                    AppRemoteImage(
+                        urlString: store.state.deliveryDriverAvatarURL,
+                        cacheKey: store.state.deliveryDriverID.isEmpty
+                            ? nil
+                            : "order-courier-\(store.state.deliveryDriverID)",
+                        displaySize: CGSize(width: side, height: side),
+                        contentMode: .fill,
+                        fadeDuration: 0.18,
+                        showsRetryAction: false
+                    ) {
+                        courierAvatarFallback
+                    } failurePlaceholder: {
+                        courierAvatarFallback
+                    }
+                } else {
+                    courierAvatarFallback
+                }
+            }
+            .frame(width: side, height: side)
+            .clipShape(Circle())
+            .overlay {
+                Circle()
+                    .strokeBorder(
+                        contrast == .increased ? Color.ppTextPrimary : accent.opacity(0.32),
+                        lineWidth: contrast == .increased ? 1.5 : 1.25
+                    )
+            }
+
+            if !store.state.isOffline && isActiveDeliveryStage {
+                Circle()
+                    .fill(Color.ppSuccess)
+                    .frame(width: 11, height: 11)
+                    .overlay {
+                        Circle()
+                            .stroke(Color.ppForeground, lineWidth: 2)
+                    }
+                    .offset(x: 1, y: 1)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private var sanitizedDriverPhone: String {
+        let phone = store.state.deliveryDriverPhone.trimmingCharacters(in: .whitespacesAndNewlines)
+        let digits = phone.components(separatedBy: CharacterSet.decimalDigits.inverted).joined()
+        guard !digits.isEmpty else { return "" }
+        return phone.hasPrefix("+") ? "+" + digits : digits
+    }
+
+    private var canCallDriver: Bool {
+        let clean = sanitizedDriverPhone
+        guard !clean.isEmpty, let url = URL(string: "tel://\(clean)") else { return false }
+        return UIApplication.shared.canOpenURL(url)
+    }
+
+    private var hasDriverContactActions: Bool {
+        canCallDriver || !sanitizedDriverPhone.isEmpty || store.state.canChatWithDriver
+    }
+
+    private var courierWhatsAppInk: Color {
+        if contrast == .increased { return Color.ppTextPrimary }
+        return colorScheme == .dark
+            ? Color.ppSuccess
+            : Color(red: 16 / 255, green: 118 / 255, blue: 52 / 255)
+    }
+
     private var courierTitleBlock: some View {
         HStack(spacing: PPSpace.md) {
-            Image(systemName: "person.crop.circle.fill")
-                .font(.system(size: 38))
-                .foregroundStyle(Color.ppTextSecondary)
-                .accessibilityHidden(true)
+            courierAvatar
             VStack(alignment: .leading, spacing: PPSpace.xxs) {
                 Text(
                     store.state.deliveryDriverName.isEmpty
@@ -625,21 +914,132 @@ struct PPOrderDetailsMissionControlScreen: View {
         let clean = phone.hasPrefix("+") ? "+" + digits : digits
         if !digits.isEmpty, let url = URL(string: "tel://\(clean)"), UIApplication.shared.canOpenURL(url) {
             Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 UIApplication.shared.open(url)
             } label: {
-                Label(PPOrderMissionText("order_courier_call_action"), systemImage: "phone.fill")
-                    .font(PPOrderMissionTypography.headline(15))
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, PPSpace.md)
-                    .frame(minHeight: 44)
-                    .background(Color.ppPrimary.opacity(0.10), in: Capsule())
-                    .foregroundStyle(Color.ppAccentText)
-                    .contentShape(Capsule())
+                HStack(spacing: PPSpace.xs) {
+                    Image(systemName: "phone.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .accessibilityHidden(true)
+                    Text(PPOrderMissionText("Call"))
+                        .font(PPOrderMissionTypography.headline(14.5))
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        .minimumScaleFactor(0.85)
+                }
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, PPSpace.md)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: 44)
+                .foregroundStyle(contrast == .increased ? Color.ppTextPrimary : Color.ppAccentText)
+                .ppOrderMissionSquircleSurface(
+                    cornerRadius: PPCorner.small,
+                    fill: Color.ppPrimary.opacity(colorScheme == .dark ? 0.22 : 0.11),
+                    stroke: contrast == .increased ? Color.ppTextPrimary : Color.ppPrimary.opacity(0.24),
+                    lineWidth: contrast == .increased ? 1.5 : 1
+                )
+                .contentShape(RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PPOrderMissionCommandPressStyle())
             .accessibilityLabel(PPOrderMissionText("order_courier_call_action"))
             .accessibilityIdentifier("order.courier.call")
+        }
+    }
+
+    @ViewBuilder
+    private var courierWhatsAppButton: some View {
+        if !sanitizedDriverPhone.isEmpty {
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                store.openDriverWhatsApp()
+            } label: {
+                HStack(spacing: PPSpace.xs) {
+                    Image(systemName: "ellipsis.message.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .accessibilityHidden(true)
+                    Text(PPOrderMissionText("WhatsApp"))
+                        .font(PPOrderMissionTypography.headline(14.5))
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        .minimumScaleFactor(0.85)
+                }
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, PPSpace.md)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(courierWhatsAppInk)
+                .ppOrderMissionSquircleSurface(
+                    cornerRadius: PPCorner.small,
+                    fill: Color.ppSuccess.opacity(colorScheme == .dark ? 0.20 : 0.11),
+                    stroke: contrast == .increased ? Color.ppTextPrimary : Color.ppSuccess.opacity(0.28),
+                    lineWidth: contrast == .increased ? 1.5 : 1
+                )
+                .contentShape(RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous))
+            }
+            .buttonStyle(PPOrderMissionCommandPressStyle())
+            .accessibilityLabel(PPOrderMissionText("order_courier_whatsapp_action"))
+            .accessibilityIdentifier("order.courier.whatsapp")
+        }
+    }
+
+    @ViewBuilder
+    private var courierChatButton: some View {
+        if store.state.canChatWithDriver {
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                store.openDriverChat()
+            } label: {
+                HStack(spacing: PPSpace.xs) {
+                    if store.isOpeningDriverChat {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(Color.ppPrimary)
+                            .accessibilityHidden(true)
+                    } else {
+                        Image(systemName: "bubble.left.and.bubble.right.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .accessibilityHidden(true)
+                    }
+                    Text(PPOrderMissionText("Chat"))
+                        .font(PPOrderMissionTypography.headline(14.5))
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        .minimumScaleFactor(0.85)
+                }
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, PPSpace.md)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(Color.ppTextPrimary)
+                .ppOrderMissionSquircleSurface(
+                    cornerRadius: PPCorner.small,
+                    fill: Color.ppSecondarySurface,
+                    stroke: contrast == .increased ? Color.ppTextPrimary : Color.ppBorder,
+                    lineWidth: contrast == .increased ? 1.5 : 1
+                )
+                .contentShape(RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous))
+            }
+            .buttonStyle(PPOrderMissionCommandPressStyle())
+            .disabled(store.isOpeningDriverChat)
+            .accessibilityLabel(PPOrderMissionText("order_courier_chat_action"))
+            .accessibilityIdentifier("order.courier.chat")
+        }
+    }
+
+    @ViewBuilder
+    private var courierContactActions: some View {
+        if hasDriverContactActions {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(spacing: PPSpace.xs) {
+                    courierCallButton
+                    courierWhatsAppButton
+                    courierChatButton
+                }
+            } else {
+                HStack(spacing: PPSpace.sm) {
+                    courierCallButton
+                    courierWhatsAppButton
+                    courierChatButton
+                }
+            }
         }
     }
 
@@ -648,17 +1048,11 @@ struct PPOrderDetailsMissionControlScreen: View {
         if dynamicTypeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: PPSpace.sm) {
                 courierTitleBlock
-                if !store.state.deliveryDriverPhone.isEmpty {
-                    courierCallButton
-                }
             }
         } else {
             HStack(spacing: PPSpace.md) {
                 courierTitleBlock
                 Spacer(minLength: 0)
-                if !store.state.deliveryDriverPhone.isEmpty {
-                    courierCallButton
-                }
             }
         }
     }
@@ -676,7 +1070,7 @@ struct PPOrderDetailsMissionControlScreen: View {
 
     @ViewBuilder
     private var courierInfoContent: some View {
-        VStack(alignment: .leading, spacing: PPSpace.xxs) {
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
             courierHeader
             if !store.state.deliveryCompanyName.isEmpty
                 && store.state.deliveryCompanyName != store.state.deliveryDriverName
@@ -685,8 +1079,9 @@ struct PPOrderDetailsMissionControlScreen: View {
                     .font(PPOrderMissionTypography.caption(14))
                     .foregroundStyle(Color.ppTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, dynamicTypeSize.isAccessibilitySize ? 0 : 38 + PPSpace.md)
+                    .padding(.leading, dynamicTypeSize.isAccessibilitySize ? 0 : 48 + PPSpace.md)
             }
+            courierContactActions
         }
     }
 
@@ -1236,15 +1631,18 @@ private struct PPOrderNeighbourhood: View {
     let state: PPOrderMissionState
     let accent: Color
     let hasSeparateDeliveries: Bool
+    var isEntered = true
+    var animatesEntrance = false
 
     @Environment(\.layoutDirection) private var direction
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
     @State private var isVisible = false
+    @State private var applicationActive = false
 
     private enum Stop: Equatable {
         case store, awaitingPickup, collected, onTheWay, home, unavailable
@@ -1291,6 +1689,7 @@ private struct PPOrderNeighbourhood: View {
                     .environment(\.layoutDirection, .leftToRight)
             }
             .aspectRatio(2.45, contentMode: .fit)
+            .padding(.top, 16)
 
             if !dynamicTypeSize.isAccessibilitySize && stop != .unavailable {
                 HStack(spacing: 0) {
@@ -1302,27 +1701,59 @@ private struct PPOrderNeighbourhood: View {
                 }
                 .font(PPOrderMissionTypography.headline(14))
                 .foregroundStyle(Color.ppTextPrimary)
+                .opacity(isEntered ? 1 : 0)
+                .offset(y: isEntered ? 0 : 6)
+                .animation(
+                    entranceAnimation(response: 0.36, dampingFraction: 0.90, delay: 0.08),
+                    value: isEntered
+                )
             }
         }
         .frame(maxWidth: 450)
         .accessibilityHidden(true)
     }
 
+    private func entranceAnimation(
+        response: Double,
+        dampingFraction: Double,
+        delay: Double
+    ) -> Animation? {
+        guard animatesEntrance, !reduceMotion, !voiceOverEnabled, !switchControlEnabled else {
+            return nil
+        }
+        let spring = Animation.spring(response: response, dampingFraction: dampingFraction)
+        return delay > 0 ? spring.delay(delay) : spring
+    }
+
     @ViewBuilder
     private func visibleStreet(size: CGSize, rtl: Bool) -> some View {
+        let content = street(size: size, rtl: rtl)
+            .onAppear {
+                isVisible = true
+                applicationActive = UIApplication.shared.applicationState == .active
+            }
+            .onReceive(
+                NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
+            ) { _ in
+                applicationActive = true
+            }
+            .onReceive(
+                NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)
+            ) { _ in
+                applicationActive = false
+            }
+            .onDisappear { isVisible = false }
+
         if #available(iOS 18.0, *) {
-            street(size: size, rtl: rtl)
+            content
                 .onScrollVisibilityChange(threshold: 0.5) { isVisible = $0 }
-                .onDisappear { isVisible = false }
         } else {
-            street(size: size, rtl: rtl)
-                .onAppear { isVisible = true }
-                .onDisappear { isVisible = false }
+            content
         }
     }
 
     private var statusPulseAllowed: Bool {
-        isVisible && scenePhase == .active && !reduceMotion &&
+        isVisible && applicationActive && !reduceMotion &&
             !voiceOverEnabled && !switchControlEnabled &&
             !state.isOffline && stop != .unavailable
     }
@@ -1349,25 +1780,59 @@ private struct PPOrderNeighbourhood: View {
                         .stroke(sky, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
                     }
                     .offset(y: -height * 0.08)
+                    .opacity(isEntered ? 1 : 0)
+                    .scaleEffect(x: isEntered ? 1 : 0.92, y: 1, anchor: .center)
+                    .animation(
+                        entranceAnimation(response: 0.40, dampingFraction: 0.90, delay: 0.04),
+                        value: isEntered
+                    )
             }
             miniature(.bottomTrailing, side: width * 0.33)
                 .offset(x: -sign * width * 0.35)
+                .opacity(isEntered ? 1 : 0)
+                .scaleEffect(isEntered ? 1 : 0.95, anchor: .bottom)
+                .offset(y: isEntered ? 0 : 8)
+                .animation(
+                    entranceAnimation(response: 0.42, dampingFraction: 0.90, delay: 0.05),
+                    value: isEntered
+                )
             miniature(.bottomLeading, side: width * 0.33)
                 .offset(x: sign * width * 0.35)
+                .opacity(isEntered ? 1 : 0)
+                .scaleEffect(isEntered ? 1 : 0.95, anchor: .bottom)
+                .offset(y: isEntered ? 0 : 8)
+                .animation(
+                    entranceAnimation(response: 0.42, dampingFraction: 0.90, delay: 0.07),
+                    value: isEntered
+                )
             if let position = stage.scooter {
                 miniature(.topTrailing, side: width * 0.21)
                     .scaleEffect(x: rtl ? 1 : -1, y: 1)
                     .offset(x: sign * width * (position - 0.5), y: -height * 0.01)
                     .animation(movement, value: state.statusRevision)
+                    .opacity(isEntered ? 1 : 0)
+                    .offset(x: isEntered ? 0 : -sign * 14)
+                    .animation(
+                        entranceAnimation(response: 0.42, dampingFraction: 0.88, delay: 0.08),
+                        value: isEntered
+                    )
             }
+            let markerFill = Color(uiColor: PPOrderStatusMarkerColorForKey(state.statusKey))
             ZStack {
-                if statusPulseAllowed {
-                    PPOrderStatusPulse(color: accent)
+                if statusPulseAllowed && isEntered && stage != .home {
+                    PPOrderStatusPulse(color: markerFill)
                 }
-                marker(stage: stage, sky: sky)
+                animatedMarker(stage: stage, sky: sky, markerFill: markerFill)
             }
             .offset(x: sign * width * (stage.marker - 0.5), y: 36 - height)
             .animation(movement, value: state.statusRevision)
+            .opacity(isEntered ? 1 : 0)
+            .scaleEffect(isEntered ? 1 : 0.86, anchor: .bottom)
+            .offset(y: isEntered ? 0 : -10)
+            .animation(
+                entranceAnimation(response: 0.38, dampingFraction: 0.80, delay: 0.11),
+                value: isEntered
+            )
         }
         .frame(width: width, height: height, alignment: .bottom)
     }
@@ -1381,37 +1846,132 @@ private struct PPOrderNeighbourhood: View {
             .clipped()
     }
 
-    private func marker(stage: Stop, sky: Color) -> some View {
+    @ViewBuilder
+    private func animatedMarker(stage: Stop, sky: Color, markerFill: Color) -> some View {
+        if statusPulseAllowed && isEntered && stage != .home {
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+                let elapsed = context.date.timeIntervalSinceReferenceDate
+                let cycle = elapsed.truncatingRemainder(dividingBy: 2.2) / 2.2
+                let wave = sin(cycle * .pi * 2)
+                let lift = 0.5 - 0.5 * cos(cycle * .pi * 2)
+                let floatOffset = CGFloat(-5.2 * lift)
+                let breatheScale = CGFloat(1.0 + 0.065 * lift)
+                let symbolScale = CGFloat(1.0 + 0.08 * lift)
+                let iconTilt = Angle.degrees(3.2 * wave)
+                let sheenPhase = elapsed.truncatingRemainder(dividingBy: 2.6) / 2.6
+                let sheenX = CGFloat(-32 + 64 * sheenPhase)
+                let sheenOpacity = sheenPhase < 0.52 ? 0.34 * sin((sheenPhase / 0.52) * .pi) : 0
+
+                ZStack {
+                    if contrast != .increased {
+                        Ellipse()
+                            .fill(markerFill.opacity(0.22 - 0.09 * lift))
+                            .frame(width: 14 - 4 * lift, height: 3.5)
+                            .offset(y: 21)
+                            .allowsHitTesting(false)
+                    }
+
+                    marker(
+                        stage: stage,
+                        sky: sky,
+                        markerFill: markerFill,
+                        sheenOffset: sheenX,
+                        sheenOpacity: sheenOpacity,
+                        iconTilt: iconTilt,
+                        symbolScale: symbolScale
+                    )
+                    .scaleEffect(breatheScale)
+                    .shadow(
+                        color: contrast == .increased
+                            ? .clear
+                            : markerFill.opacity(0.32 + 0.20 * lift),
+                        radius: 6 + 5 * lift,
+                        x: 0,
+                        y: 3 + 3 * lift
+                    )
+                    .offset(y: floatOffset)
+                }
+            }
+        } else {
+            marker(stage: stage, sky: sky, markerFill: markerFill)
+        }
+    }
+
+    private func marker(
+        stage: Stop,
+        sky: Color,
+        markerFill: Color,
+        sheenOffset: CGFloat = 0,
+        sheenOpacity: Double = 0,
+        iconTilt: Angle = .zero,
+        symbolScale: CGFloat = 1
+    ) -> some View {
         let symbol = hasSeparateDeliveries ? "shippingbox.fill" : (stage == .home ? "checkmark" : state.statusSymbol)
-        let markerFill = Color(uiColor: PPOrderStatusMarkerColorForKey(state.statusKey))
         return ZStack {
             Rectangle().fill(markerFill)
                 .frame(width: 10, height: 10)
                 .rotationEffect(.degrees(45))
                 .offset(y: 14)
-            Circle().fill(markerFill)
+            Circle()
+                .fill(markerFill)
+                .overlay {
+                    if sheenOpacity > 0.005 {
+                        LinearGradient(
+                            colors: [.clear, Color.white.opacity(sheenOpacity), .clear],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                        .frame(width: 16, height: 42)
+                        .rotationEffect(.degrees(22))
+                        .offset(x: sheenOffset)
+                        .allowsHitTesting(false)
+                    }
+                }
+                .clipShape(Circle())
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(Color.ppForeground)
+                .scaleEffect(symbolScale)
+                .rotationEffect(iconTilt)
         }
         .frame(width: 34, height: 34)
         .background(Circle().fill(sky).padding(-3))
     }
 }
 
-// Rendering is scoped to the visible marker. The marker itself stays stationary.
+// Rendering is scoped to the visible marker. Radiates dual status beacons and breathing aura.
 private struct PPOrderStatusPulse: View {
     let color: Color
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
             let elapsed = context.date.timeIntervalSinceReferenceDate
-            let phase = elapsed.truncatingRemainder(dividingBy: 1.8) / 1.8
-            let expansion = 1 - (1 - phase) * (1 - phase)
-            let opacity = 0.28 * sin(.pi * phase)
-            Circle()
-                .strokeBorder(color.opacity(opacity), lineWidth: 2)
-                .frame(width: 35 + 13 * expansion, height: 35 + 13 * expansion)
+            let phase1 = elapsed.truncatingRemainder(dividingBy: 2.2) / 2.2
+            let phase2 = (phase1 + 0.5).truncatingRemainder(dividingBy: 1.0)
+            let ease1 = 1 - pow(1 - phase1, 3)
+            let ease2 = 1 - pow(1 - phase2, 3)
+            let auraLift = 0.5 - 0.5 * cos(phase1 * .pi * 2)
+
+            ZStack {
+                Circle()
+                    .fill(color.opacity(0.16 + 0.16 * auraLift))
+                    .frame(width: 42 + 10 * auraLift, height: 42 + 10 * auraLift)
+
+                Circle()
+                    .strokeBorder(
+                        color.opacity(0.56 * sin(.pi * phase1)),
+                        lineWidth: 2.2
+                    )
+                    .frame(width: 36 + 34 * ease1, height: 36 + 34 * ease1)
+
+                Circle()
+                    .strokeBorder(
+                        color.opacity(0.38 * sin(.pi * phase2)),
+                        lineWidth: 1.6
+                    )
+                    .frame(width: 36 + 28 * ease2, height: 36 + 28 * ease2)
+            }
+            .offset(y: -2.6)
         }
         .frame(width: 34, height: 34)
         .allowsHitTesting(false)
@@ -2413,5 +2973,21 @@ struct PPOrderMissionDeliveryLockedNotice: View {
         )
         .padding(.vertical, PPSpace.xxs)
         .accessibilityElement(children: .combine)
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func ppOrderDetailsScrollActivity(onChange: @escaping (Bool) -> Void) -> some View {
+        if #available(iOS 18.0, *) {
+            self.onScrollPhaseChange { _, phase in
+                onChange(phase != .idle)
+            }
+        } else {
+            self.simultaneousGesture(
+                DragGesture(minimumDistance: 6)
+                    .onChanged { _ in onChange(true) }
+            )
+        }
     }
 }

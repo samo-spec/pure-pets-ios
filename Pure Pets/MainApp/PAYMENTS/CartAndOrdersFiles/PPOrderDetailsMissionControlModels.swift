@@ -469,8 +469,11 @@ struct PPOrderMissionState {
     let fulfillmentVersion: Int
     let hasFulfillmentData: Bool
     let deliveryOtp: String
+    let deliveryDriverID: String
     let deliveryDriverName: String
     let deliveryDriverPhone: String
+    let deliveryDriverAvatarURL: String
+    let deliveryDriverCanChat: Bool
     let deliveryCompanyName: String
     let screenTitle: String
 
@@ -489,7 +492,14 @@ struct PPOrderMissionState {
     }
 
     var hasCourierInfo: Bool {
-        return !deliveryDriverName.isEmpty || !deliveryCompanyName.isEmpty
+        return !deliveryDriverID.isEmpty
+            || !deliveryDriverName.isEmpty
+            || !deliveryCompanyName.isEmpty
+            || !deliveryDriverPhone.isEmpty
+    }
+
+    var canChatWithDriver: Bool {
+        return !deliveryDriverID.isEmpty && deliveryDriverCanChat && !isOffline
     }
 
     var formattedDeliveryOtp: String {
@@ -567,8 +577,11 @@ struct PPOrderMissionState {
         fulfillmentVersion = dictionary.missionInt("fulfillmentVersion")
         hasFulfillmentData = dictionary.missionBool("hasFulfillmentData")
         deliveryOtp = dictionary.missionString("deliveryOtp")
+        deliveryDriverID = dictionary.missionString("deliveryDriverID")
         deliveryDriverName = dictionary.missionString("deliveryDriverName")
         deliveryDriverPhone = dictionary.missionString("deliveryDriverPhone")
+        deliveryDriverAvatarURL = dictionary.missionString("deliveryDriverAvatarURL")
+        deliveryDriverCanChat = dictionary.missionBool("deliveryDriverCanChat")
         deliveryCompanyName = dictionary.missionString("deliveryCompanyName")
         screenTitle = dictionary.missionString("screenTitle")
     }

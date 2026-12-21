@@ -24,6 +24,9 @@ enum HomeModelAdapter {
             let rawHeroImageURL =
                 presentation["heroImageURL"] as? String ?? ""
             let heroImageURL = rawHeroImageURL.isEmpty ? nil : rawHeroImageURL
+            let rawCategoryIconURL =
+                presentation["categoryIconURL"] as? String ?? ""
+            let categoryIconURL = rawCategoryIconURL.isEmpty ? nil : rawCategoryIconURL
             let localImage = presentation["localImage"] as? UIImage
             let accent = presentation["accent"] as? UIColor ?? .ppPrimary
 
@@ -34,6 +37,7 @@ enum HomeModelAdapter {
                     : title,
                 imageURL: imageURL,
                 heroImageURL: heroImageURL,
+                categoryIconURL: categoryIconURL,
                 localImage: localImage,
                 accent: accent,
                 raw: model

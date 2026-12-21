@@ -747,6 +747,7 @@ struct HomeCompanionIdentity: View {
     var compact = false
     var showsIdentityTag = false
     var passportStyle = false
+    var browsingDetail: String? = nil
     /// Layout tuning used only by the OFF hero; the original Living Companion
     /// presentation keeps the default geometry and behavior.
     var offHeroLayout = false
@@ -784,7 +785,7 @@ struct HomeCompanionIdentity: View {
     var body: some View {
         VStack(alignment: .leading, spacing: offHeroLayout ? PPSpace.xxs : PPSpace.sm) {
             if let pet = selectedPet {
-                if typeSize >= .xxxLarge {
+                if typeSize >= .xxxLarge || (passportStyle && typeSize >= .xxLarge) {
                     profileButton(pet)
                     switchMenu(pet)
                 } else {
@@ -835,7 +836,8 @@ struct HomeCompanionIdentity: View {
             .buttonStyle(HomeCardPressStyle())
             .accessibilityLabel(String(format: HomeModelAdapter.localized(
                 "home_companion_open_profile_format", fallback: "Open %@’s profile"), displayName(pet)))
-            .accessibilityValue(pet.breedOrCategory)
+            .accessibilityValue(Text(verbatim: [pet.breedOrCategory, browsingDetail]
+                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")))
             .accessibilityIdentifier("home.hero.openPetProfile")
     }
 
@@ -849,29 +851,50 @@ struct HomeCompanionIdentity: View {
         UIScreen.main.bounds.height * 0.50
     }
 
+    private var passportInk: Color {
+        contrast == .increased ? .ppTextPrimary : (scheme == .dark ? .ppCareAccent : .ppCarePrimaryAction)
+    }
+
     private func switchMenu(_ pet: HomePetModel) -> some View {
         Button {
             openProfilesAfterSwitcherDismissal = false
             UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.25)
             showsCompanionSwitcher = true
         } label: {
-            HStack(spacing: PPSpace.xs) {
-                Text(HomeModelAdapter.localized("home_companion_switch", fallback: "Switch"))
-                    .font(isOffHeroCompact ? HomeFont.bold(15) : HomeFont.medium(15))
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.caption.weight(isOffHeroCompact ? .bold : .semibold))
-            }
-            .foregroundStyle(accentInk)
-            .padding(.horizontal, PPSpace.md)
-            .frame(minWidth: HomeVisualTokens.minimumTouchTarget, minHeight: HomeVisualTokens.minimumTouchTarget)
-            .background(passportStyle ? Color.ppSecondarySurface : Color.ppSurface, in: Capsule())
-            .overlay {
-                if !showsIdentityTag || passportStyle {
-                    Capsule().strokeBorder(HomeVisualTokens.cardBorder(colorScheme: scheme, contrast: contrast),
-                                          lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast))
+            let label = HomeModelAdapter.localized("home_companion_switch", fallback: "Switch")
+            if passportStyle {
+                HStack(spacing: PPSpace.sm) {
+                    Image(systemName: "arrow.left.arrow.right")
+                        .font(.subheadline.weight(.medium))
+                        .accessibilityHidden(true)
+                    Text(verbatim: label).font(HomeFont.bold(16))
                 }
+                .foregroundStyle(passportInk)
+                .padding(.horizontal, PPSpace.md)
+                .padding(.vertical, PPSpace.sm)
+                .frame(minHeight: 38)
+                .background(Color.ppCareSoftSurface, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .frame(minHeight: HomeVisualTokens.minimumTouchTarget)
+                .contentShape(Rectangle())
+            } else {
+                HStack(spacing: PPSpace.xs) {
+                    Text(verbatim: label)
+                        .font(isOffHeroCompact ? HomeFont.bold(15) : HomeFont.medium(15))
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption.weight(isOffHeroCompact ? .bold : .semibold))
+                }
+                .foregroundStyle(accentInk)
+                .padding(.horizontal, PPSpace.md)
+                .frame(minWidth: HomeVisualTokens.minimumTouchTarget, minHeight: HomeVisualTokens.minimumTouchTarget)
+                .background(Color.ppSurface, in: Capsule())
+                .overlay {
+                    if !showsIdentityTag {
+                        Capsule().strokeBorder(HomeVisualTokens.cardBorder(colorScheme: scheme, contrast: contrast),
+                                              lineWidth: HomeVisualTokens.cardBorderWidth(contrast: contrast))
+                    }
+                }
+                .contentShape(Capsule())
             }
-            .contentShape(Capsule())
         }
         .buttonStyle(HomeCardPressStyle())
         .sheet(isPresented: $showsCompanionSwitcher, onDismiss: {
@@ -1282,7 +1305,11 @@ struct HomeCompanionIdentity: View {
                     .font(HomeFont.bold(isOffHeroCompact && pet == nil ? 15 : nameSize))
                     .foregroundStyle(Color.ppTextPrimary)
                     .lineLimit(isOffHeroCompact && !typeSize.isAccessibilitySize ? 1 : nil)
-                if let pet {
+                if let browsingDetail, passportStyle {
+                    Text(verbatim: browsingDetail)
+                        .font(HomeFont.medium(15))
+                        .foregroundStyle(passportInk)
+                } else if let pet {
                     let species = pet.breedOrCategory.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !species.isEmpty {
                         Text(verbatim: HomeModelAdapter.isolated(species))
@@ -1331,7 +1358,7 @@ struct HomeCompanionTag: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let side: CGFloat = typeSize.isAccessibilitySize ? 48 : (compactPassport ? 54 : 64)
+        let side: CGFloat = compactPassport || typeSize.isAccessibilitySize ? 48 : 64
         ZStack(alignment: .bottomTrailing) {
             ZStack {
                 Circle().fill(Color.ppSoftRose)
@@ -1345,15 +1372,19 @@ struct HomeCompanionTag: View {
                         .foregroundStyle(accent)
                 }
             }
-            .frame(width: side - 8, height: side - 8)
+            .frame(width: compactPassport ? side : side - 8, height: compactPassport ? side : side - 8)
             .clipShape(Circle())
             .frame(width: side, height: side)
             .background(Color.ppSurface, in: Circle())
-            .overlay { Circle().strokeBorder(accent, lineWidth: 1.5) }
+            .overlay {
+                if !compactPassport { Circle().strokeBorder(accent, lineWidth: 1.5) }
+            }
             .background(alignment: .top) {
-                Circle().strokeBorder(accent, lineWidth: 1.5)
-                    .frame(width: 10, height: 10)
-                    .offset(y: -5)
+                if !compactPassport {
+                    Circle().strokeBorder(accent, lineWidth: 1.5)
+                        .frame(width: 10, height: 10)
+                        .offset(y: -5)
+                }
             }
 
             if showsAdd {
@@ -1365,7 +1396,7 @@ struct HomeCompanionTag: View {
                     .overlay { Circle().strokeBorder(Color.ppSurface, lineWidth: 1.5) }
             }
         }
-        .padding(.top, 5)
+        .padding(.top, compactPassport ? 0 : 5)
         .accessibilityHidden(true)
     }
 }
@@ -3562,7 +3593,8 @@ struct HomeCategoriesStripView: View {
         _ category: HomeCategoryModel?, art: HomeHeroPetArt?, isSelected: Bool, ink: Color
     ) -> some View {
         let side = portraitSide
-        // HomeModelAdapter maps MainKinds.KindImageUrl to imageURL.
+        // HomeModelAdapter maps MainKindsCollection.KindImageUrl to imageURL.
+        let resolvedImageURL = category?.imageURL
         let fallbackImage = art.flatMap { UIImage(named: $0.fallbackAsset) } ?? category?.localImage
         let fallback = Group {
             if let fallbackImage {
@@ -3581,11 +3613,11 @@ struct HomeCategoriesStripView: View {
             .fill(art?.railBackdrop ?? Color(hex: 0xEDEAED))
             .frame(width: side, height: side)
             .overlay(alignment: .bottom) {
-                if category?.imageURL == nil && fallbackImage == nil {
+                if resolvedImageURL == nil && fallbackImage == nil {
                     fallback.frame(width: side, height: side)
                 } else {
                     Group {
-                        if let url = category?.imageURL {
+                        if let url = resolvedImageURL {
                             AppRemoteImage(
                                 urlString: url,
                                 displaySize: CGSize(width: side, height: side),

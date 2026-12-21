@@ -35,10 +35,17 @@ def marker_fits():
     )
 
 
+dial = home.split('private struct HomeCompanionOrderDial:', 1)[1].split('private struct HomeLivingCompanionSurface', 1)[0]
 checks = {
     'Peak pulse and sonar halo clear vertical bounds and ends': marker_fits(),
     'Motion waits for launch and idle scrolling': 'allowsOrderMotion: isInitialPresentationReady && !verticalScrollActive && presentedOrder == nil' in home,
-    'Offline and inactive states settle': '&& state.connectivity == .online' in gates and 'scenePhase == .active' in allowed,
+    'Offline and inactive states settle': (
+        '&& state.connectivity == .online' in gates
+        and 'applicationActive' in allowed
+        and 'scenePhase == .active' not in allowed
+        and 'UIApplication.didBecomeActiveNotification' in home
+        and 'UIApplication.willResignActiveNotification' in home
+    ),
     'Running Home companion order uses brand primary across all steps': (
         'let isRunningOrder = normalizedStatus != "delivered" && normalizedStatus != "completed"' in order
         and 'let railAccent: Color = isRunningOrder' in order
@@ -89,9 +96,28 @@ checks = {
         and '.fill(ink)' in companion
     ),
     'Home stage and order identity are preserved': (
-        'PPOrderLivingHandoffRail.stageDescription(for: $0.statusKey)' in home
-        and 'if let stage' in order
+        'PPOrderLivingHandoffRail.companionJourney(for: order.statusKey)' in home
+        and 'Text(verbatim: journey.stage)' in order
+        and 'let key = normalizedKey(statusKey)' in rail
+        and 'return CompanionJourney(steps: journeySteps, current: index)' in rail
         and '.id(order.id)' in order
+    ),
+    'Motion is confined to the current circular marker': (
+        dial.count('TimelineView(') == 1
+        and 'TimelineView(' in dial.split('private var marker:', 1)[1].split('private var dot:', 1)[0]
+        and 'allowsMotion: isRunningOrder && statusMotionAllowed' in order
+        and 'if allowsMotion && visible' in dial
+        and '.onScrollVisibilityChange(threshold: 0.5)' in dial
+        and '.onDisappear { visible = false }' in dial
+        and 'minimumInterval: 1.0 / 30.0' in dial
+        and 'repeatForever' not in dial
+    ),
+    'The same journey drives both reading directions and all seven stops': (
+        'let count = CGFloat(journey.steps.count)' in dial
+        and 'Double(journey.current) + 0.5' in dial
+        and 'direction == .rightToLeft ? -1 : 1' in dial
+        and 'index <= journey.current ? accent : future' in dial
+        and 'journey.steps.indices' in home
     ),
     'Future steps remain static': (
         'TimelineView' not in companion.split('.transition(.opacity)', 1)[1]

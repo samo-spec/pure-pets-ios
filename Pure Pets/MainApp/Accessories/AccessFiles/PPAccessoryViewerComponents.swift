@@ -440,135 +440,51 @@ struct PPAccessoryViewerTopBar: View {
     let showsSmartTitle: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
 
     var body: some View {
-        HStack(spacing: PPSpace.md) {
-            chromeButton(
-                symbol: PPAccessoryViewerLegacyBridge.isRTL()
-                    ? "chevron.right"
-                    : "chevron.left",
-                label: PPAccessoryViewerL10n.text("Back"),
-                action: store.close
-            )
-            .accessibilityAddTraits(.isButton)
-            .accessibilityHint(
-                PPAccessoryViewerL10n.text("Back")
-            )
-
-            ZStack {
-                if showsSmartTitle, let snapshot {
-                    PPAccessoryViewerNavBarSmartPill(snapshot: snapshot)
-                        .transition(
-                            reduceMotion
-                                ? .opacity
-                                : .opacity.combined(
-                                    with: .scale(scale: 0.95).combined(with: .offset(y: 4))
-                                )
-                        )
-                } else if let snapshot {
-                    defaultTitleView(snapshot: snapshot)
-                        .transition(
-                            reduceMotion
-                                ? .opacity
-                                : .opacity.combined(
-                                    with: .scale(scale: 0.95).combined(with: .offset(y: -4))
-                                )
-                        )
-                } else {
-                    Spacer(minLength: PPSpace.sm)
-                }
+        HStack(spacing: PPSpace.sm) {
+            control("chevron.backward", label: "Back", action: store.close)
+            if showsSmartTitle, let snapshot {
+                PPAccessoryViewerNavBarSmartPill(snapshot: snapshot)
+                    .transition(.opacity)
+            } else {
+                Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity, alignment: .center)
-            .layoutPriority(1)
-
-            chromeButton(
-                symbol: "square.and.arrow.up",
-                label: PPAccessoryViewerL10n.text("Share"),
-                action: store.share
-            )
+            if store.favoritePhase == .loading {
+                ProgressView()
+                    .frame(width: 44, height: 44)
+                    .background(Color.ppForeground, in: Circle())
+                    .accessibilityLabel(PPAccessoryViewerL10n.text("accessory_view_updating_favorite"))
+            } else {
+                control(
+                    store.isFavorite ? "heart.fill" : "heart",
+                    label: store.isFavorite ? "a11y_btn_unfavorite" : "a11y_btn_favorite",
+                    tint: store.isFavorite ? accentTheme.ink : PPAccessoryPalette.ink,
+                    action: store.toggleFavorite
+                )
+                .disabled(store.switchingVariantProductId != nil)
+            }
+            control("square.and.arrow.up", label: "Share", action: store.share)
         }
         .padding(.horizontal, PPSpace.screenMargin)
-        .padding(.bottom, 8)
-        .animation(
-            reduceMotion
-                ? nil
-                : .spring(response: 0.30, dampingFraction: 0.88),
-            value: showsSmartTitle
-        )
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: showsSmartTitle)
     }
 
-    @ViewBuilder
-    private func defaultTitleView(snapshot: PPAccessoryViewerSnapshot) -> some View {
-        VStack(spacing: 1) {
-            Text(firstRowText(snapshot: snapshot))
-                .font(PPAccessoryTypography.calloutBold)
-                .foregroundStyle(Color.ppTextPrimary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-
-            let subText = secondRowText(snapshot: snapshot)
-            if !subText.isEmpty {
-                Text(subText)
-                    .font(PPAccessoryTypography.caption)
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-        }
-        .multilineTextAlignment(.center)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-    }
-
-    private func firstRowText(snapshot: PPAccessoryViewerSnapshot) -> String {
-        let cat = snapshot.category.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !cat.isEmpty {
-            return cat
-        }
-        let type = snapshot.type.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !type.isEmpty {
-            return type
-        }
-        return PPAccessoryViewerL10n.text("accessory_view_section_fallback")
-    }
-
-    private func secondRowText(snapshot: PPAccessoryViewerSnapshot) -> String {
-        let accCategory = snapshot.accessoryCategory.trimmingCharacters(in: .whitespacesAndNewlines)
-        let subCategory = snapshot.subcategory.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        var parts: [String] = []
-        if !accCategory.isEmpty {
-            parts.append(accCategory)
-        }
-        if !subCategory.isEmpty && subCategory != accCategory {
-            parts.append(subCategory)
-        }
-
-        if parts.isEmpty {
-            let cat = snapshot.category.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !cat.isEmpty {
-                parts.append(cat)
-            }
-        }
-
-        return parts.joined(separator: " · ")
-    }
-
-    private func chromeButton(
-        symbol: String,
-        label: String,
-        tint: Color = PPAccessoryPalette.ink,
+    private func control(
+        _ symbol: String, label: String, tint: Color = PPAccessoryPalette.ink,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 17, weight: symbol.hasPrefix("chevron") || symbol == "xmark" ? .bold : .semibold))
-                .foregroundStyle(Color.ppTextPrimary)
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(tint)
                 .frame(width: 44, height: 44)
-                .ppNavigationControlSurface()
+                .background(Color.ppForeground.opacity(0.96), in: Circle())
+                .contentShape(Circle())
         }
-        .buttonStyle(PPAccessoryPressStyle(pressedScale: 0.90))
-        .accessibilityLabel(label)
+        .buttonStyle(PPAccessoryPressStyle(pressedScale: 0.93))
+        .accessibilityLabel(PPAccessoryViewerL10n.text(label))
     }
 }
 
@@ -580,45 +496,21 @@ struct PPAccessoryViewerNavBarSmartPill: View {
     var body: some View {
         HStack(spacing: PPSpace.sm) {
             mediaAvatar
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(displayTitle)
-                    .font(PPAccessoryTypography.captionBold)
-                    .foregroundStyle(Color.ppTextPrimary)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(snapshot.displayTitle)
+                    .font(PPAccessoryTypography.subheadlineBold)
+                    .foregroundStyle(PPAccessoryPalette.ink)
                     .lineLimit(1)
-                    .truncationMode(.tail)
-
-                let subText = subtitleText
-                if !subText.isEmpty {
-                    Text(subText)
-                        .font(PPAccessoryTypography.caption)
-                        .foregroundStyle(Color.ppTextSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
+                Text(snapshot.price)
+                    .font(PPAccessoryTypography.calloutBold)
+                    .foregroundStyle(accentTheme.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
-
-            Spacer(minLength: PPSpace.xs)
-
-            priceBlock
         }
-        .padding(.leading, 6)
-        .padding(.trailing, 10)
-        .padding(.vertical, 5)
-        .ppAccessorySubviewBackground(
-            PPAccessorySubviewBackground.chromeFill,
-            in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous),
-            stroke: PPAccessorySubviewBackground.chromeStroke,
-            lineWidth: 0.8
-        )
-        .shadow(
-            color: Color.black.opacity(0.035),
-            radius: 5,
-            x: 0,
-            y: 2
-        )
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilitySummary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
 
@@ -629,7 +521,7 @@ struct PPAccessoryViewerNavBarSmartPill: View {
                 urlString: firstMedia.imageURL,
                 blurHash: firstMedia.blurHash,
                 contentMode: .fill,
-                accessibilityLabel: displayTitle,
+                accessibilityLabel: snapshot.displayTitle,
                 cacheKey: firstMedia.id,
                 displaySize: CGSize(width: 36, height: 36)
             )
@@ -649,55 +541,6 @@ struct PPAccessoryViewerNavBarSmartPill: View {
         }
     }
 
-    @ViewBuilder
-    private var priceBlock: some View {
-        Text(snapshot.price)
-            .font(
-                .custom(
-                    "Beiruti-Bold",
-                    size: 17,
-                    relativeTo: .subheadline
-                )
-            )
-            .fontWeight(.heavy)
-            .foregroundStyle(accentTheme.ink)
-            .lineLimit(1)
-            .minimumScaleFactor(0.72)
-            .padding(.horizontal, 6)
-    }
-
-    private var displayTitle: String {
-        let title = snapshot.title.trimmingCharacters(
-            in: .whitespacesAndNewlines
-        )
-        if title.isEmpty {
-            return PPAccessoryViewerL10n.text("accessory_view_product_fallback")
-        }
-        return title
-    }
-
-    private var subtitleText: String {
-        let parts = [
-            snapshot.accessoryCategory,
-            snapshot.subcategory,
-            snapshot.category
-        ]
-        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-        .filter { !$0.isEmpty }
-
-        return parts.prefix(2).joined(separator: " · ")
-    }
-
-    private var accessibilitySummary: String {
-        let priceLabel = PPAccessoryViewerL10n.text("price")
-        return [
-            displayTitle,
-            subtitleText,
-            snapshot.price.isEmpty ? "" : "\(priceLabel) \(snapshot.price)"
-        ]
-        .filter { !$0.isEmpty }
-        .joined(separator: ", ")
-    }
 }
 
 struct PPAccessoryGlassButtonRepresentable: UIViewRepresentable {
@@ -770,91 +613,49 @@ struct PPAccessoryViewerInlineBanner: View {
     }
 }
 
+@available(iOS 16.0, *)
 struct PPAccessoryShorelineGallery: View {
     let snapshot: PPAccessoryViewerSnapshot
     let height: CGFloat
-    let compact: Bool
     let mediaLoadingEnabled: Bool
     let onShare: () -> Void
+    let onCompare: (Int) -> Void
 
     @State private var selection = 0
     @State private var showsMediaViewer = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.ppAccessoryAccentTheme) private var accentTheme
 
     var body: some View {
-        VStack(spacing: showsGalleryRail ? PPSpace.sm : 0) {
-            ZStack {
-                gallerySurface
-
-                ZStack {
-                    if snapshot.media.isEmpty {
-                        emptyMedia
-                    } else {
-                        TabView(selection: $selection) {
-                            ForEach(
-                                Array(snapshot.media.enumerated()),
-                                id: \.element.id
-                            ) { index, item in
-                                mediaPage(item, index: index)
-                                    .tag(index)
-                            }
-                        }
-                        .tabViewStyle(.page(indexDisplayMode: .never))
+        ZStack(alignment: .bottom) {
+            PPAccessorySubviewBackground.mediaFill
+            if snapshot.media.isEmpty {
+                emptyMedia
+            } else {
+                TabView(selection: $selection) {
+                    ForEach(Array(snapshot.media.enumerated()), id: \.element.id) { index, item in
+                        mediaPage(item, index: index).tag(index)
                     }
                 }
-
-                VStack(spacing: 0) {
-                    HStack(alignment: .top, spacing: 10) {
-                        availabilitySeal
-                        Spacer(minLength: 8)
-                        mediaCountSeal
-                    }
-                    .padding(.horizontal, compact ? 14 : 18)
-                    .padding(.top, compact ? 14 : 18)
-                    .allowsHitTesting(false)
-
-                    Spacer(minLength: 0)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .clipShape(galleryShape)
-
-            if showsGalleryRail {
-                galleryRail
-                    .padding(.horizontal, compact ? PPSpace.sm : PPSpace.md)
-                    .padding(.bottom, compact ? PPSpace.sm : PPSpace.md)
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                controls
             }
         }
+        .frame(maxWidth: .infinity)
         .frame(height: height)
-        .background(PPAccessorySubviewBackground.baseSurface)
-        .clipShape(galleryShape)
-        .overlay {
-            galleryShape
-                .stroke(Color.ppSurfaceBorder, lineWidth: 0.8)
+        .clipped()
+        .onChange(of: snapshot.media) { items in
+            selection = min(selection, max(0, items.count - 1))
+            if items.isEmpty { showsMediaViewer = false }
         }
-        .contentShape(Rectangle())
-        .onChange(of: selection) { _ in
-            PPAccessoryViewerLegacyBridge.playSelectionFeedback()
-        }
-        .onChange(of: snapshot.media.map(\.id)) { _ in
-            selection = min(
-                max(selection, 0),
-                max(snapshot.media.count - 1, 0)
-            )
-        }
-        // A colour switch replaces the product, so the gallery must return to that
-        // colour's first image. Keyed on the document id, not on the media list, because
-        // the clamp above must keep handling a same-product media edit without yanking
-        // the customer off the image they were looking at.
-        .onChange(of: snapshot.accessory.accessoryID) { _ in
+        .onChange(of: snapshot.id) { _ in
             selection = 0
+            showsMediaViewer = false
         }
         .fullScreenCover(isPresented: $showsMediaViewer) {
             PPMediaViewer(
                 items: PPMediaItem.from(accessoryMedia: snapshot.media),
                 selection: $selection,
-                title: displayTitle,
+                title: snapshot.displayTitle,
                 onDismiss: { showsMediaViewer = false },
                 onShare: onShare
             )
@@ -862,131 +663,105 @@ struct PPAccessoryShorelineGallery: View {
         .accessibilityElement(children: .contain)
     }
 
-    private var galleryShape: RoundedRectangle {
-        RoundedRectangle(
-            cornerRadius: compact ? 28 : 34,
-            style: .continuous
-        )
+    private var selectedVideo: PPAccessoryViewerMediaItem? {
+        if snapshot.media.indices.contains(selection), snapshot.media[selection].isVideo {
+            return snapshot.media[selection]
+        }
+        return snapshot.media.first(where: \.isVideo)
     }
 
-    private var showsGalleryRail: Bool {
-        snapshot.media.count > 1
-    }
-
-    private var mediaHeight: CGFloat {
-        height
-    }
-
-    private var gallerySurface: some View {
-        Color.clear
-            .clipShape(galleryShape)
-            .accessibilityHidden(true)
-    }
-
-    @ViewBuilder
-    private func mediaPage(
-        _ item: PPAccessoryViewerMediaItem,
-        index: Int
-    ) -> some View {
-        Button {
-            showsMediaViewer = true
-        } label: {
-            ZStack {
-                PPAccessoryRemoteImageView(
-                    urlString: item.imageURL,
-                    blurHash: item.blurHash,
-                    contentMode: .fit,
-                    accessibilityLabel: mediaLabel(index),
-                    cacheKey: item.id,
-                    isRemoteLoadingEnabled: mediaLoadingEnabled,
-                    fadeDuration: 0.08,
-                    usesAdaptiveProductMedia: true
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                if item.isVideo {
-                    Circle()
-                        .fill(PPAccessorySubviewBackground.fullScreenChromeFill)
-                        .frame(width: 70, height: 70)
-                        .overlay {
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 25, weight: .bold))
-                                .foregroundStyle(PPAccessoryPalette.ink)
-                                .offset(x: 2)
-                        }
-                        .accessibilityHidden(true)
+    private var controls: some View {
+        HStack(alignment: .bottom, spacing: PPSpace.sm) {
+            VStack(alignment: .leading, spacing: PPSpace.xs) {
+                if snapshot.comparisonAvailable, snapshot.media.count > 2 {
+                    pagePicker
                 }
+                Button { showsMediaViewer = true } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 17, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                        .background(Color.ppForeground.opacity(0.96), in: Circle())
+                }
+                .accessibilityLabel(PPAccessoryViewerL10n.text("accessory_view_open_gallery"))
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(mediaLabel(index))
-        .accessibilityHint(
-            PPAccessoryViewerL10n.text(
-                "accessory_view_open_gallery"
-            )
-        )
-    }
-
-    private var availabilitySeal: some View {
-        HStack(spacing: 7) {
-            Image(
-                systemName: snapshot.quantity > 0 && !snapshot.isUnavailable
-                    ? "checkmark.seal.fill"
-                    : "xmark.seal.fill"
-            )
-            .font(.system(size: 13, weight: .bold))
-            Text(snapshot.stock)
-                .font(PPAccessoryTypography.captionBold)
-                .lineLimit(2)
-                .multilineTextAlignment(.leading)
-        }
-        .foregroundStyle(
-            snapshot.quantity > 0 && !snapshot.isUnavailable
-                ? PPAccessoryPalette.success
-                : PPAccessoryPalette.error
-        )
-        .padding(.horizontal, 12)
-        .frame(minHeight: 36)
-        .ppAccessorySubviewBackground(
-            PPAccessorySubviewBackground.chromeFill,
-            in: Capsule(),
-            stroke: PPAccessorySubviewBackground.chromeStroke,
-            lineWidth: 0.8
-        )
-        .accessibilityElement(children: .combine)
-    }
-
-    private var mediaCountSeal: some View {
-        HStack(spacing: 6) {
-            Image(systemName: snapshot.media.isEmpty ? "photo" : "photo.stack")
-                .font(.system(size: 12, weight: .bold))
-            Text(mediaCountText)
-                .font(PPAccessoryTypography.captionBold)
-                .monospacedDigit()
+            Spacer(minLength: 0)
+            if snapshot.comparisonAvailable, let video = selectedVideo {
+                Button { onCompare(selection) } label: {
+                    HStack(spacing: PPSpace.sm) {
+                        PPAccessoryPetMediaPreview(item: video, isEnabled: mediaLoadingEnabled, thumbnail: true)
+                            .frame(width: 36, height: 36)
+                            .clipShape(Circle())
+                        Text(PPAccessoryViewerL10n.text("pet_check_compare"))
+                            .font(PPAccessoryTypography.subheadlineBold)
+                            .lineLimit(2)
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    }
+                    .padding(.leading, PPSpace.xs)
+                    .padding(.trailing, PPSpace.base)
+                    .padding(.vertical, PPSpace.xs)
+                    .frame(minHeight: 44)
+                    .background(Color.ppForeground.opacity(0.97), in: Capsule())
+                }
+                .accessibilityIdentifier("pp.petCheck.compare")
+            } else if snapshot.media.count > 1 {
+                pagePicker
+            }
         }
         .foregroundStyle(PPAccessoryPalette.ink)
-        .padding(.horizontal, 12)
-        .frame(minHeight: 36)
-        .ppAccessorySubviewBackground(
-            PPAccessorySubviewBackground.chromeFill,
-            in: Capsule(),
-            stroke: PPAccessorySubviewBackground.chromeStroke,
-            lineWidth: 0.8
-        )
-        .accessibilityElement(children: .combine)
+        .buttonStyle(PPAccessoryPressStyle(pressedScale: 0.96))
+        .padding(.horizontal, PPSpace.screenMargin)
+        .padding(.bottom, PPSpace.xxxxl - PPSpace.xs)
+    }
+
+    private var pagePicker: some View {
+        Menu {
+            ForEach(Array(snapshot.media.enumerated()), id: \.element.id) { index, item in
+                Button {
+                    selection = index
+                } label: {
+                    Label(
+                        PPAccessoryViewerL10n.formatted(
+                            "accessory_view_media_count_format",
+                            PPAccessoryViewerL10n.integer(index + 1),
+                            PPAccessoryViewerL10n.integer(snapshot.media.count)
+                        ),
+                        systemImage: item.isVideo ? "video" : "photo"
+                    )
+                }
+            }
+        } label: {
+            Label(mediaCountText, systemImage: "photo.stack")
+                .font(PPAccessoryTypography.subheadlineBold)
+                .foregroundStyle(PPAccessoryPalette.ink)
+                .padding(.horizontal, PPSpace.md)
+                .frame(minHeight: 44)
+                .background(Color.ppForeground.opacity(0.96), in: Capsule())
+        }
+        .accessibilityLabel(mediaCountText)
     }
 
     private var mediaCountText: String {
-        if snapshot.media.isEmpty {
-            return PPAccessoryViewerL10n.text("Photo")
-        }
-        return PPAccessoryViewerL10n.formatted(
+        PPAccessoryViewerL10n.formatted(
             "accessory_view_media_count_format",
-            PPAccessoryViewerL10n.integer(selection + 1),
+            PPAccessoryViewerL10n.integer(min(selection + 1, snapshot.media.count)),
             PPAccessoryViewerL10n.integer(snapshot.media.count)
         )
+    }
+
+    private func mediaPage(_ item: PPAccessoryViewerMediaItem, index: Int) -> some View {
+        Button { showsMediaViewer = true } label: {
+            PPAccessoryPetMediaPreview(item: item, isEnabled: mediaLoadingEnabled)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(PPAccessoryViewerL10n.formatted(
+            "accessory_view_media_accessibility_format",
+            snapshot.displayTitle,
+            PPAccessoryViewerL10n.integer(index + 1),
+            PPAccessoryViewerL10n.integer(snapshot.media.count)
+        ))
+        .accessibilityHint(PPAccessoryViewerL10n.text("accessory_view_open_gallery"))
     }
 
     private var emptyMedia: some View {
@@ -1014,220 +789,146 @@ struct PPAccessoryShorelineGallery: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var galleryRail: some View {
-        HStack(spacing: 8) {
-            ForEach(
-                Array(snapshot.media.prefix(6).enumerated()),
-                id: \.element.id
-            ) { index, item in
-                Button {
-                    withAnimation(
-                        reduceMotion
-                            ? nil
-                            : .spring(
-                                response: 0.28,
-                                dampingFraction: 0.82
-                            )
-                    ) {
-                        selection = index
-                    }
-                } label: {
-                    ZStack {
-                        PPAccessoryRemoteImageView(
-                            urlString: item.imageURL,
-                            blurHash: item.blurHash,
-                            contentMode: .fill,
-                            accessibilityLabel: mediaLabel(index),
-                            cacheKey: item.id,
-                            isRemoteLoadingEnabled: mediaLoadingEnabled,
-                            fadeDuration: 0.08
-                        )
-                        if item.isVideo {
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(.white)
-                        }
-                    }
-                    .frame(
-                        width: selection == index ? 52 : 42,
-                        height: selection == index ? 52 : 42
-                    )
-                    .clipShape(
-                        RoundedRectangle(
-                            cornerRadius: compact ? 11 : 13,
-                            style: .continuous
-                        )
-                    )
-                    .overlay {
-                        RoundedRectangle(
-                            cornerRadius: compact ? 11 : 13,
-                            style: .continuous
-                        )
-                        .stroke(
-                            selection == index
-                                ? accentTheme.accent
-                                : PPAccessoryPalette.ink.opacity(0.12),
-                            lineWidth: selection == index ? 2 : 1
-                        )
-                    }
-                }
-                .buttonStyle(PPAccessoryPressStyle(pressedScale: 0.92))
-                .accessibilityLabel(mediaLabel(index))
-                .accessibilityAddTraits(
-                    selection == index ? .isSelected : []
-                )
-            }
-
-            if snapshot.media.count > 6 {
-                Text(
-                    "+\(PPAccessoryViewerL10n.integer(snapshot.media.count - 6))"
-                )
-                    .font(PPAccessoryTypography.captionBold)
-                    .foregroundStyle(PPAccessoryPalette.ink)
-                    .frame(width: 42, height: 42)
-                    .ppAccessorySubviewBackground(
-                        accentTheme.quietFill,
-                        in: Circle(),
-                        stroke: PPAccessorySubviewBackground.controlStroke
-                    )
-            }
-        }
-        .padding(6)
-        .ppAccessorySubviewBackground(
-            PPAccessorySubviewBackground.chromeFill,
-            in: RoundedRectangle(cornerRadius: 18, style: .continuous),
-            stroke: PPAccessorySubviewBackground.controlStroke,
-            lineWidth: 0.8
-        )
-    }
-
-    private func mediaLabel(_ index: Int) -> String {
-        PPAccessoryViewerL10n.formatted(
-            "accessory_view_media_accessibility_format",
-            displayTitle,
-            PPAccessoryViewerL10n.integer(index + 1),
-            PPAccessoryViewerL10n.integer(snapshot.media.count)
-        )
-    }
-
-    private var displayTitle: String {
-        let title = snapshot.title.trimmingCharacters(
-            in: .whitespacesAndNewlines
-        )
-        return title.isEmpty
-            ? PPAccessoryViewerL10n.text(
-                "accessory_view_product_fallback"
-            )
-            : title
-    }
 }
 
 @available(iOS 16.0, *)
 struct PPAccessoryProductIdentity: View {
     @ObservedObject var store: PPAccessoryViewerStore
     let snapshot: PPAccessoryViewerSnapshot
-    let compact: Bool
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.ppAccessoryAccentTheme) private var accentTheme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: compact ? 12 : 16) {
-            VStack(alignment: .leading, spacing: compact ? 0 : 2) {
-                productTitleRow
-                    .padding(.trailing, favoriteButtonFootprint)
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: PPSpace.md) {
+                    seller
+                    Spacer(minLength: 0)
+                    availability
+                }
+                VStack(alignment: .leading, spacing: PPSpace.xs) {
+                    seller
+                    availability
+                }
+            }
+            if dynamicTypeSize.isAccessibilitySize || snapshot.hasDiscount {
+                title
                 priceRow
-                    .padding(.trailing, favoriteButtonFootprint + PPSpace.xs)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: PPSpace.md) {
+                        title.fixedSize(horizontal: true, vertical: false)
+                        Spacer(minLength: 0)
+                        currentPrice.fixedSize(horizontal: true, vertical: false)
+                    }
+                    VStack(alignment: .leading, spacing: PPSpace.xs) {
+                        title
+                        currentPrice
+                    }
+                }
+            }
+            if !snapshot.description.isEmpty {
+                Text(snapshot.description)
+                    .font(PPAccessoryTypography.body)
+                    .foregroundStyle(PPAccessoryPalette.inkSecondary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 2)
-        .padding(.top, compact ? 6 : 10)
-        .padding(.bottom, compact ? 2 : 6)
-        .overlay(alignment: .topTrailing) {
-            favoriteButton
-        }
-        .accessibilityElement(children: .contain)
     }
 
-    private var productTitleRow: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Text(displayTitle)
-                .font(
-                    compact
-                        ? PPAccessoryTypography.title
-                        : PPAccessoryTypography.hero
-                )
-                .foregroundStyle(PPAccessoryPalette.ink)
-                .lineLimit(nil)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilitySortPriority(3)
-        }
+    private var title: some View {
+        Text(snapshot.displayTitle)
+            .font(PPAccessoryTypography.hero)
+            .foregroundStyle(PPAccessoryPalette.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
     }
 
     @ViewBuilder
-    private var favoriteButton: some View {
-        if store.favoritePhase == .loading {
-            ProgressView()
-                .tint(PPAccessoryPalette.ink)
-                .frame(width: 40, height: 40)
-                .ppAccessorySubviewBackground(
-                    PPAccessorySubviewBackground.chromeFill,
-                    in: Circle(),
-                    stroke: PPAccessorySubviewBackground.chromeStroke,
-                    lineWidth: 0.8
-                )
-                .accessibilityLabel(
-                    PPAccessoryViewerL10n.text(
-                        "accessory_view_updating_favorite"
-                    )
-                )
-        } else {
-            Button(action: store.toggleFavorite) {
-                Image(systemName: store.isFavorite ? "heart.fill" : "heart")
-                    .font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(
-                        store.isFavorite
-                            ? PPAccessoryPalette.error
-                            : PPAccessoryPalette.ink
-                    )
-                    .frame(width: 40, height: 40)
-                    .ppAccessorySubviewBackground(
-                        accentTheme.quietFill,
-                        in: Circle(),
-                        stroke: PPAccessorySubviewBackground.faintStroke,
-                        lineWidth: 0.8
-                    )
+    private var seller: some View {
+        switch store.ownerPhase {
+        case .loaded:
+            if let owner = store.owner {
+                Button(action: store.openSellerProfile) {
+                    HStack(spacing: PPSpace.sm) {
+                        PPAccessoryPetSellerAvatar(owner: owner, side: 32)
+                        Text(owner.name)
+                            .font(PPAccessoryTypography.bodyBold)
+                            .multilineTextAlignment(.leading)
+                        if owner.isVerified {
+                            Image(systemName: "checkmark.seal.fill")
+                                .foregroundStyle(accentTheme.ink)
+                                .accessibilityLabel(PPAccessoryViewerL10n.text("accessory_view_verified_seller"))
+                        }
+                        Image(systemName: "chevron.forward")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(PPAccessoryPalette.inkSecondary)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .foregroundStyle(PPAccessoryPalette.ink)
+                .buttonStyle(PPAccessoryPressStyle(pressedScale: 0.98))
             }
-            .buttonStyle(PPAccessoryPressStyle(pressedScale: 0.88))
-            .accessibilityLabel(
-                store.isFavorite
-                    ? PPAccessoryViewerL10n.text("a11y_btn_unfavorite")
-                    : PPAccessoryViewerL10n.text("a11y_btn_favorite")
-            )
-            .accessibilityValue(
-                store.isFavorite
-                    ? PPAccessoryViewerL10n.text("a11y_btn_unfavorite")
-                    : PPAccessoryViewerL10n.text("a11y_btn_favorite")
-            )
+        case .failed:
+            Button(action: store.retryOwner) {
+                Label(PPAccessoryViewerL10n.text("accessory_view_owner_failed"), systemImage: "arrow.clockwise")
+                    .font(PPAccessoryTypography.subheadlineBold)
+                    .frame(minHeight: 44)
+            }
+        case .empty:
+            Text(PPAccessoryViewerL10n.text("accessory_view_contact_unavailable"))
+                .font(PPAccessoryTypography.subheadline)
+                .frame(minHeight: 44)
+        case .idle, .loading:
+            Text(PPAccessoryViewerL10n.text("accessory_view_seller_pending"))
+                .font(PPAccessoryTypography.subheadline)
+                .foregroundStyle(PPAccessoryPalette.inkSecondary)
+                .frame(minHeight: 44)
         }
     }
 
-    private var priceRow: some View {
-        HStack(alignment: .firstTextBaseline, spacing: PPSpace.sm) {
-            currentPrice
-
-            if snapshot.hasDiscount {
-                discountSummary
+    private var availability: some View {
+        let status: (text: String, color: Color) = {
+            switch store.livePhase {
+            case .stale: return (PPAccessoryViewerL10n.text("accessory_view_data_needs_refresh"), PPAccessoryPalette.ink)
+            case .refreshing: return (PPAccessoryViewerL10n.text("accessory_view_refreshing"), accentTheme.darker)
+            case .current, .deleted:
+                if snapshot.quantity <= 0 || snapshot.accessory.isOutOfStock {
+                    return (PPAccessoryViewerL10n.text("accessory_view_option_out_of_stock"), PPAccessoryPalette.error)
+                }
+                if store.livePhase == .deleted || snapshot.isUnavailable {
+                    return (PPAccessoryViewerL10n.text("accessory_view_item_unavailable"), PPAccessoryPalette.error)
+                }
+                return (snapshot.stock, PPAccessoryPalette.success)
             }
+        }()
+        return HStack(spacing: PPSpace.sm) {
+            Text(status.text).font(PPAccessoryTypography.subheadlineBold)
+            Circle().fill(status.color).frame(width: 7, height: 7)
+                .accessibilityHidden(true)
+        }
+        .foregroundStyle(status.color)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+    }
 
-            Spacer(minLength: PPSpace.sm)
+    private var priceRow: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: PPSpace.xs))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: PPSpace.sm))
+        return layout {
+            currentPrice
+            if snapshot.hasDiscount { discountSummary }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
-        .accessibilitySortPriority(2)
     }
 
     private var currentPrice: some View {
@@ -1236,7 +937,7 @@ struct PPAccessoryProductIdentity: View {
             .bold()
             .fontWeight(.heavy)
             .foregroundStyle(accentTheme.ink)
-            .lineLimit(1)
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
             .minimumScaleFactor(0.78)
             .layoutPriority(2)
             .contentTransition(reduceMotion ? .identity : .numericText())
@@ -1244,7 +945,10 @@ struct PPAccessoryProductIdentity: View {
     }
 
     private var discountSummary: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: PPSpace.xs))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: PPSpace.sm))
+        return layout {
             Text(snapshot.originalPrice)
                 .font(PPAccessoryTypography.callout)
                 .foregroundStyle(PPAccessoryPalette.inkSecondary)
@@ -1263,7 +967,7 @@ struct PPAccessoryProductIdentity: View {
                     )
             }
         }
-        .fixedSize(horizontal: true, vertical: false)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func discountText(_ percentage: Double) -> String {
@@ -1273,637 +977,282 @@ struct PPAccessoryProductIdentity: View {
         )
     }
 
-    private var favoriteButtonFootprint: CGFloat {
-        52
-    }
+}
 
-    private var displayTitle: String {
-        let title = snapshot.title.trimmingCharacters(
-            in: .whitespacesAndNewlines
+struct PPAccessoryPetSellerAvatar: View {
+    let owner: PPAccessoryViewerOwner
+    let side: CGFloat
+
+    var body: some View {
+        PPAccessoryRemoteImageView(
+            urlString: owner.preferredAvatarURL,
+            blurHash: nil,
+            contentMode: .fit,
+            accessibilityLabel: owner.name,
+            isAvatar: true,
+            fallbackInitials: String(owner.name.prefix(1)),
+            displaySize: CGSize(width: side, height: side),
+            avatarFitsContent: owner.companyProfileImageURL != nil ||
+                owner.preferredAvatarURL == "purepets://support-logo"
         )
-        if title.isEmpty {
-            return PPAccessoryViewerL10n.text(
-                "accessory_view_product_fallback"
-            )
-        }
-        return title
+        .frame(width: side, height: side)
+        .clipShape(RoundedRectangle(cornerRadius: side * 0.32, style: .continuous))
+        .accessibilityHidden(true)
     }
-
 }
 
 @available(iOS 16.0, *)
 struct PPAccessoryPetFitCard: View {
+    @ObservedObject var store: PPAccessoryViewerStore
     let snapshot: PPAccessoryViewerSnapshot
-
-    @State private var isExpanded = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    let narrow: Bool
+    let onAsk: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.ppAccessoryAccentTheme) private var accentTheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var portraitSide: CGFloat { narrow ? 80 : 96 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PPSpace.md) {
-            petFitHeader
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
+            // The portrait takes real space. Its baseline sits on the card's
+            // bottom edge, independent of the number of lines in the question.
+            HStack(alignment: .bottom, spacing: PPSpace.md) {
+                if !dynamicTypeSize.isAccessibilitySize {
+                    portrait
+                        .frame(width: portraitSide, height: portraitSide, alignment: .bottom)
+                        .padding(.top, PPSpace.sm)
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                }
 
-            if !visibleFacts.isEmpty {
-                fitFacts
+                inquiryContent
+                    .padding(.vertical, PPSpace.md)
+                    .frame(
+                        maxWidth: .infinity,
+                        minHeight: dynamicTypeSize.isAccessibilitySize ? nil : portraitSide + PPSpace.sm,
+                        alignment: .leading
+                    )
             }
+            .padding(.leading, dynamicTypeSize.isAccessibilitySize ? PPSpace.base : 0)
+            .padding(.trailing, PPSpace.md)
+            .background(Color.ppWarmPorcelain)
+            .clipShape(RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
 
-            dataGapNote
-        }
-        .padding(PPSpace.base)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .ppAccessorySubviewBackground(
-            petFitCardFill,
-            in: RoundedRectangle(
-                cornerRadius: PPCorner.card,
-                style: .continuous
-            ),
-            stroke: colorSchemeContrast == .increased
-                ? accentTheme.accent.opacity(0.72)
-                : accentTheme.accent.opacity(0.24),
-            lineWidth: colorSchemeContrast == .increased ? 1.5 : 1
-        )
-        .overlay(alignment: .leading) {
-            Capsule(style: .continuous)
-                .fill(accentTheme.accent)
-                .frame(width: 4)
-                .padding(.vertical, PPSpace.lg)
-                .accessibilityHidden(true)
+            // Keep the safety disclosures visible, even when details are closed.
+            if snapshot.isFood || snapshot.isMedicine {
+                Text(snapshot.petFitDataGapText)
+                    .font(PPAccessoryTypography.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(PPAccessoryPalette.ink)
+                if !snapshot.expiryDate.isEmpty {
+                    Text(PPAccessoryViewerL10n.formatted(
+                        "accessory_view_option_value_format",
+                        PPAccessoryViewerL10n.text("ExpiryDateTitle"), snapshot.expiryDate
+                    ))
+                    .font(PPAccessoryTypography.subheadlineBold)
+                }
+            }
         }
         .accessibilityElement(children: .contain)
-        .animation(
-            reduceMotion
-                ? nil
-                : .easeInOut(duration: 0.24),
-            value: isExpanded
-        )
-    }
-
-    private var fitMark: some View {
-        ZStack {
-            RoundedRectangle(
-                cornerRadius: PPCorner.small,
-                style: .continuous
-            )
-            .fill(accentTheme.accent.opacity(0.11))
-
-            Image("pawprint4")
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 22, height: 22)
-                .foregroundStyle(accentTheme.ink)
-                .accessibilityHidden(true)
-        }
-        .frame(width: 48, height: 48)
     }
 
     @ViewBuilder
-    private var petFitHeader: some View {
-        if canExpand {
-            Button(action: toggleExpansion) {
-                petFitHeaderContent(showsChevron: true)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(PPAccessoryPressStyle(pressedScale: 0.99))
-            .accessibilityLabel(
-                PPAccessoryViewerL10n.text(
-                    "accessory_view_pet_fit_title"
-                )
-            )
-            .accessibilityValue(
-                PPAccessoryViewerL10n.text(
-                    isExpanded
-                        ? "accessory_view_expanded"
-                        : "accessory_view_collapsed"
-                )
-            )
-            .accessibilityHint(
-                PPAccessoryViewerL10n.text(
-                    "accessory_view_pet_fit_hint"
-                )
-            )
-        } else {
-            petFitHeaderContent(showsChevron: false)
-                .accessibilityElement(children: .combine)
-        }
-    }
-
-    private func petFitHeaderContent(showsChevron: Bool) -> some View {
-        HStack(alignment: .center, spacing: PPSpace.md) {
-            fitMark
-
-            VStack(alignment: .leading, spacing: PPSpace.xxs) {
-                Text(
-                    PPAccessoryViewerL10n.text(
-                        "accessory_view_pet_fit_title"
-                    )
-                )
-                .font(PPAccessoryTypography.headline)
-                .foregroundStyle(PPAccessoryPalette.ink)
-                .fixedSize(horizontal: false, vertical: true)
-
-                Text(
-                    PPAccessoryViewerL10n.text(
-                        "accessory_view_pet_fit_subtitle"
-                    )
-                )
-                .font(PPAccessoryTypography.callout)
-                .foregroundStyle(PPAccessoryPalette.inkSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer(minLength: PPSpace.sm)
-
-            if showsChevron {
-                Image(
-                    systemName: isExpanded
-                        ? "chevron.up"
-                        : "chevron.down"
-                )
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(accentTheme.ink)
-                .frame(width: 44, height: 44)
-                .background(
-                    accentTheme.accent.opacity(0.09),
-                    in: Circle()
-                )
-                .accessibilityHidden(true)
-            }
-        }
-    }
-
-    private var petFitCardFill: Color {
-        colorScheme == .dark
-            ? Color.ppElevatedSurface.opacity(0.92)
-            : Color.ppForeground.opacity(0.92)
-    }
-
-    private var petFitFactFill: Color {
-        accentTheme.softFill
-    }
-
-    private var petFitFactStroke: Color {
-        colorSchemeContrast == .increased
-            ? accentTheme.accent.opacity(0.55)
-            : accentTheme.accent.opacity(colorScheme == .dark ? 0.20 : 0.16)
-    }
-
-    @ViewBuilder
-    private var fitFacts: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: PPSpace.sm) {
-                ForEach(visibleFacts) { fact in
-                    factRow(fact)
-                }
-            }
+    private var inquiryContent: some View {
+        if !store.canPreparePetInquiry {
+            question
+        } else if dynamicTypeSize.isAccessibilitySize {
+            stackedInquiry
         } else {
             ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: PPSpace.sm) {
-                    ForEach(visibleFacts) { fact in
-                        factTile(fact)
-                    }
+                HStack(spacing: PPSpace.md) {
+                    question.fixedSize(horizontal: true, vertical: true)
+                    Spacer(minLength: 0)
+                    askButton.fixedSize(horizontal: true, vertical: true)
                 }
-
-                VStack(alignment: .leading, spacing: PPSpace.sm) {
-                    ForEach(visibleFacts) { fact in
-                        factRow(fact)
-                    }
-                }
+                stackedInquiry
             }
         }
     }
 
-    private func factTile(
-        _ fact: PPAccessoryViewerDetailItem
-    ) -> some View {
+    private var stackedInquiry: some View {
+        VStack(alignment: .leading, spacing: PPSpace.sm) {
+            question
+            askButton
+        }
+    }
+
+    private var question: some View {
         VStack(alignment: .leading, spacing: PPSpace.xs) {
-            HStack(alignment: .center, spacing: 4) {
-                if fact.symbol == "pawprint.fill" || fact.symbol == "pawprint4" {
-                    Image("pawprint4")
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 14, height: 14)
-                        .foregroundStyle(accentTheme.ink)
-                        .accessibilityHidden(true)
-                } else {
-                    Image(systemName: fact.symbol)
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(accentTheme.ink)
-                        .accessibilityHidden(true)
-                }
-
-                Text(fact.title)
-                    .font(PPAccessoryTypography.caption2)
-                    .foregroundStyle(PPAccessoryPalette.inkSecondary)
-            }
-
-            Text(fact.value)
-                .font(PPAccessoryTypography.calloutBold)
+            Text(snapshot.petCheckQuestion)
+                .font(PPAccessoryTypography.headline)
                 .foregroundStyle(PPAccessoryPalette.ink)
-                .lineLimit(isExpanded ? 3 : 2)
-                .fixedSize(horizontal: false, vertical: true)
+            Text(PPAccessoryViewerL10n.text("pet_check_unconfirmed"))
+                .font(PPAccessoryTypography.callout)
+                .foregroundStyle(PPAccessoryPalette.ink.opacity(contrast == .increased ? 1 : 0.78))
         }
-        .padding(PPSpace.sm)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .ppAccessorySubviewBackground(
-            petFitFactFill,
-            in: RoundedRectangle(
-                cornerRadius: PPCorner.small,
-                style: .continuous
-            ),
-            stroke: petFitFactStroke,
-            lineWidth: colorSchemeContrast == .increased ? 1.2 : 0.8
-        )
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(fact.title): \(fact.value)")
-    }
-
-    private func factRow(
-        _ fact: PPAccessoryViewerDetailItem
-    ) -> some View {
-        HStack(alignment: .top, spacing: PPSpace.sm) {
-            Group {
-                if fact.symbol == "pawprint.fill" || fact.symbol == "pawprint4" {
-                    Image("pawprint4")
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 16, height: 16)
-                        .foregroundStyle(accentTheme.ink)
-                } else {
-                    Image(systemName: fact.symbol)
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(accentTheme.ink)
-                }
-            }
-            .frame(width: 32, height: 32)
-            .background(
-                accentTheme.accent.opacity(0.09),
-                in: RoundedRectangle(
-                    cornerRadius: PPSpace.sm,
-                    style: .continuous
-                )
-            )
-            .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: PPSpace.xxs) {
-                Text(fact.title)
-                    .font(PPAccessoryTypography.caption)
-                    .foregroundStyle(PPAccessoryPalette.inkSecondary)
-                Text(fact.value)
-                    .font(PPAccessoryTypography.bodyBold)
-                    .foregroundStyle(PPAccessoryPalette.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer(minLength: 0)
-        }
-        .padding(PPSpace.sm)
-        .ppAccessorySubviewBackground(
-            petFitFactFill,
-            in: RoundedRectangle(
-                cornerRadius: PPCorner.small,
-                style: .continuous
-            ),
-            stroke: petFitFactStroke,
-            lineWidth: colorSchemeContrast == .increased ? 1.2 : 0.8
-        )
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(fact.title): \(fact.value)")
-    }
-
-    private var dataGapNote: some View {
-        HStack(alignment: .top, spacing: PPSpace.sm) {
-            Image(systemName: "info.circle.fill")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(PPAccessoryPalette.inkSecondary)
-                .accessibilityHidden(true)
-
-            Text(snapshot.petFitDataGapText)
-                .font(PPAccessoryTypography.caption)
-                .foregroundStyle(PPAccessoryPalette.inkSecondary)
-                .lineLimit(isExpanded ? nil : 2)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(PPSpace.sm)
-        .ppAccessorySubviewBackground(
-            colorScheme == .dark
-                ? Color.ppBackground.opacity(0.38)
-                : Color.ppBackground.opacity(0.64),
-            in: RoundedRectangle(
-                cornerRadius: PPCorner.small,
-                style: .continuous
-            ),
-            stroke: PPAccessorySubviewBackground.faintStroke.opacity(0.72),
-            lineWidth: colorSchemeContrast == .increased ? 1.2 : 0.8
-        )
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
     }
 
-    private var visibleFacts: [PPAccessoryViewerDetailItem] {
-        let limit = isExpanded ? filteredPetFitDetails.count : collapsedFactLimit
-        return Array(filteredPetFitDetails.prefix(limit))
+    private var askButton: some View {
+        Button(action: onAsk) {
+            Label(PPAccessoryViewerL10n.text("accessory_view_ask_seller"), systemImage: "message")
+                .font(PPAccessoryTypography.subheadlineBold)
+                .foregroundStyle(accentTheme.ink)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, PPSpace.md)
+                .padding(.vertical, PPSpace.xs)
+                .frame(minHeight: 44)
+                .background(Color.ppForeground, in: Capsule())
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PPAccessoryPressStyle(pressedScale: 0.96))
+        .accessibilityIdentifier("pp.petCheck.ask")
     }
 
-    private var filteredPetFitDetails: [PPAccessoryViewerDetailItem] {
-        snapshot.petFitDetails.filter { $0.id != "fit-product-group" }
-    }
-
-    private var collapsedFactLimit: Int {
-        3
-    }
-
-    private var canExpand: Bool {
-        filteredPetFitDetails.count > collapsedFactLimit
-    }
-
-    private func toggleExpansion() {
-        guard canExpand else { return }
-        if reduceMotion {
-            isExpanded.toggle()
-        } else {
-            withAnimation(.easeInOut(duration: 0.24)) {
-                isExpanded.toggle()
+    @ViewBuilder
+    private var portrait: some View {
+        if let asset = snapshot.petCheckAsset {
+            // The rabbit source faces left. The home portraits face right.
+            let flip = (asset == "PetCheckRabbit") != (layoutDirection == .rightToLeft)
+            Image(asset)
+                .resizable()
+                .scaledToFit()
+                .scaleEffect(x: flip ? -1 : 1, y: 1)
+        } else if store.shouldLoadRemoteMedia, let url = snapshot.petCheckArtworkURL {
+            AppRemoteImage(
+                urlString: url,
+                displaySize: CGSize(width: portraitSide, height: portraitSide),
+                contentMode: .fit,
+                showsRetryAction: false
+            ) {
+                pawPlaceholder
+            } failurePlaceholder: {
+                pawPlaceholder
             }
+        } else {
+            pawPlaceholder
         }
     }
-}
 
-private struct PPAccessoryReadinessFact: Identifiable {
-    let id: String
-    let symbol: String
-    let title: String
-    let value: String
-    let color: Color
+    private var pawPlaceholder: some View {
+        Image("pawprint4").renderingMode(.template).resizable().scaledToFit()
+            .foregroundStyle(accentTheme.ink)
+            .padding(PPSpace.lg)
+    }
 }
 
 @available(iOS 16.0, *)
-struct PPAccessoryDecisionRibbon: View {
+struct PPAccessoryPetCheckDetails: View {
     @ObservedObject var store: PPAccessoryViewerStore
     let snapshot: PPAccessoryViewerSnapshot
+    let revealSection: (String) -> Void
 
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
-    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
+    @State private var expanded = false
+    @State private var showsSeller = false
+    @State private var showsPayment = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var specifications: [PPAccessoryViewerDetailItem] {
+        let additional = snapshot.petFitDetails.filter {
+            ["fit-category", "fit-product-group", "fit-size"].contains($0.id)
+        }
+        return additional + snapshot.details
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PPSpace.md) {
-            sectionTitle(
-                PPAccessoryViewerL10n.text(
-                    "accessory_view_fulfillment_trust_title"
-                ),
-                symbol: "checkmark.shield.fill"
-            )
+        VStack(alignment: .leading, spacing: 0) {
+            disclosure("pet_check_details", icon: "shippingbox", open: $expanded)
+            if expanded {
+                VStack(alignment: .leading, spacing: PPSpace.md) {
+                    if !snapshot.description.isEmpty {
+                        Text(snapshot.description)
+                            .font(PPAccessoryTypography.body)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    PPAccessoryDetailRail(details: specifications)
+                    if !snapshot.createdDate.isEmpty {
+                        Text(PPAccessoryViewerL10n.formatted(
+                            "accessory_view_option_value_format",
+                            PPAccessoryViewerL10n.text("accessory_view_listed_on"), snapshot.createdDate
+                        ))
+                        .font(PPAccessoryTypography.subheadline)
+                    }
+                }
+                .padding(.bottom, PPSpace.base)
+            }
+            Divider()
+            if snapshot.showsCart {
+                disclosure("pet_check_payment", icon: "creditcard", open: $showsPayment)
+                if showsPayment {
+                    PPAccessoryPaymentOptions(store: store, snapshot: snapshot)
+                        .padding(.bottom, PPSpace.base)
+                }
+                Divider()
+            }
+            disclosure("accessory_view_seller_contact", icon: "building.2", open: $showsSeller)
+            if showsSeller {
+                PPAccessorySourceIsland(store: store, snapshot: snapshot)
+                    .padding(.bottom, PPSpace.base)
+            }
+            Divider()
+        }
+        .foregroundStyle(PPAccessoryPalette.ink)
+    }
 
-            Group {
-                if dynamicTypeSize.isAccessibilitySize {
-                    verticalFacts
-                } else {
-                    ViewThatFits(in: .horizontal) {
-                        horizontalFacts
-                        verticalFacts
+    private func disclosure(_ key: String, icon: String, open: Binding<Bool>) -> some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                open.wrappedValue.toggle()
+            }
+        } label: {
+            HStack(spacing: PPSpace.md) {
+                Image(systemName: icon)
+                    .font(.system(size: 19, weight: .medium))
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+                Text(PPAccessoryViewerL10n.text(key))
+                    .font(PPAccessoryTypography.headline)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(PPAccessoryPalette.inkSecondary)
+                    .rotationEffect(.degrees(open.wrappedValue ? 180 : 0))
+                    .accessibilityHidden(true)
+            }
+            .padding(.vertical, PPSpace.sm)
+            .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PPAccessoryPressStyle(pressedScale: 0.99))
+        .accessibilityIdentifier("pp.accessory." + key)
+        .accessibilityValue(PPAccessoryViewerL10n.text(open.wrappedValue
+            ? "accessory_view_expanded" : "accessory_view_collapsed"))
+        .background {
+            GeometryReader { row in
+                Color.clear.onChange(of: open.wrappedValue) { isOpen in
+                    guard isOpen else { return }
+                    // Keep the user's reading position when the first two lines
+                    // of expanded content are already above the action bar.
+                    if #available(iOS 17.0, *),
+                       let viewport = row.bounds(of: .scrollView),
+                       viewport.maxY >= row.size.height * 2 {
+                        return
+                    }
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                        revealSection(key)
                     }
                 }
             }
-            .padding(.horizontal, PPSpace.md)
-            .padding(.vertical, PPSpace.sm)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .ppAccessorySubviewBackground(
-                accentTheme.quietFill,
-                in: RoundedRectangle(
-                    cornerRadius: PPCorner.medium,
-                    style: .continuous
-                ),
-                stroke: colorSchemeContrast == .increased
-                    ? PPAccessorySubviewBackground.chromeStroke
-                    : PPAccessorySubviewBackground.controlStroke,
-                lineWidth: colorSchemeContrast == .increased ? 1.25 : 0.8
-            )
+            .allowsHitTesting(false)
         }
-        .accessibilityElement(children: .contain)
-        .accessibilitySortPriority(1)
-    }
-
-    private var horizontalFacts: some View {
-        HStack(alignment: .center, spacing: 0) {
-            ForEach(Array(facts.enumerated()), id: \.element.id) { index, fact in
-                factView(fact)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                if index < facts.count - 1 {
-                    Divider()
-                        .frame(height: 34)
-                        .padding(.horizontal, PPSpace.sm)
-                        .accessibilityHidden(true)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var verticalFacts: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(facts.enumerated()), id: \.element.id) { index, fact in
-                factView(fact)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                if index < facts.count - 1 {
-                    Divider()
-                        .padding(.vertical, PPSpace.sm)
-                        .accessibilityHidden(true)
-                }
-            }
-        }
-    }
-
-    private func factView(_ fact: PPAccessoryReadinessFact) -> some View {
-        HStack(alignment: .center, spacing: PPSpace.sm) {
-            ZStack {
-                RoundedRectangle(
-                    cornerRadius: PPCorner.small,
-                    style: .continuous
-                )
-                .fill(
-                    fact.color.opacity(
-                        colorSchemeContrast == .increased ? 0.24 : 0.14
-                    )
-                )
-
-                Image(systemName: fact.symbol)
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(fact.color)
-                    .accessibilityHidden(true)
-            }
-            .frame(width: factIconSize, height: factIconSize)
-
-            VStack(alignment: .leading, spacing: PPSpace.xxs) {
-                Text(fact.title)
-                    .font(PPAccessoryTypography.captionBold)
-                    .foregroundStyle(PPAccessoryPalette.inkSecondary)
-
-                Text(fact.value)
-                    .font(PPAccessoryTypography.calloutBold)
-                    .foregroundStyle(PPAccessoryPalette.ink)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(fact.title): \(fact.value)")
-    }
-
-    private var facts: [PPAccessoryReadinessFact] {
-        var result: [PPAccessoryReadinessFact] = []
-
-        switch store.livePhase {
-        case .current:
-            break
-        case .refreshing:
-            result.append(
-                PPAccessoryReadinessFact(
-                    id: "live-refreshing",
-                    symbol: "arrow.clockwise",
-                    title: PPAccessoryViewerL10n.text(
-                        "accessory_view_inventory_status"
-                    ),
-                    value: PPAccessoryViewerL10n.text(
-                        "accessory_view_refreshing"
-                    ),
-                    color: accentTheme.ink
-                )
-            )
-        case .stale:
-            result.append(
-                PPAccessoryReadinessFact(
-                    id: "live-stale",
-                    symbol: "wifi.exclamationmark",
-                    title: PPAccessoryViewerL10n.text(
-                        "accessory_view_inventory_status"
-                    ),
-                    value: PPAccessoryViewerL10n.text(
-                        "accessory_view_data_needs_refresh"
-                    ),
-                    color: PPAccessoryPalette.warning
-                )
-            )
-        case .deleted:
-            result.append(
-                PPAccessoryReadinessFact(
-                    id: "live-removed",
-                    symbol: "xmark.octagon.fill",
-                    title: PPAccessoryViewerL10n.text(
-                        "accessory_view_inventory_status"
-                    ),
-                    value: PPAccessoryViewerL10n.text(
-                        "accessory_view_item_unavailable"
-                    ),
-                    color: PPAccessoryPalette.error
-                )
-            )
-        }
-
-        if !snapshot.stock.isEmpty {
-            result.append(
-                PPAccessoryReadinessFact(
-                    id: "availability",
-                    symbol: availabilitySymbol,
-                    title: PPAccessoryViewerL10n.text("Availability"),
-                    value: snapshot.stock,
-                    color: availabilityColor
-                )
-            )
-        }
-
-        if let owner = store.owner, owner.isVerified {
-            result.append(
-                PPAccessoryReadinessFact(
-                    id: "seller-verification",
-                    symbol: "checkmark.seal.fill",
-                    title: PPAccessoryViewerL10n.text(
-                        "accessory_view_seller_title"
-                    ),
-                    value: PPAccessoryViewerL10n.text(
-                        "accessory_view_verified_seller"
-                    ),
-                    color: PPAccessoryPalette.success
-                )
-            )
-        }
-
-        /* TEMPORARY: Hidden provider rate view in seller card
-        if let owner = store.owner, owner.hasRating {
-            result.append(
-                PPAccessoryReadinessFact(
-                    id: "seller-rating",
-                    symbol: "star.fill",
-                    title: PPAccessoryViewerL10n.text(
-                        "accessory_view_seller_rating"
-                    ),
-                    value: PPAccessoryViewerL10n.formatted(
-                        "accessory_view_seller_rating_format",
-                        PPAccessoryViewerL10n.decimal(owner.ratingValue),
-                        PPAccessoryViewerL10n.integer(owner.reviewCount)
-                    ),
-                    color: PPAccessoryPalette.warning
-                )
-            )
-        }
-        */
-
-        if !snapshot.location.isEmpty {
-            result.append(
-                PPAccessoryReadinessFact(
-                    id: "fulfillment-location",
-                    symbol: "mappin.and.ellipse",
-                    title: PPAccessoryViewerL10n.text("Location"),
-                    value: snapshot.location,
-                    color: accentTheme.ink
-                )
-            )
-        }
-
-        if !snapshot.expiryDate.isEmpty &&
-            (snapshot.isFood || snapshot.isMedicine) {
-            result.append(
-                PPAccessoryReadinessFact(
-                    id: "fulfillment-expiry",
-                    symbol: "calendar.badge.clock",
-                    title: PPAccessoryViewerL10n.text("ExpiryDateTitle"),
-                    value: snapshot.expiryDate,
-                    color: accentTheme.darker
-                )
-            )
-        }
-
-        return result
-    }
-
-    private var availabilitySymbol: String {
-        if snapshot.isUnavailable || snapshot.quantity <= 0 {
-            return "xmark.octagon.fill"
-        }
-        if snapshot.quantity <= 5 {
-            return "exclamationmark.triangle.fill"
-        }
-        return "checkmark.circle.fill"
-    }
-
-    private var availabilityColor: Color {
-        if snapshot.isUnavailable || snapshot.quantity <= 0 {
-            return PPAccessoryPalette.error
-        }
-        if snapshot.quantity <= 5 {
-            return PPAccessoryPalette.warning
-        }
-        return PPAccessoryPalette.success
-    }
-
-    private var factIconSize: CGFloat {
-        PPSpace.xxl + PPSpace.xs
+        .id(key)
     }
 }
 
@@ -1932,733 +1281,71 @@ private extension PPAccessoryViewerDetailTone {
 @available(iOS 16.0, *)
 struct PPAccessoryDetailRail: View {
     let details: [PPAccessoryViewerDetailItem]
-    let compactColumns: Bool
-    var stockQuantity: Int? = nil
-
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.ppAccessoryAccentTheme) private var accentTheme
+    @State private var selectedID: String?
 
-    @State private var selectedDetailId: String? = nil
-    @State private var appeared = false
-
-    private let interCardSpacing: CGFloat = PPSpace.sm
-    private let railInset: CGFloat = PPSpace.base
-    private let fillColumnThreshold = 3
+    private func noteKey(_ id: String) -> String {
+        switch id {
+        case "fit-category": return "pet_check_unconfirmed"
+        case "weight", "fit-size": return "pet_check_size_note"
+        case "expiry": return "pet_check_expiry_note"
+        case "remain-quantity": return "pet_check_stock_note"
+        case "location": return "pet_check_location_note"
+        case "condition": return "pet_check_condition_note"
+        default: return "pet_check_spec_note"
+        }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PPSpace.md) {
-            sectionHeader
-                .padding(.top, compactColumns ? PPSpace.md : PPSpace.lg)
-
-            if railDetails.isEmpty {
-                emptyState
-            } else if dynamicTypeSize.isAccessibilitySize {
-                accessibilityList
-            } else if railDetails.count <= fillColumnThreshold {
-                fillWidthRail
-            } else {
-                scrollingRail
-            }
-
-            if let selectedDetail = railDetails.first(where: { $0.id == selectedDetailId }) {
-                specInsightBanner(selectedDetail)
-                    .transition(
-                        reduceMotion
-                            ? .opacity
-                            : .asymmetric(
-                                insertion: .opacity.combined(with: .scale(scale: 0.98, anchor: .top)),
-                                removal: .opacity
-                            )
-                    )
-            } else if !railDetails.isEmpty {
-                explorationHint
-            }
-        }
-        .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82), value: selectedDetailId)
-        .onAppear {
-            if reduceMotion {
-                appeared = true
-            } else {
-                withAnimation(.spring(response: 0.52, dampingFraction: 0.86)) {
-                    appeared = true
-                }
-            }
-        }
-    }
-
-    // MARK: - Data
-
-    private var railDetails: [PPAccessoryViewerDetailItem] {
-        details.filter { detail in
-            detail.id != "accessory-category" && detail.id != "listed"
-        }
-    }
-
-    // MARK: - Section Header
-
-    private var sectionHeader: some View {
-        HStack(alignment: .center, spacing: PPSpace.sm + 2) {
-            // Illuminated Spec Emblem
-            ZStack {
-                Circle()
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                accentTheme.accent.opacity(colorScheme == .dark ? 0.22 : 0.12),
-                                accentTheme.accent.opacity(colorScheme == .dark ? 0.10 : 0.05)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 36, height: 36)
-                    .overlay {
-                        Circle()
-                            .strokeBorder(
-                                accentTheme.accent.opacity(colorScheme == .dark ? 0.35 : 0.18),
-                                lineWidth: 0.75
-                            )
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(details) { detail in
+                let selected = selectedID == detail.id
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
+                        selectedID = selected ? nil : detail.id
                     }
-
-                Image(systemName: "sparkles")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(accentTheme.ink)
-            }
-            .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(PPAccessoryViewerL10n.text("accessory_view_details_title"))
-                    .font(PPAccessoryTypography.headline)
-                    .foregroundStyle(PPAccessoryPalette.ink)
-                    .accessibilityAddTraits(.isHeader)
-
-                Text(PPAccessoryViewerL10n.text("accessory_view_details_subtitle"))
-                    .font(PPAccessoryTypography.caption2)
-                    .foregroundStyle(PPAccessoryPalette.inkSecondary)
-            }
-
-            Spacer(minLength: PPSpace.sm)
-
-            // Certified Trust Pill
-            HStack(spacing: 5) {
-                Image(systemName: "checkmark.shield.fill")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(PPAccessoryPalette.success)
-
-                Text(PPAccessoryViewerL10n.text("accessory_view_details_verified_pill"))
-                    .font(PPAccessoryTypography.captionBold)
-                    .foregroundStyle(PPAccessoryPalette.ink)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(
-                Capsule(style: .continuous)
-                    .fill(
-                        PPAccessoryPalette.success.opacity(colorScheme == .dark ? 0.18 : 0.08)
-                    )
-            )
-            .overlay {
-                Capsule(style: .continuous)
-                    .strokeBorder(
-                        PPAccessoryPalette.success.opacity(colorScheme == .dark ? 0.32 : 0.18),
-                        lineWidth: 0.75
-                    )
-            }
-            .accessibilityElement(children: .combine)
-        }
-    }
-
-    // MARK: - Fill-Width Layout
-
-    private var fillWidthRail: some View {
-        HStack(alignment: .top, spacing: interCardSpacing) {
-            ForEach(Array(railDetails.enumerated()), id: \.element.id) { index, detail in
-                gemCard(detail, index: index, fillsWidth: true)
-                    .frame(maxWidth: .infinity)
-            }
-        }
-        .accessibilityElement(children: .contain)
-    }
-
-    // MARK: - Scrolling Rail
-
-    @ViewBuilder
-    private var scrollingRail: some View {
-        if #available(iOS 17.0, *) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: interCardSpacing) {
-                    railCardList(fillsWidth: false)
-                }
-                .padding(.horizontal, railInset)
-                .padding(.vertical, 4)
-                .scrollTargetLayout()
-            }
-            .scrollTargetBehavior(.viewAligned)
-        } else {
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: interCardSpacing) {
-                    railCardList(fillsWidth: false)
-                }
-                .padding(.horizontal, railInset)
-                .padding(.vertical, 4)
-            }
-        }
-    }
-
-    private func railCardList(fillsWidth: Bool) -> some View {
-        ForEach(Array(railDetails.enumerated()), id: \.element.id) { index, detail in
-            gemCard(detail, index: index, fillsWidth: fillsWidth)
-        }
-    }
-
-    // MARK: - Exploration Hint
-
-    private var explorationHint: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "hand.tap.fill")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(PPAccessoryPalette.inkSecondary.opacity(0.65))
-
-            Text(PPAccessoryViewerL10n.text("accessory_view_details_tap_hint"))
-                .font(PPAccessoryTypography.caption2)
-                .foregroundStyle(PPAccessoryPalette.inkSecondary.opacity(0.65))
-
-            Spacer()
-        }
-        .padding(.horizontal, 4)
-        .accessibilityHidden(true)
-    }
-
-    // MARK: - Interactive Spec Insight Banner
-
-    private func specInsightBanner(_ detail: PPAccessoryViewerDetailItem) -> some View {
-        let accent = detail.tone.resolvedColor(with: accentTheme)
-        let isDark = colorScheme == .dark
-
-        return HStack(alignment: .top, spacing: PPSpace.sm + 2) {
-            ZStack {
-                Circle()
-                    .fill(accent.opacity(isDark ? 0.24 : 0.12))
-                    .frame(width: 32, height: 32)
-                    .overlay {
-                        Circle()
-                            .strokeBorder(accent.opacity(isDark ? 0.40 : 0.22), lineWidth: 0.75)
-                    }
-
-                detailIconView(detail, accent: accent, size: 14)
-            }
-            .padding(.top, 1)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(insightTitle(for: detail))
-                    .font(PPAccessoryTypography.captionBold)
-                    .foregroundStyle(PPAccessoryPalette.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text(insightDescription(for: detail))
-                    .font(PPAccessoryTypography.caption2)
-                    .foregroundStyle(PPAccessoryPalette.inkSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .lineSpacing(2)
-            }
-
-            Spacer(minLength: PPSpace.xs)
-
-            Button {
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.20)) {
-                    selectedDetailId = nil
-                }
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(PPAccessoryPalette.inkSecondary)
-                    .padding(6)
-                    .background(
-                        Circle()
-                            .fill(PPAccessoryPalette.ink.opacity(isDark ? 0.15 : 0.06))
-                    )
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(PPAccessoryViewerL10n.text("close"))
-        }
-        .padding(PPSpace.md)
-        .background(
-            RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
-                .fill(
-                    accent.opacity(isDark ? 0.12 : 0.05)
-                )
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
-                .strokeBorder(
-                    accent.opacity(isDark ? 0.32 : 0.18),
-                    lineWidth: 0.8
-                )
-        }
-    }
-
-    // MARK: - Detail Gem Card
-
-    private func gemCard(
-        _ detail: PPAccessoryViewerDetailItem,
-        index: Int,
-        fillsWidth: Bool
-    ) -> some View {
-        let isSelected = selectedDetailId == detail.id
-        let accent = detail.tone.resolvedColor(with: accentTheme)
-        let isDark = colorScheme == .dark
-
-        return Button {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.82)) {
-                if selectedDetailId == detail.id {
-                    selectedDetailId = nil
-                } else {
-                    selectedDetailId = detail.id
-                }
-            }
-        } label: {
-            VStack(alignment: .leading, spacing: 0) {
-                // Top row: Gem Icon + Semantic Status Beacon
-                HStack(alignment: .center, spacing: PPSpace.xs) {
-                    // Sculpted Gem Icon Container
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [
-                                        accent.opacity(isDark ? 0.22 : 0.12),
-                                        accent.opacity(isDark ? 0.12 : 0.06)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                            .frame(width: 32, height: 32)
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .strokeBorder(accent.opacity(isDark ? 0.35 : 0.20), lineWidth: 0.65)
-                            }
-
-                        detailIconView(detail, accent: accent, size: 15)
-                    }
-
-                    Spacer(minLength: 2)
-
-                    // Semantic Status Beacon
-                    specStatusBeacon(detail: detail, accent: accent)
-                }
-
-                Spacer(minLength: PPSpace.sm)
-
-                // Value and Title Stack
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(detail.value)
-                        .font(PPAccessoryTypography.headline)
-                        .foregroundStyle(PPAccessoryPalette.ink)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.80)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-
-                    Text(detail.title)
-                        .font(PPAccessoryTypography.caption)
-                        .foregroundStyle(PPAccessoryPalette.inkSecondary)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-
-                Spacer(minLength: PPSpace.sm)
-
-                // Bottom Intelligent Indicator
-                specBottomDescriptor(detail: detail, accent: accent)
-            }
-            .padding(.horizontal, PPSpace.sm + 2)
-            .padding(.vertical, PPSpace.md)
-            .frame(
-                width: fillsWidth ? nil : 124,
-                height: 122,
-                alignment: .topLeading
-            )
-            .background(
-                RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
-                    .fill(
-                        isSelected
-                            ? (isDark ? Color.ppElevatedSurface : Color.ppForeground)
-                            : (isDark ? Color.ppElevatedSurface.opacity(0.85) : Color.ppForeground)
-                    )
-            )
-            .overlay {
-                // Outer stroke
-                RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
-                    .strokeBorder(
-                        isSelected
-                            ? accent.opacity(isDark ? 0.90 : 0.75)
-                            : (colorSchemeContrast == .increased
-                                ? accent.opacity(0.40)
-                                : accent.opacity(isDark ? 0.22 : 0.12)),
-                        lineWidth: isSelected ? 1.5 : (colorSchemeContrast == .increased ? 1.0 : 0.65)
-                    )
-            }
-            .overlay(alignment: .top) {
-                // Subtle top specular highlight filament
-                RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                accent.opacity(isSelected ? 0.70 : 0.35),
-                                Color.clear
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1.0
-                    )
-                    .padding(0.5)
-                    .allowsHitTesting(false)
-            }
-            .shadow(
-                color: isSelected
-                    ? accent.opacity(isDark ? 0.25 : 0.12)
-                    : Color.black.opacity(isDark ? 0.16 : 0.04),
-                radius: isSelected ? 10 : 6,
-                y: isSelected ? 4 : 2
-            )
-        }
-        .buttonStyle(PPAccessoryPressStyle(pressedScale: 0.96))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(detail.title): \(detail.value)")
-        .accessibilityHint(PPAccessoryViewerL10n.text("accessory_view_details_tap_hint"))
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-        .opacity(appeared ? 1 : 0)
-        .offset(y: appeared ? 0 : 14)
-        .animation(
-            reduceMotion
-                ? nil
-                : .spring(response: 0.48, dampingFraction: 0.84)
-                    .delay(Double(index) * 0.045),
-            value: appeared
-        )
-    }
-
-    // MARK: - Semantic Status Beacon
-
-    @ViewBuilder
-    private func specStatusBeacon(detail: PPAccessoryViewerDetailItem, accent: Color) -> some View {
-        let isDark = colorScheme == .dark
-        if detail.id == "condition" {
-            HStack(spacing: 3) {
-                Circle()
-                    .fill(PPAccessoryPalette.success)
-                    .frame(width: 5, height: 5)
-
-                Text(PPAccessoryViewerL10n.text("accessory_view_spec_pristine_tag"))
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(PPAccessoryPalette.success)
-            }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2.5)
-            .background(
-                Capsule(style: .continuous)
-                    .fill(PPAccessoryPalette.success.opacity(isDark ? 0.18 : 0.09))
-            )
-        } else if detail.id == "remain-quantity" {
-            let qty = resolvedQuantity(for: detail)
-            let isLowStock = qty <= 5
-
-            HStack(spacing: 3) {
-                Circle()
-                    .fill(isLowStock ? PPAccessoryPalette.warning : PPAccessoryPalette.success)
-                    .frame(width: 5, height: 5)
-
-                Text(PPAccessoryViewerL10n.text(isLowStock ? "accessory_view_spec_low_stock_tag" : "accessory_view_spec_in_stock_tag"))
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(isLowStock ? PPAccessoryPalette.warning : PPAccessoryPalette.success)
-            }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2.5)
-            .background(
-                Capsule(style: .continuous)
-                    .fill((isLowStock ? PPAccessoryPalette.warning : PPAccessoryPalette.success).opacity(isDark ? 0.18 : 0.09))
-            )
-        } else if detail.id == "accessory-kind" || detail.id == "subcategory" {
-            Text(PPAccessoryViewerL10n.text("accessory_view_spec_category_tag"))
-                .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(accent)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2.5)
-                .background(
-                    Capsule(style: .continuous)
-                        .fill(accent.opacity(isDark ? 0.18 : 0.09))
-                )
-        } else {
-            Circle()
-                .fill(accent.opacity(0.50))
-                .frame(width: 4, height: 4)
-        }
-    }
-
-    // MARK: - Bottom Descriptor
-
-    @ViewBuilder
-    private func specBottomDescriptor(detail: PPAccessoryViewerDetailItem, accent: Color) -> some View {
-        let isDark = colorScheme == .dark
-        if detail.id == "remain-quantity" {
-            let qty = resolvedQuantity(for: detail)
-            let segments = min(max(qty, 1), 4)
-
-            HStack(spacing: 2.5) {
-                ForEach(0..<4, id: \.self) { idx in
-                    Capsule(style: .continuous)
-                        .fill(
-                            idx < segments
-                                ? accent
-                                : accent.opacity(isDark ? 0.20 : 0.12)
-                        )
-                        .frame(height: 3)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .accessibilityHidden(true)
-        } else if detail.id == "condition" {
-            Text(PPAccessoryViewerL10n.text("accessory_view_spec_pristine_sub"))
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(PPAccessoryPalette.success)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        } else if detail.id == "accessory-kind" || detail.id == "subcategory" {
-            Text(PPAccessoryViewerL10n.text("accessory_view_spec_category_sub"))
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(PPAccessoryPalette.inkSecondary)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        } else {
-            Text(PPAccessoryViewerL10n.text("accessory_view_spec_standard_sub"))
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(PPAccessoryPalette.inkSecondary)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    // MARK: - Quantity Resolution
-
-    private func resolvedQuantity(for detail: PPAccessoryViewerDetailItem) -> Int {
-        if let stockQuantity, stockQuantity > 0 {
-            return stockQuantity
-        }
-        let clean = detail.value
-            .replacingOccurrences(of: "٠", with: "0")
-            .replacingOccurrences(of: "١", with: "1")
-            .replacingOccurrences(of: "٢", with: "2")
-            .replacingOccurrences(of: "٣", with: "3")
-            .replacingOccurrences(of: "٤", with: "4")
-            .replacingOccurrences(of: "٥", with: "5")
-            .replacingOccurrences(of: "٦", with: "6")
-            .replacingOccurrences(of: "٧", with: "7")
-            .replacingOccurrences(of: "٨", with: "8")
-            .replacingOccurrences(of: "٩", with: "9")
-            .filter { $0.isNumber }
-        return Int(clean) ?? 4
-    }
-
-    // MARK: - Insight Texts
-
-    private func insightTitle(for detail: PPAccessoryViewerDetailItem) -> String {
-        switch detail.id {
-        case "condition":
-            return PPAccessoryViewerL10n.text("accessory_view_spec_condition_title")
-        case "remain-quantity":
-            return PPAccessoryViewerL10n.text("accessory_view_spec_stock_title")
-        case "accessory-kind", "subcategory":
-            return PPAccessoryViewerL10n.text("accessory_view_spec_kind_title")
-        case "weight":
-            return PPAccessoryViewerL10n.text("accessory_view_spec_weight_title")
-        case "expiry":
-            return PPAccessoryViewerL10n.text("accessory_view_spec_expiry_title")
-        case "location":
-            return PPAccessoryViewerL10n.text("accessory_view_spec_location_title")
-        default:
-            return detail.title
-        }
-    }
-
-    private func insightDescription(for detail: PPAccessoryViewerDetailItem) -> String {
-        switch detail.id {
-        case "condition":
-            return PPAccessoryViewerL10n.text("accessory_view_spec_condition_desc")
-        case "remain-quantity":
-            let qty = resolvedQuantity(for: detail)
-            return PPAccessoryViewerL10n.text(
-                qty <= 5
-                    ? "accessory_view_spec_stock_desc"
-                    : "accessory_view_spec_stock_desc_ample"
-            )
-        case "accessory-kind", "subcategory":
-            return PPAccessoryViewerL10n.text("accessory_view_spec_kind_desc")
-        case "weight":
-            return PPAccessoryViewerL10n.text("accessory_view_spec_weight_desc")
-        case "expiry":
-            return PPAccessoryViewerL10n.text("accessory_view_spec_expiry_desc")
-        case "location":
-            return PPAccessoryViewerL10n.text("accessory_view_spec_location_desc")
-        default:
-            return "\(detail.title): \(detail.value)"
-        }
-    }
-
-    // MARK: - Accessibility Layout
-
-    private var accessibilityList: some View {
-        VStack(alignment: .leading, spacing: PPSpace.sm) {
-            ForEach(Array(railDetails.enumerated()), id: \.element.id) { index, detail in
-                accessibleSpecRow(detail, index: index)
-            }
-        }
-        .accessibilityElement(children: .contain)
-    }
-
-    private func accessibleSpecRow(_ detail: PPAccessoryViewerDetailItem, index: Int) -> some View {
-        let isSelected = selectedDetailId == detail.id
-        let accent = detail.tone.resolvedColor(with: accentTheme)
-        let isDark = colorScheme == .dark
-
-        return Button {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.82)) {
-                selectedDetailId = (selectedDetailId == detail.id ? nil : detail.id)
-            }
-        } label: {
-            HStack(alignment: .center, spacing: PPSpace.md) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(accent.opacity(isDark ? 0.22 : 0.12))
-                        .frame(width: 40, height: 40)
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(accent.opacity(isDark ? 0.35 : 0.20), lineWidth: 0.75)
+                } label: {
+                    HStack(spacing: PPSpace.sm) {
+                        Text(detail.title)
+                            .font(PPAccessoryTypography.subheadline)
+                            .foregroundStyle(PPAccessoryPalette.inkSecondary)
+                        Spacer(minLength: 0)
+                        if !selected && !dynamicTypeSize.isAccessibilitySize {
+                            Text(detail.value)
+                                .font(PPAccessoryTypography.bodyBold)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
                         }
-
-                    detailIconView(detail, accent: accent, size: 18)
-                }
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(detail.title)
-                        .font(PPAccessoryTypography.caption)
-                        .foregroundStyle(PPAccessoryPalette.inkSecondary)
-
-                    Text(detail.value)
-                        .font(PPAccessoryTypography.headline)
-                        .foregroundStyle(PPAccessoryPalette.ink)
-                }
-
-                Spacer(minLength: PPSpace.sm)
-
-                specStatusBeacon(detail: detail, accent: accent)
-            }
-            .padding(PPSpace.md)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
-                    .fill(Color.ppForeground)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
-                    .strokeBorder(
-                        isSelected
-                            ? accent.opacity(0.85)
-                            : accent.opacity(isDark ? 0.24 : 0.14),
-                        lineWidth: isSelected ? 1.5 : 0.65
-                    )
-            }
-        }
-        .buttonStyle(PPAccessoryPressStyle(pressedScale: 0.98))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(detail.title): \(detail.value)")
-    }
-
-    // MARK: - Icon
-
-    @ViewBuilder
-    private func detailIconView(
-        _ detail: PPAccessoryViewerDetailItem,
-        accent: Color,
-        size: CGFloat = 15
-    ) -> some View {
-        if detail.symbol == "pawprint.fill" {
-            Image("pawprint4")
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(
-                    width: size,
-                    height: size
-                )
-                .foregroundStyle(accent)
-                .accessibilityHidden(true)
-        } else {
-            Image(systemName: detail.symbol)
-                .font(.system(
-                    size: size,
-                    weight: .semibold
-                ))
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(accent)
-                .accessibilityHidden(true)
-        }
-    }
-
-    // MARK: - Empty State
-
-    private var emptyState: some View {
-        HStack(alignment: .center, spacing: PPSpace.md) {
-            ZStack {
-                Circle()
-                    .fill(accentTheme.accent.opacity(colorScheme == .dark ? 0.18 : 0.08))
-                    .frame(width: 42, height: 42)
-                    .overlay {
-                        Circle()
-                            .strokeBorder(
-                                accentTheme.accent.opacity(colorScheme == .dark ? 0.32 : 0.18),
-                                lineWidth: 0.75
-                            )
+                        Image(systemName: selected ? "minus.circle" : "plus.circle")
+                            .font(.system(size: 16))
+                            .foregroundStyle(detail.tone.resolvedColor(with: accentTheme))
+                            .accessibilityHidden(true)
                     }
-
-                Image(systemName: "shield.lefthalf.filled")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(accentTheme.ink)
+                    .multilineTextAlignment(.leading)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PPAccessoryPressStyle(pressedScale: 0.99))
+                .accessibilityLabel(detail.title)
+                .accessibilityValue(detail.value)
+                .accessibilityHint(PPAccessoryViewerL10n.text("accessory_view_details_tap_hint"))
+                if selected || dynamicTypeSize.isAccessibilitySize {
+                    Text(detail.value)
+                        .font(PPAccessoryTypography.bodyBold)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, PPSpace.sm)
+                }
+                if selected {
+                    Text(PPAccessoryViewerL10n.text(noteKey(detail.id)))
+                        .font(PPAccessoryTypography.callout)
+                        .foregroundStyle(PPAccessoryPalette.inkSecondary)
+                        .padding(.bottom, PPSpace.sm)
+                }
             }
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(PPAccessoryViewerL10n.text("accessory_view_details_title"))
-                    .font(PPAccessoryTypography.bodyBold)
-                    .foregroundStyle(PPAccessoryPalette.ink)
-
-                Text(PPAccessoryViewerL10n.text("accessory_view_details_empty"))
-                    .font(PPAccessoryTypography.caption)
-                    .foregroundStyle(PPAccessoryPalette.inkSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer(minLength: 0)
         }
-        .padding(PPSpace.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
-                .fill(Color.ppForeground)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
-                .strokeBorder(
-                    accentTheme.accent.opacity(colorScheme == .dark ? 0.28 : 0.14),
-                    lineWidth: 0.75
-                )
-        }
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -3587,82 +2274,6 @@ struct PPAccessorySourceIsland: View {
     }
 }
 
-struct PPAccessoryDescriptionAccentLine: View {
-    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 2, style: .continuous)
-            .fill(accentTheme.accent)
-            .frame(width: 4)
-            .accessibilityHidden(true)
-    }
-}
-
-struct PPAccessoryEditorialDescription: View {
-    let text: String
-    @State private var expanded = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            sectionTitle(
-                PPAccessoryViewerL10n.text("Description"),
-                symbol: "text.alignleft"
-            )
-
-            HStack(alignment: .top, spacing: 14) {
-                PPAccessoryDescriptionAccentLine()
-
-                Text(
-                    text.isEmpty
-                        ? PPAccessoryViewerL10n.text(
-                            "accessory_view_no_description"
-                        )
-                        : text
-                )
-                .font(PPAccessoryTypography.body)
-                .foregroundStyle(
-                    text.isEmpty
-                        ? PPAccessoryPalette.inkSecondary
-                        : PPAccessoryPalette.ink
-                )
-                .lineSpacing(5)
-                .lineLimit(expanded ? nil : 7)
-                .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if !text.isEmpty && text.count > 280 {
-                Button {
-                    if reduceMotion {
-                        expanded.toggle()
-                    } else {
-                        withAnimation(.easeInOut(duration: 0.24)) {
-                            expanded.toggle()
-                        }
-                    }
-                } label: {
-                    Label(
-                        PPAccessoryViewerL10n.text(
-                            expanded
-                                ? "accessory_view_read_less"
-                                : "accessory_view_read_more"
-                        ),
-                        systemImage: expanded
-                            ? "chevron.up"
-                            : "chevron.down"
-                    )
-                    .font(PPAccessoryTypography.calloutBold)
-                    .foregroundStyle(accentTheme.ink)
-                    .frame(minHeight: 44)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.vertical, 6)
-    }
-}
-
 @available(iOS 16.0, *)
 struct PPAccessorySuggestionShore: View {
     @ObservedObject var store: PPAccessoryViewerStore
@@ -3912,18 +2523,18 @@ struct PPAccessoryPersistentDecisionBar: View {
         .padding(
             .horizontal,
             childOwnsSurface
-                ? 16
+                ? PPSpace.screenMargin
                 : (compact
                     ? PPBottomDecisionBarGeometry.compactScreenInset
                     : PPBottomDecisionBarGeometry.regularScreenInset)
         )
-        .padding(.top, PPSpace.sm)
-        .padding(
-            .bottom,
-            snapshot.showsCart
-                ? PPSpace.base
-                : max(bottomInset, PPSpace.base)
-        )
+        .padding(.top, childOwnsSurface ? PPSpace.md : PPSpace.sm)
+        .padding(.bottom, max(bottomInset, PPSpace.base))
+        .background {
+            if childOwnsSurface {
+                Color.ppForeground.overlay(alignment: .top) { Divider() }
+            }
+        }
         .ignoresSafeArea(.container, edges: .bottom)
         .animation(
             reduceMotion
@@ -3959,11 +2570,8 @@ struct PPAccessoryPersistentDecisionBar: View {
     /// the decision it hosts is product specific: how many of *this* sellable unit,
     /// at *this* live total, against *this* remaining stock.
     private var commerceCartHolder: some View {
-        PPAccessoryCommerceDock(
-            store: store,
-            snapshot: snapshot,
-            compact: compact
-        )
+        PPAccessoryCommerceDock(store: store, snapshot: snapshot)
+            .id(snapshot.id)
         .accessibilityIdentifier("pp.accessory.commerce.holder")
         .disabled(store.switchingVariantProductId != nil)
     }
@@ -4700,138 +3308,25 @@ struct PPAccessoryPersistentDecisionBarLoading: View {
     @Environment(\.ppAccessoryAccentTheme) private var accentTheme
 
     var body: some View {
-        VStack(spacing: PPSpace.sm) {
-            summarySkeleton
-            actionRowSkeleton
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: PPSpace.sm))
+            : AnyLayout(HStackLayout(spacing: PPSpace.md))
+        return layout {
+            RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
+                .fill(Color.ppSecondarySurface)
+                .frame(width: dynamicTypeSize.isAccessibilitySize ? nil : 124, height: 56)
+            RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous)
+                .fill(accentTheme.accent.opacity(0.16))
+                .frame(height: 56)
         }
-        .padding(PPSpace.md)
-        .background(
-            Color.ppSurface,
-            in: RoundedRectangle(
-                cornerRadius: PPBottomDecisionBarGeometry.surfaceRadius,
-                style: .continuous
-            )
-        )
-        .overlay {
-            RoundedRectangle(
-                cornerRadius: PPBottomDecisionBarGeometry.surfaceRadius,
-                style: .continuous
-            )
-            .strokeBorder(Color.ppSurfaceBorder, lineWidth: 1)
-        }
-        .shadow(
-            color: PPShadow.card.color,
-            radius: PPShadow.card.radius,
-            x: PPShadow.card.x,
-            y: PPShadow.card.y
-        )
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, -PPSpace.sm)
-        .padding(
-            .horizontal,
-            compact
-                ? PPBottomDecisionBarGeometry.compactScreenInset
-                : PPBottomDecisionBarGeometry.regularScreenInset
-        )
-        .padding(.top, PPSpace.sm)
-        .padding(
-            .bottom,
-            0
-        )
-        .redacted(reason: .placeholder)
+        .padding(.horizontal, compact ? PPSpace.screenMargin : PPSpace.xxl)
+        .padding(.top, PPSpace.md)
+        .padding(.bottom, max(bottomInset, PPSpace.base))
+        .background(Color.ppForeground)
+        .overlay(alignment: .top) { Divider() }
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            PPAccessoryViewerL10n.text(
-                "accessory_view_loading_cart_actions"
-            )
-        )
-    }
-
-    private var summarySkeleton: some View {
-        HStack(spacing: PPSpace.sm) {
-            RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
-                .fill(Color.ppSurfaceBorder.opacity(0.78))
-                .frame(width: 42, height: 42)
-
-            VStack(alignment: .leading, spacing: PPSpace.xs) {
-                RoundedRectangle(cornerRadius: PPSpace.xs)
-                    .fill(PPAccessoryPalette.ink.opacity(0.12))
-                    .frame(maxWidth: 150)
-                    .frame(height: 14)
-
-                RoundedRectangle(cornerRadius: PPSpace.xs)
-                    .fill(PPAccessoryPalette.ink.opacity(0.08))
-                    .frame(maxWidth: 112)
-                    .frame(height: 10)
-            }
-
-            Spacer(minLength: PPSpace.sm)
-
-            RoundedRectangle(cornerRadius: PPSpace.xs)
-                .fill(accentTheme.accent.opacity(0.18))
-                .frame(width: 64, height: 18)
-        }
-        .padding(.horizontal, PPSpace.sm)
-        .padding(.vertical, PPSpace.xs)
-        .frame(maxWidth: .infinity, minHeight: 50)
-        .background(
-            Color.ppSecondarySurface.opacity(0.58),
-            in: RoundedRectangle(
-                cornerRadius: PPBottomDecisionBarGeometry.controlRadius,
-                style: .continuous
-            )
-        )
-        .overlay {
-            RoundedRectangle(
-                cornerRadius: PPBottomDecisionBarGeometry.controlRadius,
-                style: .continuous
-            )
-            .strokeBorder(Color.ppSurfaceBorder.opacity(0.72), lineWidth: 1)
-        }
-    }
-
-    @ViewBuilder
-    private var actionRowSkeleton: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(spacing: PPSpace.sm) {
-                quantitySkeleton
-                paymentSkeleton
-            }
-        } else {
-            GeometryReader { proxy in
-                HStack(spacing: PPSpace.sm) {
-                    quantitySkeleton
-                        .frame(width: proxy.size.width * 0.44)
-                    paymentSkeleton
-                }
-            }
-            .frame(height: 50)
-        }
-    }
-
-    private var quantitySkeleton: some View {
-        RoundedRectangle(
-            cornerRadius: PPCorner.small,
-            style: .continuous
-        )
-        .fill(Color.ppSecondarySurface)
-        .overlay {
-            RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous)
-                .strokeBorder(Color.ppSurfaceBorder.opacity(0.72), lineWidth: 1)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: 50)
-    }
-
-    private var paymentSkeleton: some View {
-        RoundedRectangle(
-            cornerRadius: PPBottomDecisionBarGeometry.controlRadius,
-            style: .continuous
-        )
-        .fill(accentTheme.accent.opacity(0.20))
-        .frame(maxWidth: .infinity)
-        .frame(height: 50)
+        .accessibilityLabel(PPAccessoryViewerL10n.text("accessory_view_loading_cart_actions"))
     }
 }
 
@@ -4871,7 +3366,7 @@ struct PPAccessoryViewerLoadingState: View {
 
     private var ink: Color { PPAccessoryPalette.ink.opacity(0.12) }
     private var heroHeight: CGFloat {
-        compact ? min(max(viewportHeight * 0.42, 370), 460) : min(max(min(viewportWidth, 900) * 0.52, 420), 560)
+        PPAccessoryPetCheckLayout.heroHeight(width: min(viewportWidth, 900), height: viewportHeight, compact: compact)
     }
     private func bar(_ width: CGFloat? = nil, height: CGFloat = 14) -> some View {
         RoundedRectangle(cornerRadius: 5).fill(ink)
@@ -4907,8 +3402,6 @@ struct PPAccessoryViewerLoadingState: View {
                     .padding(18)
                     .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 22))
                 }
-                .padding(.horizontal, compact ? 16 : 34)
-                .padding(.top, topInset + (compact ? 56 : 64))
                 .padding(.bottom, 180 + bottomInset)
                 .frame(maxWidth: 900)
                 .frame(maxWidth: .infinity)
@@ -4938,7 +3431,6 @@ struct PPAccessoryViewerLoadingState: View {
         .overlay(alignment: .bottom) {
             PPAccessoryPersistentDecisionBarLoading(compact: compact, bottomInset: bottomInset)
                 .modifier(PPAccessoryLoadingShimmer())
-                .padding(.bottom, bottomInset)
                 .accessibilityHidden(true)
         }
     }
@@ -6714,7 +5206,6 @@ typealias PPAccessoryColorRail = PPAccessoryVariantSelectorSection
 private struct PPAccessoryCommerceDock: View {
     @ObservedObject var store: PPAccessoryViewerStore
     let snapshot: PPAccessoryViewerSnapshot
-    let compact: Bool
 
     private enum CommitPhase: Equatable {
         case idle
@@ -6730,11 +5221,8 @@ private struct PPAccessoryCommerceDock: View {
     @State private var confirmationScale: CGFloat = 0.94
     @State private var confirmationOpacity: Double = 0
     private let dockControlHeight: CGFloat = 56
-    private let dockControlRadius: CGFloat = 18
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
+    private let dockControlRadius: CGFloat = PPCorner.medium
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.ppAccessoryAccentTheme) private var accentTheme
@@ -6782,9 +5270,7 @@ private struct PPAccessoryCommerceDock: View {
                 ribbonRow(ribbon)
             }
         }
-        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background { dockFace }
         .animation(
             reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.90),
             value: ribbonState
@@ -6799,24 +5285,16 @@ private struct PPAccessoryCommerceDock: View {
                 transaction.animation = nil
             }
         }
-        .onDisappear { commitTask?.cancel() }
+        .onDisappear {
+            // A cancelled feedback task cannot finish its transition back to idle.
+            // The store continues to guard any outstanding cart or payment work.
+            commitTask?.cancel()
+            commitTask = nil
+            if commitPhase == .working || commitPhase == .succeeded {
+                commitPhase = .idle
+            }
+        }
         .accessibilityElement(children: .contain)
-    }
-
-    private var dockFace: some View {
-        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
-        return shape
-            .fill(Color.ppForeground)
-            .overlay {
-                if !reduceTransparency {
-                    shape.fill(accentTheme.accent.opacity(colorScheme == .dark ? 0.045 : 0.025))
-                }
-            }
-            .overlay {
-                shape.strokeBorder(Color.ppSeparator.opacity(colorSchemeContrast == .increased ? 1 : 0.55), lineWidth: 1)
-            }
-            .shadow(color: .black.opacity(colorScheme == .dark ? 0.24 : 0.08), radius: 12, y: 5)
-            .accessibilityHidden(true)
     }
 
     @ViewBuilder
@@ -6825,10 +5303,9 @@ private struct PPAccessoryCommerceDock: View {
             stackedRail
         } else {
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
+                HStack(spacing: PPSpace.md) {
                     stepper.fixedSize(horizontal: true, vertical: false)
-                    commitControl.frame(minWidth: 130)
-                    if showsShortcut { shortcutControl(expanded: false) }
+                    commitControl.frame(minWidth: 140)
                 }
                 stackedRail
             }
@@ -6836,18 +5313,9 @@ private struct PPAccessoryCommerceDock: View {
     }
 
     private var stackedRail: some View {
-        VStack(spacing: 8) {
-            if dynamicTypeSize.isAccessibilitySize {
-                stepper.frame(maxWidth: .infinity)
-                commitControl
-                if showsShortcut { shortcutControl(expanded: true) }
-            } else {
-                HStack(spacing: 8) {
-                    stepper.frame(maxWidth: .infinity)
-                    if showsShortcut { shortcutControl(expanded: true) }
-                }
-                commitControl
-            }
+        VStack(spacing: PPSpace.sm) {
+            stepper.frame(maxWidth: .infinity)
+            commitControl
         }
     }
 
@@ -6873,7 +5341,7 @@ private struct PPAccessoryCommerceDock: View {
                 .contentTransition(.numericText())
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .frame(minWidth: 26)
+                .frame(minWidth: 36)
                 .animation(reduceMotion ? nil : .spring(response: 0.27, dampingFraction: 0.86), value: quantity)
                 .accessibilityHidden(true)
 
@@ -6889,12 +5357,12 @@ private struct PPAccessoryCommerceDock: View {
         }
         .frame(height: dockControlHeight)
         .background(
-            Color.ppBackground,
+            Color.ppSecondarySurface,
             in: RoundedRectangle(cornerRadius: dockControlRadius, style: .continuous)
         )
         .overlay {
             RoundedRectangle(cornerRadius: dockControlRadius, style: .continuous)
-                .strokeBorder(Color.ppSeparator.opacity(colorSchemeContrast == .increased ? 1 : 0.60), lineWidth: 1)
+                .strokeBorder(Color.ppSeparator.opacity(colorSchemeContrast == .increased ? 1 : 0), lineWidth: 1)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(
@@ -6967,23 +5435,21 @@ private struct PPAccessoryCommerceDock: View {
             HStack(spacing: PPSpace.sm) {
                 commitGlyph
 
-                VStack(alignment: .leading, spacing: 0) {
+                VStack(spacing: 0) {
                     Text(commitTitle)
-                        .font(PPAccessoryTypography.bodyBold)
+                        .font(PPAccessoryTypography.headline)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                        .minimumScaleFactor(0.74)
-
-                    Text(commitDetail ?? " ")
-                        .font(PPAccessoryTypography.caption)
-                        .opacity(commitDetail == nil ? 0 : 0.94)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.74)
-                        .monospacedDigit()
-                        .contentTransition(.numericText())
-                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.20), value: commitDetail)
-                        .accessibilityHidden(commitDetail == nil)
+                        .minimumScaleFactor(0.8)
+                    if let detail = commitDetail, editsCartLine || quantity > 1 {
+                        Text(detail)
+                            .font(PPAccessoryTypography.callout)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                            .minimumScaleFactor(0.80)
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                            .animation(reduceMotion ? nil : .easeInOut(duration: 0.20), value: detail)
+                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .foregroundStyle(commitForeground)
             .padding(.horizontal, 10)
@@ -7132,88 +5598,7 @@ private struct PPAccessoryCommerceDock: View {
         runAddToCart()
     }
 
-    // MARK: Shortcut
-
-    /// Direct payment stays available but stops competing for attention: the
-    /// customer's primary intent on a product screen is the cart.
-    private var showsShortcut: Bool {
-        store.remainingStock > 0 || store.isCheckoutProcessing
-    }
-
-    private var shortcutIsEnabled: Bool {
-        isInteractive &&
-            store.remainingStock > 0 &&
-            store.hasResolvedVariantOptions &&
-            store.checkoutPreviewCanCommit &&
-            store.isPurchaseDataCurrent &&
-            !snapshot.isUnavailable
-    }
-
-    private func shortcutControl(expanded: Bool) -> some View {
-        let shape = RoundedRectangle(
-            cornerRadius: dockControlRadius,
-            style: .continuous
-        )
-
-        return Button(action: store.payNow) {
-            HStack(spacing: PPSpace.sm) {
-                ZStack {
-                    if store.isCheckoutProcessing {
-                        ProgressView()
-                            .controlSize(.small)
-                            .tint(accentTheme.ink)
-                    } else {
-                        Image(systemName: "creditcard.fill")
-                            .font(.system(size: 17, weight: .bold))
-                    }
-                }
-                .frame(width: 22, height: 22)
-                .accessibilityHidden(true)
-
-                if expanded {
-                    Text(PPAccessoryViewerL10n.text("accessory_view_buy_now"))
-                        .font(PPAccessoryTypography.bodyBold)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-            }
-            .foregroundStyle(accentTheme.ink)
-            .padding(.horizontal, expanded ? PPSpace.base : 0)
-            .frame(
-                minWidth: expanded
-                    ? nil
-                    : PPBottomDecisionBarGeometry.utilityControlSize,
-                maxWidth: expanded ? .infinity : nil,
-                minHeight: dockControlHeight
-            )
-            .background(
-                Color.ppBackground,
-                in: shape
-            )
-            .overlay {
-                shape.strokeBorder(
-                    accentTheme.accent.opacity(
-                        colorSchemeContrast == .increased ? 0.60 : 0.26
-                    ),
-                    lineWidth: 1
-                )
-            }
-            .contentShape(shape)
-        }
-        .buttonStyle(PPBottomDecisionPressStyle())
-        .disabled(!shortcutIsEnabled)
-        .opacity(shortcutIsEnabled ? 1 : 0.5)
-        .accessibilityLabel(
-            PPAccessoryViewerL10n.text(
-                store.isCheckoutProcessing
-                    ? "accessory_view_opening_payment"
-                    : "accessory_view_buy_now"
-            )
-        )
-        .accessibilityIdentifier("pp.accessory.dock.buynow")
-    }
-
-    // MARK: Ribbon
+    // MARK: Purchase feedback
 
     private struct RibbonState: Equatable {
         enum Tone: Equatable {
@@ -7276,19 +5661,6 @@ private struct PPAccessoryCommerceDock: View {
                 ),
                 tone: .quiet,
                 opensCart: true
-            )
-        }
-
-        if store.remainingStock > 0 {
-            return RibbonState(
-                id: "remaining",
-                symbol: "shippingbox.fill",
-                text: PPAccessoryViewerL10n.formatted(
-                    "accessory_view_remaining_text_format",
-                    PPAccessoryViewerL10n.integer(store.remainingStock)
-                ),
-                tone: .quiet,
-                opensCart: false
             )
         }
 
@@ -7440,5 +5812,55 @@ private struct PPAccessoryCommerceDock: View {
             confirmationScale = 1.06
             confirmationOpacity = 0
         }
+    }
+}
+
+@available(iOS 16.0, *)
+private struct PPAccessoryPaymentOptions: View {
+    @ObservedObject var store: PPAccessoryViewerStore
+    let snapshot: PPAccessoryViewerSnapshot
+    @Environment(\.ppAccessoryAccentTheme) private var accentTheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PPSpace.md) {
+            if store.cartQuantity > 0 {
+                Text(PPAccessoryViewerL10n.text("pet_check_cart_review"))
+                    .font(PPAccessoryTypography.body)
+                Button(action: store.openCart) {
+                    paymentLabel("accessory_view_open_cart")
+                }
+                .disabled(store.cartPhase == .processing || store.isCheckoutProcessing)
+            } else if !snapshot.isAvailableForPurchase || !store.isPurchaseDataCurrent {
+                Text(PPAccessoryViewerL10n.text("accessory_view_options_check_availability"))
+            } else if !store.isVariantSelectionConfirmed {
+                Text(PPAccessoryViewerL10n.text("accessory_view_selection_needed"))
+            } else {
+                Text(PPAccessoryViewerL10n.formatted(
+                    "pet_check_subtotal", PPAccessoryViewerL10n.integer(store.quantity),
+                    PPAccessoryViewerL10n.isolated(store.totalPriceText)
+                ))
+                .font(PPAccessoryTypography.bodyBold)
+                Text(PPAccessoryViewerL10n.text(store.checkoutRequiresProviderSwitch
+                    ? "accessory_view_checkout_provider_switch_note" : "accessory_view_checkout_total_review_note"))
+                    .font(PPAccessoryTypography.body)
+                    .foregroundStyle(PPAccessoryPalette.inkSecondary)
+                Button(action: store.payNow) {
+                    paymentLabel(store.isCheckoutProcessing
+                        ? "accessory_view_opening_payment" : "accessory_view_buy_now")
+                }
+                .disabled(!store.checkoutPreviewCanCommit || store.remainingStock <= 0 ||
+                    store.cartPhase == .processing || store.isCheckoutProcessing)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .buttonStyle(PPAccessoryPressStyle(pressedScale: 0.98))
+    }
+
+    private func paymentLabel(_ key: String) -> some View {
+        Text(PPAccessoryViewerL10n.text(key))
+            .font(PPAccessoryTypography.bodyBold)
+            .foregroundStyle(accentTheme.ink)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(accentTheme.softFill, in: RoundedRectangle(cornerRadius: PPCorner.medium))
     }
 }

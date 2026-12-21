@@ -36,10 +36,13 @@ static NSError *PPHomeMissingSignalCategoryError(void) {
     }];
 }
 
-/// Home category portraits are allowed to resolve only from the canonical
-/// token-protected Pure Pets MainCategories folder. The token itself remains
+/// Home category portraits are allowed to resolve only from canonical
+/// token-protected Pure Pets catalog folders. The token itself remains
 /// Firestore-owned; it is never duplicated or guessed in the client.
-static NSString *PPHomeCanonicalMainCategoryImageURL(NSString *rawURL) {
+static NSString *PPHomeCanonicalStorageImageURL(
+    NSString *rawURL,
+    NSArray<NSString *> *allowedPrefixes
+) {
     if (![rawURL isKindOfClass:NSString.class]) {
         return @"";
     }
@@ -51,12 +54,22 @@ static NSString *PPHomeCanonicalMainCategoryImageURL(NSString *rawURL) {
 
     NSURLComponents *components = [NSURLComponents componentsWithString:trimmed];
     NSString *encodedPath = components.percentEncodedPath.lowercaseString;
-    NSString *requiredPrefix =
-        @"/v0/b/pure-pets-49199.firebasestorage.app/o/appdata%2fmaincategories%2f";
     if (![components.scheme.lowercaseString isEqualToString:@"https"] ||
         ![components.host.lowercaseString isEqualToString:@"firebasestorage.googleapis.com"] ||
-        ![encodedPath hasPrefix:requiredPrefix] ||
-        encodedPath.length <= requiredPrefix.length) {
+        (components.port != nil && components.port.integerValue != 443) ||
+        [encodedPath containsString:@".."] ||
+        [encodedPath containsString:@"%2e%2e"]) {
+        return @"";
+    }
+    BOOL matchedPrefix = NO;
+    for (NSString *requiredPrefix in allowedPrefixes) {
+        if ([encodedPath hasPrefix:requiredPrefix] &&
+            encodedPath.length > requiredPrefix.length) {
+            matchedPrefix = YES;
+            break;
+        }
+    }
+    if (!matchedPrefix) {
         return @"";
     }
 
@@ -72,6 +85,32 @@ static NSString *PPHomeCanonicalMainCategoryImageURL(NSString *rawURL) {
         }
     }
     return hasMediaQuery && hasDownloadToken ? trimmed : @"";
+}
+
+static NSString *PPHomeCanonicalMainCategoryImageURL(NSString *rawURL) {
+    return PPHomeCanonicalStorageImageURL(rawURL, @[
+        @"/v0/b/pure-pets-49199.firebasestorage.app/o/appdata%2fportraits%2f",
+        @"/v0/b/pure-pets-49199.firebasestorage.app/o/appdata%2fmain%20pets%20categories%2f",
+        @"/v0/b/pure-pets-49199.firebasestorage.app/o/appdata%2fmaincategories%2f",
+        @"/v0/b/pure-pets-49199.firebasestorage.app/o/categories%2f",
+        @"/v0/b/pure-pets-49199.appspot.com/o/appdata%2fportraits%2f",
+        @"/v0/b/pure-pets-49199.appspot.com/o/appdata%2fmain%20pets%20categories%2f",
+        @"/v0/b/pure-pets-49199.appspot.com/o/appdata%2fmaincategories%2f",
+        @"/v0/b/pure-pets-49199.appspot.com/o/categories%2f"
+    ]);
+}
+
+static NSString *PPHomeCanonicalCategoryIconURL(NSString *rawURL) {
+    return PPHomeCanonicalStorageImageURL(rawURL, @[
+        @"/v0/b/pure-pets-49199.firebasestorage.app/o/appdata%2fportraits%2f",
+        @"/v0/b/pure-pets-49199.firebasestorage.app/o/appdata%2fmain%20pets%20categories%2f",
+        @"/v0/b/pure-pets-49199.firebasestorage.app/o/appdata%2fmaincategories%2f",
+        @"/v0/b/pure-pets-49199.firebasestorage.app/o/categories%2f",
+        @"/v0/b/pure-pets-49199.appspot.com/o/appdata%2fportraits%2f",
+        @"/v0/b/pure-pets-49199.appspot.com/o/appdata%2fmain%20pets%20categories%2f",
+        @"/v0/b/pure-pets-49199.appspot.com/o/appdata%2fmaincategories%2f",
+        @"/v0/b/pure-pets-49199.appspot.com/o/categories%2f"
+    ]);
 }
 
 @interface PPHomeHeroAnimationView ()
@@ -2620,12 +2659,15 @@ didChangeAuthorizationStatus:(CLAuthorizationStatus)status
         PPHomeCanonicalMainCategoryImageURL(model.KindImageUrl);
     NSString *canonicalHeroImageURL =
         PPHomeCanonicalMainCategoryImageURL(model.HeroImageUrl);
+    NSString *canonicalCategoryIconURL =
+        PPHomeCanonicalCategoryIconURL(model.CategoryIconUrl);
     NSMutableDictionary<NSString *, id> *presentation = [@{
         @"id" : model.documentID ?: @"",
         @"numericID" : @(model.ID),
         @"title" : localizedName,
         @"imageURL" : canonicalImageURL,
         @"heroImageURL" : canonicalHeroImageURL,
+        @"categoryIconURL" : canonicalCategoryIconURL,
         @"accent" : accent,
         @"colorHex" : model.PetColor ?: @"",
     } mutableCopy];

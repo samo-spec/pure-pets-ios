@@ -256,6 +256,7 @@ struct PPAccessoryViewerSnapshot {
     let price: String
     let originalPrice: String
     let category: String
+    let petKind: MainKindsModel?
     let subcategory: String
     let accessoryCategory: String
     let type: String
@@ -293,6 +294,7 @@ struct PPAccessoryViewerSnapshot {
             PPAccessoryViewerLegacyBridge.formattedOriginalPrice(
                 for: accessory
             )
+        petKind = PPAccessoryViewerLegacyBridge.petCheckKind(for: accessory)
         category =
             PPAccessoryViewerLegacyBridge.categoryName(for: accessory)
         subcategory =
@@ -328,6 +330,57 @@ struct PPAccessoryViewerSnapshot {
         showsCart =
             PPAccessoryViewerLegacyBridge.shouldShowCart(for: accessory)
         media = PPAccessoryViewerMediaItem.items(from: accessory)
+    }
+
+    var displayTitle: String {
+        title.isEmpty ? PPAccessoryViewerL10n.text("accessory_view_product_fallback") : title
+    }
+
+    // A seller's category is a prompt for a question, never evidence of fit.
+    var petCheckQuestion: String {
+        let name: String? = petKind?.kindName
+        guard let name, !name.isEmpty else { return PPAccessoryViewerL10n.text("pet_check_generic") }
+        return PPAccessoryViewerL10n.formatted("pet_check_species", PPAccessoryViewerL10n.isolated(name))
+    }
+
+    var petCheckAsset: String? {
+        guard let petKind else { return nil }
+        let english: String? = petKind.kindNameEn
+        let arabic: String? = petKind.kindNameAr
+        let key = (english ?? "").lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        if ["rabbit", "rabbits", "bunny", "bunnies"].contains(key) ||
+            ["أرانب", "ارانب", "الأرانب", "الارانب", "أرنب", "ارنب"].contains(arabic ?? "") {
+            return "PetCheckRabbit"
+        }
+        // Use the app's category portraits when the catalog identifies one animal.
+        switch key {
+        case "cat", "cats": return "homeHeroCat"
+        case "dog", "dogs": return "homeHeroDog"
+        case "bird", "birds": return "homeHeroBird"
+        case "fish": return "homeHeroFish"
+        case "falcon", "falcons": return "homeHeroFalcon"
+        case "horse", "horses": return "homeHeroHorse"
+        case "camel", "camels": return "homeHeroCamel"
+        case "turtle", "turtles": return "homeHeroTurtle"
+        case "hamster", "hamsters": return "homeHeroHamster"
+        case "sheep": return "homeHeroSheep"
+        case "gazelle", "gazelles": return "homeHeroGazelle"
+        case "monkey", "monkeys": return "homeHeroMonkey"
+        case "sugar glider", "sugar gliders": return "homeHeroSugarGlider"
+        default: return nil
+        }
+    }
+
+    var petCheckArtworkURL: String? {
+        guard let petKind else { return nil }
+        let urls: [String?] = [petKind.heroImageUrl, petKind.kindImageUrl]
+        return urls.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+    }
+
+    var comparisonAvailable: Bool {
+        media.contains { !$0.isVideo && $0.imageURL != nil } &&
+            media.contains { $0.isVideo && $0.videoURL != nil }
     }
 
     var hasDiscount: Bool {

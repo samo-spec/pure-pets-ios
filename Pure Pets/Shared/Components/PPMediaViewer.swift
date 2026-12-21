@@ -22,6 +22,7 @@ struct PPMediaItem: Identifiable, Equatable {
     let videoURL: String?
     let blurHash: String?
     let isVideo: Bool
+    var productPosterURL: String? = nil
 }
 
 // MARK: - Public Entry Point
@@ -117,6 +118,7 @@ private extension PPMediaViewer {
         {
             PPMediaViewerVideo(
                 url: url,
+                poster: item.productPosterURL,
                 isActive: index == selection,
                 onSingleTap: toggleChrome
             )
@@ -1293,13 +1295,15 @@ private final class PPMediaViewerZoomCanvasView: UIView {
 
 private struct PPMediaViewerVideo: View {
     let url: URL
+    let poster: String?
     let isActive: Bool
     let onSingleTap: () -> Void
 
     @StateObject private var model: PPMediaViewerVideoModel
 
-    init(url: URL, isActive: Bool, onSingleTap: @escaping () -> Void) {
+    init(url: URL, poster: String?, isActive: Bool, onSingleTap: @escaping () -> Void) {
         self.url = url
+        self.poster = poster
         self.isActive = isActive
         self.onSingleTap = onSingleTap
         _model = StateObject(
@@ -1317,6 +1321,16 @@ private struct PPMediaViewerVideo: View {
 
             switch model.state {
             case .loading:
+                if isActive, let poster, !poster.isEmpty {
+                    AppRemoteImage(urlString: poster, contentMode: .fit, showsRetryAction: false) {
+                        Color.clear
+                    } failurePlaceholder: {
+                        Color.clear
+                    }
+                    .overlay(Color.black.opacity(0.25))
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+                }
                 ProgressView()
                     .tint(.white)
                     .accessibilityLabel(
@@ -1647,7 +1661,8 @@ extension PPMediaItem {
             imageURL: item.imageURL,
             videoURL: item.videoURL,
             blurHash: item.blurHash,
-            isVideo: item.isVideo
+            isVideo: item.isVideo,
+            productPosterURL: item.isVideo ? item.imageURL : nil
         )
     }
 

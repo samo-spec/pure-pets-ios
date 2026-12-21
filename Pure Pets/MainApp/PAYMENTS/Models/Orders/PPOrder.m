@@ -522,10 +522,42 @@ static BOOL PPOrderIsUncapturedQIBCheckoutCancellation(PPOrder *order)
     order.estimatedDeliveryAt = [self parseDateFromValue:data[@"estimatedDeliveryAt"]];
 
     order.deliveryStatus = PPOrderTrimmedString(data[@"deliveryStatus"]);
-    order.deliveryUserId = PPOrderTrimmedString(data[@"deliveryUserId"] ?: data[@"deliveryUid"]);
+    order.deliveryUserId = PPOrderTrimmedString(data[@"deliveryUserId"] ?: data[@"deliveryAssignedDriverUid"] ?: data[@"assignedDriverUid"] ?: data[@"deliveryUid"]);
     order.deliveryOtp = PPOrderTrimmedString(data[@"deliveryOtp"] ?: data[@"customerOtp"] ?: data[@"expectedOtp"] ?: data[@"otp"]);
     order.deliveryDriverName = PPOrderTrimmedString(data[@"deliveryDriverName"] ?: data[@"deliveryUserName"] ?: data[@"driverName"] ?: data[@"courierName"]);
     order.deliveryDriverPhone = PPOrderTrimmedString(data[@"deliveryDriverPhone"] ?: data[@"deliveryUserPhone"] ?: data[@"driverPhone"] ?: data[@"courierPhone"]);
+    NSString *rawDriverAvatarURL = PPOrderTrimmedString(
+        data[@"deliveryDriverAvatarURL"]
+            ?: data[@"deliveryDriverPhotoURL"]
+            ?: data[@"deliveryUserPhotoURL"]
+            ?: data[@"deliveryDriverPhoto"]
+            ?: data[@"deliveryUserImageUrl"]
+            ?: data[@"driverPhotoURL"]
+            ?: data[@"driverAvatarURL"]
+    );
+    NSURL *parsedDriverAvatarURL = rawDriverAvatarURL.length > 0 ? [NSURL URLWithString:rawDriverAvatarURL] : nil;
+    NSString *driverAvatarScheme = parsedDriverAvatarURL.scheme.lowercaseString;
+    if ([driverAvatarScheme isEqualToString:@"https"] || [driverAvatarScheme isEqualToString:@"http"]) {
+        order.deliveryDriverAvatarURL = rawDriverAvatarURL;
+    }
+    if ((order.deliveryUserId.length == 0 || order.deliveryDriverName.length == 0 || order.deliveryDriverPhone.length == 0) &&
+        [data[@"deliveryAssignmentsByFulfillment"] isKindOfClass:NSDictionary.class]) {
+        NSDictionary *assignments = data[@"deliveryAssignmentsByFulfillment"];
+        if (assignments.count == 1) {
+            id entry = assignments.allValues.firstObject;
+            if ([entry isKindOfClass:NSDictionary.class]) {
+                if (order.deliveryUserId.length == 0) {
+                    order.deliveryUserId = PPOrderTrimmedString(entry[@"deliveryUserId"] ?: entry[@"assignedDriverUid"]);
+                }
+                if (order.deliveryDriverName.length == 0) {
+                    order.deliveryDriverName = PPOrderTrimmedString(entry[@"deliveryUserName"] ?: entry[@"deliveryDriverName"] ?: entry[@"assignedDriverName"]);
+                }
+                if (order.deliveryDriverPhone.length == 0) {
+                    order.deliveryDriverPhone = PPOrderTrimmedString(entry[@"deliveryUserPhone"] ?: entry[@"deliveryDriverPhone"]);
+                }
+            }
+        }
+    }
     order.deliveryCompanyName = PPOrderTrimmedString(data[@"deliveryCompanyName"] ?: data[@"companyName"] ?: data[@"carrierName"]);
     NSLog(@"PPLAB PPOrder parse start | orderId=%@ rawStatus=%@ deliveryStatus=%@ fulfillmentVersion=%@",
           order.orderId ?: @"",
@@ -607,6 +639,7 @@ static BOOL PPOrderIsUncapturedQIBCheckoutCancellation(PPOrder *order)
     if (self.deliveryOtp.length > 0) dict[@"deliveryOtp"] = self.deliveryOtp;
     if (self.deliveryDriverName.length > 0) dict[@"deliveryDriverName"] = self.deliveryDriverName;
     if (self.deliveryDriverPhone.length > 0) dict[@"deliveryDriverPhone"] = self.deliveryDriverPhone;
+    if (self.deliveryDriverAvatarURL.length > 0) dict[@"deliveryDriverAvatarURL"] = self.deliveryDriverAvatarURL;
     if (self.deliveryCompanyName.length > 0) dict[@"deliveryCompanyName"] = self.deliveryCompanyName;
 
     return dict.copy;

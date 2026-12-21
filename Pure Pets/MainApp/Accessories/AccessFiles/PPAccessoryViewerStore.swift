@@ -11,6 +11,7 @@ final class PPAccessoryViewerStore: ObservableObject {
     @Published private(set) var phase: PPAccessoryViewerScreenPhase = .loading
     @Published private(set) var snapshot: PPAccessoryViewerSnapshot?
     @Published private(set) var hostTransitionDidComplete = false
+    @Published private(set) var hasLoadedInitialState = false
     @Published private(set) var ownerPhase: PPAccessoryViewerSectionPhase = .idle
     @Published private(set) var owner: PPAccessoryViewerOwner?
     @Published private(set) var suggestionsPhase:
@@ -62,6 +63,7 @@ final class PPAccessoryViewerStore: ObservableObject {
     private var variantRequestID = UUID()
     private var familyRequestID = UUID()
     private var liveRequestID = UUID()
+    private var sellerRequestID = UUID()
     private var favoriteRequestID = UUID()
     private var resolvedFamilyID: String?
     private let contentScope: ContentScope
@@ -69,7 +71,6 @@ final class PPAccessoryViewerStore: ObservableObject {
 
     private var accessory: PetAccessory?
     private weak var presenter: UIViewController?
-    private var didLoad = false
     private var didStartSupplementaryLoads = false
     private var successResetTask: Task<Void, Never>?
     private var checkoutTask: Task<Void, Never>?
@@ -171,17 +172,16 @@ final class PPAccessoryViewerStore: ObservableObject {
     func markHostTransitionDidComplete() {
         guard !hostTransitionDidComplete else { return }
         hostTransitionDidComplete = true
-        if didLoad {
+        if hasLoadedInitialState {
             startSupplementaryLoadsIfNeeded()
         }
     }
 
     func load() async {
-        guard !didLoad else {
+        guard !hasLoadedInitialState else {
             refreshCartState()
             return
         }
-        didLoad = true
 
         guard let accessory else {
             phase = .failed(
@@ -197,6 +197,7 @@ final class PPAccessoryViewerStore: ObservableObject {
             phase = .loaded
         }
         refreshCartState()
+        hasLoadedInitialState = true
 
         // Do not start Firebase reads/listeners or image prefetch while UIKit is
         // animating the product-detail push. Quick-add is a sheet owned by SwiftUI
@@ -861,7 +862,7 @@ final class PPAccessoryViewerStore: ObservableObject {
 
     func resume() {
         refreshAccentColor()
-        guard didLoad else { return }
+        guard hasLoadedInitialState else { return }
 
         if !didStartSupplementaryLoads {
             guard contentScope == .quickAdd || hostTransitionDidComplete else {
@@ -1061,6 +1062,49 @@ final class PPAccessoryViewerStore: ObservableObject {
         )
     }
 
+    // Official listings use the canonical support composer. Third-party
+    // inquiries stay subject to the existing seller chat restrictions.
+    var canPreparePetInquiry: Bool {
+        guard let snapshot, !snapshot.isOwnItem, !snapshot.isDeleted, !snapshot.isBlocked,
+              !snapshot.isDisabled, switchingVariantProductId == nil,
+              ownerPhase == .loaded, let owner, !owner.user.id.isEmpty,
+              owner.user.id == snapshot.accessory.ownerID,
+              owner.user.id != PPAccessoryViewerLegacyBridge.currentUserID() else { return false }
+        return canAskSeller ||
+            PPAccessoryViewerLegacyBridge.officialMarketplaceName(forUserID: owner.user.id) != nil
+    }
+
+    func defaultPetInquiry(for item: PPAccessoryViewerSnapshot) -> String {
+        var product = item.displayTitle
+        if let currentVariant, hasResolvedVariantOptions {
+            let options = optionSummary(for: currentVariant)
+            if !options.isEmpty && options != product { product += " (\(options))" }
+        }
+        var question = PPAccessoryViewerL10n.formatted(
+            "pet_check_inquiry", PPAccessoryViewerL10n.isolated(product), item.petCheckQuestion
+        )
+        if item.comparisonAvailable {
+            question += " " + PPAccessoryViewerL10n.text("pet_check_inquiry_media")
+        }
+        return question
+    }
+
+    func continuePetInquiry(_ text: String, productID: String, sellerID: String, accountID: String?) {
+        let draft = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !draft.isEmpty, draft.utf16.count <= 4000,
+              accountID == PPAccessoryViewerLegacyBridge.currentUserID(),
+              canPreparePetInquiry, let owner, owner.user.id == sellerID,
+              let accessory, accessory.accessoryID == productID,
+              let presenter, presenter.viewIfLoaded?.window != nil else { return }
+        guard PPAccessoryViewerLegacyBridge.isSignedIn() else {
+            PPAccessoryViewerLegacyBridge.presentSignIn(from: presenter) { _ in }
+            return
+        }
+        PPAccessoryViewerLegacyBridge.chat(
+            owner: owner.user, accessory: accessory, inquiryDraft: draft, from: presenter
+        )
+    }
+
     func chatWithOwner() {
         guard let accessory,
               let owner,
@@ -1080,12 +1124,17 @@ final class PPAccessoryViewerStore: ObservableObject {
     private func loadOwner() {
         guard contentScope == .productDetail else { return }
         guard let accessory else { return }
+        let requestID = UUID()
+        sellerRequestID = requestID
+        let sellerID = accessory.ownerID
+        owner = nil
         ownerPhase = .loading
         PPAccessoryViewerLegacyBridge.fetchOwner(
             for: accessory
         ) { [weak self] user, error in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, self.sellerRequestID == requestID,
+                      self.accessory?.ownerID == sellerID else { return }
                 if let user {
                     let baseAvatarURL =
                         PPAccessoryViewerLegacyBridge.avatarURL(for: user) ??
@@ -1710,8 +1759,13 @@ final class PPAccessoryViewerStore: ObservableObject {
                     let nextSnapshot = PPAccessoryViewerSnapshot(
                         accessory: updatedAccessory
                     )
+                    let sellerChanged = self.accessory?.ownerID != updatedAccessory.ownerID
                     self.accessory = updatedAccessory
                     self.snapshot = nextSnapshot
+                    if sellerChanged {
+                        self.loadOwner()
+                        self.loadSuggestions()
+                    }
                     self.refreshAccentColor()
                     self.livePhase = nextSnapshot.isUnavailable
                         ? .deleted

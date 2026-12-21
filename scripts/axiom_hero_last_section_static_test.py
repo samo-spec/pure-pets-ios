@@ -50,7 +50,7 @@ def _extract_hex(block: str, name: str) -> str:
 
 
 class AxiomHeroLastSectionTests(unittest.TestCase):
-    def test_only_expanded_links_use_local_outline_symbols(self):
+    def test_compact_and_expanded_links_use_local_outline_symbols(self):
         for asset, intent, box, side in (
             ("homeQuickStoresLine", "template", 24, 24),
             ("homeQuickServicesLine", "template", 24, 24),
@@ -66,8 +66,17 @@ class AxiomHeroLastSectionTests(unittest.TestCase):
             self.assertEqual((svg.attrib["width"], svg.attrib["height"]), (str(side), str(side)))
         self.assertNotIn('Image(decorative: "homeQuickStores")', RAIL)
         compact = RAIL.split("if expanded {", 2)[2].split("} else {", 1)[1].split(".buttonStyle(", 1)[0]
-        self.assertNotIn("quickActionGlyph", compact)
-        self.assertIn("quickActionArrow(size: 12, color: accent)", compact)
+        self.assertIn("Image(decorative: quickActionGlyph(action))", compact)
+        self.assertIn(".frame(width: 20, height: 20)", compact)
+        self.assertIn(".renderingMode(.template)", compact)
+        self.assertIn("destinationName(action)", compact)
+        self.assertNotIn("quickActionArrow(", compact)
+        guest = RAIL.split("} else if !signedIn {", 1)[1].split("} else {", 1)[0]
+        self.assertIn("VStack(spacing: PPSpace.xs)", guest)
+        self.assertIn(".frame(width: 22, height: 22)", guest)
+        self.assertIn("destinationName(action)", guest)
+        self.assertIn("minHeight: 64", guest)
+        self.assertEqual(RAIL.count("Image(decorative: quickActionGlyph(action))"), 3)
         self.assertIn('case .careDirectory: return "homeQuickCareLine"', RAIL)
         self.assertIn('case .services: return "homeQuickServicesLine"', RAIL)
         self.assertNotIn(".renderingMode(.original)", RAIL)

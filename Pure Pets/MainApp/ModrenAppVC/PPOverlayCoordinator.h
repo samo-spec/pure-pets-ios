@@ -57,6 +57,11 @@ NS_ASSUME_NONNULL_BEGIN
          accessoryContext:(nullable PetAccessory *)accessory
                    fromVC:(UIViewController *)vc
                  animated:(BOOL)animated;
++ (BOOL)pp_openChatThread:(ChatThreadModel *)thread
+         accessoryContext:(nullable PetAccessory *)accessory
+             inquiryDraft:(nullable NSString *)draft
+                   fromVC:(UIViewController *)vc
+                 animated:(BOOL)animated;
 + (void)pp_openDetailForObject:(id)object
                         fromVC:(UIViewController *)vc
                     routingNav:(nullable PPNavigationController *)routingNav;

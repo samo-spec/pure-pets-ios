@@ -7,6 +7,12 @@ ROOT = Path(__file__).resolve().parents[1]
 ACCESS = ROOT / "Pure Pets/MainApp/Accessories/AccessFiles"
 SCREEN = (ACCESS / "PPAccessoryViewerScreen.swift").read_text()
 STORE = (ACCESS / "PPAccessoryViewerStore.swift").read_text()
+COMPONENTS = (ACCESS / "PPAccessoryViewerComponents.swift").read_text()
+LOADED = SCREEN.split("private func loaded(", 1)[1].split("private func presentPanel(", 1)[0]
+BAR = COMPONENTS.split("struct PPAccessoryViewerTopBar: View", 1)[1].split("struct PPAccessoryViewerNavBarSmartPill", 1)[0]
+ASK = COMPONENTS.split("struct PPAccessoryPetFitCard: View", 1)[1].split("struct PPAccessoryPetCheckDetails", 1)[0]
+DETAILS = COMPONENTS.split("struct PPAccessoryPetCheckDetails: View", 1)[1].split("private extension PPAccessoryViewerDetailTone", 1)[0]
+DOCK = COMPONENTS.split("private struct PPAccessoryCommerceDock: View", 1)[1].split("private struct PPAccessoryPaymentOptions", 1)[0]
 HOST = (ACCESS / "PPAccessoryViewerHostingController.swift").read_text()
 LEGACY = (ACCESS / "AccessViewerVC.m").read_text()
 BRIDGE = (ACCESS / "PPAccessoryViewerLegacyBridge.m").read_text()
@@ -34,11 +40,19 @@ check(
     and "[self.swiftUIViewerController hostTransitionDidComplete];" in LEGACY,
 )
 check(
-    "Loading skeleton remains visible until the UIKit transition completes",
-    "if !hasEntered &&" in SCREEN
-    and "store.hostTransitionDidComplete || scenePhase != .active" in SCREEN
-    and "loadingState(proxy: proxy)" in SCREEN
-    and "visiblePhaseIdentity" in SCREEN,
+    "Local cart projection, not scene activation or a delayed task, resolves the loading bar",
+    "if store.hasLoadedInitialState {" in LOADED
+    and "PPAccessoryPersistentDecisionBarLoading(" in LOADED
+    and "PPAccessoryPersistentDecisionBar(" in LOADED
+    and "@Published private(set) var hasLoadedInitialState = false" in STORE
+    and "refreshCartState()\n        hasLoadedInitialState = true" in STORE
+    and "scenePhase" not in SCREEN and "entranceReady" not in SCREEN,
+)
+check(
+    "Expensive media and supplementary reads remain deferred to the UIKit push",
+    "mediaLoadingEnabled: store.shouldLoadRemoteMedia" in LOADED
+    and "contentScope == .quickAdd || hostTransitionDidComplete" in STORE
+    and "guard !didStartSupplementaryLoads, let snapshot" in STORE,
 )
 check(
     "Loading, loaded and failure states use a bounded phase crossfade",
@@ -47,36 +61,60 @@ check(
     and "value: visiblePhaseIdentity" in SCREEN,
 )
 check(
-    "Entrance waits for both loaded data and host presentation completion",
-    "store.phase == .loaded &&" in SCREEN
-    and "store.hostTransitionDidComplete" in SCREEN
-    and ".task(id: entranceReady)" in SCREEN
-    and "await Task.yield()" in SCREEN
-    and "@Environment(\\.scenePhase) private var scenePhase" in SCREEN
-    and "scenePhase == .active" in SCREEN,
+    "Navigation and scrolling are never hidden or disabled by a presentation flag",
+    "PPAccessoryViewerTopBar(" in LOADED and "ScrollView {" in LOADED
+    and "hasEntered" not in SCREEN
+    and ".allowsHitTesting(" not in LOADED and ".accessibilityHidden(" not in LOADED
+    and ".disabled(" not in LOADED
+    and all(action in BAR for action in ("store.close", "store.toggleFavorite", "store.share"))
+    and BAR.count("width: 44, height: 44") >= 2,
 )
 check(
-    "A single entrance state replaces the four independent spring flags",
-    "@State private var hasEntered = false" in SCREEN
-    and all(token not in SCREEN for token in (
-        "heroResolved", "identityResolved", "cardsResolved", "actionResolved"
-    )),
+    "The bottom controls occupy their own space without a full-screen hit layer",
+    "VStack(spacing: 0) {\n                ScrollViewReader" in LOADED
+    and ".frame(maxHeight: .infinity, alignment: .bottom)" not in LOADED
+    and "decisionBarHeight" not in SCREEN,
 )
 check(
-    "Entrance timing is short, ease-out and lightly staggered",
-    ".easeOut(duration: 0.28)" in SCREEN
-    and "entrance(delay: 0.04)" in SCREEN
-    and "entrance(delay: 0.08)" in SCREEN
-    and ".spring(response: 0.44" not in SCREEN
-    and ".spring(response: 0.50" not in SCREEN,
+    "Details, payments and seller each have an independent full-width button",
+    all(('open: $' + state) in DETAILS and ('if ' + state + ' {') in DETAILS
+        for state in ("expanded", "showsPayment", "showsSeller"))
+    and "open.wrappedValue.toggle()" in DETAILS
+    and ".frame(maxWidth: .infinity, minHeight: 64" in DETAILS
+    and ".contentShape(Rectangle())" in DETAILS
+    and ".accessibilityValue(" in DETAILS and ".id(snapshot.id)" in LOADED
+    and "PPAccessoryPaymentOptions(" in DETAILS and "PPAccessoryDetailRail(" in DETAILS,
 )
 check(
-    "Hidden scroll, chrome and purchase actions cannot receive taps",
-    SCREEN.count(".allowsHitTesting(hasEntered)") >= 3,
+    "Expanding near the dock brings the section into view without scrolling on collapse",
+    ".id(key)" in DETAILS and "guard isOpen else { return }" in DETAILS
+    and "row.bounds(of: .scrollView)" in DETAILS and "revealSection(key)" in DETAILS
+    and "scrollProxy.scrollTo(section, anchor: .center)" in LOADED,
 )
 check(
-    "Reduce Motion removes phase and entrance interpolation",
-    SCREEN.count("reduceMotion ? nil : PPAccessoryViewerMotion") >= 5,
+    "Pet artwork has a separate column, a wrapping layout and a non-interactive fallback",
+    "HStack(alignment: .bottom" in ASK
+    and "width: portraitSide, height: portraitSide" in ASK
+    and "ViewThatFits(in: .horizontal)" in ASK
+    and ".overlay(alignment: .bottomLeading)" not in ASK
+    and ".offset(" not in ASK and ".allowsHitTesting(false)" in ASK
+    and "store.canPreparePetInquiry" in ASK and "pp.petCheck.ask" in ASK
+    and "layoutDirection == .rightToLeft" in ASK and "isAccessibilitySize" in ASK,
+)
+check(
+    "Interrupted cart feedback clears local progress and retains store validation",
+    "commitTask?.cancel()" in DOCK.split(".onDisappear", 1)[1].split("private var rail", 1)[0]
+    and "commitPhase = .idle" in DOCK.split(".onDisappear", 1)[1].split("private var rail", 1)[0]
+    and all(gate in DOCK for gate in ("store.cartPhase != .processing", "!store.isCheckoutProcessing",
+        "store.remainingStock > 0", "store.hasResolvedVariantOptions", "store.checkoutPreviewCanCommit",
+        "store.isPurchaseDataCurrent", "!snapshot.isUnavailable")),
+)
+check(
+    "Entrance affects only visual properties, with Reduce Motion support",
+    "store.hostTransitionDidComplete || reduceMotion" in LOADED
+    and "reduceMotion ? nil : PPAccessoryViewerMotion.phaseTransition" in SCREEN
+    and "reduceMotion ? nil : PPAccessoryViewerMotion.entrance" in LOADED
+    and "Task.yield()" not in SCREEN,
 )
 check(
     "Existing UIKit push navigation remains the route owner",

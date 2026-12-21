@@ -39,6 +39,7 @@ struct PPOrderLivingHandoffRail: View {
     struct JourneyStep: Identifiable, Hashable {
         let key: String
         let symbol: String
+        let titleKey: String
         let fallbackTitle: String
 
         var id: String { key }
@@ -62,11 +63,11 @@ struct PPOrderLivingHandoffRail: View {
 
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
     @State private var canonicalVisible = false
+    @State private var canonicalApplicationActive = false
     @State private var companionVisible = false
     @State private var companionApplicationActive = false
     @Environment(\.colorScheme) private var colorScheme
@@ -105,36 +106,43 @@ struct PPOrderLivingHandoffRail: View {
         .init(
             key: "pending",
             symbol: "bag.badge.plus",
+            titleKey: "order_placed_title",
             fallbackTitle: "Order placed"
         ),
         .init(
             key: "preparing_for_shipment",
             symbol: "shippingbox",
+            titleKey: "Preparing for Shipment",
             fallbackTitle: "Preparing"
         ),
         .init(
             key: "ready_for_delivery",
             symbol: "shippingbox.fill",
+            titleKey: "Ready for Delivery",
             fallbackTitle: "Ready"
         ),
         .init(
             key: "delivery_partner_assigned",
             symbol: "person.crop.circle.badge.checkmark",
+            titleKey: "Delivery Partner Assigned",
             fallbackTitle: "Partner assigned"
         ),
         .init(
             key: "on_the_way",
             symbol: "location.fill",
+            titleKey: "On the Way",
             fallbackTitle: "On the way"
         ),
         .init(
             key: "delivered",
             symbol: "house.fill",
+            titleKey: "Delivered",
             fallbackTitle: "Delivered"
         ),
         .init(
             key: "completed",
             symbol: "checkmark.seal.fill",
+            titleKey: "Completed",
             fallbackTitle: "Completed"
         )
     ]
@@ -149,12 +157,26 @@ struct PPOrderLivingHandoffRail: View {
 
     private var normalizedStatusKey: String { Self.normalizedKey(statusKey) }
 
-    /// The Home button reads the same canonical position as the visual rail.
-    static func stageDescription(for statusKey: String) -> String? {
+    /// One status lookup for Home's spoken step, circular indicator and expanded list.
+    /// A payment or delivery exception has no position on the standard journey.
+    struct CompanionJourney {
+        let steps: [JourneyStep]
+        let current: Int
+
+        var stage: String {
+            let format = Language.get("home_living_order_stage_format", alter: "Step %1$d of %2$d") ?? "Step %1$d of %2$d"
+            return String(format: format, current + 1, steps.count)
+        }
+    }
+
+    static func companionJourney(for statusKey: String) -> CompanionJourney? {
         let key = normalizedKey(statusKey)
         guard let index = journeySteps.firstIndex(where: { $0.key == key }) else { return nil }
-        let format = Language.get("home_living_order_stage_format", alter: "Step %1$d of %2$d") ?? "Step %1$d of %2$d"
-        return String(format: format, index + 1, journeySteps.count)
+        return CompanionJourney(steps: journeySteps, current: index)
+    }
+
+    static func stageDescription(for statusKey: String) -> String? {
+        companionJourney(for: statusKey)?.stage
     }
 
     private var currentIndex: Int? {
@@ -196,6 +218,13 @@ struct PPOrderLivingHandoffRail: View {
                 }
             } else if let currentIndex {
                 visibleCanonicalRail(currentIndex)
+                    .onAppear { canonicalApplicationActive = UIApplication.shared.applicationState == .active }
+                    .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                        canonicalApplicationActive = true
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+                        canonicalApplicationActive = false
+                    }
             } else {
                 exceptionRail
             }
@@ -385,7 +414,7 @@ struct PPOrderLivingHandoffRail: View {
 
     private var canonicalMotionAllowed: Bool {
         animatesContinuously && canonicalVisible && !reduceMotion &&
-            !voiceOverEnabled && !switchControlEnabled && scenePhase == .active
+            !voiceOverEnabled && !switchControlEnabled && canonicalApplicationActive
     }
 
     /// Seven authoritative handoffs, fixed spatial addresses. Only the

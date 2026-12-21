@@ -185,6 +185,16 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         configure(with: thread, petAdContext: nil, accessoryContext: accessoryContext)
     }
 
+    /// A product inquiry is an unsent composer draft, never a send request.
+    @objc(configureWithChatThread:accessoryContext:inquiryDraft:)
+    public func configure(with thread: ChatThreadModel, accessoryContext: PetAccessory, inquiryDraft: String) {
+        guard !ChatThreadModel.isSupportThread(thread) else {
+            configure(with: thread, supportInquiryDraft: inquiryDraft)
+            return
+        }
+        configure(with: thread, petAdContext: nil, accessoryContext: accessoryContext, productInquiryDraft: inquiryDraft)
+    }
+
     @objc(configureWithChatThread:supportInquiryDraft:)
     public func configure(with thread: ChatThreadModel, supportInquiryDraft: String?) {
         configure(
@@ -199,7 +209,8 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         with thread: ChatThreadModel,
         petAdContext: PetAd?,
         accessoryContext: PetAccessory?,
-        supportInquiryDraft: String? = nil
+        supportInquiryDraft: String? = nil,
+        productInquiryDraft: String? = nil
     ) {
         onMain { [weak self] in
             guard let self = self else { return }
@@ -235,6 +246,15 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
                 self.screenState.pendingAttachedOrderCard = nil
             }
 
+            if !isSupport, let accessoryContext, !accessoryContext.accessoryID.isEmpty,
+               let draft = productInquiryDraft?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !draft.isEmpty, draft.utf16.count <= 4000 {
+                let composer = self.screenState.composerState
+                if composer.message.isEmpty, !composer.hasReply, !composer.thinking,
+                   self.screenState.composerReplyMessageID == nil {
+                    composer.message = draft
+                }
+            }
             if let supportInquiryDraft {
                 self.prepareSupportOrderInquiry(
                     supportInquiryDraft,

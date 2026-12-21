@@ -1840,6 +1840,9 @@
 "order_courier_info_eyebrow" = "DELIVERY TEAM";
 "order_courier_info_title" = "Assigned Courier";
 "order_courier_call_action" = "Call Courier";
+"order_courier_whatsapp_action" = "WhatsApp Courier";
+"order_courier_chat_action" = "Chat with Courier";
+"order_courier_whatsapp_prefill" = "Hi, regarding order #%@";
 "order_courier_company_prefix" = "Carrier";
 
 "empty_cart_title" = "Your cart is empty";
@@ -2407,6 +2410,13 @@
 "order_requests_empty_subtitle" = "Any return, refund, replacement, or complaint you submit will appear here.";
 "order_tracking_title" = "Order timeline";
 "order_tracking_illustrative_route" = "Illustrative route";
+"order_timeline_map_destination_title" = "Delivery destination";
+"order_timeline_map_accessibility_label" = "Map showing the saved delivery destination";
+"order_timeline_map_interaction_hint" = "Expand the map to pan and zoom. Use Recenter to return to the delivery address.";
+"order_timeline_map_recenter" = "Recenter map";
+"order_timeline_map_recenter_hint" = "Return to the saved delivery destination.";
+"order_timeline_map_unavailable" = "A map is not available because this order has no verified delivery coordinates.";
+"order_timeline_map_load_failed" = "The map could not load. Check your connection and try again.";
 "order_tracking_updates" = "Order updates";
 "order_tracking_earlier" = "Earlier updates";
 "order_tracking_empty" = "No tracking updates yet";
@@ -7309,3 +7319,33 @@
 "ppsvc_specialty_taxi" = "Pet Taxi & Transport";
 "ppsvc_specialty_nutrition" = "Diet & Nutrition";
 "ppsvc_photo_index" = "%1$@ of %2$@";
+
+/* Pet Check – product details */
+"pet_check_cart_review" = "Review the quantity, delivery and payment in your cart.";
+"pet_check_close" = "Close";
+"pet_check_compare" = "Compare video";
+"pet_check_compare_note" = "Check the color and model in both. If they look different, ask the seller which one you’ll receive.";
+"pet_check_compare_title" = "Which one will arrive?";
+"pet_check_continue" = "Continue in chat";
+"pet_check_details" = "Product details";
+"pet_check_done" = "Done";
+"pet_check_draft" = "Message draft";
+"pet_check_edit" = "Edit";
+"pet_check_generic" = "Suitable for your pet?";
+"pet_check_inquiry" = "Hi, I’m interested in “%1$@”. %2$@";
+"pet_check_inquiry_media" = "Can you confirm which color and model I’ll receive based on the photo and video?";
+"pet_check_media" = "Photo and video";
+"pet_check_payment" = "Payment and delivery";
+"pet_check_photo" = "Product photo";
+"pet_check_spec_note" = "This is how the seller classified this item.";
+"pet_check_size_note" = "Ask the seller to confirm the measurements you need before ordering.";
+"pet_check_expiry_note" = "Confirm the expiry date on the package you’ll receive.";
+"pet_check_stock_note" = "Stock can change before checkout.";
+"pet_check_location_note" = "This is the listing location. Delivery depends on your address.";
+"pet_check_condition_note" = "The seller supplied this condition. Check the photos and ask about any wear.";
+"pet_check_species" = "Is it suitable for %@?";
+"pet_check_subtotal" = "%1$@ × item · %2$@ before delivery";
+"pet_check_too_long" = "Shorten your message to 4,000 characters or fewer.";
+"pet_check_unconfirmed" = "Suitability isn’t confirmed.";
+"pet_check_unsent" = "You can edit this in chat before sending.";
+"pet_check_video" = "Seller video";

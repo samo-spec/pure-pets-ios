@@ -186,8 +186,9 @@ static NSString *PPMainKindOptionalString(id value) {
         self.KindImageNamed = dictionary[@"KindImageNamed"];
         self.KindIconName = dictionary[@"KindIconName"];
         self.KindImageFile = (self.KindImageNamed.length > 0) ? [UIImage imageNamed:self.KindImageNamed] : nil;
-        self.KindImageUrl = dictionary[@"KindImageUrl"];
+        self.KindImageUrl = PPMainKindOptionalString(dictionary[@"KindImageUrl"]);
         self.HeroImageUrl = PPMainKindOptionalString(dictionary[@"HeroImageUrl"]);
+        self.CategoryIconUrl = PPMainKindOptionalString(dictionary[@"CategoryIconUrl"]);
         self.SubKindsArray = [[NSMutableArray<SubKindModel *> alloc] init];
         NSMutableDictionary *dic =dictionary[@"SubKindsArray"];
 
@@ -213,8 +214,9 @@ static NSString *PPMainKindOptionalString(id value) {
         self.KindNameEn = snapshot.data[@"KindNameEn"];
         self.PetColor = snapshot.data[@"PetColor"];
         self.KindImageNamed = snapshot.data[@"KindImageNamed"];
-        self.KindImageUrl = snapshot.data[@"KindImageUrl"];
+        self.KindImageUrl = PPMainKindOptionalString(snapshot.data[@"KindImageUrl"]);
         self.HeroImageUrl = PPMainKindOptionalString(snapshot.data[@"HeroImageUrl"]);
+        self.CategoryIconUrl = PPMainKindOptionalString(snapshot.data[@"CategoryIconUrl"]);
         self.KindIconName = snapshot.data[@"KindIconName"];
         self.KindImageFile = (self.KindImageNamed.length > 0) ? [UIImage imageNamed:self.KindImageNamed] : nil;
         //NSLog(@"[ImageLoader] KindImageUrl %@", self.KindImageUrl);
@@ -250,8 +252,9 @@ static NSString *PPMainKindOptionalString(id value) {
         self.PetColor = data[@"PetColor"];
         self.KindImageNamed = data[@"KindImageNamed"];
         self.KindIconName = data[@"KindIconName"];
-        self.KindImageUrl = data[@"KindImageUrl"];
+        self.KindImageUrl = PPMainKindOptionalString(data[@"KindImageUrl"]);
         self.HeroImageUrl = PPMainKindOptionalString(data[@"HeroImageUrl"]);
+        self.CategoryIconUrl = PPMainKindOptionalString(data[@"CategoryIconUrl"]);
         self.KindImageFile = (self.KindImageNamed.length > 0) ? [UIImage imageNamed:self.KindImageNamed] : nil;
         //NSLog(@"[ImageLoader] KindImageUrl %@", self.KindImageUrl);
 
@@ -303,6 +306,7 @@ static NSString *PPMainKindOptionalString(id value) {
     dict[@"documentID"] = self.documentID ?: @"";
     dict[@"KindImageUrl"] = self.KindImageUrl ?: @"";
     dict[@"HeroImageUrl"] = self.HeroImageUrl ?: @"";
+    dict[@"CategoryIconUrl"] = self.CategoryIconUrl ?: @"";
     dict[@"LightenAmount"] = @(self.LightenAmount);
     dict[@"professionalAngle"] = @(self.professionalAngle);
     dict[@"is_visible_in_user_app"] = @(self.isVisibleInUserApp);

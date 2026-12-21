@@ -33,6 +33,7 @@ typedef NS_ENUM(NSInteger, PPOrderStatus) {
 @property (nonatomic, copy, nullable) NSString *deliveryOtp;
 @property (nonatomic, copy, nullable) NSString *deliveryDriverName;
 @property (nonatomic, copy, nullable) NSString *deliveryDriverPhone;
+@property (nonatomic, copy, nullable) NSString *deliveryDriverAvatarURL;
 @property (nonatomic, copy, nullable) NSString *deliveryCompanyName;
 
 @property (nonatomic, assign) double amount;

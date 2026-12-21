@@ -1,17 +1,6 @@
 import SwiftUI
 import UIKit
 
-private struct PPAccessoryDecisionBarHeightPreferenceKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-
-    static func reduce(
-        value: inout CGFloat,
-        nextValue: () -> CGFloat
-    ) {
-        value = max(value, nextValue())
-    }
-}
-
 private struct PPAccessoryWarningBannerHeightPreferenceKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
 
@@ -23,19 +12,28 @@ private struct PPAccessoryWarningBannerHeightPreferenceKey: PreferenceKey {
     }
 }
 
-
-
+private struct PPAccessoryInquiryScope: Equatable {
+    let productID: String
+    let sellerID: String
+    let accountID: String?
+}
 
 private enum PPAccessoryViewerMotion {
     static let phaseTransition = Animation.easeInOut(duration: 0.18)
+
+    static let entrance = Animation.easeOut(duration: 0.28)
 }
 
 @available(iOS 16.0, *)
 struct PPAccessoryViewerScreen: View {
     @StateObject var store: PPAccessoryViewerStore
 
+    @State private var inquiryPanel: PPAccessoryPetPanel?
+    @State private var draftText = ""
+    @State private var draftScope: PPAccessoryInquiryScope?
+    @State private var pendingInquiry: (panel: PPAccessoryPetPanel, text: String)?
+
     @State private var showsNavigationTitlePill = false
-    @State private var decisionBarHeight: CGFloat = 0
     @State private var warningBannerHeight: CGFloat = 0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -63,15 +61,11 @@ struct PPAccessoryViewerScreen: View {
             .ignoresSafeArea(.all, edges: .bottom)
             .tint(accentTheme.ink)
             .environment(\.ppAccessoryAccentTheme, accentTheme)
-        .environment(
-            \.layoutDirection,
-            PPAccessoryViewerLegacyBridge.isRTL()
-                ? .rightToLeft
-                : .leftToRight
-        )
-        .task {
-            await store.load()
-        }
+            .environment(
+                \.layoutDirection,
+                PPAccessoryViewerLegacyBridge.isRTL() ? .rightToLeft : .leftToRight
+            )
+            .task { await store.load() }
     }
 
     private var visiblePhaseIdentity: String {
@@ -85,7 +79,7 @@ struct PPAccessoryViewerScreen: View {
     private var screenBody: some View {
         GeometryReader { proxy in
             ZStack(alignment: .top) {
-                PPAccessoryBeachCanvas()
+                Color.ppForeground
 
                 phaseContent(proxy: proxy)
             }
@@ -140,156 +134,98 @@ struct PPAccessoryViewerScreen: View {
     ) -> some View {
         let contentWidth = min(proxy.size.width, 900)
         let compact = contentWidth < 700 || dynamicTypeSize.isAccessibilitySize
-        let horizontalPadding: CGFloat = compact ? 16 : 34
-        let heroHeight = compact
-            ? min(max(proxy.size.height * 0.42, 370), 460)
-            : min(max(contentWidth * 0.52, 420), 560)
+        let horizontalPadding: CGFloat = compact ? PPSpace.screenMargin : PPCorner.hero
+        let heroHeight = PPAccessoryPetCheckLayout.heroHeight(
+            width: contentWidth, height: proxy.size.height, compact: compact
+        )
         let topInset = topChromeInset(proxy)
-        let bottomInset = snapshot.showsCart ? PPSpace.base : bottomChromeInset(proxy)
-        let topBarHeight: CGFloat = topInset + (compact ? 56 : 64)
-        let titleRevealOffset: CGFloat = compact ? 14 : 22
+        let bottomInset = bottomChromeInset(proxy)
+        let titleRevealOffset = heroHeight - topInset + PPSpace.lg
         let clearance = warningClearance(compact: compact)
-        let usesRecoveryDock =
-            !snapshot.isAvailableForPurchase ||
-            store.livePhase != .current ||
-            store.checkoutPhase == .routeFailed
-        let decisionBarClearance: CGFloat = {
-            if dynamicTypeSize.isAccessibilitySize {
-                if snapshot.showsCart {
-                    return usesRecoveryDock ? 240 : 220
-                }
-                return 160
-            }
-            if snapshot.showsCart {
-                if usesRecoveryDock {
-                    return compact ? 170 : 150
-                }
-                return compact ? 164 : 148
-            }
-            return 120
-        }()
-        let resolvedDecisionBarClearance: CGFloat = {
-            guard decisionBarHeight > 0, decisionBarHeight < 720 else {
-                return decisionBarClearance + bottomInset
-            }
-            return decisionBarHeight + PPSpace.base
-        }()
 
+        // UIKit owns the push. Its completion only animates the product and
+        // starts remote work. Neither scene activation nor a delayed animation
+        // may hide navigation or keep the loaded product from receiving taps.
         return ZStack(alignment: .top) {
-            ScrollViewReader { scrollProxy in
-                ScrollView {
-                    PPAccessoryViewerScrollOffsetReader()
-
-                    VStack(spacing: compact ? 14 : 22) {
-                        PPAccessoryShorelineGallery(
-                            snapshot: snapshot,
-                            height: heroHeight,
-                            compact: compact,
-                            mediaLoadingEnabled: store.shouldLoadRemoteMedia,
-                            onShare: store.share
-                        )
-                        .padding(.horizontal, horizontalPadding)
-                        .padding(.top, topBarHeight + clearance)
-
-                        PPAccessoryProductIdentity(
-                            store: store,
-                            snapshot: snapshot,
-                            compact: compact
-                        )
-                        .padding(.horizontal, horizontalPadding)
-
-                        // Directly under identity, above every other card: choosing an
-                        // option changes which variant the whole screen describes, so it
-                        // must be read before price, fit or stock are trusted. It
-                        // self-hides for a standalone product.
-                        PPAccessoryVariantSelectorSection(
-                            store: store,
-                            snapshot: snapshot,
-                            compact: compact
-                        )
-                        .padding(.horizontal, horizontalPadding)
-
-                        PPAccessoryPetFitCard(snapshot: snapshot)
-                            .padding(.horizontal, horizontalPadding)
-
-                        PPAccessoryDecisionRibbon(
-                            store: store,
-                            snapshot: snapshot
-                        )
-                            .padding(.horizontal, horizontalPadding)
-
-                        VStack(spacing: compact ? 22 : 30) {
-                            PPAccessorySourceIsland(
-                                store: store,
-                                snapshot: snapshot
+            VStack(spacing: 0) {
+                ScrollViewReader { scrollProxy in
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            PPAccessoryShorelineGallery(
+                                snapshot: snapshot,
+                                height: heroHeight,
+                                mediaLoadingEnabled: store.shouldLoadRemoteMedia,
+                                onShare: store.share,
+                                onCompare: { presentPanel(for: snapshot, comparing: true, selected: $0) }
+                            )
+                            .padding(.top, clearance)
+                            .padding(.bottom, -PPAccessoryPetCheckLayout.overlap)
+                            .opacity(store.hostTransitionDidComplete || reduceMotion ? 1 : 0.82)
+                            .animation(
+                                reduceMotion ? nil : PPAccessoryViewerMotion.entrance,
+                                value: store.hostTransitionDidComplete
                             )
 
-                            PPAccessoryEditorialDescription(
-                                text: snapshot.description
-                            )
-
-                            PPAccessoryDetailRail(
-                                details: snapshot.details,
-                                compactColumns: compact,
-                                stockQuantity: snapshot.quantity
-                            )
-
-                            PPAccessorySuggestionShore(
-                                store: store,
-                                compact: compact,
+                            productSheet(
+                                snapshot, compact: compact, narrow: contentWidth < 390,
                                 horizontalPadding: horizontalPadding
-                            )
-                            .id("accessory-recommendations")
+                            ) { section in
+                                scrollProxy.scrollTo(section, anchor: .center)
+                            }
+                            .padding(.bottom, PPSpace.base)
                         }
-                        .padding(.horizontal, horizontalPadding)
-                        // Keep measured purchase-dock clearance outside the
-                        // entrance transaction so late geometry never animates layout.
-                        .padding(
-                            .bottom,
-                            resolvedDecisionBarClearance
+                        .frame(maxWidth: contentWidth)
+                        .frame(maxWidth: .infinity)
+                        .background(alignment: .top) { PPAccessoryViewerScrollOffsetReader() }
+                        .animation(
+                            reduceMotion
+                                ? nil
+                                : .spring(response: 0.32, dampingFraction: 0.88),
+                            value: clearance
                         )
                     }
-                    .frame(maxWidth: contentWidth)
-                    .frame(maxWidth: .infinity)
-                    .animation(
-                        reduceMotion
-                            ? nil
-                            : .spring(response: 0.32, dampingFraction: 0.88),
-                        value: clearance
+                    .coordinateSpace(
+                        name: PPAccessoryViewerScrollMetrics.coordinateSpace
                     )
+                    .onPreferenceChange(
+                        PPAccessoryViewerScrollOffsetPreferenceKey.self
+                    ) { scrollDistance in
+                        setNavigationTitlePillVisible(
+                            scrollDistance > titleRevealOffset
+                        )
+                    }
+                    .onChange(of: store.scrollToSuggestionsToken) { token in
+                        guard token > 0 else { return }
+                        withAnimation(
+                            reduceMotion
+                                ? nil
+                                : .easeInOut(duration: 0.38)
+                        ) {
+                            scrollProxy.scrollTo(
+                                "accessory-recommendations",
+                                anchor: .top
+                            )
+                        }
+                    }
                 }
-                .coordinateSpace(
-                    name: PPAccessoryViewerScrollMetrics.coordinateSpace
-                )
 
-                .onPreferenceChange(
-                    PPAccessoryViewerScrollOffsetPreferenceKey.self
-                ) { scrollDistance in
-                    setNavigationTitlePillVisible(
-                        scrollDistance > titleRevealOffset
+                // Use the bar's intrinsic height so expanded rows always scroll
+                // above the real controls, including at accessibility sizes.
+                if store.hasLoadedInitialState {
+                    PPAccessoryPersistentDecisionBar(
+                        store: store,
+                        snapshot: snapshot,
+                        compact: compact,
+                        bottomInset: bottomInset
                     )
-                }
-                .onChange(of: store.scrollToSuggestionsToken) { token in
-                    guard token > 0 else { return }
-                    withAnimation(
-                        reduceMotion
-                            ? nil
-                            : .easeInOut(duration: 0.38)
-                    ) {
-                        scrollProxy.scrollTo(
-                            "accessory-recommendations",
-                            anchor: .top
-                        )
-                    }
+                } else {
+                    PPAccessoryPersistentDecisionBarLoading(compact: compact, bottomInset: bottomInset)
                 }
             }
 
-            topFadeOverlay(proxy: proxy, clearance: clearance)
-
-            bottomFadeOverlay(
-                snapshot: snapshot,
-                bottomInset: bottomInset
-            )
+            if showsNavigationTitlePill || store.bannerMessage != nil {
+                topFadeOverlay(proxy: proxy, clearance: clearance)
+            }
 
             VStack(spacing: 8) {
                 PPAccessoryViewerTopBar(
@@ -323,7 +259,10 @@ struct PPAccessoryViewerScreen: View {
             .padding(.bottom, 6)
             .frame(maxWidth: contentWidth)
             .frame(maxWidth: .infinity)
-            .background(PPAccessorySubviewBackground.clear)
+            .background(showsNavigationTitlePill ? Color.ppForeground : Color.clear)
+            .overlay(alignment: .bottom) {
+                if showsNavigationTitlePill { Divider() }
+            }
             .animation(
                 reduceMotion
                     ? nil
@@ -331,35 +270,6 @@ struct PPAccessoryViewerScreen: View {
                 value: store.bannerMessage
             )
             .ignoresSafeArea(.container, edges: .top)
-
-            .zIndex(100)
-
-            PPAccessoryPersistentDecisionBar(
-                store: store,
-                snapshot: snapshot,
-                compact: compact,
-                bottomInset: bottomInset
-            )
-
-            .background {
-                GeometryReader { decisionProxy in
-                    Color.clear.preference(
-                        key: PPAccessoryDecisionBarHeightPreferenceKey.self,
-                        value: decisionProxy.size.height
-                    )
-                }
-            }
-            .frame(maxHeight: .infinity, alignment: .bottom)
-            .ignoresSafeArea(.container, edges: .bottom)
-            .onPreferenceChange(
-                PPAccessoryDecisionBarHeightPreferenceKey.self
-            ) { measuredHeight in
-                guard measuredHeight > 0, measuredHeight < 720 else { return }
-                guard abs(measuredHeight - decisionBarHeight) > 0.5 else {
-                    return
-                }
-                decisionBarHeight = measuredHeight
-            }
             .onPreferenceChange(
                 PPAccessoryWarningBannerHeightPreferenceKey.self
             ) { measuredHeight in
@@ -374,9 +284,18 @@ struct PPAccessoryViewerScreen: View {
                     warningBannerHeight = 0
                 }
             }
-
-            .zIndex(999)
+            .zIndex(100)
         }
+        .sheet(item: $inquiryPanel, onDismiss: finishInquiry) { panel in
+            PPAccessoryInquirySheet(
+                store: store, snapshot: snapshot, panel: panel, draft: $draftText
+            ) { text in
+                pendingInquiry = (panel, text)
+                inquiryPanel = nil
+            }
+        }
+        .onChange(of: snapshot.id) { _ in resetInquiry() }
+        .onChange(of: snapshot.accessory.ownerID) { _ in resetInquiry() }
         .coordinateSpace(name: "accessory-viewer-root")
         .ignoresSafeArea(.all, edges: [.top, .bottom])
         .onAppear {
@@ -390,8 +309,80 @@ struct PPAccessoryViewerScreen: View {
                 for: UIApplication.didBecomeActiveNotification
             )
         ) { _ in
+            if draftScope?.accountID != PPAccessoryViewerLegacyBridge.currentUserID() {
+                resetInquiry()
+            }
             store.resume()
         }
+    }
+
+    private func productSheet(
+        _ snapshot: PPAccessoryViewerSnapshot,
+        compact: Bool,
+        narrow: Bool,
+        horizontalPadding: CGFloat,
+        revealSection: @escaping (String) -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            PPAccessoryProductIdentity(store: store, snapshot: snapshot)
+                .padding(.bottom, PPSpace.lg)
+            PPAccessoryVariantSelectorSection(store: store, snapshot: snapshot, compact: compact)
+                .padding(.bottom, store.optionDefinitions.isEmpty && store.variants.isEmpty ? 0 : PPSpace.lg)
+            PPAccessoryPetFitCard(store: store, snapshot: snapshot, narrow: narrow) {
+                presentPanel(for: snapshot, comparing: false, selected: 0)
+            }
+            .padding(.bottom, PPSpace.lg)
+            PPAccessoryPetCheckDetails(store: store, snapshot: snapshot, revealSection: revealSection)
+                .id(snapshot.id)
+            PPAccessorySuggestionShore(
+                store: store, compact: compact, horizontalPadding: horizontalPadding
+            )
+            .padding(.top, PPSpace.xl)
+            .id("accessory-recommendations")
+        }
+        .padding(.horizontal, horizontalPadding)
+        .padding(.top, PPSpace.base)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.ppForeground, in: RoundedRectangle(
+            cornerRadius: PPAccessoryPetCheckLayout.overlap, style: .continuous
+        ))
+        .offset(y: store.hostTransitionDidComplete || reduceMotion ? 0 : PPSpace.xs)
+        .animation(
+            reduceMotion ? nil : PPAccessoryViewerMotion.entrance,
+            value: store.hostTransitionDidComplete
+        )
+    }
+
+    private func presentPanel(for snapshot: PPAccessoryViewerSnapshot, comparing: Bool, selected: Int) {
+        guard comparing ? snapshot.comparisonAvailable : store.canPreparePetInquiry else { return }
+        let accountID = PPAccessoryViewerLegacyBridge.currentUserID()
+        let scope = PPAccessoryInquiryScope(
+            productID: snapshot.id, sellerID: snapshot.accessory.ownerID, accountID: accountID
+        )
+        if draftScope != scope {
+            draftText = store.defaultPetInquiry(for: snapshot)
+            draftScope = scope
+        }
+        inquiryPanel = PPAccessoryPetPanel(
+            comparing: comparing, selectedIndex: selected, productID: scope.productID,
+            sellerID: scope.sellerID, accountID: accountID
+        )
+    }
+
+    private func resetInquiry() {
+        pendingInquiry = nil
+        draftText = ""
+        draftScope = nil
+        inquiryPanel = nil
+    }
+
+    private func finishInquiry() {
+        guard let pending = pendingInquiry else { return }
+        pendingInquiry = nil
+        store.continuePetInquiry(
+            pending.text, productID: pending.panel.productID,
+            sellerID: pending.panel.sellerID, accountID: pending.panel.accountID
+        )
     }
 
     private func warningClearance(compact: Bool) -> CGFloat {
@@ -457,39 +448,20 @@ struct PPAccessoryViewerScreen: View {
         .zIndex(80)
     }
 
-    private func bottomFadeOverlay(
-        snapshot: PPAccessoryViewerSnapshot,
-        bottomInset: CGFloat
-    ) -> some View {
-        let fallbackHeight = dynamicTypeSize.isAccessibilitySize
-            ? (snapshot.showsCart ? 220.0 : 140.0)
-            : (snapshot.showsCart ? 164.0 : 112.0)
-        let safeDecisionBarHeight = (decisionBarHeight > 0 && decisionBarHeight < 720)
-            ? decisionBarHeight
-            : (fallbackHeight + bottomInset)
-        let totalOverlayHeight = safeDecisionBarHeight + PPSpace.base
-        let bottomColor = Color.ppBackground
-
-        return LinearGradient(
-            colors: [
-                Color.clear,
-                bottomColor.opacity(0.12),
-                bottomColor.opacity(0.38),
-                bottomColor.opacity(0.62)
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-        .frame(height: totalOverlayHeight)
-        .ignoresSafeArea(edges: .bottom)
-        .frame(maxHeight: .infinity, alignment: .bottom)
-        .allowsHitTesting(false)
-        .zIndex(10)
-    }
-
     private func setNavigationTitlePillVisible(_ isVisible: Bool) {
         guard isVisible != showsNavigationTitlePill else { return }
         showsNavigationTitlePill = isVisible
+    }
+}
+
+enum PPAccessoryPetCheckLayout {
+    static let overlap: CGFloat = 28
+
+    static func heroHeight(width: CGFloat, height: CGFloat, compact: Bool) -> CGFloat {
+        if compact {
+            return min(width * 0.945, max(268, height * 0.48), 460)
+        }
+        return min(max(width * 0.54, 420), 560)
     }
 }
 

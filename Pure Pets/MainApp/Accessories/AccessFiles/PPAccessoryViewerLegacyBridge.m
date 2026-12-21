@@ -397,6 +397,18 @@ static UIViewController *PPAccessoryResolvedPresenter(
     return PPAccessoryBridgeFormattedCurrency(accessory.price);
 }
 
++ (nullable MainKindsModel *)petCheckKindForAccessory:(PetAccessory *)accessory
+{
+    if (accessory.isAllCategories || accessory.petMainCategoryIDs.count > 1) return nil;
+    NSInteger kindID = accessory.petMainCategoryIDs.firstObject
+        ? accessory.petMainCategoryIDs.firstObject.integerValue
+        : accessory.petMainCategoryID;
+    if (kindID <= 0) return nil;
+    MainKindsModel *kind = [MainKindsModel mainKindModelForID:kindID];
+    if (kind.ID != kindID || !PPAccessoryBridgeTrimmedString(kind.KindName).length) return nil;
+    return kind;
+}
+
 + (NSString *)categoryNameForAccessory:(PetAccessory *)accessory
 {
     if (accessory.isAllCategories) {
@@ -1590,14 +1602,39 @@ fromViewController:(UIViewController *)viewController
           accessory:(PetAccessory *)accessory
 fromViewController:(UIViewController *)viewController
 {
-    [self trackInteractionCode:PPItemInteractionTypeChat
-                  forAccessory:accessory];
+    [self chatWithOwner:owner accessory:accessory inquiryDraft:nil fromViewController:viewController];
+}
+
++ (void)chatWithOwner:(UserModel *)owner
+            accessory:(PetAccessory *)accessory
+         inquiryDraft:(nullable NSString *)draft
+   fromViewController:(UIViewController *)viewController
+{
+    if (!owner || !accessory) return;
+    NSString *question = PPAccessoryBridgeTrimmedString(draft);
+    NSString *accountID = [self currentUserID];
+    NSString *sellerID = PPAccessoryBridgeTrimmedString(accessory.ownerID);
+    BOOL isSupport = [sellerID isEqualToString:PPAccessoryOfficialSupportUserID];
+    if (draft && (!question.length || question.length > 4000 ||
+                  !accountID.length || !sellerID.length || [self isOwnAccessory:accessory] ||
+                  ![sellerID isEqualToString:owner.ID] ||
+                  (!isSupport && ![self isChatAllowedForUser:owner]))) return;
+
+    [self trackInteractionCode:PPItemInteractionTypeChat forAccessory:accessory];
     UIViewController *presenter = PPAccessoryResolvedPresenter(viewController);
-    if (!owner) {
+    if (draft && isSupport) {
+        // The support thread belongs to the customer. Keep product context in
+        // the editable question instead of overwriting that thread's identity.
+        [ChManager.sharedManager openSupportChatFromController:presenter
+                                           initialInquiryDraft:question];
         return;
     }
     [[ChManager sharedManager] createOrGetChatThreadWithUser:owner completion:^(ChatThreadModel * _Nullable chatThread, NSError * _Nullable error) {
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (draft && (![accountID isEqualToString:[self currentUserID]] ||
+                          ![sellerID isEqualToString:owner.ID] ||
+                          ![sellerID isEqualToString:accessory.ownerID] ||
+                          ![self isChatAllowedForUser:owner] || !presenter.viewIfLoaded.window)) return;
             if (error || !chatThread) {
                 [PPAlertHelper showErrorIn:presenter
                                      title:[PPFirebaseSessionBridge publicChatTitleForError:error]
@@ -1607,7 +1644,9 @@ fromViewController:(UIViewController *)viewController
             }
             [PPOverlayCoordinator pp_openChatThread:chatThread
                                    accessoryContext:accessory
-                                             fromVC:presenter];
+                                       inquiryDraft:draft ? question : nil
+                                             fromVC:presenter
+                                           animated:YES];
         });
     }];
     [PPCommerceFeedbackManager.shared
