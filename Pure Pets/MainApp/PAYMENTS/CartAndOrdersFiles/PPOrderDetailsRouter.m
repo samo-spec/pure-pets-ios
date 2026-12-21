@@ -82,6 +82,92 @@ static UIColor *PPReceiptSuccessInk(void)
     }];
 }
 
+// A stack view can assign the final width after the controller's layout pass.
+// Keep the stroke in the image view's own coordinate system, including in RTL.
+@interface PPOrderSuccessCollarView : UIImageView
+- (void)pp_finishCheck;
+- (void)pp_animateCheckWithDuration:(NSTimeInterval)duration;
+@end
+
+@implementation PPOrderSuccessCollarView {
+    CAShapeLayer *_checkLayer;
+}
+
+- (instancetype)initWithImage:(UIImage *)image
+{
+    self = [super initWithImage:image];
+    if (!self) return nil;
+    self.contentMode = UIViewContentModeScaleAspectFit;
+    self.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
+    self.isAccessibilityElement = NO;
+
+    // Both catalog appearances share the 130 x 144 drawing. Only the check is animated.
+    _checkLayer = [CAShapeLayer layer];
+    _checkLayer.fillColor = UIColor.clearColor.CGColor;
+    _checkLayer.strokeColor = [UIColor colorWithRed:18/255.0 green:100/255.0 blue:71/255.0 alpha:1].CGColor;
+    _checkLayer.strokeEnd = UIAccessibilityIsReduceMotionEnabled() ? 1.0 : 0.0;
+    _checkLayer.lineCap = kCALineCapRound;
+    _checkLayer.lineJoin = kCALineJoinRound;
+    [self.layer addSublayer:_checkLayer];
+    return self;
+}
+
+- (void)layoutSubviews
+{
+    [super layoutSubviews];
+    [self pp_updateEmblemPaths];
+}
+
+- (void)pp_updateEmblemPaths
+{
+    CGRect bounds = self.bounds;
+    if (!_checkLayer || CGRectIsEmpty(bounds) || CGRectEqualToRect(_checkLayer.frame, bounds)) return;
+
+    // The SVG ring is at (65, 86.3) rotated -11 degrees about (65, 80).
+    // Its pivot sits 8 units below the midpoint of the 130 x 144 viewBox.
+    CGFloat width = CGRectGetWidth(bounds);
+    CGFloat height = CGRectGetHeight(bounds);
+    CGFloat scale = MIN(width / 130.0, height / 144.0);
+    CGFloat angle = -11.0 * M_PI / 180.0;
+    CGPoint ringCenter = CGPointMake(width * 0.5 - 6.3 * sin(angle) * scale,
+                                     height * 0.5 + (8.0 + 6.3 * cos(angle)) * scale);
+
+    // Center the full stroke, including both round caps, on the ring.
+    UIBezierPath *tick = [UIBezierPath bezierPath];
+    [tick moveToPoint:CGPointMake(-18.0, 0.55)];
+    [tick addLineToPoint:CGPointMake(-6.3, 12.05)];
+    [tick addLineToPoint:CGPointMake(18.0, -12.05)];
+    [tick applyTransform:CGAffineTransformMake(scale, 0, 0, scale, ringCenter.x, ringCenter.y)];
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _checkLayer.frame = bounds;
+    _checkLayer.path = tick.CGPath;
+    _checkLayer.lineWidth = 8.0 * scale;
+    [CATransaction commit];
+}
+
+- (void)pp_finishCheck
+{
+    [_checkLayer removeAllAnimations];
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _checkLayer.strokeEnd = 1.0;
+    [CATransaction commit];
+}
+
+- (void)pp_animateCheckWithDuration:(NSTimeInterval)duration
+{
+    CABasicAnimation *check = [CABasicAnimation animationWithKeyPath:@"strokeEnd"];
+    check.fromValue = @0.0;
+    check.toValue = @1.0;
+    check.duration = duration;
+    check.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+    [_checkLayer addAnimation:check forKey:@"pp.receipt.check"];
+}
+
+@end
+
 @interface PPOrderSuccessViewController : UIViewController
 - (instancetype)initWithOrder:(PPOrder *)order
                       message:(nullable NSString *)message
@@ -110,8 +196,7 @@ static UIColor *PPReceiptSuccessInk(void)
     NSLayoutConstraint *_maximumWidth;
 
     UILabel *_heading;
-    UIImageView *_emblem;
-    CAShapeLayer *_checkLayer;
+    PPOrderSuccessCollarView *_emblem;
     NSLayoutConstraint *_tagHeight;
     UILabel *_amountLabel;
     UIStackView *_orderRow;
@@ -203,26 +288,14 @@ static UIColor *PPReceiptSuccessInk(void)
 
 - (UIStackView *)pp_confirmation
 {
-    _emblem = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"OrderSuccessCollar"]];
-    _emblem.contentMode = UIViewContentModeScaleAspectFit;
-    _emblem.isAccessibilityElement = NO;
+    _emblem = [[PPOrderSuccessCollarView alloc] initWithImage:[UIImage imageNamed:@"OrderSuccessCollar"]];
     if (!UIAccessibilityIsReduceMotionEnabled()) {
         _emblem.alpha = 0.4;
         _emblem.transform = CGAffineTransformMakeTranslation(0, 5);
     }
-    _emblem.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
     _tagHeight = [_emblem.heightAnchor constraintEqualToConstant:147.0];
     _tagHeight.active = YES;
     [_emblem setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisVertical];
-
-    // Both catalog appearances share the 130 x 144 drawing. Only the check is animated.
-    _checkLayer = [CAShapeLayer layer];
-    _checkLayer.fillColor = UIColor.clearColor.CGColor;
-    _checkLayer.strokeColor = [UIColor colorWithRed:18/255.0 green:100/255.0 blue:71/255.0 alpha:1].CGColor;
-    _checkLayer.strokeEnd = UIAccessibilityIsReduceMotionEnabled() ? 1.0 : 0.0;
-    _checkLayer.lineCap = kCALineCapRound;
-    _checkLayer.lineJoin = kCALineJoinRound;
-    [_emblem.layer addSublayer:_checkLayer];
 
     _heading = [self pp_label:kLang(@"order_success_title") size:42.0 weight:UIFontWeightBlack
                        style:UIFontTextStyleLargeTitle color:AppPrimaryTextClr];
@@ -235,32 +308,6 @@ static UIColor *PPReceiptSuccessInk(void)
     UIStackView *hero = [self pp_stack:@[_emblem, _heading, thanks] spacing:PPSpaceMDHalf];
     [hero setCustomSpacing:PPSpaceMD afterView:_emblem];
     return hero;
-}
-
-- (void)pp_updateEmblemPaths
-{
-    CGRect bounds = _emblem.bounds;
-    if (CGRectIsEmpty(bounds) || CGRectEqualToRect(_checkLayer.frame, bounds)) return;
-    CGFloat scale = MIN(CGRectGetWidth(bounds) / 130.0, CGRectGetHeight(bounds) / 144.0);
-    CGAffineTransform map = CGAffineTransformMakeTranslation(CGRectGetMidX(bounds), CGRectGetMidY(bounds));
-    map = CGAffineTransformScale(map, scale, scale);
-    map = CGAffineTransformTranslate(map, 0, 8);
-    map = CGAffineTransformRotate(map, -11.0 * M_PI / 180.0);
-    map = CGAffineTransformTranslate(map, 0, 6);
-    map = CGAffineTransformRotate(map, 10.0 * M_PI / 180.0);
-    map = CGAffineTransformTranslate(map, -65, -86);
-
-    UIBezierPath *tick = [UIBezierPath bezierPath];
-    [tick moveToPoint:CGPointMake(47.5, 85.6)];
-    [tick addLineToPoint:CGPointMake(59.2, 97.1)];
-    [tick addLineToPoint:CGPointMake(83.5, 73)];
-    [tick applyTransform:map];
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    _checkLayer.frame = bounds;
-    _checkLayer.path = tick.CGPath;
-    _checkLayer.lineWidth = 8.0 * scale;
-    [CATransaction commit];
 }
 
 #pragma mark - Amount and payment
@@ -634,12 +681,6 @@ static UIColor *PPReceiptSuccessInk(void)
     [self pp_updateAdaptiveLayout];
 }
 
-- (void)viewDidLayoutSubviews
-{
-    [super viewDidLayoutSubviews];
-    [self pp_updateEmblemPaths];
-}
-
 #pragma mark - Feedback
 
 - (void)viewDidAppear:(BOOL)animated
@@ -654,16 +695,12 @@ static UIColor *PPReceiptSuccessInk(void)
 
     [self pp_stopEmblemMotion];
     if (UIAccessibilityIsReduceMotionEnabled() || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
-    CABasicAnimation *check = [CABasicAnimation animationWithKeyPath:@"strokeEnd"];
-    check.fromValue = @0.0;
-    check.toValue = @1.0;
-    check.duration = 0.32;
-    check.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-    [_checkLayer addAnimation:check forKey:@"pp.receipt.check"];
+    NSTimeInterval duration = 0.32;
+    [_emblem pp_animateCheckWithDuration:duration];
 
     _emblem.transform = CGAffineTransformMakeTranslation(0, 5);
     _emblem.alpha = 0.4;
-    [UIView animateWithDuration:check.duration delay:0
+    [UIView animateWithDuration:duration delay:0
                         options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction
                      animations:^{
         self->_emblem.transform = CGAffineTransformIdentity;
@@ -711,12 +748,8 @@ static UIColor *PPReceiptSuccessInk(void)
 
 - (void)pp_stopEmblemMotion
 {
-    [_checkLayer removeAllAnimations];
     [_emblem.layer removeAllAnimations];
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    _checkLayer.strokeEnd = 1.0;
-    [CATransaction commit];
+    [_emblem pp_finishCheck];
     _emblem.transform = CGAffineTransformIdentity;
     _emblem.alpha = 1;
 }

@@ -66,6 +66,31 @@ class OrderSuccess(unittest.TestCase):
         for obsolete in ['repeatCount', 'autoreverses', '_crownGradientLayer', 'pp_journeyRow:']:
             self.assertNotIn(obsolete, R)
 
+    def test_check_is_centered_when_the_collar_resizes(self):
+        collar = R.split('@implementation PPOrderSuccessCollarView', 1)[1].split('@end', 1)[0]
+        layout = collar.split('- (void)layoutSubviews', 1)[1].split('\n}', 1)[0]
+        self.assertIn('[self pp_updateEmblemPaths]', layout)
+        self.assertIn('CGRect bounds = self.bounds;', collar)
+        self.assertIn('_checkLayer.frame = bounds;', collar)
+        self.assertIn('UISemanticContentAttributeForceLeftToRight', collar)
+        self.assertIn('CGAffineTransformMake(scale, 0, 0, scale, ringCenter.x, ringCenter.y)', collar)
+        points = re.findall(r'\[tick \w+ToPoint:CGPointMake\(([-.\d]+), ([-.\d]+)\)', collar)
+        self.assertEqual(len(points), 3)
+        for axis in zip(*points):
+            values = list(map(float, axis))
+            self.assertAlmostEqual(min(values) + max(values), 0.0)
+
+        # Recheck the pivot and the ring if either catalog drawing is replaced.
+        assets = BASE / 'Assets.xcassets' / 'OrderSuccessCollar.imageset'
+        for name in ('collar.svg', 'collar-dark.svg'):
+            svg = ET.parse(assets / name).getroot()
+            group = svg.find('{*}g')
+            self.assertEqual(group.get('transform'), 'rotate(-11 65 80)')
+            ring = max(group.findall('{*}circle'), key=lambda node: float(node.get('r')))
+            self.assertEqual((float(ring.get('cx')), float(ring.get('cy'))), (65, 86.3))
+        self.assertIn('width * 0.5 - 6.3 * sin(angle) * scale', collar)
+        self.assertIn('height * 0.5 + (8.0 + 6.3 * cos(angle)) * scale', collar)
+
     def test_amount_and_payment_states(self):
         init = R.split('@implementation PPOrderSuccessViewController', 1)[1].split('return self;', 1)[0]
         self.assertRegex(init, r'if \(_hasCapturedPayment\) \{\s*_paymentCopy = kLang\(@"order_success_payment_badge_paid"\)')

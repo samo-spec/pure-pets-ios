@@ -3096,10 +3096,6 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         return scheme == .dark ? Color.ppCareAccent : Color.ppCarePrimaryAction
     }
 
-    private var companionInk: Color {
-        contrast == .increased ? .ppTextPrimary : (scheme == .dark ? .ppCareAccent : .ppCarePrimaryAction)
-    }
-
     private var greetingLocationTitle: String {
         let trimmed = location.areaName.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
@@ -3392,15 +3388,16 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                         .font(.caption.weight(.semibold))
                         .accessibilityHidden(true)
                 }
-                .foregroundStyle(companionInk)
+                .foregroundStyle(primaryAccentInk)
                 .padding(.horizontal, PPSpace.sm)
                 .padding(.vertical, PPSpace.xs)
                 .frame(maxWidth: typeSize >= .xxLarge ? .infinity : 220,
                        minHeight: HomeVisualTokens.compactIconContainerSize)
-                .background(companionInk.opacity(scheme == .dark ? 0.14 : 0.09), in: indicator)
+                .background(Color.homeBrand.opacity(scheme == .dark ? 0.14 : 0.09), in: indicator)
                 .frame(maxWidth: .infinity, minHeight: 51)
                 .contentShape(Rectangle())
             }
+            .tint(primaryAccentInk)
             .accessibilityLabel(Text(verbatim: [
                 copy("a11y_tab_home", "Home"), copy("MainCategories", "Main categories")
             ].joined(separator: ", ")))
@@ -3469,7 +3466,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                 guestCategoryBubble(category, previous: previous, size: size)
                 if !previous { chevron }
             }
-            .foregroundStyle(companionInk)
+            .foregroundStyle(primaryAccentInk)
             .frame(width: sideWidth, height: 51, alignment: previous ? .leading : .trailing)
             .contentShape(Rectangle())
         }
@@ -3481,7 +3478,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
     // Keep the glass rim still while portraits slide beneath it.
     private func guestCategoryBubble(_ category: HomeCategoryModel?, previous: Bool, size: CGFloat) -> some View {
         let highContrast = contrast == .increased
-        let glow = reduceGuestTransparency || highContrast ? 0.0 : (scheme == .dark ? 0.28 : 0.22)
+        let glow = reduceGuestTransparency || highContrast ? 0.0 : (scheme == .dark ? 0.15 : 0.11)
         let portraitSize = size - PPSpace.xs
         return guestCategoryContent(category) {
             guestCategoryPortrait(category, previous: previous)
@@ -3492,10 +3489,10 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         .clipShape(Circle())
         .background {
             guestCategoryGlass
-                .shadow(color: companionInk.opacity(glow), radius: PPSpace.xs, y: 1)
+                .shadow(color: Color.homeBrand.opacity(glow), radius: PPSpace.xs, y: 1)
         }
         .overlay {
-            Circle().strokeBorder(companionInk.opacity(highContrast ? 0.72 : 0.2),
+            Circle().strokeBorder(primaryAccentInk.opacity(highContrast ? 0.72 : 0.10),
                                   lineWidth: highContrast ? 1.5 : 0.75)
         }
         .accessibilityHidden(true)
@@ -3503,7 +3500,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
 
     @ViewBuilder
     private var guestCategoryGlass: some View {
-        let tint = companionInk.opacity(scheme == .dark ? 0.13 : 0.07)
+        let tint = Color.homeBrand.opacity(scheme == .dark ? 0.10 : 0.045)
         if reduceGuestTransparency || contrast == .increased {
             Circle().fill(Color.ppSecondarySurface)
         } else {
@@ -3524,7 +3521,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         Circle().fill(.ultraThinMaterial)
             .overlay {
                 Circle().fill(LinearGradient(
-                    colors: [.white.opacity(0.32), companionInk.opacity(0.05), companionInk.opacity(0.19)],
+                    colors: [.white.opacity(0.32), Color.homeBrand.opacity(0.03), Color.homeBrand.opacity(0.10)],
                     startPoint: .topLeading, endPoint: .bottomTrailing
                 ))
             }
