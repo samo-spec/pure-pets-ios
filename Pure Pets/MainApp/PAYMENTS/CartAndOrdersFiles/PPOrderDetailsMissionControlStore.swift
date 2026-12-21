@@ -43,6 +43,8 @@ final class PPOrderDetailsMissionControlStore: ObservableObject {
     var onClose: (() -> Void)?
 
     private var hasStarted = false
+    private var isVisible = false
+    private var pendingFulfillmentID: String?
     private var entryPresentationState = 0
     private var entryPresentationMessage = ""
     private var didPresentEntryState = false
@@ -69,6 +71,7 @@ final class PPOrderDetailsMissionControlStore: ObservableObject {
                 )
                 if !nextState.isAuthorized && !nextState.isInitialLoading {
                     self.pendingPostDismissAction = nil
+                    self.pendingFulfillmentID = nil
                     self.addressListRequest += 1
                     self.addresses = []
                     self.pendingAddressRetry = nil
@@ -76,12 +79,36 @@ final class PPOrderDetailsMissionControlStore: ObservableObject {
                     self.activeSheet = nil
                 }
                 self.state = nextState
+                self.focusParcelIfReady()
             }
         }
     }
 
     func setVisible(_ visible: Bool) {
+        isVisible = visible
         bridge.setScreenVisible(visible)
+        focusParcelIfReady()
+    }
+
+    func requestFulfillmentFocus(_ identifier: String) {
+        pendingFulfillmentID = identifier
+        focusParcelIfReady()
+    }
+
+    private func focusParcelIfReady() {
+        // Never use a remote payload as a document path. The bridge verifies
+        // parent membership and child ownership before adding a parcel here.
+        guard let id = pendingFulfillmentID, isVisible, state.isAuthorized, !state.isOffline else { return }
+        guard activeSheet == nil else {
+            pendingFulfillmentID = nil
+            return
+        }
+        guard let parcel = state.fulfillments.first(where: { $0.id == id }) else {
+            if !state.fulfillmentLoading { pendingFulfillmentID = nil }
+            return
+        }
+        pendingFulfillmentID = nil
+        activeSheet = .fulfillment(parcel)
     }
 
     func refresh() {
@@ -637,6 +664,12 @@ final class PPOrderDetailsMissionControlStore: ObservableObject {
             addressSaveError = state.addressEditMessage.isEmpty
                 ? PPOrderMissionText("order_mission_address_driver_started")
                 : state.addressEditMessage
+            return
+        }
+        guard replay || (change.revision == state.addressRevision &&
+            change.previousAddressID == state.currentShippingAddressID) else {
+            addressSaveError = PPOrderMissionText("order_mission_address_changed_elsewhere")
+            bridge.refreshAddressEligibility()
             return
         }
         pendingAddressRetry = change

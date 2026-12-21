@@ -39,6 +39,11 @@ final class PPOrderDetailsMissionControlViewController: UIViewController {
     private var didPresentCheckoutSuccess = false
     private var checkoutSuccessMessage: String?
 
+    @objc(configureFulfillmentFocus:)
+    func configureFulfillmentFocus(_ identifier: String) {
+        store.requestFulfillmentFocus(identifier)
+    }
+
     @objc(configureEntryPresentationState:message:)
     func configureEntryPresentationState(
         _ state: Int,

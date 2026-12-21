@@ -124,6 +124,7 @@ enum PPHubTypography {
 struct PPNotificationInboxItem: Identifiable, Equatable {
     let id: String
     let documentID: String
+    let inboxOwnerUID: String
     let title: String
     let subtitle: String
     let categoryTitle: String
@@ -136,6 +137,7 @@ struct PPNotificationInboxItem: Identifiable, Equatable {
     static func == (lhs: PPNotificationInboxItem, rhs: PPNotificationInboxItem) -> Bool {
         lhs.id == rhs.id
             && lhs.documentID == rhs.documentID
+            && lhs.inboxOwnerUID == rhs.inboxOwnerUID
             && lhs.title == rhs.title
             && lhs.subtitle == rhs.subtitle
             && lhs.categoryTitle == rhs.categoryTitle
@@ -731,6 +733,19 @@ enum PPHubPayload {
 
     // MARK: Title & body resolution
 
+    private static func partialDeliveryTitle(_ payload: [String: Any]) -> String? {
+        // Other parcel events (such as a failed attempt) carry the same counts.
+        // Preserve their own recovery copy and only replace delivery-success text.
+        let deliveryTypes = ["customer_delivery_partial", "customer_delivery_delivered", "customer_delivery_completed"]
+        guard notificationTypeCandidates(payload).contains(where: { deliveryTypes.contains($0) }) else { return nil }
+        let flag = firstScalarAcrossPayload(payload, keys: ["isPartialDelivery"]).lowercased()
+        guard flag == "true" || flag == "1",
+              let arrived = Int(firstScalarAcrossPayload(payload, keys: ["arrivedCount"])),
+              let total = Int(firstScalarAcrossPayload(payload, keys: ["fulfillmentCount"])),
+              arrived > 0, arrived < total else { return nil }
+        return String(format: PPHubText("order_parcels_delivered_format"), arrived, total)
+    }
+
     static func localizedTitle(rawTitle: String, rawBody: String, payload: [String: Any]) -> String {
         let safePayload = safeDictionary(payload)
         let meta = safeDictionary(safePayload["meta"])
@@ -759,6 +774,8 @@ enum PPHubPayload {
             localized = localizedNestedValue(data[key])
             if !localized.isEmpty { return localized }
         }
+
+        if let partialTitle = partialDeliveryTitle(safePayload) { return partialTitle }
 
         let genericChatCopy = [
             "New Message", "New message", "رسالة جديدة",
@@ -839,6 +856,10 @@ enum PPHubPayload {
             if !localized.isEmpty { return localized }
             localized = localizedNestedValue(data[key])
             if !localized.isEmpty { return localized }
+        }
+
+        if partialDeliveryTitle(safePayload) != nil {
+            return PPHubText("order_parcels_status_hint")
         }
 
         let genericChatCopy = [

@@ -17,67 +17,23 @@ public struct PPServiceViewerScreen: View {
         self.onClose = onClose
     }
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AccessibilityFocusState private var reviewsFocused: Bool
+    @State private var scrolled = false
+
     public var body: some View {
-        VStack(spacing: 0) {
-            PPServiceViewerTopBar(
-                onClose: onClose,
-                onShare: { store.shareService() },
-                canShare: store.snapshot != nil
-            )
-
+        Group {
             if let snapshot = store.snapshot {
-                GeometryReader { geometry in
-                    let wide = geometry.size.width >= 800 && !dynamicTypeSize.isAccessibilitySize
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: PPSpace.xl) {
-                            if let error = store.serviceError {
-                                PPServiceViewerRecovery(message: error, action: store.refresh)
-                            } else if store.isServiceCached {
-                                Label(PPServiceViewerL10n.text("service_note_saved_details"),
-                                      systemImage: "icloud.slash")
-                                    .font(PPAccessoryTypography.callout)
-                                    .foregroundStyle(Color.ppTextSecondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-
-                            PPServiceViewerIntroduction(snapshot: snapshot)
-
-                            if wide {
-                                HStack(alignment: .top, spacing: PPSpace.xxl) {
-                                    details(snapshot)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                    decision(snapshot)
-                                        .frame(width: 300, alignment: .leading)
-                                }
-                            } else {
-                                decision(snapshot)
-                                details(snapshot)
-                            }
-
-                            Divider().overlay(Color.ppSurfaceBorder)
-                            reviewsSection(snapshot)
-                        }
-                        .frame(maxWidth: wide ? 960 : 660, alignment: .leading)
-                        .padding(.horizontal, geometry.size.width < 360
-                            ? PPSpace.base : PPSpace.screenMargin)
-                        .padding(.top, PPSpace.lg)
-                        .padding(.bottom, PPSpace.xl)
-                        .frame(maxWidth: .infinity, alignment: .top)
-                    }
-                }
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    PPServiceViewerActionBar(
-                        snapshot: snapshot,
-                        isLoadingOwner: store.isLoadingOwner,
-                        isSignedIn: store.isSignedIn,
-                        onCall: store.callProvider
-                    )
-                }
+                listing(snapshot)
+                    .id(snapshot.serviceID)
             } else {
-                unavailable
+                VStack(spacing: 0) {
+                    PPServiceViewerTopBar(onClose: onClose, onShare: {}, canShare: false)
+                    unavailable
+                }
             }
         }
-        .background(Color.ppBackground.ignoresSafeArea())
+        .background(Color.ppSurface.ignoresSafeArea())
         .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
         .environment(\.locale, Locale(identifier: languageCode == "ar" ? "ar_QA" : "en_QA"))
         .multilineTextAlignment(.leading)
@@ -108,32 +64,192 @@ public struct PPServiceViewerScreen: View {
         }
     }
 
-    private func decision(_ snapshot: PPServiceViewerSnapshot) -> some View {
-        PPServiceViewerOfferPassport(
-            snapshot: snapshot,
-            isLoading: store.isLoadingOwner,
-            isSignedIn: store.isSignedIn,
-            error: store.ownerError,
-            onRetry: store.retryOwner
-        )
+    private func contact(_ snapshot: PPServiceViewerSnapshot) -> PPServiceContactAction {
+        guard snapshot.isLive, !snapshot.ownerID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return .none }
+        if !store.isSignedIn { return .signIn }
+        if store.isLoadingOwner { return .loading }
+        if store.canRetryOwner { return .retry }
+        return snapshot.hasContact ? .call : .none
+    }
+
+    private func actionBar(_ snapshot: PPServiceViewerSnapshot, action: PPServiceContactAction,
+                           inline: Bool) -> some View {
+        PPServiceViewerActionBar(snapshot: snapshot, action: action, inline: inline) {
+            if action == .retry { store.retryOwner() }
+            else { store.callProvider() }
+        }
+    }
+
+    private func listing(_ snapshot: PPServiceViewerSnapshot) -> some View {
+        let action = contact(snapshot)
+        let hasPhoto = !snapshot.info.photos.isEmpty
+        return GeometryReader { geometry in
+            let wide = geometry.size.width >= 800 && !dynamicTypeSize.isAccessibilitySize
+            // Keep the reading area usable with the largest Dynamic Type settings or in landscape.
+            let inline = dynamicTypeSize >= .xxLarge || geometry.size.height < 440 ||
+                geometry.size.width < 355 || snapshot.price.count > 15
+            let pinned = action != .none && !inline
+            let height = min(max(geometry.size.width * 0.76, 250), wide ? 420 : 336)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: hasPhoto ? -26 : 0) {
+                        if hasPhoto {
+                            PPServiceViewerMedia(snapshot: snapshot)
+                                .id(snapshot.info.photos)
+                                .frame(height: height)
+                                .frame(maxWidth: .infinity)
+                                .clipped()
+                                .background {
+                                    GeometryReader { media in
+                                        let bottom = media.frame(in: .named("serviceScroll")).maxY
+                                        Color.clear.preference(key: PPServiceHeaderKey.self,
+                                            value: bottom < geometry.safeAreaInsets.top + 86)
+                                    }
+                                }
+                        }
+                        VStack(alignment: .leading, spacing: 0) {
+                            if let error = store.serviceError {
+                                PPServiceViewerRecovery(message: error, action: store.refresh)
+                                    .padding(.bottom, PPSpace.md)
+                            } else if store.isServiceCached {
+                                Label(PPServiceViewerL10n.text("ppsvc_saved"), systemImage: "icloud.slash")
+                                    .font(PPAccessoryTypography.callout)
+                                    .foregroundStyle(Color.ppTextSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .padding(.bottom, PPSpace.md)
+                            }
+                            PPServiceViewerIntroduction(snapshot: snapshot, showsPrice: !pinned) {
+                                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.26)) {
+                                    proxy.scrollTo("serviceReviews", anchor: .center)
+                                }
+                                reviewsFocused = true
+                            }
+                            Divider().padding(.top, 6).padding(.bottom, PPSpace.base)
+                            if wide && hasDetails(snapshot) {
+                                HStack(alignment: .top, spacing: PPSpace.xxl) {
+                                    decision(snapshot, action: action, inline: inline)
+                                        .frame(width: 320, alignment: .leading)
+                                    details(snapshot)
+                                }
+                            } else {
+                                decision(snapshot, action: action, inline: inline)
+                                if hasDetails(snapshot) {
+                                    Divider().padding(.vertical, PPSpace.lg)
+                                    details(snapshot)
+                                }
+                            }
+                            Divider().padding(.vertical, PPSpace.lg)
+                            reviewsSection(snapshot)
+                        }
+                        .padding(.horizontal, geometry.size.width < 360 ? PPSpace.base : PPSpace.screenMargin)
+                        .padding(.top, hasPhoto ? PPSpace.lg : 60)
+                        .padding(.bottom, PPSpace.xl)
+                        .frame(maxWidth: wide ? 960 : 660, alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .top)
+                        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: hasPhoto ? 26 : 0,
+                                                                         style: .continuous))
+                    }
+                }
+                .coordinateSpace(name: "serviceScroll")
+                .onPreferenceChange(PPServiceHeaderKey.self) { scrolled = $0 }
+                .ignoresSafeArea(.container, edges: hasPhoto ? .top : [])
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if pinned { actionBar(snapshot, action: action, inline: false) }
+                }
+                .overlay(alignment: .top) {
+                    PPServiceViewerTopBar(onClose: onClose, onShare: { store.shareService() },
+                                          canShare: true, onPhoto: hasPhoto && !scrolled,
+                                          title: scrolled ? snapshot.title : PPServiceViewerL10n.text("service_view_default_title"))
+                }
+            }
+        }
+    }
+
+    private func decision(_ snapshot: PPServiceViewerSnapshot, action: PPServiceContactAction,
+                          inline: Bool) -> some View {
+        VStack(alignment: .leading, spacing: PPSpace.base) {
+            PPServiceViewerProvider(
+                snapshot: snapshot, isLoading: store.isLoadingOwner, isSignedIn: store.isSignedIn,
+                error: store.ownerError, inlineRetry: store.canRetryOwner && action != .retry,
+                onRetry: store.retryOwner
+            )
+            if inline && action != .none {
+                actionBar(snapshot, action: action, inline: true)
+            }
+            if snapshot.availableDateText != nil || !snapshot.info.audience.isEmpty ||
+                !snapshot.info.specialties.isEmpty || !snapshot.info.facts.isEmpty {
+                Divider()
+                PPServiceViewerFacts(snapshot: snapshot)
+            }
+        }
+    }
+
+    private func hasDetails(_ snapshot: PPServiceViewerSnapshot) -> Bool {
+        !snapshot.desc.isEmpty || !snapshot.info.included.isEmpty ||
+            !snapshot.info.notes.isEmpty || !snapshot.info.questions.isEmpty
+    }
+
+    private func heading(_ key: String) -> some View {
+        Text(PPServiceViewerL10n.text(key))
+            .font(PPAccessoryTypography.headline)
+            .foregroundStyle(Color.ppTextPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private func details(_ snapshot: PPServiceViewerSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: PPSpace.md) {
-            Text(PPServiceViewerL10n.text("service_note_about"))
-                .font(PPAccessoryTypography.headline)
-                .foregroundStyle(Color.ppTextPrimary)
-                .accessibilityAddTraits(.isHeader)
-
-            Text(snapshot.desc.isEmpty
-                ? PPServiceViewerL10n.text("service_view_no_description")
-                : snapshot.desc)
-                .font(PPAccessoryTypography.body)
-                .foregroundStyle(Color.ppTextSecondary)
-                .lineSpacing(4)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
+        VStack(alignment: .leading, spacing: PPSpace.lg) {
+            if !snapshot.info.included.isEmpty {
+                VStack(alignment: .leading, spacing: PPSpace.sm) {
+                    heading("ppsvc_included")
+                    ForEach(snapshot.info.included, id: \.self) { item in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 14, weight: .medium))
+                                .accessibilityHidden(true)
+                            Text(item).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+            if !snapshot.desc.isEmpty {
+                VStack(alignment: .leading, spacing: PPSpace.sm) {
+                    heading("ppsvc_about")
+                    PPServiceDescription(text: snapshot.desc).id(snapshot.desc)
+                }
+            }
+            ForEach(snapshot.info.notes, id: \.label) { note in
+                VStack(alignment: .leading, spacing: PPSpace.sm) {
+                    heading(note.label)
+                    Text(note.value).lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
+            }
+            if !snapshot.info.questions.isEmpty {
+                VStack(alignment: .leading, spacing: PPSpace.sm) {
+                    heading("ppsvc_faq")
+                    ForEach(snapshot.info.questions) { pair in
+                        DisclosureGroup {
+                            Text(pair.answer)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                                .padding(.bottom, PPSpace.md)
+                        } label: {
+                            Text(pair.question)
+                                .font(PPAccessoryTypography.bodyBold)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(minHeight: 44, alignment: .leading)
+                        }
+                        .tint(Color.ppAccentText)
+                    }
+                }
+            }
         }
+        .font(PPAccessoryTypography.body)
+        .foregroundStyle(Color.ppTextPrimary)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -143,30 +259,8 @@ public struct PPServiceViewerScreen: View {
                 .font(PPAccessoryTypography.title)
                 .foregroundStyle(Color.ppTextPrimary)
                 .accessibilityAddTraits(.isHeader)
-
-            if snapshot.reviewCount > 0 && snapshot.ratingValue > 0 {
-                VStack(alignment: .leading, spacing: PPSpace.sm) {
-                    Text(PPServiceViewerL10n.format("service_note_rating_format",
-                            PPServiceViewerL10n.number(snapshot.ratingValue, decimals: 1)))
-                        .font(PPAccessoryTypography.hero)
-                        .foregroundStyle(Color.ppTextPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    PPServiceViewerRatingStars(rating: snapshot.ratingValue)
-                    Text(PPServiceViewerL10n.format("service_note_review_count",
-                        PPServiceViewerL10n.number(Double(snapshot.reviewCount))))
-                        .font(PPAccessoryTypography.caption)
-                        .foregroundStyle(Color.ppTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(PPSpace.base)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
-                        .strokeBorder(Color.ppSurfaceBorder, lineWidth: 1)
-                }
-                .accessibilityElement(children: .combine)
-            }
+                .id("serviceReviews")
+                .accessibilityFocused($reviewsFocused)
 
             Button {
                 showsReview = true
@@ -267,6 +361,67 @@ public struct PPServiceViewerScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(PPSpace.xl)
             .padding(.top, PPSpace.xxl)
+        }
+    }
+}
+
+private struct PPServiceHeaderKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = nextValue() }
+}
+
+@available(iOS 15.0, *)
+private struct PPServiceDescription: View {
+    let text: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var size
+    @State private var expanded = false
+    @State private var collapsedHeight: CGFloat = 0
+    @State private var fullHeight: CGFloat = 0
+
+    private var copy: some View {
+        Text(text)
+            .font(PPAccessoryTypography.body)
+            .foregroundStyle(Color.ppTextSecondary)
+            .lineSpacing(3)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func measure(_ value: Binding<CGFloat>) -> some View {
+        GeometryReader { geometry in
+            Color.clear
+                .onAppear { value.wrappedValue = geometry.size.height }
+                .serviceViewerOnChange(of: geometry.size.height) { value.wrappedValue = $0 }
+        }
+    }
+
+    var body: some View {
+        if size.isAccessibilitySize {
+            copy.textSelection(.enabled)
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                copy.lineLimit(expanded ? nil : 3)
+                    .textSelection(.enabled)
+                    .background {
+                        copy.lineLimit(nil).background(measure($fullHeight)).hidden()
+                        copy.lineLimit(3).background(measure($collapsedHeight)).hidden()
+                    }
+                if fullHeight > collapsedHeight + 1 {
+                    Button {
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                            expanded.toggle()
+                        }
+                    } label: {
+                        Text(PPServiceViewerL10n.text(expanded ? "ppsvc_less" : "ppsvc_more"))
+                            .font(PPAccessoryTypography.calloutBold)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .foregroundStyle(Color.ppAccentText)
+                    .buttonStyle(PPServiceViewerPressStyle())
+                }
+            }
         }
     }
 }

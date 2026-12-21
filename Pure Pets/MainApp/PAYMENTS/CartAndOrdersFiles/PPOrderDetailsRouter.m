@@ -8,6 +8,7 @@
 @protocol PPOrderDetailsMissionControlRouting <NSObject>
 - (instancetype)initWithOrder:(PPOrder *)order;
 @optional
+- (void)configureFulfillmentFocus:(NSString *)identifier;
 - (void)configureEntryPresentationState:(NSInteger)state message:(nullable NSString *)message;
 @end
 
@@ -808,6 +809,41 @@ static void PPOrderSuccessResumeShopping(UIViewController *presenter)
 }
 
 @implementation PPOrderDetailsRouter
+
++ (nullable NSString *)notificationRecipientForPayload:(NSDictionary<NSString *, id> *)payload
+                                           inboxOwner:(nullable NSString *)owner
+{
+    NSArray *sources = @[payload, payload[@"meta"] ?: @{}, payload[@"data"] ?: @{}];
+    NSString *recipient = owner;
+    BOOL hasTargetUID = NO;
+    for (NSDictionary *source in sources) {
+        if (![source isKindOfClass:NSDictionary.class]) continue;
+        for (NSString *key in @[@"targetUid", @"targetUserID", @"recipientUid"]) {
+            NSString *value = source[key];
+            if (!value) continue;
+            if (![value isKindOfClass:NSString.class] || !value.length ||
+                (recipient && ![recipient isEqualToString:value])) return nil;
+            recipient = value;
+            if ([key isEqualToString:@"targetUid"]) hasTargetUID = YES;
+        }
+    }
+    if (!recipient.length || (!owner && !hasTargetUID)) return nil;
+    NSString *actor = [@"user:" stringByAppendingString:recipient];
+    for (NSDictionary *source in sources) {
+        if (![source isKindOfClass:NSDictionary.class]) continue;
+        NSString *key = source[@"targetActorKey"];
+        if (key && (![key isKindOfClass:NSString.class] || (key.length && ![key isEqualToString:actor]))) return nil;
+    }
+    return [recipient copy];
+}
+
++ (void)configureFulfillmentFocus:(NSString *)fulfillmentID onController:(UIViewController *)controller
+{
+    if (!fulfillmentID.length || [fulfillmentID containsString:@"/"]) return;
+    if ([controller respondsToSelector:@selector(configureFulfillmentFocus:)]) {
+        [(id<PPOrderDetailsMissionControlRouting>)controller configureFulfillmentFocus:fulfillmentID];
+    }
+}
 
 + (UIViewController *)controllerWithOrder:(PPOrder *)order
 {

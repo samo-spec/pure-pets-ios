@@ -88,6 +88,7 @@ public final class PPServiceViewerStore: ObservableObject {
     private var privateOwnerProfile: UserModel?
     private var privateOwnerContactAllowed = false
     private var ownerResolvedID: String?
+    private var startRefresh: DispatchWorkItem?
 
     public init(service: ServiceModel? = nil) {
         self.service = service
@@ -119,6 +120,9 @@ public final class PPServiceViewerStore: ObservableObject {
             reviewRating = 0
             hasExistingReview = false
             serviceMissing = false
+            isServiceCached = false
+            serviceErrorKey = nil
+            reviewsErrorKey = nil
             lastReviewDocument = nil
         }
         self.service = service
@@ -151,6 +155,8 @@ public final class PPServiceViewerStore: ObservableObject {
         active = false
         generation = UUID()
         lifetime.stop()
+        startRefresh?.cancel()
+        startRefresh = nil
         isLoadingMoreReviews = false
         isLoadingOwnReview = false
         isLoadingOwner = false
@@ -165,6 +171,8 @@ public final class PPServiceViewerStore: ObservableObject {
         owner = publicOwnerProfile
         ownerContactAllowed = false
         ownerErrorKey = nil
+        // Drop the previous actor's contact from the visible snapshot too.
+        if snapshot != nil { rebuildSnapshot() }
         // In-flight reads are invalidated; private provider data is never retained across stop.
         // An in-flight review retains its own completion; it is never replayed here.
     }
@@ -188,6 +196,28 @@ public final class PPServiceViewerStore: ObservableObject {
         }
     }
 
+    // The schedule is an instant, not a daily polling task. Only the legacy
+    // date-based availability changes here. An explicit provider toggle wins.
+    private func scheduleStartRefresh(usesDate: Bool) {
+        startRefresh?.cancel()
+        startRefresh = nil
+        guard let start = service?.availableDate, start > Date() else { return }
+        let request = generation
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.active, self.generation == request,
+                  self.service?.availableDate == start else { return }
+            if start > Date() {
+                self.scheduleStartRefresh(usesDate: usesDate)
+                return
+            }
+            if usesDate { self.service?.isAvailable = true }
+            self.rebuildSnapshot()
+            self.startRefresh = nil
+        }
+        startRefresh = item
+        DispatchQueue.main.asyncAfter(wallDeadline: .now() + start.timeIntervalSinceNow, execute: item)
+    }
+
     private func startServiceListener() {
         isLoadingService = snapshot == nil
         let requestGeneration = generation
@@ -207,6 +237,8 @@ public final class PPServiceViewerStore: ObservableObject {
                             self.isLoadingService = self.snapshot == nil
                             return
                         }
+                        self.startRefresh?.cancel()
+                        self.startRefresh = nil
                         self.serviceMissing = true
                         self.snapshot = nil
                         self.service = nil
@@ -214,6 +246,7 @@ public final class PPServiceViewerStore: ObservableObject {
                     }
                     let previousOwnerID = self.service?.serviceOwnerID
                     self.service = ServiceModel(dictionary: data, documentID: id)
+                    self.scheduleStartRefresh(usesDate: data["isAvailable"] == nil || data["isAvailable"] is NSNull)
                     self.serviceMissing = false
                     self.serviceErrorKey = nil
                     self.isServiceCached = document?.metadata.isFromCache == true
@@ -289,6 +322,11 @@ public final class PPServiceViewerStore: ObservableObject {
             }
     }
 
+    var canRetryOwner: Bool {
+        ownerErrorKey == "service_view_provider_unavailable" && !isLoadingOwner &&
+            !(snapshot?.ownerID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+    }
+
     func retryOwner() { loadOwnerIfNeeded(force: true) }
 
     private func loadOwnerIfNeeded(force: Bool = false) {
@@ -328,14 +366,16 @@ public final class PPServiceViewerStore: ObservableObject {
         ownerContactAllowed = privateOwnerProfile != nil && privateOwnerContactAllowed
         rebuildSnapshot()
 
-        let finishLookup = { [weak self] in
+        let finishLookup = { [weak self] (retryContact: Bool, denied: Bool) in
             guard let self, self.active, self.generation == requestGeneration,
                   self.ownerReadGeneration == readGeneration,
                   self.service?.serviceOwnerID == ownerID else { return }
             self.isLoadingOwner = false
             self.owner = self.privateOwnerProfile ?? self.publicOwnerProfile
             self.ownerContactAllowed = self.privateOwnerProfile != nil && self.privateOwnerContactAllowed
-            if self.owner == nil {
+            if denied {
+                self.ownerErrorKey = "ppsvc_no_phone"
+            } else if self.owner == nil || retryContact {
                 self.ownerErrorKey = "service_view_provider_unavailable"
             } else if self.privateOwnerProfile != nil && !self.privateOwnerContactAllowed {
                 self.ownerErrorKey = "service_note_provider_inactive"
@@ -349,7 +389,7 @@ public final class PPServiceViewerStore: ObservableObject {
         let loadPrivateContact = { [weak self] in
             guard let self else { return }
             guard let requestingUID else {
-                finishLookup()
+                finishLookup(false, false)
                 return
             }
 
@@ -373,7 +413,14 @@ public final class PPServiceViewerStore: ObservableObject {
                         self.privateOwnerProfile = nil
                         self.privateOwnerContactAllowed = false
                     }
-                    finishLookup()
+                    // Permission denial must not invite a retry or reveal a private number.
+                    let code = (error as NSError?)?.code
+                    let transient = [FirestoreErrorCode.unavailable.rawValue,
+                                     FirestoreErrorCode.deadlineExceeded.rawValue,
+                                     FirestoreErrorCode.aborted.rawValue].contains(code ?? -1)
+                    let denied = code == FirestoreErrorCode.permissionDenied.rawValue ||
+                        code == FirestoreErrorCode.unauthenticated.rawValue
+                    finishLookup(transient, denied)
                 }
             }
         }

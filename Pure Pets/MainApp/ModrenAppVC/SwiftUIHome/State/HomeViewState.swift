@@ -383,6 +383,7 @@ struct HomeOrderModel: Identifiable {
     let amount: String
     let previewImageURLs: [String]
     let raw: NSObject
+    var includesReview: Bool = false
 }
 
 enum HomeSectionID: String, Hashable {

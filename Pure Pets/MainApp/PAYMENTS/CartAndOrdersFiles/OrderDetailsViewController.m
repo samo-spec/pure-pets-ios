@@ -2592,8 +2592,9 @@ NSString *PPOrderTimelineSubtitle(PPOrderTimelineEvent *event)
     UIColor *timelineTintColor = [self stepperTintColorForOrder:self.order];
     NSString *progressText = [self progressCounterTextForCurrentIndex:currentIndex totalSteps:descriptors.count];
 
-    self.orderStatusLabel.text = PPOrderCustomerVisibleStatusTitle(statusKey);
-    NSString *hintText = PPOrderCustomerVisibleStatusHint(statusKey);
+    BOOL partial = [statusKey isEqualToString:@"partial_delivery"];
+    self.orderStatusLabel.text = partial ? self.order.partialDeliveryTitle : PPOrderCustomerVisibleStatusTitle(statusKey);
+    NSString *hintText = partial ? kLang(@"order_parcels_status_hint") : PPOrderCustomerVisibleStatusHint(statusKey);
     if (self.order.deliveryOtp.length > 0 &&
         ([statusKey isEqualToString:@"delivery_partner_assigned"] ||
          [statusKey isEqualToString:@"on_the_way"] ||
@@ -2627,7 +2628,9 @@ NSString *PPOrderTimelineSubtitle(PPOrderTimelineEvent *event)
     BOOL isCardPaymentCheckoutState = [statusKey hasPrefix:@"checkout_card_payment_"];
     BOOL failure = [self isFailureStatusKey:statusKey];
     NSMutableArray<NSString *> *stepKeys = [NSMutableArray array];
-    if (isCardPaymentCheckoutState) {
+    if ([statusKey isEqualToString:@"partial_delivery"]) {
+        [stepKeys addObject:statusKey];
+    } else if (isCardPaymentCheckoutState) {
         // The QIB session has not reached provider fulfillment. Render only
         // its payment state, never a false provider/order journey.
         [stepKeys addObject:statusKey];
@@ -2653,8 +2656,9 @@ NSString *PPOrderTimelineSubtitle(PPOrderTimelineEvent *event)
     NSMutableArray<NSDictionary *> *descriptors = [NSMutableArray arrayWithCapacity:stepKeys.count];
     [stepKeys enumerateObjectsUsingBlock:^(NSString * _Nonnull stepKey, NSUInteger idx, BOOL * _Nonnull stop) {
         NSString *resolvedKey = [self safeString:stepKey];
-        NSString *title = PPOrderCustomerVisibleStatusTitle(resolvedKey);
-        NSString *subtitle = PPOrderCustomerVisibleStatusHint(resolvedKey);
+        BOOL partial = [resolvedKey isEqualToString:@"partial_delivery"];
+        NSString *title = partial ? order.partialDeliveryTitle : PPOrderCustomerVisibleStatusTitle(resolvedKey);
+        NSString *subtitle = partial ? kLang(@"order_parcels_status_hint") : PPOrderCustomerVisibleStatusHint(resolvedKey);
         NSString *metaText = (idx <= (NSUInteger)resolvedIndex) ? [self progressTimelineMetaTextForStatusKey:resolvedKey order:order] : @"";
         NSString *iconName = [self statusIconNameForStatusKey:resolvedKey];
         [descriptors addObject:@{
@@ -4308,7 +4312,7 @@ NSString *PPOrderTimelineSubtitle(PPOrderTimelineEvent *event)
         total = MAX(0.0, order.amount) + effectiveShippingFee;
     }
     if (total <= 0.0) total = MAX(0.0, order.amount);
-    if (order.itemReview) total = MAX(0, [order.itemReview[@"revisedTotal"] doubleValue]);
+    if (order.itemReview) total = order.customerDisplayTotal;
     return [NSString stringWithFormat:@"%.2f %@", total, currency];
 }
 

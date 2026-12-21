@@ -19,6 +19,16 @@ NS_ASSUME_NONNULL_BEGIN
                    entryPresentationState:(PPOrderDetailsEntryPresentationState)state
                                     message:(nullable NSString *)message;
 
+/// Push must name its recipient. The inbox additionally binds the original
+/// UsersCol/{uid} listener to every recipient field in the document.
++ (nullable NSString *)notificationRecipientForPayload:(NSDictionary<NSString *, id> *)payload
+                                           inboxOwner:(nullable NSString *)owner
+    NS_SWIFT_NAME(notificationRecipient(for:inboxOwner:));
+
+/// A notification can request focus only within the verified order’s existing parcels.
++ (void)configureFulfillmentFocus:(NSString *)fulfillmentID onController:(UIViewController *)controller
+    NS_SWIFT_NAME(configureFulfillmentFocus(_:on:));
+
 /// Presents the confirmed-order receipt once. Returns NO if the source is not ready.
 + (BOOL)presentCheckoutSuccessFrom:(UIViewController *)presenter
                              order:(PPOrder *)order

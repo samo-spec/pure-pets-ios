@@ -70,6 +70,7 @@ final class PPOrderHistoryItemDescriptor: NSObject {
     var dateText = ""
     var primaryDescription = ""
     var amountText = ""
+    var reviewSummary = ""
     var imageURL = ""
     var searchIndex = ""
     var quantity = 0
@@ -112,6 +113,7 @@ struct PPOrderHistoryItem: Identifiable, Hashable {
     let dateText: String
     let primaryDescription: String
     let amountText: String
+    let reviewSummary: String
     let imageURL: String
     let searchIndex: String
     let quantity: Int
@@ -127,6 +129,7 @@ struct PPOrderHistoryItem: Identifiable, Hashable {
         dateText = descriptor.dateText
         primaryDescription = descriptor.primaryDescription
         amountText = descriptor.amountText
+        reviewSummary = descriptor.reviewSummary
         imageURL = descriptor.imageURL
         searchIndex = descriptor.searchIndex
         quantity = descriptor.quantity

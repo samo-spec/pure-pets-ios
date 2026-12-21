@@ -1,4 +1,5 @@
 #import "AppDelegate.h"
+#import "PPOrderDetailsRouter.h"
 #import "PPImageLoaderManager.h"
 #import "XLFormRowFullWidthTextFieldCell.h"
 #import <TargetConditionals.h>
@@ -540,6 +541,15 @@ static BOOL PPAppCheckErrorLooksLikeAppAttestFailure(NSError *error) {
         (!PPAppDelegateHasExactNotificationV2Schema(safePayload) ||
          !PPAppDelegateTargetsUserApp(safePayload))) {
         return NO;
+    }
+    if (!PPAppDelegateIsChatNotificationPayload(safePayload) &&
+        (PPAppDelegateOrderIDFromPayload(safePayload).length ||
+         PPAppDelegateOrderIDFromPayload(PPAppDelegateSafeDictionary(safePayload[@"data"])).length)) {
+        NSString *recipient = [PPOrderDetailsRouter notificationRecipientForPayload:safePayload inboxOwner:nil];
+        FIRUser *user = [FIRAuth auth].currentUser;
+        // Cold launch can precede auth restoration. Scene routing rechecks
+        // the immutable recipient after splash and again on the server read.
+        if (!recipient.length || (user && (user.isAnonymous || ![user.uid isEqualToString:recipient]))) return NO;
     }
     return YES;
 }

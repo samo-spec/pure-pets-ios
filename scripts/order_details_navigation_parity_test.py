@@ -1,22 +1,60 @@
 from pathlib import Path
+import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1] / "Pure Pets" / "MainApp"
 def read(path):
     return (ROOT / path).read_text()
 def section(s, start, end):
-    return s.split(start, 1)[1].split(end, 1)[0]
+    _, found, rest = s.partition(start)
+    body, closed, _ = rest.partition(end)
+    if not found or not closed:
+        raise AssertionError(f"Missing source boundary between {start!r} and {end!r}")
+    return body
 
 class OrderDetailsNavigationParity(unittest.TestCase):
-    def test_reference_and_hub_use_same_icon_geometry(self):
-        reference = section(read("PAYMENTS/CartAndOrdersFiles/PPOrderDetailsMissionControlViews.swift"), "private func navigationHeaderButton(", "private var closeAccessibilityLabel")
-        hub = section(read("ModrenAppVC/Helpers/NotificationsHub/PPNotificationsHubViewController.swift"), "private var actionButton:", "// MARK: Content")
-        for token in ("size: 17", "Color.ppTextPrimary", "width: 44, height: 44", "cornerRadius: 13", "Color.ppSurfaceElevated", "Color.ppSurfaceBorder", ".buttonStyle(.plain)"):
-            self.assertIn(token, reference)
-            self.assertIn(token, hub)
-        self.assertIn("model.performPrimaryAction()", hub)
-        self.assertIn("model.selectedTab.actionAccessibilityKey", hub)
-        self.assertNotIn("in: Circle()", hub)
+    def test_order_buttons_preserve_hit_area_and_actions(self):
+        source = read("PAYMENTS/CartAndOrdersFiles/PPOrderDetailsMissionControlViews.swift")
+        button = section(source, "private func navigationHeaderButton(", "private var closeAccessibilityLabel")
+        for token in ("size: 17", "Color.ppTextPrimary", "width: 44, height: 44", "cornerRadius: 13",
+                      "Color.ppSurfaceElevated", "Color.ppSurfaceBorder", ".buttonStyle(.plain)",
+                      "Button(action: action)", ".accessibilityLabel(accessibilityLabel)", ".contentShape("):
+            self.assertIn(token, button)
+        header = section(source, "private var navigationHeader:", "private func navigationHeaderButton(")
+        for command in ("action: store.close", "action: store.share", "store.activeSheet = .support"):
+            self.assertIn(command, header)
+
+    def test_hub_command_reflows_without_losing_its_target_or_label(self):
+        base = "ModrenAppVC/Helpers/NotificationsHub/"
+        source = read(base + "PPNotificationsHubViewController.swift")
+        metrics = read(base + "PPNotificationsHubModels.swift")
+        target = re.search(r"static let touchTargetMin(?:\s*:\s*CGFloat)?\s*=\s*(\d+(?:\.\d+)?)", metrics)
+        self.assertIsNotNone(target)
+        self.assertGreaterEqual(float(target.group(1)), 44)
+        header = section(source, "private func titleRow(", "// MARK: Content")
+        for token in ("PPHubText(model.selectedTab.actionTitleKey)", "Text(action)",
+                      "minWidth: PPHubMetrics.touchTargetMin", "minHeight: PPHubMetrics.touchTargetMin",
+                      ".contentShape(Rectangle())", ".accessibilityLabel(action)", ".buttonStyle(.plain)",
+                      "!dynamicTypeSize.isAccessibilitySize", ".fixedSize(horizontal: false, vertical: true)"):
+            self.assertIn(token, header)
+        self.assertRegex(header, r"Button\s*\{\s*model\.performPrimaryAction\(\)\s*\}\s*label:\s*\{\s*commandLabel\s*\}")
+        branch = section(header, "if available < max(PPHubMetrics.touchTargetMin, actionWidth)", "} else {")
+        self.assertRegex(branch, r"VStack[^{]*\{\s*heading\s*command\b")
+        self.assertRegex(header, r"else\s*\{\s*HStack[^{]*\{\s*heading\s*command\b")
+
+    def test_hub_actions_match_the_visible_tab(self):
+        source = read("ModrenAppVC/Helpers/NotificationsHub/PPNotificationsHubViewController.swift")
+        actions = section(source, "func performPrimaryAction()", "// MARK: - UIKit child bridge")
+        titles = section(source, "var actionTitleKey:", "// MARK: - Model")
+        self.assertIn("switch selectedTab", actions)
+        for tab, command, key in (
+            ("chats", "chatsController.startNewChat()", "empty_chats_button"),
+            ("reminders", "remindersController.pp_addReminder()", "pet_reminder_add"),
+            ("notifications", "inboxStore.reloadNotifications()", "empty_retry_button")
+        ):
+            with self.subTest(tab=tab):
+                self.assertRegex(actions, rf"case \.{tab}:\s*{re.escape(command)}")
+                self.assertRegex(titles, rf'case \.{tab}:\s*return "{key}"')
 
     def test_profile_back_save_and_logout(self):
         nav = section(read("UserFiles/ProfileVC.m"), "#pragma mark - Nav Bar", "#pragma mark - Header")

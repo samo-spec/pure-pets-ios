@@ -22,6 +22,7 @@
 @property (nonatomic, strong) id authListenerHandle;
 @property (nonatomic, strong) NSDictionary *pendingChatNotification;
 @property (nonatomic, strong) NSMutableOrderedSet<NSString *> *handledNotificationIDs;
+@property (nonatomic, assign) NSUInteger orderTapGeneration;
 @property (nonatomic, copy) NSString *activeUserScopedListenersUID;
 @property (nonatomic, copy) NSString *pendingUserScopedListenersUID;
 @property (nonatomic, assign) BOOL didPresentNotificationBannerUITest;
@@ -75,6 +76,7 @@ static NSString *PPSceneOrderIDFromPayload(NSDictionary *payload)
     if (orderID.length == 0) {
         orderID = PPSceneFirstScalarForKeys(meta, keys);
     }
+    if (!orderID.length) orderID = PPSceneFirstScalarForKeys(PPSceneSafeDictionary(safePayload[@"data"]), keys);
     return orderID;
 }
 
@@ -82,10 +84,11 @@ static NSString *PPSceneNotificationIDFromPayload(NSDictionary *payload)
 {
     NSDictionary *safePayload = PPSceneSafeDictionary(payload);
     NSDictionary *meta = PPSceneSafeDictionary(safePayload[@"meta"]);
-    NSString *notificationID = PPSceneFirstScalarForKeys(safePayload, @[@"notificationId"]);
-    return notificationID.length > 0
-        ? notificationID
-        : PPSceneFirstScalarForKeys(meta, @[@"notificationId"]);
+    NSArray *keys = @[@"notificationId", @"notificationID"];
+    NSString *notificationID = PPSceneFirstScalarForKeys(safePayload, keys);
+    if (!notificationID.length) notificationID = PPSceneFirstScalarForKeys(meta, keys);
+    if (!notificationID.length) notificationID = PPSceneFirstScalarForKeys(PPSceneSafeDictionary(safePayload[@"data"]), keys);
+    return notificationID;
 }
 
 @implementation SceneDelegate
@@ -360,20 +363,7 @@ willConnectToSession:(UISceneSession *)session
  
 
 
-- (void)pp_handleNotificationTap:(NSDictionary *)userInfo {
-
-    NSDictionary *safeUserInfo = PPSceneSafeDictionary(userInfo);
-    if (![AppDelegate pp_isNotificationPayloadRoutable:safeUserInfo]) return;
-
-    NSDictionary *meta = [safeUserInfo[@"meta"] isKindOfClass:NSDictionary.class] ? safeUserInfo[@"meta"] : @{};
-    NSDictionary *data = [safeUserInfo[@"data"] isKindOfClass:NSDictionary.class] ? safeUserInfo[@"data"] : @{};
-    NSString *notificationID = PPSceneFirstScalarForKeys(safeUserInfo, @[@"notificationId", @"notificationID"]);
-    if (notificationID.length == 0) {
-        notificationID = PPSceneFirstScalarForKeys(meta, @[@"notificationId", @"notificationID"]);
-    }
-    if (notificationID.length == 0) {
-        notificationID = PPSceneFirstScalarForKeys(data, @[@"notificationId", @"notificationID"]);
-    }
+- (void)pp_acknowledgeNotificationID:(NSString *)notificationID {
     if (notificationID.length > 0 && [FIRAuth auth].currentUser.uid.length > 0) {
         FIRFunctions *functions = [FIRFunctions functionsForRegion:@"us-central1"];
         FIRHTTPSCallable *readAck = [functions HTTPSCallableWithName:@"userNotificationInboxReadAck"];
@@ -384,6 +374,16 @@ willConnectToSession:(UISceneSession *)session
             }
         }];
     }
+}
+
+- (void)pp_handleNotificationTap:(NSDictionary *)userInfo {
+
+    NSDictionary *safeUserInfo = PPSceneSafeDictionary(userInfo);
+    if (![AppDelegate pp_isNotificationPayloadRoutable:safeUserInfo]) return;
+
+    NSDictionary *meta = [safeUserInfo[@"meta"] isKindOfClass:NSDictionary.class] ? safeUserInfo[@"meta"] : @{};
+    NSDictionary *data = [safeUserInfo[@"data"] isKindOfClass:NSDictionary.class] ? safeUserInfo[@"data"] : @{};
+    NSString *notificationID = PPSceneNotificationIDFromPayload(safeUserInfo);
 
     NSString *type = [[PPSceneFirstScalarForKeys(safeUserInfo, @[@"notificationType", @"eventType", @"type"]) lowercaseString] copy];
     if (type.length == 0) {
@@ -423,12 +423,20 @@ willConnectToSession:(UISceneSession *)session
           petAdId ?: @"",
           accessoryId ?: @"");
 
-    if ([route isEqualToString:@"community"] || [route hasPrefix:@"community/"]) {
+    BOOL communityTap = [route isEqualToString:@"community"] || [route hasPrefix:@"community/"];
+    BOOL chatTap = threadID.length > 0 || [type containsString:@"chat"] || [route isEqualToString:@"chat"];
+    BOOL orderTap = !communityTap && !chatTap &&
+        (orderId.length > 0 || [type containsString:@"order"] || [type containsString:@"payment"] ||
+         [route isEqualToString:@"orders"] || [route isEqualToString:@"order"] ||
+         [route isEqualToString:@"order_details"] || [route isEqualToString:@"payments_order"]);
+    if (!orderTap) [self pp_acknowledgeNotificationID:notificationID];
+
+    if (communityTap) {
         [self pp_navigateToCommunityRoute:route applicationID:applicationID];
         return;
     }
 
-    if (threadID.length > 0 || [type isEqualToString:@"chat"] || [type containsString:@"chat"] || [route isEqualToString:@"chat"]) {
+    if (chatTap) {
         [ChManager sharedManager].isHandlingNotificationHandoff = YES;
         NSString *uid = [FIRAuth auth].currentUser.uid ?: @"";
         if (uid.length > 0) {
@@ -440,18 +448,14 @@ willConnectToSession:(UISceneSession *)session
         return;
     }
 
-    if (orderId.length > 0 ||
-        [type hasPrefix:@"order"] ||
-        [type containsString:@"order"] ||
-        [type containsString:@"payment"] ||
-        [route isEqualToString:@"orders"] ||
-        [route isEqualToString:@"order"] ||
-        [route isEqualToString:@"order_details"] ||
-        [route isEqualToString:@"payments_order"]) {
-        if (orderId.length > 0) {
-            [self pp_navigateToOrderWithId:orderId];
-            return;
-        }
+    if (orderTap) {
+        NSArray *childKeys = @[@"fulfillmentId", @"fulfillmentID", @"fulfillmentOrderId", @"fulfillmentOrderID"];
+        NSString *child = PPSceneFirstScalarForKeys(safeUserInfo, childKeys);
+        if (!child.length) child = PPSceneFirstScalarForKeys(meta, childKeys);
+        if (!child.length) child = PPSceneFirstScalarForKeys(data, childKeys);
+        NSString *recipient = [PPOrderDetailsRouter notificationRecipientForPayload:safeUserInfo inboxOwner:nil];
+        [self pp_navigateToOrderWithId:orderId fulfillmentID:child recipient:recipient notificationID:notificationID];
+        return;
     }
 
     if (petAdId.length > 0 || [route isEqualToString:@"petad"] || [route isEqualToString:@"pet_ad"]) {
@@ -497,52 +501,60 @@ willConnectToSession:(UISceneSession *)session
     }
 }
 
-- (void)pp_navigateToOrderWithId:(NSString *)orderId {
-    if (orderId.length == 0) return;
+- (void)pp_navigateToOrderWithId:(NSString *)orderId
+                   fulfillmentID:(NSString *)fulfillmentID
+                       recipient:(NSString *)recipient
+                  notificationID:(NSString *)notificationID {
+    FIRUser *tappingUser = [FIRAuth auth].currentUser;
+    NSUInteger generation = ++self.orderTapGeneration;
+    if (!orderId.length || [orderId containsString:@"/"] || tappingUser.isAnonymous ||
+        !recipient.length || ![tappingUser.uid isEqualToString:recipient]) {
+        [self.handledNotificationIDs removeObject:notificationID];
+        [PPHUD showError:kLang(@"order_support_unavailable_no_order")];
+        return;
+    }
     [ChManager sharedManager].isHandlingNotificationHandoff = NO;
 
     FIRDocumentReference *orderRef = [[[FIRFirestore firestore] collectionWithPath:@"Orders"] documentWithPath:orderId];
     __weak typeof(self) weakSelf = self;
-    [orderRef getDocumentWithCompletion:^(FIRDocumentSnapshot * _Nullable snapshot, NSError * _Nullable error) {
+    [orderRef getDocumentWithSource:FIRFirestoreSourceServer completion:^(FIRDocumentSnapshot * _Nullable snapshot, NSError * _Nullable error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) strongSelf = weakSelf;
             if (!strongSelf) return;
-
-            if (error || !snapshot.exists) {
-                [PPHUD showError:kLang(@"order_support_unavailable_no_order")];
+            if (generation != strongSelf.orderTapGeneration) {
+                [strongSelf.handledNotificationIDs removeObject:notificationID];
                 return;
             }
 
-            NSString *authenticatedUID = PPSceneTrimmedString([FIRAuth auth].currentUser.uid);
+            FIRUser *user = [FIRAuth auth].currentUser;
             NSDictionary *data = PPSceneSafeDictionary(snapshot.data);
-            NSString *orderOwnerUID = PPSceneFirstScalarForKeys(data, @[@"userId", @"uid"]);
-            if (authenticatedUID.length == 0 ||
-                orderOwnerUID.length == 0 ||
-                ![orderOwnerUID isEqualToString:authenticatedUID]) {
-                NSLog(@"PPLAB Scene order route rejected | orderId=%@ hasAuth=%@ ownerMatch=no",
-                      PPSceneTrimmedString(orderId),
-                      authenticatedUID.length > 0 ? @"yes" : @"no");
-                [PPHUD showError:kLang(@"order_support_unavailable_no_order")];
-                return;
-            }
-
-            PPOrder *order = [PPOrder orderFromSnapshot:snapshot];
+            NSString *owner = PPSceneTrimmedString(data[@"userId"] ?: data[@"uid"]);
+            BOOL verified = !error && snapshot.exists && [snapshot.documentID isEqualToString:orderId] &&
+                !snapshot.metadata.isFromCache && !snapshot.metadata.hasPendingWrites &&
+                user == tappingUser && [user.uid isEqualToString:recipient] && [owner isEqualToString:recipient];
+            PPOrder *order = verified ? [PPOrder orderFromSnapshot:snapshot] : nil;
             if (!order) {
+                [strongSelf.handledNotificationIDs removeObject:notificationID];
                 [PPHUD showError:kLang(@"order_support_unavailable_no_order")];
                 return;
             }
 
             UIViewController *detailsVC = [PPOrderDetailsRouter controllerWithOrder:order];
-            [strongSelf pp_pushOrderDetails:detailsVC];
+            [PPOrderDetailsRouter configureFulfillmentFocus:fulfillmentID onController:detailsVC];
+            if ([strongSelf pp_pushOrderDetails:detailsVC]) {
+                [strongSelf pp_acknowledgeNotificationID:notificationID];
+            } else {
+                [strongSelf.handledNotificationIDs removeObject:notificationID];
+            }
         });
     }];
 }
 
-- (void)pp_pushOrderDetails:(UIViewController *)vc {
-    if (!vc) return;
+- (BOOL)pp_pushOrderDetails:(UIViewController *)vc {
+    if (!vc) return NO;
     UIWindow *window = self.window ?: UIApplication.sharedApplication.keyWindow;
     UIViewController *root = window.rootViewController;
-    if (!root) return;
+    if (!root || [root isKindOfClass:SplashViewController.class]) return NO;
 
     UIViewController *presenter = [PPOverlayCoordinator pp_resolvedPresenterFrom:root] ?: root;
 
@@ -555,6 +567,7 @@ willConnectToSession:(UISceneSession *)session
         wrapper.modalPresentationStyle = UIModalPresentationFullScreen;
         [presenter presentViewController:wrapper animated:YES completion:nil];
     }
+    return YES;
 }
 
 - (void)setNavigationBarAppearance {

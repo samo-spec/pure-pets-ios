@@ -30,6 +30,8 @@ typedef NS_ENUM(NSInteger, ServiceType) {
 @property (nonatomic, assign) NSInteger petMainKindID;
 @property (nonatomic, copy, nullable) NSArray<NSNumber *> *petMainCategoryIDs;
 @property (nonatomic, assign) BOOL isAllCategories;
+/// Only for legacy search compatibility. No animal eligibility was actually provided.
+@property (nonatomic, readonly) BOOL hasImplicitAnimalScope;
 @property (nonatomic, copy, nullable) NSArray<NSString *> *targetCategories;
 @property (nonatomic, copy, nullable) NSArray<NSString *> *categories;
 @property (nonatomic, copy, nullable) NSArray<NSString *> *categoryIDs;

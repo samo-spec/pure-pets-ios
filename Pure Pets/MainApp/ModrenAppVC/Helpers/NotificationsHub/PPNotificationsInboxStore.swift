@@ -38,6 +38,7 @@ final class PPNotificationsInboxStore: ObservableObject {
     private var notificationTokens: [NSObjectProtocol] = []
     private var loadGeneration: Int = 0
     private var observedUID: String = ""
+    private var orderTapGeneration = 0
     private var rawPayloads: [(documentID: String, payload: [String: Any], isRead: Bool)] = []
     private var locallyReadDocumentIDs: Set<String> = []
     private var deferredRevealDocumentIDs: Set<String> = []
@@ -88,6 +89,7 @@ final class PPNotificationsInboxStore: ObservableObject {
     func setHostVisible(_ visible: Bool) {
         isHostVisible = visible
         if !visible {
+            orderTapGeneration &+= 1
             pendingRevealTask?.cancel()
             pendingRevealTask = nil
             pendingRevealFallbackTask?.cancel()
@@ -275,6 +277,7 @@ final class PPNotificationsInboxStore: ObservableObject {
 
         let uid = PPHubPayload.trimmed(Auth.auth().currentUser?.uid)
         if observedUID != uid {
+            orderTapGeneration &+= 1
             observedUID = uid
             rawPayloads = []
             items = []
@@ -403,6 +406,7 @@ final class PPNotificationsInboxStore: ObservableObject {
                 return PPNotificationInboxItem(
                     id: identifier.isEmpty ? documentID : identifier,
                     documentID: documentID,
+                    inboxOwnerUID: observedUID,
                     title: title,
                     subtitle: subtitle,
                     categoryTitle: PPHubPayload.categoryTitle(for: payload),
@@ -514,14 +518,19 @@ final class PPNotificationsInboxStore: ObservableObject {
             title: item.title,
             subtitle: item.subtitle
         )
-        let navigatesAway: Bool
+        orderTapGeneration &+= 1
         switch destination {
-        case .community, .chat, .order:
-            navigatesAway = hostViewController != nil
-        case .chats, .unavailable:
-            navigatesAway = false
+        case .order:
+            break // Defer even the local read state until the order is verified.
+        case .community, .chat:
+            markItemReadIfNeeded(item, deferRevealUntilReturn: hostViewController != nil)
+        case .chats:
+            markItemReadIfNeeded(item, deferRevealUntilReturn: false)
+        case .unavailable:
+            if !PPHubPayload.isOrderNotification(item.payload) {
+                markItemReadIfNeeded(item, deferRevealUntilReturn: false)
+            }
         }
-        markItemReadIfNeeded(item, deferRevealUntilReturn: navigatesAway)
 
         print("PPLAB NotificationsHub select | destination=\(String(describing: destination))")
 
@@ -562,34 +571,45 @@ final class PPNotificationsInboxStore: ObservableObject {
             PPHUD.showInfo(PPHubText("notifications_inbox_chat_fallback_message"))
 
         case let .order(orderID):
-            guard let host = hostViewController else {
-                revealDeferredReadItems(matching: [item.documentID])
+            guard let host = hostViewController, !orderID.isEmpty, !orderID.contains("/"),
+                  let tappingUser = Auth.auth().currentUser, !tappingUser.isAnonymous,
+                  let uid = PPOrderDetailsRouter.notificationRecipient(for: item.payload, inboxOwner: item.inboxOwnerUID),
+                  uid == tappingUser.uid, uid == observedUID else {
                 PPHUD.showError(PPHubText("order_support_unavailable_no_order"))
                 return
             }
 
-            let tappedDocumentID = item.documentID
+            let generation = orderTapGeneration
+            let childID = PPHubPayload.firstStringAcrossPayload(
+                item.payload, keys: ["fulfillmentId", "fulfillmentID", "fulfillmentOrderId", "fulfillmentOrderID"]
+            )
             let orderRef = Firestore.firestore().collection("Orders").document(orderID)
-            orderRef.getDocument { [weak self, weak host] snapshot, error in
+            orderRef.getDocument(source: .server) { [weak self, weak host] snapshot, error in
                 MainActor.assumeIsolated {
-                    guard let host else {
-                        self?.revealDeferredReadItems(matching: [tappedDocumentID])
-                        PPHUD.showError(PPHubText("order_support_unavailable_no_order"))
-                        return
-                    }
-                    guard error == nil, let snapshot, snapshot.exists else {
-                        self?.revealDeferredReadItems(matching: [tappedDocumentID])
+                    guard let self, generation == self.orderTapGeneration, let host,
+                          host === self.hostViewController else { return }
+                    guard error == nil, let snapshot, snapshot.exists, snapshot.documentID == orderID,
+                          !snapshot.metadata.isFromCache, !snapshot.metadata.hasPendingWrites,
+                          tappingUser === Auth.auth().currentUser, uid == self.observedUID,
+                          let current = self.rawPayloads.first(where: { $0.documentID == item.documentID }),
+                          PPHubPayload.orderID(from: current.payload) == orderID,
+                          PPOrderDetailsRouter.notificationRecipient(for: current.payload, inboxOwner: uid) == uid else {
                         PPHUD.showError(PPHubText("order_support_unavailable_no_order"))
                         return
                     }
 
-                    guard let order = PPOrder(from: snapshot) else {
-                        self?.revealDeferredReadItems(matching: [tappedDocumentID])
+                    let data = snapshot.data() ?? [:]
+                    let owner = (data["userId"] ?? data["uid"]) as? String
+                    guard owner == uid, let order = PPOrder(from: snapshot) else {
                         PPHUD.showError(PPHubText("order_support_unavailable_no_order"))
                         return
                     }
 
                     let detailsVC = PPOrderDetailsRouter.controller(with: order)
+                    PPOrderDetailsRouter.configureFulfillmentFocus(childID, on: detailsVC)
+                    if !current.isRead && !self.locallyReadDocumentIDs.contains(item.documentID) {
+                        self.markItemReadIfNeeded(item, deferRevealUntilReturn: true)
+                    }
                     if let navigationController = host.navigationController {
                         navigationController.pushViewController(detailsVC, animated: true)
                     } else {

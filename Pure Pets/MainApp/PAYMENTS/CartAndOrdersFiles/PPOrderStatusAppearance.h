@@ -57,6 +57,7 @@ NS_INLINE PPOrderStatusVisualPhase PPOrderStatusVisualPhaseForKey(NSString * _Nu
 {
     NSString *key = PPOrderStatusAppearanceNormalizedKey(statusKey);
 
+    if ([key isEqualToString:@"partial_delivery"]) return PPOrderStatusVisualPhasePreparing;
     if (PPOrderStatusAppearanceMatchesAny(key, @[@"delivery_cancelled", @"cancelled", @"canceled", @"abandoned"])) {
         return PPOrderStatusVisualPhaseCancelled;
     }
@@ -173,6 +174,26 @@ NS_INLINE UIColor *PPOrderStatusShineColorForPhase(PPOrderStatusVisualPhase phas
 NS_INLINE UIColor *PPOrderStatusAccentColorForKey(NSString * _Nullable statusKey)
 {
     return PPOrderStatusAccentColorForPhase(PPOrderStatusVisualPhaseForKey(statusKey));
+}
+
+/// The small neighbourhood glyph always uses ppForeground. Deepen only the
+/// light amber and green fills that would lose contrast against its white ink.
+NS_INLINE UIColor *PPOrderStatusMarkerColorForKey(NSString * _Nullable statusKey)
+{
+    PPOrderStatusVisualPhase phase = PPOrderStatusVisualPhaseForKey(statusKey);
+    UIColor *accent = PPOrderStatusAccentColorForPhase(phase);
+    BOOL placed = phase == PPOrderStatusVisualPhasePlaced;
+    if (!placed && phase != PPOrderStatusVisualPhaseDelivered && phase != PPOrderStatusVisualPhaseCompleted) {
+        return accent;
+    }
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        if (traits.userInterfaceStyle == UIUserInterfaceStyleDark) {
+            return [accent resolvedColorWithTraitCollection:traits];
+        }
+        BOOL increase = traits.accessibilityContrast == UIAccessibilityContrastHigh;
+        if (placed) return PPOrderStatusHexColor(increase ? 0x8E5300 : 0xB56700);
+        return PPOrderStatusHexColor(increase ? 0x156A2F : 0x168341);
+    }];
 }
 
 NS_INLINE UIColor *PPOrderStatusShineColorForKey(NSString * _Nullable statusKey)

@@ -849,11 +849,7 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
     NSString *currency = [self resolvedCurrencyCode];
     double subtotal = MAX(0.0, order.amount);
     double shipping = MAX(0.0, order.shippingFee);
-    double total = MAX(0.0, order.totalAmount);
-    if (total <= 0.0) {
-        total = subtotal + shipping;
-    }
-    if (total <= 0.0) total = subtotal;
+    double total = order.customerDisplayTotal;
 
     NSDictionary *review = order.itemReview;
     NSMutableArray<NSString *> *changes = [NSMutableArray array];
@@ -861,7 +857,6 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
     if (review) {
         subtotal = MAX(0, PPMissionDouble(review[@"revisedSubtotal"], subtotal));
         shipping = MAX(0, PPMissionDouble(review[@"revisedShippingFee"], shipping));
-        total = MAX(0, PPMissionDouble(review[@"revisedTotal"], total));
         NSDictionary *reasons = @{@"damaged": kLang(@"order_review_damaged"),
                                   @"expired": kLang(@"order_review_expired"),
                                   @"out_of_stock": kLang(@"order_review_out_of_stock")};
@@ -878,16 +873,9 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
                 : [NSString stringWithFormat:kLang(@"order_review_reduced"), name, (long)ordered, (long)approved, reason];
             [changes addObject:change];
         }
-        double due = PPMissionDouble(review[@"refundDue"], 0);
-        if (due > 0) {
-            BOOL recorded = [@[@"refunded", @"partially_refunded"] containsObject:order.reviewRefundStatus ?: @""];
-            NSString *label = recorded && order.reviewSettledAmount + 0.005 >= due
-                ? kLang(@"order_review_refunded") : kLang(@"order_review_pending");
-            if ([@[@"failed", @"rejected", @"refund_failed", @"settlement_failed"] containsObject:order.reviewRefundStatus ?: @""]) {
-                label = kLang(@"order_review_refund_check");
-            }
-            refundText = [NSString stringWithFormat:@"%@  %@", label, PPMissionMoneyText(due, currency)];
-        }
+        refundText = [order reviewRefundTextWithFormatter:^NSString *(double amount) {
+            return PPMissionMoneyText(amount, currency);
+        }];
     }
 
     NSDictionary *coordinate = [self deliveryCoordinate];
@@ -897,6 +885,16 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
     NSArray *actions = [self actionDictionaries];
     NSArray *items = [self itemDictionaries];
     NSDictionary *summary = [self fulfillmentSummaryWithVisibleCount:fulfillments.count];
+    NSInteger totalParcels = [summary[@"total"] integerValue];
+    NSInteger arrived = order.customerArrivedParcelCount;
+    if (totalParcels > 1 && ![summary[@"isPartial"] boolValue]) {
+        // Child updates can precede the parent. Never promote a partial parent
+        // to full delivery on the basis of potentially cached child snapshots.
+        NSInteger visibleArrivals = [summary[@"delivered"] integerValue] + [summary[@"completed"] integerValue];
+        if (visibleArrivals > 0 && visibleArrivals < totalParcels) arrived = visibleArrivals;
+    }
+    BOOL partial = arrived > 0 && arrived < totalParcels && ![statusKey hasPrefix:@"checkout_card_payment_"];
+    if (partial) statusKey = @"partial_delivery";
     NSDictionary *destination = [self destinationAddressComponents];
     BOOL addressEditable = [self isAddressEditable];
     NSString *paymentMethod = order.isCashOnDelivery ? kLang(@"payment_method_name_cash") : kLang(@"order_payment_provider_default");
@@ -910,11 +908,12 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
         @"reference": PPMissionSafeString(order.displayOrderReference).length > 0 ? order.displayOrderReference : @"—",
         @"rawStatus": PPMissionNormalizedKey(order.rawStatus),
         @"statusKey": statusKey,
-        @"statusTitle": PPMissionOrderStatusTitle(statusKey),
-        @"statusHint": PPMissionOrderStatusHint(statusKey),
+        @"statusTitle": partial ? [NSString stringWithFormat:kLang(@"order_parcels_delivered_format"),
+                                   (long)arrived, (long)totalParcels] : PPMissionOrderStatusTitle(statusKey),
+        @"statusHint": partial ? kLang(@"order_parcels_status_hint") : PPMissionOrderStatusHint(statusKey),
         @"statusSymbol": PPMissionStatusSymbol(statusKey),
         @"statusColor": PPOrderStatusAccentColorForKey(statusKey),
-        @"statusProgress": @(PPMissionStatusProgress(statusKey)),
+        @"statusProgress": @(partial ? (double)arrived / totalParcels : PPMissionStatusProgress(statusKey)),
         @"statusRevision": @(self.statusRevision),
         @"createdAtText": PPMissionDateText(order.createdAt),
         @"updatedAtText": PPMissionDateText(order.statusUpdatedAt ?: order.updatedAt),
@@ -939,7 +938,8 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
         @"items": items,
         @"reviewChanges": changes,
         @"reviewRefund": refundText,
-        @"reviewOriginal": review ? PPMissionMoneyText(PPMissionDouble(review[@"originalTotal"], total), currency) : @"",
+        @"reviewOriginal": [review[@"originalTotal"] isKindOfClass:NSNumber.class]
+            ? PPMissionMoneyText([review[@"originalTotal"] doubleValue], currency) : @"",
         @"timeline": timeline,
         @"requests": requests,
         @"fulfillments": fulfillments,
@@ -1112,6 +1112,7 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
                         currentID, @(self.observedAddressRevision)];
     if ([inputs isEqual:self.addressEligibilityInputs]) return;
     self.addressEligibilityInputs = inputs;
+    self.addressEligibility = nil;
     self.addressEligibilityLoading = YES;
     self.addressEligibilityError = nil;
     NSInteger token = ++self.addressLookupToken;
@@ -1122,53 +1123,28 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
         __strong typeof(weakSelf) self = weakSelf;
         if (!self || token != self.addressLookupToken) return;
         self.addressEligibilityLoading = NO;
-        self.addressEligibility = error ? nil : decision;
-        self.addressEligibilityError = error.localizedDescription;
+        // Never apply a decision to an older address shown by the local listener.
+        // A newer parent revision triggers a fresh lookup. Retry remains available.
+        BOOL stale = !error && ([decision[@"addressRevision"] integerValue] != self.observedAddressRevision ||
+            ![PPMissionSafeString(decision[@"shippingAddressId"]) isEqualToString:currentID]);
+        self.addressEligibility = (error || stale) ? nil : decision;
+        self.addressEligibilityError = stale ? kLang(@"order_mission_address_changed_elsewhere") : error.localizedDescription;
         [self emitState];
     }];
 }
 
 - (BOOL)isDeliveryStarted
 {
-    if (!self.order) return NO;
-    NSDate *lockedAt = [self.order respondsToSelector:@selector(deliveryAddressLockedAt)] ? (NSDate *)[self.order valueForKey:@"deliveryAddressLockedAt"] : nil;
-    if (self.order.inTransitAt != nil || self.order.deliveredAt != nil || lockedAt != nil) {
-        return YES;
-    }
-    NSString *raw = PPMissionNormalizedKey(self.order.rawStatus);
-    NSString *delivery = PPMissionNormalizedKey(self.order.effectiveDeliveryStatus);
-    NSString *visible = PPMissionNormalizedKey(self.order.customerVisibleStatusKey);
-    NSArray *startedTokens = @[
-        @"in_transit", @"out_for_delivery", @"delivering", @"delivered",
-        @"picked_up", @"handed_over", @"on_the_way", @"completed", @"fulfilled"
-    ];
-    if (PPMissionMatches(raw, startedTokens) ||
-        PPMissionMatches(delivery, startedTokens) ||
-        PPMissionMatches(visible, startedTokens)) {
-        return YES;
-    }
-    if ([PPMissionSafeString(self.addressEligibility[@"reason"]) isEqualToString:@"delivery_started"]) {
-        return YES;
-    }
-    for (NSDictionary *child in [self fulfillmentDictionaries]) {
-        NSString *childStatus = PPMissionNormalizedKey(child[@"statusKey"]);
-        if (PPMissionMatches(childStatus, startedTokens)) {
-            return YES;
-        }
-    }
-    for (NSDictionary *req in [self requestDictionaries]) {
-        NSString *reqStatus = PPMissionNormalizedKey(req[@"statusKey"]);
-        if (PPMissionMatches(reqStatus, startedTokens)) {
-            return YES;
-        }
-    }
-    return NO;
+    // Assignment and custody can already look like transit on the parent.
+    // Only the callable knows about every leg and historical departures.
+    return ![self.addressEligibility[@"canChange"] boolValue] &&
+        [PPMissionSafeString(self.addressEligibility[@"reason"]) isEqualToString:@"delivery_started"];
 }
 
 - (BOOL)isAddressEditable
 {
-    if ([self isDeliveryStarted]) return NO;
     return [self hasCurrentOwnerAuthority] && !self.isOffline && !self.addressEligibilityLoading &&
+        [self.addressEligibility[@"addressRevision"] integerValue] == self.observedAddressRevision &&
         [self.addressEligibility[@"canChange"] boolValue];
 }
 
@@ -1210,6 +1186,7 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
             if (error) {
                 NSDictionary *details = [error.userInfo[@"details"] isKindOfClass:NSDictionary.class] ? error.userInfo[@"details"] : nil;
                 NSString *reason = PPMissionSafeString(details[@"reason"]);
+                if (!reason.length && error.code == FIRFunctionsErrorCodeAborted) reason = @"address_changed";
                 BOOL permission = error.code == FIRFunctionsErrorCodePermissionDenied || error.code == FIRFunctionsErrorCodeUnauthenticated;
                 NSString *message = permission ? kLang(@"order_mission_permission_denied") :
                     (reason.length > 0 ? PPMissionAddressReasonMessage(reason) : kLang(@"order_mission_address_service_error"));
@@ -1243,6 +1220,10 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
     BOOL supportAuthorityReady = !self.supportLoading &&
         self.supportErrorMessage.length == 0 && !self.isOffline;
     if ([visible isEqualToString:@"delivered"] || [visible isEqualToString:@"completed"]) deliveredLike = YES;
+    if ([visible isEqualToString:@"partial_delivery"] && self.order.hasOpenParcels) {
+        deliveredLike = NO;
+        shippedLike = YES;
+    }
     if ([visible isEqualToString:@"on_the_way"]) shippedLike = YES;
 
     NSMutableArray<NSDictionary *> *result = [NSMutableArray array];
@@ -1531,12 +1512,23 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
         NSString *identifier = PPMissionSafeString(event.eventId);
         if (identifier.length == 0) identifier = [NSString stringWithFormat:@"timeline-%ld", (long)index];
         index += 1;
+        // Assignment can carry a broad shipping status. Only an explicit handover or transit event
+        // should describe pickup. The legacy fallback synthesizes local_shipped even before pickup.
+        NSString *type = PPMissionNormalizedKey(event.type);
+        NSString *status = PPMissionNormalizedKey(event.status);
+        BOOL localShipment = [identifier isEqualToString:@"local_shipped"] && [type isEqualToString:@"fulfillment_shipped"];
+        BOOL assigned = [@[@"order_accept_delivery", @"delivery_assigned", @"awaiting_handover",
+                            @"delivery_partner_assigned"] containsObject:(type.length ? type : status)] ||
+            (localShipment && [self.order.customerVisibleStatusKey isEqualToString:@"delivery_partner_assigned"]);
+        NSString *displayKey = assigned ? @"delivery_partner_assigned" : (status.length ? status : type);
+        NSString *title = assigned ? PPMissionOrderStatusTitle(displayKey) : PPOrderTimelineTitle(event);
+        NSString *hint = assigned ? PPMissionOrderStatusHint(displayKey) : PPOrderTimelineSubtitle(event);
         [result addObject:@{
             @"id": identifier,
-            @"title": PPOrderTimelineTitle(event) ?: event.summary ?: kLang(@"order_tracking_title"),
-            @"subtitle": PPOrderTimelineSubtitle(event) ?: @"",
-            @"status": PPMissionNormalizedKey(event.status),
-            @"symbol": PPMissionStatusSymbol(event.status.length > 0 ? event.status : event.type),
+            @"title": title ?: event.summary ?: kLang(@"order_tracking_title"),
+            @"subtitle": hint ?: @"",
+            @"status": status,
+            @"symbol": PPMissionStatusSymbol(displayKey),
             @"dateText": PPMissionDateText(event.createdAt),
             @"date": event.createdAt ?: NSDate.date
         }];
@@ -1808,7 +1800,7 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
         delivered = PPMissionInteger(serverByStatus[@"delivered"], 0) +
             PPMissionInteger(serverByStatus[@"payment_pending"], 0) +
             PPMissionInteger(serverByStatus[@"payment_confirmed"], 0);
-        completed = PPMissionInteger(serverSummary[@"completedCount"], 0);
+        completed = PPMissionInteger(serverByStatus[@"completed"] ?: serverSummary[@"completedCount"], 0);
         cancelled = PPMissionInteger(serverSummary[@"cancelledCount"], 0);
         rejected = PPMissionInteger(serverSummary[@"rejectedCount"], 0);
         failed = PPMissionInteger(serverSummary[@"failedCount"], 0);

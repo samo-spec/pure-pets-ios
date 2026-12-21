@@ -47,6 +47,7 @@ typedef NS_ENUM(NSInteger, PPOrderStatus) {
 @property (nonatomic, copy) NSString *paymentStatus; // pending / pending_collection / paid / failed / cancelled
 @property (nonatomic, copy) NSString *paymentProvider; // "QIB"
 @property (nonatomic, copy) NSString *verificationStatus;
+@property (nonatomic, copy, nullable) NSString *providerActivationStatus;
 
 /// Can contain dictionaries (current schema) and/or string IDs (legacy schema).
 @property (nonatomic, copy) NSArray *items;
@@ -107,6 +108,16 @@ typedef NS_ENUM(NSInteger, PPOrderStatus) {
 - (BOOL)requiresPostDeliveryPaymentConfirmation;
 - (NSString *)effectiveDeliveryStatus;
 - (NSString *)customerVisibleStatusKey;
+/// Customer projections only. Never write these values back as payment or lifecycle state.
+- (NSInteger)customerParcelCount;
+- (NSInteger)customerArrivedParcelCount;
+- (BOOL)hasOpenParcels;
+- (NSString *)partialDeliveryTitle;
+- (double)customerDisplayTotal;
+- (double)reviewRefundDue;
+- (double)reviewRefundRemaining;
+- (NSString *)reviewRefundTextWithFormatter:(NSString *(^)(double))format;
+- (NSString *)reviewSummaryWithFormatter:(NSString *(^)(double))format;
 - (NSString *)displayOrderReference;
 
 + (NSString *)deliveryStatusFromFulfillmentSummary:(nullable NSDictionary *)summary;

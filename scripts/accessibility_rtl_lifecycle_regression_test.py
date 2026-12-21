@@ -15,6 +15,7 @@ Comprehensive contract & source verification across all consumer iOS commerce su
 import os
 import re
 import sys
+from pathlib import Path
 
 IOS_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "Pure Pets"))
 
@@ -52,6 +53,82 @@ def verify_string_key(key, ar_path, en_path):
         return False, f"Key '{key}' missing or empty (ar: {bool(ar_match)}, en: {bool(en_match)})"
     return True, f"Key '{key}' -> ar: '{ar_match.group(1)}', en: '{en_match.group(1)}'"
 
+def check_cart_reflow():
+    """Trace each output axis to its selected accessibility and width branches."""
+    path = os.path.join(IOS_ROOT, "MainApp/PAYMENTS/CartAndOrdersFiles/PPCartTableCell.m")
+    with open(path, encoding="utf-8") as f:
+        source = f.read()
+    start = re.search(r"-\s*\(void\)pp_updateLayoutForWidth:[^{]*\{", source)
+    if not start:
+        return False, "Missing cart width layout method"
+    layout = source[start.end():].split("\n}", 1)[0]
+    if "UIFontMetrics metricsForTextStyle" not in source:
+        return False, "Cart text must use Dynamic Type"
+    if not re.search(r"BOOL\s+accessibility\s*=\s*UIContentSizeCategoryIsAccessibilityCategory\("
+                     r"self\.traitCollection\.preferredContentSizeCategory\)", layout):
+        return False, "Cart must consult the current preferred content size"
+    assignments = dict(re.findall(r"(?:BOOL|UILayoutConstraintAxis)\s+(\w+)\s*=\s*([^;]+);", layout))
+    for row in ("identityRow", "bottomRow", "savedActionsRow"):
+        match = re.search(rf"self\.{row}\.axis\s*=(?!=)\s*([^;]+);", layout)
+        if not match:
+            return False, f"{row} never receives an axis"
+        expression = match.group(1).strip()
+        selection = assignments.get(expression, expression)
+        parts = re.fullmatch(r"(.+?)\s*\?\s*UILayoutConstraintAxisVertical\s*:\s*"
+                             r"UILayoutConstraintAxisHorizontal\s*", selection, re.S)
+        if not parts:
+            return False, f"{row} must stack vertically and restore horizontal layout"
+        condition = parts.group(1).strip()
+        condition = assignments.get(condition, condition)
+        if not re.search(r"^\(?\s*accessibility\s*\|\|", condition) or "available <" not in condition:
+            return False, f"{row} must reflow for accessibility sizes and constrained widths"
+    if not re.search(r"inlineSavedActions\s*=\s*self\.savedForLaterMode\s*&&\s*!verticalIdentity", layout):
+        return False, "Inline saved actions must leave the identity row when it stacks"
+    return True, "Cart identity, footer and saved actions reflow at large type and narrow widths"
+
+
+def check_order_marker_contrast():
+    """Use production tokens. Native trait resolution is covered separately by XCTest."""
+    root = Path(IOS_ROOT)
+    cart = root / "MainApp/PAYMENTS/CartAndOrdersFiles"
+    header = (cart / "PPOrderStatusAppearance.h").read_text()
+    view = (cart / "PPOrderDetailsMissionControlViews.swift").read_text()
+    palette = (root / "DesignFiles/PP/PPStyles/PurePets-DesignSystem.swift").read_text()
+    marker = view.partition("private func marker(stage:")[2].split("private struct PPOrderStatusPulse", 1)[0]
+    if ("PPOrderStatusMarkerColorForKey(state.statusKey)" not in marker or
+            "Circle().fill(markerFill)" not in marker or ".foregroundStyle(Color.ppForeground)" not in marker):
+        return False, "Missing semantic marker fill or ppForeground glyph"
+    if not re.search(r"static var ppForeground: UIColor\s*\{\s*ppSurface\s*\}", palette):
+        return False, "Check the foreground token before evaluating contrast"
+    surfaces = re.findall(r'static let surface\s*=\s*"([0-9a-fA-F]{6})"', palette)
+    colors = header.partition("PPOrderStatusAccentColorForPhase(")[2].split("PPOrderStatusShineColorForPhase(")[0]
+    accents = {phase: (light, dark) for phase, light, dark in re.findall(
+        r"case PPOrderStatusVisualPhase(\w+):\s*return PPOrderStatusDynamicColor\(0x([0-9A-F]{6}), 0x([0-9A-F]{6})\)", colors)}
+    overrides = header.partition("PPOrderStatusMarkerColorForKey(")[2].split("PPOrderStatusShineColorForKey(")[0]
+    pairs = re.findall(r"PPOrderStatusHexColor\(increase\s*\?\s*0x([0-9A-F]{6})\s*:\s*0x([0-9A-F]{6})", overrides)
+    if len(surfaces) != 2 or len(pairs) != 2 or accents.get("Assigned") != ("AF52DE", "AF52DE"):
+        return False, "Verify the marker palette and assigned violet in both appearances"
+    if "UIUserInterfaceStyleDark" not in overrides or "UIAccessibilityContrastHigh" not in overrides:
+        return False, "Marker must respect appearance and Increase Contrast"
+
+    def luminance(rgb):
+        components = [int(rgb[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+        linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in components]
+        return sum(c * w for c, w in zip(linear, (0.2126, 0.7152, 0.0722)))
+
+    ratios = []
+    for phase, fills in (("Placed", pairs[0]), ("Delivered", pairs[1]), ("Completed", pairs[1]),
+                         ("Assigned", (accents["Assigned"][0],) * 2)):
+        for variant, fill in zip(("increased", "light", "dark"), (*fills, accents[phase][1])):
+            background = surfaces[1 if variant == "dark" else 0]
+            lo, hi = sorted((luminance(fill), luminance(background)))
+            ratio = (hi + 0.05) / (lo + 0.05)
+            if ratio < 3:
+                return False, f"{phase} {variant} marker has only {ratio:.2f}:1 contrast"
+            ratios.append(ratio)
+    return True, f"Order marker foreground contrast across {len(ratios)} pairs, minimum {min(ratios):.2f}:1"
+
+
 def main():
     print("\n" + "=" * 65)
     print(" Pure Pets iOS Commerce — Phase 13 Accessibility & RTL Suite")
@@ -86,15 +163,7 @@ def main():
         "PPAccessoryViewerComponents adapts to Dynamic Type with accessibility stacking"
     ), "Group 1")
 
-    run_check(lambda: check_file_patterns(
-        "MainApp/PAYMENTS/CartAndOrdersFiles/PPCartTableCell.m",
-        [
-            r"UIFontMetrics metricsForTextStyle",
-            r"UIContentSizeCategoryIsAccessibilityCategory\(self\.traitCollection\.preferredContentSizeCategory\)",
-            r"savedActionsRow\.axis\s*=\s*\(accessibility\s*\|\|"
-        ],
-        "PPCartTableCell dynamically stacks footer and identity rows for accessibility sizes"
-    ), "Group 1")
+    run_check(check_cart_reflow, "Group 1")
 
     run_check(lambda: check_file_patterns(
         "MainApp/PAYMENTS/PPPaymentsFiles/PPPaymentMethodCell.m",
@@ -419,6 +488,7 @@ def main():
     # Group 6: Reduce Transparency & High Contrast Adaptation
     # =========================================================================
     print("\n[Group 6: Reduce Transparency & High Contrast Adaptation]")
+    run_check(check_order_marker_contrast, "Group 6")
 
     run_check(lambda: check_file_patterns(
         "MainApp/PAYMENTS/CartAndOrdersFiles/PPCartTableCell.m",
@@ -466,6 +536,10 @@ def main():
         "cart_cell_save_for_later",
         "order_status",
         "fulfillment_status_completed",
+        "order_parcels_delivered_format",
+        "order_parcels_status_hint",
+        "order_review_captured",
+        "order_review_revised",
         "fulfillment_status_unknown",
         "fulfillment_status_failed",
         "fulfillment_summary_pending",

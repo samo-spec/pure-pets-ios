@@ -2409,23 +2409,6 @@ didChangeAuthorizationStatus:(CLAuthorizationStatus)status
         }];
 }
 
-+ (BOOL)statusKey:(NSString *)statusKey matchesKeywords:(NSArray<NSString *> *)keywords
-{
-    NSString *normalized = [PPOrder normalizedStatusFromRawValue:statusKey];
-    if (normalized.length == 0) {
-        return NO;
-    }
-    NSString *wrapped = [NSString stringWithFormat:@"_%@_", normalized];
-    for (NSString *keyword in keywords) {
-        NSString *normalizedKeyword = [PPOrder normalizedStatusFromRawValue:keyword];
-        if (normalizedKeyword.length > 0 &&
-            [wrapped containsString:[NSString stringWithFormat:@"_%@_", normalizedKeyword]]) {
-            return YES;
-        }
-    }
-    return NO;
-}
-
 + (NSString *)statusKeyForOrder:(PPOrder *)order
 {
     NSString *key = [PPOrder normalizedStatusFromRawValue:[order customerVisibleStatusKey]];
@@ -2438,16 +2421,10 @@ didChangeAuthorizationStatus:(CLAuthorizationStatus)status
         return NO;
     }
     NSString *key = [self statusKeyForOrder:order];
-    if ([self statusKey:key
-        matchesKeywords:@[@"delivery_cancelled", @"delivery_delayed", @"failed",
-                          @"rejected", @"cancelled", @"canceled", @"expired",
-                          @"voided", @"error", @"delivered", @"completed"]]) {
-        return NO;
-    }
-    return [self statusKey:key
-           matchesKeywords:@[@"pending", @"preparing_for_shipment",
-                             @"ready_for_delivery", @"delivery_partner_assigned",
-                             @"on_the_way"]];
+    // Exact keys only. checkout_card_payment_pending is a payment attempt.
+    if ([key isEqualToString:@"partial_delivery"]) return order.hasOpenParcels;
+    return [@[@"pending", @"preparing_for_shipment", @"ready_for_delivery",
+              @"delivery_partner_assigned", @"on_the_way"] containsObject:key];
 }
 
 + (NSObject *)activeOrderFromOrders:(NSArray<NSObject *> *)orders
@@ -2544,7 +2521,15 @@ didChangeAuthorizationStatus:(CLAuthorizationStatus)status
     NSString *symbol = @"shippingbox.fill";
     double progress = 0.28;
 
-    if ([statusKey isEqualToString:@"pending"]) {
+    if ([statusKey hasPrefix:@"checkout_card_payment_"]) {
+        titleKey = [statusKey stringByAppendingString:@"_title"];
+        hintKey = [statusKey stringByAppendingString:@"_hint"];
+        symbol = @"creditcard.fill";
+        progress = 0;
+    } else if ([statusKey isEqualToString:@"partial_delivery"]) {
+        hintKey = @"order_parcels_status_hint";
+        progress = (double)order.customerArrivedParcelCount / MAX(1, order.customerParcelCount);
+    } else if ([statusKey isEqualToString:@"pending"]) {
         titleKey = @"order_placed_title";
         hintKey = @"Home_CurrentOrdersPendingHint";
         symbol = @"clock.fill";
@@ -2589,18 +2574,26 @@ didChangeAuthorizationStatus:(CLAuthorizationStatus)status
         }
     }
 
-    NSString *statusTitle = kLang(titleKey) ?: titleKey;
+    NSString *statusTitle = [statusKey isEqualToString:@"partial_delivery"]
+        ? order.partialDeliveryTitle : (kLang(titleKey) ?: titleKey);
     NSString *statusHint = kLang(hintKey) ?: (kLang(@"order_action_track_hint") ?: @"");
     NSString *reference = [order displayOrderReference] ?: order.orderNumber ?: order.orderId ?: @"";
-    NSString *amount =
-        [GM formatPrice:@(order.totalAmount)
-           currencyCode:(order.currency.length > 0 ? order.currency : @"QAR")] ?: @"";
+    NSString *currency = order.currency.length > 0 ? order.currency : @"QAR";
+    // A zero revision is a monetary amount, not a free item.
+    NSString *zero = order.itemReview ? [NSString stringWithFormat:@"0.00 %@", currency] : nil;
+    NSString *(^money)(double) = ^NSString *(double value) {
+        return [GM formatPrice:@(value) currencyCode:currency freeLabel:zero] ?: @"";
+    };
+    NSString *amount = money(order.customerDisplayTotal);
+    NSString *review = [order reviewSummaryWithFormatter:money];
+    if (review.length) statusHint = review;
     return @{
         @"id" : order.orderId ?: @"",
         @"reference" : reference,
         @"statusKey" : statusKey,
         @"statusTitle" : statusTitle,
         @"statusHint" : statusHint,
+        @"includesReview" : @(review.length > 0),
         @"symbol" : symbol,
         @"progress" : @(progress),
         @"itemCount" : @(MAX(itemCount, 0)),

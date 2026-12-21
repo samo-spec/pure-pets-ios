@@ -5256,7 +5256,7 @@ struct HomeOrderCard: View {
                 .font(HomeFont.subheadline())
                 .foregroundStyle(Color.homeTextSecondary)
                 .multilineTextAlignment(.leading)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize || order.includesReview ? nil : 2)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

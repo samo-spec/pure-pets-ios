@@ -1478,6 +1478,9 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
         item.dateText = [self formattedDate:order.createdAt] ?: @"";
         item.primaryDescription = [self primaryDescriptionForOrder:order] ?: @"";
         item.amountText = [self formattedAmountForOrder:order] ?: @"";
+        item.reviewSummary = [order reviewSummaryWithFormatter:^NSString *(double value) {
+            return [self formattedSummaryAmount:value currency:order.currency];
+        }];
         item.quantity = [self totalQuantityForOrder:order];
         item.progressStage = [self pp_progressStageForFilterKey:item.filterKey];
         item.isActive = ![item.filterKey isEqualToString:kOrderHistoryFilterDelivered] &&
@@ -1570,6 +1573,7 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
         item.filterKey ?: @"",
         item.dateText ?: @"",
         item.amountText ?: @"",
+        item.reviewSummary ?: @"",
         item.primaryDescription ?: @""
     ];
     for (NSString *value in baseValues) {
@@ -2435,6 +2439,11 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
         [customerStatusKey isEqualToString:@"checkout_card_payment_pending"]) {
         return kOrderHistoryFilterPending;
     }
+    if ([customerStatusKey isEqualToString:@"checkout_card_payment_cancelled"]) return kOrderHistoryFilterCancelled;
+    if ([customerStatusKey isEqualToString:@"checkout_card_payment_failed"]) return kOrderHistoryFilterFailed;
+    if ([customerStatusKey isEqualToString:@"partial_delivery"]) {
+        return order.hasOpenParcels ? kOrderHistoryFilterShipped : kOrderHistoryFilterFailed;
+    }
     if ([customerStatusKey isEqualToString:@"unknown"]) {
         return kOrderHistoryFilterUnknown;
     }
@@ -2499,7 +2508,8 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
 
 - (NSString *)displayTitleForOrder:(PPOrder *)order
 {
-    return [self displayTitleForCustomerStatusKey:[self customerStatusKeyForOrder:order]];
+    NSString *key = [self customerStatusKeyForOrder:order];
+    return [key isEqualToString:@"partial_delivery"] ? order.partialDeliveryTitle : [self displayTitleForCustomerStatusKey:key];
 }
 
 - (UIColor *)statusColorForOrder:(PPOrder *)order
@@ -2674,17 +2684,7 @@ static NSString *PPOrderHistoryCanonicalFilterKeyForStatus(NSString *statusKey)
 
 - (double)displayAmountValueForOrder:(PPOrder *)order
 {
-    if (order.itemReview) return MAX(0, [order.itemReview[@"revisedTotal"] doubleValue]);
-    double totalAmount = order.totalAmount;
-    if (totalAmount > 0.0) {
-        return totalAmount;
-    }
-    double effectiveShippingFee = MAX(0.0, order.shippingFee);
-    double recomputedTotal = MAX(0.0, order.amount) + effectiveShippingFee;
-    if (recomputedTotal > 0.0) {
-        return recomputedTotal;
-    }
-    return MAX(0.0, order.amount);
+    return order.customerDisplayTotal;
 }
 
 - (double)totalSpentForOrders:(NSArray<PPOrder *> *)orders

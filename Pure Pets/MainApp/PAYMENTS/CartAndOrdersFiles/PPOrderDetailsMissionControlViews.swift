@@ -1032,7 +1032,7 @@ struct PPOrderDetailsMissionControlScreen: View {
                 Divider().overlay(Color.ppSeparator)
                 if !store.state.reviewOriginal.isEmpty {
                     PPOrderMissionKeyValue(
-                        key: PPOrderMissionText("order_review_original"),
+                        key: PPOrderMissionText(store.state.reviewRefund.isEmpty ? "order_review_original" : "order_review_captured"),
                         value: store.state.reviewOriginal,
                         forceLeftToRight: true
                     )
@@ -1048,7 +1048,7 @@ struct PPOrderDetailsMissionControlScreen: View {
                     forceLeftToRight: true
                 )
                 PPOrderMissionKeyValue(
-                    key: PPOrderMissionText("Total"),
+                    key: PPOrderMissionText(store.state.reviewOriginal.isEmpty ? "Total" : "order_review_revised"),
                     value: store.state.totalText,
                     emphasized: true,
                     forceLeftToRight: true
@@ -1383,12 +1383,13 @@ private struct PPOrderNeighbourhood: View {
 
     private func marker(stage: Stop, sky: Color) -> some View {
         let symbol = hasSeparateDeliveries ? "shippingbox.fill" : (stage == .home ? "checkmark" : state.statusSymbol)
+        let markerFill = Color(uiColor: PPOrderStatusMarkerColorForKey(state.statusKey))
         return ZStack {
-            Rectangle().fill(accent)
+            Rectangle().fill(markerFill)
                 .frame(width: 10, height: 10)
                 .rotationEffect(.degrees(45))
                 .offset(y: 14)
-            Circle().fill(accent)
+            Circle().fill(markerFill)
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(Color.ppForeground)
@@ -1785,6 +1786,9 @@ private struct PPOrderMissionFulfillmentSummaryView: View {
             dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(spacing: PPSpace.sm))
             : AnyLayout(HStackLayout(spacing: PPSpace.sm))
+        let split = summary.total > 1
+        let pending = split ? summary.pending + summary.accepted + summary.ready + summary.inDelivery : summary.pending
+        let arrived = split ? summary.delivered + summary.completed : summary.completed
         return layout {
             summaryMetric(
                 value: summary.total,
@@ -1792,14 +1796,14 @@ private struct PPOrderMissionFulfillmentSummaryView: View {
                 color: .ppInfo
             )
             summaryMetric(
-                value: summary.pending,
-                title: PPOrderMissionText("fulfillment_summary_pending"),
-                color: summary.pending > 0 ? .ppWarning : .ppTextTertiary
+                value: pending,
+                title: PPOrderMissionText(split ? "fulfillment_status_unknown" : "fulfillment_summary_pending"),
+                color: pending > 0 ? .ppWarning : .ppTextTertiary
             )
             summaryMetric(
-                value: summary.completed,
-                title: PPOrderMissionText("fulfillment_summary_completed"),
-                color: summary.completed > 0 ? .ppSuccess : .ppTextTertiary
+                value: arrived,
+                title: PPOrderMissionText(split ? "Delivered" : "fulfillment_summary_completed"),
+                color: arrived > 0 ? .ppSuccess : .ppTextTertiary
             )
         }
     }

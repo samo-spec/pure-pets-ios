@@ -146,7 +146,8 @@ enum HomeModelAdapter {
             itemCount: presentation["itemCount"] as? Int ?? 0,
             amount: presentation["amount"] as? String ?? "",
             previewImageURLs: presentation["images"] as? [String] ?? [],
-            raw: order
+            raw: order,
+            includesReview: presentation["includesReview"] as? Bool ?? false
         )
     }
 

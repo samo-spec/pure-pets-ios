@@ -18,6 +18,7 @@ Validates:
 import sys
 import os
 import re
+from pathlib import Path
 
 TEST_RESULTS = []
 
@@ -129,19 +130,22 @@ def derive_delivery_status_from_summary(summary: dict) -> str:
     def count_for(statuses):
         return sum(by_status.get(s, 0) for s in statuses)
 
-    if total > 0 and count_for(["completed"]) == total:
+    completed = count_for(["completed"])
+    cancelled = count_for(["cancelled", "rejected"])
+    if completed > 0 and completed + cancelled == total:
         return "completed"
-    if total > 0 and count_for(["cancelled", "rejected"]) == total:
+    if total > 0 and cancelled == total:
         return "delivery_cancelled"
     if count_for(["failed"]) > 0:
         return "delivery_failed"
     if count_for(["returned"]) > 0:
         return "returned_to_store"
-    if count_for(["payment_pending"]) > 0:
-        return "payment_pending"
-    if count_for(["payment_confirmed"]) > 0:
-        return "payment_confirmed"
-    if count_for(["delivered"]) > 0:
+    remaining = total - completed - cancelled
+    if remaining > 0 and count_for(["payment_pending", "payment_confirmed", "delivered"]) == remaining:
+        if count_for(["payment_pending"]) > 0:
+            return "payment_pending"
+        if count_for(["payment_confirmed"]) > 0:
+            return "payment_confirmed"
         return "delivered"
     if count_for(["in_transit"]) > 0:
         return "in_transit"
@@ -177,13 +181,13 @@ def derive_parent_status_from_summary(summary: dict) -> str:
     cancelled = count_for(["cancelled", "rejected"])
     failed = count_for(["failed", "returned"])
 
-    if completed == total:
+    if completed > 0 and completed + cancelled == total:
         return "completed"
     if cancelled == total:
         return "cancelled"
     if failed > 0:
         return "failed"
-    if delivered > 0:
+    if delivered > 0 and delivered + completed + cancelled == total:
         return "delivered"
     if delivery > 0:
         return "in_transit"
@@ -238,7 +242,13 @@ def simulate_customer_visible_status_key(order: dict) -> str:
         return "checkout_card_payment_cancelled"
 
     if order.get("fulfillmentVersion") == 1 and order.get("fulfillmentSummary"):
-        canonical_parent = derive_parent_status_from_summary(order["fulfillmentSummary"])
+        summary = order["fulfillmentSummary"]
+        arrived = summary["deliveredCount"] + summary["completedCount"]
+        if 0 < arrived < summary["total"]:
+            return "partial_delivery"
+        if summary["total"] > 1:
+            delivery = derive_delivery_status_from_summary(summary)
+        canonical_parent = derive_parent_status_from_summary(summary)
         if canonical_parent:
             raw = canonical_parent
 
@@ -369,7 +379,12 @@ derivation_cases = [
     (["delivery_assigned", "ready_for_pickup"], "in_transit", "delivery_assigned"),
     (["in_transit", "preparing"], "in_transit", "in_transit"),
     (["in_transit", "in_transit"], "in_transit", "in_transit"),
-    (["delivered", "in_transit"], "delivered", "delivered"),
+    (["delivered", "in_transit"], "in_transit", "in_transit"),
+    (["delivered", "preparing"], "processing", ""),
+    (["payment_pending", "preparing"], "processing", ""),
+    (["payment_confirmed", "delivery_assigned"], "in_transit", "delivery_assigned"),
+    (["completed", "preparing"], "processing", ""),
+    (["completed", "cancelled"], "completed", "completed"),
     (["delivered", "delivered"], "delivered", "delivered"),
     (["completed", "delivered"], "delivered", "delivered"),
     (["completed", "completed"], "completed", "completed"),
@@ -410,6 +425,15 @@ presentation_cases = [
     (["payment_pending"], "delivered"),
     (["payment_confirmed"], "delivered"),
     (["completed"], "completed"),
+    (["completed", "cancelled"], "partial_delivery"),
+    (["delivered", "in_transit"], "partial_delivery"),
+    (["preparing", "delivered"], "partial_delivery"),
+    (["payment_pending", "preparing"], "partial_delivery"),
+    (["payment_confirmed", "failed"], "partial_delivery"),
+    (["completed", "returned"], "partial_delivery"),
+    (["completed", "delivery_assigned", "cancelled"], "partial_delivery"),
+    (["completed", "payment_confirmed"], "delivered"),
+    (["completed", "completed"], "completed"),
     (["cancelled"], "delivery_cancelled"),
     (["failed"], "delivery_failed"),
     (["returned"], "returned_to_store"),
@@ -438,6 +462,13 @@ print(f"\n[{group}]")
 override_cases = [
     # Stale legacy rawStatus, real children, expected canonical UI status
     ("paid", ["in_transit"], "on_the_way"),
+    ("delivered", ["preparing", "delivered"], "partial_delivery"),
+    ("delivered", ["returned", "failed"], "delivery_failed"),
+    ("delivered", ["returned", "returned"], "returned_to_store"),
+    ("delivered", ["failed", "failed"], "delivery_failed"),
+    ("delivered", ["completed", "completed"], "completed"),
+    ("completed", ["completed", "new_request"], "partial_delivery"),
+    ("delivered", ["in_transit", "preparing"], "on_the_way"),
     ("paid", ["delivered"], "delivered"),
     ("processing", ["delivered"], "delivered"),
     ("processing", ["ready_for_pickup"], "ready_for_delivery"),
@@ -452,7 +483,7 @@ for stale_status, children, exp_ui in override_cases:
         "fulfillmentVersion": 1,
         "fulfillmentSummary": summary,
         "status": stale_status, # Stale legacy status
-        "deliveryStatus": ""    # Omitted or un-bridged
+        "deliveryStatus": stale_status if stale_status in {"delivered", "completed"} else ""
     }
     ui_res = simulate_customer_visible_status_key(order)
     if ui_res == exp_ui:
@@ -554,6 +585,17 @@ if "self.fulfillmentVersion == 1" in order_m_src and "PPOrderParentStatusFromFul
 else:
     record_fail(group, "customerVisibleStatusKey v1 adoption", "Missing in PPOrder.m")
 
+# Source binding supplements the offline state fixtures. XCTest exercises the real model.
+customer = order_m_src.split("- (NSString *)customerVisibleStatusKey", 1)[1].split("+ (NSDate *)", 1)[0]
+arrivals = order_m_src.split("- (NSInteger)customerArrivedParcelCount", 1)[1].split("- (BOOL)hasOpenParcels", 1)[0]
+if (all(f'@"{key}"' in arrivals for key in ("delivered", "completed", "payment_pending", "payment_confirmed"))
+        and 'arrived > 0 && arrived < total' in customer
+        and 0 <= customer.find('return @"checkout_card_payment_pending"') < customer.find('return @"partial_delivery"')
+        < customer.find('PPOrderParentStatusFromFulfillmentSummary(')):
+    record_pass(group, "Customer projection checks payment, then split counts, then operational state")
+else:
+    record_fail(group, "Customer parcel projection", "Arrival set or checkout-first precedence drifted")
+
 # OrderDetailsViewController.m fulfillment UI
 if "fulfillmentStatusDisplayName:" in details_vc_src:
     record_pass(group, "fulfillmentStatusDisplayName: implemented in OrderDetailsViewController.m")
@@ -585,6 +627,76 @@ if "order.fulfillmentVersion == 1" in ordermgr_m_src and "order_action_cancel_un
     record_pass(group, "PPOrderManager gates cancellation for fulfillment v1 orders based on custody")
 else:
     record_fail(group, "PPOrderManager fulfillment v1 cancellation gating", "Check missing")
+
+# Cross-surface bindings. XCTest covers behavior with actual model instances.
+app = Path(payments_dir).parent.parent
+cart = Path(payments_dir) / "CartAndOrdersFiles"
+hub = app / "MainApp/ModrenAppVC/Helpers/NotificationsHub"
+home_root = app / "MainApp/ModrenAppVC/SwiftUIHome"
+home = (home_root / "Bridge/PPHomeDataBridge.m").read_text()
+compact_home = (home_root / "Views/HomeComponents.swift").read_text()
+home_adapter = (home_root / "Data/HomeModelAdapter.swift").read_text()
+history = (cart / "OrderHistoryViewController.m").read_text()
+bridge = (cart / "PPOrderDetailsMissionControlBridge.m").read_text()
+model = (cart / "PPOrderDetailsMissionControlModels.swift").read_text()
+store = (cart / "PPOrderDetailsMissionControlStore.swift").read_text()
+scene = (app / "SceneDelegate.m").read_text()
+delegate = (app / "AppDelegate.m").read_text()
+router = (cart / "PPOrderDetailsRouter.m").read_text()
+inbox = (hub / "PPNotificationsInboxStore.swift").read_text()
+active = home.partition("+ (BOOL)isActiveOrder:")[2].partition("+ (NSObject *)activeOrderFromOrders:")[0]
+address = bridge.partition("- (BOOL)isDeliveryStarted")[2].partition("- (NSString *)addressEditBlockedMessage")[0]
+focus = store.partition("private func focusParcelIfReady()")[2].partition("func refresh()")[0]
+push_tap = scene.partition("- (void)pp_navigateToOrderWithId:")[2].partition("- (BOOL)pp_pushOrderDetails:")[0]
+inbox_tap = inbox.partition("case let .order(orderID):")[2].partition("case .unavailable:")[0]
+checks = {
+    "Push and inbox bind original recipient and reject conflicting recipients": all(
+        field in router for field in ('@"targetUid"', '@"targetActorKey"', '@"targetUserID"',
+          '![recipient isEqualToString:value]', '!owner && !hasTargetUID'))
+        and all("notificationRecipientForPayload:" in src for src in (delegate, scene))
+        and "inboxOwner: item.inboxOwnerUID" in inbox_tap,
+    "Order push reads from server before acknowledging exactly once": "if (!orderTap) [self pp_acknowledgeNotificationID:" in scene
+        and push_tap.count("pp_acknowledgeNotificationID:") == 1
+        and 0 <= push_tap.find("getDocumentWithSource:FIRFirestoreSourceServer") < push_tap.find("snapshot.exists")
+        < push_tap.find("!snapshot.metadata.isFromCache") < push_tap.find("!snapshot.metadata.hasPendingWrites")
+        < push_tap.find("user == tappingUser") < push_tap.find("[user.uid isEqualToString:recipient]")
+        < push_tap.find("[owner isEqualToString:recipient]") < push_tap.find("pp_pushOrderDetails:detailsVC")
+        < push_tap.find("pp_acknowledgeNotificationID:"),
+    "Inbox waits for the same session and owner with a server-only snapshot before reading": (
+        "case .order:\n            break" in inbox and inbox_tap.count("markItemReadIfNeeded(") == 1
+        and 0 <= inbox_tap.find("getDocument(source: .server)") < inbox_tap.find("snapshot.documentID == orderID")
+        < inbox_tap.find("!snapshot.metadata.isFromCache") < inbox_tap.find("!snapshot.metadata.hasPendingWrites")
+        < inbox_tap.find("tappingUser === Auth.auth().currentUser") < inbox_tap.find("uid == self.observedUID")
+        < inbox_tap.find("owner == uid") < inbox_tap.find("!current.isRead") < inbox_tap.find("markItemReadIfNeeded(")),
+    "Newer taps invalidate stale server responses and failed push reads can retry": (
+        "generation != strongSelf.orderTapGeneration" in push_tap and "removeObject:notificationID" in push_tap
+        and "generation == self.orderTapGeneration" in inbox_tap and "!self.locallyReadDocumentIDs.contains" in inbox_tap),
+    "Home only accepts explicit shipment keys": 'containsObject:key' in active and 'matchesKeywords:' not in active
+        and '@"checkout_card_payment_pending"' not in active and 'providerActivationStatus' in order_m_src,
+    "Home, History and Details use the revised customer total": all('order.customerDisplayTotal' in x for x in (home, history, bridge)),
+    "Compact Home preserves the full refund balance at every text size": (
+        '@"includesReview" : @(review.length > 0)' in home and 'presentation["includesReview"]' in home_adapter
+        and '|| order.includesReview ? nil : 2' in compact_home),
+    "Refund due stays separate from settlement": 'self.reviewRefundDue - MAX(0, self.reviewSettledAmount)' in order_m_src
+        and all('reviewSummaryWithFormatter:' in x for x in (home, history)) and 'reviewRefundTextWithFormatter:' in bridge,
+    "Parcel counts are available on all order surfaces": 'order.partialDeliveryTitle' in home
+        and 'order.partialDeliveryTitle' in history and 'order_parcels_delivered_format' in bridge,
+    "Inbox and notification taps preserve parcel identity": all('fulfillmentId' in x and 'configureFulfillmentFocus' in x
+        for x in (scene, inbox)) and 'owner == uid' in inbox,
+    "Parcel focus requires an authorized matching child": 'state.isAuthorized' in focus and 'state.fulfillments.first(where:' in focus
+        and '$0.id == id' in focus and 'activeSheet = .fulfillment(parcel)' in focus and 'pendingFulfillmentID = nil' in focus,
+    "Server controls departure and address eligibility": all(x in address for x in
+        ('hasCurrentOwnerAuthority', 'canChange', 'delivery_started', 'observedAddressRevision', '!self.isOffline'))
+        and 'effectiveDeliveryStatus' not in address and 'inferredDeliveryStarted' not in model,
+    "Address confirmation rejects stale revisions and preserves a replay": 'change.revision == state.addressRevision' in store
+        and 'change.previousAddressID == state.currentShippingAddressID' in store and 'guard replay ||' in store
+        and 'if (error.code == 409) [self refreshAddressEligibility]' in bridge,
+}
+for label, ok in checks.items():
+    if ok:
+        record_pass(group, label)
+    else:
+        record_fail(group, label, "Customer presentation or authority binding changed")
 
 # ==============================================================================
 # Final Summary

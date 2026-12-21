@@ -242,7 +242,8 @@ static NSString *PPServiceOwnerIDFromDictionary(NSDictionary *dictionary) {
     }
     _category       = [dict[@"category"] isKindOfClass:NSString.class] ? dict[@"category"] : (_serviceTypeText ?: @"");
     _categoryID     = [dict[@"categoryID"] isKindOfClass:NSString.class] ? dict[@"categoryID"] : @"";
-    _petMainKindID  = [dict[@"petMainKindID"] integerValue];
+    id primaryKind = dict[@"petMainKindID"];
+    _petMainKindID = [primaryKind respondsToSelector:@selector(integerValue)] ? [primaryKind integerValue] : 0;
     
     // Multi-category & Apex Taxonomy
     if ([dict[@"petMainCategoryIDs"] isKindOfClass:NSArray.class]) {
@@ -259,20 +260,43 @@ static NSString *PPServiceOwnerIDFromDictionary(NSDictionary *dictionary) {
         _petMainCategoryIDs = @[];
     }
     
-    if (dict[@"isAllCategories"] != nil) {
+    _hasImplicitAnimalScope = NO;
+    if ([dict[@"isAllCategories"] respondsToSelector:@selector(boolValue)]) {
         _isAllCategories = [dict[@"isAllCategories"] boolValue];
     } else {
-        _isAllCategories = (_petMainKindID == 0);
+        BOOL hasSpecies = NO;
+        for (NSNumber *identifier in _petMainCategoryIDs) {
+            if (identifier.integerValue > 0) { hasSpecies = YES; break; }
+        }
+        // A missing primary ID alone is not evidence of universal eligibility.
+        BOOL explicitAll = [primaryKind isEqual:@0] || [primaryKind isEqual:@"0"] ||
+                           [_petMainCategoryIDs containsObject:@0];
+        // Search has always admitted legacy offers with no scope. Keep that
+        // behavior separate from an affirmative "all animals" display claim.
+        _isAllCategories = !hasSpecies && _petMainKindID == 0;
+        _hasImplicitAnimalScope = _isAllCategories && !explicitAll;
     }
     
     if ([dict[@"targetCategories"] isKindOfClass:NSArray.class]) {
-        _targetCategories = [(NSArray *)dict[@"targetCategories"] copy];
+        NSMutableArray<NSString *> *values = [NSMutableArray array];
+        for (id value in dict[@"targetCategories"]) {
+            if ([value isKindOfClass:NSString.class]) [values addObject:value];
+        }
+        _targetCategories = values.copy;
     }
     if ([dict[@"categories"] isKindOfClass:NSArray.class]) {
-        _categories = [(NSArray *)dict[@"categories"] copy];
+        NSMutableArray<NSString *> *values = [NSMutableArray array];
+        for (id value in dict[@"categories"]) {
+            if ([value isKindOfClass:NSString.class]) [values addObject:value];
+        }
+        _categories = values.copy;
     }
     if ([dict[@"categoryIDs"] isKindOfClass:NSArray.class]) {
-        _categoryIDs = [(NSArray *)dict[@"categoryIDs"] copy];
+        NSMutableArray<NSString *> *values = [NSMutableArray array];
+        for (id value in dict[@"categoryIDs"]) {
+            if ([value isKindOfClass:NSString.class]) [values addObject:value];
+        }
+        _categoryIDs = values.copy;
     }
     
     _type           = [dict[@"type"] respondsToSelector:@selector(integerValue)] ? [dict[@"type"] integerValue] : ServiceTypeTraining;
@@ -377,6 +401,7 @@ static NSString *PPServiceOwnerIDFromDictionary(NSDictionary *dictionary) {
     c.petMainKindID    = _petMainKindID;
     c.petMainCategoryIDs = [_petMainCategoryIDs copy];
     c.isAllCategories  = _isAllCategories;
+    c->_hasImplicitAnimalScope = _hasImplicitAnimalScope;
     c.targetCategories = [_targetCategories copy];
     c.categories       = [_categories copy];
     c.categoryIDs      = [_categoryIDs copy];

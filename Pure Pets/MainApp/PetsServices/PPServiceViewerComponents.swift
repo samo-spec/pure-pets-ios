@@ -17,233 +17,420 @@ struct PPServiceViewerTopBar: View {
     let onClose: () -> Void
     let onShare: () -> Void
     let canShare: Bool
+    var onPhoto = false
+    var title: String = PPServiceViewerL10n.text("service_view_default_title")
 
     var body: some View {
-        HStack(spacing: PPSpace.base) {
+        HStack(spacing: PPSpace.md) {
             Button(action: onClose) {
                 Image(systemName: "chevron.backward")
                     .font(.system(size: 18, weight: .semibold))
                     .frame(width: 44, height: 44)
-                    .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+                    .background(onPhoto ? Color.ppSurface : Color.clear, in: Circle())
                     .contentShape(Rectangle())
             }
             .accessibilityLabel(PPServiceViewerL10n.text("Back"))
 
-            Text(PPServiceViewerL10n.text("service_view_default_title"))
-                .font(PPAccessoryTypography.subheadlineBold)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
+            if onPhoto {
+                Spacer(minLength: 0)
+            } else {
+                Text(title)
+                    .font(PPAccessoryTypography.subheadlineBold)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityHidden(true)
+            }
 
             Button(action: onShare) {
                 Image(systemName: "square.and.arrow.up")
                     .font(.system(size: 18, weight: .medium))
                     .frame(width: 44, height: 44)
-                    .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+                    .background(onPhoto ? Color.ppSurface : Color.clear, in: Circle())
                     .contentShape(Rectangle())
             }
-            .disabled(!canShare)
             .accessibilityLabel(PPServiceViewerL10n.text("Share"))
+            .disabled(!canShare)
+            .opacity(canShare ? 1 : 0)
+            .accessibilityHidden(!canShare)
         }
         .foregroundStyle(Color.ppTextPrimary)
         .buttonStyle(PPServiceViewerPressStyle())
-        .padding(.horizontal, PPSpace.md)
-        .padding(.vertical, PPSpace.xs)
-        .background(Color.ppBackground)
+        .padding(.horizontal, PPSpace.base)
+        .padding(.vertical, 6)
+        .background {
+            if !onPhoto { Color.ppSurface.ignoresSafeArea(edges: .top) }
+        }
     }
 }
 
+@available(iOS 15.0, *)
+struct PPServiceViewerMedia: View {
+    let snapshot: PPServiceViewerSnapshot
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var page = 0
+    @State private var viewing = false
+
+    private func photo(_ url: String, full: Bool) -> some View {
+        PPAccessoryRemoteImageView(
+            urlString: url,
+            blurHash: url == snapshot.imageURL ? snapshot.blurHash : nil,
+            contentMode: full ? .fit : .fill,
+            accessibilityLabel: snapshot.title,
+            displaySize: full ? CGSize(width: 1600, height: 1600) : CGSize(width: 1100, height: 860),
+            fadeDuration: reduceMotion ? 0 : 0.2
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+        .id(url)
+    }
+
+    @ViewBuilder private func item(_ url: String, full: Bool) -> some View {
+        if full {
+            photo(url, full: true)
+        } else {
+            Button { viewing = true } label: {
+                photo(url, full: false).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(PPServiceViewerL10n.text("ppsvc_showPhoto") + ", " + snapshot.title)
+        }
+    }
+
+    @ViewBuilder private func pages(full: Bool) -> some View {
+        let urls = snapshot.info.photos
+        if urls.count > 1 {
+            TabView(selection: $page) {
+                ForEach(urls.indices, id: \.self) { index in
+                    item(urls[index], full: full).tag(index)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: full ? .always : .never))
+            .indexViewStyle(.page(backgroundDisplayMode: .always))
+            .overlay(alignment: .bottomTrailing) {
+                if !full {
+                    Text(PPServiceViewerL10n.format("ppsvc_photo_index",
+                        PPServiceViewerL10n.number(Double(page + 1)),
+                        PPServiceViewerL10n.number(Double(urls.count))))
+                        .font(PPAccessoryTypography.captionBold)
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Color.ppSurface, in: Capsule())
+                        .padding(.trailing, PPSpace.base)
+                        .padding(.bottom, 38)
+                        .allowsHitTesting(false)
+                }
+            }
+        } else if let url = urls.first {
+            item(url, full: full)
+        }
+    }
+
+    var body: some View {
+        pages(full: false)
+            .sheet(isPresented: $viewing) {
+                VStack(spacing: 0) {
+                    Button { viewing = false } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 17, weight: .semibold))
+                            .frame(width: 44, height: 44)
+                    }
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .accessibilityLabel(PPServiceViewerL10n.text("ppsvc_close"))
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal, PPSpace.base)
+                    .padding(.top, PPSpace.sm)
+                    pages(full: true)
+                }
+                .background(Color.ppSurface.ignoresSafeArea())
+            }
+    }
+}
+
+@available(iOS 15.0, *)
+struct PPServiceViewerPrice: View {
+    let snapshot: PPServiceViewerSnapshot
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(snapshot.price)
+                .font(PPAccessoryTypography.price)
+                .foregroundStyle(Color.ppTextPrimary)
+            if !snapshot.info.priceUnit.isEmpty {
+                Text(snapshot.info.priceUnit)
+                    .font(PPAccessoryTypography.callout)
+                    .foregroundStyle(Color.ppTextSecondary)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel([PPServiceViewerL10n.text("ppsvc_price"), snapshot.price, snapshot.info.priceUnit]
+            .filter { !$0.isEmpty }.joined(separator: ", "))
+    }
+}
+
+@available(iOS 15.0, *)
 struct PPServiceViewerIntroduction: View {
     let snapshot: PPServiceViewerSnapshot
+    let showsPrice: Bool
+    let onReviews: () -> Void
+    @Environment(\.dynamicTypeSize) private var size
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: PPSpace.lg) {
-            VStack(alignment: .leading, spacing: PPSpace.sm) {
-                if !snapshot.category.isEmpty {
-                    Text(snapshot.category)
-                        .font(PPAccessoryTypography.subheadlineBold)
-                        .foregroundStyle(Color.ppAccentText)
-                        .fixedSize(horizontal: false, vertical: true)
+    private var stateKey: String {
+        if snapshot.availableDateText != nil && !snapshot.service.isDisabled &&
+            !snapshot.service.isBlocked && !snapshot.service.isDeleted { return "ppsvc_upcoming" }
+        return snapshot.isLive ? "Serv_Available" : "service_view_unavailable_banner"
+    }
+
+    private var reviewText: String {
+        switch snapshot.reviewCount {
+        case 0: return PPServiceViewerL10n.text("ppsvc_none")
+        case 1: return PPServiceViewerL10n.text("ppsvc_one_review")
+        default: return PPServiceViewerL10n.format("service_note_review_count",
+            PPServiceViewerL10n.number(Double(snapshot.reviewCount)))
+        }
+    }
+
+    private var reviews: some View {
+        Button(action: onReviews) {
+            HStack(spacing: 5) {
+                if snapshot.reviewCount > 0 && snapshot.ratingValue > 0 {
+                    Image(systemName: "star.fill").font(.system(size: 14)).accessibilityHidden(true)
+                    Text(PPServiceViewerL10n.number(snapshot.ratingValue, decimals: 1))
+                        .accessibilityLabel(PPServiceViewerL10n.format("service_note_rating_format",
+                            PPServiceViewerL10n.number(snapshot.ratingValue, decimals: 1)))
                 }
-
-                Text(snapshot.title)
-                    .font(Font.custom("Beiruti-Bold", size: 36, relativeTo: .largeTitle))
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
+                Text(reviewText).underline()
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            HStack(alignment: .firstTextBaseline, spacing: PPSpace.sm) {
-                Image(systemName: snapshot.isLive ? "checkmark.circle" : "pause.circle")
-                    .accessibilityHidden(true)
-                Text(PPServiceViewerL10n.text(snapshot.isLive ? "Serv_Available" : "service_view_unavailable_banner"))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .font(PPAccessoryTypography.subheadlineBold)
-            .foregroundStyle(snapshot.isLive ? Color.ppAccentText : Color.ppTextSecondary)
-            .padding(.horizontal, PPSpace.md)
-            .padding(.vertical, PPSpace.sm)
-            .background(snapshot.isLive ? Color.ppSoftRose : Color.ppSecondarySurface,
-                        in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
-            .accessibilityElement(children: .combine)
-
-            if snapshot.hasImage {
-                PPAccessoryRemoteImageView(
-                    urlString: snapshot.imageURL,
-                    blurHash: snapshot.blurHash,
-                    contentMode: .fill,
-                    accessibilityLabel: snapshot.title,
-                    cacheKey: snapshot.serviceID,
-                    displaySize: CGSize(width: 720, height: 420)
-                )
-                .frame(height: 208)
-                .frame(maxWidth: .infinity)
-                .clipped()
-                .clipShape(RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
-            }
+            .font(PPAccessoryTypography.calloutBold)
+            .foregroundStyle(Color.ppTextPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
         }
-        .multilineTextAlignment(.leading)
-    }
-}
-
-struct PPServiceViewerOfferPassport: View {
-    let snapshot: PPServiceViewerSnapshot
-    let isLoading: Bool
-    let isSignedIn: Bool
-    let error: String?
-    let onRetry: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: PPSpace.lg) {
-            PPServiceViewerFacts(snapshot: snapshot)
-
-            Rectangle()
-                .fill(Color.ppSurfaceBorder)
-                .frame(height: 1)
-                .accessibilityHidden(true)
-
-            PPServiceViewerProvider(
-                snapshot: snapshot,
-                isLoading: isLoading,
-                isSignedIn: isSignedIn,
-                error: error,
-                onRetry: onRetry
-            )
-        }
-        .padding(PPSpace.lg)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            Color.ppSecondarySurface,
-            in: RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
-                .strokeBorder(Color.ppSurfaceBorder, lineWidth: 1)
-        }
-        .multilineTextAlignment(.leading)
-    }
-}
-
-struct PPServiceViewerFacts: View {
-    let snapshot: PPServiceViewerSnapshot
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: PPSpace.base) {
-            VStack(alignment: .leading, spacing: PPSpace.xs) {
-                Text(PPServiceViewerL10n.text("Price"))
-                    .font(PPAccessoryTypography.caption)
-                    .foregroundStyle(Color.ppTextSecondary)
-
-                Text(snapshot.price)
-                    .font(PPAccessoryTypography.price)
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityElement(children: .combine)
-
-            if !snapshot.serviceTypeText.isEmpty && snapshot.serviceTypeText != snapshot.category {
-                fact(PPServiceViewerL10n.text("service_view_type"), value: snapshot.serviceTypeText)
-            }
-            if let date = snapshot.availableDateText {
-                fact(PPServiceViewerL10n.text("service_view_available_date"), value: date)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .multilineTextAlignment(.leading)
+        .buttonStyle(PPServiceViewerPressStyle())
     }
 
-    private func fact(_ title: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: PPSpace.xs) {
-            Text(title)
-                .font(PPAccessoryTypography.caption)
-                .foregroundStyle(Color.ppTextSecondary)
-            Text(value)
+    @ViewBuilder private var status: some View {
+        if !snapshot.serviceTypeText.isEmpty {
+            Text(snapshot.serviceTypeText)
                 .font(PPAccessoryTypography.bodyBold)
+                .foregroundStyle(Color.ppAccentText)
+        }
+        if !size.isAccessibilitySize { Spacer(minLength: PPSpace.sm) }
+        HStack(spacing: 6) {
+            Circle().fill(stateKey == "Serv_Available" ? Color.ppSuccess : Color.ppTextSecondary)
+                .frame(width: 7, height: 7).accessibilityHidden(true)
+            Text(PPServiceViewerL10n.text(stateKey))
+                .font(PPAccessoryTypography.calloutBold)
+                .foregroundStyle(Color.ppTextSecondary)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if size.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 4) { status }
+            } else {
+                HStack(spacing: PPSpace.sm) { status }
+            }
+            Text(snapshot.title)
+                .font(.custom("Beiruti-Bold", size: 35, relativeTo: .largeTitle))
                 .foregroundStyle(Color.ppTextPrimary)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            if showsPrice {
+                if size.isAccessibilitySize || snapshot.price.count > 15 {
+                    PPServiceViewerPrice(snapshot: snapshot)
+                    reviews
+                } else {
+                    HStack(spacing: PPSpace.md) {
+                        PPServiceViewerPrice(snapshot: snapshot).layoutPriority(1)
+                        Spacer(minLength: 0)
+                        reviews
+                    }
+                }
+            } else {
+                reviews
+            }
         }
-        .accessibilityElement(children: .combine)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
+// Measure the actual localized chips so long Arabic labels wrap without clipping.
+// SwiftUI mirrors the layout's coordinates for right-to-left environments.
+@available(iOS 16.0, *)
+private struct PPServiceSpecialtyFlow: Layout {
+    private func layout(width: CGFloat, subviews: Subviews) -> (points: [CGPoint], size: CGSize) {
+        var points: [CGPoint] = []
+        var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, used: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(ProposedViewSize(width: width.isFinite ? width : nil, height: nil))
+            if x > 0 && x + size.width > width {
+                y += line + 8
+                line = 0
+                x = 0
+            }
+            points.append(CGPoint(x: x, y: y))
+            line = max(line, size.height)
+            used = max(used, x + size.width)
+            x += size.width + 8
+        }
+        return (points, CGSize(width: min(width, used), height: y + line))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        layout(width: proposal.width ?? .infinity, subviews: subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let result = layout(width: bounds.width, subviews: subviews)
+        for (view, point) in zip(subviews, result.points) {
+            view.place(at: CGPoint(x: bounds.minX + point.x, y: bounds.minY + point.y),
+                       anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: nil))
+        }
+    }
+}
+
+@available(iOS 15.0, *)
+struct PPServiceViewerFacts: View {
+    let snapshot: PPServiceViewerSnapshot
+    @Environment(\.dynamicTypeSize) private var size
+
+    private func label(_ key: String, icon: String? = nil) -> some View {
+        HStack(spacing: PPSpace.sm) {
+            if let icon {
+                Image(systemName: icon).frame(width: 20).accessibilityHidden(true)
+            }
+            Text(PPServiceViewerL10n.text(key))
+        }
+        .font(PPAccessoryTypography.body)
+        .foregroundStyle(Color.ppTextSecondary)
+    }
+
+    private func row(_ key: String, value: String, icon: String? = nil) -> some View {
+        Group {
+            if size.isAccessibilitySize || value.count > 26 {
+                VStack(alignment: .leading, spacing: 4) {
+                    label(key, icon: icon)
+                    Text(value)
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: PPSpace.md) {
+                    label(key, icon: icon)
+                    Spacer(minLength: 0)
+                    Text(value).multilineTextAlignment(.trailing)
+                }
+            }
+        }
+        .font(PPAccessoryTypography.bodyBold)
+        .foregroundStyle(Color.ppTextPrimary)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var specialties: some View {
+        let names = snapshot.info.specialties
+        if !names.isEmpty {
+            VStack(alignment: .leading, spacing: PPSpace.sm) {
+                label("ppsvc_specialties", icon: "tag")
+                if #available(iOS 16.0, *), !size.isAccessibilitySize {
+                    PPServiceSpecialtyFlow {
+                        ForEach(names, id: \.self) { name in
+                            Text(name)
+                                .font(PPAccessoryTypography.callout)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Color.ppSecondarySurface, in: RoundedRectangle(cornerRadius: 10))
+                        }
+                    }
+                } else {
+                    Text(names.joined(separator: Language.isRTL() ? "، " : ", "))
+                        .font(PPAccessoryTypography.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .foregroundStyle(Color.ppTextPrimary)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PPSpace.md) {
+            if let date = snapshot.availableDateText {
+                row("ppsvc_availability", value: date, icon: "calendar")
+            }
+            if !snapshot.info.audience.isEmpty {
+                row("ppsvc_audience", value: snapshot.info.audience, icon: "pawprint")
+            }
+            specialties
+            if !snapshot.info.facts.isEmpty {
+                if snapshot.availableDateText != nil || !snapshot.info.audience.isEmpty ||
+                    !snapshot.info.specialties.isEmpty { Divider() }
+                ForEach(snapshot.info.facts, id: \.label) { fact in
+                    row(fact.label, value: fact.value)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+@available(iOS 15.0, *)
 struct PPServiceViewerProvider: View {
     let snapshot: PPServiceViewerSnapshot
     let isLoading: Bool
     let isSignedIn: Bool
     let error: String?
+    let inlineRetry: Bool
     let onRetry: () -> Void
 
+    private var subtitle: String {
+        if isLoading { return PPServiceViewerL10n.text("service_view_provider_loading") }
+        if let error { return error }
+        if !isSignedIn && snapshot.isLive { return PPServiceViewerL10n.text("service_note_contact_sign_in") }
+        if isSignedIn && !snapshot.hasContact { return PPServiceViewerL10n.text("ppsvc_no_phone") }
+        return PPServiceViewerL10n.text("ppsvc_provider")
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: PPSpace.base) {
-            Text(PPServiceViewerL10n.text("service_note_provided_by"))
-                .font(PPAccessoryTypography.captionBold)
-                .foregroundStyle(Color.ppTextSecondary)
-
-            HStack(alignment: .top, spacing: PPSpace.md) {
-                avatar
-                    .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: PPSpace.xs) {
-                    Text(snapshot.ownerName)
-                        .font(PPAccessoryTypography.headline)
-                        .foregroundStyle(Color.ppTextPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if snapshot.ownerVerified {
-                        Label(PPServiceViewerL10n.text("service_view_provider_verified"),
-                              systemImage: "checkmark.seal.fill")
-                            .font(PPAccessoryTypography.caption)
-                            .foregroundStyle(Color.ppAccentText)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: PPSpace.md) {
+                avatar.accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(snapshot.ownerName)
+                            .font(PPAccessoryTypography.headline)
+                            .foregroundStyle(Color.ppTextPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if snapshot.ownerVerified {
+                            Image(systemName: "checkmark.seal.fill")
+                                .foregroundStyle(Color.ppAccentText)
+                                .accessibilityLabel(PPServiceViewerL10n.text("service_view_provider_verified"))
+                        }
+                    }
+                    if subtitle != snapshot.ownerName {
+                        Text(subtitle)
+                            .font(PPAccessoryTypography.callout)
+                            .foregroundStyle(Color.ppTextSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
             }
-
-            if isLoading {
-                Label {
-                    Text(PPServiceViewerL10n.text("service_view_provider_loading"))
-                } icon: {
-                    ProgressView().tint(Color.ppPrimary)
+            .accessibilityElement(children: .combine)
+            if inlineRetry {
+                Button(action: onRetry) {
+                    Text(PPServiceViewerL10n.text("ppsvc_retry"))
+                        .font(PPAccessoryTypography.calloutBold)
+                        .frame(minHeight: 44)
                 }
-                .font(PPAccessoryTypography.callout)
-                .foregroundStyle(Color.ppTextSecondary)
-            } else if let error {
-                PPServiceViewerRecovery(message: error, action: onRetry)
-            } else if !isSignedIn {
-                Text(PPServiceViewerL10n.text("service_note_contact_sign_in"))
-                    .font(PPAccessoryTypography.callout)
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else if !snapshot.hasContact {
-                Text(PPServiceViewerL10n.text("service_view_provider_contact_pending"))
-                    .font(PPAccessoryTypography.callout)
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(Color.ppAccentText)
+                .buttonStyle(PPServiceViewerPressStyle())
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .multilineTextAlignment(.leading)
     }
 
     @ViewBuilder private var avatar: some View {
@@ -360,60 +547,71 @@ struct PPServiceViewerReviewRow: View {
     }
 }
 
+enum PPServiceContactAction: Equatable {
+    case none, signIn, loading, call, retry
+
+    var label: String {
+        switch self {
+        case .none: return ""
+        case .signIn: return PPServiceViewerL10n.text("service_note_sign_in_contact")
+        case .loading: return PPServiceViewerL10n.text("service_note_contact_loading")
+        case .call: return PPServiceViewerL10n.text("ppsvc_call")
+        case .retry: return PPServiceViewerL10n.text("ppsvc_retry")
+        }
+    }
+}
+
 @available(iOS 15.0, *)
 struct PPServiceViewerActionBar: View {
     let snapshot: PPServiceViewerSnapshot
-    let isLoadingOwner: Bool
-    let isSignedIn: Bool
-    let onCall: () -> Void
+    let action: PPServiceContactAction
+    let inline: Bool
+    let onTap: () -> Void
 
-    private var title: String {
-        if !snapshot.isLive { return PPServiceViewerL10n.text("service_view_unavailable_banner") }
-        if snapshot.ownerID.isEmpty { return PPServiceViewerL10n.text("service_note_contact_unavailable") }
-        if !isSignedIn { return PPServiceViewerL10n.text("service_note_sign_in_contact") }
-        if isLoadingOwner { return PPServiceViewerL10n.text("service_note_contact_loading") }
-        if !snapshot.hasContact { return PPServiceViewerL10n.text("service_note_contact_unavailable") }
-        return PPServiceViewerL10n.text("service_view_contact_provider")
-    }
-
-    private var enabled: Bool {
-        snapshot.isLive && !snapshot.ownerID.isEmpty && (!isSignedIn || (!isLoadingOwner && snapshot.hasContact))
+    private var control: some View {
+        Button(action: onTap) {
+            HStack(spacing: PPSpace.sm) {
+                if action == .loading {
+                    ProgressView().tint(Color.ppTextSecondary)
+                } else if action == .call {
+                    Image(systemName: "phone.fill").accessibilityHidden(true)
+                }
+                Text(action.label)
+                    .font(PPAccessoryTypography.bodyBold)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, PPSpace.md)
+            .padding(.vertical, PPSpace.sm)
+            .frame(maxWidth: .infinity, minHeight: PPBottomDecisionBarGeometry.controlHeight)
+            .foregroundStyle(action == .loading ? Color.ppTextSecondary : Color.white)
+            .background(action == .loading ? Color.ppSecondarySurface : Color.ppPrimary,
+                        in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
+        }
+        .disabled(action == .loading)
+        .buttonStyle(PPServiceViewerPressStyle())
     }
 
     var body: some View {
-        Button(action: onCall) {
-            HStack(spacing: PPSpace.md) {
-                if isLoadingOwner && isSignedIn {
-                    ProgressView().tint(Color.ppTextSecondary)
-                } else {
-                    Image(systemName: enabled ? "phone" : "phone.slash")
-                        .accessibilityHidden(true)
-                }
-                Text(title)
-                    .font(PPAccessoryTypography.bodyBold)
-                    .fixedSize(horizontal: false, vertical: true)
+        if inline {
+            control
+        } else {
+            HStack(spacing: PPSpace.base) {
+                PPServiceViewerPrice(snapshot: snapshot).layoutPriority(1)
+                control
             }
+            .padding(.horizontal, PPSpace.screenMargin)
+            .padding(.top, PPSpace.md)
+            .padding(.bottom, PPSpace.sm)
+            .frame(maxWidth: 880)
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, PPSpace.lg)
-            .padding(.vertical, PPSpace.base)
-            .frame(minHeight: PPBottomDecisionBarGeometry.controlHeight)
-            .foregroundStyle(enabled ? Color.white : Color.ppTextSecondary)
-            .background(enabled ? Color.ppPrimary : Color.ppSecondarySurface,
-                        in: RoundedRectangle(cornerRadius: PPCorner.medium, style: .continuous))
-        }
-        .disabled(!enabled)
-        .buttonStyle(PPServiceViewerPressStyle())
-        .padding(.horizontal, PPSpace.screenMargin)
-        .padding(.top, PPSpace.md)
-        .padding(.bottom, PPSpace.sm)
-        .frame(maxWidth: 880)
-        .frame(maxWidth: .infinity)
-        .background {
-            Color.ppSurface
-                .overlay(alignment: .top) {
-                    Rectangle().fill(Color.ppSurfaceBorder).frame(height: 1)
-                }
-                .ignoresSafeArea(edges: .bottom)
+            .background {
+                Color.ppSurface
+                    .overlay(alignment: .top) {
+                        Rectangle().fill(Color.ppSurfaceBorder).frame(height: 1)
+                    }
+                    .ignoresSafeArea(edges: .bottom)
+            }
         }
     }
 }

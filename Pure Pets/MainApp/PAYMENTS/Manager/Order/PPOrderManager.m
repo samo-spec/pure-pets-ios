@@ -1330,7 +1330,7 @@ static NSData *PPOrderCompressedJPEGData(UIImage *image, NSInteger maxSizeKB) {
             @"picked_up", @"in_transit", @"shipped", @"out_for_delivery",
             @"delivered", @"completed", @"returned_to_store"
         ]);
-        if (custodyTransferred || PPOrderStatusIsDeliveredLike(statusKey)) {
+        if (custodyTransferred || order.customerArrivedParcelCount > 0 || PPOrderStatusIsDeliveredLike(statusKey)) {
             return kLang(@"order_action_cancel_unavailable_fulfillment");
         }
     } else {

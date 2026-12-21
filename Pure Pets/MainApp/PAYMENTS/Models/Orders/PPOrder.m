@@ -7,6 +7,7 @@
 
 #import "PPOrder.h"
 #import "CountryModel.h"
+#import "Language.h"
 @import FirebaseFirestore;
 
 static BOOL PPOrderStatusContainsToken(NSString *status, NSString *token);
@@ -142,13 +143,18 @@ static NSString *PPOrderDeliveryStatusFromFulfillmentSummary(NSDictionary *summa
         return sum;
     };
 
-    if (total > 0 && countFor(@[@"completed"]) == total) return @"completed";
-    if (total > 0 && countFor(@[@"cancelled", @"rejected"]) == total) return @"delivery_cancelled";
+    NSInteger completed = countFor(@[@"completed"]);
+    NSInteger cancelled = countFor(@[@"cancelled", @"rejected"]);
+    if (completed > 0 && completed + cancelled == total) return @"completed";
+    if (total > 0 && cancelled == total) return @"delivery_cancelled";
     if (countFor(@[@"failed"]) > 0) return @"delivery_failed";
     if (countFor(@[@"returned"]) > 0) return @"returned_to_store";
-    if (countFor(@[@"payment_pending"]) > 0) return @"payment_pending";
-    if (countFor(@[@"payment_confirmed"]) > 0) return @"payment_confirmed";
-    if (countFor(@[@"delivered"]) > 0) return @"delivered";
+    NSInteger remaining = total - completed - cancelled;
+    if (remaining > 0 && countFor(@[@"delivered", @"payment_pending", @"payment_confirmed"]) == remaining) {
+        if (countFor(@[@"payment_pending"]) > 0) return @"payment_pending";
+        if (countFor(@[@"payment_confirmed"]) > 0) return @"payment_confirmed";
+        return @"delivered";
+    }
     if (countFor(@[@"in_transit"]) > 0) return @"in_transit";
     if (countFor(@[@"handed_over"]) > 0) return @"picked_up";
     if (countFor(@[@"awaiting_handover"]) > 0) return @"awaiting_handover";
@@ -210,10 +216,10 @@ static NSString *PPOrderParentStatusFromFulfillmentSummary(NSDictionary *summary
     NSInteger cancelled = countFor(@[@"cancelled", @"rejected"]);
     NSInteger failed = countFor(@[@"failed", @"returned"]);
 
-    if (completed == total) return @"completed";
+    if (completed > 0 && completed + cancelled == total) return @"completed";
     if (cancelled == total) return @"cancelled";
     if (failed > 0) return @"failed";
-    if (delivered > 0) return @"delivered";
+    if (delivered > 0 && delivered + completed + cancelled == total) return @"delivered";
     if (delivery > 0) return @"in_transit";
     if (ready > 0) return @"ready";
     if (processing > 0) return @"processing";
@@ -363,7 +369,9 @@ static BOOL PPOrderHasActiveQIBCheckoutBinding(PPOrder *order)
     BOOL usesQIB = [order.paymentMethodId isEqualToString:@"qib"] ||
         [order.paymentProvider.lowercaseString containsString:@"qib"];
     if (!usesQIB) return NO;
-    return order.qibSessionId.length > 0 || order.paymentAttemptId.length > 0;
+    // createPendingOrder locks provider activation before a hosted session exists.
+    return [order.providerActivationStatus isEqualToString:@"payment_pending"] ||
+        order.qibSessionId.length > 0 || order.paymentAttemptId.length > 0;
 }
 
 static BOOL PPOrderIsUncapturedQIBCheckoutPending(PPOrder *order)
@@ -465,6 +473,7 @@ static BOOL PPOrderIsUncapturedQIBCheckoutCancellation(PPOrder *order)
                                             paidAt:data[@"paidAt"]
                                 paymentCollectedAt:data[@"paymentCollectedAt"]];
     order.paymentProvider = PPOrderTrimmedString(data[@"paymentProvider"]);
+    order.providerActivationStatus = PPOrderNormalizedStatusString(data[@"providerActivationStatus"]);
     order.verificationStatus = [self normalizedVerificationStatusFromRawValue:data[@"verificationStatus"]
                                                                 paymentMethod:order.paymentMethodId
                                                                   transaction:data[@"transactionId"]];
@@ -587,6 +596,7 @@ static BOOL PPOrderIsUncapturedQIBCheckoutCancellation(PPOrder *order)
         @"fulfillmentOrderIDs": self.fulfillmentOrderIDs ?: @[],
         @"fulfillmentSummary": self.fulfillmentSummary ?: @{}
     } mutableCopy];
+    if (self.providerActivationStatus.length) dict[@"providerActivationStatus"] = self.providerActivationStatus;
     if (self.itemReview) {
         dict[@"itemReview"] = self.itemReview;
         dict[@"refundStatus"] = self.reviewRefundStatus ?: @"";
@@ -710,6 +720,97 @@ static BOOL PPOrderIsUncapturedQIBCheckoutCancellation(PPOrder *order)
     return @"preparing_for_shipment";
 }
 
+// Count each parcel exactly once. A COD payment transition or completion
+// changes the child state without undoing an earlier delivery.
+- (NSInteger)customerParcelCount
+{
+    NSDictionary *summary = self.fulfillmentSummary;
+    id total = summary[@"total"] ?: summary[@"totalCount"];
+    NSInteger count = [total respondsToSelector:@selector(integerValue)] ? [total integerValue] : 0;
+    return MAX(count, (NSInteger)self.fulfillmentOrderIDs.count);
+}
+
+- (NSInteger)parcelCountInStates:(NSArray<NSString *> *)states
+{
+    NSDictionary *counts = self.fulfillmentSummary[@"byStatus"];
+    if (![counts isKindOfClass:NSDictionary.class]) return 0;
+    NSInteger count = 0;
+    for (NSString *key in states) {
+        id value = counts[key];
+        if ([value isKindOfClass:NSNumber.class]) count += MAX(0, [value integerValue]);
+    }
+    return count;
+}
+
+- (NSInteger)customerArrivedParcelCount
+{
+    return [self parcelCountInStates:@[@"delivered", @"payment_pending", @"payment_confirmed", @"completed"]];
+}
+
+- (BOOL)hasOpenParcels
+{
+    NSInteger exceptions = [self parcelCountInStates:@[@"cancelled", @"rejected", @"returned", @"failed"]];
+    return self.customerArrivedParcelCount + exceptions < self.customerParcelCount;
+}
+
+- (NSString *)partialDeliveryTitle
+{
+    return [NSString stringWithFormat:kLang(@"order_parcels_delivered_format"),
+            (long)self.customerArrivedParcelCount, (long)self.customerParcelCount];
+}
+
+- (double)customerDisplayTotal
+{
+    id revised = self.itemReview[@"revisedTotal"];
+    if ([revised isKindOfClass:NSNumber.class]) return MAX(0, PPOrderRoundMoney([revised doubleValue]));
+    return self.totalAmount > 0 ? self.totalAmount : MAX(0, self.amount) + MAX(0, self.shippingFee);
+}
+
+- (double)reviewRefundDue
+{
+    id due = self.itemReview[@"refundDue"];
+    return [due isKindOfClass:NSNumber.class] ? MAX(0, PPOrderRoundMoney([due doubleValue])) : 0;
+}
+
+- (double)reviewRefundRemaining
+{
+    return MAX(0, PPOrderRoundMoney(self.reviewRefundDue - MAX(0, self.reviewSettledAmount)));
+}
+
+- (NSString *)reviewRefundTextWithFormatter:(NSString *(^)(double))format
+{
+    double due = self.reviewRefundDue;
+    if (due <= 0) return @"";
+    double remaining = self.reviewRefundRemaining;
+    NSString *status = self.reviewRefundStatus.lowercaseString ?: @"";
+    BOOL failed = [@[@"failed", @"rejected", @"refund_failed", @"settlement_failed"] containsObject:status];
+    BOOL settled = [@[@"refunded", @"partially_refunded"] containsObject:status];
+    if (remaining == 0) {
+        NSString *label = settled ? kLang(@"order_review_refunded") : kLang(@"order_review_refund_check");
+        return [NSString stringWithFormat:@"%@  %@", label, format(due)];
+    }
+    NSString *label = failed ? kLang(@"order_review_refund_check") : kLang(@"order_review_pending");
+    NSString *balance = [NSString stringWithFormat:@"%@  %@", label, format(remaining)];
+    if (remaining >= due) return balance;
+    return [NSString stringWithFormat:@"%@  %@ · %@", kLang(@"order_review_refunded"),
+            format(PPOrderRoundMoney(due - remaining)), balance];
+}
+
+- (NSString *)reviewSummaryWithFormatter:(NSString *(^)(double))format
+{
+    if (!self.itemReview) return @"";
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    id original = self.itemReview[@"originalTotal"];
+    if ([original isKindOfClass:NSNumber.class]) {
+        NSString *label = self.reviewRefundDue > 0 ? kLang(@"order_review_captured") : kLang(@"order_review_original");
+        [parts addObject:[NSString stringWithFormat:@"%@  %@", label, format([original doubleValue])]];
+    }
+    [parts addObject:[NSString stringWithFormat:@"%@  %@", kLang(@"order_review_revised"), format(self.customerDisplayTotal)]];
+    NSString *refund = [self reviewRefundTextWithFormatter:format];
+    if (refund.length) [parts addObject:refund];
+    return [parts componentsJoinedByString:@" · "];
+}
+
 - (NSString *)customerVisibleStatusKey
 {
     NSString *delivery = [self effectiveDeliveryStatus];
@@ -730,10 +831,27 @@ static BOOL PPOrderIsUncapturedQIBCheckoutCancellation(PPOrder *order)
         return @"checkout_card_payment_pending";
     }
 
+    // Old parent snapshots can still say "delivered" for one advanced child.
+    // A failed, returned or cancelled sibling also prevents whole-order success.
+    NSInteger total = self.customerParcelCount;
+    if (total > 1) {
+        NSInteger arrived = self.customerArrivedParcelCount;
+        if (arrived > 0 && arrived < total) return @"partial_delivery";
+        if (arrived == total) {
+            return [self parcelCountInStates:@[@"completed"]] == total ? @"completed" : @"delivered";
+        }
+    }
+
     if (self.fulfillmentVersion == 1 && [self.fulfillmentSummary isKindOfClass:NSDictionary.class] && self.fulfillmentSummary.count > 0) {
         NSString *canonicalParentStatus = PPOrderParentStatusFromFulfillmentSummary(self.fulfillmentSummary);
         if (canonicalParentStatus.length > 0) {
             raw = canonicalParentStatus;
+        }
+        if (total > 1 && [self.fulfillmentSummary[@"byStatus"] isKindOfClass:NSDictionary.class] &&
+            [(NSDictionary *)self.fulfillmentSummary[@"byStatus"] count] > 0) {
+            // Reversals must also clear a stale deliveryStatus from the parent.
+            delivery = PPOrderDeliveryStatusFromFulfillmentSummary(self.fulfillmentSummary);
+            explicitDelivery = rawDelivery = delivery;
         }
     }
 

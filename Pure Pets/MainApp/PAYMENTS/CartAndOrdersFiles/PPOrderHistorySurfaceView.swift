@@ -698,10 +698,18 @@ private struct PPOrderHistoryJourneyCard: View {
             .accessibilityHidden(true)
 
             HStack(alignment: .center, spacing: PPSpace.sm) {
-                Text(item.amountText)
-                    .font(PPOrderHistoryTypography.headline())
-                    .foregroundStyle(Color.ppTextPrimary)
-                    .environment(\.layoutDirection, .leftToRight)
+                if item.reviewSummary.isEmpty {
+                    Text(item.amountText)
+                        .font(PPOrderHistoryTypography.headline())
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .environment(\.layoutDirection, .leftToRight)
+                } else {
+                    Text(verbatim: item.reviewSummary)
+                        .font(PPOrderHistoryTypography.body())
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
                 Spacer(minLength: PPSpace.sm)
 
@@ -729,7 +737,7 @@ private struct PPOrderHistoryJourneyCard: View {
         Label(item.statusTitle, systemImage: statusSymbol)
             .font(PPOrderHistoryTypography.caption())
             .foregroundStyle(tone)
-            .lineLimit(2)
+            .lineLimit(accessibilitySize || item.statusKey == "partial_delivery" ? nil : 2)
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .background(tone.opacity(0.10), in: Capsule())
@@ -750,7 +758,7 @@ private struct PPOrderHistoryJourneyCard: View {
             item.reference,
             item.statusTitle,
             item.primaryDescription,
-            item.amountText,
+            item.reviewSummary.isEmpty ? item.amountText : item.reviewSummary,
             item.dateText
         )
     }

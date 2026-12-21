@@ -8,6 +8,10 @@
 #import <XCTest/XCTest.h>
 #import "UserModel.h"
 #import "PPOrder.h"
+#import "PPHomeDataBridge.h"
+#import "PPOrderDetailsMissionControlBridge.h"
+#import "PPOrderDetailsRouter.h"
+#import "PPOrderStatusAppearance.h"
 #import "PPOrderManager.h"
 #import "PPPaymentManager.h"
 #import "PPPetCareViewController.h"
@@ -29,6 +33,24 @@
 - (void)pp_selectSection:(PPPetCareInitialSection)section;
 - (void)pp_recoverDiscovery;
 - (void)pp_updateDiscoveryAnimated:(BOOL)animated;
+@end
+
+@interface PPOrder (OrderProjectionTests)
++ (instancetype)orderFromDictionary:(NSDictionary *)data documentID:(NSString *)documentID;
+@end
+
+@interface PPOrderDetailsMissionControlBridge (OrderProjectionTests)
+- (BOOL)isAddressEditable;
+- (BOOL)isDeliveryStarted;
+@end
+
+// Keep these fixtures offline. Never start listeners or submit a command.
+@interface PPAddressDecisionTestBridge : PPOrderDetailsMissionControlBridge
+@property (nonatomic) BOOL testOwner;
+@end
+
+@implementation PPAddressDecisionTestBridge
+- (BOOL)hasCurrentOwnerAuthority { return self.testOwner; }
 @end
 
 @interface Pure_PetsTests : XCTestCase
@@ -313,6 +335,166 @@
     order.updatedAt = createdAt ?: [NSDate date];
     order.statusUpdatedAt = createdAt ?: [NSDate date];
     return order;
+}
+
+- (void)testOrderTapRecipientBindsPushAndInboxToTheirOriginalOwner {
+    NSDictionary *push = @{@"targetUid": @"u1", @"targetActorKey": @"user:u1", @"orderId": @"o1"};
+    XCTAssertEqualObjects([PPOrderDetailsRouter notificationRecipientForPayload:push inboxOwner:nil], @"u1");
+    XCTAssertEqualObjects([PPOrderDetailsRouter notificationRecipientForPayload:@{@"meta": push} inboxOwner:@"u1"], @"u1");
+    XCTAssertNil([PPOrderDetailsRouter notificationRecipientForPayload:push inboxOwner:@"u2"]);
+    XCTAssertNil([PPOrderDetailsRouter notificationRecipientForPayload:@{@"orderId": @"o1"} inboxOwner:nil]);
+    NSDictionary *legacy = @{@"targetUserID": @"u1", @"orderId": @"o1"};
+    XCTAssertEqualObjects([PPOrderDetailsRouter notificationRecipientForPayload:legacy inboxOwner:@"u1"], @"u1");
+    XCTAssertNil([PPOrderDetailsRouter notificationRecipientForPayload:legacy inboxOwner:@"u2"]);
+    for (NSDictionary *other in @[@{@"targetUid": @"u2"}, @{@"targetActorKey": @"user:u2"},
+                                  @{@"targetActorKey": @"staff:u1"}, @{@"targetUid": NSNull.null}]) {
+        NSDictionary *conflict = @{@"targetUid": @"u1", @"data": other};
+        XCTAssertNil([PPOrderDetailsRouter notificationRecipientForPayload:conflict inboxOwner:nil]);
+        XCTAssertNil([PPOrderDetailsRouter notificationRecipientForPayload:conflict inboxOwner:@"u1"]);
+    }
+}
+
+- (void)testSplitOrderPreservesParcelCountsAcrossCashAndCardTransitions {
+    for (NSString *method in @[@"cash", @"qib"]) {
+        PPOrder *order = [self testOrderWithStatus:@"delivered" createdAt:NSDate.date];
+        order.deliveryStatus = @"delivered"; // stale legacy parent
+        order.paymentMethodId = method;
+        order.paymentStatus = [method isEqualToString:@"cash"] ? @"pending_collection" : @"paid";
+        order.fulfillmentVersion = 1;
+        for (NSString *arrived in @[@"delivered", @"payment_pending", @"payment_confirmed", @"completed"]) {
+            for (NSString *other in @[@"preparing", @"in_transit", @"cancelled", @"rejected", @"failed", @"returned"]) {
+                order.fulfillmentSummary = @{@"total": @2, @"byStatus": @{arrived: @1, other: @1}};
+                XCTAssertEqualObjects(order.customerVisibleStatusKey, @"partial_delivery");
+                XCTAssertEqual(order.customerArrivedParcelCount, 1);
+                BOOL open = [other isEqualToString:@"preparing"] || [other isEqualToString:@"in_transit"];
+                XCTAssertEqual(order.hasOpenParcels, open);
+                XCTAssertEqual([PPHomeDataBridge activeOrderFromOrders:@[order]] != nil, open);
+                XCTAssertFalse([PPOrderManager canUserCancelOrder:order]);
+            }
+        }
+        order.fulfillmentSummary = @{@"total": @2, @"byStatus": @{@"completed": @1, @"delivered": @1}};
+        XCTAssertEqualObjects(order.customerVisibleStatusKey, @"delivered");
+        order.fulfillmentSummary = @{@"total": @2, @"byStatus": @{@"completed": @2}};
+        XCTAssertEqualObjects(order.customerVisibleStatusKey, @"completed");
+        XCTAssertNil([PPHomeDataBridge activeOrderFromOrders:@[order]]);
+        order.fulfillmentSummary = @{@"total": @2, @"byStatus": @{@"returned": @1, @"failed": @1}};
+        XCTAssertEqualObjects(order.customerVisibleStatusKey, @"delivery_failed");
+        XCTAssertNil([PPHomeDataBridge activeOrderFromOrders:@[order]]);
+        order.fulfillmentSummary = @{@"total": @2, @"byStatus": @{@"returned": @2}};
+        XCTAssertEqualObjects(order.customerVisibleStatusKey, @"returned_to_store");
+        order.fulfillmentSummary = @{@"total": @2, @"byStatus": @{@"in_transit": @1, @"preparing": @1}};
+        XCTAssertEqualObjects(order.customerVisibleStatusKey, @"on_the_way");
+    }
+}
+
+- (void)testHomeRejectsUncapturedCardCheckoutBeforeAndAfterSessionCreation {
+    PPOrder *card = [PPOrder orderFromDictionary:@{
+        @"status": @"pending", @"paymentStatus": @"pending", @"paymentMethodId": @"qib",
+        @"providerActivationStatus": @"payment_pending"
+    } documentID:@"card"];
+    PPOrder *cash = [self testOrderWithStatus:@"pending" createdAt:NSDate.date];
+    cash.paymentMethodId = @"cash";
+    cash.paymentStatus = @"pending_collection";
+    XCTAssertEqualObjects(card.customerVisibleStatusKey, @"checkout_card_payment_pending");
+    XCTAssertNil([PPHomeDataBridge activeOrderFromOrders:@[card]]);
+    XCTAssertEqualObjects([PPHomeDataBridge presentationForOrder:card][@"progress"], @0);
+    card.providerActivationStatus = nil;
+    card.qibSessionId = @"session";
+    NSArray *orders = @[card, cash];
+    XCTAssertEqualObjects([PPHomeDataBridge activeOrderFromOrders:orders], cash);
+    card.paymentStatus = @"failed";
+    XCTAssertEqualObjects(card.customerVisibleStatusKey, @"checkout_card_payment_failed");
+    XCTAssertEqualObjects([PPHomeDataBridge activeOrderFromOrders:orders], cash);
+    card.rawStatus = @"abandoned";
+    card.paymentStatus = @"cancelled";
+    XCTAssertEqualObjects(card.customerVisibleStatusKey, @"checkout_card_payment_cancelled");
+    XCTAssertEqualObjects([PPHomeDataBridge activeOrderFromOrders:orders], cash);
+    card.rawStatus = @"processing";
+    card.paymentStatus = @"paid";
+    XCTAssertEqualObjects([PPHomeDataBridge activeOrderFromOrders:orders], card);
+    card.rawStatus = @"delivered";
+    XCTAssertEqualObjects(card.customerVisibleStatusKey, @"delivered");
+    XCTAssertEqualObjects([PPHomeDataBridge activeOrderFromOrders:orders], cash);
+}
+
+- (void)testReviewedOrderRetainsCaptureZeroRevisionAndUnsettledBalance {
+    PPOrder *order = [PPOrder orderFromDictionary:@{
+        @"status": @"processing", @"paymentMethodId": @"qib", @"paymentStatus": @"paid",
+        @"currency": @"QAR", @"totalAmount": @71, @"refundStatus": @"pending",
+        @"itemReview": @{@"originalTotal": @71, @"revisedSubtotal": @34, @"revisedShippingFee": @5,
+                         @"revisedTotal": @39, @"refundDue": @32, @"changes": @[]}
+    } documentID:@"review"];
+    XCTAssertEqualWithAccuracy(order.totalAmount, 71, 0.001);
+    XCTAssertEqualWithAccuracy(order.customerDisplayTotal, 39, 0.001);
+    XCTAssertEqualWithAccuracy(order.reviewRefundRemaining, 32, 0.001);
+    NSString *(^money)(double) = ^NSString *(double value) { return [NSString stringWithFormat:@"%.2f", value]; };
+    NSString *summary = [order reviewSummaryWithFormatter:money];
+    for (NSString *amount in @[@"71.00", @"39.00", @"32.00"]) XCTAssertTrue([summary containsString:amount]);
+    order.reviewSettledAmount = 12;
+    order.reviewRefundStatus = @"settlement_failed";
+    XCTAssertEqualWithAccuracy(order.reviewRefundRemaining, 20, 0.001);
+    NSString *refund = [order reviewRefundTextWithFormatter:money];
+    XCTAssertTrue([refund containsString:@"20.00"]);
+    XCTAssertTrue([refund containsString:kLang(@"order_review_refund_check")]);
+    order.reviewSettledAmount = 32;
+    order.reviewRefundStatus = @"partially_refunded";
+    XCTAssertEqualWithAccuracy(order.reviewRefundRemaining, 0, 0.001);
+    XCTAssertTrue([[order reviewRefundTextWithFormatter:money] containsString:kLang(@"order_review_refunded")]);
+    order.itemReview = @{@"originalTotal": @71, @"revisedTotal": @0, @"refundDue": @71};
+    XCTAssertEqualWithAccuracy(order.customerDisplayTotal, 0, 0.001);
+    XCTAssertEqualWithAccuracy(order.totalAmount, 71, 0.001);
+    NSDictionary *presentation = [PPHomeDataBridge presentationForOrder:order];
+    XCTAssertTrue([presentation[@"amount"] containsString:@"0.00"]);
+    XCTAssertTrue([presentation[@"includesReview"] boolValue]);
+}
+
+- (void)testAuthoritativeAddressDecisionWinsOverCustodyAndRequiresCurrentOwnerAndRevision {
+    PPOrder *order = [self testOrderWithStatus:@"in_transit" createdAt:NSDate.date];
+    order.deliveryStatus = @"picked_up";
+    order.fulfillmentVersion = 1;
+    order.fulfillmentSummary = @{@"total": @2, @"byStatus": @{@"handed_over": @1, @"preparing": @1}};
+    PPAddressDecisionTestBridge *bridge = [[PPAddressDecisionTestBridge alloc] initWithOrder:order];
+    bridge.testOwner = YES;
+    [bridge setValue:@3 forKey:@"observedAddressRevision"];
+    [bridge setValue:@{@"canChange": @YES, @"addressRevision": @3} forKey:@"addressEligibility"];
+    XCTAssertTrue(bridge.isAddressEditable);
+    XCTAssertFalse(bridge.isDeliveryStarted);
+    bridge.testOwner = NO;
+    XCTAssertFalse(bridge.isAddressEditable);
+    bridge.testOwner = YES;
+    [bridge setValue:@4 forKey:@"observedAddressRevision"];
+    XCTAssertFalse(bridge.isAddressEditable);
+    [bridge setValue:@{@"canChange": @NO, @"reason": @"delivery_started", @"addressRevision": @4}
+              forKey:@"addressEligibility"];
+    order.rawStatus = @"preparing";
+    XCTAssertFalse(bridge.isAddressEditable);
+    XCTAssertTrue(bridge.isDeliveryStarted);
+}
+
+- (void)testOrderMarkerRetainsContrastAgainstForegroundInBothAppearances {
+    double (^luminance)(UIColor *) = ^double(UIColor *color) {
+        CGFloat red = 0, green = 0, blue = 0, alpha = 0;
+        XCTAssertTrue(PPOrderStatusColorComponents(color, &red, &green, &blue, &alpha));
+        return 0.2126 * PPOrderStatusLinearColorComponent(red) +
+            0.7152 * PPOrderStatusLinearColorComponent(green) + 0.0722 * PPOrderStatusLinearColorComponent(blue);
+    };
+    for (NSNumber *style in @[@(UIUserInterfaceStyleLight), @(UIUserInterfaceStyleDark)]) {
+        for (NSNumber *contrast in @[@(UIAccessibilityContrastNormal), @(UIAccessibilityContrastHigh)]) {
+            UITraitCollection *traits = [UITraitCollection traitCollectionWithTraitsFromCollections:@[
+                [UITraitCollection traitCollectionWithUserInterfaceStyle:style.integerValue],
+                [UITraitCollection traitCollectionWithAccessibilityContrast:contrast.integerValue]
+            ]];
+            double ink = luminance([UIColor.ppForeground resolvedColorWithTraitCollection:traits]);
+            for (NSString *key in @[@"pending", @"delivered", @"completed", @"delivery_partner_assigned", @"partial_delivery"]) {
+                UIColor *marker = PPOrderStatusResolvedColor(PPOrderStatusMarkerColorForKey(key), traits);
+                double fill = luminance(marker);
+                XCTAssertGreaterThanOrEqual((MAX(ink, fill) + 0.05) / (MIN(ink, fill) + 0.05), 3.0, @"%@", key);
+                if ([key isEqualToString:@"delivery_partner_assigned"]) {
+                    XCTAssertEqualObjects(marker, PPOrderStatusResolvedColor(PPOrderStatusAccentColorForKey(key), traits));
+                }
+            }
+        }
+    }
 }
 
 - (void)testOrderStatusParsingSupportsDifferentPaidStates {
