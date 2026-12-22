@@ -571,35 +571,79 @@ struct MessagingScreenVC: View {
             canDelete: message.isUnsendEligible(at: unsendEligibilityNow),
             canForward: false
         )
+        let hidesRedundantTextBubble: Bool = {
+            guard let orderCard = message.orderCard, !message.isDeleted, message.kind == "text" else {
+                return false
+            }
+            let trimmed = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty { return true }
+            let orderNum = orderCard.orderNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !orderNum.isEmpty else { return false }
+            let normalized = trimmed.lowercased()
+            let lowerNum = orderNum.lowercased()
+            return normalized == "order #\(lowerNum)"
+                || normalized == "order \(lowerNum)"
+                || normalized == "#\(lowerNum)"
+                || normalized == lowerNum
+        }()
         return VStack(alignment: message.isOutgoing ? .trailing : .leading, spacing: 6) {
             if let orderCard = message.orderCard, !message.isDeleted {
                 PPMessagingOrderCardView(
                     card: orderCard,
                     isOutgoing: message.isOutgoing,
+                    contentLayoutDirection: contentDirection,
                     onOpenOrder: { relay.onOpenOrder?(orderCard.orderId) }
                 )
-                .environment(\.layoutDirection, contentDirection)
             }
 
-            ConversationPassageRow(
-                message: model,
-                startsPassage: starts,
-                audioCoordinator: packageAudioCoordinator,
-                actions: actions,
-                animatesEntrance: message.animatesEntrance,
-                isHighlighted: highlightedMessageID == message.id,
-                replyOffset: activeReplyGestureMessageID == message.id ? replyGestureOffset : 0,
-                maximumWidth: maximumBubbleWidth(for: message, availableWidth: width),
-                contentLayoutDirection: contentDirection,
-                documentID: message.id,
-                photo: message.isDeleted ? nil : message.localImage,
-                canReply: message.canReply && !state.isConversationBlocked,
-                isUnsending: state.unsendingMessageIDs.contains(message.id),
-                onEdit: editAction(for: message)
-            )
+            if hidesRedundantTextBubble {
+                HStack(spacing: 4) {
+                    Text(message.timestamp, style: .time)
+                        .font(.ppBeirutiMedium(size: 11, relativeTo: .caption2))
+                        .foregroundStyle(Color.ppTextSecondary)
+                        .monospacedDigit()
+                    if message.isOutgoing {
+                        Image(systemName: orderCardStatusSymbol(for: message))
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(
+                                message.failureText != nil
+                                    ? PPMessagingPalette.failure
+                                    : (message.status >= 3 ? Color.ppPrimary : Color.ppTextSecondary)
+                            )
+                    }
+                }
+                .padding(.horizontal, 4)
+            } else {
+                ConversationPassageRow(
+                    message: model,
+                    startsPassage: starts,
+                    audioCoordinator: packageAudioCoordinator,
+                    actions: actions,
+                    animatesEntrance: message.animatesEntrance,
+                    isHighlighted: highlightedMessageID == message.id,
+                    replyOffset: activeReplyGestureMessageID == message.id ? replyGestureOffset : 0,
+                    maximumWidth: maximumBubbleWidth(for: message, availableWidth: width),
+                    contentLayoutDirection: contentDirection,
+                    documentID: message.id,
+                    photo: message.isDeleted ? nil : message.localImage,
+                    canReply: message.canReply && !state.isConversationBlocked,
+                    isUnsending: state.unsendingMessageIDs.contains(message.id),
+                    onEdit: editAction(for: message)
+                )
+            }
         }
         .environment(\.layoutDirection, .leftToRight)
         .padding(.bottom, spacing)
+    }
+
+    private func orderCardStatusSymbol(for message: PPMessagingMessageSnapshot) -> String {
+        if message.failureText != nil { return "exclamationmark.circle.fill" }
+        switch message.status {
+        case 3: return "checkmark.circle.fill"
+        case 2: return "checkmark.circle"
+        case 1: return "checkmark"
+        default: return "clock"
+        }
     }
 
     private func editAction(for message: PPMessagingMessageSnapshot) -> (() -> Void)? {
@@ -1292,6 +1336,7 @@ private struct PPMessagingPendingOrderBanner: View {
 private struct PPMessagingOrderCardView: View {
     let card: PPMessagingOrderCard
     let isOutgoing: Bool
+    let contentLayoutDirection: LayoutDirection
     let onOpenOrder: () -> Void
 
     private var itemCountLabel: String {
@@ -1388,6 +1433,7 @@ private struct PPMessagingOrderCardView: View {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .strokeBorder(Color.ppPrimary.opacity(0.28), lineWidth: 1)
             }
+            .environment(\.layoutDirection, contentLayoutDirection)
 
             if !isOutgoing { Spacer(minLength: 44) }
         }

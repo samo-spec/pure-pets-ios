@@ -452,22 +452,10 @@ final class PPOrderDetailsMissionControlStore: ObservableObject {
         )
         guard !safeReason.isEmpty else { return }
 
-        let orderReference = state.reference.isEmpty
-            ? state.orderID
-            : state.reference
-        let safeOrderReference = String(
-            orderReference.replacingOccurrences(of: "\n", with: " ").prefix(120)
-        )
         var lines = [
             PPOrderMissionText("order_support_conversation_draft_intro"),
-            "\(PPOrderMissionText("order_support_conversation_order_label")): \(safeOrderReference)",
             "\(PPOrderMissionText("order_support_conversation_scope_label")): \(PPOrderMissionText(wholeOrder ? "order_support_conversation_entire_order" : "order_support_conversation_selected_products"))"
         ]
-        if !state.statusTitle.isEmpty {
-            lines.append(
-                "\(PPOrderMissionText("order_support_conversation_status_label")): \(state.statusTitle)"
-            )
-        }
 
         if !selectedItems.isEmpty {
             lines.append(PPOrderMissionText("order_support_conversation_products_label"))
