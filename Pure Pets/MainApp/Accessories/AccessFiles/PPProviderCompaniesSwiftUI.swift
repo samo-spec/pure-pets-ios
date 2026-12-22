@@ -52,7 +52,19 @@ final class PPProviderCompaniesStore: ObservableObject {
         case failed
     }
 
-    @Published private(set) var records: [PPProviderStorefrontProviderRecord] = []
+    // Index the catalog once per load, independently of keystrokes and favorites.
+    private(set) var availableBrowseKinds = Set<Int>()
+    @Published private(set) var records: [PPProviderStorefrontProviderRecord] = [] {
+        didSet {
+            var kinds = Set<Int>()
+            for record in records {
+                for item in record.items where !item.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    kinds.insert(item.petMainCategoryID)
+                }
+            }
+            availableBrowseKinds = kinds
+        }
+    }
     @Published var searchQuery = ""
     @Published var discoveryMode: DiscoveryMode = .recommended
     @Published var selectedBrowseCategoryID: Int?
@@ -74,12 +86,6 @@ final class PPProviderCompaniesStore: ObservableObject {
         isPharmacy
             ? PPProviderStorefrontL10n.text("provider_pharmacies_title")
             : PPProviderStorefrontL10n.text("provider_marketplace_title")
-    }
-
-    var categorySupportText: String {
-        isPharmacy
-            ? PPProviderStorefrontL10n.text("provider_pharmacies_subtitle")
-            : PPProviderStorefrontL10n.text("provider_marketplace_subtitle")
     }
 
     var visibleRecords: [PPProviderStorefrontProviderRecord] {
@@ -245,7 +251,16 @@ final class PPProviderCompaniesStore: ObservableObject {
 private struct PPProviderBrowseSuggestion: Identifiable {
     let id: Int
     let titleKey: String
-    let symbolName: String
+    let artwork: String?
+
+    static let all = Self(id: 0, titleKey: "All", artwork: nil)
+    static let species = [
+        Self(id: 5, titleKey: "home_species_5_definite", artwork: "homeHeroCat"),
+        Self(id: 6, titleKey: "home_species_6_definite", artwork: "homeHeroDog"),
+        Self(id: 1, titleKey: "home_species_1_definite", artwork: "homeHeroBird"),
+        Self(id: 7, titleKey: "home_species_7_definite", artwork: "homeHeroFish"),
+        Self(id: 8, titleKey: "provider_spotlight_rabbits", artwork: "homeHeroRabbit")
+    ]
 }
 
 // Shared, flat commerce chrome. Matches the Order Details navigation geometry.
@@ -276,96 +291,52 @@ struct PPProviderCompaniesScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.colorSchemeContrast) private var contrast
     @FocusState private var searchFocused: Bool
 
+    // Derive tabs from the complete directory so a query never hides the active filter.
     private var browseSuggestions: [PPProviderBrowseSuggestion] {
-        let availableKinds = Set(
-            store.records.flatMap { record in
-                record.items
-                    .filter { !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-                    .map { $0.petMainCategoryID }
-            }
-        )
-
-        let allPets = PPProviderBrowseSuggestion(
-            id: 0,
-            titleKey: "provider_companies_all_pets",
-            symbolName: "pawprint.fill"
-        )
-
-        let candidates: [PPProviderBrowseSuggestion] = [
-            PPProviderBrowseSuggestion(
-                id: 5,
-                titleKey: "home_species_5_definite",
-                symbolName: "cat.fill"
-            ),
-            PPProviderBrowseSuggestion(
-                id: 6,
-                titleKey: "home_species_6_definite",
-                symbolName: "dog.fill"
-            ),
-            PPProviderBrowseSuggestion(
-                id: 1,
-                titleKey: "home_species_1_definite",
-                symbolName: "bird.fill"
-            ),
-            PPProviderBrowseSuggestion(
-                id: 7,
-                titleKey: "home_species_7_definite",
-                symbolName: "fish.fill"
-            ),
-            PPProviderBrowseSuggestion(
-                id: 8,
-                titleKey: "community_species_rabbit",
-                symbolName: "hare.fill"
-            )
-        ]
-
-        return [allPets] + candidates.filter { suggestion in
-            store.browseCategoryIDs(for: suggestion.id)
-                .contains { availableKinds.contains($0) }
-        }
-    }
-
-    @ViewBuilder
-    private var discoverySuggestions: some View {
-        if store.phase == .loaded {
-            VStack(alignment: .leading, spacing: PPSpace.sm) {
-                Text(PPProviderStorefrontL10n.text("provider_companies_choose_pet"))
-                    .font(.custom("Beiruti-Bold", size: 14, relativeTo: .subheadline))
-                    .foregroundStyle(Color.ppTextSecondary)
-                    .accessibilityAddTraits(.isHeader)
-
-                PPProviderBrowseCategoryRail(
-                    suggestions: browseSuggestions,
-                    selection: store.selectedBrowseCategoryID,
-                    onSelect: { store.selectBrowseCategory($0) }
-                )
-                .padding(.horizontal, -PPSpace.base)
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(PPProviderStorefrontL10n.text("provider_companies_choose_pet"))
-            .accessibilityIdentifier("providerCompanies.browseByPet")
+        [PPProviderBrowseSuggestion.all] + PPProviderBrowseSuggestion.species.filter { suggestion in
+            !store.browseCategoryIDs(for: suggestion.id).isDisjoint(with: store.availableBrowseKinds)
+                || suggestion.id == store.selectedBrowseCategoryID
         }
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: PPSpace.base) {
-                discoveryHeader
-                discoveryControls
+        let providers = store.phase == .loaded ? store.visibleRecords : []
+        let suggestions = store.phase == .loaded ? browseSuggestions : []
+        let selected = suggestions.first { $0.id == (store.selectedBrowseCategoryID ?? 0) } ?? PPProviderBrowseSuggestion.all
 
-                if store.phase == .loaded {
-                    resultsHeader
+        return ScrollView {
+            VStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: PPSpace.sm) {
+                    if store.phase == .loaded {
+                        discoveryHeader(selected, count: providers.count)
+                    }
+                    discoveryControls(suggestions)
+                }
+                .padding(.horizontal, PPSpace.base)
+                .padding(.top, PPSpace.sm)
+                .padding(.bottom, PPSpace.base)
+                .frame(maxWidth: 1080)
+                .frame(maxWidth: .infinity)
+                .background(Color.ppSurface)
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(Color.ppSeparator).frame(height: 0.5)
                 }
 
-                content
+                VStack(alignment: .leading, spacing: PPSpace.sm) {
+                    if store.phase == .loaded {
+                        resultsHeader(hasResults: !providers.isEmpty)
+                    }
+                    content(providers)
+                }
+                .padding(.horizontal, PPSpace.base)
+                .padding(.top, PPSpace.md)
+                .padding(.bottom, PPSpace.xl)
+                .frame(maxWidth: 1080)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, PPSpace.base)
-            .padding(.top, PPSpace.sm)
-            .padding(.bottom, PPSpace.xl)
-            .frame(maxWidth: 1080)
-            .frame(maxWidth: .infinity)
         }
         .safeAreaInset(edge: .top, spacing: 0) { navigationHeader }
         .background(Color.ppBackground.ignoresSafeArea())
@@ -374,23 +345,28 @@ struct PPProviderCompaniesScreen: View {
 
     private var navigationHeader: some View {
         HStack(spacing: PPSpace.sm) {
-            if let onDismiss = onDismiss {
+            if let onDismiss {
                 Button {
                     searchFocused = false
                     onDismiss()
                 } label: {
                     Image(systemName: "chevron.backward")
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(size: 18, weight: .bold))
                         .frame(width: 44, height: 44)
-                        .ppNavigationControlSurface()
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(PPProviderStorefrontL10n.text("Back"))
+            } else {
+                Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
             }
 
             Text(store.categoryTitle)
-                .font(.custom("Beiruti-Bold", size: 18, relativeTo: .headline))
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .font(.custom("Beiruti-Bold", size: 21, relativeTo: .headline))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+                .accessibilityAddTraits(.isHeader)
 
             Button {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
@@ -398,16 +374,10 @@ struct PPProviderCompaniesScreen: View {
                 }
             } label: {
                 Image(systemName: store.prefersCompactLayout ? "square.grid.2x2" : "list.bullet")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(store.prefersCompactLayout ? Color.ppAccentText : Color.ppTextPrimary)
                     .frame(width: 44, height: 44)
-                    .ppNavigationControlSurface(
-                        fill: store.prefersCompactLayout
-                            ? Color.ppPrimary.opacity(0.10)
-                            : Color.ppSurfaceElevated,
-                        stroke: store.prefersCompactLayout
-                            ? Color.ppPrimary.opacity(0.32)
-                            : Color.ppSurfaceBorder
-                    )
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(PPProviderStorefrontL10n.text(
@@ -419,46 +389,101 @@ struct PPProviderCompaniesScreen: View {
         }
         .foregroundStyle(Color.ppTextPrimary)
         .padding(.horizontal, PPSpace.base)
-        .padding(.vertical, PPSpace.xxs)
+        .padding(.vertical, PPSpace.xs)
         .frame(maxWidth: 1080)
         .frame(maxWidth: .infinity)
-        .background(Color.ppBackground)
+        .background(Color.ppSurface)
     }
 
-    private var discoveryHeader: some View {
-        VStack(alignment: .leading, spacing: PPSpace.xs) {
-            Label(
-                store.categorySupportText,
-                systemImage: store.isPharmacy ? "cross.case.fill" : "storefront.fill"
-            )
-            .font(.custom("Beiruti-Medium", size: 13, relativeTo: .subheadline))
-            .foregroundStyle(Color.ppTextSecondary)
+    private func discoveryHeader(_ selected: PPProviderBrowseSuggestion, count: Int) -> some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            VStack(alignment: .leading, spacing: PPSpace.sm) {
+                Text(spotlightTitle(for: selected))
+                    .font(.custom("Beiruti-Bold", size: 24, relativeTo: .title2))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(spotlightCount(count))
+                    .font(.custom("Beiruti-Medium", size: 16, relativeTo: .body))
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.leading, PPSpace.base)
+            .padding(.trailing, dynamicTypeSize.isAccessibilitySize ? PPSpace.base : 0)
+            .padding(.vertical, PPSpace.base)
+            .frame(maxWidth: .infinity, minHeight: 118, alignment: .leading)
 
-            Text(PPProviderStorefrontL10n.text(
-                store.isPharmacy
-                    ? "provider_atlas_pharmacy_headline"
-                    : "provider_atlas_market_headline"
-            ))
-            .font(.custom("Beiruti-Bold", size: 27, relativeTo: .largeTitle))
-            .foregroundStyle(Color.ppTextPrimary)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityAddTraits(.isHeader)
-
-            Text(PPProviderStorefrontL10n.text(
-                store.isPharmacy
-                    ? "provider_companies_hero_support_pharmacy"
-                    : "provider_companies_hero_support_marketplace"
-            ))
-            .font(.custom("Beiruti-Regular", size: 14, relativeTo: .subheadline))
-            .foregroundStyle(Color.ppTextSecondary)
-            .fixedSize(horizontal: false, vertical: true)
+            if !dynamicTypeSize.isAccessibilitySize {
+                PPProviderSpotlightArtwork(asset: selected.artwork)
+                    .id(selected.id)
+                    .transition(.opacity)
+                    .frame(maxWidth: 190)
+                    .frame(height: 118)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.ppWarmPorcelain)
+        .clipShape(RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous))
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: selected.id)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
         .accessibilityIdentifier("providerCompanies.discoveryHero")
     }
 
-    private var discoveryControls: some View {
+    private func spotlightTitle(for selected: PPProviderBrowseSuggestion) -> String {
+        if selected.id == 0 {
+            return PPProviderStorefrontL10n.text(
+                store.isPharmacy ? "provider_spotlight_all_pharmacies" : "provider_spotlight_all_stores"
+            )
+        }
+        return PPProviderStorefrontL10n.format(
+            store.isPharmacy ? "provider_spotlight_pharmacies_for_pet" : "provider_companies_results_for_pet_format",
+            PPProviderStorefrontL10n.text(selected.titleKey).lowercased()
+        )
+    }
+
+    private func spotlightCount(_ count: Int) -> String {
+        // The app's language bundle is independent of the device locale.
+        let pharmacy = store.isPharmacy
+        switch count {
+        case 0:
+            return PPProviderStorefrontL10n.text(
+                pharmacy ? "provider_spotlight_no_pharmacies" : "provider_spotlight_no_stores"
+            )
+        case 1:
+            return PPProviderStorefrontL10n.text(
+                pharmacy ? "provider_spotlight_one_pharmacy" : "provider_spotlight_one_store"
+            )
+        case 2:
+            return PPProviderStorefrontL10n.text(
+                pharmacy ? "provider_spotlight_two_pharmacies" : "provider_spotlight_two_stores"
+            )
+        default:
+            let few = (3...10).contains(count % 100)
+            let key: String
+            if pharmacy {
+                key = few ? "provider_spotlight_few_pharmacies" : "provider_companies_count_pharmacy_format"
+            } else {
+                key = few ? "provider_spotlight_few_stores" : "provider_spotlight_stores_format"
+            }
+            return PPProviderStorefrontL10n.format(key, count)
+        }
+    }
+
+    private func discoveryControls(_ suggestions: [PPProviderBrowseSuggestion]) -> some View {
         VStack(alignment: .leading, spacing: PPSpace.md) {
-            discoverySuggestions
+            if !suggestions.isEmpty {
+                PPProviderBrowseCategoryRail(
+                    suggestions: suggestions,
+                    selection: store.selectedBrowseCategoryID,
+                    onSelect: { store.selectBrowseCategory($0) }
+                )
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(PPProviderStorefrontL10n.text("provider_companies_choose_pet"))
+                .accessibilityIdentifier("providerCompanies.browseByPet")
+            }
             providerSearchField
         }
         .accessibilityElement(children: .contain)
@@ -467,32 +492,32 @@ struct PPProviderCompaniesScreen: View {
 
     private var providerSearchField: some View {
         let isEmphasized = searchFocused || !store.searchQuery.isEmpty
+        let placeholder = PPProviderStorefrontL10n.text(
+            store.isPharmacy ? "provider_spotlight_search_pharmacy" : "provider_spotlight_search_store"
+        )
+        let outline = RoundedRectangle(cornerRadius: 16, style: .continuous)
 
         return HStack(spacing: PPSpace.sm) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Color.ppPrimary)
-                .frame(width: 36, height: 36)
-                .background(
-                    Color.ppPrimary.opacity(0.09),
-                    in: RoundedRectangle(cornerRadius: 11, style: .continuous)
-                )
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(searchFocused ? Color.ppAccentText : Color.ppTextSecondary)
                 .accessibilityHidden(true)
 
             TextField(
-                PPProviderStorefrontL10n.text("provider_companies_search_placeholder"),
-                text: $store.searchQuery
+                placeholder,
+                text: $store.searchQuery,
+                prompt: Text(placeholder).foregroundColor(Color.ppTextSecondary)
             )
-            .font(.custom("Beiruti-Medium", size: 16, relativeTo: .body))
+            .font(.custom("Beiruti-Medium", size: 17, relativeTo: .body))
+            .foregroundStyle(Color.ppTextPrimary)
+            .tint(Color.ppPrimary)
             .textInputAutocapitalization(.never)
             .disableAutocorrection(true)
             .submitLabel(.search)
             .focused($searchFocused)
             .onSubmit { searchFocused = false }
             .frame(minHeight: 44)
-            .accessibilityLabel(
-                PPProviderStorefrontL10n.text("provider_companies_search_placeholder")
-            )
+            .accessibilityLabel(placeholder)
             .accessibilityHint(PPProviderStorefrontL10n.text("provider_companies_search_hint"))
             .accessibilityIdentifier("providerCompanies.searchField")
 
@@ -510,22 +535,16 @@ struct PPProviderCompaniesScreen: View {
                 .accessibilityLabel(PPProviderStorefrontL10n.text("marketplace_category_clear"))
             }
         }
-        .padding(.leading, PPSpace.sm)
-        .padding(.trailing, PPSpace.xs)
-        .frame(minHeight: 58)
-        .background(
-            Color.ppSurface,
-            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-        )
+        .padding(.leading, PPSpace.base)
+        .padding(.trailing, store.searchQuery.isEmpty ? PPSpace.base : PPSpace.xs)
+        .frame(minHeight: 50)
+        .background(Color.ppTextPrimary.opacity(0.06), in: outline)
         .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(
-                    isEmphasized
-                        ? Color.ppPrimary.opacity(0.55)
-                        : Color.ppSurfaceBorder,
-                    lineWidth: isEmphasized ? 1.5 : 1
-                )
-                .allowsHitTesting(false)
+            if isEmphasized || contrast == .increased {
+                outline
+                    .strokeBorder(isEmphasized ? Color.ppAccentText : Color.ppTextSecondary, lineWidth: 1.5)
+                    .allowsHitTesting(false)
+            }
         }
         .animation(
             reduceMotion ? nil : .easeOut(duration: 0.18),
@@ -534,57 +553,22 @@ struct PPProviderCompaniesScreen: View {
         .accessibilityIdentifier("providerCompanies.searchContainer")
     }
 
-    private var resultsHeader: some View {
+    private func resultsHeader(hasResults: Bool) -> some View {
         VStack(alignment: .leading, spacing: PPSpace.xs) {
             if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: PPSpace.sm) {
-                    VStack(alignment: .leading, spacing: PPSpace.xxs) {
-                        Text(resultsTitle)
-                            .font(.custom("Beiruti-Bold", size: 18, relativeTo: .headline))
-                            .foregroundStyle(Color.ppTextPrimary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityAddTraits(.isHeader)
-
-                        Text(PPProviderStorefrontL10n.format(
-                            store.isPharmacy
-                                ? "provider_companies_count_pharmacy_format"
-                                : "provider_companies_count_marketplace_format",
-                            store.visibleRecords.count
-                        ))
-                        .font(.custom("Beiruti-Medium", size: 13, relativeTo: .subheadline))
-                        .monospacedDigit()
-                        .foregroundStyle(Color.ppTextSecondary)
-                    }
-
+                VStack(alignment: .leading, spacing: PPSpace.xs) {
+                    resultsTitle
                     discoverySortMenu
                 }
             } else {
-                HStack(alignment: .center, spacing: PPSpace.sm) {
-                    VStack(alignment: .leading, spacing: PPSpace.xxs) {
-                        Text(resultsTitle)
-                            .font(.custom("Beiruti-Bold", size: 18, relativeTo: .headline))
-                            .foregroundStyle(Color.ppTextPrimary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityAddTraits(.isHeader)
-
-                        Text(PPProviderStorefrontL10n.format(
-                            store.isPharmacy
-                                ? "provider_companies_count_pharmacy_format"
-                                : "provider_companies_count_marketplace_format",
-                            store.visibleRecords.count
-                        ))
-                        .font(.custom("Beiruti-Medium", size: 13, relativeTo: .subheadline))
-                        .monospacedDigit()
-                        .foregroundStyle(Color.ppTextSecondary)
-                    }
-
+                HStack(spacing: PPSpace.sm) {
+                    resultsTitle
                     Spacer(minLength: PPSpace.xs)
-
                     discoverySortMenu
                 }
             }
 
-            if store.hasActiveFilter && !store.visibleRecords.isEmpty {
+            if store.hasActiveFilter && hasResults {
                 HStack {
                     Spacer(minLength: 0)
                     Button {
@@ -607,25 +591,16 @@ struct PPProviderCompaniesScreen: View {
                 }
             }
         }
-        .padding(.top, PPSpace.xxs)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("providerCompanies.resultsHeader")
     }
 
-    private var resultsTitle: String {
-        if let selectedID = store.selectedBrowseCategoryID,
-           let suggestion = browseSuggestions.first(where: { $0.id == selectedID }) {
-            return PPProviderStorefrontL10n.format(
-                "provider_companies_results_for_pet_format",
-                PPProviderStorefrontL10n.text(suggestion.titleKey)
-            )
-        }
-
-        return PPProviderStorefrontL10n.text(
-            store.isPharmacy
-                ? "provider_companies_section_title_pharmacy"
-                : "provider_companies_section_title_marketplace"
-        )
+    private var resultsTitle: some View {
+        Text(PPProviderStorefrontL10n.text("provider_spotlight_results"))
+            .font(.custom("Beiruti-Bold", size: 20, relativeTo: .headline))
+            .foregroundStyle(Color.ppTextPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private var discoverySortMenu: some View {
@@ -652,33 +627,24 @@ struct PPProviderCompaniesScreen: View {
                 }
             }
         } label: {
-            HStack(spacing: PPSpace.xs) {
+            HStack(spacing: PPSpace.sm) {
                 Image(systemName: "arrow.up.arrow.down")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 14, weight: .medium))
                     .accessibilityHidden(true)
 
                 Text(PPProviderStorefrontL10n.text(store.discoveryMode.titleKey))
-                    .font(.custom("Beiruti-Bold", size: 13, relativeTo: .subheadline))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                    .font(.custom("Beiruti-Medium", size: 15, relativeTo: .subheadline))
+                    .fixedSize(horizontal: false, vertical: true)
 
                 Image(systemName: "chevron.down")
                     .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Color.ppTextSecondary)
                     .accessibilityHidden(true)
             }
             .foregroundStyle(Color.ppTextPrimary)
-            .padding(.horizontal, PPSpace.md)
-            .frame(minHeight: 44)
-            .background(
-                Color.ppSurface,
-                in: Capsule(style: .continuous)
-            )
-            .overlay {
-                Capsule(style: .continuous)
-                    .strokeBorder(Color.ppSurfaceBorder, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-            .contentShape(Capsule(style: .continuous))
+            .padding(.horizontal, PPSpace.xs)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
         }
         .menuOrder(.fixed)
         .accessibilityLabel(PPProviderStorefrontL10n.text("provider_companies_sort_by"))
@@ -688,7 +654,7 @@ struct PPProviderCompaniesScreen: View {
     }
 
     @ViewBuilder
-    private var content: some View {
+    private func content(_ providers: [PPProviderStorefrontProviderRecord]) -> some View {
         switch store.phase {
         case .loading:
             state("shippingbox", "provider_companies_loading_title", "provider_companies_loading_subtitle", loading: true)
@@ -699,17 +665,23 @@ struct PPProviderCompaniesScreen: View {
                   store.isPharmacy ? "provider_companies_empty_title_pharmacy" : "provider_companies_empty_title_marketplace",
                   store.isPharmacy ? "provider_companies_empty_subtitle_pharmacy" : "provider_companies_empty_subtitle_marketplace")
         case .loaded:
-            if store.visibleRecords.isEmpty {
-                state("magnifyingglass", "provider_companies_no_results_title", "provider_companies_no_results_subtitle",
-                      actionTitle: "provider_atlas_reset", action: {
-                          store.searchQuery = ""
-                          store.discoveryMode = .recommended
-                          store.selectedBrowseCategoryID = nil
-                      })
+            if providers.isEmpty {
+                let hasQuery = !store.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                state(
+                    "magnifyingglass",
+                    "provider_companies_no_results_title",
+                    hasQuery ? "provider_companies_no_results_subtitle" : "provider_spotlight_no_filter_matches",
+                    actionTitle: "provider_atlas_reset",
+                    action: {
+                        store.searchQuery = ""
+                        store.discoveryMode = .recommended
+                        store.selectedBrowseCategoryID = nil
+                    }
+                )
             } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14),
                     count: sizeClass == .regular && !dynamicTypeSize.isAccessibilitySize && !store.prefersCompactLayout ? 2 : 1), spacing: 14) {
-                    ForEach(store.visibleRecords, id: \.ownerID) { record in
+                    ForEach(providers, id: \.ownerID) { record in
                         PPProviderCompanySwiftUICard(record: record, isCompact: store.prefersCompactLayout,
                             isFavorite: store.isFavorite(record.ownerID),
                             onFavorite: { store.toggleFavorite(for: record.ownerID) },
@@ -794,10 +766,44 @@ struct PPProviderCompaniesScreen: View {
 
 }
 
-// MARK: - Pet context rail
+// MARK: - Directory artwork and pet tabs
 
-/// Pet species is the directory's product-specific orientation anchor.
-/// ID 0 maps to the store's existing nil category (All Pets).
+private struct PPProviderSpotlightArtwork: View {
+    let asset: String?
+    @Environment(\.layoutDirection) private var direction
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            let height = geometry.size.height
+            if let asset {
+                portrait(asset)
+                    .frame(width: width, height: height, alignment: .bottom)
+                    .offset(y: PPSpace.xs)
+            } else {
+                // Keep the cat in front of the dog, facing the title in both directions.
+                HStack(alignment: .bottom, spacing: -width * 0.18) {
+                    portrait("homeHeroCat")
+                        .frame(width: width * 0.59)
+                        .zIndex(1)
+                    portrait("homeHeroDog")
+                        .frame(width: width * 0.59)
+                }
+                .frame(width: width, height: height, alignment: .bottom)
+                .offset(y: PPSpace.xs)
+            }
+        }
+        .clipped()
+    }
+
+    private func portrait(_ name: String) -> some View {
+        Image(name)
+            .resizable()
+            .scaledToFit()
+            .scaleEffect(x: direction == .leftToRight ? -1 : 1, y: 1)
+    }
+}
+
 private struct PPProviderBrowseCategoryRail: View {
     let suggestions: [PPProviderBrowseSuggestion]
     let selection: Int?
@@ -805,77 +811,72 @@ private struct PPProviderBrowseCategoryRail: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
+    @ScaledMetric(relativeTo: .subheadline) private var labelHeight: CGFloat = 24
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: PPSpace.sm) {
-                    ForEach(suggestions) { suggestion in
-                        category(suggestion)
-                            .id(suggestion.id)
+        GeometryReader { bounds in
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 0) {
+                        ForEach(suggestions) { suggestion in
+                            if suggestion.id != 0 {
+                                Spacer(minLength: PPSpace.xs)
+                            }
+                            category(suggestion)
+                                .id(suggestion.id)
+                        }
+                    }
+                    .frame(minWidth: bounds.size.width, alignment: .leading)
+                }
+                .onAppear {
+                    if let selection {
+                        proxy.scrollTo(selection, anchor: .center)
                     }
                 }
-                .padding(.horizontal, PPSpace.base)
-                .padding(.vertical, PPSpace.xxs)
-            }
-            .onAppear {
-                if let selection {
-                    proxy.scrollTo(selection, anchor: .center)
+                .onChange(of: selection) { id in
+                    let targetID = id ?? 0
+                    guard suggestions.contains(where: { $0.id == targetID }) else { return }
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+                        proxy.scrollTo(targetID, anchor: .center)
+                    }
                 }
-            }
-            .onChange(of: selection) { id in
-                let targetID = id ?? 0
-                guard suggestions.contains(where: { $0.id == targetID }) else { return }
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
-                    proxy.scrollTo(targetID, anchor: .center)
+                .onChange(of: bounds.size) { _ in
+                    proxy.scrollTo(selection ?? 0, anchor: .center)
                 }
+                .accessibilityIdentifier("providerCompanies.browseCategoryRail")
             }
         }
-        .accessibilityIdentifier("providerCompanies.browseCategoryRail")
+        .frame(height: max(44, labelHeight + PPSpace.md))
     }
 
     private func category(_ suggestion: PPProviderBrowseSuggestion) -> some View {
-        let selected = selection == suggestion.id ||
-            (suggestion.id == 0 && selection == nil)
+        let selected = suggestion.id == (selection ?? 0)
+        let title = PPProviderStorefrontL10n.text(suggestion.titleKey)
 
         return Button {
             guard !selected || suggestion.id != 0 else { return }
             UISelectionFeedbackGenerator().selectionChanged()
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
-                onSelect(suggestion.id)
-            }
+            onSelect(suggestion.id)
         } label: {
-            HStack(spacing: PPSpace.xs) {
-                Image(systemName: suggestion.symbolName)
-                    .font(.system(size: 14, weight: .semibold))
-                    .accessibilityHidden(true)
-
-                Text(PPProviderStorefrontL10n.text(suggestion.titleKey))
-                    .font(.custom("Beiruti-Bold", size: 14, relativeTo: .subheadline))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            .foregroundStyle(selected ? Color.white : Color.ppTextPrimary)
-            .padding(.horizontal, PPSpace.md)
-            .frame(minWidth: 44, minHeight: 44)
-            .background(
-                selected ? Color.ppPrimary : Color.ppSurface,
-                in: Capsule(style: .continuous)
-            )
-            .overlay {
-                Capsule(style: .continuous)
-                    .strokeBorder(
-                        selected
-                            ? Color.ppPrimary
-                            : (contrast == .increased ? Color.ppTextSecondary : Color.ppSurfaceBorder),
-                        lineWidth: contrast == .increased ? 1.5 : 1
-                    )
-                    .allowsHitTesting(false)
-            }
-            .contentShape(Capsule(style: .continuous))
+            Text(title)
+                .font(.custom(selected ? "Beiruti-Bold" : "Beiruti-Medium", size: 16, relativeTo: .subheadline))
+                .foregroundStyle(selected ? Color.ppAccentText :
+                    (contrast == .increased ? Color.ppTextPrimary : Color.ppTextSecondary))
+                .fixedSize(horizontal: true, vertical: true)
+                .padding(.horizontal, PPSpace.xxs)
+                .frame(minWidth: 44, minHeight: 44)
+                .frame(height: max(44, labelHeight + PPSpace.md))
+                .overlay(alignment: .bottom) {
+                    Capsule()
+                        .fill(Color.ppAccentText)
+                        .frame(height: 3)
+                        .padding(.horizontal, PPSpace.xxs)
+                        .opacity(selected ? 1 : 0)
+                }
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(PPProviderStorefrontL10n.text(suggestion.titleKey))
+        .accessibilityLabel(suggestion.id == 0 ? PPProviderStorefrontL10n.text("provider_companies_all_pets") : title)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("providerCompanies.browseCategory.\(suggestion.id)")
     }

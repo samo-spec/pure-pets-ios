@@ -2864,10 +2864,19 @@ static CGFloat PPProfileBottomBarClearance(void) {
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) self = weakSelf;
             if (!self || didFinishCheck) return;
-            if (![uid isEqualToString:[FIRAuth auth].currentUser.uid]) {
+            FIRUser *currentAfterReload = [FIRAuth auth].currentUser;
+            BOOL sessionRevoked = ([error.domain isEqualToString:FIRAuthErrorDomain] &&
+                                   (error.code == FIRAuthErrorCodeUserTokenExpired ||
+                                    error.code == FIRAuthErrorCodeInvalidUserToken));
+            if (![uid isEqualToString:currentAfterReload.uid]) {
                 didFinishCheck = YES;
                 [self pp_setProfileSaving:NO];
                 [PPHUD dismiss];
+                if (!currentAfterReload.uid.length || sessionRevoked) {
+                    [PPAlertHelper showErrorIn:self
+                                         title:kLang(@"profile_email_relogin_title")
+                                      subtitle:kLang(@"profile_email_relogin_message")];
+                }
                 return;
             }
             if (error) {
@@ -2875,12 +2884,12 @@ static CGFloat PPProfileBottomBarClearance(void) {
                 [self pp_setProfileSaving:NO];
                 [PPHUD dismiss];
                 [PPAlertHelper showErrorIn:self
-                                     title:kLang(@"auth_profile_email_unavailable")
-                                  subtitle:error.localizedDescription ?: kLang(@"SomethingWentWrong")];
+                                     title:kLang(sessionRevoked ? @"profile_email_relogin_title" : @"auth_profile_email_unavailable")
+                                  subtitle:sessionRevoked ? kLang(@"profile_email_relogin_message") : (error.localizedDescription ?: kLang(@"SomethingWentWrong"))];
                 return;
             }
 
-            FIRUser *current = [FIRAuth auth].currentUser;
+            FIRUser *current = currentAfterReload;
             if (!current.emailVerified ||
                 [current.email caseInsensitiveCompare:email] != NSOrderedSame) {
                 didFinishCheck = YES;
@@ -2894,10 +2903,19 @@ static CGFloat PPProfileBottomBarClearance(void) {
                 dispatch_async(dispatch_get_main_queue(), ^{
                     __strong typeof(weakSelf) self = weakSelf;
                     if (!self || didFinishCheck) return;
-                    if (![uid isEqualToString:[FIRAuth auth].currentUser.uid]) {
+                    FIRUser *refreshedCurrent = [FIRAuth auth].currentUser;
+                    BOOL tokenRevoked = ([tokenError.domain isEqualToString:FIRAuthErrorDomain] &&
+                                         (tokenError.code == FIRAuthErrorCodeUserTokenExpired ||
+                                          tokenError.code == FIRAuthErrorCodeInvalidUserToken));
+                    if (![uid isEqualToString:refreshedCurrent.uid]) {
                         didFinishCheck = YES;
                         [self pp_setProfileSaving:NO];
                         [PPHUD dismiss];
+                        if (!refreshedCurrent.uid.length || tokenRevoked) {
+                            [PPAlertHelper showErrorIn:self
+                                                 title:kLang(@"profile_email_relogin_title")
+                                              subtitle:kLang(@"profile_email_relogin_message")];
+                        }
                         return;
                     }
                     if (tokenError) {
@@ -2905,8 +2923,8 @@ static CGFloat PPProfileBottomBarClearance(void) {
                         [self pp_setProfileSaving:NO];
                         [PPHUD dismiss];
                         [PPAlertHelper showErrorIn:self
-                                             title:kLang(@"auth_profile_email_unavailable")
-                                          subtitle:tokenError.localizedDescription ?: kLang(@"SomethingWentWrong")];
+                                             title:kLang(tokenRevoked ? @"profile_email_relogin_title" : @"auth_profile_email_unavailable")
+                                          subtitle:tokenRevoked ? kLang(@"profile_email_relogin_message") : (tokenError.localizedDescription ?: kLang(@"SomethingWentWrong"))];
                         return;
                     }
 

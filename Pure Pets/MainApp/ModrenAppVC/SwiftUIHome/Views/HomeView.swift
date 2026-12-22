@@ -31,6 +31,7 @@ private struct HomeRenderRow: Identifiable {
     let id: String
     let zone: PPHomeZoneID
     let content: Content
+    var guestRailTitle: String? = nil
 
     var rawID: Int? {
         if case let .module(module) = content { return module.rawID }
@@ -459,7 +460,7 @@ struct HomeView: View {
     private func renderRows(
         for resolvedPlan: PPHomePresentationPlan
     ) -> [HomeRenderRow] {
-        resolvedPlan.publishedModulesInOrder(store.state.config.orderedSectionIDs).filter { module in
+        var rows = resolvedPlan.publishedModulesInOrder(store.state.config.orderedSectionIDs).filter { module in
             if module.kind == .pureLensFeature {
                 if #available(iOS 16.0, *) { return pureLensAction != nil }
                 return false
@@ -469,6 +470,18 @@ struct HomeView: View {
             let zone = resolvedPlan.zones.first { $0.modules.contains(module) }?.id ?? .commerceDiscovery
             return HomeRenderRow(id: "section-\(module.rawID)", zone: zone, content: .module(module))
         }
+
+        // Only group adjacent, published guest modules. A hidden or reordered
+        // section must never be pulled into the hero by local presentation.
+        if PPHomeHeroFlags.UseHeroV2, store.state.config.useLivingCompanion,
+           !store.state.isUserLoggedIn,
+           let hero = rows.firstIndex(where: { $0.rawID == PPHomeSectionRegistry.hero }),
+           rows.indices.contains(hero + 1),
+           case let .module(rail) = rows[hero + 1].content, rail.kind == .discoveryRail {
+            rows[hero].guestRailTitle = catalogTitle(rail)
+            rows.remove(at: hero + 1)
+        }
+        return rows
     }
 
     @ViewBuilder
@@ -482,7 +495,7 @@ struct HomeView: View {
             if PPHomeHeroFlags.UseHeroV2 && module.kind == .marketingStage(.petContext) {
                 Group {
                     if store.state.config.useLivingCompanion {
-                        livingCompanionIndex
+                        livingCompanionIndex(guestRailTitle: row.guestRailTitle)
                     } else {
                         unifiedCompanionIndex
                     }
@@ -622,12 +635,7 @@ struct HomeView: View {
             }
 
         case .discoveryRail:
-            HomeCategoryRail(
-                categories: store.state.categories,
-                selectedID: store.state.selectedMainKindID,
-                entrancePresented: loadedEntranceVisible,
-                onSelect: store.selectCategory
-            )
+            categoryRail()
 
         case .commerceRail:
             if let feed = store.state.sections.first(where: {
@@ -764,8 +772,24 @@ struct HomeView: View {
         return firstToken.isEmpty ? nil : HomeModelAdapter.isolated(firstToken)
     }
 
+    private func categoryRail(embeddedInGuestHero: Bool = false) -> HomeCategoryRail {
+        let style: HomeCategoryRailStyle
+        if store.state.isUserLoggedIn {
+            style = .spotlight
+        } else {
+            style = embeddedInGuestHero ? .guestPortraits : .portraits
+        }
+        return HomeCategoryRail(
+            categories: store.state.categories,
+            selectedID: store.state.selectedMainKindID,
+            entrancePresented: loadedEntranceVisible,
+            onSelect: store.selectCategory,
+            style: style
+        )
+    }
+
     /// Section 0 retains Console visibility/order, but its task no longer rotates.
-    private var livingCompanionIndex: some View {
+    private func livingCompanionIndex(guestRailTitle: String?) -> some View {
         let state = store.state
         let petID = state.isUserLoggedIn ? store.selectedPriorityPet?.id : nil
         let orderID = state.isUserLoggedIn ? state.featuredOrder?.id : nil
@@ -784,6 +808,7 @@ struct HomeView: View {
             discoveryCategoryTitle: store.selectedCategory?.title,
             discoveryCategoryID: state.selectedMainKindID,
             guestCategories: state.isUserLoggedIn ? [] : state.categories,
+            guestDiscovery: guestRailTitle.map { (title: $0, rail: categoryRail(embeddedInGuestHero: true)) },
             onGuestCategory: store.browseGuestCategory,
             portraitOnline: state.connectivity == .online,
             shoppingTitle: store.shoppingTitle,
@@ -2981,6 +3006,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
     let discoveryCategoryTitle: String?
     let discoveryCategoryID: Int?
     let guestCategories: [HomeCategoryModel]
+    let guestDiscovery: (title: String, rail: HomeCategoryRail)?
     let onGuestCategory: (HomeCategoryModel?) -> Void
     let portraitOnline: Bool
     let shoppingTitle: String?
@@ -3340,6 +3366,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
     @Environment(\.accessibilityReduceTransparency) private var reduceGuestTransparency
     @State private var guestCategoryForward = true
 
+    @ViewBuilder
     private var guestCategoryBrowser: some View {
         // Match the Home rail's order, with All as the first real choice.
         let choices: [HomeCategoryModel?] = [nil] + guestCategories.map { Optional($0) }
@@ -3347,31 +3374,100 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
             guard let category else { return discoveryCategoryID == nil }
             return HomeModelAdapter.mainKindID(category.raw) == discoveryCategoryID
         } ?? 0
-        let previous = choices[(current + choices.count - 1) % choices.count]
-        let next = choices[(current + 1) % choices.count]
         let all = copy("home_companion_menu_all_categories", "All categories")
-        let selected = choices[current]
         let selection = Binding<Int>(
             get: { current },
             set: { index in
                 guard choices.indices.contains(index), index != current else { return }
-                guestCategoryForward = index > current
+                if guestDiscovery == nil { guestCategoryForward = index > current }
                 onGuestCategory(choices[index])
             }
         )
+        let picker = Picker(copy("MainCategories", "Main categories"), selection: selection) {
+            ForEach(choices.indices, id: \.self) { index in
+                Text(verbatim: choices[index]?.title ?? all).tag(index)
+            }
+        }
+        .pickerStyle(.inline)
+
+        if let guestDiscovery {
+            unifiedGuestBrowser(title: guestDiscovery.title, rail: guestDiscovery.rail,
+                                picker: picker, selectedTitle: choices[current]?.title ?? all)
+        } else {
+            standaloneGuestBrowser(choices: choices, current: current, all: all, picker: picker)
+        }
+    }
+
+    // The menu filters Home in place. Category names open the listing
+    // for that animal. The scroll view owns horizontal gestures exclusively.
+    private func unifiedGuestBrowser<Items: View>(
+        title: String, rail: HomeCategoryRail, picker: Items, selectedTitle: String
+    ) -> some View {
+        let heading = Text(verbatim: title)
+            .font(HomeFont.medium(15))
+            .foregroundStyle(secondaryInk)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+        let filterTitle = copy("home_guest_filter_home", "Filter Home")
+        let filter = Menu { picker } label: {
+            HStack(spacing: PPSpace.xs) {
+                Text(verbatim: filterTitle)
+                    .font(HomeFont.semiBold(15))
+                    .fixedSize(horizontal: false, vertical: true)
+                Image(systemName: "chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(primaryAccentInk)
+            .frame(minWidth: HomeVisualTokens.minimumTouchTarget,
+                   minHeight: HomeVisualTokens.minimumTouchTarget)
+            .contentShape(Rectangle())
+        }
+        .tint(primaryAccentInk)
+        .accessibilityLabel(Text(verbatim: filterTitle))
+        .accessibilityValue(Text(verbatim: selectedTitle))
+        .accessibilityHint(Text(verbatim: copy("home_guest_filter_hint", "Changes the animal without leaving Home.")))
+        .accessibilityIdentifier("home.hero.guest.categories")
+
+        return VStack(alignment: .leading, spacing: 0) {
+            Group {
+                if typeSize >= .xxLarge || heroWidth < 300 {
+                    VStack(alignment: .leading, spacing: 0) {
+                        heading
+                        filter
+                    }
+                    .padding(.top, PPSpace.sm)
+                } else {
+                    HStack(spacing: PPSpace.sm) {
+                        heading
+                        Spacer(minLength: 0)
+                        filter
+                    }
+                }
+            }
+            .padding(.horizontal, primaryTextInset)
+
+            rail
+                .environment(\.homeShelfViewportWidth, heroWidth)
+                .padding(.bottom, PPSpace.xs)
+        }
+        .accessibilityElement(children: .contain)
+        .id("home-row-section-\(PPHomeSectionRegistry.mainKinds)")
+    }
+
+    // Configurations without an adjacent MainKinds row retain their stepper.
+    private func standaloneGuestBrowser<Items: View>(
+        choices: [HomeCategoryModel?], current: Int, all: String, picker: Items
+    ) -> some View {
+        let previous = choices[(current + choices.count - 1) % choices.count]
+        let next = choices[(current + 1) % choices.count]
+        let selected = choices[current]
         let indicator = RoundedRectangle(cornerRadius: 14, style: .continuous)
         return HStack(spacing: 0) {
             if plan.primary == .shop {
                 guestCategoryArrow(previous, previous: true, all: all)
             }
-            Menu {
-                Picker(copy("MainCategories", "Main categories"), selection: selection) {
-                    ForEach(choices.indices, id: \.self) { index in
-                        Text(verbatim: choices[index]?.title ?? all).tag(index)
-                    }
-                }
-                .pickerStyle(.inline)
-            } label: {
+            Menu { picker } label: {
                 HStack(spacing: PPSpace.xs + PPSpace.xxs) {
                     Image(systemName: "house.fill")
                         .font(.system(size: 13, weight: .medium))
@@ -3529,14 +3625,16 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
 
     @ViewBuilder
     private func guestCategoryPortrait(_ category: HomeCategoryModel?, previous: Bool) -> some View {
-        if let category, let art = HomeHeroPetArt(rawValue: HomeModelAdapter.mainKindID(category.raw)) {
+        let portraitID = category.map { HomeModelAdapter.mainKindID($0.raw) }
+            ?? HomeHeroPetArt.allCategoriesPortrait.rawValue
+        if let art = HomeHeroPetArt(rawValue: portraitID) {
             // Reuse the hero's cached or bundled art without fetching adjacent categories.
             HomeHeroPortrait(art: art, canRefresh: false)
                 .scaleEffect(x: previous == (direction == .leftToRight) ? 1 : -1, y: 1)
         } else if let image = category?.localImage {
             Image(uiImage: image).resizable().scaledToFit()
         } else {
-            Image(systemName: category == nil ? "square.grid.2x2.fill" : HomeCategoryModel.indicatorSymbol(for: category))
+            Image(systemName: HomeCategoryModel.indicatorSymbol(for: category))
                 .font(.system(size: 23, weight: .medium))
         }
     }
@@ -3561,9 +3659,8 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
             && discoveryPetName != nil && discoveryCategoryTitle != nil
         guard guestShop || matchedStore else { return nil }
 
-        // “All animals” has no category ID or title. The kitten is decorative
-        // for guests only, so it never changes the filter or implies a pet match.
-        guard let discoveryCategoryID else { return guestShop ? .cat : nil }
+        // All borrows a portrait without changing the active shopping filter.
+        guard let discoveryCategoryID else { return guestShop ? .allCategoriesPortrait : nil }
         return HomeHeroPetArt(rawValue: discoveryCategoryID)
     }
 
@@ -3824,18 +3921,36 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         _ action: HomeLivingCompanionAction, title: String, detail: String?, actionTitle: String
     ) -> some View {
         let art = petArt
-        let width = min(art?.preferredWidth ?? 0, heroWidth - primaryTextInset - 180)
+        let minimumTextWidth: CGFloat = 180
+        let width = min(art?.preferredWidth ?? 0, heroWidth - primaryTextInset - minimumTextWidth)
         let illustrated = art != nil && width >= 96
+
+        // The passport represents an empty profile, independent of the browsing filter.
+        let showsPassport = action == .pets && signedIn && !hasPet && useSideIllustration
+        let available = heroWidth - 2 * primaryTextInset - PPSpace.md - minimumTextWidth
+        let passportWidth = showsPassport ? min(138, max(0, available)) : 0
+        let trailingInset = primaryTextInset + (passportWidth > 0 ? passportWidth + PPSpace.md : 0)
+
         return VStack(alignment: .leading, spacing: PPSpace.md) {
             primaryHeadlineBlock(title, explanation: detail, isOrder: false)
             primaryRouteLabel(actionTitle, action: action)
         }
         .padding(.leading, primaryTextInset)
-        .padding(.trailing, illustrated ? width + PPSpace.sm : primaryTextInset)
+        .padding(.trailing, illustrated ? width + PPSpace.sm : trailingInset)
         .padding(.vertical, primaryTextInset)
         .frame(maxWidth: .infinity, minHeight: illustrated ? 168 : 128, alignment: .leading)
-        .overlay(alignment: .bottomTrailing) {
-            if let art, illustrated { portrait(art, width: width) }
+        .overlay(alignment: illustrated ? .bottomTrailing : .trailing) {
+            if let art, illustrated {
+                portrait(art, width: width)
+            } else if passportWidth > 0 {
+                Image(decorative: "HomeCompanionPassport")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: passportWidth)
+                    .padding(.trailing, primaryTextInset)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
         }
         .background(illustrated && contrast != .increased ? Color.ppWarmPorcelain : Color.ppSurface)
         .clipped()

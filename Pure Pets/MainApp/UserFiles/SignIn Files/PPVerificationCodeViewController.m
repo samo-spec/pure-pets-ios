@@ -33,15 +33,13 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
 @interface PPVerificationCodeViewController () <UITextFieldDelegate, UIGestureRecognizerDelegate, UIAdaptivePresentationControllerDelegate>
 
 @property (nonatomic, strong) UIScrollView *scrollView;
-@property (nonatomic, strong) UIView *contentView;
-@property (nonatomic, strong) PPAuthScaffoldView *authScaffoldView;
-@property (nonatomic, strong) UIView *backgroundTopGlowView;
-@property (nonatomic, strong) UIView *backgroundBottomGlowView;
-
-@property (nonatomic, strong) UIView *cardView;
-@property (nonatomic, strong) UIView *heroIconWrapView;
-@property (nonatomic, strong) UIImageView *heroIconView;
-@property (nonatomic, strong) UIButton *backButton;
+@property (nonatomic, strong) UIView *onboardingTopBar;
+@property (nonatomic, strong) UIButton *navigationBackButton;
+@property (nonatomic, strong) UIStackView *cardView;
+@property (nonatomic, strong) UIImageView *messenger;
+@property (nonatomic, strong) NSLayoutConstraint *messengerHeight;
+@property (nonatomic, strong) UIStackView *destinationRow;
+@property (nonatomic, strong) UIView *digitCaret;
 @property (nonatomic, strong) UIButton *changeNumberButton;
 
 @property (nonatomic, strong) UILabel *titleLabel;
@@ -55,14 +53,16 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
 
 @property (nonatomic, strong) UIButton *continueButton;
 @property (nonatomic, strong) UIButton *resendButton;
-@property (nonatomic, strong) PPAuthStepIndicatorView *stepIndicatorView;
 
 @property (nonatomic, assign) NSInteger remainingSeconds;
+@property (nonatomic, assign) NSTimeInterval resendDeadline;
 @property (nonatomic, strong) NSTimer *timer;
 
 @property (nonatomic, copy) NSString *phone;
 @property (nonatomic, assign) BOOL isVerifyingCode;
 @property (nonatomic, assign) BOOL isRequestingResend;
+@property (nonatomic, assign) BOOL showingCodeError;
+@property (nonatomic, assign) CGFloat previousViewportHeight;
 @property (nonatomic, assign) BOOL didAnimateEntrance;
 @property (nonatomic, copy, nullable) NSString *pendingAutomaticSubmissionCode;
 
@@ -103,7 +103,6 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
                       (unsigned long)self.phone.length,
                       NSStringFromClass(self.navigationController.class),
                       NSStringFromClass(self.presentingViewController.class));
-    self.view.backgroundColor = [PPAuthScaffoldView identityCanvasColor];
     self.edgesForExtendedLayout = UIRectEdgeAll;
     self.extendedLayoutIncludesOpaqueBars = YES;
     self.modalInPresentation = (self.navigationController == nil);
@@ -111,32 +110,19 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
     self.navigationItem.hidesBackButton = YES;
     [self pp_configureNavigationChrome];
 
-    [self setupBackgroundDecorations];
     [self setupScroll];
     [self setupCard];
     [self setupTexts];
     [self setupOTPField];
     [self setupButtons];
     [self setupConstraints];
-    [self registerKeyboardNotifications];
-    [self pp_applyModernChrome];
 
-    [self startTimer];
-
-    __weak typeof(self) weakSelf = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(300 * NSEC_PER_MSEC)),
-                   dispatch_get_main_queue(), ^{
-        __strong typeof(weakSelf) strongSelf = weakSelf;
-        [strongSelf.codeField becomeFirstResponder];
-    });
-
-    
+    if (self.onResendRequested) [self startTimer];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     self.cardView.alpha = 1.0;
-    self.stepIndicatorView.alpha = 1.0;
     PPVerificationLog(@"[Auth][OTP] viewWillAppear | animated=%d", animated);
     [self pp_configureNavigationChrome];
     [self animateVerificationEntranceIfNeeded];
@@ -148,13 +134,11 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
     self.modalInPresentation = (self.navigationController == nil);
     self.presentationController.delegate = self;
     [self.codeField becomeFirstResponder];
-    [self.stepIndicatorView restartCurrentStepMotionIfNeeded];
 }
 
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
     PPVerificationLog(@"[Auth][OTP] viewWillDisappear");
-    [self.stepIndicatorView stopCurrentStepMotion];
 }
 
 - (void)dealloc {
@@ -170,203 +154,97 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
 
 #pragma mark - Setup UI
 
-- (void)setupBackgroundDecorations {
-    self.authScaffoldView = [[PPAuthScaffoldView alloc] initWithFrame:self.view.bounds];
-    self.authScaffoldView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [self.view addSubview:self.authScaffoldView];
-
-    self.backgroundTopGlowView = [[UIView alloc] initWithFrame:CGRectZero];
-    self.backgroundTopGlowView.userInteractionEnabled = NO;
-    [self.view addSubview:self.backgroundTopGlowView];
-
-    self.backgroundBottomGlowView = [[UIView alloc] initWithFrame:CGRectZero];
-    self.backgroundBottomGlowView.userInteractionEnabled = NO;
-    [self.view addSubview:self.backgroundBottomGlowView];
-    self.backgroundTopGlowView.hidden = YES;
-    self.backgroundBottomGlowView.hidden = YES;
-}
-
-- (void)pp_applyModernChrome {
-    self.view.backgroundColor = [PPAuthScaffoldView identityCanvasColor];
-    self.cardView.backgroundColor = UIColor.clearColor;
-    self.cardView.layer.borderWidth = 0.0;
-    self.cardView.layer.shadowOpacity = 0.0;
-
-    self.heroIconWrapView.backgroundColor = [AppPrimaryClr colorWithAlphaComponent:0.10];
-    self.titleLabel.font = [PPAuthScaffoldView titleFontWithSize:30.0 textStyle:UIFontTextStyleLargeTitle];
-    self.instructionLabel.font = [GM MidFontWithSize:14];
-    self.codeField.keyboardType = UIKeyboardTypeNumberPad;
-    self.codeField.textContentType = UITextContentTypeOneTimeCode;
-    self.codeField.tintColor = UIColor.clearColor;
-
-    [PPAuthScaffoldView applyPrimaryButtonStyleToButton:self.continueButton enabled:self.continueButton.enabled loading:self.isVerifyingCode];
-
-    self.resendButton.backgroundColor = UIColor.clearColor;
-    self.resendButton.layer.cornerRadius = 18.0;
-}
-
 - (void)setupScroll {
-    self.scrollView = [[UIScrollView alloc] init];
+    self.scrollView = [UIScrollView new];
     self.scrollView.translatesAutoresizingMaskIntoConstraints = NO;
     self.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
-
-    self.contentView = [[UIView alloc] init];
-    self.contentView.translatesAutoresizingMaskIntoConstraints = NO;
-
+    self.scrollView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
     [self.view addSubview:self.scrollView];
-    [self.scrollView addSubview:self.contentView];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [self.scrollView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:8.0],
-        [self.scrollView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],
-        [self.scrollView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [self.scrollView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-
-        [self.contentView.topAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.topAnchor],
-        [self.contentView.bottomAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.bottomAnchor],
-        [self.contentView.leadingAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.leadingAnchor],
-        [self.contentView.trailingAnchor constraintEqualToAnchor:self.scrollView.contentLayoutGuide.trailingAnchor],
-        [self.contentView.widthAnchor constraintEqualToAnchor:self.scrollView.frameLayoutGuide.widthAnchor],
-        [self.contentView.heightAnchor constraintGreaterThanOrEqualToAnchor:self.scrollView.frameLayoutGuide.heightAnchor]
-    ]];
 }
 
 - (void)setupCard {
-    self.cardView = [[UIView alloc] init];
-    self.cardView.backgroundColor = UIColor.clearColor;
-    self.cardView.layer.borderWidth = 0.0;
-    self.cardView.layer.shadowOpacity = 0.0;
+    self.cardView = [UIStackView new];
+    self.cardView.axis = UILayoutConstraintAxisVertical;
+    self.cardView.spacing = PPSpaceMD;
     self.cardView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.cardView.userInteractionEnabled = YES;
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(focusField)];
     tap.delegate = self;
+    tap.cancelsTouchesInView = NO;
     [self.cardView addGestureRecognizer:tap];
-    [self.contentView addSubview:self.cardView];
+    [self.scrollView addSubview:self.cardView];
 }
 
 - (void)setupTexts {
-    self.stepIndicatorView = [[PPAuthStepIndicatorView alloc] initWithStepTitles:[PPAuthScaffoldView defaultStepTitles]];
-    [self.stepIndicatorView updateCurrentStepIndex:1 completedStepIndex:0 animated:NO];
-    [self.contentView addSubview:self.stepIndicatorView];
+    self.messenger = [PPAuthScaffoldView onboardingArtwork:@"PPAuthPaperMessenger"];
+    self.messengerHeight = [self.messenger.heightAnchor constraintEqualToConstant:116];
+    self.messengerHeight.active = YES;
+    [self.cardView addArrangedSubview:self.messenger];
+    [self.cardView setCustomSpacing:PPSpaceBase afterView:self.messenger];
 
-    self.heroIconWrapView = [[UIView alloc] init];
-    self.heroIconWrapView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.heroIconWrapView.backgroundColor = [AppPrimaryClr colorWithAlphaComponent:0.10];
-    self.heroIconWrapView.layer.cornerRadius = 32.0;
-    self.heroIconWrapView.layer.masksToBounds = YES;
-    [self.cardView addSubview:self.heroIconWrapView];
+    self.titleLabel = [PPAuthScaffoldView onboardingLabel:kLang(@"auth_onboard_enter") size:31 bold:YES];
+    [self.cardView addArrangedSubview:self.titleLabel];
+    [self.cardView setCustomSpacing:PPSpaceBase afterView:self.titleLabel];
 
-    self.heroIconView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"lock.shield.fill"]];
-    self.heroIconView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.heroIconView.contentMode = UIViewContentModeScaleAspectFit;
-    self.heroIconView.tintColor = AppPrimaryClr;
-    [self.heroIconWrapView addSubview:self.heroIconView];
-
-    self.backButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.backButton.translatesAutoresizingMaskIntoConstraints = NO;
-    NSString *backIcon = [Language isRTL] ? @"arrow.right" : @"arrow.left";
-    [self.backButton setImage:[UIImage systemImageNamed:backIcon withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightBold]] forState:UIControlStateNormal];
-    [self.backButton setTintColor:UIColor.secondaryLabelColor];
-    [self.backButton addTarget:self action:@selector(didTapBack) forControlEvents:UIControlEventTouchUpInside];
-    [self.cardView addSubview:self.backButton];
-    self.backButton.hidden = YES;
-
-    self.titleLabel = [[UILabel alloc] init];
-    self.titleLabel.text = kLang(@"verification_title");
-    self.titleLabel.font = [PPAuthScaffoldView titleFontWithSize:30.0 textStyle:UIFontTextStyleLargeTitle];
-    self.titleLabel.adjustsFontForContentSizeCategory = YES;
-    self.titleLabel.textAlignment = NSTextAlignmentCenter;
-    self.titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    self.titleLabel.numberOfLines = 0;
-    self.titleLabel.accessibilityTraits |= UIAccessibilityTraitHeader;
-    self.titleLabel.textColor = UIColor.labelColor;
-
-    self.subtitleLabel = [[UILabel alloc] init];
-    self.subtitleLabel.text =
-        [NSString stringWithFormat:kLang(@"verification_sent_to"), [NSString stringWithFormat:@"\u2066%@\u2069", self.phone ?: @""]];
-    self.subtitleLabel.font = [GM MidFontWithSize:15];
-    self.subtitleLabel.textColor = UIColor.secondaryLabelColor;
-    self.subtitleLabel.numberOfLines = 0;
-    self.subtitleLabel.textAlignment = NSTextAlignmentCenter;
-    self.subtitleLabel.adjustsFontForContentSizeCategory = YES;
-    self.subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    self.subtitleLabel.alpha = 0.92;
-
+    self.subtitleLabel = [PPAuthScaffoldView onboardingLabel:[PPAuthScaffoldView displayPhone:self.phone] size:18 bold:YES];
+    self.subtitleLabel.accessibilityLabel = [NSString stringWithFormat:kLang(@"verification_sent_to"), self.subtitleLabel.text];
     self.changeNumberButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.changeNumberButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.changeNumberButton setTitle:kLang(@"auth_change_number") ?: (Language.isRTL ? @"تغيير الرقم" : @"Change Number") forState:UIControlStateNormal];
-    [self.changeNumberButton setTitleColor:AppPrimaryClr forState:UIControlStateNormal];
-    self.changeNumberButton.titleLabel.font = [GM MidFontWithSize:14];
+    [self.changeNumberButton setTitle:kLang(@"Edit") forState:UIControlStateNormal];
+    self.changeNumberButton.accessibilityLabel = kLang(@"auth_change_number");
+    [PPAuthScaffoldView styleOnboardingLink:self.changeNumberButton];
     [self.changeNumberButton addTarget:self action:@selector(didTapBack) forControlEvents:UIControlEventTouchUpInside];
-    [self.cardView addSubview:self.changeNumberButton];
+    [self.changeNumberButton setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [self.changeNumberButton setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
 
-    self.instructionLabel = [[UILabel alloc] init];
-    self.instructionLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    self.instructionLabel.text = kLang(@"otp_enter_code_instruction");
-    self.instructionLabel.font = [GM MidFontWithSize:14];
-    self.instructionLabel.textAlignment = NSTextAlignmentCenter;
-    self.instructionLabel.textColor = UIColor.secondaryLabelColor;
-    self.instructionLabel.hidden = YES;
-
-    [self.cardView addSubview:self.titleLabel];
-    [self.cardView addSubview:self.subtitleLabel];
-    [self.cardView addSubview:self.instructionLabel];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [self.heroIconWrapView.topAnchor constraintEqualToAnchor:self.cardView.topAnchor constant:22],
-        [self.heroIconWrapView.centerXAnchor constraintEqualToAnchor:self.cardView.centerXAnchor],
-        [self.heroIconWrapView.widthAnchor constraintEqualToConstant:72],
-        [self.heroIconWrapView.heightAnchor constraintEqualToConstant:72],
-        [self.heroIconView.centerXAnchor constraintEqualToAnchor:self.heroIconWrapView.centerXAnchor],
-        [self.heroIconView.centerYAnchor constraintEqualToAnchor:self.heroIconWrapView.centerYAnchor],
-        [self.heroIconView.widthAnchor constraintEqualToConstant:34],
-        [self.heroIconView.heightAnchor constraintEqualToConstant:34]
-    ]];
+    self.destinationRow = [[UIStackView alloc] initWithArrangedSubviews:@[self.subtitleLabel, self.changeNumberButton]];
+    self.destinationRow.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    self.destinationRow.alignment = UIStackViewAlignmentCenter;
+    self.destinationRow.spacing = PPSpaceSM;
+    self.destinationRow.layoutMarginsRelativeArrangement = YES;
+    self.destinationRow.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(PPSpaceMD, PPSpaceBase, PPSpaceMD, PPSpaceBase);
+    self.destinationRow.backgroundColor = UIColor.secondarySystemBackgroundColor;
+    self.destinationRow.layer.cornerRadius = PPCorner16;
+    self.destinationRow.layer.cornerCurve = kCACornerCurveContinuous;
+    self.destinationRow.clipsToBounds = YES;
+    [self.cardView addArrangedSubview:self.destinationRow];
+    [self.cardView setCustomSpacing:PPSpaceBase afterView:self.destinationRow];
+    self.instructionLabel = [PPAuthScaffoldView onboardingLabel:kLang(@"auth_onboard_auto") size:15 bold:NO];
 }
 
 - (void)pp_configureNavigationChrome {
-    self.navigationController.navigationBarHidden = NO;
-    self.navigationController.navigationBar.translucent = YES;
-    UINavigationBarAppearance *appearance = [[UINavigationBarAppearance alloc] init];
-    [appearance configureWithTransparentBackground];
-    appearance.backgroundColor = UIColor.clearColor;
-    appearance.backgroundEffect = nil;
-    appearance.shadowColor = UIColor.clearColor;
-    appearance.shadowImage = [UIImage new];
-    self.navigationController.navigationBar.standardAppearance = appearance;
-    self.navigationController.navigationBar.scrollEdgeAppearance = appearance;
-    self.navigationController.navigationBar.compactAppearance = appearance;
-    if (@available(iOS 15.0, *)) {
-        self.navigationController.navigationBar.compactScrollEdgeAppearance = appearance;
+    [PPAuthScaffoldView configureOnboardingNavigation:self step:2];
+    if (!self.navigationBackButton) {
+        UIButton *back = [UIButton buttonWithType:UIButtonTypeSystem];
+        UIImageSymbolConfiguration *symbol = [UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightBold];
+        [back setImage:[UIImage systemImageNamed:@"chevron.backward" withConfiguration:symbol] forState:UIControlStateNormal];
+        [back addTarget:self action:@selector(didTapBack) forControlEvents:UIControlEventTouchUpInside];
+        [PPAuthScaffoldView styleOnboardingLink:back];
+        back.accessibilityIdentifier = @"pp.auth.navigation.back";
+        back.accessibilityLabel = kLang(@"Back");
+        self.navigationBackButton = back;
     }
-    self.navigationController.navigationBar.backgroundColor = UIColor.clearColor;
-    [self.navigationController.navigationBar setBackgroundImage:[UIImage new] forBarMetrics:UIBarMetricsDefault];
-    self.navigationController.navigationBar.shadowImage = [UIImage new];
-    self.navigationController.navigationBar.tintColor = AppPrimaryClr ?: UIColor.labelColor;
-    [PPAuthScaffoldView applyNavigationTitleTypographyToBar:self.navigationController.navigationBar];
-
-    UILabel *titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    titleLabel.text = kLang(@"verification_title");
-    titleLabel.font = [PPAuthScaffoldView titleFontWithSize:18.0 textStyle:UIFontTextStyleHeadline];
-    titleLabel.adjustsFontForContentSizeCategory = YES;
-    titleLabel.textColor = AppPrimaryTextClr ?: UIColor.labelColor;
-    titleLabel.textAlignment = NSTextAlignmentCenter;
-    titleLabel.adjustsFontSizeToFitWidth = YES;
-    titleLabel.minimumScaleFactor = 0.82;
-    titleLabel.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-    self.navigationItem.titleView = titleLabel;
-
-    // Keep the OTP back control identical to the Order Details navigation control.
-    UIButton *backBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    [backBtn setImage:[UIImage systemImageNamed:PPChevronName] forState:UIControlStateNormal];
-    [backBtn addTarget:self action:@selector(didTapBack) forControlEvents:UIControlEventTouchUpInside];
-    [PPAuthScaffoldView applyNavigationButtonStyleToButton:backBtn];
-    backBtn.accessibilityIdentifier = @"pp.auth.navigation.back";
-    backBtn.accessibilityLabel = kLang(@"Back").length > 0
-        ? kLang(@"Back")
-        : ([Language isRTL] ? @"رجوع" : @"Back");
-    UIBarButtonItem *backItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:backBtn];
-    self.navigationItem.leftBarButtonItem = backItem;
+    if (self.navigationController) {
+        self.navigationItem.leftBarButtonItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:self.navigationBackButton];
+    } else if (!self.onboardingTopBar) {
+        UIView *bar = [UIView new];
+        bar.translatesAutoresizingMaskIntoConstraints = NO;
+        bar.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+        UIView *progress = [PPAuthScaffoldView onboardingProgressForStep:2];
+        progress.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.view addSubview:bar];
+        [bar addSubview:progress];
+        [bar addSubview:self.navigationBackButton];
+        [NSLayoutConstraint activateConstraints:@[
+            [bar.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+            [bar.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
+            [bar.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
+            [bar.heightAnchor constraintEqualToConstant:44],
+            [progress.centerXAnchor constraintEqualToAnchor:bar.centerXAnchor],
+            [progress.centerYAnchor constraintEqualToAnchor:bar.centerYAnchor],
+            [self.navigationBackButton.leadingAnchor constraintEqualToAnchor:bar.leadingAnchor constant:PPSpaceXL],
+            [self.navigationBackButton.centerYAnchor constraintEqualToAnchor:bar.centerYAnchor]
+        ]];
+        self.onboardingTopBar = bar;
+    }
 }
 
 - (void)setupOTPField {
@@ -380,10 +258,10 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
     self.codeField.tintColor = UIColor.clearColor;
     self.codeField.textAlignment = NSTextAlignmentLeft;
     self.codeField.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
-    self.codeField.font =  [GM boldFontWithSize:1];
+    self.codeField.font = [GM MidFontWithSize:24] ?: [UIFont monospacedDigitSystemFontOfSize:24 weight:UIFontWeightMedium];
     self.codeField.delegate = self;
     self.codeField.textColor = UIColor.clearColor;
-    self.codeField.accessibilityLabel = kLang(@"otp_enter_code_instruction");
+    self.codeField.accessibilityLabel = kLang(@"auth_onboard_code_field");
     self.codeField.accessibilityIdentifier = @"pp.auth.otpField";
     self.codeField.layer.cornerRadius = 12;
     self.codeField.backgroundColor = UIColor.clearColor;
@@ -396,20 +274,27 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
     self.digitStackView = [[UIStackView alloc] init];
     self.digitStackView.translatesAutoresizingMaskIntoConstraints = NO;
     self.digitStackView.axis = UILayoutConstraintAxisHorizontal;
-    self.digitStackView.spacing = 6.0;
+    self.digitStackView.spacing = PPSpaceSM;
+    self.digitStackView.accessibilityElementsHidden = YES;
+    self.digitCaret = [UIView new];
+    self.digitCaret.backgroundColor = [PPAuthScaffoldView onboardingTint];
+    self.digitCaret.userInteractionEnabled = NO;
     self.digitStackView.distribution = UIStackViewDistributionFillEqually;
     self.digitStackView.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
 
     for (NSInteger index = 0; index < 6; index++) {
         UIView *digitView = [[UIView alloc] init];
         digitView.translatesAutoresizingMaskIntoConstraints = NO;
-        [PPAuthScaffoldView applyInputStyleToView:digitView];
+        digitView.layer.cornerCurve = kCACornerCurveContinuous;
         digitView.layer.cornerRadius = PPCornerSmall;
         [digitView.heightAnchor constraintEqualToConstant:58].active = YES;
 
         UILabel *digitLabel = [[UILabel alloc] init];
         digitLabel.translatesAutoresizingMaskIntoConstraints = NO;
-        digitLabel.font = [GM boldFontWithSize:28];
+        UIFont *digitBaseFont = [GM boldFontWithSize:27] ?: [UIFont monospacedDigitSystemFontOfSize:25 weight:UIFontWeightSemibold];
+        digitLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle2]
+            scaledFontForFont:digitBaseFont maximumPointSize:34];
+        digitLabel.adjustsFontForContentSizeCategory = YES;
         digitLabel.textAlignment = NSTextAlignmentCenter;
         digitLabel.textColor = UIColor.labelColor;
         [digitView addSubview:digitLabel];
@@ -424,139 +309,92 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
         [self.digitStackView addArrangedSubview:digitView];
     }
 
-    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(focusField)];
-    [self.digitStackView addGestureRecognizer:tap];
-
-    [self.cardView addSubview:self.digitStackView];
-    [self.cardView addSubview:self.codeField];
+    // A single editable field retains native AutoFill, paste and VoiceOver behavior.
+    UIView *entry = [UIView new];
+    [entry addSubview:self.digitStackView];
+    [entry addSubview:self.codeField];
+    [self.cardView addArrangedSubview:entry];
+    [self.cardView addArrangedSubview:self.instructionLabel];
+    [self.cardView setCustomSpacing:PPSpaceLG afterView:self.instructionLabel];
+    for (UIView *view in @[self.digitStackView, self.codeField]) {
+        [NSLayoutConstraint activateConstraints:@[
+            [view.topAnchor constraintEqualToAnchor:entry.topAnchor],
+            [view.bottomAnchor constraintEqualToAnchor:entry.bottomAnchor],
+            [view.leadingAnchor constraintEqualToAnchor:entry.leadingAnchor],
+            [view.trailingAnchor constraintEqualToAnchor:entry.trailingAnchor]
+        ]];
+    }
     [self refreshDigitBoxesAnimated:NO];
 }
 
 - (void)setupButtons {
-    UIButtonConfiguration *config = [UIButtonConfiguration filledButtonConfiguration];
-    config.baseBackgroundColor = AppPrimaryClr;
-    config.cornerStyle = UIButtonConfigurationCornerStyleFixed;
-
-    config.attributedTitle =
-        [[NSAttributedString alloc] initWithString:kLang(@"otp_verify_button")
-                                        attributes:@{
-            NSFontAttributeName: [GM boldFontWithSize:17]
-                                        }];
-
-    config.contentInsets = NSDirectionalEdgeInsetsMake(14, 18, 14, 18);
-    config.titleAlignment = UIButtonConfigurationTitleAlignmentCenter;
- 
-    config.background.cornerRadius = 22;
-    config.background.backgroundColor = [AppPrimaryClr colorWithAlphaComponent:1.1];
-    config.baseForegroundColor = AppForgroundColr;
-
     self.continueButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.continueButton.translatesAutoresizingMaskIntoConstraints = NO;
-    self.continueButton.configuration = config;
-    self.continueButton.clipsToBounds = NO;
-    self.continueButton.enabled = NO;
-    self.continueButton.alpha = 0.6;
-    [PPAuthScaffoldView applyPrimaryButtonStyleToButton:self.continueButton enabled:NO loading:NO];
+    self.continueButton.accessibilityIdentifier = @"pp.auth.verify";
+    [PPAuthScaffoldView styleOnboardingAction:self.continueButton title:kLang(@"auth_onboard_verify") enabled:NO loading:NO];
     [PPAuthScaffoldView addPressMotionToControl:self.continueButton];
-
-    [self.continueButton addTarget:self
-                            action:@selector(didTapContinue)
-                  forControlEvents:UIControlEventTouchUpInside];
-
-    [self.cardView addSubview:self.continueButton];
-
-    // resend button
+    [self.continueButton addTarget:self action:@selector(didTapContinue) forControlEvents:UIControlEventTouchUpInside];
+    [self.continueButton.heightAnchor constraintGreaterThanOrEqualToConstant:54].active = YES;
+    [self.cardView addArrangedSubview:self.continueButton];
     self.resendButton = [UIButton buttonWithType:UIButtonTypeSystem];
     self.resendButton.enabled = NO;
-    [self.resendButton setTitle:kLang(@"resend_timer_45") forState:UIControlStateNormal];
-    [self.resendButton addTarget:self
-                          action:@selector(didTapResend)
-                forControlEvents:UIControlEventTouchUpInside];
-    self.resendButton.translatesAutoresizingMaskIntoConstraints = NO;
-    self.resendButton.titleLabel.font = [GM boldFontWithSize:13];
-    [ self.resendButton setTitleColor:AppButtonMixColorClr forState:UIControlStateNormal];
-    self.resendButton.backgroundColor = UIColor.clearColor;
-    self.resendButton.layer.cornerRadius = 18.0;
-    self.resendButton.layer.masksToBounds = YES;
-    self.resendButton.contentEdgeInsets = UIEdgeInsetsMake(10, 16, 10, 16);
-    [PPAuthScaffoldView applySecondaryButtonStyleToButton:self.resendButton];
-    [self.cardView addSubview:self.resendButton];
+    self.resendButton.hidden = self.onResendRequested == nil;
+    [self.resendButton addTarget:self action:@selector(didTapResend) forControlEvents:UIControlEventTouchUpInside];
+    if (!self.resendButton.hidden) {
+        [PPAuthScaffoldView styleOnboardingLink:self.resendButton];
+        [self.cardView addArrangedSubview:self.resendButton];
+    }
 }
 
-#pragma mark - Constraints
-
 - (void)setupConstraints {
-    NSLayoutConstraint *cardLeading = [self.cardView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:20];
-    NSLayoutConstraint *cardTrailing = [self.cardView.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-20];
-    cardLeading.priority = UILayoutPriorityDefaultHigh;
-    cardTrailing.priority = UILayoutPriorityDefaultHigh;
-    NSLayoutConstraint *stepLeading = [self.stepIndicatorView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:24];
-    NSLayoutConstraint *stepTrailing = [self.stepIndicatorView.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-24];
-    stepLeading.priority = UILayoutPriorityDefaultHigh;
-    stepTrailing.priority = UILayoutPriorityDefaultHigh;
-    NSLayoutConstraint *digitLeading = [self.digitStackView.leadingAnchor constraintEqualToAnchor:self.cardView.leadingAnchor constant:18];
-    NSLayoutConstraint *digitTrailing = [self.digitStackView.trailingAnchor constraintEqualToAnchor:self.cardView.trailingAnchor constant:-18];
-    digitLeading.priority = UILayoutPriorityDefaultHigh;
-    digitTrailing.priority = UILayoutPriorityDefaultHigh;
-
+    UILayoutGuide *content = self.scrollView.contentLayoutGuide;
+    UILayoutGuide *frame = self.scrollView.frameLayoutGuide;
+    NSLayoutConstraint *width = [self.cardView.widthAnchor constraintEqualToAnchor:frame.widthAnchor constant:-2 * PPSpaceXL];
+    width.priority = 999;
     [NSLayoutConstraint activateConstraints:@[
-        [self.stepIndicatorView.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:12],
-        stepLeading,
-        stepTrailing,
-        [self.stepIndicatorView.centerXAnchor constraintEqualToAnchor:self.contentView.centerXAnchor],
-        [self.stepIndicatorView.widthAnchor constraintLessThanOrEqualToConstant:560.0],
-        [self.stepIndicatorView.heightAnchor constraintEqualToConstant:38.0],
-
-        [self.cardView.topAnchor constraintEqualToAnchor:self.stepIndicatorView.bottomAnchor constant:PPSpaceLG],
-        cardLeading,
-        cardTrailing,
-        [self.cardView.centerXAnchor constraintEqualToAnchor:self.contentView.centerXAnchor],
-        [self.cardView.widthAnchor constraintLessThanOrEqualToConstant:560.0],
-        [self.cardView.bottomAnchor constraintLessThanOrEqualToAnchor:self.contentView.bottomAnchor constant:-24],
-
-        [self.backButton.topAnchor constraintEqualToAnchor:self.cardView.topAnchor constant:12],
-        [self.backButton.leadingAnchor constraintEqualToAnchor:self.cardView.leadingAnchor constant:12],
-        [self.backButton.widthAnchor constraintEqualToConstant:44],
-        [self.backButton.heightAnchor constraintEqualToConstant:44],
-
-        [self.titleLabel.topAnchor constraintEqualToAnchor:self.heroIconWrapView.bottomAnchor constant:PPSpaceBase],
-        [self.titleLabel.leadingAnchor constraintEqualToAnchor:self.cardView.leadingAnchor constant:8],
-        [self.titleLabel.trailingAnchor constraintEqualToAnchor:self.cardView.trailingAnchor constant:-8],
-
-        [self.subtitleLabel.topAnchor constraintEqualToAnchor:self.titleLabel.bottomAnchor constant:PPSpaceSM],
-        [self.subtitleLabel.leadingAnchor constraintEqualToAnchor:self.cardView.leadingAnchor constant:16],
-        [self.subtitleLabel.trailingAnchor constraintEqualToAnchor:self.cardView.trailingAnchor constant:-16],
-
-        [self.changeNumberButton.topAnchor constraintEqualToAnchor:self.subtitleLabel.bottomAnchor constant:2],
-        [self.changeNumberButton.centerXAnchor constraintEqualToAnchor:self.cardView.centerXAnchor],
-        [self.changeNumberButton.heightAnchor constraintGreaterThanOrEqualToConstant:44.0],
-
-        [self.instructionLabel.topAnchor constraintEqualToAnchor:self.changeNumberButton.bottomAnchor],
-        [self.instructionLabel.heightAnchor constraintEqualToConstant:0.0],
-        [self.instructionLabel.leadingAnchor constraintEqualToAnchor:self.cardView.leadingAnchor constant:24],
-        [self.instructionLabel.trailingAnchor constraintEqualToAnchor:self.cardView.trailingAnchor constant:-24],
-
-        [self.digitStackView.topAnchor constraintEqualToAnchor:self.changeNumberButton.bottomAnchor constant:PPSpaceLG],
-        [self.digitStackView.centerXAnchor constraintEqualToAnchor:self.cardView.centerXAnchor],
-        digitLeading,
-        digitTrailing,
-        [self.digitStackView.widthAnchor constraintLessThanOrEqualToConstant:360.0],
-
-        [self.codeField.topAnchor constraintEqualToAnchor:self.digitStackView.topAnchor],
-        [self.codeField.leadingAnchor constraintEqualToAnchor:self.digitStackView.leadingAnchor],
-        [self.codeField.trailingAnchor constraintEqualToAnchor:self.digitStackView.trailingAnchor],
-        [self.codeField.bottomAnchor constraintEqualToAnchor:self.digitStackView.bottomAnchor],
-
-        [self.continueButton.topAnchor constraintEqualToAnchor:self.digitStackView.bottomAnchor constant:16],
-        [self.continueButton.leadingAnchor constraintEqualToAnchor:self.cardView.leadingAnchor constant:16],
-        [self.continueButton.trailingAnchor constraintEqualToAnchor:self.cardView.trailingAnchor constant:-16],
-        [self.continueButton.heightAnchor constraintEqualToConstant:54],
-
-        [self.resendButton.topAnchor constraintEqualToAnchor:self.continueButton.bottomAnchor constant:8],
-        [self.resendButton.centerXAnchor constraintEqualToAnchor:self.cardView.centerXAnchor],
-        [self.resendButton.heightAnchor constraintGreaterThanOrEqualToConstant:44.0],
-        [self.resendButton.bottomAnchor constraintEqualToAnchor:self.cardView.bottomAnchor constant:-22]
+        [self.scrollView.topAnchor constraintEqualToAnchor:(self.onboardingTopBar ? self.onboardingTopBar.bottomAnchor : self.view.safeAreaLayoutGuide.topAnchor)],
+        [self.scrollView.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
+        [self.scrollView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
+        [self.scrollView.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor],
+        [content.widthAnchor constraintEqualToAnchor:frame.widthAnchor],
+        [self.cardView.topAnchor constraintEqualToAnchor:content.topAnchor constant:PPSpaceSM],
+        [self.cardView.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-PPSpaceBase],
+        [self.cardView.centerXAnchor constraintEqualToAnchor:frame.centerXAnchor],
+        [self.cardView.widthAnchor constraintLessThanOrEqualToConstant:440.0],
+        width
     ]];
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGFloat available = CGRectGetHeight(self.scrollView.bounds);
+    BOOL large = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
+    CGFloat required = [self.subtitleLabel sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width
+                     + MAX(PPButtonHeightSM, self.changeNumberButton.intrinsicContentSize.width)
+                     + PPSpaceSM + self.destinationRow.directionalLayoutMargins.leading
+                     + self.destinationRow.directionalLayoutMargins.trailing;
+    BOOL wrap = large || required > CGRectGetWidth(self.cardView.bounds);
+    UILayoutConstraintAxis axis = wrap ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+    if (self.destinationRow.axis != axis) {
+        self.destinationRow.axis = axis;
+        self.destinationRow.alignment = wrap ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
+        self.destinationRow.spacing = wrap ? 0 : PPSpaceSM;
+    }
+    CGFloat height = MAX(52, MIN(172, available - (wrap ? 410 : 360)));
+    if (large) height = MIN(height, 68);
+    BOOL shortLayout = available < 380 && !large;
+    if (self.instructionLabel.hidden != shortLayout && !self.showingCodeError) {
+        self.instructionLabel.hidden = shortLayout;
+    }
+    if (fabs(self.messengerHeight.constant - height) > 0.5) self.messengerHeight.constant = height;
+    if (self.codeField.isFirstResponder && available > 0 && fabs(available - self.previousViewportHeight) > 1) {
+        self.previousViewportHeight = available;
+        CGRect input = [self.digitStackView convertRect:self.digitStackView.bounds toView:self.scrollView];
+        [self.scrollView scrollRectToVisible:CGRectInset(input, 0, -PPSpaceMD) animated:NO];
+    }
+    if (self.digitCaret.superview) {
+        CGRect bounds = self.digitCaret.superview.bounds;
+        self.digitCaret.frame = CGRectMake(floor(CGRectGetMidX(bounds)) - 1, CGRectGetMidY(bounds) - 11, 2, 22);
+    }
 }
 
 #pragma mark - OTP Logic
@@ -567,12 +405,22 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
     NSCharacterSet *asciiDigits = [NSCharacterSet characterSetWithCharactersInString:@"0123456789"];
     NSMutableString *digits = [NSMutableString string];
 
-    for (NSUInteger index = 0; index < trimmed.length; index++) {
+    for (NSUInteger index = 0; index < trimmed.length && digits.length < 6; index++) {
         unichar ch = [trimmed characterAtIndex:index];
         if (![digitSet characterIsMember:ch]) {
             continue;
         }
 
+        // Numeric keyboards and SMS AutoFill can supply either Arabic digit set.
+        // Normalize these just like the mobile field before counting all six digits.
+        if (ch >= '0' && ch <= '9') {
+            [digits appendFormat:@"%C", ch];
+            continue;
+        }
+        if ((ch >= 0x0660 && ch <= 0x0669) || (ch >= 0x06F0 && ch <= 0x06F9)) {
+            [digits appendFormat:@"%c", (char)('0' + (ch & 0x0f))];
+            continue;
+        }
         NSString *rawDigit = [NSString stringWithFormat:@"%C", ch];
         NSString *latinDigit = [rawDigit stringByApplyingTransform:NSStringTransformToLatin reverse:NO] ?: rawDigit;
         unichar normalized = latinDigit.length > 0 ? [latinDigit characterAtIndex:0] : 0;
@@ -581,15 +429,12 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
         }
     }
 
-    if (digits.length > 6) {
-        return [digits substringToIndex:6];
-    }
-
     return digits;
 }
 
 - (void)codeChanged:(UITextField *)field {
     NSString *digits = [self normalizedOTPDigitsFromInput:field.text];
+    [self pp_showCodeInstruction];
     field.text = digits;
 
     if (digits.length > 0) {
@@ -598,7 +443,7 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
     }
 
     self.continueButton.enabled = (digits.length == 6 && !self.isVerifyingCode && !self.isRequestingResend);
-    [PPAuthScaffoldView applyPrimaryButtonStyleToButton:self.continueButton enabled:self.continueButton.enabled loading:NO];
+    [PPAuthScaffoldView styleOnboardingAction:self.continueButton title:kLang(@"auth_onboard_verify") enabled:self.continueButton.enabled loading:NO];
     [self refreshDigitBoxesAnimated:YES];
 
     if (digits.length != 6) {
@@ -634,6 +479,7 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
 }
 
 - (void)refreshDigitBoxesAnimated:(BOOL)animated {
+    [self.digitCaret removeFromSuperview];
     NSUInteger length = self.codeField.text.length;
     for (NSInteger index = 0; index < self.digitViews.count; index++) {
         UIView *digitView = self.digitViews[index];
@@ -643,15 +489,18 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
 
         NSString *character = filled ? [self.codeField.text substringWithRange:NSMakeRange(index, 1)] : @"";
         BOOL newlyFilled = filled && ![digitLabel.text isEqualToString:character];
-        digitLabel.text = filled ? character : @"–";
+        digitLabel.text = character;
         digitLabel.isAccessibilityElement = NO;
         digitView.isAccessibilityElement = NO;
-        digitLabel.textColor = filled ? UIColor.labelColor : UIColor.tertiaryLabelColor;
-        digitView.backgroundColor = current || filled
-        ? [AppPrimaryClr colorWithAlphaComponent:0.08]
-        : UIColor.ppSurfaceElevated;
-        digitView.layer.borderWidth = current ? 2.0 : 0.8;
-        [digitView pp_setBorderColor:(current ? AppPrimaryClr : (filled ? [AppPrimaryClr colorWithAlphaComponent:0.55] : UIColor.separatorColor))];
+        BOOL focused = current && self.codeField.isFirstResponder;
+        digitView.backgroundColor = focused ? [[PPAuthScaffoldView onboardingTint] colorWithAlphaComponent:0.08]
+                                            : (filled ? UIColor.systemBackgroundColor : UIColor.secondarySystemBackgroundColor);
+        digitView.layer.borderWidth = focused ? 1.8 : ((filled || UIAccessibilityDarkerSystemColorsEnabled()) ? 1.0 : 0);
+        [digitView pp_setBorderColor:focused ? [PPAuthScaffoldView onboardingTint] : UIColor.separatorColor];
+        if (focused) {
+            [digitView addSubview:self.digitCaret];
+            self.digitCaret.frame = CGRectMake(floor(CGRectGetMidX(digitView.bounds)) - 1, CGRectGetMidY(digitView.bounds) - 11, 2, 22);
+        }
 
         if (animated && newlyFilled && !UIAccessibilityIsReduceMotionEnabled()) {
             digitView.transform = CGAffineTransformMakeScale(0.94, 0.94);
@@ -676,34 +525,12 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
 }
 
 - (void)textFieldDidBeginEditing:(UITextField *)textField {
-    [self pp_applyFocusStateAnimated:YES];
+    [self refreshDigitBoxesAnimated:NO];
 }
 
 - (void)textFieldDidEndEditing:(UITextField *)textField {
-    [self pp_applyFocusStateAnimated:NO];
+    [self refreshDigitBoxesAnimated:NO];
 }
-
-- (void)pp_applyFocusStateAnimated:(BOOL)animated {
-    void (^layoutBlock)(void) = ^{
-        [self.scrollView layoutIfNeeded];
-        [self.contentView layoutIfNeeded];
-        [self.cardView layoutIfNeeded];
-        [self.view layoutIfNeeded];
-    };
-
-    if (animated) {
-        [UIView animateWithDuration:0.22
-                              delay:0.0
-             usingSpringWithDamping:0.92
-              initialSpringVelocity:0.1
-                            options:UIViewAnimationOptionCurveEaseOut
-                         animations:layoutBlock
-                         completion:nil];
-    } else {
-        layoutBlock();
-    }
-}
-
 
 - (void)submitCode {
     if (self.onCodeSubmitted && self.codeField.text.length == 6) {
@@ -717,33 +544,33 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
     [self.timer invalidate];
     self.timer = nil;
     self.remainingSeconds = 60;
+    self.resendDeadline = NSProcessInfo.processInfo.systemUptime + self.remainingSeconds;
     self.resendButton.enabled = NO;
 
     [self updateTimerLabel];
 
-    self.timer = [NSTimer scheduledTimerWithTimeInterval:1
-                                                  target:self
-                                                selector:@selector(updateTimer)
-                                                userInfo:nil
-                                                 repeats:YES];
+    __weak typeof(self) weakSelf = self;
+    self.timer = [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(__unused NSTimer *timer) {
+        [weakSelf updateTimer];
+    }];
 }
 
 - (void)updateTimer {
-    self.remainingSeconds--;
+    self.remainingSeconds = MAX(0, (NSInteger)ceil(self.resendDeadline - NSProcessInfo.processInfo.systemUptime));
 
     [self updateTimerLabel];
 
     if (self.remainingSeconds <= 0) {
         [self.timer invalidate];
         self.timer = nil;
-        self.resendButton.enabled = YES;
+        self.resendButton.enabled = !self.isVerifyingCode;
         [self.resendButton setTitle:kLang(@"resend_code") forState:UIControlStateNormal];
     }
 }
 
 - (void)updateTimerLabel {
-    NSString *formatted =
-        [NSString stringWithFormat:kLang(@"resend_timer_format"), (long)self.remainingSeconds];
+    NSString *time = [NSString stringWithFormat:@"\u2066%ld:%02ld\u2069", (long)self.remainingSeconds / 60, (long)self.remainingSeconds % 60];
+    NSString *formatted = [NSString stringWithFormat:kLang(@"auth_onboard_resend"), time];
     [self.resendButton setTitle:formatted forState:UIControlStateNormal];
 }
 
@@ -846,16 +673,15 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
 }
 
 - (void)didTapResend {
-    if (self.isRequestingResend) {
+    if (self.isRequestingResend || self.isVerifyingCode) {
         return;
     }
     
-    if (!self.onResendRequested) {
-        [self startTimer];
-        return;
-    }
+    if (!self.onResendRequested || self.remainingSeconds > 0) return;
     
     self.isRequestingResend = YES;
+    self.pendingAutomaticSubmissionCode = nil;
+    [self setLoadingState:NO];
     [self.timer invalidate];
     self.timer = nil;
     self.resendButton.enabled = NO;
@@ -868,11 +694,13 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
                 return;
             }
             weakSelf.isRequestingResend = NO;
+            [weakSelf setLoadingState:NO];
             if (success) {
+                [weakSelf pp_showCodeInstruction];
                 weakSelf.codeField.text = @"";
                 weakSelf.pendingAutomaticSubmissionCode = nil;
                 weakSelf.continueButton.enabled = NO;
-                [PPAuthScaffoldView applyPrimaryButtonStyleToButton:weakSelf.continueButton enabled:NO loading:NO];
+                [PPAuthScaffoldView styleOnboardingAction:weakSelf.continueButton title:kLang(@"auth_onboard_verify") enabled:NO loading:NO];
                 [weakSelf refreshDigitBoxesAnimated:NO];
                 [weakSelf.codeField becomeFirstResponder];
                 [weakSelf startTimer];
@@ -888,54 +716,16 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
     });
 }
 
-#pragma mark - Keyboard Handling
-
-- (void)registerKeyboardNotifications {
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(keyboardWillShow:)
-                                                 name:UIKeyboardWillShowNotification
-                                               object:nil];
-
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(keyboardWillHide:)
-                                                 name:UIKeyboardWillHideNotification
-                                               object:nil];
-}
-
-- (void)keyboardWillShow:(NSNotification *)note {
-    CGRect kb = [[note.userInfo objectForKey:UIKeyboardFrameEndUserInfoKey] CGRectValue];
-    UIEdgeInsets inset = self.scrollView.contentInset;
-    CGRect keyboardInView = [self.view convertRect:kb fromView:nil];
-    CGFloat overlap = CGRectGetHeight(CGRectIntersection(self.view.bounds, keyboardInView));
-    inset.bottom = MAX(0.0, overlap - self.view.safeAreaInsets.bottom);
-    self.scrollView.contentInset = inset;
-    self.scrollView.scrollIndicatorInsets = inset;
-    
-    self.scrollView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
-    self.scrollView.canCancelContentTouches = NO;
-
-}
-
-- (void)keyboardWillHide:(NSNotification *)note {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        UIEdgeInsets inset = UIEdgeInsetsZero;
-        self.scrollView.contentInset = inset;
-        self.scrollView.scrollIndicatorInsets = inset;
-        
-        self.scrollView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
-        self.scrollView.canCancelContentTouches = NO;
-
-    });
-}
-
 #pragma mark - Actions
 
 - (void)didTapBack {
+    if (self.isVerifyingCode) return;
+    self.pendingAutomaticSubmissionCode = nil;
     [self.codeField resignFirstResponder];
     if (self.onBackRequested) {
         self.onBackRequested();
     }
-    if (self.navigationController.viewControllers.firstObject != self) {
+    if (self.navigationController && self.navigationController.viewControllers.firstObject != self) {
         [self.navigationController popViewControllerAnimated:YES];
         return;
     }
@@ -946,34 +736,6 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
 
 - (void)focusField {
     [self.codeField becomeFirstResponder];
-}
-
-
--(void)viewWillLayoutSubviews
-{
-    [super viewWillLayoutSubviews];
-
-    self.scrollView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
-    self.scrollView.canCancelContentTouches = NO;
-
-    CGFloat width = CGRectGetWidth(self.view.bounds);
-    CGFloat height = CGRectGetHeight(self.view.bounds);
-    CGFloat topGlowSize = MIN(220.0, width * 0.50);
-    CGFloat bottomGlowSize = MIN(200.0, width * 0.46);
-    self.backgroundTopGlowView.frame = CGRectMake(-34.0, self.view.safeAreaInsets.top - 18.0, topGlowSize, topGlowSize);
-    self.backgroundBottomGlowView.frame = CGRectMake(width - bottomGlowSize + 34.0, MAX(height * 0.48, 300.0), bottomGlowSize, bottomGlowSize);
-    self.backgroundTopGlowView.layer.cornerRadius = topGlowSize * 0.5;
-    self.backgroundBottomGlowView.layer.cornerRadius = bottomGlowSize * 0.5;
-    self.backgroundTopGlowView.backgroundColor = [AppPrimaryClr colorWithAlphaComponent:PPIOS26() ? 0.16 : 0.10];
-    self.backgroundBottomGlowView.backgroundColor = [[UIColor systemBlueColor] colorWithAlphaComponent:PPIOS26() ? 0.10 : 0.07];
-
-    // Shared opaque surfaces preserve visible digit borders on iOS 26.
-
-}
-
--(void)viewDidLayoutSubviews
-{
-    [super viewDidLayoutSubviews];
 }
 
 
@@ -994,6 +756,7 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
 }
 
 - (void)shakeCodeField {
+    if (UIAccessibilityIsReduceMotionEnabled()) return;
     CAKeyframeAnimation *shake = [CAKeyframeAnimation animationWithKeyPath:@"transform.translation.x"];
     shake.values = @[ @(-10), @(10), @(-8), @(8), @(-5), @(5), @(0) ];
     shake.duration = 0.35;
@@ -1007,8 +770,26 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
 }
 
 
-- (void)showInvalidCodeError {
+- (void)pp_showCodeInstruction {
+    if (!self.showingCodeError) return;
+    self.showingCodeError = NO;
+    self.codeField.accessibilityHint = nil;
+    self.instructionLabel.text = kLang(@"auth_onboard_auto");
+    self.instructionLabel.textColor = UIColor.ppTextSecondary;
+    [self.view setNeedsLayout];
+}
 
+- (void)showInvalidCodeError {
+    self.showingCodeError = YES;
+    self.instructionLabel.hidden = NO;
+    self.instructionLabel.text = kLang(@"auth_onboard_invalid");
+    self.instructionLabel.textColor = UIColor.systemRedColor;
+    self.codeField.accessibilityHint = self.instructionLabel.text;
+    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, self.instructionLabel.text);
+    [self pp_resetCodeEntry];
+}
+
+- (void)pp_resetCodeEntry {
     // haptic + shake
     [self shakeCodeField];
     UINotificationFeedbackGenerator *gen = [[UINotificationFeedbackGenerator alloc] init];
@@ -1018,17 +799,14 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
     self.codeField.text = @"";
     self.pendingAutomaticSubmissionCode = nil;
     self.continueButton.enabled = NO;
-    [PPAuthScaffoldView applyPrimaryButtonStyleToButton:self.continueButton enabled:NO loading:NO];
+    [PPAuthScaffoldView styleOnboardingAction:self.continueButton title:kLang(@"auth_onboard_verify") enabled:NO loading:NO];
     [self refreshDigitBoxesAnimated:NO];
 
-    // 💥 Keep keyboard open
     [self.codeField becomeFirstResponder];
-
-    
 }
 
 - (void)showInvalidCodeErrorWithMessage:(NSString *)message {
-    [self showInvalidCodeError];
+    [self pp_resetCodeEntry];
     NSString *displayMessage = message.length > 0 ? message : kLang(@"invalid_code_message");
     [PPAlertHelper showWarningIn:self
                            title:kLang(@"invalid_code_title")
@@ -1097,10 +875,8 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
                 PPVerificationLog(@"[Auth][OTP] Custom verification succeeded");
                 UINotificationFeedbackGenerator *gen = [[UINotificationFeedbackGenerator alloc] init];
                 [gen notificationOccurred:UINotificationFeedbackTypeSuccess];
-                [self.stepIndicatorView stopCurrentStepMotion];
                 [UIView animateWithDuration:0.25 animations:^{
                     self.cardView.alpha = 0.0;
-                    self.stepIndicatorView.alpha = 0.0;
                 } completion:^(__unused BOOL finished) {
                     [self dismissViewControllerAnimated:YES completion:nil];
                 }];
@@ -1186,10 +962,8 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
                       NSStringFromClass(self.presentingViewController.class),
                       NSStringFromClass(self.presentedViewController.class));
 
-    [self.stepIndicatorView stopCurrentStepMotion];
     [UIView animateWithDuration:0.25 animations:^{
         self.cardView.alpha = 0.0;
-        self.stepIndicatorView.alpha = 0.0;
     } completion:^(BOOL finished) {
         PPVerificationLog(@"[Auth][OTP] Verification UI completed");
         if (successCallback) {
@@ -1201,22 +975,14 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
 
 - (void)setLoadingState:(BOOL)loading {
     self.continueButton.enabled = !loading && !self.isRequestingResend && (self.codeField.text.length == 6);
-    self.codeField.enabled = !loading;
-    [PPAuthScaffoldView applyPrimaryButtonStyleToButton:self.continueButton enabled:self.continueButton.enabled loading:loading];
+    self.codeField.enabled = !loading && !self.isRequestingResend;
+    [PPAuthScaffoldView styleOnboardingAction:self.continueButton title:kLang(@"auth_onboard_verify") enabled:self.continueButton.enabled loading:loading];
 
-    if (@available(iOS 15.0, *)) {
-        UIButtonConfiguration *config = self.continueButton.configuration;
-        if (loading) {
-            UIActivityIndicatorView *indicator =
-                [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
-            [indicator startAnimating];
-
-            config.showsActivityIndicator = YES;
-        } else {
-            config.showsActivityIndicator = NO;
-        }
-        self.continueButton.configuration = config;
-    }
+    self.changeNumberButton.enabled = !loading;
+    self.navigationBackButton.enabled = !loading;
+    self.navigationItem.leftBarButtonItem.enabled = !loading;
+    self.navigationItem.leftBarButtonItem.customView.userInteractionEnabled = !loading;
+    self.resendButton.enabled = !loading && !self.isRequestingResend && self.remainingSeconds <= 0;
 }
 
 - (void)animateVerificationEntranceIfNeeded {
@@ -1226,9 +992,7 @@ static NSString *PPVerificationSafeUIDForLog(FIRUser * _Nullable user) {
     self.didAnimateEntrance = YES;
 
     [PPAuthScaffoldView animateEntranceForViews:@[
-        self.stepIndicatorView,
-        self.cardView,
-        self.backButton
+        self.cardView
     ] inContainer:self.view];
 }
 

@@ -13,6 +13,16 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong, readonly) UIView *bottomAccentView;
 
 + (UIColor *)identityCanvasColor;
+
+// Full-screen sign-in only. Other callers retain the existing scaffold styles.
++ (void)configureOnboardingNavigation:(UIViewController *)controller step:(NSInteger)step;
++ (UIView *)onboardingProgressForStep:(NSInteger)step;
++ (UIColor *)onboardingTint;
++ (UIImageView *)onboardingArtwork:(NSString *)asset;
++ (UILabel *)onboardingLabel:(NSString *)text size:(CGFloat)size bold:(BOOL)bold;
++ (void)styleOnboardingAction:(UIButton *)button title:(NSString *)title enabled:(BOOL)enabled loading:(BOOL)loading;
++ (void)styleOnboardingLink:(UIButton *)button;
++ (NSString *)displayPhone:(NSString *)phone;
 + (UIFont *)titleFontWithSize:(CGFloat)size textStyle:(UIFontTextStyle)textStyle;
 + (void)applyNavigationTitleTypographyToBar:(UINavigationBar *)navigationBar;
 + (NSArray<NSString *> *)defaultStepTitles;

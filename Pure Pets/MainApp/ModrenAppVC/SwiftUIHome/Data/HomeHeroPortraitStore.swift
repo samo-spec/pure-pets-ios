@@ -24,6 +24,9 @@ enum HomeHeroPetArt: Int, CaseIterable, Sendable {
     case sugarGlider = 14
     case turtle = 15
 
+    // Display only. The All category has no MainKinds ID.
+    static let allCategoriesPortrait: HomeHeroPetArt = .dog
+
     private var name: String {
         switch self {
         case .bird: return "Bird"

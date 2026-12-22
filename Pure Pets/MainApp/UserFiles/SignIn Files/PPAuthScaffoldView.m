@@ -129,6 +129,158 @@
     return UIColor.ppBackground;
 }
 
+#pragma mark - Full-screen sign-in
+
++ (void)configureOnboardingNavigation:(UIViewController *)controller step:(NSInteger)step {
+    controller.view.backgroundColor = UIColor.systemBackgroundColor;
+    controller.view.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    controller.navigationItem.hidesBackButton = YES;
+    controller.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
+    controller.navigationItem.title = nil;
+    controller.navigationItem.titleView = [self onboardingProgressForStep:step];
+    controller.navigationItem.rightBarButtonItem = nil;
+    UINavigationBar *bar = controller.navigationController.navigationBar;
+    if (!bar) return;
+
+    controller.navigationController.navigationBarHidden = NO;
+    // Keep the appearance local to the authentication items on this navigation stack.
+    UINavigationBarAppearance *appearance = [UINavigationBarAppearance new];
+    [appearance configureWithTransparentBackground];
+    controller.navigationItem.standardAppearance = appearance;
+    controller.navigationItem.scrollEdgeAppearance = appearance;
+    controller.navigationItem.compactAppearance = appearance;
+    if (@available(iOS 15.0, *)) controller.navigationItem.compactScrollEdgeAppearance = appearance;
+
+}
+
++ (UIView *)onboardingProgressForStep:(NSInteger)step {
+    NSInteger current = MAX(1, MIN(step, 3));
+    UIView *progress = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 78, 44)];
+    progress.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    progress.isAccessibilityElement = YES;
+    progress.accessibilityIdentifier = @"pp.auth.progress";
+    progress.accessibilityTraits = UIAccessibilityTraitStaticText;
+    progress.accessibilityLabel = [self defaultStepTitles][current - 1];
+    progress.accessibilityValue = [NSString stringWithFormat:kLang(@"auth_onboard_count"), (long)current, (long)3];
+
+    UIColor *unfilled = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        return traits.userInterfaceStyle == UIUserInterfaceStyleDark
+            ? [UIColor colorWithRed:81.0/255.0 green:70.0/255.0 blue:74.0/255.0 alpha:1]
+            : [UIColor colorWithRed:233.0/255.0 green:226.0/255.0 blue:228.0/255.0 alpha:1];
+    }];
+    NSMutableArray<UIView *> *segments = [NSMutableArray arrayWithCapacity:3];
+    for (NSInteger index = 0; index < 3; index++) {
+        UIView *segment = [UIView new];
+        segment.translatesAutoresizingMaskIntoConstraints = NO;
+        segment.backgroundColor = index < current ? [self onboardingTint] : unfilled;
+        segment.layer.cornerRadius = 2;
+        segment.isAccessibilityElement = NO;
+        [segment.widthAnchor constraintEqualToConstant:24].active = YES;
+        [segment.heightAnchor constraintEqualToConstant:4].active = YES;
+        [segments addObject:segment];
+    }
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:segments];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    stack.axis = UILayoutConstraintAxisHorizontal;
+    stack.spacing = 3;
+    stack.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    stack.userInteractionEnabled = NO;
+    [progress addSubview:stack];
+    [NSLayoutConstraint activateConstraints:@[
+        [progress.widthAnchor constraintEqualToConstant:78],
+        [progress.heightAnchor constraintEqualToConstant:44],
+        [stack.centerXAnchor constraintEqualToAnchor:progress.centerXAnchor],
+        [stack.centerYAnchor constraintEqualToAnchor:progress.centerYAnchor]
+    ]];
+    return progress;
+}
+
++ (UIColor *)onboardingTint {
+    // The global primary is the same berry in both appearances. Use the lighter
+    // sign-in accent for links, focus and button fills against a dark canvas.
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        if (traits.userInterfaceStyle == UIUserInterfaceStyleDark) {
+            return [UIColor colorWithRed:1.0 green:155.0 / 255.0 blue:150.0 / 255.0 alpha:1.0];
+        }
+        return [AppPrimaryClr resolvedColorWithTraitCollection:traits];
+    }];
+}
+
++ (UIImageView *)onboardingArtwork:(NSString *)asset {
+    UIImageView *imageView = [[UIImageView alloc] initWithImage:[UIImage imageNamed:asset]];
+    imageView.contentMode = UIViewContentModeScaleAspectFit;
+    imageView.translatesAutoresizingMaskIntoConstraints = NO;
+    imageView.isAccessibilityElement = NO;
+    [imageView setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [imageView setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisVertical];
+    return imageView;
+}
+
++ (UILabel *)onboardingLabel:(NSString *)text size:(CGFloat)size bold:(BOOL)bold {
+    UILabel *label = [UILabel new];
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    label.text = text;
+    UIFontTextStyle style = size >= 28 ? UIFontTextStyleLargeTitle : (bold ? UIFontTextStyleHeadline : UIFontTextStyleBody);
+    label.font = bold ? [self titleFontWithSize:size textStyle:style]
+                      : [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:[GM MidFontWithSize:size]];
+    label.adjustsFontForContentSizeCategory = YES;
+    label.numberOfLines = 0;
+    label.textAlignment = [Language alignmentForCurrentLanguage];
+    label.textColor = bold ? UIColor.ppTextPrimary : UIColor.ppTextSecondary;
+    if (size >= 28) label.accessibilityTraits |= UIAccessibilityTraitHeader;
+    return label;
+}
+
++ (void)styleOnboardingAction:(UIButton *)button title:(NSString *)title enabled:(BOOL)enabled loading:(BOOL)loading {
+    BOOL active = enabled && !loading;
+    UIColor *foreground = active ? UIColor.systemBackgroundColor : UIColor.secondaryLabelColor;
+    UIButtonConfiguration *config = [UIButtonConfiguration filledButtonConfiguration];
+    config.title = title;
+    config.titleAlignment = UIButtonConfigurationTitleAlignmentCenter;
+    config.titleLineBreakMode = NSLineBreakByWordWrapping;
+    config.baseBackgroundColor = active ? [self onboardingTint] : UIColor.tertiarySystemFillColor;
+    config.baseForegroundColor = foreground;
+    config.cornerStyle = UIButtonConfigurationCornerStyleFixed;
+    config.background.cornerRadius = 14.0;
+    config.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceMD, PPSpaceBase, PPSpaceMD, PPSpaceBase);
+    config.showsActivityIndicator = loading;
+    config.imagePadding = PPSpaceSM;
+    config.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey, id> *(NSDictionary<NSAttributedStringKey, id> *original) {
+        NSMutableDictionary *attributes = [original mutableCopy];
+        attributes[NSFontAttributeName] = [self titleFontWithSize:18 textStyle:UIFontTextStyleHeadline];
+        attributes[NSForegroundColorAttributeName] = foreground;
+        return attributes;
+    };
+    button.enabled = active;
+    button.configuration = config;
+    button.alpha = 1;
+    button.titleLabel.adjustsFontForContentSizeCategory = YES;
+}
+
++ (void)styleOnboardingLink:(UIButton *)button {
+    [button setTitleColor:[self onboardingTint] forState:UIControlStateNormal];
+    [button setTitleColor:UIColor.secondaryLabelColor forState:UIControlStateDisabled];
+    button.tintColor = [self onboardingTint];
+    button.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleHeadline]
+        scaledFontForFont:[GM boldFontWithSize:16] maximumPointSize:24];
+    button.titleLabel.adjustsFontForContentSizeCategory = YES;
+    button.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    NSLayoutConstraint *minimumHeight = [button.heightAnchor constraintGreaterThanOrEqualToConstant:PPButtonHeightSM];
+    minimumHeight.priority = 999; // A hidden arranged button must collapse to zero.
+    minimumHeight.active = YES;
+    [button.widthAnchor constraintGreaterThanOrEqualToConstant:PPButtonHeightSM].active = YES;
+}
+
+// Formatting is presentation-only. Never pass this value back to the phone auth provider.
++ (NSString *)displayPhone:(NSString *)phone {
+    NSString *shown = phone;
+    if ([phone hasPrefix:@"+974"] && phone.length == 12) {
+        shown = [NSString stringWithFormat:@"+974 %@ %@", [phone substringWithRange:NSMakeRange(4, 4)], [phone substringFromIndex:8]];
+    }
+    return [NSString stringWithFormat:@"\u2066%@\u2069", shown ?: @""];
+}
+
 + (NSArray<NSString *> *)defaultStepTitles {
     return @[
         kLang(@"auth_step_mobile_number"),

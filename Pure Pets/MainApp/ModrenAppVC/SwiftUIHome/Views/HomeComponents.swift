@@ -3413,6 +3413,13 @@ private extension HomeHeroPetArt {
     }
 }
 
+enum HomeCategoryRailStyle {
+    case portraits
+    case guestUnderline
+    case guestPortraits
+    case spotlight
+}
+
 @available(iOS 15.0, *)
 struct HomeCategoriesStripView: View {
     let categories: [HomeCategoryModel]
@@ -3424,6 +3431,9 @@ struct HomeCategoriesStripView: View {
     let onSelect: (HomeCategoryModel?) -> Void
     var accessibilityPrefix = "home.mainKind"
     var showsHeading = true
+    var style: HomeCategoryRailStyle = .portraits
+
+    private var embeddedInGuestHero: Bool { style == .guestUnderline || style == .guestPortraits }
 
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var scheme
@@ -3433,6 +3443,49 @@ struct HomeCategoriesStripView: View {
     @Environment(\.homeShelfViewportWidth) private var viewportWidth
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @ScaledMetric(relativeTo: .subheadline) private var latinCaptionSize: CGFloat = 14
+    @ScaledMetric(relativeTo: .title3) private var guestArabicSize: CGFloat = 19
+    @ScaledMetric(relativeTo: .body) private var guestLatinSize: CGFloat = 16
+    @Namespace private var guestUnderline
+
+    // Only the embedded guest strip uses the names-only layout. Measure both
+    // weights together so switching the active animal never moves its neighbors.
+    private struct GuestTabs {
+        static let inset = PPSpace.md + PPSpace.xxs
+        static let spacing: CGFloat = 3
+        static let markerOverhang: CGFloat = 1.5
+        let medium: Font
+        let bold: Font
+        let width: CGFloat
+        let scrollAnchor: UnitPoint
+    }
+
+    private var guestTabLayout: GuestTabs? {
+        guard style == .guestUnderline else { return nil }
+        func font(_ name: String, weight: UIFont.Weight) -> UIFont {
+            if isRightToLeft, let face = UIFont(name: name, size: guestArabicSize) { return face }
+            return .systemFont(ofSize: isRightToLeft ? guestArabicSize : guestLatinSize, weight: weight)
+        }
+        let medium = font("Beiruti-Medium", weight: .medium)
+        let bold = font("Beiruti-Bold", weight: .bold)
+        func measure(_ title: String) -> CGFloat {
+            let text = title as NSString
+            return ceil(max(text.size(withAttributes: [.font: medium]).width,
+                            text.size(withAttributes: [.font: bold]).width))
+        }
+        let all = HomeModelAdapter.localized("All", fallback: "All")
+        let widest = categories.reduce(measure(all)) { max($0, measure($1.title)) }
+        let available = max(HomeVisualTokens.minimumTouchTarget, viewportWidth - 2 * GuestTabs.inset)
+        let minimum = max(54, widest + 2 * (PPSpace.xs + GuestTabs.markerOverhang))
+        let gap = GuestTabs.spacing
+        let slots = max(1, Int((available + gap) / (minimum + gap)))
+        let width = (available + gap) / CGFloat(slots) - gap
+
+        // With an even count, centering a name would cut two other names in half.
+        let shift = slots.isMultiple(of: 2) ? (width + gap) / (2 * (viewportWidth - width)) : 0
+        let anchor = UnitPoint(x: 0.5 + (isRightToLeft ? shift : -shift), y: 0.5)
+        return GuestTabs(medium: Font(medium as CTFont), bold: Font(bold as CTFont),
+                         width: width, scrollAnchor: anchor)
+    }
 
     // Keep about five complete portraits and a hint of the next one on a phone.
     // Captions can grow beyond this minimum without shrinking the artwork.
@@ -3444,8 +3497,7 @@ struct HomeCategoriesStripView: View {
         return scheme == .dark ? Color(hex: 0xE3E0E7) : Color(hex: 0x4C474D)
     }
 
-    // The accent now sits directly on the Home canvas. Keep a configured
-    // category color when it is readable there, otherwise use the brand ink.
+    // Respect the selected category accent on the actual surface behind it.
     private var selectionInk: Color {
         guard let selectionAccent, contrast != .increased else { return .ppAccentText }
         let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
@@ -3458,8 +3510,9 @@ struct HomeCategoriesStripView: View {
             }
             return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
         }
+        let background = embeddedInGuestHero ? Color.ppSurface : Color.homeCanvas
         guard let ink = luminance(UIColor(selectionAccent)),
-              let canvas = luminance(UIColor(Color.homeCanvas)),
+              let canvas = luminance(UIColor(background)),
               (max(ink, canvas) + 0.05) / (min(ink, canvas) + 0.05) >= 4.5
         else { return .ppAccentText }
         return selectionAccent
@@ -3481,7 +3534,10 @@ struct HomeCategoriesStripView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let guestTabs = guestTabLayout
+        let anchor = guestTabs?.scrollAnchor ?? .center
+        let layoutWidth: CGFloat? = style == .spotlight ? viewportWidth : guestTabs?.width
+        return VStack(alignment: .leading, spacing: 0) {
             if showsHeading {
                 Text(HomeModelAdapter.localized("home_browse_by_category", fallback: "Browse by category"))
                     .font(HomeFont.medium(14))
@@ -3492,19 +3548,22 @@ struct HomeCategoriesStripView: View {
             }
 
             ScrollViewReader { proxy in
-                speciesRail
-                    .onAppear { scrollToSelection(proxy, animated: false) }
+                speciesRail(guestTabs)
+                    .onAppear { scrollToSelection(proxy, anchor: anchor, animated: false) }
                     .onChange(of: selectedCategoryID) { _ in
-                        scrollToSelection(proxy, animated: true)
+                        scrollToSelection(proxy, anchor: anchor, animated: true)
                     }
                     .onChange(of: categories.map(\.id)) { _ in
-                        scrollToSelection(proxy, animated: false)
+                        scrollToSelection(proxy, anchor: anchor, animated: false)
                     }
                     .onChange(of: dynamicTypeSize) { _ in
-                        scrollToSelection(proxy, animated: false)
+                        scrollToSelection(proxy, anchor: anchor, animated: false)
+                    }
+                    .onChange(of: layoutWidth) { _ in
+                        scrollToSelection(proxy, anchor: anchor, animated: false)
                     }
                     .onChange(of: isRightToLeft) { _ in
-                        scrollToSelection(proxy, animated: false)
+                        scrollToSelection(proxy, anchor: anchor, animated: false)
                     }
             }
         }
@@ -3512,13 +3571,13 @@ struct HomeCategoriesStripView: View {
         .accessibilityElement(children: .contain)
     }
 
-    private var speciesRail: some View {
+    private func speciesRail(_ guestTabs: GuestTabs?) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            railItems
-                .padding(.horizontal, PPSpace.base)
+            railItems(guestTabs)
+                .padding(.horizontal, embeddedInGuestHero ? GuestTabs.inset : PPSpace.base)
         }
         .overlay {
-            if !reduceTransparency && contrast != .increased {
+            if !embeddedInGuestHero && !reduceTransparency && contrast != .increased {
                 HStack(spacing: 0) {
                     edgeFade(from: .leading, to: .trailing)
                     Spacer(minLength: 0)
@@ -3535,51 +3594,221 @@ struct HomeCategoriesStripView: View {
             .frame(width: PPSpace.base)
     }
 
-    private var railItems: some View {
+    private func railItems(_ guestTabs: GuestTabs?) -> some View {
         let selected: Int? = selectedCategoryID.flatMap { id in
             categories.contains { HomeModelAdapter.mainKindID($0.raw) == id } ? id : nil
         }
-        return HStack(alignment: .top, spacing: PPSpace.sm) {
+        return HStack(alignment: embeddedInGuestHero ? .bottom : .top,
+                      spacing: embeddedInGuestHero ? GuestTabs.spacing : PPSpace.sm) {
             categoryCell(nil, title: HomeModelAdapter.localized("All", fallback: "All"),
-                         art: nil, isSelected: selected == nil)
+                         art: .allCategoriesPortrait, isSelected: selected == nil, guestTabs: guestTabs)
                 .id("cat-strip-all")
             ForEach(categories) { category in
                 let kindID = HomeModelAdapter.mainKindID(category.raw)
                 categoryCell(category, title: category.title,
-                             art: HomeHeroPetArt(rawValue: kindID), isSelected: selected == kindID)
+                             art: HomeHeroPetArt(rawValue: kindID), isSelected: selected == kindID,
+                             guestTabs: guestTabs)
                     .id("cat-strip-\(category.id)")
             }
         }
+        .padding(.vertical, embeddedInGuestHero ? 0 : PPSpace.xs)
+    }
+
+    private func guestTabLabel(_ title: String, tabs: GuestTabs, isSelected: Bool, ink: Color) -> some View {
+        ZStack {
+            Text(verbatim: title).font(tabs.bold).hidden()
+            Text(verbatim: title)
+                .font(isSelected ? tabs.bold : tabs.medium)
+                .foregroundStyle(ink)
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, GuestTabs.markerOverhang)
+        .padding(.top, 9)
+        .padding(.bottom, PPSpace.md)
+        .frame(minWidth: PPSpace.xl, minHeight: PPSpace.xxxxl)
+        .overlay(alignment: .bottom) {
+            if isSelected {
+                Capsule()
+                    .fill(ink)
+                    .matchedGeometryEffect(id: "selectedCategory", in: guestUnderline)
+                    .frame(height: contrast == .increased ? 4 : 3.5)
+                    .padding(.bottom, PPSpace.xxs)
+                    .transition(.identity)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, PPSpace.xs)
+        .frame(width: tabs.width)
+        .contentShape(Rectangle())
+        .animation(motionIsDisabled ? nil : .timingCurve(0.23, 0.81, 0.22, 1, duration: 0.25),
+                   value: selectedCategoryID)
+    }
+
+    // The signed-in rail puts one inverse frame behind both the image and its
+    // name. Reserve the same footprint before selection and while art loads.
+    private var spotlightFill: Color {
+        if contrast == .increased { return .ppTextPrimary }
+        return scheme == .dark ? Color(hex: 0xF4F1F4) : Color(hex: 0x26242A)
+    }
+
+    private var spotlightInk: Color {
+        if contrast == .increased { return .ppSurface }
+        return scheme == .dark ? Color(hex: 0x221F24) : .white
+    }
+
+    private func spotlightLabel(
+        _ category: HomeCategoryModel?, title: String, art: HomeHeroPetArt?, isSelected: Bool
+    ) -> some View {
+        let width = viewportWidth * 0.22
+        let side = min(79, max(62, width - PPSpace.base))
+        let minimumWidth = min(88, max(68, width - 9))
+        let tint = (category == nil ? nil : art?.railBackdrop) ?? Color(hex: 0xEDEAED)
+        let lift = isSelected && !motionIsDisabled
+        return VStack(spacing: 3) {
+            Group {
+                if let category {
+                    categoryArtwork(category, art: art, side: side, isSelected: isSelected)
+                } else {
+                    Image(systemName: "pawprint.fill")
+                        .resizable()
+                        .scaledToFit()
+                        .foregroundStyle(isSelected ? spotlightInk : Color(hex: 0x67616B))
+                        .frame(width: side * 0.46, height: side * 0.46)
+                        .offset(y: side * 0.08)
+                }
+            }
+            .frame(width: side * 0.98, height: side)
+            .background {
+                PPUniversalMediaRoundedShape(topRadius: side / 2, bottomRadius: 0)
+                    .fill(tint)
+                    .offset(y: side * 0.19)
+                    .opacity(isSelected ? 0 : 1)
+            }
+            .clipShape(PPUniversalMediaRoundedShape(topRadius: 0, bottomRadius: isSelected ? 14 : 17))
+            .scaleEffect(lift ? 1.035 : 1, anchor: .bottom)
+            .offset(y: lift ? -0.5 : 0)
+            .frame(width: side, height: side)
+            .accessibilityHidden(true)
+
+            ZStack {
+                Text(verbatim: title).font(captionFont(selected: true)).hidden()
+                Text(verbatim: title)
+                    .font(captionFont(selected: isSelected))
+                    .foregroundStyle(isSelected ? spotlightInk : captionInk)
+            }
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: max(side, viewportWidth - 2 * (PPSpace.base + PPSpace.xs)))
+        }
+        .padding(.horizontal, PPSpace.xs)
+        .padding(.top, 1)
+        .padding(.bottom, PPSpace.xs + PPSpace.xxs)
+        .frame(minWidth: minimumWidth)
+        .background {
+            PPUniversalMediaRoundedShape(topRadius: 28, bottomRadius: PPCorner.medium)
+                .fill(spotlightFill)
+                .padding(.top, PPSpace.sm + PPSpace.xxs)
+                .opacity(isSelected ? 1 : 0)
+                .scaleEffect(isSelected || motionIsDisabled ? 1 : 0.94)
+        }
+        .contentShape(Rectangle())
+        .animation(motionIsDisabled ? nil : .easeOut(duration: 0.22), value: isSelected)
+    }
+
+    // Guest portraits keep the same footprint in every selection and loading state.
+    private func guestPortraitLabel(
+        _ category: HomeCategoryModel?, title: String, art: HomeHeroPetArt?, isSelected: Bool
+    ) -> some View {
+        let side = min(46, max(38, viewportWidth * 0.115))
+        let ink = isSelected ? selectionInk : captionInk
+        let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
+        return VStack(spacing: PPSpace.xxs) {
+            Group {
+                if let category {
+                    categoryArtwork(category, art: art, side: side, isSelected: isSelected)
+                } else {
+                    Image(systemName: "pawprint.fill")
+                        .resizable()
+                        .scaledToFit()
+                        .foregroundStyle(ink)
+                        .frame(width: side * 0.44, height: side * 0.44)
+                }
+            }
+            .frame(width: side, height: side)
+            .background {
+                shape.fill(isSelected ? Color.ppAccentText.opacity(0.12) : (art?.railBackdrop ?? Color(hex: 0xEDEAED)))
+            }
+            .clipShape(shape)
+            .overlay {
+                shape.strokeBorder(isSelected ? selectionInk : .clear, lineWidth: contrast == .increased ? 3 : 1.5)
+            }
+            .accessibilityHidden(true)
+            ZStack {
+                Text(verbatim: title).font(captionFont(selected: true)).hidden()
+                Text(verbatim: title)
+                    .font(captionFont(selected: isSelected))
+                    .foregroundStyle(ink)
+            }
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, PPSpace.xs)
         .padding(.vertical, PPSpace.xs)
+        .frame(minWidth: HomeVisualTokens.minimumTouchTarget, minHeight: HomeVisualTokens.minimumTouchTarget)
+        .background {
+            shape.fill(isSelected ? Color.ppAccentText.opacity(0.07) : .clear)
+        }
+        .contentShape(Rectangle())
+        .animation(selectionAnimation, value: isSelected)
     }
 
     private func categoryCell(
-        _ category: HomeCategoryModel?, title: String, art: HomeHeroPetArt?, isSelected: Bool
+        _ category: HomeCategoryModel?, title: String, art: HomeHeroPetArt?, isSelected: Bool,
+        guestTabs: GuestTabs?
     ) -> some View {
-        let ink = isSelected ? selectionInk : captionInk
         return Button {
             withAnimation(selectionAnimation) { onSelect(category) }
         } label: {
-            VStack(spacing: 7) {
-                portrait(category, art: art, isSelected: isSelected, ink: ink)
-                    .padding(.top, 1)
-                // Reserve the bold width so the neighboring targets stay put.
-                ZStack {
-                    Text(title).font(captionFont(selected: true)).hidden()
-                    Text(title).font(captionFont(selected: isSelected))
-                        .foregroundStyle(ink)
+            if let guestTabs {
+                guestTabLabel(title, tabs: guestTabs, isSelected: isSelected,
+                              ink: isSelected ? selectionInk : captionInk)
+            } else if style == .guestPortraits {
+                guestPortraitLabel(category, title: title, art: art, isSelected: isSelected)
+            } else if style == .spotlight {
+                spotlightLabel(category, title: title, art: art, isSelected: isSelected)
+            } else {
+                let ink = isSelected ? selectionInk : captionInk
+                VStack(spacing: 7) {
+                    portrait(category, art: art, isSelected: isSelected, ink: ink)
+                        .padding(.top, 1)
+                    // Reserve the bold width so the neighboring targets stay put.
+                    ZStack {
+                        Text(title).font(captionFont(selected: true)).hidden()
+                        Text(title).font(captionFont(selected: isSelected))
+                            .foregroundStyle(ink)
+                    }
+                    .fixedSize(horizontal: true, vertical: true)
                 }
-                .fixedSize(horizontal: true, vertical: true)
+                .padding(.horizontal, 3)
+                .frame(minWidth: minimumCellWidth, minHeight: HomeVisualTokens.minimumTouchTarget)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 3)
-            .frame(minWidth: minimumCellWidth, minHeight: HomeVisualTokens.minimumTouchTarget)
-            .contentShape(Rectangle())
         }
         .buttonStyle(HomeCardPressStyle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
+        .accessibilityHint(Text(verbatim: guestLinkHint(for: category)))
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
         .accessibilityIdentifier(category.map { "\(accessibilityPrefix).\($0.id)" } ?? "\(accessibilityPrefix).all")
+    }
+
+    private func guestLinkHint(for category: HomeCategoryModel?) -> String {
+        guard embeddedInGuestHero else { return "" }
+        return category == nil
+            ? HomeModelAdapter.localized("home_guest_open_all_hint", fallback: "Opens all categories.")
+            : HomeModelAdapter.localized("home_guest_open_listings_hint", fallback: "Opens listings for this animal.")
     }
 
     private func captionFont(selected: Bool) -> Font {
@@ -3593,51 +3822,11 @@ struct HomeCategoriesStripView: View {
         _ category: HomeCategoryModel?, art: HomeHeroPetArt?, isSelected: Bool, ink: Color
     ) -> some View {
         let side = portraitSide
-        // HomeModelAdapter maps MainKindsCollection.KindImageUrl to imageURL.
-        let resolvedImageURL = category?.imageURL
-        let fallbackImage = art.flatMap { UIImage(named: $0.fallbackAsset) } ?? category?.localImage
-        let fallback = Group {
-            if let fallbackImage {
-                Image(uiImage: fallbackImage)
-                    .resizable()
-                    .scaledToFit()
-            } else {
-                Image(systemName: HomeCategoryModel.indicatorSymbol(for: category))
-                    .resizable()
-                    .scaledToFit()
-                    .foregroundStyle(isSelected ? Color.ppPrimary : Color(hex: 0x67616B))
-                    .frame(width: side * 0.57, height: side * 0.57)
-            }
-        }
         return Circle()
             .fill(art?.railBackdrop ?? Color(hex: 0xEDEAED))
             .frame(width: side, height: side)
             .overlay(alignment: .bottom) {
-                if resolvedImageURL == nil && fallbackImage == nil {
-                    fallback.frame(width: side, height: side)
-                } else {
-                    Group {
-                        if let url = resolvedImageURL {
-                            AppRemoteImage(
-                                urlString: url,
-                                displaySize: CGSize(width: side, height: side),
-                                contentMode: .fit,
-                                fadeDuration: 0,
-                                showsRetryAction: false
-                            ) {
-                                fallback
-                            } failurePlaceholder: {
-                                fallback
-                            }
-                            .allowsHitTesting(false)
-                        } else {
-                            fallback
-                        }
-                    }
-                    .frame(width: side, height: side * 0.98, alignment: .bottom)
-                    .scaleEffect(art?.railScale ?? 1, anchor: .bottom)
-                    .offset(y: side * 0.03)
-                }
+                categoryArtwork(category, art: art, side: side, isSelected: isSelected)
             }
             .clipShape(Circle())
             .overlay {
@@ -3651,9 +3840,60 @@ struct HomeCategoriesStripView: View {
             .accessibilityHidden(true)
     }
 
-    private func scrollToSelection(_ proxy: ScrollViewProxy, animated: Bool) {
+    @ViewBuilder
+    private func categoryArtwork(
+        _ category: HomeCategoryModel?, art: HomeHeroPetArt?, side: CGFloat, isSelected: Bool
+    ) -> some View {
+        // The original portrait rail borrows dog artwork for All without changing its tap target.
+        let imageSource = category ?? categories.first {
+            HomeModelAdapter.mainKindID($0.raw) == HomeHeroPetArt.allCategoriesPortrait.rawValue
+        }
+        let resolvedImageURL = imageSource?.imageURL
+        let fallbackImage = art.flatMap { UIImage(named: $0.fallbackAsset) } ?? imageSource?.localImage
+        let activeSymbol = style == .spotlight ? spotlightInk : Color.ppPrimary
+        let fallback = Group {
+            if let fallbackImage {
+                Image(uiImage: fallbackImage)
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                Image(systemName: HomeCategoryModel.indicatorSymbol(for: category))
+                    .resizable()
+                    .scaledToFit()
+                    .foregroundStyle(isSelected ? activeSymbol : Color(hex: 0x67616B))
+                    .frame(width: side * 0.57, height: side * 0.57)
+            }
+        }
+        if resolvedImageURL == nil && fallbackImage == nil {
+            fallback.frame(width: side, height: side)
+        } else {
+            Group {
+                if let url = resolvedImageURL {
+                    AppRemoteImage(
+                        urlString: url,
+                        displaySize: CGSize(width: side, height: side),
+                        contentMode: .fit,
+                        fadeDuration: 0,
+                        showsRetryAction: false
+                    ) {
+                        fallback
+                    } failurePlaceholder: {
+                        fallback
+                    }
+                    .allowsHitTesting(false)
+                } else {
+                    fallback
+                }
+            }
+            .frame(width: side, height: side * 0.98, alignment: .bottom)
+            .scaleEffect(art?.railScale ?? 1, anchor: .bottom)
+            .offset(y: side * 0.03)
+        }
+    }
+
+    private func scrollToSelection(_ proxy: ScrollViewProxy, anchor: UnitPoint, animated: Bool) {
         withAnimation(animated ? selectionAnimation : nil) {
-            proxy.scrollTo(selectedScrollID, anchor: .center)
+            proxy.scrollTo(selectedScrollID, anchor: anchor)
         }
     }
 }
@@ -3664,6 +3904,7 @@ struct HomeCategoryRail: View {
     let selectedID: Int?
     let entrancePresented: Bool
     let onSelect: (HomeCategoryModel?) -> Void
+    let style: HomeCategoryRailStyle
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -3689,7 +3930,8 @@ struct HomeCategoryRail: View {
             isRightToLeft: layoutDirection == .rightToLeft,
             reduceMotion: reduceMotion,
             onSelect: onSelect,
-            showsHeading: false
+            showsHeading: false,
+            style: style
         )
     }
 

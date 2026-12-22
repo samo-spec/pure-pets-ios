@@ -6705,6 +6705,10 @@
 
 "home_shelf_new_arrivals" = "وصل حديثًا";
 
+"home_guest_filter_home" = "تصفية الرئيسية";
+"home_guest_filter_hint" = "يغيّر الحيوان المختار دون مغادرة الصفحة الرئيسية.";
+"home_guest_open_listings_hint" = "يفتح إعلانات هذا الحيوان.";
+"home_guest_open_all_hint" = "يفتح جميع الفئات.";
 "home_companion_menu_all_categories" = "كل الفئات";
 
 "home_companion_menu_manage_pets" = "إدارة رفاقك";
@@ -6771,7 +6775,7 @@
 
 /* Email verification decision sheet */
 "auth_profile_email_address" = "عنوان البريد الإلكتروني";
-"auth_profile_email_sheet_pending_message" = "تم حفظ بيانات ملفك الشخصي. افتح رابط التحقق المرسل إلى العنوان أدناه، ثم عُد إلى هنا للتحقق. يمكنك إعادة إرسال الرابط أو المتابعة دون تغيير البريد الإلكتروني.";
+"auth_profile_email_sheet_pending_message" = "تم حفظ بيانات ملفك الشخصي. إذا كان هذا البريد متاحًا وغير مرتبط بحساب آخر فقد أُرسل رابط التحقق إليه. افتحه ثم عُد إلى هنا للتحقق، أو تابع دون تغيير البريد الإلكتروني.";
 "auth_profile_email_sheet_new_message" = "تم حفظ بيانات ملفك الشخصي. سنرسل رابط تحقق آمنًا إلى هذا العنوان، ويمكنك المتابعة دون تغيير البريد الإلكتروني.";
 "auth_profile_email_sheet_check_hint" = "تحقق من حالة البريد بعد فتح رابط التحقق.";
 "auth_profile_email_sheet_resend_hint" = "أرسل رابط تحقق جديدًا إلى هذا العنوان.";
@@ -6791,6 +6795,10 @@
 "profile_email_reauth_failed" = "تعذّر تأكيد هويتك. تحقق من كلمة المرور أو رمز التحقق ثم حاول مرة أخرى.";
 "profile_email_reauth_continue" = "متابعة";
 "profile_email_reauth_cancel" = "إلغاء";
+"profile_email_relogin_title" = "أعد تسجيل الدخول للمتابعة";
+"profile_email_relogin_message" = "تم تحديث بريدك الإلكتروني وأمان حسابك، لذا انتهت الجلسة الحالية. سجّل الدخول مرة أخرى للمتابعة.";
+"profile_session_expired_relogin_message" = "انتهت صلاحية جلسة تسجيل الدخول الحالية. يرجى تسجيل الدخول مرة أخرى لحفظ تغييراتك.";
+"profile_email_relogin_action" = "تسجيل الدخول مجددًا";
 
 "logout_sheet_title" = "تسجيل الخروج من هذا الجهاز؟";
 "logout_sheet_message" = "سيظل حسابك كما هو. يمكنك تسجيل الدخول مجددًا في أي وقت.";
@@ -7178,7 +7186,26 @@
 "provider_companies_search_hint" = "ابحث باسم المزود أو نبذته أو مدينته";
 "provider_companies_all_pets" = "كل الحيوانات";
 "provider_companies_choose_pet" = "اختر الحيوان";
-"provider_companies_results_for_pet_format" = "مزودو %@";
+"provider_companies_results_for_pet_format" = "متاجر %@";
+
+/* Provider directory spotlight */
+"provider_spotlight_all_stores" = "متاجر لكل الحيوانات";
+"provider_spotlight_all_pharmacies" = "صيدليات لكل الحيوانات";
+"provider_spotlight_pharmacies_for_pet" = "صيدليات %@";
+"provider_spotlight_rabbits" = "الأرانب";
+"provider_spotlight_no_stores" = "لا متاجر";
+"provider_spotlight_one_store" = "متجر واحد";
+"provider_spotlight_two_stores" = "متجران";
+"provider_spotlight_few_stores" = "%ld متاجر";
+"provider_spotlight_no_pharmacies" = "لا صيدليات";
+"provider_spotlight_one_pharmacy" = "صيدلية واحدة";
+"provider_spotlight_two_pharmacies" = "صيدليتان";
+"provider_spotlight_few_pharmacies" = "%ld صيدليات";
+"provider_spotlight_search_store" = "ابحث باسم المتجر أو المدينة";
+"provider_spotlight_search_pharmacy" = "اسم الصيدلية أو المدينة";
+"provider_spotlight_results" = "النتائج";
+"provider_spotlight_stores_format" = "%ld متجر";
+"provider_spotlight_no_filter_matches" = "جرّب حيوانًا آخر أو امسح التصفية.";
 
 /* Official order item review */
 "order_review_updated_title" = "تغيّر طلبك";
@@ -7334,3 +7361,36 @@
 "pet_check_unconfirmed" = "الملاءمة غير مؤكدة.";
 "pet_check_unsent" = "يمكنك تعديل الرسالة في المحادثة قبل إرسالها.";
 "pet_check_video" = "فيديو البائع";
+
+/* Sign-in, verification and profile setup */
+"auth_onboard_brand" = "بيور بتس";
+"auth_onboard_later" = "ربما لاحقًا";
+"auth_onboard_welcome" = "أهلًا بك";
+"auth_onboard_intro" = "سجّل الدخول لمتابعة رعاية أليفك.";
+"auth_onboard_phone" = "رقم الجوال";
+"auth_onboard_send" = "إرسال رمز التحقق";
+"auth_onboard_cooldown" = "%@ (%ld ث)";
+"auth_onboard_or" = "أو";
+"auth_onboard_methods" = "طرق أخرى لتسجيل الدخول";
+"auth_onboard_enter" = "أدخل رمز التحقق";
+"auth_onboard_code_field" = "رمز التحقق المكوّن من ستة أرقام";
+"auth_onboard_auto" = "سنتحقق تلقائيًا بعد إدخال الرقم السادس.";
+"auth_onboard_invalid" = "رمز التحقق غير صحيح. حاول مرة أخرى.";
+"auth_onboard_verify" = "تأكيد الرمز";
+"auth_onboard_resend" = "إعادة الإرسال بعد %@";
+"auth_onboard_skip" = "لاحقًا";
+"auth_onboard_profile" = "ملفك الشخصي";
+"auth_onboard_account" = "حسابي";
+"auth_onboard_completion" = "اكتمال الملف";
+"auth_onboard_count" = "%ld من %ld";
+"auth_onboard_phone_verified" = "رقم جوالك موثّق";
+"auth_onboard_email" = "البريد الإلكتروني (اختياري)";
+"auth_onboard_email_hint" = "يمكنك تأكيد بريدك بعد الحفظ.";
+"auth_onboard_email_verified" = "تم تأكيد البريد الإلكتروني";
+"auth_onboard_details" = "تفاصيل الحساب";
+"auth_onboard_expanded" = "موسّعة";
+"auth_onboard_collapsed" = "مطويّة";
+"auth_onboard_length" = "تحقق من عدد أرقام الجوال.";
+
+"auth_onboard_reference_welcome" = "مرحبًا بك في بيوربتس";
+"auth_onboard_edit_anytime" = "يمكنك تعديل رقمك حتى بعد إرسال الرمز.";

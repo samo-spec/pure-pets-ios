@@ -140,7 +140,11 @@ struct PPAccessoryViewerScreen: View {
         )
         let topInset = topChromeInset(proxy)
         let bottomInset = bottomChromeInset(proxy)
-        let titleRevealOffset = heroHeight - topInset + PPSpace.lg
+        // During the initial push the host can have zero width. A negative
+        // threshold would treat the resting offset (zero) as a scroll.
+        let titleRevealOffset = heroHeight > topInset
+            ? heroHeight - topInset + PPSpace.lg
+            : CGFloat.infinity
         let clearance = warningClearance(compact: compact)
 
         // UIKit owns the push. Its completion only animates the product and
@@ -176,7 +180,11 @@ struct PPAccessoryViewerScreen: View {
                         }
                         .frame(maxWidth: contentWidth)
                         .frame(maxWidth: .infinity)
-                        .background(alignment: .top) { PPAccessoryViewerScrollOffsetReader() }
+                        .background(alignment: .top) {
+                            if #unavailable(iOS 18.0) {
+                                PPAccessoryViewerScrollOffsetReader()
+                            }
+                        }
                         .animation(
                             reduceMotion
                                 ? nil
@@ -184,16 +192,10 @@ struct PPAccessoryViewerScreen: View {
                             value: clearance
                         )
                     }
-                    .coordinateSpace(
-                        name: PPAccessoryViewerScrollMetrics.coordinateSpace
-                    )
-                    .onPreferenceChange(
-                        PPAccessoryViewerScrollOffsetPreferenceKey.self
-                    ) { scrollDistance in
-                        setNavigationTitlePillVisible(
-                            scrollDistance > titleRevealOffset
-                        )
-                    }
+                    .modifier(PPAccessoryTitleReveal(
+                        threshold: titleRevealOffset,
+                        isVisible: $showsNavigationTitlePill
+                    ))
                     .onChange(of: store.scrollToSuggestionsToken) { token in
                         guard token > 0 else { return }
                         withAnimation(
@@ -447,10 +449,31 @@ struct PPAccessoryViewerScreen: View {
         )
         .zIndex(80)
     }
+}
 
-    private func setNavigationTitlePillVisible(_ isVisible: Bool) {
-        guard isVisible != showsNavigationTitlePill else { return }
-        showsNavigationTitlePill = isVisible
+@available(iOS 16.0, *)
+private struct PPAccessoryTitleReveal: ViewModifier {
+    let threshold: CGFloat
+    @Binding var isVisible: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            // The resting offset is -contentInsets.top. Observe only crossings
+            // of the threshold, independent of the gallery's layout and loading.
+            content.onScrollGeometryChange(for: Bool.self) { geometry in
+                let distance = geometry.contentOffset.y + geometry.contentInsets.top
+                return geometry.containerSize.height > 0 && distance > threshold
+            } action: { _, revealed in
+                isVisible = revealed
+            }
+        } else {
+            content
+                .coordinateSpace(name: PPAccessoryViewerScrollMetrics.coordinateSpace)
+                .onPreferenceChange(PPAccessoryViewerScrollOffsetPreferenceKey.self) { distance in
+                    let revealed = distance > threshold
+                    if isVisible != revealed { isVisible = revealed }
+                }
+        }
     }
 }
 

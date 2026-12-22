@@ -6720,6 +6720,10 @@
 
 "home_shelf_new_arrivals" = "New arrivals";
 
+"home_guest_filter_home" = "Filter Home";
+"home_guest_filter_hint" = "Changes the animal without leaving Home.";
+"home_guest_open_listings_hint" = "Opens listings for this animal.";
+"home_guest_open_all_hint" = "Opens all categories.";
 "home_companion_menu_all_categories" = "All categories";
 
 "home_companion_menu_manage_pets" = "Manage pets";
@@ -6786,7 +6790,7 @@
 
 /* Email verification decision sheet */
 "auth_profile_email_address" = "Email address";
-"auth_profile_email_sheet_pending_message" = "Your profile details are saved. Open the verification link sent to the address below, then return here to check it. You can resend the link or continue without changing your email.";
+"auth_profile_email_sheet_pending_message" = "Your profile details are saved. If this email is valid and not already linked to another account, a verification link has been sent. Open it, then return here to check it, or continue without changing your email.";
 "auth_profile_email_sheet_new_message" = "Your profile details are saved. We’ll send a secure verification link to this address. You can continue without changing your email.";
 "auth_profile_email_sheet_check_hint" = "Refresh your account status after opening the verification link.";
 "auth_profile_email_sheet_resend_hint" = "Send another verification link to this address.";
@@ -6806,6 +6810,10 @@
 "profile_email_reauth_failed" = "We could not confirm your identity. Check your password or verification code and try again.";
 "profile_email_reauth_continue" = "Continue";
 "profile_email_reauth_cancel" = "Cancel";
+"profile_email_relogin_title" = "Sign in again to continue";
+"profile_email_relogin_message" = "Your email change updated your account security and ended this session. Sign in again to continue.";
+"profile_session_expired_relogin_message" = "Your sign-in session has expired. Please sign in again to save your changes.";
+"profile_email_relogin_action" = "Sign in again";
 
 "logout_sheet_title" = "Log out of this device?";
 "logout_sheet_message" = "Your account stays intact. You can sign in again anytime.";
@@ -7193,7 +7201,26 @@
 "provider_companies_search_hint" = "Search provider names, descriptions, or cities";
 "provider_companies_all_pets" = "All pets";
 "provider_companies_choose_pet" = "Choose a pet";
-"provider_companies_results_for_pet_format" = "Providers for %@";
+"provider_companies_results_for_pet_format" = "Stores for %@";
+
+/* Provider directory spotlight */
+"provider_spotlight_all_stores" = "Stores for all pets";
+"provider_spotlight_all_pharmacies" = "Pharmacies for all pets";
+"provider_spotlight_pharmacies_for_pet" = "Pharmacies for %@";
+"provider_spotlight_rabbits" = "Rabbits";
+"provider_spotlight_no_stores" = "0 stores";
+"provider_spotlight_one_store" = "1 store";
+"provider_spotlight_two_stores" = "2 stores";
+"provider_spotlight_few_stores" = "%ld stores";
+"provider_spotlight_no_pharmacies" = "0 pharmacies";
+"provider_spotlight_one_pharmacy" = "1 pharmacy";
+"provider_spotlight_two_pharmacies" = "2 pharmacies";
+"provider_spotlight_few_pharmacies" = "%ld pharmacies";
+"provider_spotlight_search_store" = "Search by store or city";
+"provider_spotlight_search_pharmacy" = "Pharmacy or city";
+"provider_spotlight_results" = "Results";
+"provider_spotlight_stores_format" = "%ld stores";
+"provider_spotlight_no_filter_matches" = "Try a different pet or clear the filters.";
 
 /* Official order item review */
 "order_review_updated_title" = "Your order has changed";
@@ -7349,3 +7376,36 @@
 "pet_check_unconfirmed" = "Suitability isn’t confirmed.";
 "pet_check_unsent" = "You can edit this in chat before sending.";
 "pet_check_video" = "Seller video";
+
+/* Sign-in, verification and profile setup */
+"auth_onboard_brand" = "Pure Pets";
+"auth_onboard_later" = "Maybe later";
+"auth_onboard_welcome" = "Welcome";
+"auth_onboard_intro" = "Sign in to continue caring for your pet.";
+"auth_onboard_phone" = "Phone number";
+"auth_onboard_send" = "Send verification code";
+"auth_onboard_cooldown" = "%@ (%ld s)";
+"auth_onboard_or" = "or";
+"auth_onboard_methods" = "Other sign-in options";
+"auth_onboard_enter" = "Enter the code";
+"auth_onboard_code_field" = "Six-digit verification code";
+"auth_onboard_auto" = "We’ll verify when you enter the last digit.";
+"auth_onboard_invalid" = "That code didn’t work. Try again.";
+"auth_onboard_verify" = "Verify code";
+"auth_onboard_resend" = "Resend in %@";
+"auth_onboard_skip" = "Skip";
+"auth_onboard_profile" = "Your profile";
+"auth_onboard_account" = "My account";
+"auth_onboard_completion" = "Profile completion";
+"auth_onboard_count" = "%ld of %ld";
+"auth_onboard_phone_verified" = "Mobile verified";
+"auth_onboard_email" = "Email (optional)";
+"auth_onboard_email_hint" = "You can verify your email after saving.";
+"auth_onboard_email_verified" = "Email verified";
+"auth_onboard_details" = "Account details";
+"auth_onboard_expanded" = "Expanded";
+"auth_onboard_collapsed" = "Collapsed";
+"auth_onboard_length" = "Check the number of digits.";
+
+"auth_onboard_reference_welcome" = "Welcome to Pure Pets";
+"auth_onboard_edit_anytime" = "You can edit your number even after we send the code.";

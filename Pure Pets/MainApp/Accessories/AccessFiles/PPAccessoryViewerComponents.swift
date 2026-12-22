@@ -2286,11 +2286,15 @@ struct PPAccessorySuggestionShore: View {
     @State private var productInformationHeight: CGFloat?
     @State private var productInformationRegions: [HomeProductInformationRegion: CGFloat] = [:]
 
+    private var providerHeaderHeight: CGFloat {
+        dynamicTypeSize.isAccessibilitySize ? 64 : 48
+    }
+
     private var targetCardHeight: CGFloat {
         cardSizing.height(
             isAdvertisement: false,
             measuredProductInformationHeight: productInformationHeight
-        )
+        ) + providerHeaderHeight
     }
 
     private var cardRailHeight: CGFloat {

@@ -45,10 +45,30 @@ class Workspace(unittest.TestCase):
                 self.assertIn(t,text)
         for t in ['pp_useCurrentLocation','pp_openLocationPicker','pp_defaultSwitchChanged:','showDeleteConfirmation']:
             self.assertIn(t,address)
+    def test_pet_list_background_reaches_the_bottom_edge(self):
+        pets = B / 'MainApp/UserFiles/PetsProfiles'
+        owner = (pets / 'PPPetProfilesViewController.m').read_text()
+        host = (pets / 'PPPetProfilesHostingControllers.swift').read_text().split('// MARK: - Add/edit host', 1)[0]
+        self.assertIn('hostedView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor', owner)
+        self.assertIn('host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)', host)
+
+    def test_pet_list_reserves_only_the_overlap_inside_the_parent_safe_area(self):
+        owner = (B / 'MainApp/UserFiles/PetsProfiles/PPPetProfilesViewController.m').read_text()
+        layout = owner.split('- (void)viewDidLayoutSubviews', 1)[1].split('- (void)dealloc', 1)[0]
+        self.assertIn('pp_novaAmbientBottomNavigationAnchorView', layout)
+        self.assertIn('convertRect:dock.bounds toView:self.view', layout)
+        self.assertIn('CGRectIntersection(self.view.safeAreaLayoutGuide.layoutFrame, dockFrame)', layout)
+        self.assertIn('MAX(0.0, measured - self.view.safeAreaInsets.bottom)', layout)
+        self.assertIn('self.swiftUIHost.additionalSafeAreaInsets = insets', layout)
+        self.assertNotIn('self.additionalSafeAreaInsets =', layout)
+
     def test_pet_screens_preserve_actions_and_adaptation(self):
         folio=(B/'MainApp/UserFiles/PetsProfiles/PPPetProfilesSwiftUI.swift').read_text()
         editor=(B/'MainApp/UserFiles/PetsProfiles/PPPetProfileEditorSwiftUI.swift').read_text()
-        for t in ['dynamicTypeSize.isAccessibilitySize || availableWidth < 300','onEdit','onMakeDefault','onDelete','onReminders','refreshable']:
+        self.assertIn('typeSize >= .xxxLarge || width < 310', folio)
+        self.assertIn('if layout.above', folio)
+        self.assertIn('stackActions: Bool { typeSize.isAccessibilitySize', folio)
+        for t in ['onEdit','onMakeDefault','onDelete','onReminders','refreshable']:
             self.assertIn(t,folio)
         for t in ['PPCompanionPassportSection(store: store)','onAddVaccination','onEditVaccination','onDeleteVaccination','formFocus.resignAll()','style.fieldCornerRadius = 12']:
             self.assertIn(t,editor)

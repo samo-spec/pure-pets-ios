@@ -7934,7 +7934,8 @@ private struct PPUniversalImageRepresentable: UIViewRepresentable {
                 imageView.image === context.coordinator.placeholder
             context.coordinator.appearance = appearance
             context.coordinator.placeholder = resolvedPlaceholder
-            imageView.adaptivePlaceholder = resolvedPlaceholder
+            // Product placeholders use the same aspect-fit edge fill as loaded photos.
+            imageView.adaptivePlaceholder = adaptiveProductMedia ? nil : resolvedPlaceholder
             imageView.adaptiveProductMedia = adaptiveProductMedia
             imageView.usesAspectFitContainment = usesAspectFitContainment
             imageView.contentMode = usesAspectFitContainment ? .scaleAspectFit : .scaleAspectFill

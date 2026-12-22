@@ -89,22 +89,14 @@ static inline void PPDispatchMain(void (^block)(void)) {
 
 #pragma mark - UI Components
 @property (nonatomic, strong) UIScrollView *scrollView;
+@property (nonatomic, strong) UIView *onboardingTopBar;
 @property (nonatomic, strong) UIStackView *containerStack;
-@property (nonatomic, strong) UIView *backgroundView;
-@property (nonatomic, strong) PPAuthScaffoldView *authScaffoldView;
-@property (nonatomic, strong) UIView *backgroundTopGlowView;
-@property (nonatomic, strong) UIView *backgroundBottomGlowView;
+@property (nonatomic, strong) UIStackView *headerStack;
+@property (nonatomic, strong) NSLayoutConstraint *artHeight;
 @property (nonatomic, strong) UIView *phoneSectionCard;
 @property (nonatomic, strong) UIView *socialSectionCard;
 @property (nonatomic, strong) UILabel *phoneLiveLabel;
-@property (nonatomic, strong) UIView *heroBadgeView;
-@property (nonatomic, strong) UIImageView *heroBadgeIconView;
-@property (nonatomic, strong) UILabel *heroBadgeLabel;
-@property (nonatomic, strong) PPAuthStepIndicatorView *stepIndicatorView;
-
-// Header
-@property (nonatomic, strong) UILabel *titleLabel;
-@property (nonatomic, strong) UILabel *subtitleLabel;
+@property (nonatomic, strong) UIButton *otherMethodsButton;
 
 // Phone Auth
 @property (nonatomic, strong) UIStackView *phoneStack;
@@ -129,7 +121,6 @@ static inline void PPDispatchMain(void (^block)(void)) {
 @property (nonatomic, assign) BOOL phoneInputHasInvalidCharacters;
 @property (nonatomic, assign) BOOL isKeyboardVisible;
 @property (nonatomic, assign) BOOL keyboardObserversRegistered;
-@property (nonatomic, assign) BOOL shouldFocusPhoneFieldOnAppear;
 @property (nonatomic, assign) BOOL isAuthenticating;
 @property (nonatomic, assign) BOOL isRequestingPhoneVerification;
 @property (nonatomic, assign) NSUInteger phoneVerificationRequestToken;
@@ -137,8 +128,6 @@ static inline void PPDispatchMain(void (^block)(void)) {
 @property (nonatomic, assign) NSInteger phoneCooldownRemaining;
 @property (nonatomic, strong, nullable) NSTimer *phoneCooldownTimer;
 @property (nonatomic, strong, nullable) NSArray *savedSheetDetents;
-@property (nonatomic, strong) CAGradientLayer *layer;
-@property (nonatomic, assign) BOOL didStartAmbientGlowAnimation;
 @property (nonatomic, assign) BOOL didAnimateEntrance;
 @end
 
@@ -170,17 +159,6 @@ static inline void PPDispatchMain(void (^block)(void)) {
     self.navigationItem.hidesBackButton = YES;
     [self setupView];
     [self setupConstraints];
-    self.shouldFocusPhoneFieldOnAppear = YES;
-}
-
-- (void)viewDidAppear:(BOOL)animated {
-    [super viewDidAppear:animated];
-    [self.view layoutSubviews];
-    [self startAmbientGlowAnimationsIfNeeded];
-    if (self.shouldFocusPhoneFieldOnAppear) {
-        self.shouldFocusPhoneFieldOnAppear = NO;
-        //[self.phoneNumberField becomeFirstResponder];
-    }
 }
 
 - (void)dealloc {
@@ -192,48 +170,9 @@ static inline void PPDispatchMain(void (^block)(void)) {
 #pragma mark - Setup
 
 - (void)setupView {
-    // Configure main view
-
-    
-    // Setup background with blur effect
-    [self setupBackground];
-    [self setupAmbientBackground];
-    
-    // Configure modal presentation
     [self configureModalPresentation];
-    
-    // Create UI hierarchy
     [self createUI];
     [self pp_configureNavigationChrome];
-}
-
-- (void)setupBackground {
-    self.authScaffoldView = [[PPAuthScaffoldView alloc] initWithFrame:self.view.bounds];
-    self.authScaffoldView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    self.authScaffoldView.topAccentView.hidden = YES;
-    [self.view addSubview:self.authScaffoldView];
-    self.backgroundView = self.authScaffoldView;
-}
-
-- (void)setupAmbientBackground {
-    self.backgroundTopGlowView = [[UIView alloc] initWithFrame:CGRectZero];
-    self.backgroundTopGlowView.userInteractionEnabled = NO;
-    self.backgroundTopGlowView.alpha = 0.0;
-    self.backgroundTopGlowView.hidden = YES;
-    [self.view addSubview:self.backgroundTopGlowView];
-
-    self.backgroundBottomGlowView = [[UIView alloc] initWithFrame:CGRectZero];
-    self.backgroundBottomGlowView.userInteractionEnabled = NO;
-    self.backgroundBottomGlowView.hidden = YES;
-    [self.view addSubview:self.backgroundBottomGlowView];
-    [self.backgroundTopGlowView pp_setShadowColor:[AppPrimaryClr colorWithAlphaComponent:0.45]];
-    self.backgroundTopGlowView.layer.shadowOpacity = 0.20;
-    self.backgroundTopGlowView.layer.shadowRadius = 72.0;
-    self.backgroundTopGlowView.layer.shadowOffset = CGSizeZero;
-    [self.backgroundBottomGlowView pp_setShadowColor:[[UIColor systemBlueColor] colorWithAlphaComponent:0.25]];
-    self.backgroundBottomGlowView.layer.shadowOpacity = 0.16;
-    self.backgroundBottomGlowView.layer.shadowRadius = 78.0;
-    self.backgroundBottomGlowView.layer.shadowOffset = CGSizeZero;
 }
 
 - (void)configureModalPresentation {
@@ -261,14 +200,8 @@ static inline void PPDispatchMain(void (^block)(void)) {
     self.containerStack.translatesAutoresizingMaskIntoConstraints = NO;
     [self.scrollView addSubview:self.containerStack];
     
-    // Header
-    self.stepIndicatorView = [[PPAuthStepIndicatorView alloc] initWithStepTitles:[PPAuthScaffoldView defaultStepTitles]];
-    [self.stepIndicatorView updateCurrentStepIndex:0 completedStepIndex:-1 animated:NO];
     [self setupHeader];
-    [self.containerStack addArrangedSubview:self.stepIndicatorView];
-    [self.stepIndicatorView.heightAnchor constraintEqualToConstant:38.0].active = YES;
-    [self.containerStack setCustomSpacing:PPSpaceLG afterView:self.stepIndicatorView];
-    
+
     // Phone Auth Section
     [self setupPhoneAuthSection];
     
@@ -278,185 +211,74 @@ static inline void PPDispatchMain(void (^block)(void)) {
     // Social Auth Section
     [self setupSocialAuthSection];
     
-    // Close Button
-    [self setupCloseButton];
+    self.otherMethodsButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [self.otherMethodsButton setTitle:kLang(@"auth_onboard_methods") forState:UIControlStateNormal];
+    [PPAuthScaffoldView styleOnboardingLink:self.otherMethodsButton];
+    [self.otherMethodsButton addTarget:self action:@selector(pp_showSignInMethods) forControlEvents:UIControlEventTouchUpInside];
+    self.otherMethodsButton.hidden = YES;
+    [self.containerStack addArrangedSubview:self.otherMethodsButton];
 }
 
-
-
 - (void)setupHeader {
-    UIStackView *headerStack =
-    [PPAuthScaffoldView headerStackWithTitle:kLang(@"auth_title_welcome")
-                                    subtitle:kLang(@"auth_subtitle_continue")
-                                     eyebrow:nil];
-    self.titleLabel = (UILabel *)headerStack.arrangedSubviews[0];
-    self.subtitleLabel = (UILabel *)headerStack.arrangedSubviews[1];
-    self.titleLabel.textAlignment = NSTextAlignmentCenter;
-    self.subtitleLabel.textAlignment = NSTextAlignmentCenter;
-    UIImageView *mark = [[UIImageView alloc] initWithImage:[[UIImage imageNamed:@"pawprint"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]];
-    mark.tintColor = AppPrimaryClr;
-    mark.contentMode = UIViewContentModeScaleAspectFit;
-    mark.isAccessibilityElement = NO;
-    mark.translatesAutoresizingMaskIntoConstraints = NO;
-    UIView *markRow = [UIView new];
-    [markRow addSubview:mark];
-    [NSLayoutConstraint activateConstraints:@[
-        [mark.centerXAnchor constraintEqualToAnchor:markRow.centerXAnchor],
-        [mark.topAnchor constraintEqualToAnchor:markRow.topAnchor],
-        [mark.bottomAnchor constraintEqualToAnchor:markRow.bottomAnchor],
-        [mark.heightAnchor constraintEqualToConstant:64.0],
-        [mark.widthAnchor constraintEqualToConstant:64.0]
-    ]];
-    [headerStack insertArrangedSubview:markRow atIndex:0];
-    [headerStack setCustomSpacing:PPSpaceBase afterView:markRow];
-    headerStack.layoutMarginsRelativeArrangement = YES;
-    headerStack.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(PPSpaceLG, PPSpaceBase, PPSpaceLG, PPSpaceBase);
-    headerStack.backgroundColor = [AppPrimaryClr colorWithAlphaComponent:0.065];
-    headerStack.layer.cornerRadius = 26.0;
-    headerStack.layer.cornerCurve = kCACornerCurveContinuous;
-    self.heroBadgeView = nil;
-    [self.containerStack addArrangedSubview:headerStack];
-    [self.containerStack setCustomSpacing:PPSpaceBase afterView:headerStack];
+    UIImageView *art = [PPAuthScaffoldView onboardingArtwork:@"PPAuthPaperWelcome"];
+    UILabel *title = [PPAuthScaffoldView onboardingLabel:kLang(@"auth_onboard_reference_welcome") size:34 bold:YES];
+    UILabel *subtitle = [PPAuthScaffoldView onboardingLabel:kLang(@"auth_onboard_edit_anytime") size:17 bold:NO];
+    self.headerStack = [[UIStackView alloc] initWithArrangedSubviews:@[art, title, subtitle]];
+    self.headerStack.axis = UILayoutConstraintAxisVertical;
+    self.headerStack.spacing = PPSpaceXS;
+    [self.headerStack setCustomSpacing:PPSpaceXL afterView:art];
+    self.artHeight = [art.heightAnchor constraintEqualToConstant:175];
+    self.artHeight.priority = 999;
+    self.artHeight.active = YES;
+    [self.containerStack addArrangedSubview:self.headerStack];
+    [self.containerStack setCustomSpacing:PPSpaceXL afterView:self.headerStack];
 }
 
 - (void)pp_configureNavigationChrome {
-    self.navigationController.navigationBarHidden = NO;
-    self.navigationController.navigationBar.translucent = YES;
-    UINavigationBarAppearance *appearance = [[UINavigationBarAppearance alloc] init];
-    [appearance configureWithTransparentBackground];
-    appearance.backgroundColor = UIColor.clearColor;
-    appearance.backgroundEffect = nil;
-    appearance.shadowColor = UIColor.clearColor;
-    appearance.shadowImage = [UIImage new];
-    self.navigationController.navigationBar.standardAppearance = appearance;
-    self.navigationController.navigationBar.scrollEdgeAppearance = appearance;
-    self.navigationController.navigationBar.compactAppearance = appearance;
-    if (@available(iOS 15.0, *)) {
-        self.navigationController.navigationBar.compactScrollEdgeAppearance = appearance;
+    [PPAuthScaffoldView configureOnboardingNavigation:self step:1];
+    if (self.presentationStyle == PPUserSigningPresentationStyleSheet && !self.closeButton) {
+        self.closeButton = [UIButton buttonWithType:UIButtonTypeSystem];
+        [self.closeButton setTitle:kLang(@"auth_onboard_later") forState:UIControlStateNormal];
+        self.closeButton.accessibilityIdentifier = @"pp.auth.navigation.maybeLater";
+        [self.closeButton addTarget:self action:@selector(handleClose) forControlEvents:UIControlEventTouchUpInside];
+        [PPAuthScaffoldView styleOnboardingLink:self.closeButton];
     }
-    self.navigationController.navigationBar.backgroundColor = UIColor.clearColor;
-    [self.navigationController.navigationBar setBackgroundImage:[UIImage new] forBarMetrics:UIBarMetricsDefault];
-    self.navigationController.navigationBar.shadowImage = [UIImage new];
-    self.navigationController.navigationBar.tintColor = AppPrimaryClr ?: UIColor.labelColor;
-    [PPAuthScaffoldView applyNavigationTitleTypographyToBar:self.navigationController.navigationBar];
-
-    self.navigationItem.titleView = nil;
-    self.navigationItem.title = kLang(@"auth_step_mobile_number");
-
-    if (self.presentationStyle == PPUserSigningPresentationStyleSheet) {
-        UIButton *laterButton = [UIButton buttonWithType:UIButtonTypeSystem];
-        [laterButton setTitle:kLang(@"Maybe Later") forState:UIControlStateNormal];
-        laterButton.titleLabel.font = [GM MidFontWithSize:15.0] ?: [UIFont systemFontOfSize:15.0 weight:UIFontWeightMedium];
-        laterButton.titleLabel.adjustsFontForContentSizeCategory = YES;
-        laterButton.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
-        laterButton.accessibilityIdentifier = @"pp.auth.navigation.maybeLater";
-        [laterButton addTarget:self action:@selector(handleClose) forControlEvents:UIControlEventTouchUpInside];
-        [PPAuthScaffoldView applyNavigationButtonStyleToButton:laterButton];
-        self.navigationItem.leftBarButtonItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:laterButton];
-    }
-}
-
-
-- (void)pp_applyBelowIOS26PhoneFallbackChrome {
-    if (@available(iOS 26.0, *)) {
-        return;
-    }
-
-    CGFloat controlCornerRadius = 16.0;
-    UIColor *fieldBackground = [AppForgroundColr colorWithAlphaComponent:0.98];
-    UIColor *subtleBorder = [AppPrimaryClr colorWithAlphaComponent:0.16];
-
-    if (self.phoneSectionCard) {
-        self.phoneSectionCard.backgroundColor = UIColor.clearColor;
-    self.phoneSectionCard.layer.borderWidth = 0.0;
-    self.phoneSectionCard.layer.shadowOpacity = 0.0;
-    }
-
-    if (self.socialSectionCard) {
-        self.socialSectionCard.backgroundColor = UIColor.clearColor;
-        self.socialSectionCard.layer.borderWidth = 0.0;
-        self.socialSectionCard.layer.shadowOpacity = 0.0;
-    }
-
-    if (self.countryCodePickerBtn) {
-        UIButtonConfiguration *config = self.countryCodePickerBtn.configuration;
-        config.cornerStyle = UIButtonConfigurationCornerStyleFixed;
-        config.background.backgroundColor = fieldBackground;
-        config.background.cornerRadius = controlCornerRadius;
-        config.baseForegroundColor = AppPrimaryClr;
-        config.contentInsets = NSDirectionalEdgeInsetsMake(0, 12, 0, 12);
-        config.titleAlignment = UIButtonConfigurationTitleAlignmentCenter;
-        self.countryCodePickerBtn.configuration = config;
-        self.countryCodePickerBtn.backgroundColor = fieldBackground;
-        self.countryCodePickerBtn.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
-        self.countryCodePickerBtn.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
-        self.countryCodePickerBtn.layer.cornerRadius = controlCornerRadius;
-        if (@available(iOS 13.0, *)) {
-            self.countryCodePickerBtn.layer.cornerCurve = kCACornerCurveContinuous;
+    if (self.navigationController) {
+        if (self.closeButton) {
+            self.navigationItem.leftBarButtonItem = [PPAuthScaffoldView standaloneNavigationItemWithButton:self.closeButton];
         }
-        self.countryCodePickerBtn.layer.borderWidth = 1.0;
-        self.countryCodePickerBtn.layer.borderColor = subtleBorder.CGColor;
-        self.countryCodePickerBtn.layer.masksToBounds = YES;
-        self.countryCodePickerBtn.titleLabel.adjustsFontSizeToFitWidth = YES;
-        self.countryCodePickerBtn.titleLabel.minimumScaleFactor = 0.82;
-    }
-
-    if (self.phoneNumberField) {
-        [PPAuthScaffoldView applyValidationStyleToInputView:self.phoneNumberField
-                                                    focused:self.phoneNumberField.isFirstResponder
-                                                    isError:(self.phoneInputIsTooLong || self.phoneInputHasInvalidCharacters)];
-    }
-
-    if (self.continuePhoneButton) {
-        BOOL enabled = self.continuePhoneButton.enabled;
-        [PPAuthScaffoldView applyPrimaryButtonStyleToButton:self.continuePhoneButton enabled:enabled loading:self.isAuthenticating];
-    }
-
-    if (self.closeButton) {
-        [PPAuthScaffoldView applySecondaryButtonStyleToButton:self.closeButton];
+    } else if (!self.onboardingTopBar) {
+        UIView *bar = [UIView new];
+        bar.translatesAutoresizingMaskIntoConstraints = NO;
+        bar.semanticContentAttribute = [Language semanticAttributeForCurrentLanguage];
+        UIView *progress = [PPAuthScaffoldView onboardingProgressForStep:1];
+        progress.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.view addSubview:bar];
+        [bar addSubview:progress];
+        [NSLayoutConstraint activateConstraints:@[
+            [bar.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+            [bar.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
+            [bar.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
+            [bar.heightAnchor constraintEqualToConstant:44],
+            [progress.centerXAnchor constraintEqualToAnchor:bar.centerXAnchor],
+            [progress.centerYAnchor constraintEqualToAnchor:bar.centerYAnchor]
+        ]];
+        if (self.closeButton) {
+            [bar addSubview:self.closeButton];
+            [NSLayoutConstraint activateConstraints:@[
+                [self.closeButton.leadingAnchor constraintEqualToAnchor:bar.leadingAnchor constant:PPSpaceXL],
+                [self.closeButton.centerYAnchor constraintEqualToAnchor:bar.centerYAnchor],
+                [self.closeButton.trailingAnchor constraintLessThanOrEqualToAnchor:progress.leadingAnchor constant:-PPSpaceSM]
+            ]];
+        }
+        self.onboardingTopBar = bar;
     }
 }
 
-
-
--(void)viewWillAppear:(BOOL)animated
-{
+- (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     [self pp_configureNavigationChrome];
-    
-    
-    UIButtonConfiguration *config = self.countryCodePickerBtn.configuration;
-    UIButtonConfiguration *continuePhoneButtonConfig = self.continuePhoneButton.configuration;
-    if (@available(iOS 26.0, *)) {
-        config.cornerStyle = UIButtonConfigurationCornerStyleFixed;
-        config.background.cornerRadius = 16.0;
-        config.background.backgroundColor = AppBackgroundClrLigter;
-        
-        self.countryCodePickerBtn.layer.cornerRadius = 16.0;
-        self.countryCodePickerBtn.layer.cornerCurve = kCACornerCurveContinuous;
-        self.countryCodePickerBtn.clipsToBounds = YES;
-        
-        
-        [self.countryCodePickerBtn setConfiguration:config];
-        [self.countryCodePickerBtn updateConfiguration];
-        
-        continuePhoneButtonConfig.cornerStyle = UIButtonConfigurationCornerStyleFixed;
-        continuePhoneButtonConfig.background.cornerRadius = 14.0;
-        
-        
-        continuePhoneButtonConfig.background
-            .backgroundColor = [AppPrimaryClr colorWithAlphaComponent:1.0];
-        
-        [self.continuePhoneButton setConfiguration:continuePhoneButtonConfig];
-        [self.continuePhoneButton updateConfiguration];
-        [self setContinuePhoneButtonTitle:self.phoneCooldownRemaining > 0 ? [NSString stringWithFormat:@"%@ (%lds)", kLang(@"Continue with Mobile"), (long)self.phoneCooldownRemaining] : kLang(@"Continue with Mobile")];
-        
-    } else {
-        [self pp_applyBelowIOS26PhoneFallbackChrome];
-    }
-    
-    [self.countryCodePickerBtn setNeedsLayout];
-    [self.countryCodePickerBtn layoutIfNeeded];
+    [self pp_updateEntryLayout];
     [self pp_applyCountryCodeToButton:self.currentPhoneCode];
     if (!self.keyboardObserversRegistered) {
         [[NSNotificationCenter defaultCenter] addObserver:self
@@ -492,39 +314,44 @@ static inline void PPDispatchMain(void (^block)(void)) {
         [[NSNotificationCenter defaultCenter] removeObserver:self name:UIKeyboardWillHideNotification object:nil];
         self.keyboardObserversRegistered = NO;
     }
+    self.isKeyboardVisible = NO;
     [self unlockSheetDetentAfterKeyboard];
 }
 
--(void)viewWillLayoutSubviews
-{
+- (void)viewWillLayoutSubviews {
     [super viewWillLayoutSubviews];
+    [self pp_updateEntryLayout];
 }
 
-- (void)viewDidLayoutSubviews {
-    [super viewDidLayoutSubviews];
-
-    CGFloat width = CGRectGetWidth(self.view.bounds);
+- (void)pp_updateEntryLayout {
     CGFloat height = CGRectGetHeight(self.view.bounds);
-    CGFloat topGlowSize = MIN(380.0, MAX(240.0, width * 0.82));
-    CGFloat bottomGlowSize = MIN(340.0, MAX(220.0, width * 0.72));
+    CGFloat artHeight = height < 720 ? 110 : MIN(175, height * 0.205);
+    if (self.artHeight.constant != artHeight) self.artHeight.constant = artHeight;
 
-    self.backgroundTopGlowView.frame = CGRectMake(width - topGlowSize * 0.50,
-                                                  self.view.safeAreaInsets.top - topGlowSize * 0.28,
-                                                  topGlowSize,
-                                                  topGlowSize);
-    self.backgroundBottomGlowView.frame = CGRectMake(-bottomGlowSize * 0.52,
-                                                     MAX(self.view.safeAreaInsets.top + 300.0, height * 0.58),
-                                                     bottomGlowSize,
-                                                     bottomGlowSize);
-    self.backgroundTopGlowView.layer.cornerRadius = topGlowSize * 0.5;
-    self.backgroundBottomGlowView.layer.cornerRadius = bottomGlowSize * 0.5;
-    self.backgroundTopGlowView.backgroundColor = [AppPrimaryClr colorWithAlphaComponent:PPIOS26() ? 0.22 : 0.16];
-    self.backgroundBottomGlowView.backgroundColor = [[UIColor systemBlueColor] colorWithAlphaComponent:PPIOS26() ? 0.13 : 0.09];
-
-    if (!PPIOS26()) {
-        [self pp_applyBelowIOS26PhoneFallbackChrome];
+    BOOL focused = self.isKeyboardVisible && self.phoneNumberField.isFirstResponder;
+    BOOL compact = focused && (height < 750 || UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory));
+    // Removing a section from the stack preserves its internal tap targets and
+    // avoids fighting the zero-height constraint UIKit gives hidden stacks.
+    if (focused && self.headerStack.superview) {
+        [self.headerStack removeFromSuperview];
+    } else if (!focused && !self.headerStack.superview) {
+        [self.containerStack insertArrangedSubview:self.headerStack atIndex:0];
+        [self.containerStack setCustomSpacing:PPSpaceXL afterView:self.headerStack];
     }
+    if (compact && self.socialSectionCard.superview) {
+        [self.separatorView removeFromSuperview];
+        [self.socialSectionCard removeFromSuperview];
+        self.otherMethodsButton.hidden = NO;
+    } else if (!compact && !self.socialSectionCard.superview) {
+        self.otherMethodsButton.hidden = YES;
+        [self.containerStack addArrangedSubview:self.separatorView];
+        [self.containerStack addArrangedSubview:self.socialSectionCard];
+    }
+}
 
+- (void)pp_showSignInMethods {
+    [self.view endEditing:YES];
+    [self.scrollView setContentOffset:CGPointZero animated:!UIAccessibilityIsReduceMotionEnabled()];
 }
 
 - (void)showPickerSheetWithData:(NSMutableArray *)data {
@@ -570,9 +397,6 @@ static inline void PPDispatchMain(void (^block)(void)) {
 }
 
 - (void)setupPhoneAuthSection {
-    // Country Code Field
-    
-    UIButtonConfiguration *glassConfig = [UIButtonConfiguration filledButtonConfiguration];
     NSArray<CountryCodeModel *> *countries = [self pp_countriesForSelection];
     self.autoDetectedCountry = [self pp_resolveAutomaticCountryFromCountries:countries];
     NSString *resolvedPhoneCode = self.autoDetectedCountry.phoneCode.length
@@ -580,77 +404,70 @@ static inline void PPDispatchMain(void (^block)(void)) {
     : [self normalizedCountryCode:self.defaultCountryCode];
     self.currentPhoneCode = [self normalizedCountryCode:resolvedPhoneCode];
 
-    UIFont *pickerFont = PPAuthScaledFont([GM boldFontWithSize:17.0] ?: [UIFont systemFontOfSize:17.0 weight:UIFontWeightBold], UIFontTextStyleHeadline);
-    self.countryCodePickerBtn = [PPButtonHelper pp_buttonWithTitle:self.currentPhoneCode font:pickerFont textColor:AppPrimaryClr corners:16 imageName:@"" target:self config:glassConfig btnSize:56 action:@selector(showCountries)];
-    self.countryCodePickerBtn.backgroundColor = UIColor.ppSurfaceElevated;
-    self.countryCodePickerBtn.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
-    self.countryCodePickerBtn.layer.cornerRadius = 16.0;
-    if (@available(iOS 13.0, *)) {
-        self.countryCodePickerBtn.layer.cornerCurve = kCACornerCurveContinuous;
-    }
-    [self.countryCodePickerBtn.widthAnchor constraintGreaterThanOrEqualToConstant:96.0].active = YES;
-    [self.countryCodePickerBtn setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    [self.countryCodePickerBtn setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    
-    
-    // Phone Number Field
-    self.phoneNumberField = [self createGlassTextField];
-    self.phoneNumberField.placeholder = kLang(@"mobileNoField");
+    self.countryCodePickerBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.countryCodePickerBtn.configuration = [UIButtonConfiguration plainButtonConfiguration];
+    self.countryCodePickerBtn.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
+    self.countryCodePickerBtn.accessibilityIdentifier = @"pp.auth.countryPicker";
+    [self.countryCodePickerBtn addTarget:self action:@selector(showCountries) forControlEvents:UIControlEventTouchUpInside];
+    [self.countryCodePickerBtn.heightAnchor constraintGreaterThanOrEqualToConstant:PPButtonHeightLG].active = YES;
+    [self.countryCodePickerBtn setContentHuggingPriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
+    [self.countryCodePickerBtn setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
+
+    self.phoneNumberField = [self createPhoneTextField];
+    self.phoneNumberField.placeholder = kLang(@"auth_onboard_phone");
     self.phoneNumberField.keyboardType = UIKeyboardTypeASCIICapableNumberPad;
     self.phoneNumberField.textContentType = UITextContentTypeTelephoneNumber;
     self.phoneNumberField.autocorrectionType = UITextAutocorrectionTypeNo;
     self.phoneNumberField.clearButtonMode = UITextFieldViewModeWhileEditing;
     self.phoneNumberField.returnKeyType = UIReturnKeyDone;
-    [PPAuthScaffoldView applyInputStyleToView:self.phoneNumberField];
     self.phoneNumberField.delegate = self;
     self.phoneNumberField.accessibilityLabel = kLang(@"mobileNoField");
     self.phoneNumberField.accessibilityIdentifier = @"pp.auth.phoneField";
     [self.phoneNumberField addTarget:self action:@selector(handlePhoneFieldChanged:) forControlEvents:UIControlEventEditingChanged];
     // Keep international number entry physical order stable across languages.
-    self.phoneStack = [[UIStackView alloc] initWithArrangedSubviews:@[self.countryCodePickerBtn, self.phoneNumberField]];
+    UIView *divider = [UIView new];
+    divider.backgroundColor = UIColor.separatorColor;
+    [divider.widthAnchor constraintEqualToConstant:1.0].active = YES;
+    [divider.heightAnchor constraintEqualToConstant:26.0].active = YES;
+    self.phoneStack = [[UIStackView alloc] initWithArrangedSubviews:@[self.countryCodePickerBtn, divider, self.phoneNumberField]];
     self.phoneStack.axis = UILayoutConstraintAxisHorizontal;
-    self.phoneStack.spacing = PPSpaceXS;
+    self.phoneStack.alignment = UIStackViewAlignmentCenter;
     self.phoneStack.layoutMarginsRelativeArrangement = YES;
-    self.phoneStack.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(PPSpaceXS, PPSpaceXS, PPSpaceXS, PPSpaceXS);
-    self.phoneStack.backgroundColor = UIColor.ppSurfaceElevated;
-    self.phoneStack.layer.cornerRadius = PPCornerMedium;
+    self.phoneStack.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(0, 0, 0, PPSpaceSM);
+    self.phoneStack.layer.cornerRadius = PPCorner16;
     self.phoneStack.layer.cornerCurve = kCACornerCurveContinuous;
-    self.phoneStack.distribution = UIStackViewDistributionFill;
     self.phoneStack.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
-    
-    // Continue Button
-    self.continuePhoneButton = [PPButtonHelper pp_buttonWithTitle:kLang(@"Continue with Mobile") font:[GM boldFontWithSize:17] textColor:[AppForgroundColr colorWithAlphaComponent:1.0] corners:18 imageName:@"" target:self config:glassConfig btnSize:56 action:@selector(handlePhoneSignIn)];
-    [PPAuthScaffoldView applyPrimaryButtonStyleToButton:self.continuePhoneButton enabled:NO loading:NO];
-    [self setContinuePhoneButtonTitle:kLang(@"Continue with Mobile")];
+    [self.phoneStack.heightAnchor constraintGreaterThanOrEqualToConstant:59.0].active = YES;
+    [self.phoneNumberField setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    NSLayoutConstraint *usableWidth = [self.phoneNumberField.widthAnchor constraintGreaterThanOrEqualToConstant:100];
+    usableWidth.priority = 999;
+    usableWidth.active = YES;
+
+    self.continuePhoneButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.continuePhoneButton.accessibilityIdentifier = @"pp.auth.sendCode";
+    [self.continuePhoneButton.heightAnchor constraintGreaterThanOrEqualToConstant:54.0].active = YES;
+    [self.continuePhoneButton addTarget:self action:@selector(handlePhoneSignIn) forControlEvents:UIControlEventTouchUpInside];
     [PPAuthScaffoldView addPressMotionToControl:self.continuePhoneButton];
 
-    UILabel *phoneSectionTitleLabel = [[UILabel alloc] init];
-    phoneSectionTitleLabel.text = kLang(@"login_with_phone");
-    phoneSectionTitleLabel.font = [PPAuthScaffoldView titleFontWithSize:18.0 textStyle:UIFontTextStyleHeadline];
-    phoneSectionTitleLabel.adjustsFontForContentSizeCategory = YES;
-    phoneSectionTitleLabel.textColor = UIColor.ppTextPrimary;
-    phoneSectionTitleLabel.textAlignment = NSTextAlignmentNatural;
-    phoneSectionTitleLabel.numberOfLines = 0;
-    phoneSectionTitleLabel.accessibilityTraits |= UIAccessibilityTraitHeader;
-
+    UILabel *phoneSectionTitleLabel = [PPAuthScaffoldView onboardingLabel:kLang(@"auth_step_mobile_number") size:17 bold:YES];
     self.phoneLiveLabel = [[UILabel alloc] init];
     self.phoneLiveLabel.font = PPAuthScaledFont([GM MidFontWithSize:13.5] ?: [UIFont systemFontOfSize:13.5 weight:UIFontWeightMedium], UIFontTextStyleFootnote);
     self.phoneLiveLabel.adjustsFontForContentSizeCategory = YES;
     self.phoneLiveLabel.textColor = UIColor.secondaryLabelColor;
     self.phoneLiveLabel.numberOfLines = 0;
-    self.phoneLiveLabel.textAlignment = NSTextAlignmentNatural;
+    self.phoneLiveLabel.textAlignment = [Language alignmentForCurrentLanguage];
 
     UIStackView *phoneSectionStack = [[UIStackView alloc] initWithArrangedSubviews:@[phoneSectionTitleLabel, self.phoneStack, self.phoneLiveLabel, self.continuePhoneButton]];
     phoneSectionStack.axis = UILayoutConstraintAxisVertical;
-    phoneSectionStack.spacing = 12;
+    phoneSectionStack.spacing = PPSpaceMD;
+    [phoneSectionStack setCustomSpacing:PPSpaceSM afterView:phoneSectionTitleLabel];
+    [phoneSectionStack setCustomSpacing:18.0 afterView:self.phoneStack];
     [phoneSectionStack setCustomSpacing:18.0 afterView:self.phoneLiveLabel];
     phoneSectionStack.translatesAutoresizingMaskIntoConstraints = NO;
 
     self.phoneSectionCard = [[UIView alloc] initWithFrame:CGRectZero];
     self.phoneSectionCard.translatesAutoresizingMaskIntoConstraints = NO;
     self.phoneSectionCard.backgroundColor = UIColor.clearColor;
-    self.phoneSectionCard.layer.borderWidth = 0.0;
-    self.phoneSectionCard.layer.shadowOpacity = 0.0;
     [self.phoneSectionCard addSubview:phoneSectionStack];
     [self.containerStack addArrangedSubview:self.phoneSectionCard];
 
@@ -672,23 +489,24 @@ static inline void PPDispatchMain(void (^block)(void)) {
 
     UIView *leadingLine = [[UIView alloc] init];
     leadingLine.translatesAutoresizingMaskIntoConstraints = NO;
-    leadingLine.backgroundColor = [[UIColor separatorColor] colorWithAlphaComponent:0.72];
+    leadingLine.backgroundColor = UIColor.ppSurfaceBorder;
 
     UIView *trailingLine = [[UIView alloc] init];
     trailingLine.translatesAutoresizingMaskIntoConstraints = NO;
-    trailingLine.backgroundColor = [[UIColor separatorColor] colorWithAlphaComponent:0.72];
+    trailingLine.backgroundColor = UIColor.ppSurfaceBorder;
 
     UILabel *separatorLabel = [[UILabel alloc] init];
     separatorLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    separatorLabel.text = kLang(@"auth_alt_methods_title");
-    separatorLabel.font = [GM MidFontWithSize:13];
+    separatorLabel.text = kLang(@"auth_onboard_or");
+    separatorLabel.font = PPAuthScaledFont([GM MidFontWithSize:15], UIFontTextStyleFootnote);
+    separatorLabel.adjustsFontForContentSizeCategory = YES;
     separatorLabel.textColor = UIColor.secondaryLabelColor;
     separatorLabel.textAlignment = NSTextAlignmentCenter;
 
     [separatorContainer addSubview:leadingLine];
     [separatorContainer addSubview:separatorLabel];
     [separatorContainer addSubview:trailingLine];
-    [separatorContainer.heightAnchor constraintEqualToConstant:20].active = YES;
+    [separatorContainer.heightAnchor constraintGreaterThanOrEqualToAnchor:separatorLabel.heightAnchor].active = YES;
 
     [NSLayoutConstraint activateConstraints:@[
         [separatorLabel.centerXAnchor constraintEqualToAnchor:separatorContainer.centerXAnchor],
@@ -736,8 +554,6 @@ static inline void PPDispatchMain(void (^block)(void)) {
     self.socialSectionCard = [[UIView alloc] initWithFrame:CGRectZero];
     self.socialSectionCard.translatesAutoresizingMaskIntoConstraints = NO;
     self.socialSectionCard.backgroundColor = UIColor.clearColor;
-    self.socialSectionCard.layer.borderWidth = 0.0;
-    self.socialSectionCard.layer.shadowOpacity = 0.0;
     [self.socialSectionCard addSubview:socialSectionStack];
     [self.containerStack addArrangedSubview:self.socialSectionCard];
 
@@ -750,25 +566,19 @@ static inline void PPDispatchMain(void (^block)(void)) {
 }
 
 
-- (void)setupCloseButton {
-    if (self.presentationStyle == PPUserSigningPresentationStyleSheet) {
-        self.closeButton = nil;
-    }
-}
-
 #pragma mark - UI Factory Methods
 
-- (UITextField *)createGlassTextField {
+- (UITextField *)createPhoneTextField {
     UITextField *textField = [[UITextField alloc] init];
     textField.translatesAutoresizingMaskIntoConstraints = NO;
     textField.font = PPAuthScaledFont([GM boldFontWithSize:18.0] ?: [UIFont systemFontOfSize:18.0 weight:UIFontWeightSemibold], UIFontTextStyleHeadline);
     textField.adjustsFontForContentSizeCategory = YES;
     textField.textColor = [UIColor labelColor];
-    [PPAuthScaffoldView applyInputStyleToView:textField];
+    textField.backgroundColor = UIColor.clearColor;
     textField.keyboardType = UIKeyboardTypeASCIICapableNumberPad;
     textField.textAlignment = NSTextAlignmentLeft;
     textField.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
-    textField.tintColor = AppPrimaryClr;
+    textField.tintColor = [PPAuthScaffoldView onboardingTint];
     UIView *paddingView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 16, 20)];
     textField.leftView = paddingView;
     textField.leftViewMode = UITextFieldViewModeAlways;
@@ -783,7 +593,7 @@ static inline void PPDispatchMain(void (^block)(void)) {
     button.translatesAutoresizingMaskIntoConstraints = NO;
     
     UIButtonConfiguration *config = [UIButtonConfiguration filledButtonConfiguration];
-    UIImage *iconImage = [UIImage imageNamed:iconName];
+    UIImage *iconImage = isPrimary ? nil : [UIImage imageNamed:iconName];
     if (iconImage) {
         CGFloat maxDimension = 20.0;
         if (MAX(iconImage.size.width, iconImage.size.height) > maxDimension) {
@@ -808,20 +618,19 @@ static inline void PPDispatchMain(void (^block)(void)) {
     config.imagePlacement = NSDirectionalRectEdgeLeading;
     config.imagePadding = 12;
     config.title = title;
-    config.baseForegroundColor = isPrimary ? UIColor.whiteColor : [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *trait) {
-        return trait.userInterfaceStyle == UIUserInterfaceStyleDark ? UIColor.whiteColor : AppPrimaryTextClr;
-    }];
-    config.background.backgroundColor = isPrimary ? UIColor.blackColor : [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *trait) {
-        return trait.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor colorWithWhite:0.20 alpha:1.0] : UIColor.whiteColor;
-    }];
+    config.titleLineBreakMode = NSLineBreakByWordWrapping;
+    config.titleAlignment = UIButtonConfigurationTitleAlignmentCenter;
+    config.baseForegroundColor = isPrimary ? UIColor.systemBackgroundColor : UIColor.ppTextPrimary;
+    config.baseBackgroundColor = isPrimary ? UIColor.labelColor : UIColor.secondarySystemGroupedBackgroundColor;
+    config.background.backgroundColor = config.baseBackgroundColor;
     config.background.cornerRadius = 14;
     config.cornerStyle = UIButtonConfigurationCornerStyleFixed;
     config.background.strokeColor = isPrimary ? UIColor.clearColor : UIColor.separatorColor;
     config.background.strokeWidth = isPrimary ? 0.0 : 1.0;
-    config.contentInsets = NSDirectionalEdgeInsetsMake(16, 16, 16, 16);
+    config.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceMD, PPSpaceBase, PPSpaceMD, PPSpaceBase);
     config.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey,id> * _Nonnull(NSDictionary<NSAttributedStringKey,id> * _Nonnull incoming) {
         NSMutableDictionary *attrs = incoming.mutableCopy ?: [NSMutableDictionary dictionary];
-        attrs[NSFontAttributeName] = [GM boldFontWithSize:16];
+        attrs[NSFontAttributeName] = [PPAuthScaffoldView titleFontWithSize:17 textStyle:UIFontTextStyleHeadline];
         return attrs;
     };
     
@@ -829,12 +638,9 @@ static inline void PPDispatchMain(void (^block)(void)) {
     button.configuration = config;
     button.layer.cornerRadius = 14.0;
     button.layer.masksToBounds = NO;
-    [button pp_setShadowColor:[UIColor blackColor]];
-    button.layer.shadowOpacity = 0.0;
-    button.layer.shadowRadius = 18.0;
-    button.layer.shadowOffset = CGSizeMake(0.0, 10.0);
     [PPAuthScaffoldView addPressMotionToControl:button];
-    [button.heightAnchor constraintGreaterThanOrEqualToConstant:52].active = YES;
+    button.titleLabel.adjustsFontForContentSizeCategory = YES;
+    [button.heightAnchor constraintGreaterThanOrEqualToConstant:PPButtonHeightLG].active = YES;
     
     return button;
 }
@@ -844,63 +650,36 @@ static inline void PPDispatchMain(void (^block)(void)) {
 - (void)setupConstraints {
     UILayoutGuide *contentGuide = self.scrollView.contentLayoutGuide;
     UILayoutGuide *frameGuide = self.scrollView.frameLayoutGuide;
-    NSLayoutConstraint *stackLeading = [self.containerStack.leadingAnchor constraintEqualToAnchor:frameGuide.leadingAnchor constant:24.0];
-    NSLayoutConstraint *stackTrailing = [self.containerStack.trailingAnchor constraintEqualToAnchor:frameGuide.trailingAnchor constant:-24.0];
-    stackLeading.priority = UILayoutPriorityDefaultHigh;
-    stackTrailing.priority = UILayoutPriorityDefaultHigh;
-
+    NSLayoutConstraint *preferred = [self.containerStack.widthAnchor constraintEqualToAnchor:frameGuide.widthAnchor constant:-2 * PPSpaceXL];
+    preferred.priority = 999;
     [NSLayoutConstraint activateConstraints:@[
-        [self.scrollView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:8.0],
-        [self.scrollView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [self.scrollView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [self.scrollView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],
-
-        [self.containerStack.topAnchor constraintEqualToAnchor:contentGuide.topAnchor constant:16.0],
-        [self.containerStack.bottomAnchor constraintEqualToAnchor:contentGuide.bottomAnchor constant:-24.0],
-        stackLeading,
-        stackTrailing,
+        [self.scrollView.topAnchor constraintEqualToAnchor:(self.onboardingTopBar ? self.onboardingTopBar.bottomAnchor : self.view.safeAreaLayoutGuide.topAnchor)],
+        [self.scrollView.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
+        [self.scrollView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
+        [self.scrollView.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor],
+        [self.containerStack.topAnchor constraintEqualToAnchor:contentGuide.topAnchor constant:PPSpaceMD],
+        [self.containerStack.bottomAnchor constraintEqualToAnchor:contentGuide.bottomAnchor constant:-PPSpaceXL],
         [self.containerStack.centerXAnchor constraintEqualToAnchor:frameGuide.centerXAnchor],
-        [self.containerStack.widthAnchor constraintLessThanOrEqualToConstant:680.0]
+        [contentGuide.widthAnchor constraintEqualToAnchor:frameGuide.widthAnchor],
+        [self.containerStack.widthAnchor constraintLessThanOrEqualToConstant:480.0],
+        preferred
     ]];
 }
 
 #pragma mark - Keyboard Handling
 
 - (void)keyboardWillShow:(NSNotification *)notification {
-    if (self.isKeyboardVisible) return;
-    
-    NSDictionary *userInfo = notification.userInfo;
-    CGRect keyboardFrame = [userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
-    NSTimeInterval duration = [userInfo[UIKeyboardAnimationDurationUserInfoKey] doubleValue];
-    
-    [UIView animateWithDuration:duration animations:^{
-        UIEdgeInsets contentInset = self.scrollView.contentInset;
-        CGRect keyboardInView = [self.view convertRect:keyboardFrame fromView:nil];
-        CGFloat overlap = CGRectGetHeight(CGRectIntersection(self.view.bounds, keyboardInView));
-        contentInset.bottom = MAX(0.0, overlap - self.view.safeAreaInsets.bottom);
-        self.scrollView.contentInset = contentInset;
-        self.scrollView.scrollIndicatorInsets = contentInset;
-    }];
-    
+    if (self.isKeyboardVisible || !self.phoneNumberField.isFirstResponder) return;
     self.isKeyboardVisible = YES;
-    
-
+    [self pp_updateEntryLayout];
+    [self.scrollView setContentOffset:CGPointZero animated:NO];
     [self lockSheetDetentForKeyboard];
 }
 
 - (void)keyboardWillHide:(NSNotification *)notification {
     if (!self.isKeyboardVisible) return;
-    
-    NSDictionary *userInfo = notification.userInfo;
-    NSTimeInterval duration = [userInfo[UIKeyboardAnimationDurationUserInfoKey] doubleValue];
-    
-    [UIView animateWithDuration:duration animations:^{
-        self.scrollView.contentInset = UIEdgeInsetsZero;
-        self.scrollView.scrollIndicatorInsets = UIEdgeInsetsZero;
-    }];
-    
     self.isKeyboardVisible = NO;
-
+    [self pp_updateEntryLayout];
     [self unlockSheetDetentAfterKeyboard];
 }
 
@@ -1196,28 +975,17 @@ static inline void PPDispatchMain(void (^block)(void)) {
     }
     NSString *flag = PPSafeString(self.autoDetectedCountry.flag);
     NSString *displayTitle = flag.length > 0 ? [NSString stringWithFormat:@"%@ %@", flag, safePhoneCode] : safePhoneCode;
-    UIFont *pickerFont = PPAuthScaledFont([GM boldFontWithSize:17.0] ?: [UIFont systemFontOfSize:17.0 weight:UIFontWeightBold], UIFontTextStyleHeadline);
-    if (@available(iOS 15.0, *)) {
-        UIButtonConfiguration *config = self.countryCodePickerBtn.configuration ?: [UIButtonConfiguration plainButtonConfiguration];
-        NSMutableAttributedString *title =
-        [[NSMutableAttributedString alloc] initWithString:displayTitle
-                                                attributes:@{
-            NSFontAttributeName: pickerFont,
-            NSForegroundColorAttributeName: AppPrimaryClr
-        }];
-        config.attributedTitle = title;
-        config.baseForegroundColor = AppPrimaryClr;
-        UIImageSymbolConfiguration *chevronConfig =
-        [UIImageSymbolConfiguration configurationWithPointSize:11.0 weight:UIImageSymbolWeightBold];
-        config.image = [UIImage systemImageNamed:@"chevron.down" withConfiguration:chevronConfig];
-        config.imagePlacement = NSDirectionalRectEdgeTrailing;
-        config.imagePadding = 5.0;
-        self.countryCodePickerBtn.configuration = config;
-    } else {
-        [self.countryCodePickerBtn setTitle:displayTitle forState:UIControlStateNormal];
-        [self.countryCodePickerBtn setTitleColor:AppPrimaryClr forState:UIControlStateNormal];
-        self.countryCodePickerBtn.titleLabel.font = pickerFont;
-    }
+    UIButtonConfiguration *config = [UIButtonConfiguration plainButtonConfiguration];
+    config.attributedTitle = [[NSAttributedString alloc] initWithString:[NSString stringWithFormat:@"\u2066%@\u2069", displayTitle]
+        attributes:@{NSFontAttributeName: [[UIFontMetrics metricsForTextStyle:UIFontTextStyleHeadline] scaledFontForFont:[GM boldFontWithSize:17] maximumPointSize:23],
+                     NSForegroundColorAttributeName: UIColor.ppTextPrimary}];
+    config.image = [UIImage systemImageNamed:@"chevron.down" withConfiguration:
+        [UIImageSymbolConfiguration configurationWithPointSize:11 weight:UIImageSymbolWeightSemibold]];
+    config.imagePlacement = NSDirectionalRectEdgeTrailing;
+    config.imagePadding = PPSpaceMD;
+    config.contentInsets = NSDirectionalEdgeInsetsMake(PPSpaceSM, PPSpaceBase, PPSpaceSM, PPSpaceMD);
+    config.baseForegroundColor = UIColor.secondaryLabelColor;
+    self.countryCodePickerBtn.configuration = config;
 
     NSString *countryName = PPSafeString(self.autoDetectedCountry.country);
     self.countryCodePickerBtn.accessibilityLabel = countryName.length > 0
@@ -1390,42 +1158,21 @@ static inline void PPDispatchMain(void (^block)(void)) {
     self.phoneInputIsTooLong = tooLong;
 
     BOOL showErrorChrome = self.phoneInputHasInvalidCharacters || tooLong;
-    [PPAuthScaffoldView applyValidationStyleToInputView:self.phoneNumberField
-                                                focused:self.phoneNumberField.isFirstResponder
-                                                isError:showErrorChrome];
-
-    if (!hasText && digits.length == 0) {
-        self.phoneLiveLabel.text = kLang(@"auth_phone_live_hint");
-        self.phoneLiveLabel.textColor = UIColor.secondaryLabelColor;
-        return;
-    }
+    BOOL focused = self.phoneNumberField.isFirstResponder;
+    self.phoneStack.backgroundColor = focused ? UIColor.systemBackgroundColor : UIColor.secondarySystemBackgroundColor;
+    self.phoneStack.layer.borderWidth = showErrorChrome || focused ? 1.65 : (UIAccessibilityDarkerSystemColorsEnabled() ? 1 : 0);
+    [self.phoneStack pp_setBorderColor:showErrorChrome ? UIColor.systemRedColor : (focused ? [PPAuthScaffoldView onboardingTint] : UIColor.separatorColor)];
+    BOOL incomplete = hasText && digits.length < minDigits;
+    self.phoneLiveLabel.hidden = !showErrorChrome && !incomplete;
 
     if (self.phoneInputHasInvalidCharacters) {
         self.phoneLiveLabel.text = kLang(@"auth_phone_digits_only");
-        self.phoneLiveLabel.textColor = UIColor.systemRedColor;
-        return;
-    }
-
-    if (tooLong) {
+    } else if (tooLong) {
         self.phoneLiveLabel.text = kLang(@"auth_phone_error_too_long");
-        self.phoneLiveLabel.textColor = UIColor.systemRedColor;
-        return;
+    } else {
+        self.phoneLiveLabel.text = incomplete ? kLang(@"auth_onboard_length") : nil;
     }
-
-    if (digits.length == 0) {
-        self.phoneLiveLabel.text = kLang(@"auth_phone_live_hint");
-        self.phoneLiveLabel.textColor = UIColor.secondaryLabelColor;
-        return;
-    }
-
-    NSString *preview = [NSString stringWithFormat:@"%@%@", countryCode ?: @"", digits];
-    BOOL isReady = (digits.length >= minDigits);
-    self.phoneLiveLabel.text = isReady
-        ? [NSString stringWithFormat:@"✓ %@", [NSString stringWithFormat:kLang(@"auth_phone_live_ready"), preview]]
-        : [NSString stringWithFormat:kLang(@"auth_phone_live_ready"), preview];
-    self.phoneLiveLabel.textColor = isReady
-        ? (AppPrimaryClr ?: UIColor.labelColor)
-        : UIColor.secondaryLabelColor;
+    self.phoneLiveLabel.textColor = showErrorChrome ? UIColor.systemRedColor : [PPAuthScaffoldView onboardingTint];
 }
 
 - (void)pp_lockCountryCodePicker {
@@ -1579,27 +1326,6 @@ static inline void PPDispatchMain(void (^block)(void)) {
     return digits;
 }
 
-- (void)setContinuePhoneButtonTitle:(NSString *)title {
-    if (@available(iOS 15.0, *)) {
-        UIButtonConfiguration *config = self.continuePhoneButton.configuration;
-        UIColor *titleColor = UIColor.whiteColor;
-        if (self.continuePhoneButton && !self.continuePhoneButton.enabled) {
-            titleColor = UIColor.secondaryLabelColor;
-        }
-        NSDictionary *attributes = @{
-            NSFontAttributeName: PPAuthScaledFont([GM boldFontWithSize:17.0] ?: [UIFont systemFontOfSize:17.0 weight:UIFontWeightBold], UIFontTextStyleHeadline),
-            NSForegroundColorAttributeName: titleColor
-        };
-        config.attributedTitle = [[NSAttributedString alloc] initWithString:title attributes:attributes];
-        config.baseForegroundColor = titleColor;
-        self.continuePhoneButton.configuration = config;
-    } else {
-        [self.continuePhoneButton setTitle:title forState:UIControlStateNormal];
-        [self.continuePhoneButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-        self.continuePhoneButton.titleLabel.font = [GM boldFontWithSize:17];
-    }
-}
-
 - (void)updateContinuePhoneButtonState {
     BOOL onCooldown = self.phoneCooldownRemaining > 0;
     BOOL isAuthLocked = self.isAuthenticating;
@@ -1625,19 +1351,9 @@ static inline void PPDispatchMain(void (^block)(void)) {
 
     BOOL hasValidPhone = (digits.length >= minDigits && !tooLong && !hasInvalidCharacters);
     BOOL enabled = !onCooldown && !isAuthLocked && hasValidPhone;
-    self.continuePhoneButton.enabled = enabled;
-    [PPAuthScaffoldView applyPrimaryButtonStyleToButton:self.continuePhoneButton enabled:enabled loading:self.isAuthenticating];
-    
-    if (onCooldown) {
-        [self setContinuePhoneButtonTitle:[NSString stringWithFormat:@"%@ (%lds)", kLang(@"Continue with Mobile"), (long)self.phoneCooldownRemaining]];
-    } else {
-        [self setContinuePhoneButtonTitle:kLang(@"Continue with Mobile")];
-    }
-
-    if (!PPIOS26()) {
-        [self pp_applyBelowIOS26PhoneFallbackChrome];
-    }
-
+    NSString *title = kLang(@"auth_onboard_send");
+    if (onCooldown) title = [NSString stringWithFormat:kLang(@"auth_onboard_cooldown"), title, (long)self.phoneCooldownRemaining];
+    [PPAuthScaffoldView styleOnboardingAction:self.continuePhoneButton title:title enabled:enabled loading:self.isRequestingPhoneVerification];
     [self refreshPhoneLiveState];
 }
 
@@ -2245,7 +1961,6 @@ static inline void PPDispatchMain(void (^block)(void)) {
         });
     };
 
-    [self.stepIndicatorView updateCurrentStepIndex:1 completedStepIndex:0 animated:YES];
     vc.modalPresentationStyle = UIModalPresentationFullScreen;
     if (self.navigationController) {
         PPAuthDebugLog(@"[Auth][OTP] Pushing verification controller");
@@ -2592,7 +2307,6 @@ static inline void PPDispatchMain(void (^block)(void)) {
                 [self pp_completeSuccessfulSignInWithUser:userModel context:@"profile-complete"];
             };
 
-            [self.stepIndicatorView updateCurrentStepIndex:2 completedStepIndex:1 animated:YES];
             vc.modalPresentationStyle = UIModalPresentationFullScreen;
 
             UINavigationController *targetNav = self.navigationController;
@@ -2884,22 +2598,12 @@ static inline void PPDispatchMain(void (^block)(void)) {
 
 #pragma mark - Utility Methods
 
-- (void)startAmbientGlowAnimationsIfNeeded {
-    if (self.didStartAmbientGlowAnimation) {
-        return;
-    }
-    self.didStartAmbientGlowAnimation = YES;
-
-    self.backgroundTopGlowView.transform = CGAffineTransformIdentity;
-    self.backgroundBottomGlowView.transform = CGAffineTransformIdentity;
-}
-
 - (void)pp_animateEntranceIfNeeded {
     if (self.didAnimateEntrance) return;
     self.didAnimateEntrance = YES;
 
     [PPAuthScaffoldView animateEntranceForViews:@[
-        self.stepIndicatorView,
+        self.headerStack,
         self.phoneSectionCard,
         self.separatorView,
         self.socialSectionCard
@@ -2908,18 +2612,12 @@ static inline void PPDispatchMain(void (^block)(void)) {
 
 - (void)textFieldDidBeginEditing:(UITextField *)textField {
     if (textField == self.phoneNumberField) {
-        [PPAuthScaffoldView applyValidationStyleToInputView:textField
-                                                    focused:YES
-                                                    isError:(self.phoneInputIsTooLong || self.phoneInputHasInvalidCharacters)];
+        [self refreshPhoneLiveState];
     }
 }
 
 - (void)textFieldDidEndEditing:(UITextField *)textField {
-    if (textField == self.phoneNumberField) {
-        [PPAuthScaffoldView applyValidationStyleToInputView:textField
-                                                    focused:NO
-                                                    isError:(self.phoneInputIsTooLong || self.phoneInputHasInvalidCharacters)];
-    }
+    if (textField == self.phoneNumberField) [self refreshPhoneLiveState];
 }
 
 - (BOOL)textFieldShouldReturn:(UITextField *)textField {
@@ -2981,6 +2679,7 @@ static inline void PPDispatchMain(void (^block)(void)) {
     self.countryCodePickerBtn.enabled = enabled;
     self.countryCodePickerBtn.userInteractionEnabled = enabled;
     self.closeButton.enabled = enabled;
+    self.otherMethodsButton.enabled = enabled;
     
     CGFloat alpha = enabled ? 1.0 : 0.6;
     self.appleSignInButton.alpha = alpha;
