@@ -3415,6 +3415,7 @@ private extension HomeHeroPetArt {
 
 enum HomeCategoryRailStyle {
     case portraits
+    case circularPortraits
     case guestUnderline
     case guestPortraits
     case spotlight
@@ -3599,7 +3600,7 @@ struct HomeCategoriesStripView: View {
             categories.contains { HomeModelAdapter.mainKindID($0.raw) == id } ? id : nil
         }
         return HStack(alignment: embeddedInGuestHero ? .bottom : .top,
-                      spacing: embeddedInGuestHero ? GuestTabs.spacing : PPSpace.sm) {
+                      spacing: style == .guestUnderline ? GuestTabs.spacing : PPSpace.sm) {
             categoryCell(nil, title: HomeModelAdapter.localized("All", fallback: "All"),
                          art: .allCategoriesPortrait, isSelected: selected == nil, guestTabs: guestTabs)
                 .id("cat-strip-all")
@@ -3611,7 +3612,7 @@ struct HomeCategoriesStripView: View {
                     .id("cat-strip-\(category.id)")
             }
         }
-        .padding(.vertical, embeddedInGuestHero ? 0 : PPSpace.xs)
+        .padding(.vertical, style == .guestUnderline ? 0 : PPSpace.xs)
     }
 
     private func guestTabLabel(_ title: String, tabs: GuestTabs, isSelected: Bool, ink: Color) -> some View {
@@ -3717,53 +3718,6 @@ struct HomeCategoriesStripView: View {
         .animation(motionIsDisabled ? nil : .easeOut(duration: 0.22), value: isSelected)
     }
 
-    // Guest portraits keep the same footprint in every selection and loading state.
-    private func guestPortraitLabel(
-        _ category: HomeCategoryModel?, title: String, art: HomeHeroPetArt?, isSelected: Bool
-    ) -> some View {
-        let side = min(46, max(38, viewportWidth * 0.115))
-        let ink = isSelected ? selectionInk : captionInk
-        let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
-        return VStack(spacing: PPSpace.xxs) {
-            Group {
-                if let category {
-                    categoryArtwork(category, art: art, side: side, isSelected: isSelected)
-                } else {
-                    Image(systemName: "pawprint.fill")
-                        .resizable()
-                        .scaledToFit()
-                        .foregroundStyle(ink)
-                        .frame(width: side * 0.44, height: side * 0.44)
-                }
-            }
-            .frame(width: side, height: side)
-            .background {
-                shape.fill(isSelected ? Color.ppAccentText.opacity(0.12) : (art?.railBackdrop ?? Color(hex: 0xEDEAED)))
-            }
-            .clipShape(shape)
-            .overlay {
-                shape.strokeBorder(isSelected ? selectionInk : .clear, lineWidth: contrast == .increased ? 3 : 1.5)
-            }
-            .accessibilityHidden(true)
-            ZStack {
-                Text(verbatim: title).font(captionFont(selected: true)).hidden()
-                Text(verbatim: title)
-                    .font(captionFont(selected: isSelected))
-                    .foregroundStyle(ink)
-            }
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, PPSpace.xs)
-        .padding(.vertical, PPSpace.xs)
-        .frame(minWidth: HomeVisualTokens.minimumTouchTarget, minHeight: HomeVisualTokens.minimumTouchTarget)
-        .background {
-            shape.fill(isSelected ? Color.ppAccentText.opacity(0.07) : .clear)
-        }
-        .contentShape(Rectangle())
-        .animation(selectionAnimation, value: isSelected)
-    }
-
     private func categoryCell(
         _ category: HomeCategoryModel?, title: String, art: HomeHeroPetArt?, isSelected: Bool,
         guestTabs: GuestTabs?
@@ -3774,8 +3728,6 @@ struct HomeCategoriesStripView: View {
             if let guestTabs {
                 guestTabLabel(title, tabs: guestTabs, isSelected: isSelected,
                               ink: isSelected ? selectionInk : captionInk)
-            } else if style == .guestPortraits {
-                guestPortraitLabel(category, title: title, art: art, isSelected: isSelected)
             } else if style == .spotlight {
                 spotlightLabel(category, title: title, art: art, isSelected: isSelected)
             } else {
@@ -3822,11 +3774,21 @@ struct HomeCategoriesStripView: View {
         _ category: HomeCategoryModel?, art: HomeHeroPetArt?, isSelected: Bool, ink: Color
     ) -> some View {
         let side = portraitSide
+        let showsPaw = category == nil && (style == .circularPortraits || style == .guestPortraits)
         return Circle()
-            .fill(art?.railBackdrop ?? Color(hex: 0xEDEAED))
+            .fill(showsPaw ? Color.ppSecondarySurface : (art?.railBackdrop ?? Color(hex: 0xEDEAED)))
             .frame(width: side, height: side)
             .overlay(alignment: .bottom) {
-                categoryArtwork(category, art: art, side: side, isSelected: isSelected)
+                if showsPaw {
+                    Image(systemName: "pawprint.fill")
+                        .resizable()
+                        .scaledToFit()
+                        .foregroundStyle(ink)
+                        .frame(width: side * 0.46, height: side * 0.46)
+                        .frame(width: side, height: side)
+                } else {
+                    categoryArtwork(category, art: art, side: side, isSelected: isSelected)
+                }
             }
             .clipShape(Circle())
             .overlay {

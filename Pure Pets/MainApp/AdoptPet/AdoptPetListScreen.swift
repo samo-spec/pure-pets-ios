@@ -1254,77 +1254,93 @@ private struct AdoptPetLeadCard: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
+    private var trimmedDetails: String {
+        pet.details.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var verifiedOrganizationTitle: String? {
+        guard pet.organizationVerified else { return nil }
+        let name = pet.organizationName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? PPAdoptLang("community_verified_organization") : name
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Media Container with Floating Badges
+            // Full-bleed editorial portrait with real-data status overlays only
             ZStack(alignment: .top) {
                 AdoptPetMediaView(pet: pet)
-                    .frame(height: dynamicTypeSize.isAccessibilitySize ? 250 : 220)
+                    .frame(height: dynamicTypeSize.isAccessibilitySize ? 256 : 236)
                     .frame(maxWidth: .infinity)
 
-                // Top Floating Badges
-                HStack {
-                    // Availability Status Pill
+                HStack(alignment: .center, spacing: PPSpace.xs) {
                     if pet.visibility == 0 {
-                    HStack(spacing: 5) {
-                        Circle()
-                            .fill(Color.green)
-                            .frame(width: 7, height: 7)
-                        Text(PPAdoptLang("adopt_detail_available_now"))
-                            .font(AdoptFont.bold(12, relativeTo: .caption))
-                            .foregroundStyle(Color.ppTextPrimary)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(Color.ppBorder.opacity(0.8), lineWidth: 0.8)
-                    }
-
-                    }
-                    Spacer()
-
-                    // Decorative species mark, not an interactive favorite control
-                    Image(systemName: "pawprint.fill")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(Color.ppAdoptionInk)
-                        .accessibilityHidden(true)
-                        .frame(width: 36, height: 36)
-                        .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .strokeBorder(Color.ppBorder.opacity(0.8), lineWidth: 0.8)
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(Color.green)
+                                .frame(width: 7, height: 7)
+                                .accessibilityHidden(true)
+                            Text(PPAdoptLang("adopt_detail_available_now"))
+                                .font(AdoptFont.bold(12, relativeTo: .caption))
+                                .foregroundStyle(Color.ppTextPrimary)
+                                .lineLimit(1)
                         }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color.ppSurface.opacity(0.95), in: Capsule())
+                        .overlay {
+                            Capsule()
+                                .strokeBorder(Color.ppBorder.opacity(0.85), lineWidth: 0.75)
+                                .allowsHitTesting(false)
+                        }
+                    }
+
+                    Spacer(minLength: PPSpace.xs)
+
+                    if let orgTitle = verifiedOrganizationTitle {
+                        HStack(spacing: 4) {
+                            Image(systemName: "checkmark.seal.fill")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Color.green)
+                                .accessibilityHidden(true)
+                            Text(orgTitle)
+                                .font(AdoptFont.bold(11, relativeTo: .caption2))
+                                .foregroundStyle(Color.ppTextPrimary)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(Color.ppSurface.opacity(0.95), in: Capsule())
+                        .overlay {
+                            Capsule()
+                                .strokeBorder(Color.ppBorder.opacity(0.85), lineWidth: 0.75)
+                                .allowsHitTesting(false)
+                        }
+                    }
                 }
                 .padding(PPSpace.md)
             }
 
-            // Body Info
-            VStack(alignment: .leading, spacing: PPSpace.md) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(adoptPetTitle(pet))
-                            .font(AdoptFont.bold(28, relativeTo: .title))
-                            .foregroundStyle(Color.ppTextPrimary)
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+            // Structured editorial sheet
+            VStack(alignment: .leading, spacing: PPSpace.sm) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(adoptPetTitle(pet))
+                        .font(AdoptFont.bold(24, relativeTo: .title2))
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
 
-                        HStack(spacing: 4) {
-                            Image(systemName: "mappin.and.ellipse")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(Color.ppAdoptionInk)
+                    HStack(spacing: 5) {
+                        Image(systemName: "mappin.and.ellipse")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.ppAdoptionInk)
+                            .accessibilityHidden(true)
 
-                            Text(adoptPetSubtitle(pet))
-                                .font(AdoptFont.medium(14, relativeTo: .subheadline))
-                                .foregroundStyle(Color.ppTextSecondary)
-                                .lineLimit(1)
-                        }
+                        Text(adoptPetSubtitle(pet))
+                            .font(AdoptFont.medium(14, relativeTo: .subheadline))
+                            .foregroundStyle(Color.ppTextSecondary)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                     }
-
-                    Spacer()
                 }
 
-                // Facts Rail (Age, Gender, Kind)
                 let facts = adoptPetFacts(pet)
                 if !facts.isEmpty {
                     HStack(spacing: PPSpace.xs) {
@@ -1333,43 +1349,45 @@ private struct AdoptPetLeadCard: View {
                                 Image(systemName: fact.symbol)
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(Color.ppAdoptionInk)
+                                    .accessibilityHidden(true)
                                 Text(fact.title)
                                     .font(AdoptFont.medium(12, relativeTo: .caption))
                                     .foregroundStyle(Color.ppTextPrimary)
+                                    .lineLimit(1)
                             }
-                            .padding(.horizontal, 9)
+                            .padding(.horizontal, 10)
                             .padding(.vertical, 5)
-                            .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: PPCorner.small))
-                            .overlay { RoundedRectangle(cornerRadius: PPCorner.small).strokeBorder(Color.ppBorder, lineWidth: 0.75).allowsHitTesting(false) }
+                            .background(Color.ppAdoptionSoftSurface, in: Capsule())
+                            .overlay {
+                                if colorSchemeContrast == .increased {
+                                    Capsule()
+                                        .strokeBorder(Color.ppBorder, lineWidth: 1)
+                                        .allowsHitTesting(false)
+                                }
+                            }
                         }
                         Spacer(minLength: 0)
                     }
                 }
 
-                // Story Preview Snippet
-                if !pet.details.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Text(pet.details.trimmingCharacters(in: .whitespacesAndNewlines))
-                        .font(AdoptFont.regular(13, relativeTo: .footnote))
+                if !trimmedDetails.isEmpty {
+                    Text(trimmedDetails)
+                        .font(AdoptFont.regular(13.5, relativeTo: .footnote))
                         .foregroundStyle(Color.ppTextSecondary)
                         .lineLimit(2)
                         .lineSpacing(2)
                 }
 
-                // Action Bar
-                HStack(spacing: 6) {
-                    Text(PPAdoptLang("adopt_list_view_profile"))
-                        .font(AdoptFont.bold(14, relativeTo: .subheadline))
-                        .foregroundStyle(Color.white)
+                Rectangle()
+                    .fill(Color.ppSeparator.opacity(0.65))
+                    .frame(height: 0.75)
+                    .padding(.top, 2)
+                    .accessibilityHidden(true)
 
-                    Image(systemName: "chevron.forward")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Color.white)
-                }
-                .frame(maxWidth: .infinity)
-                .frame(minHeight: 48)
-                .background(Color.ppAdoptionPrimary, in: RoundedRectangle(cornerRadius: PPCorner.small, style: .continuous))
+                leadFooterBar
             }
-            .padding(PPSpace.lg)
+            .padding(.horizontal, PPSpace.base)
+            .padding(.vertical, PPSpace.md)
         }
         .background(Color.ppSurface)
         .clipShape(RoundedRectangle(cornerRadius: PPCorner.hero, style: .continuous))
@@ -1378,15 +1396,64 @@ private struct AdoptPetLeadCard: View {
                 .strokeBorder(
                     colorSchemeContrast == .increased
                         ? Color.ppTextPrimary.opacity(0.6)
-                        : Color.ppBorder.opacity(0.78),
+                        : Color.ppBorder.opacity(0.75),
                     lineWidth: colorSchemeContrast == .increased ? 1.5 : 0.8
                 )
         }
         .shadow(
-            color: Color.black.opacity(colorScheme == .dark ? 0.22 : 0.06),
-            radius: 6,
-            y: 2
+            color: Color.black.opacity(colorScheme == .dark ? 0.22 : 0.05),
+            radius: 10,
+            y: 3
         )
+    }
+
+    @ViewBuilder
+    private var leadFooterBar: some View {
+        let ownerLabel: String = {
+            let org = pet.organizationName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !org.isEmpty { return org }
+            let owner = pet.ownerDisplayName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !owner.isEmpty { return owner }
+            return PPAdoptLang("adopt_detail_eyebrow")
+        }()
+
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: PPSpace.xs) {
+                Text(ownerLabel)
+                    .font(AdoptFont.medium(13, relativeTo: .caption))
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .lineLimit(1)
+                leadProfilePill
+                    .frame(maxWidth: .infinity)
+            }
+        } else {
+            HStack(spacing: PPSpace.sm) {
+                Text(ownerLabel)
+                    .font(AdoptFont.medium(13, relativeTo: .caption))
+                    .foregroundStyle(Color.ppTextSecondary)
+                    .lineLimit(1)
+
+                Spacer(minLength: PPSpace.xs)
+
+                leadProfilePill
+            }
+        }
+    }
+
+    private var leadProfilePill: some View {
+        HStack(spacing: 5) {
+            Text(PPAdoptLang("adopt_list_view_profile"))
+                .font(AdoptFont.bold(13.5, relativeTo: .subheadline))
+                .foregroundStyle(Color.white)
+
+            Image(systemName: "chevron.forward")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(Color.white)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, PPSpace.md)
+        .frame(minHeight: 38)
+        .background(Color.ppAdoptionPrimary, in: Capsule())
     }
 }
 
@@ -1405,71 +1472,99 @@ private struct AdoptPetCompanionCard: View {
     var body: some View {
         Group {
             if isCompact {
-                VStack(alignment: .leading, spacing: PPSpace.sm) {
-                    AdoptPetMediaView(pet: pet)
-                        .aspectRatio(1, contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                VStack(alignment: .leading, spacing: 0) {
+                    // Full-bleed square portrait maximizes pet face clarity in 2-up grid
+                    ZStack(alignment: .topLeading) {
+                        AdoptPetMediaView(pet: pet)
+                            .aspectRatio(1, contentMode: .fill)
+                            .frame(maxWidth: .infinity)
+                            .clipped()
 
-                    Text(adoptPetTitle(pet))
-                        .font(AdoptFont.bold(18, relativeTo: .headline))
-                        .foregroundStyle(Color.ppTextPrimary)
-                        .lineLimit(1)
-
-                    Text(adoptPetSubtitle(pet))
-                        .font(AdoptFont.medium(12, relativeTo: .caption))
-                        .foregroundStyle(Color.ppTextSecondary)
-                        .lineLimit(2, reservesSpace: true)
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        ForEach(["gender", "age"], id: \.self) { key in
-                            if let fact = adoptPetFacts(pet).first(where: { $0.id == key }) {
-                                Label(fact.title, systemImage: fact.symbol)
-                                    .foregroundStyle(Color.ppTextSecondary)
+                        if pet.visibility == 0 {
+                            HStack(spacing: 4) {
+                                Circle()
+                                    .fill(Color.green)
+                                    .frame(width: 6, height: 6)
+                                Text(PPAdoptLang("adopt_detail_available_now"))
+                                    .font(AdoptFont.bold(10.5, relativeTo: .caption2))
+                                    .foregroundStyle(Color.ppTextPrimary)
                                     .lineLimit(1)
-                            } else {
-                                Text(" ").accessibilityHidden(true)
                             }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.ppSurface.opacity(0.94), in: Capsule())
+                            .overlay {
+                                Capsule()
+                                    .strokeBorder(Color.ppBorder.opacity(0.75), lineWidth: 0.75)
+                                    .allowsHitTesting(false)
+                            }
+                            .padding(PPSpace.xs)
+                            .accessibilityHidden(true)
                         }
                     }
-                    .font(AdoptFont.medium(12, relativeTo: .caption))
 
-                    HStack(spacing: 4) {
-                        Text(PPAdoptLang("adopt_list_view_profile"))
-                            .font(AdoptFont.bold(13, relativeTo: .subheadline))
-                        Image(systemName: "chevron.forward")
-                            .font(.system(size: 10, weight: .semibold))
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .center, spacing: 4) {
+                            Text(adoptPetTitle(pet))
+                                .font(AdoptFont.bold(17, relativeTo: .headline))
+                                .foregroundStyle(Color.ppTextPrimary)
+                                .lineLimit(1)
+
+                            Spacer(minLength: 2)
+
+                            Image(systemName: "chevron.forward")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(Color.ppAdoptionInk)
+                                .accessibilityHidden(true)
+                        }
+
+                        Text(adoptPetSubtitle(pet))
+                            .font(AdoptFont.medium(12.5, relativeTo: .caption))
+                            .foregroundStyle(Color.ppTextSecondary)
+                            .lineLimit(2, reservesSpace: true)
+                            .multilineTextAlignment(.leading)
+
+                        compactFactsRow
                     }
-                    .foregroundStyle(Color.ppAdoptionInk)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(Color.ppAdoptionInk.opacity(0.35), lineWidth: 1)
-                    }
+                    .padding(.horizontal, PPSpace.sm)
+                    .padding(.vertical, PPSpace.sm)
                 }
-                .padding(PPSpace.sm)
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                // Vertical Card on iPad
+                // Adaptive Vertical Card on iPad
                 VStack(alignment: .leading, spacing: 0) {
-                    ZStack(alignment: .topTrailing) {
+                    ZStack(alignment: .topLeading) {
                         AdoptPetMediaView(pet: pet)
-                            .frame(height: 190)
+                            .frame(height: 196)
                             .frame(maxWidth: .infinity)
 
-                        // Top Heart
-                        Image(systemName: "pawprint.fill")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(Color.ppAdoptionInk)
-                            .accessibilityHidden(true)
-                            .frame(width: 32, height: 32)
-                            .background(Color.ppSurface, in: Circle())
+                        if pet.visibility == 0 {
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(Color.green)
+                                    .frame(width: 7, height: 7)
+                                    .accessibilityHidden(true)
+                                Text(PPAdoptLang("adopt_detail_available_now"))
+                                    .font(AdoptFont.bold(11.5, relativeTo: .caption2))
+                                    .foregroundStyle(Color.ppTextPrimary)
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(Color.ppSurface.opacity(0.95), in: Capsule())
+                            .overlay {
+                                Capsule()
+                                    .strokeBorder(Color.ppBorder.opacity(0.8), lineWidth: 0.75)
+                                    .allowsHitTesting(false)
+                            }
                             .padding(PPSpace.sm)
+                        }
                     }
 
                     VStack(alignment: .leading, spacing: PPSpace.sm) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(adoptPetTitle(pet))
-                                .font(AdoptFont.bold(18, relativeTo: .headline))
+                                .font(AdoptFont.bold(19, relativeTo: .headline))
                                 .foregroundStyle(Color.ppTextPrimary)
                                 .lineLimit(1)
 
@@ -1477,6 +1572,7 @@ private struct AdoptPetCompanionCard: View {
                                 Image(systemName: "mappin.and.ellipse")
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(Color.ppAdoptionInk)
+                                    .accessibilityHidden(true)
                                 Text(adoptPetSubtitle(pet))
                                     .font(AdoptFont.medium(13, relativeTo: .subheadline))
                                     .foregroundStyle(Color.ppTextSecondary)
@@ -1486,39 +1582,47 @@ private struct AdoptPetCompanionCard: View {
 
                         let facts = adoptPetFacts(pet)
                         if !facts.isEmpty {
-                            HStack(spacing: 4) {
+                            HStack(spacing: 6) {
                                 ForEach(facts) { fact in
                                     HStack(spacing: 4) {
                                         Image(systemName: fact.symbol)
-                                            .font(.system(size: 10, weight: .bold))
+                                            .font(.system(size: 10, weight: .semibold))
                                             .foregroundStyle(Color.ppAdoptionInk)
+                                            .accessibilityHidden(true)
                                         Text(fact.title)
-                                            .font(AdoptFont.medium(11, relativeTo: .caption2))
+                                            .font(AdoptFont.medium(11.5, relativeTo: .caption2))
+                                            .lineLimit(1)
                                     }
                                     .foregroundStyle(Color.ppTextPrimary)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 3)
-                                    .background(Color.ppSurface, in: RoundedRectangle(cornerRadius: 4))
-                                    .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(Color.ppBorder, lineWidth: 0.75).allowsHitTesting(false) }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(Color.ppAdoptionSoftSurface, in: Capsule())
                                 }
+                                Spacer(minLength: 0)
                             }
                         }
 
                         if !pet.details.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             Text(pet.details.trimmingCharacters(in: .whitespacesAndNewlines))
-                                .font(AdoptFont.regular(12, relativeTo: .caption))
+                                .font(AdoptFont.regular(12.5, relativeTo: .caption))
                                 .foregroundStyle(Color.ppTextSecondary)
                                 .lineLimit(2)
                         }
 
+                        Rectangle()
+                            .fill(Color.ppSeparator.opacity(0.6))
+                            .frame(height: 0.75)
+                            .accessibilityHidden(true)
+
                         HStack(spacing: 4) {
+                            Spacer(minLength: 0)
                             Text(PPAdoptLang("adopt_list_view_profile"))
                                 .font(AdoptFont.bold(13, relativeTo: .subheadline))
                             Image(systemName: "chevron.forward")
                                 .font(.system(size: 10, weight: .bold))
+                                .accessibilityHidden(true)
                         }
                         .foregroundStyle(Color.ppAdoptionInk)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
                     }
                     .padding(PPSpace.base)
                 }
@@ -1541,6 +1645,56 @@ private struct AdoptPetCompanionCard: View {
             radius: 8,
             y: 3
         )
+    }
+
+    @ViewBuilder
+    private var compactFactsRow: some View {
+        let facts = adoptPetFacts(pet)
+        Group {
+            if facts.isEmpty {
+                Text(" ")
+                    .font(AdoptFont.medium(11.5, relativeTo: .caption2))
+                    .padding(.vertical, 4)
+                    .accessibilityHidden(true)
+            } else if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(facts) { fact in
+                        compactFactPill(fact)
+                    }
+                }
+            } else {
+                HStack(spacing: 4) {
+                    ForEach(facts) { fact in
+                        compactFactPill(fact)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .frame(minHeight: 24, alignment: .leading)
+    }
+
+    private func compactFactPill(_ fact: AdoptListFact) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: fact.symbol)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Color.ppAdoptionInk)
+                .accessibilityHidden(true)
+            Text(fact.title)
+                .font(AdoptFont.medium(11.5, relativeTo: .caption2))
+                .foregroundStyle(Color.ppTextPrimary)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 4)
+        .background(Color.ppAdoptionSoftSurface, in: Capsule())
+        .overlay {
+            if colorSchemeContrast == .increased {
+                Capsule()
+                    .strokeBorder(Color.ppBorder, lineWidth: 0.8)
+                    .allowsHitTesting(false)
+            }
+        }
     }
 }
 
@@ -1769,42 +1923,47 @@ private struct AdoptPetSkeletonView: View {
     let isPad: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    @State private var shimmerPhase: CGFloat = -1.0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     var body: some View {
         VStack(alignment: .leading, spacing: PPSpace.md) {
             if !isPad {
-                // Lead Card Skeleton
+                // Lead Card Skeleton (matches full-bleed editorial sheet)
                 VStack(alignment: .leading, spacing: 0) {
-                    skeletonBox(height: 220)
+                    Rectangle()
+                        .fill(Color.ppAdoptionSoftSurface.opacity(0.92))
+                        .frame(height: 236)
                     VStack(alignment: .leading, spacing: PPSpace.sm) {
-                        skeletonBox(width: 140, height: 18)
-                        skeletonBox(width: 100, height: 14)
+                        skeletonBox(width: 140, height: 22)
+                        skeletonBox(width: 110, height: 14)
                         HStack(spacing: 8) {
-                            skeletonBox(width: 60, height: 22)
-                            skeletonBox(width: 60, height: 22)
+                            skeletonBox(width: 64, height: 24)
+                            skeletonBox(width: 72, height: 24)
                         }
+                        skeletonBox(height: 14)
                     }
-                    .padding(PPSpace.lg)
+                    .padding(.horizontal, PPSpace.base)
+                    .padding(.vertical, PPSpace.md)
                 }
                 .skeletonCard(cornerRadius: PPCorner.hero)
 
-                // Companion grid skeletons
+                // Companion grid skeletons (matches edge-to-edge 2-up cards)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: PPSpace.sm),
                                          count: dynamicTypeSize.isAccessibilitySize ? 1 : 2),
                           spacing: PPSpace.sm) {
                     ForEach(0..<4, id: \.self) { _ in
-                        VStack(alignment: .leading, spacing: PPSpace.sm) {
-                            RoundedRectangle(cornerRadius: 16)
-                                .fill(Color.ppAdoptionSoftSurface)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Rectangle()
+                                .fill(Color.ppAdoptionSoftSurface.opacity(0.92))
                                 .aspectRatio(1, contentMode: .fit)
-                            skeletonBox(width: 90, height: 18)
-                            skeletonBox(height: 32)
-                            skeletonBox(width: 70, height: 32)
-                            skeletonBox(height: 44)
+                            VStack(alignment: .leading, spacing: 6) {
+                                skeletonBox(width: 90, height: 18)
+                                skeletonBox(height: 28)
+                                HStack(spacing: 6) {
+                                    skeletonBox(width: 48, height: 22)
+                                    skeletonBox(width: 56, height: 22)
+                                }
+                            }
+                            .padding(PPSpace.sm)
                         }
-                        .padding(PPSpace.sm)
                         .skeletonCard(cornerRadius: PPCorner.card)
                     }
                 }
@@ -1816,13 +1975,15 @@ private struct AdoptPetSkeletonView: View {
                 ) {
                     ForEach(0..<6, id: \.self) { _ in
                         VStack(alignment: .leading, spacing: 0) {
-                            skeletonBox(height: 180)
+                            Rectangle()
+                                .fill(Color.ppAdoptionSoftSurface.opacity(0.92))
+                                .frame(height: 196)
                             VStack(alignment: .leading, spacing: PPSpace.sm) {
                                 skeletonBox(width: 130, height: 18)
                                 skeletonBox(width: 90, height: 13)
                                 HStack(spacing: 6) {
-                                    skeletonBox(width: 50, height: 20)
-                                    skeletonBox(width: 50, height: 20)
+                                    skeletonBox(width: 54, height: 22)
+                                    skeletonBox(width: 60, height: 22)
                                 }
                             }
                             .padding(PPSpace.base)
@@ -1830,12 +1991,6 @@ private struct AdoptPetSkeletonView: View {
                         .skeletonCard(cornerRadius: PPCorner.card)
                     }
                 }
-            }
-        }
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.linear(duration: 1.5).repeatForever(autoreverses: false)) {
-                shimmerPhase = 1.5
             }
         }
     }
@@ -2048,7 +2203,7 @@ private func adoptPetFacts(_ pet: AdoptPetModel) -> [AdoptListFact] {
     var facts: [AdoptListFact] = []
     let gender = PPAdoptGenderLabel(pet.gender)
     if !gender.isEmpty {
-        facts.append(AdoptListFact(id: "gender", title: gender, symbol: "figure.stand"))
+        facts.append(AdoptListFact(id: "gender", title: gender, symbol: "pawprint.fill"))
     }
 
     if pet.ageMonths > 0 {

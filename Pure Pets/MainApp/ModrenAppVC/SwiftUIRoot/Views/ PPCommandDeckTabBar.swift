@@ -555,8 +555,7 @@ private struct PPCommandDeckTile: View {
     @ViewBuilder
     private var iconBase: some View {
         if tab == .menu {
-            // The profile destination carries the signed-in user's identity;
-            // guests retain the existing animated guest-profile treatment.
+            // The shared view switches between the guest menu symbol and the signed-in avatar.
             PPRootAvatarView(sessionState: sessionState, isSelected: isSelected)
                 .frame(width: 32, height: 32)
                 .accessibilityHidden(true)

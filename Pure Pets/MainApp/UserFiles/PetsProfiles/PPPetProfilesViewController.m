@@ -17,6 +17,7 @@
 #import "Language.h"
 #import "PPMarketplaceHeroCardStyle.h"
 #import "PPPetAdViewerLegacyBridge.h"
+#import "PPRootTabBarController.h"
 #import <Pure_Pets-Swift.h>
 
 static CGFloat const PPPetProfilesMaximumContentWidth = 760.0;
@@ -1053,11 +1054,24 @@ typedef NS_ENUM(NSInteger, PPPetProfilesStateKind) {
 {
     [super viewDidLayoutSubviews];
     if (self.swiftUIHost) {
-        CGFloat clearance = [PPPetAdViewerLegacyBridge bottomNavigationClearanceFromViewController:self];
-        UIEdgeInsets insets = self.additionalSafeAreaInsets;
+        // Keep the parent safe area independent of the inset applied to the list.
+        UITabBarController *tabs = self.tabBarController;
+        UIView *dock = [tabs isKindOfClass:PPRootTabBarController.class]
+            ? [(PPRootTabBarController *)tabs pp_novaAmbientBottomNavigationAnchorView] : nil;
+        CGFloat clearance;
+        if (dock.window && dock.window == self.view.window && !CGRectIsEmpty(dock.bounds)) {
+            CGRect dockFrame = [dock convertRect:dock.bounds toView:self.view];
+            clearance = CGRectGetHeight(CGRectIntersection(self.view.safeAreaLayoutGuide.layoutFrame, dockFrame));
+        } else {
+            // Before the dock is laid out, its reported height includes the system inset.
+            CGFloat measured = [PPPetAdViewerLegacyBridge bottomNavigationClearanceFromViewController:self];
+            clearance = MAX(0.0, measured - self.view.safeAreaInsets.bottom);
+        }
+
+        UIEdgeInsets insets = self.swiftUIHost.additionalSafeAreaInsets;
         if (fabs(insets.bottom - clearance) > 0.5) {
             insets.bottom = clearance;
-            self.additionalSafeAreaInsets = insets;
+            self.swiftUIHost.additionalSafeAreaInsets = insets;
         }
     }
     self.backgroundGradientLayer.frame = self.view.bounds;
@@ -1129,7 +1143,7 @@ typedef NS_ENUM(NSInteger, PPPetProfilesStateKind) {
         [hostedView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
         [hostedView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [hostedView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [hostedView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],
+        [hostedView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
     ]];
     [self.swiftUIHost didMoveToParentViewController:self];
 }

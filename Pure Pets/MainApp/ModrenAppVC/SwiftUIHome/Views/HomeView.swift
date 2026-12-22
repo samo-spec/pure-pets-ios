@@ -775,9 +775,9 @@ struct HomeView: View {
     private func categoryRail(embeddedInGuestHero: Bool = false) -> HomeCategoryRail {
         let style: HomeCategoryRailStyle
         if store.state.isUserLoggedIn {
-            style = .spotlight
+            style = .circularPortraits
         } else {
-            style = embeddedInGuestHero ? .guestPortraits : .portraits
+            style = embeddedInGuestHero ? .guestPortraits : .circularPortraits
         }
         return HomeCategoryRail(
             categories: store.state.categories,
@@ -813,7 +813,7 @@ struct HomeView: View {
             portraitOnline: state.connectivity == .online,
             shoppingTitle: store.shoppingTitle,
             reminderTiming: reminder?.timing,
-            reminderDetail: reminder?.detail,
+            reminderDetail: reminder?.detail ?? store.scheduledCareDetail,
             order: state.isUserLoggedIn ? state.featuredOrder : nil,
             cartCount: state.isUserLoggedIn ? state.cartCount : 0,
             location: state.location,
@@ -3068,7 +3068,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                 primaryAction
             }
 
-            if !plan.activity.isEmpty {
+            if !activityRows.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     if plan.primary == .retry {
                         Text(verbatim: copy("home_living_saved_activity", "Saved activity"))
@@ -3078,7 +3078,7 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
                             .padding(.horizontal, primaryTextInset)
                             .padding(.bottom, PPSpace.sm)
                     }
-                    ForEach(plan.activity) { action in
+                    ForEach(activityRows) { action in
                         discoveryRule
                         secondaryAction(action)
                             .padding(.horizontal, primaryTextInset)
@@ -3650,18 +3650,23 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
             .accessibilityHidden(true)
     }
 
+    private var showsSignedInCategoryArt: Bool {
+        let offlineRetry = !portraitOnline && plan.primary == .retry
+        return signedIn && hasPet && (plan.primary == .stores || offlineRetry)
+            && typeSize < .xxLarge && viewportWidth >= 360
+    }
+
     private var petArt: HomeHeroPetArt? {
         guard typeSize < .xxLarge, viewportWidth >= 360 else { return nil }
-        // The offline retry panel keeps the same portrait without a network request.
-        let offline = !portraitOnline && plan.primary == .retry
-        let guestShop = !signedIn && plan.primary == .shop
-        let matchedStore = hasPet && (plan.primary == .stores || offline)
-            && discoveryPetName != nil && discoveryCategoryTitle != nil
-        guard guestShop || matchedStore else { return nil }
+        if !signedIn {
+            guard plan.primary == .shop else { return nil }
+            guard let discoveryCategoryID else { return .allCategoriesPortrait }
+            return HomeHeroPetArt(rawValue: discoveryCategoryID)
+        }
 
-        // All borrows a portrait without changing the active shopping filter.
-        guard let discoveryCategoryID else { return guestShop ? .allCategoriesPortrait : nil }
-        return HomeHeroPetArt(rawValue: discoveryCategoryID)
+        // Artwork follows browsing even when the personalized headline is unavailable.
+        guard showsSignedInCategoryArt, let categoryID = discoveryCategoryID else { return nil }
+        return HomeHeroPetArt(rawValue: categoryID)
     }
 
     @ViewBuilder
@@ -3922,8 +3927,10 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
     ) -> some View {
         let art = petArt
         let minimumTextWidth: CGFloat = 180
-        let width = min(art?.preferredWidth ?? 0, heroWidth - primaryTextInset - minimumTextWidth)
-        let illustrated = art != nil && width >= 96
+        let showsAll = showsSignedInCategoryArt && discoveryCategoryID == nil
+        let preferredWidth: CGFloat = showsAll ? 190 : (art?.preferredWidth ?? 0)
+        let width = min(preferredWidth, heroWidth - primaryTextInset - minimumTextWidth)
+        let illustrated = (showsAll || art != nil) && width >= 96
 
         // The passport represents an empty profile, independent of the browsing filter.
         let showsPassport = action == .pets && signedIn && !hasPet && useSideIllustration
@@ -3940,7 +3947,12 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         .padding(.vertical, primaryTextInset)
         .frame(maxWidth: .infinity, minHeight: illustrated ? 168 : 128, alignment: .leading)
         .overlay(alignment: illustrated ? .bottomTrailing : .trailing) {
-            if let art, illustrated {
+            if showsAll && illustrated {
+                PPProviderSpotlightArtwork(asset: nil)
+                    .frame(width: width, height: 118)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            } else if let art, illustrated {
                 portrait(art, width: width)
             } else if passportWidth > 0 {
                 Image(decorative: "HomeCompanionPassport")
@@ -4032,13 +4044,21 @@ private struct HomeLivingCompanionSurface<Identity: View, ScopeLine: View>: View
         }
     }
 
+    private var activityRows: [HomeLivingCompanionAction] {
+        var rows = plan.activity.filter { $0 != .care }
+        if signedIn && hasPet && reminderDetail != nil && plan.primary != .care {
+            rows.insert(.care, at: 0)
+        }
+        return rows
+    }
+
     private func secondaryAction(_ action: HomeLivingCompanionAction) -> some View {
         let headline = title(action)
         let information = detail(action)
         let care = action == .care
         let name = care ? (reminderParts?.name ?? headline) : (action == .cart ? copy("Cart", "Cart") : headline)
         let value = care ? reminderParts?.time : information
-        let tint = care ? careInk : primaryAccentInk
+        let tint = primaryAccentInk
         let label = Text(verbatim: name)
             .font(HomeFont.semiBold(16))
             .foregroundStyle(Color.ppTextPrimary)

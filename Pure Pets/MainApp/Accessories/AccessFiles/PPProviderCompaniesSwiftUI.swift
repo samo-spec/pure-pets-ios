@@ -768,7 +768,7 @@ struct PPProviderCompaniesScreen: View {
 
 // MARK: - Directory artwork and pet tabs
 
-private struct PPProviderSpotlightArtwork: View {
+struct PPProviderSpotlightArtwork: View {
     let asset: String?
     @Environment(\.layoutDirection) private var direction
 

@@ -92,7 +92,8 @@ public final class PPPetProfilesSwiftUIHostingController: UIViewController {
             host.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             host.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            host.view.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
+            // Only the list background ignores the safe area. Controls stay above the dock.
+            host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
         host.didMove(toParent: self)
     }

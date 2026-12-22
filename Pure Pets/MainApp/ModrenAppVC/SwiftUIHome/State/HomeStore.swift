@@ -1124,8 +1124,7 @@ final class HomeStore: ObservableObject {
                   (value["enabled"] as? NSNumber)?.boolValue == true,
                   let date = value["fireDate"] as? Date,
                   let timing = HomeLivingReminderTiming.resolve(date: date, now: now),
-                  let title = value["title"] as? String,
-                  !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+                  let title = reminderLabel(value) else { return nil }
             return (date, timing, title)
         }
         // Prefer an imminent scheduled task; a recent past date is only a fallback.
@@ -1137,6 +1136,36 @@ final class HomeStore: ObservableObject {
         formatter.unitsStyle = .full
         let dateText = formatter.localizedString(for: candidate.0, relativeTo: now)
         return (candidate.1, [candidate.2, dateText].filter { !$0.isEmpty }.joined(separator: " · "))
+    }
+
+    private func reminderLabel(_ value: [String: Any]) -> String? {
+        for key in ["title", "typeText"] {
+            if let label = (value[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !label.isEmpty { return label }
+        }
+        return nil
+    }
+
+    // Scheduled care beyond the priority window belongs in a secondary card.
+    var scheduledCareDetail: String? {
+        guard state.isUserLoggedIn, let pet = selectedPet else { return nil }
+        let now = Date()
+        var next: (date: Date, title: String)?
+        for model in petReminders {
+            let value = PPHomeDataBridge.reminderPresentation(for: model)
+            guard value["petID"] as? String == pet.id,
+                  (value["enabled"] as? NSNumber)?.boolValue == true,
+                  let date = value["fireDate"] as? Date, date > now,
+                  let label = reminderLabel(value) else { continue }
+            if let current = next, current.date <= date { continue }
+            next = (date, label)
+        }
+        guard let next else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: state.languageCode)
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return [next.title, formatter.string(from: next.date)].joined(separator: " · ")
     }
 
     var smartShortcutHasUpcomingCare: Bool {

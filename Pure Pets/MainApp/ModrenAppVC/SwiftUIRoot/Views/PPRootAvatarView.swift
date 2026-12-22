@@ -8,7 +8,7 @@
 import SwiftUI
 import UIKit
 
-/// SwiftUI component for profile tab avatar rendering matching legacy `PPModernAvatarRenderer` and guest Lottie behavior.
+/// Menu tab symbol for guests and profile avatar for signed-in users.
 public struct PPRootAvatarView: View {
     public let sessionState: PPRootSessionState
     public let isSelected: Bool
@@ -23,8 +23,10 @@ public struct PPRootAvatarView: View {
     public var body: some View {
         ZStack {
             if sessionState.isGuest {
-                // Real Guest Profile Lottie Animation (Profile.lottie) with dynamic tinting
-                PPRootGuestProfileLottieView(isSelected: isSelected)
+                Image(systemName: isSelected ? "line.3.horizontal.circle.fill" : "line.3.horizontal.circle")
+                    .font(.system(size: 22, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? Color.ppAccentText : Color.ppTextSecondary)
+                    .frame(width: 32, height: 32)
             } else {
                 loggedInAvatar
             }
