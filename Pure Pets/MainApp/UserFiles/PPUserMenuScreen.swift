@@ -540,54 +540,59 @@ struct PPMarketplaceAccentModeControl: View {
         }
     }
 
+    /// LUMA Candidate E: Compact single-row native segmented switcher for iPhone,
+    /// replacing the tall double-radio stack while preserving every state and accessibility trait.
     private var phoneBody: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(loc("user_menu_color_system_title"))
-                        .font(PPUserMenuFont.bold(size: 18, relativeTo: .headline))
-                        .foregroundStyle(Color.ppTextPrimary)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(loc("user_menu_color_system_scope"))
-                        .font(PPUserMenuFont.regular(size: 13.5, relativeTo: .subheadline))
-                        .foregroundStyle(Color.ppTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+        let header = HStack(spacing: 10) {
+            Image(systemName: "paintpalette.fill")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Color.ppPrimary)
+                .frame(width: 32, height: 32)
+                .background(Color.ppPrimary.opacity(0.09), in: RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.icon, style: .continuous))
+                .accessibilityHidden(true)
 
-                Image(systemName: "paintpalette.fill")
-                    .font(.system(size: 18, weight: .semibold))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(loc("user_menu_color_system_title"))
+                    .font(PPUserMenuFont.bold(size: 15.5, relativeTo: .headline))
+                    .foregroundStyle(Color.ppTextPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Text(loc("user_menu_color_system_scope"))
+                    .font(PPUserMenuFont.regular(size: 12, relativeTo: .caption))
                     .foregroundStyle(Color.ppTextSecondary)
-                    .frame(width: 38, height: 38)
-                    .background(Color.ppSurface.opacity(0.72), in: Circle())
-                    .overlay(Circle().strokeBorder(Color.ppSurfaceBorder, lineWidth: 0.8))
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-
-            VStack(spacing: 8) {
-                phoneOption(isCategory: false)
-                phoneOption(isCategory: true)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 12)
-
-            HStack(alignment: .top, spacing: 7) {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.ppSuccess)
-                    .padding(.top, 1)
-                    .accessibilityHidden(true)
-                Text(loc("user_menu_color_system_saved"))
-                    .font(PPUserMenuFont.regular(size: PPMenuPhoneTypographyMetrics.caption, relativeTo: .footnote))
-                    .foregroundStyle(Color.ppTextSecondary)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 7)
-            .padding(.bottom, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+
+        let segmentedTrack = Group {
+            if typeSize.isAccessibilitySize {
+                VStack(spacing: 6) {
+                    phoneOption(isCategory: false)
+                    phoneOption(isCategory: true)
+                }
+            } else {
+                HStack(spacing: 4) {
+                    phoneOption(isCategory: false)
+                    phoneOption(isCategory: true)
+                }
+            }
+        }
+        .padding(3)
+        .background(Color.ppSurface.opacity(0.68), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.ppSurfaceBorder.opacity(contrast == .increased ? 1 : 0.72), lineWidth: 0.8)
+                .allowsHitTesting(false)
+        }
+
+        return VStack(alignment: .leading, spacing: 10) {
+            header
+            segmentedTrack
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.ppMenuCardSurface, in: RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.card, style: .continuous))
         .overlay {
@@ -605,66 +610,37 @@ struct PPMarketplaceAccentModeControl: View {
     private func phoneOption(isCategory: Bool) -> some View {
         let selected = usesCategoryColors == isCategory
         let titleKey = isCategory ? "settings_marketplace_accent_main_kind" : "settings_marketplace_accent_brand"
-        let detailKey = isCategory ? "settings_marketplace_accent_main_kind_desc" : "settings_marketplace_accent_brand_desc"
-        let borderColor = selected ? Color.ppPrimary : Color.ppSurfaceBorder
 
         return Button {
             guard !selected else { return }
             UISelectionFeedbackGenerator().selectionChanged()
             onSelect(isCategory)
         } label: {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(loc(titleKey))
-                        .font(PPUserMenuFont.bold(size: 15.5, relativeTo: .body))
-                        .foregroundStyle(Color.ppTextPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(loc(detailKey))
-                        .font(PPUserMenuFont.regular(size: 13, relativeTo: .footnote))
-                        .foregroundStyle(Color.ppTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                Group {
-                    if isCategory {
-                        phoneCategorySwatches
-                    } else {
-                        Circle()
-                            .fill(Color.ppPrimary)
-                            .frame(width: 14, height: 14)
-                    }
-                }
-                .frame(width: 40, height: 40)
-                .background(Color.ppSurface.opacity(0.72), in: Circle())
-                .overlay(Circle().strokeBorder(Color.ppSurfaceBorder, lineWidth: 0.8))
-                .accessibilityHidden(true)
-
-                ZStack {
+            HStack(spacing: 6) {
+                if isCategory {
+                    phoneCategorySwatches
+                } else {
                     Circle()
-                        .strokeBorder(selected ? Color.ppPrimary : Color.ppTextTertiary, lineWidth: selected ? 1.8 : 1.4)
-                        .frame(width: 21, height: 21)
-                    if selected {
-                        Circle()
-                            .fill(Color.ppPrimary)
-                            .frame(width: 11, height: 11)
-                    }
+                        .fill(selected ? Color.white : Color.ppPrimary)
+                        .frame(width: 9, height: 9)
+                        .accessibilityHidden(true)
                 }
-                .frame(width: 28, height: 44)
-                .accessibilityHidden(true)
+                Text(loc(titleKey))
+                    .font(PPUserMenuFont.bold(size: 13.5, relativeTo: .footnote))
+                    .foregroundStyle(selected ? Color.white : Color.ppTextPrimary)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                    .minimumScaleFactor(0.82)
             }
-            .padding(.horizontal, 13)
-            .padding(.vertical, 11)
-            .frame(minHeight: 78)
-            .background(Color.ppMenuCardSurface, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .strokeBorder(borderColor, lineWidth: selected ? 1.5 : 1)
-                    .allowsHitTesting(false)
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 38)
+            .background(
+                selected ? Color.ppPrimary : Color.clear,
+                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
-        .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.992))
+        .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.985))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(loc(titleKey))
         .accessibilityValue(selected ? loc("user_menu_color_system_selected") : loc("user_menu_color_system_not_selected"))
@@ -901,8 +877,8 @@ struct PPActivityMenuRow: View {
                 }
             }
             .padding(.horizontal, phonePresentation ? 14 : 16)
-            .padding(.vertical, phonePresentation ? 10 : 12)
-            .frame(minHeight: phonePresentation ? 64 : 56)
+            .padding(.vertical, phonePresentation ? 9 : 12)
+            .frame(minHeight: 56)
             .background {
                 if !grouped {
                     RoundedRectangle(cornerRadius: phonePresentation ? PPMenuPhoneSurfaceTokens.card : PPMenuSurfaceTokens.card, style: .continuous)
@@ -1221,19 +1197,37 @@ private struct PPUserMenuIdentityHeader: View {
     }
 
     private var identity: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 3) {
             Text(loc(state.isLoggedIn ? "user_menu_signed_in_eyebrow" : "user_menu_guest_eyebrow"))
                 .font(PPUserMenuFont.medium(size: 13, relativeTo: .caption))
                 .foregroundStyle(Color.ppTextSecondary)
 
             Text(verbatim: accountTitle)
-                .font(PPUserMenuFont.bold(size: 27, relativeTo: .title2))
+                .font(PPUserMenuFont.bold(size: 25, relativeTo: .title2))
                 .foregroundStyle(Color.ppTextPrimary)
                 .accessibilityAddTraits(.isHeader)
 
             Text(verbatim: detail)
-                .font(PPUserMenuFont.regular(size: 15, relativeTo: .subheadline))
+                .font(PPUserMenuFont.regular(size: 14.5, relativeTo: .subheadline))
                 .foregroundStyle(Color.ppTextSecondary)
+
+            if state.isLoggedIn && !state.missingProfileFields.isEmpty {
+                let percentText = (Double(state.profileCompletion) / 100)
+                    .formatted(.percent.precision(.fractionLength(0)).locale(Locale(identifier: state.languageCode)))
+                HStack(spacing: 5) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 11, weight: .semibold))
+                        .accessibilityHidden(true)
+                    Text(verbatim: "\(percentText) · \(loc("user_menu_completion_action"))")
+                        .font(PPUserMenuFont.bold(size: 12.5, relativeTo: .caption))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(Color.ppPrimary)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 3.5)
+                .background(Color.ppPrimary.opacity(0.10), in: Capsule())
+                .padding(.top, 3)
+            }
         }
         .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true)
@@ -1713,7 +1707,7 @@ struct PPUserMenuPhoneView: View {
                 toolsSection
             }
             .padding(.top, 8)
-            .padding(.bottom, 168)
+            .padding(.bottom, 120)
             .frame(maxWidth: 680)
             .frame(maxWidth: .infinity)
         }
@@ -1975,17 +1969,54 @@ struct PPUserMenuPhoneView: View {
         .padding(.horizontal, PPMenuPhoneSurfaceTokens.horizontal)
     }
 
+    /// LUMA Candidate E: 2-up primary commerce cards (Cart + Orders) above a crisp
+    /// native inset-grouped list for secondary activity destinations.
     private var activitySection: some View {
         VStack(alignment: .leading, spacing: PPMenuPhoneSurfaceTokens.sectionSpacing) {
             menuSectionHeading(title: loc("user_menu_activity_section"), symbol: "square.grid.2x2.fill")
 
-            // One continuous list replaces the previous 2×2 tile matrix. This gives every
-            // destination the same readable title/subtitle hierarchy and stable touch target.
+            Group {
+                if usesStackedLayout {
+                    VStack(spacing: 10) {
+                        primaryCommerceTile(
+                            icon: "cart.fill",
+                            titleKey: "Cart",
+                            subtitleKey: "user_menu_cart_subtitle",
+                            tint: Color.ppSuccess,
+                            badgeCount: state.cartCount
+                        ) { onAction(.cart) }
+
+                        primaryCommerceTile(
+                            icon: "bag.fill",
+                            titleKey: "OrderHistory",
+                            subtitleKey: "user_menu_orders_subtitle",
+                            tint: Color.ppInfo,
+                            badgeCount: state.activeOrdersCount
+                        ) { onAction(.orders) }
+                    }
+                } else {
+                    HStack(spacing: 10) {
+                        primaryCommerceTile(
+                            icon: "cart.fill",
+                            titleKey: "Cart",
+                            subtitleKey: "user_menu_cart_subtitle",
+                            tint: Color.ppSuccess,
+                            badgeCount: state.cartCount
+                        ) { onAction(.cart) }
+
+                        primaryCommerceTile(
+                            icon: "bag.fill",
+                            titleKey: "OrderHistory",
+                            subtitleKey: "user_menu_orders_subtitle",
+                            tint: Color.ppInfo,
+                            badgeCount: state.activeOrdersCount
+                        ) { onAction(.orders) }
+                    }
+                }
+            }
+            .padding(.horizontal, PPMenuPhoneSurfaceTokens.horizontal)
+
             VStack(spacing: 0) {
-                activityCartRow
-                menuRowDivider
-                activityOrdersRow
-                menuRowDivider
                 activityFavoritesRow
                 menuRowDivider
                 activityAdsRow
@@ -2002,28 +2033,80 @@ struct PPUserMenuPhoneView: View {
         }
     }
 
-    private var activityCartRow: some View {
-        PPActivityMenuRow(
-            icon: "cart.fill",
-            titleKey: "Cart",
-            subtitleKey: "user_menu_cart_subtitle",
-            tint: Color.ppSuccess,
-            badgeCount: state.cartCount,
-            grouped: true,
-            phonePresentation: true
-        ) { onAction(.cart) }
-    }
+    private func primaryCommerceTile(
+        icon: String,
+        titleKey: String,
+        subtitleKey: String,
+        tint: Color,
+        badgeCount: Int,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            action()
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .center, spacing: 8) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.icon, style: .continuous)
+                            .fill(tint.opacity(0.11))
+                            .frame(width: 34, height: 34)
+                        Image(systemName: icon)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(tint)
+                    }
+                    .accessibilityHidden(true)
 
-    private var activityOrdersRow: some View {
-        PPActivityMenuRow(
-            icon: "bag.fill",
-            titleKey: "OrderHistory",
-            subtitleKey: "user_menu_orders_subtitle",
-            tint: Color.ppInfo,
-            badgeCount: state.activeOrdersCount,
-            grouped: true,
-            phonePresentation: true
-        ) { onAction(.orders) }
+                    Spacer(minLength: 4)
+
+                    if badgeCount > 0 {
+                        Text("\(badgeCount)")
+                            .font(PPUserMenuFont.bold(size: 12.5, relativeTo: .caption))
+                            .foregroundStyle(Color.white)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2.5)
+                            .background(Capsule().fill(tint))
+                    } else {
+                        Image(systemName: "chevron.forward")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.ppTextTertiary)
+                            .accessibilityHidden(true)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(loc(titleKey))
+                        .font(PPUserMenuFont.bold(size: 16.5, relativeTo: .headline))
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                        .minimumScaleFactor(0.88)
+
+                    Text(loc(subtitleKey))
+                        .font(PPUserMenuFont.regular(size: 12.5, relativeTo: .footnote))
+                        .foregroundStyle(Color.ppTextSecondary)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                        .minimumScaleFactor(0.85)
+                }
+            }
+            .padding(.horizontal, 13)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 90, alignment: .leading)
+            .background(Color.ppMenuCardSurface, in: RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.card, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.card, style: .continuous)
+                    .strokeBorder(
+                        contrast == .increased ? Color.ppTextSecondary : Color.ppSurfaceBorder.opacity(0.76),
+                        lineWidth: contrast == .increased ? 1 : 0.8
+                    )
+                    .allowsHitTesting(false)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.card, style: .continuous))
+        }
+        .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.985))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(loc(titleKey))
+        .accessibilityValue(badgeCount > 0 ? "\(badgeCount)" : loc(subtitleKey))
+        .accessibilityHint(loc("profile_overview_open_hint"))
     }
 
     private var activityFavoritesRow: some View {
@@ -2072,46 +2155,49 @@ struct PPUserMenuPhoneView: View {
         ) { onAction(.production) }
     }
 
+    /// LUMA Candidate E: Compact 2×2 Quick Controls grid (1-col at xxLarge+) paired with
+    /// the sleek 1-row segmented Marketplace Accent switcher.
     private var quickAccessMatrix: some View {
-        VStack(alignment: .leading, spacing: PPMenuPhoneSurfaceTokens.sectionSpacing) {
+        let columns: [GridItem] = usesStackedLayout
+            ? [GridItem(.flexible(), spacing: 10)]
+            : [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+
+        return VStack(alignment: .leading, spacing: PPMenuPhoneSurfaceTokens.sectionSpacing) {
             menuSectionHeading(title: loc("user_menu_quick_access_title"), symbol: "slider.horizontal.3")
 
-            VStack(spacing: 0) {
-                PPUserMenuPreferenceRow(
+            LazyVGrid(columns: columns, spacing: 10) {
+                quickControlTile(
                     icon: state.appearanceIcon,
                     title: loc("quick_access_desc_appearance"),
-                    value: String(format: loc("user_menu_switch_to_format"), loc(state.appearanceTitleKey)),
+                    value: loc(state.appearanceTitleKey),
+                    accessibilityValueText: String(format: loc("user_menu_switch_to_format"), loc(state.appearanceTitleKey)),
                     tint: state.appearanceTint
                 ) { onAction(.toggleAppearance) }
 
-                menuRowDivider
-
-                PPUserMenuPreferenceRow(
+                quickControlTile(
                     icon: "globe",
                     title: loc("quick_access_desc_language"),
-                    value: String(format: loc("user_menu_switch_to_format"), loc(state.languageTitleKey)),
+                    value: loc(state.languageTitleKey),
+                    accessibilityValueText: String(format: loc("user_menu_switch_to_format"), loc(state.languageTitleKey)),
                     tint: Color.ppInfo
                 ) { onAction(.switchLanguage) }
 
-                menuRowDivider
-
-                PPUserMenuPreferenceRow(
+                quickControlTile(
                     icon: "bell",
                     title: loc("quick_access_desc_notifications"),
-                    value: state.notificationsAuthorized ? loc("settings_studio_notifications_enabled") : loc("user_menu_quick_access_alerts", alter: "Allow Alerts"),
+                    value: state.notificationsAuthorized
+                        ? loc("settings_studio_notifications_enabled")
+                        : loc("user_menu_quick_access_alerts", alter: "Allow Alerts"),
                     tint: state.notificationsAuthorized ? Color.ppSuccess : Color.ppTextSecondary
                 ) { onAction(.requestNotifications) }
 
-                menuRowDivider
-
-                PPUserMenuPreferenceRow(
+                quickControlTile(
                     icon: "location",
                     title: loc("quick_access_desc_location"),
                     value: "\(state.countryFlag) \(state.countryCode)",
                     tint: Color.ppCareAccent
                 ) { onAction(.requestLocation) }
             }
-            .background { menuGroupedSurface }
             .padding(.horizontal, PPMenuPhoneSurfaceTokens.horizontal)
 
             PPMarketplaceAccentModeControl(
@@ -2122,6 +2208,61 @@ struct PPUserMenuPhoneView: View {
             }
             .padding(.horizontal, PPMenuPhoneSurfaceTokens.horizontal)
         }
+    }
+
+    private func quickControlTile(
+        icon: String,
+        title: String,
+        value: String,
+        accessibilityValueText: String? = nil,
+        tint: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            action()
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 32, height: 32)
+                    .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.icon, style: .continuous))
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: title)
+                        .font(PPUserMenuFont.regular(size: 12, relativeTo: .caption))
+                        .foregroundStyle(Color.ppTextSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+
+                    Text(verbatim: value)
+                        .font(PPUserMenuFont.bold(size: 14.5, relativeTo: .subheadline))
+                        .foregroundStyle(Color.ppTextPrimary)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                        .minimumScaleFactor(0.82)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
+            .background(Color.ppMenuCardSurface, in: RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.card, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.card, style: .continuous)
+                    .strokeBorder(
+                        contrast == .increased ? Color.ppTextSecondary : Color.ppSurfaceBorder.opacity(0.76),
+                        lineWidth: contrast == .increased ? 1 : 0.8
+                    )
+                    .allowsHitTesting(false)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: PPMenuPhoneSurfaceTokens.card, style: .continuous))
+        }
+        .buttonStyle(PPMenuCardButtonStyle(scaleAmount: 0.985))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(accessibilityValueText ?? value)
     }
 
     private var toolsSection: some View {
