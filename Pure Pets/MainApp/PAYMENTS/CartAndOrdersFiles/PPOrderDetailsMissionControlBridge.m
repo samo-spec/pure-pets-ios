@@ -185,6 +185,29 @@ static NSError *PPMissionError(NSInteger code, NSString *message)
                            userInfo:@{NSLocalizedDescriptionKey: message.length > 0 ? message : kLang(@"SomethingWentWrong")}];
 }
 
+static NSError *PPMissionWrappedSupportError(NSError * _Nullable error, NSInteger fallbackCode, NSString *fallbackKey)
+{
+    if (!error) {
+        return PPMissionError(fallbackCode, kLang(fallbackKey));
+    }
+    if ([error.domain isEqualToString:PPMissionBridgeErrorDomain]) {
+        return error;
+    }
+    if ([error.domain isEqualToString:@"PPOrderSupport"] ||
+        [error.domain isEqualToString:PPFirebaseSessionBridgeErrorDomain]) {
+        NSString *localized = PPMissionSafeString(error.localizedDescription);
+        if (localized.length > 0) {
+            return PPMissionError(error.code != 0 ? error.code : fallbackCode, localized);
+        }
+    }
+    NSError *publicError = [PPFirebaseSessionBridge publicErrorForError:error fallbackKey:fallbackKey];
+    NSString *message = PPMissionSafeString(publicError.localizedDescription);
+    if (message.length == 0) {
+        message = kLang(fallbackKey);
+    }
+    return PPMissionError(publicError.code != 0 ? publicError.code : fallbackCode, message);
+}
+
 static void PPMissionOnMain(dispatch_block_t block)
 {
     if (!block) return;
@@ -2045,7 +2068,7 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
                     return;
                 }
                 if (!success || error) {
-                    if (completion) completion(nil, error ?: PPMissionError(500, kLang(@"order_cancel_checkout_failed")));
+                    if (completion) completion(nil, PPMissionWrappedSupportError(error, 500, @"order_cancel_checkout_failed"));
                     return;
                 }
                 if (completion) completion(@{
@@ -2071,7 +2094,7 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
                 return;
             }
             if (error) {
-                if (completion) completion(nil, error);
+                if (completion) completion(nil, PPMissionWrappedSupportError(error, 500, @"pp_order_support_submit_failed"));
                 return;
             }
             NSString *outcome = deduplicated ? @"existing_request" : (request.orderCancelled ? @"cancelled" : @"pending_review");
@@ -2156,6 +2179,7 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
         }
         PPOrderSupportDraft *draft = [PPOrderSupportDraft new];
         draft.actionType = actionType;
+        draft.idempotencyKey = draftIdentifier;
         draft.reasonCode = PPMissionSafeString(reasonCode).length > 0 ? PPMissionSafeString(reasonCode) : @"other";
         draft.reasonTitle = PPMissionSafeString(reasonTitle);
         draft.issueCategory = draft.reasonCode;
@@ -2170,7 +2194,7 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
                     return;
                 }
                 if (error) {
-                    if (completion) completion(nil, error);
+                    if (completion) completion(nil, PPMissionWrappedSupportError(error, 500, @"pp_order_support_submit_failed"));
                     return;
                 }
                 NSMutableDictionary *result = [@{
@@ -2195,7 +2219,7 @@ static NSString *PPMissionActionSymbol(PPOrderCustomerActionType actionType)
                                  completion:^(NSArray<PPOrderSupportAttachment *> *attachments, NSError * _Nullable error) {
         PPMissionOnMain(^{
             if (error) {
-                if (completion) completion(nil, error);
+                if (completion) completion(nil, PPMissionWrappedSupportError(error, 500, @"order_support_upload_failed"));
                 return;
             }
             submit(attachments ?: @[]);

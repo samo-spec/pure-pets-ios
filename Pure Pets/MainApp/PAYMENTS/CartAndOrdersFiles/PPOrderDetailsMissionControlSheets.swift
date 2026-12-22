@@ -1061,7 +1061,7 @@ private struct PPOrderMissionRequestDetailsSheet: View {
                     let isDone = step.index < activeStage || (step.index == activeStage && statusStyle.isTerminal)
                     let isCurrent = step.index == activeStage && !statusStyle.isTerminal
                     VStack(spacing: 6) {
-                        HStack(spacing: 0) {
+                        HStack(alignment: .center, spacing: 0) {
                             Rectangle()
                                 .fill(step.index == 0 ? Color.clear : (step.index <= activeStage ? statusStyle.color : Color.ppSeparator))
                                 .frame(height: 2)
@@ -1070,6 +1070,7 @@ private struct PPOrderMissionRequestDetailsSheet: View {
                                 .fill(step.index == 2 ? Color.clear : (step.index < activeStage ? statusStyle.color : Color.ppSeparator))
                                 .frame(height: 2)
                         }
+                        .frame(height: 24)
                         Text(step.title)
                             .font(PPOrderMissionTypography.caption(12))
                             .foregroundStyle(isCurrent || isDone ? Color.ppTextPrimary : Color.ppTextTertiary)
@@ -1112,6 +1113,7 @@ private struct PPOrderMissionRequestDetailsSheet: View {
                     .frame(width: 20, height: 20)
             }
         }
+        .frame(width: 24, height: 24)
         .accessibilityHidden(true)
     }
 

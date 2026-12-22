@@ -2151,7 +2151,7 @@ static NSData *PPOrderCompressedJPEGData(UIImage *image, NSInteger maxSizeKB) {
     }
 
     NSString *requestType = PPOrderRequestTypeForAction(draft.actionType);
-    if (draft.actionType == PPOrderCustomerActionTypeCancel && draft.idempotencyKey.length == 0) {
+    if (draft.idempotencyKey.length == 0) {
         draft.idempotencyKey = NSUUID.UUID.UUIDString;
     }
     NSMutableDictionary *payload = [@{
@@ -2244,75 +2244,93 @@ static NSData *PPOrderCompressedJPEGData(UIImage *image, NSInteger maxSizeKB) {
     }
 
     NSString *folderID = draftIdentifier.length > 0 ? draftIdentifier : NSUUID.UUID.UUIDString;
-    FIRStorageReference *rootRef = [FIRStorage storage].reference;
-    NSMutableArray<PPOrderSupportAttachment *> *attachments = [NSMutableArray array];
-
-    __block NSInteger currentIndex = 0;
-    __weak typeof(self) weakSelf = self;
-    __block void (^uploadNext)(void) = ^{
-        if (currentIndex >= (NSInteger)images.count) {
-            if (completion) completion(attachments.copy, nil);
+    [PPFirebaseSessionBridge ensureFreshAuthSessionForcingRefresh:NO completion:^(NSError * _Nullable authError) {
+        if (authError) {
+            NSLog(@"PPLAB order support upload auth preflight failed orderId=%@ code=%ld", order.orderId, (long)authError.code);
+            NSError *publicError = [PPFirebaseSessionBridge publicErrorForError:authError
+                                                                    fallbackKey:@"order_support_upload_failed"];
+            if (completion) completion(@[], publicError);
             return;
         }
 
-        UIImage *image = images[currentIndex];
-        NSData *jpeg = PPOrderCompressedJPEGData(image, PPOrderSupportAttachmentMaxKB);
-        if (!jpeg) {
-            NSError *error = [NSError errorWithDomain:PPOrderSupportErrorDomain
-                                                 code:403
-                                             userInfo:@{NSLocalizedDescriptionKey: kLang(@"order_support_upload_failed")}];
-            if (completion) completion(@[], error);
-            return;
-        }
+        FIRStorageReference *rootRef = [FIRStorage storage].reference;
+        NSMutableArray<PPOrderSupportAttachment *> *attachments = [NSMutableArray array];
 
-        NSString *fileName = [NSString stringWithFormat:@"%@.jpg", NSUUID.UUID.UUIDString.lowercaseString];
-        NSString *storagePath = [NSString stringWithFormat:@"orderSupport/%@/%@/%@/%@", uid, order.orderId ?: @"unknown_order", folderID, fileName];
-        FIRStorageReference *ref = [rootRef child:storagePath];
-        FIRStorageMetadata *metadata = [FIRStorageMetadata new];
-        metadata.contentType = @"image/jpeg";
+        __block NSInteger currentIndex = 0;
+        __weak typeof(self) weakSelf = self;
+        __block void (^uploadNext)(void) = ^{
+            if (currentIndex >= (NSInteger)images.count) {
+                if (completion) completion(attachments.copy, nil);
+                return;
+            }
 
-        FIRStorageUploadTask *task = [ref putData:jpeg metadata:metadata completion:^(FIRStorageMetadata * _Nullable __unused meta, NSError * _Nullable error) {
-            if (error) {
+            UIImage *image = images[currentIndex];
+            NSData *jpeg = PPOrderCompressedJPEGData(image, PPOrderSupportAttachmentMaxKB);
+            if (!jpeg) {
+                NSError *error = [NSError errorWithDomain:PPOrderSupportErrorDomain
+                                                     code:403
+                                                 userInfo:@{NSLocalizedDescriptionKey: kLang(@"order_support_upload_failed")}];
                 if (completion) completion(@[], error);
                 return;
             }
 
-            [ref downloadURLWithCompletion:^(NSURL * _Nullable URL, NSError * _Nullable urlError) {
-                if (urlError || !URL) {
-                    NSError *wrapped = urlError ?: [NSError errorWithDomain:PPOrderSupportErrorDomain
-                                                                       code:404
-                                                                   userInfo:@{NSLocalizedDescriptionKey: kLang(@"order_support_upload_failed")}];
-                    if (completion) completion(@[], wrapped);
+            NSString *fileName = [NSString stringWithFormat:@"%@.jpg", NSUUID.UUID.UUIDString.lowercaseString];
+            NSString *storagePath = [NSString stringWithFormat:@"orderSupport/%@/%@/%@/%@", uid, order.orderId ?: @"unknown_order", folderID, fileName];
+            FIRStorageReference *ref = [rootRef child:storagePath];
+            FIRStorageMetadata *metadata = [FIRStorageMetadata new];
+            metadata.contentType = @"image/jpeg";
+
+            FIRStorageUploadTask *task = [ref putData:jpeg metadata:metadata completion:^(FIRStorageMetadata * _Nullable __unused meta, NSError * _Nullable error) {
+                if (error) {
+                    NSLog(@"PPLAB order support upload failed orderId=%@ path=%@ domain=%@ code=%ld desc=%@",
+                          order.orderId, storagePath, error.domain, (long)error.code, error.localizedDescription);
+                    NSError *publicError = [PPFirebaseSessionBridge publicErrorForError:error
+                                                                            fallbackKey:@"order_support_upload_failed"];
+                    if (completion) completion(@[], publicError);
                     return;
                 }
 
-                PPOrderSupportAttachment *attachment = [PPOrderSupportAttachment new];
-                attachment.attachmentURL = URL.absoluteString ?: @"";
-                attachment.storagePath = storagePath ?: @"";
-                attachment.mimeType = @"image/jpeg";
-                attachment.fileName = fileName ?: @"evidence.jpg";
-                attachment.sizeBytes = jpeg.length;
-                [attachments addObject:attachment];
+                [ref downloadURLWithCompletion:^(NSURL * _Nullable URL, NSError * _Nullable urlError) {
+                    if (urlError || !URL) {
+                        NSLog(@"PPLAB order support downloadURL failed orderId=%@ path=%@ domain=%@ code=%ld",
+                              order.orderId, storagePath, urlError.domain, (long)urlError.code);
+                        NSError *wrapped = urlError
+                            ? [PPFirebaseSessionBridge publicErrorForError:urlError fallbackKey:@"order_support_upload_failed"]
+                            : [NSError errorWithDomain:PPOrderSupportErrorDomain
+                                                  code:404
+                                              userInfo:@{NSLocalizedDescriptionKey: kLang(@"order_support_upload_failed")}];
+                        if (completion) completion(@[], wrapped);
+                        return;
+                    }
 
-                currentIndex += 1;
-                if (progress) {
-                    progress((double)currentIndex / (double)MAX(1, images.count));
-                }
-                uploadNext();
+                    PPOrderSupportAttachment *attachment = [PPOrderSupportAttachment new];
+                    attachment.attachmentURL = URL.absoluteString ?: @"";
+                    attachment.storagePath = storagePath ?: @"";
+                    attachment.mimeType = @"image/jpeg";
+                    attachment.fileName = fileName ?: @"evidence.jpg";
+                    attachment.sizeBytes = jpeg.length;
+                    [attachments addObject:attachment];
+
+                    currentIndex += 1;
+                    if (progress) {
+                        progress((double)currentIndex / (double)MAX(1, images.count));
+                    }
+                    uploadNext();
+                }];
             }];
-        }];
 
-        [task observeStatus:FIRStorageTaskStatusProgress handler:^(__unused FIRStorageTaskSnapshot *snapshot) {
-            if (!progress) return;
-            double base = (double)currentIndex / (double)MAX(1, images.count);
-            double partial = snapshot.progress.totalUnitCount > 0
-                ? ((double)snapshot.progress.completedUnitCount / (double)snapshot.progress.totalUnitCount) / (double)MAX(1, images.count)
-                : 0.0;
-            progress(MIN(0.99, base + partial));
-        }];
-        (void)weakSelf;
-    };
-    uploadNext();
+            [task observeStatus:FIRStorageTaskStatusProgress handler:^(__unused FIRStorageTaskSnapshot *snapshot) {
+                if (!progress) return;
+                double base = (double)currentIndex / (double)MAX(1, images.count);
+                double partial = snapshot.progress.totalUnitCount > 0
+                    ? ((double)snapshot.progress.completedUnitCount / (double)snapshot.progress.totalUnitCount) / (double)MAX(1, images.count)
+                    : 0.0;
+                progress(MIN(0.99, base + partial));
+            }];
+            (void)weakSelf;
+        };
+        uploadNext();
+    }];
 }
 
 #pragma mark - Fulfillment (Phase 15 — read-only, customer-side)
