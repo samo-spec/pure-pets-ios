@@ -1,0 +1,12 @@
+{
+  "id": "checkout-success",
+  "userOutcome": "Confirm order submission without uncertainty",
+  "trigger": "submit",
+  "frequency": "occasional",
+  "motion": "causal confirmation pulse",
+  "causalBenefit": "Shows successful transition into tracking",
+  "reducedMotionEquivalent": "instant success state",
+  "nonMotionFeedback": "Order reference appears",
+  "interruptible": true,
+  "accessibleAlternative": "VoiceOver success announcement"
+}

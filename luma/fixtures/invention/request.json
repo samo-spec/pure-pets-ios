@@ -1,0 +1,28 @@
+{
+  "target": "Sources/Care/CareTimelineView.swift",
+  "domain": "Companion animal care scheduling",
+  "purpose": "Help a household coordinate recurring pet care without duplicate completion.",
+  "primaryOutcome": "Complete the next due care task with clear household ownership and safe undo.",
+  "mode": "redesign",
+  "kind": "redesign",
+  "risk": "medium",
+  "uncertainty": "high",
+  "budgetMinutes": 30,
+  "constraints": [
+    "Preserve Arabic RTL and English LTR with Dynamic Type through AX5.",
+    "Use the existing source-owned care and navigation stores."
+  ],
+  "preservedContracts": [
+    "Task identities, server-authorized writes, existing routes, and audit events remain unchanged."
+  ],
+  "sourceEvidenceIds": [
+    "care-source"
+  ],
+  "capabilities": {
+    "modelReasoning": true,
+    "imageInspection": false,
+    "renderer": false,
+    "nativeBuild": false,
+    "deviceRuntime": false
+  }
+}

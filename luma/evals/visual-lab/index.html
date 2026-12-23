@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SwiftyMax NextGen Visual Lab Fixture</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --pp-primary: #CB2654;
+        --pp-pressed: #A91E46;
+        --pp-gold: #E6C87D;
+        --pp-bg: #F8F8F9;
+        --pp-surface: #FFFFFF;
+        --pp-text: #291C20;
+        --pp-muted: #77666C;
+        --pp-line: #ECDDE2;
+        --pp-success: #247A5B;
+        --pp-dark-bg: #0E0B0C;
+        --pp-dark-surface: #191417;
+        --pp-dark-text: #F8F1F3;
+        --pp-dark-muted: #C7B8BD;
+        --pp-dark-line: #382A2F;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Noto Sans Arabic", "Geeza Pro", sans-serif;
+      }
+
+      * { box-sizing: border-box; }
+      body {
+        min-width: 320px;
+        min-height: 100vh;
+        margin: 0;
+        background: var(--pp-bg);
+        color: var(--pp-text);
+        transition: background-color 180ms ease, color 180ms ease;
+      }
+      body[data-theme="dark"] {
+        background: var(--pp-dark-bg);
+        color: var(--pp-dark-text);
+      }
+      button { font: inherit; }
+      .frame {
+        width: min(1180px, calc(100% - 32px));
+        min-height: 100vh;
+        margin: 0 auto;
+        padding: 20px 0 36px;
+      }
+      .topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        min-height: 52px;
+        margin-bottom: 28px;
+      }
+      .brand {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 8px;
+        font-size: 17px;
+        font-weight: 760;
+        letter-spacing: -0.025em;
+      }
+      .brand span { color: var(--pp-primary); }
+      .fixture-note {
+        padding: 6px 10px;
+        border: 1px solid var(--pp-line);
+        border-radius: 999px;
+        color: var(--pp-muted);
+        font-size: 11px;
+        font-weight: 650;
+      }
+      body[data-theme="dark"] .fixture-note { border-color: var(--pp-dark-line); color: var(--pp-dark-muted); }
+      .account {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        color: var(--pp-muted);
+        font-size: 13px;
+      }
+      .avatar {
+        display: grid;
+        width: 30px;
+        height: 30px;
+        place-items: center;
+        border: 1px solid var(--pp-line);
+        border-radius: 50%;
+        background: var(--pp-surface);
+        color: var(--pp-primary);
+        font-size: 12px;
+        font-weight: 800;
+      }
+      body[data-theme="dark"] .avatar { border-color: var(--pp-dark-line); background: var(--pp-dark-surface); }
+      .eyebrow {
+        margin: 0 0 8px;
+        color: var(--pp-primary);
+        font-size: 12px;
+        font-weight: 760;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+      }
+      h1, h2, p { margin-top: 0; }
+      h1 {
+        max-width: 11ch;
+        margin-bottom: 14px;
+        font-size: clamp(34px, 5vw, 62px);
+        font-weight: 780;
+        letter-spacing: -0.065em;
+        line-height: 0.98;
+      }
+      .lede {
+        max-width: 45ch;
+        margin-bottom: 0;
+        color: var(--pp-muted);
+        font-size: 16px;
+        line-height: 1.65;
+      }
+      body[data-theme="dark"] .lede, body[data-theme="dark"] .account { color: var(--pp-dark-muted); }
+
+      /* Intentionally generic control condition for before/after inspection. */
+      .baseline-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 14px;
+      }
+      .baseline-title { grid-column: 1 / -1; margin-bottom: 8px; }
+      .baseline-card {
+        min-height: 150px;
+        padding: 20px;
+        border: 1px solid var(--pp-line);
+        border-radius: 18px;
+        background: var(--pp-surface);
+      }
+      body[data-theme="dark"] .baseline-card { border-color: var(--pp-dark-line); background: var(--pp-dark-surface); }
+      .baseline-card strong { display: block; margin-bottom: 14px; font-size: 22px; letter-spacing: -0.04em; }
+      .baseline-card small { color: var(--pp-muted); line-height: 1.5; }
+      body[data-theme="dark"] .baseline-card small { color: var(--pp-dark-muted); }
+      .baseline-action {
+        width: 100%;
+        margin-top: 8px;
+        padding: 14px 18px;
+        border: 0;
+        border-radius: 14px;
+        background: var(--pp-primary);
+        color: #fff;
+        font-weight: 760;
+      }
+
+      /* Candidate: one care rhythm, one obvious next action, quiet secondary evidence. */
+      .care-layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1.1fr) minmax(310px, 0.9fr);
+        gap: clamp(28px, 5vw, 78px);
+        align-items: center;
+      }
+      .care-anchor { position: relative; min-height: 510px; display: grid; place-items: center; }
+      .care-anchor::before {
+        content: "";
+        position: absolute;
+        inset: 9% 4%;
+        border: 1px solid var(--pp-line);
+        border-radius: 50%;
+      }
+      .care-anchor::after {
+        content: "";
+        position: absolute;
+        inset: 18% 14%;
+        border: 1px dashed color-mix(in srgb, var(--pp-primary) 35%, var(--pp-line));
+        border-radius: 50%;
+      }
+      body[data-theme="dark"] .care-anchor::before { border-color: var(--pp-dark-line); }
+      body[data-theme="dark"] .care-anchor::after { border-color: color-mix(in srgb, var(--pp-primary) 48%, var(--pp-dark-line)); }
+      .pulse {
+        position: relative;
+        z-index: 1;
+        display: grid;
+        width: clamp(210px, 30vw, 320px);
+        aspect-ratio: 1;
+        place-items: center;
+        border: 1px solid color-mix(in srgb, var(--pp-primary) 40%, transparent);
+        border-radius: 50%;
+        background: var(--pp-surface);
+        box-shadow: 0 24px 60px rgb(71 23 38 / 10%);
+      }
+      body[data-theme="dark"] .pulse { background: var(--pp-dark-surface); box-shadow: none; }
+      .pulse-core {
+        display: grid;
+        width: 68%;
+        aspect-ratio: 1;
+        place-items: center;
+        border-radius: 50%;
+        background: var(--pp-primary);
+        color: #fff;
+        text-align: center;
+        box-shadow: 0 0 0 12px color-mix(in srgb, var(--pp-primary) 9%, transparent);
+        animation: breathe 3.4s ease-in-out infinite;
+      }
+      .pulse-core b { display: block; font-size: clamp(30px, 4vw, 46px); letter-spacing: -0.07em; }
+      .pulse-core small { font-size: 12px; font-weight: 650; opacity: 0.88; }
+      .orbit-label {
+        position: absolute;
+        z-index: 2;
+        max-width: 155px;
+        padding: 10px 12px;
+        border: 1px solid var(--pp-line);
+        border-radius: 14px;
+        background: color-mix(in srgb, var(--pp-surface) 93%, transparent);
+        color: var(--pp-muted);
+        font-size: 12px;
+        line-height: 1.4;
+      }
+      body[data-theme="dark"] .orbit-label { border-color: var(--pp-dark-line); background: color-mix(in srgb, var(--pp-dark-surface) 93%, transparent); color: var(--pp-dark-muted); }
+      .orbit-label strong { display: block; margin-bottom: 3px; color: var(--pp-text); font-size: 13px; }
+      body[data-theme="dark"] .orbit-label strong { color: var(--pp-dark-text); }
+      .orbit-label--top { inset-block-start: 11%; inset-inline-end: 8%; }
+      .orbit-label--bottom { inset-block-end: 13%; inset-inline-start: 3%; }
+      .care-copy { padding-block: 12px; }
+      .pet-line {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 24px;
+      }
+      .pet-monogram {
+        display: grid;
+        width: 48px;
+        height: 48px;
+        place-items: center;
+        border-radius: 16px;
+        background: color-mix(in srgb, var(--pp-primary) 10%, var(--pp-surface));
+        color: var(--pp-primary);
+        font-weight: 850;
+      }
+      body[data-theme="dark"] .pet-monogram { background: color-mix(in srgb, var(--pp-primary) 18%, var(--pp-dark-surface)); }
+      .pet-line p { margin: 0; color: var(--pp-muted); font-size: 13px; }
+      body[data-theme="dark"] .pet-line p { color: var(--pp-dark-muted); }
+      .pet-line b { display: block; font-size: 16px; }
+      .action-panel { margin-top: 34px; }
+      .primary-action {
+        display: flex;
+        width: 100%;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 18px 19px;
+        border: 0;
+        border-radius: 18px;
+        background: var(--pp-primary);
+        color: #fff;
+        box-shadow: 0 15px 28px rgb(203 38 84 / 22%);
+        cursor: pointer;
+        text-align: inherit;
+        transition: transform 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+      }
+      .primary-action:hover { background: var(--pp-pressed); transform: translateY(-1px); }
+      .primary-action:focus-visible { outline: 3px solid var(--pp-gold); outline-offset: 4px; }
+      .primary-action span { display: block; font-size: 12px; opacity: 0.85; }
+      .primary-action b { display: block; margin-top: 4px; font-size: 17px; letter-spacing: -0.02em; }
+      .arrow { font-size: 26px; line-height: 1; }
+      .detail-region {
+        display: grid;
+        grid-template-rows: 0fr;
+        opacity: 0;
+        transition: grid-template-rows 220ms ease, opacity 160ms ease, margin 220ms ease;
+      }
+      .detail-region > div { overflow: hidden; }
+      .care-layout[data-state="expanded"] .detail-region { grid-template-rows: 1fr; margin-top: 15px; opacity: 1; }
+      .detail-list {
+        padding: 16px 0 0;
+        border-top: 1px solid var(--pp-line);
+        color: var(--pp-muted);
+        font-size: 14px;
+        line-height: 1.7;
+      }
+      body[data-theme="dark"] .detail-list { border-color: var(--pp-dark-line); color: var(--pp-dark-muted); }
+      .detail-list strong { color: var(--pp-text); }
+      body[data-theme="dark"] .detail-list strong { color: var(--pp-dark-text); }
+      .quiet-link {
+        display: inline-flex;
+        margin-top: 18px;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: var(--pp-primary);
+        cursor: pointer;
+        font-size: 14px;
+        font-weight: 720;
+      }
+      .quiet-link:focus-visible { outline: 2px solid var(--pp-primary); outline-offset: 4px; }
+      .care-cadence {
+        display: grid;
+        grid-template-columns: minmax(190px, 0.62fr) minmax(0, 1.38fr);
+        gap: 28px;
+        align-items: center;
+        margin-top: 34px;
+        padding: 22px 0;
+        border-block: 1px solid var(--pp-line);
+      }
+      body[data-theme="dark"] .care-cadence { border-color: var(--pp-dark-line); }
+      .cadence-intro { margin: 0; color: var(--pp-muted); font-size: 13px; line-height: 1.55; }
+      .cadence-intro span { display: block; margin-bottom: 4px; color: var(--pp-primary); font-size: 11px; font-weight: 760; letter-spacing: .06em; }
+      .cadence-intro b { display: block; color: var(--pp-text); font-size: 16px; letter-spacing: -.02em; }
+      body[data-theme="dark"] .cadence-intro { color: var(--pp-dark-muted); }
+      body[data-theme="dark"] .cadence-intro b { color: var(--pp-dark-text); }
+      .cadence-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
+      .cadence-list li { position: relative; min-width: 0; padding-inline-start: 17px; color: var(--pp-muted); font-size: 12px; line-height: 1.45; }
+      .cadence-list li::before { content: ""; position: absolute; inset-block-start: 5px; inset-inline-start: 0; width: 8px; height: 8px; border: 2px solid var(--pp-primary); border-radius: 50%; background: var(--pp-bg); }
+      .cadence-list li[data-status="done"]::before { background: var(--pp-success); border-color: var(--pp-success); }
+      .cadence-list li[data-status="next"]::before { box-shadow: 0 0 0 4px color-mix(in srgb, var(--pp-primary) 12%, transparent); }
+      .cadence-list b { display: block; overflow: hidden; color: var(--pp-text); font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
+      body[data-theme="dark"] .cadence-list li { color: var(--pp-dark-muted); }
+      body[data-theme="dark"] .cadence-list li::before { background: var(--pp-dark-bg); }
+      body[data-theme="dark"] .cadence-list li[data-status="done"]::before { background: var(--pp-success); }
+      body[data-theme="dark"] .cadence-list b { color: var(--pp-dark-text); }
+
+      @keyframes breathe { 50% { transform: scale(1.035); } }
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: 1ms !important; }
+      }
+      @media (max-width: 720px) {
+        .frame { width: min(100% - 24px, 580px); padding-top: 12px; }
+        .topbar { margin-bottom: 20px; }
+        .account { display: none; }
+        .baseline-grid { grid-template-columns: 1fr; }
+        .care-layout { grid-template-columns: 1fr; gap: 20px; }
+        .care-anchor { min-height: 320px; order: 2; }
+        .care-copy { order: 1; }
+        .care-anchor::before { inset: 3% 13%; }
+        .care-anchor::after { inset: 15% 24%; }
+        .orbit-label--top { inset-block-start: 5%; inset-inline-end: 0; }
+        .orbit-label--bottom { inset-block-end: 4%; inset-inline-start: 0; }
+        .care-cadence { grid-template-columns: 1fr; gap: 16px; margin-top: 24px; }
+        .cadence-list { gap: 10px; }
+        h1 { max-width: 12ch; font-size: clamp(38px, 12vw, 52px); }
+      }
+      @media (min-width: 721px) and (max-width: 960px) {
+        .care-layout { grid-template-columns: minmax(280px, .9fr) minmax(280px, 1fr); gap: 28px; }
+        .care-anchor { min-height: 420px; }
+      }
+    </style>
+  </head>
+  <body data-theme="light">
+    <main class="frame" aria-labelledby="page-title">
+      <header class="topbar">
+        <div class="brand" dir="ltr" aria-label="Pure Pets"><span>Pure</span> Pets</div>
+        <div class="fixture-note" id="fixture-note">Controlled visual evaluation fixture</div>
+        <div class="account"><span id="account-name">Maya</span><span class="avatar" aria-hidden="true">M</span></div>
+      </header>
+      <section id="baseline" hidden aria-label="Baseline comparison"></section>
+      <section id="candidate" hidden aria-label="Candidate comparison"></section>
+    </main>
+    <script>
+      const params = new URLSearchParams(location.search);
+      const lang = params.get('lang') === 'en' ? 'en' : 'ar';
+      const theme = params.get('theme') === 'dark' ? 'dark' : 'light';
+      const variant = params.get('variant') === 'baseline' ? 'baseline' : 'candidate';
+      let state = params.get('state') === 'expanded' ? 'expanded' : 'ready';
+      const copy = {
+        ar: {
+          fixture: 'نموذج تقييم بصري مضبوط', account: 'مايا', eyebrow: 'ما يهم لولا الآن',
+          title: 'رعاية اليوم، بهدوء ووضوح.', lede: 'تركيز واحد واضح بدل لوحة مكتظة: ما الخطوة التالية التي تحتاجها لولا؟',
+          pet: 'لولا', petMeta: 'قطة منزلية · ٣ سنوات', due: 'مستحق اليوم', action: 'إتمام متابعة اللقاح',
+          actionMeta: 'خطوة واحدة تحافظ على تسلسل رعايتها', detail: 'تفاصيل الرعاية', detailText: 'آخر متابعة كانت قبل ٩ أسابيع. بعد الإتمام، ستتحدث حالة لولا التالية دون تغيير مسارها.',
+          history: 'عرض سجل الرعاية', orbitTop: 'الخطوة التالية', orbitBottom: 'آخر متابعة',
+          baselineTitle: 'لوحة لولا', baselineCards: [['الرعاية', '٣ مهام قادمة'], ['المواعيد', 'موعدان هذا الشهر'], ['الملف الصحي', '٤ مستندات'], ['المتجر', 'عرضان متاحان'], ['النشاط', '٧ أيام متتالية'], ['الرسائل', 'رسالتان جديدتان']],
+          baselineAction: 'فتح تفاصيل الرعاية', core: 'اليوم', coreSub: 'متابعة واحدة', cadence: 'إيقاع الرعاية', cadenceTitle: 'ثلاث لحظات تحفظ السياق', cadenceItems: [['تم', 'الزيارة السابقة', 'done'], ['الآن', 'متابعة اللقاح', 'next'], ['قادم', 'فحص الوزن', 'upcoming']]
+        },
+        en: {
+          fixture: 'Controlled visual evaluation fixture', account: 'Maya', eyebrow: 'WHAT LOLA NEEDS NOW',
+          title: 'Today’s care, calm and clear.', lede: 'One obvious focus instead of a crowded dashboard: what is Lola’s next meaningful care step?',
+          pet: 'Lola', petMeta: 'Indoor cat · 3 years', due: 'Due today', action: 'Complete vaccine follow-up',
+          actionMeta: 'One step that keeps her care rhythm intact', detail: 'Care context', detailText: 'Her last follow-up was 9 weeks ago. Completion updates Lola’s next state without moving her out of context.',
+          history: 'View care history', orbitTop: 'Next step', orbitBottom: 'Last follow-up',
+          baselineTitle: 'Lola dashboard', baselineCards: [['Care', '3 upcoming tasks'], ['Appointments', '2 this month'], ['Health profile', '4 documents'], ['Shop', '2 offers'], ['Activity', '7-day streak'], ['Messages', '2 new']],
+          baselineAction: 'Open care details', core: 'Today', coreSub: 'One follow-up', cadence: 'CARE RHYTHM', cadenceTitle: 'Three moments that keep context', cadenceItems: [['Done', 'Previous visit', 'done'], ['Now', 'Vaccine follow-up', 'next'], ['Next', 'Weight check', 'upcoming']]
+        }
+      }[lang];
+      document.documentElement.lang = lang;
+      document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+      document.body.dataset.theme = theme;
+      document.getElementById('fixture-note').textContent = copy.fixture;
+      document.getElementById('account-name').textContent = copy.account;
+      const baseline = document.getElementById('baseline');
+      const candidate = document.getElementById('candidate');
+      if (variant === 'baseline') {
+        baseline.hidden = false;
+        baseline.innerHTML = `<div class="baseline-grid"><div class="baseline-title"><p class="eyebrow">${copy.eyebrow}</p><h1 id="page-title">${copy.baselineTitle}</h1><p class="lede">${copy.lede}</p></div>${copy.baselineCards.map(([title, value]) => `<article class="baseline-card"><strong>${title}</strong><small>${value}</small></article>`).join('')}<button class="baseline-action" type="button">${copy.baselineAction}</button></div>`;
+      } else {
+        candidate.hidden = false;
+        candidate.innerHTML = `<div class="care-layout" data-state="${state}"><div class="care-anchor" aria-label="${copy.pet} ${copy.due}"><div class="orbit-label orbit-label--top"><strong>${copy.orbitTop}</strong>${copy.action}</div><div class="pulse"><div class="pulse-core"><b>${copy.core}</b><small>${copy.coreSub}</small></div></div><div class="orbit-label orbit-label--bottom"><strong>${copy.orbitBottom}</strong>٩ أسابيع / 9 weeks</div></div><div class="care-copy"><div class="pet-line"><div class="pet-monogram" aria-hidden="true">L</div><div><b>${copy.pet}</b><p>${copy.petMeta}</p></div></div><p class="eyebrow">${copy.eyebrow}</p><h1 id="page-title">${copy.title}</h1><p class="lede">${copy.lede}</p><div class="action-panel"><button class="primary-action" id="primary-action" type="button" aria-expanded="${state === 'expanded'}" aria-controls="detail-region"><span><span>${copy.due}</span><b>${copy.action}</b></span><span class="arrow" aria-hidden="true">←</span></button><div class="detail-region" id="detail-region"><div class="detail-list"><strong>${copy.detail}</strong><br>${copy.detailText}</div></div><button class="quiet-link" id="history" type="button">${copy.history}</button></div></div></div><section class="care-cadence" aria-label="${copy.cadence}"><p class="cadence-intro"><span>${copy.cadence}</span><b>${copy.cadenceTitle}</b></p><ol class="cadence-list">${copy.cadenceItems.map(([when, label, status]) => `<li data-status="${status}"><b>${label}</b>${when}</li>`).join('')}</ol></section>`;
+        const layout = candidate.querySelector('.care-layout');
+        const action = candidate.querySelector('#primary-action');
+        action.addEventListener('click', () => { state = state === 'expanded' ? 'ready' : 'expanded'; layout.dataset.state = state; action.setAttribute('aria-expanded', String(state === 'expanded')); });
+      }
+    </script>
+  </body>
+</html>

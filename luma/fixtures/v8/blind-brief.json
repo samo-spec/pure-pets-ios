@@ -1,0 +1,16 @@
+{
+  "id": "checkout-study",
+  "seed": "private-fixed-seed-for-reproduction",
+  "candidates": [
+    {
+      "id": "baseline",
+      "authorId": "internal-creator",
+      "artifactSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "id": "candidate",
+      "authorId": "external-creator",
+      "artifactSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+interface:
+  display_name: "LUMA Command"
+  short_description: "Omega-level command and source-bound verification"
+  default_prompt: "Use $luma to invent, synthesize, implement, render and independently verify one native Apple and Android experience."
+policy:
+  allow_implicit_invocation: false

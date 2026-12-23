@@ -1,0 +1,3 @@
+# Omega specialist evidence protocol
+
+Call luma_specialist_plan with request containing platform, target and sourceEvidenceIds. Preserve the exact request. For each returned specialist, collect one JSON file with specialistId, requestSha256, criteria (five rows with id, passed, observation, sourceEvidenceIds), and openDefects. Send records containing id, artifactPath and artifactSha256 plus absolute evidenceRoot to luma_specialist_review. Reused, absent, stale, failed or defective records block. These are structural evidence checks, not independent artistic scores. Target certification uses host-owned LUMA_HOST_TRUST_CONFIG and the separate signed cycle.

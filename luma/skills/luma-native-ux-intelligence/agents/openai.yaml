@@ -1,0 +1,6 @@
+interface:
+  display_name: "LUMA Native UX Intelligence"
+  short_description: "Omega-level native ux intelligence and source-bound verification"
+  default_prompt: "Use $luma-native-ux-intelligence to build an evidence-bound native UX contract before native UI implementation."
+policy:
+  allow_implicit_invocation: false

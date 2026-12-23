@@ -1,0 +1,6 @@
+interface:
+  display_name: "LUMA Brand Intelligence"
+  short_description: "Omega-level brand intelligence and source-bound verification"
+  default_prompt: "Use $luma-brand-steward to locate live Pure Pets tokens/assets, validate a semantic brand brief, and prevent reconstructed or generic branding."
+policy:
+  allow_implicit_invocation: false

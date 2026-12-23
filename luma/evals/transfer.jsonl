@@ -1,0 +1,28 @@
+{"id": "transfer-1", "expectedSkill": "luma", "prompt": "Take responsibility for the whole iPad request and coordinate its owners from intake through delivery"}
+{"id": "transfer-2", "expectedSkill": "luma", "prompt": "Combine the specialist decisions into one release handoff with changes and unresolved blockers"}
+{"id": "transfer-3", "expectedSkill": "luma", "prompt": "Assign responsibilities for a complete Apple UI engagement and decide where each specialist stops"}
+{"id": "transfer-4", "expectedSkill": "luma", "prompt": "Plan the end to end engineering work for an Android redesign that includes a backend handoff"}
+{"id": "transfer-5", "expectedSkill": "luma-brand-steward", "prompt": "Check approved semantic color tokens and the logo in Arabic and English"}
+{"id": "transfer-6", "expectedSkill": "luma-brand-steward", "prompt": "Decide which brand assets are authorized for a localized identity treatment"}
+{"id": "transfer-7", "expectedSkill": "luma-brand-steward", "prompt": "Map the actual palette and logo files to approved brand roles"}
+{"id": "transfer-8", "expectedSkill": "luma-creative-director", "prompt": "Invent competing product concepts and explain what would falsify each hypothesis"}
+{"id": "transfer-9", "expectedSkill": "luma-creative-director", "prompt": "Find a new art direction and critique the visual hierarchy of these proposals"}
+{"id": "transfer-10", "expectedSkill": "luma-creative-director", "prompt": "Use product DNA to invent alternative interaction paradigms"}
+{"id": "transfer-11", "expectedSkill": "luma-motion-director", "prompt": "Pick an interruptible animation and reduced motion equivalent for the transition"}
+{"id": "transfer-12", "expectedSkill": "luma-motion-director", "prompt": "Review spring timing and cancellation during interactive motion"}
+{"id": "transfer-13", "expectedSkill": "luma-motion-director", "prompt": "Decide whether frequent feedback needs any motion at all"}
+{"id": "transfer-14", "expectedSkill": "luma-native-ux-intelligence", "prompt": "Set the focus order and navigation behavior for VoiceOver in a native form"}
+{"id": "transfer-15", "expectedSkill": "luma-native-ux-intelligence", "prompt": "Plan keyboard dismissal and accessible recovery in a bilingual RTL flow"}
+{"id": "transfer-16", "expectedSkill": "luma-native-ux-intelligence", "prompt": "Define adaptive navigation and accessibility decisions on iPad"}
+{"id": "transfer-17", "expectedSkill": "luma-parity", "prompt": "Trace every original behavior in a ledger and flag missing actions"}
+{"id": "transfer-18", "expectedSkill": "luma-parity", "prompt": "Map the preserved routes and callbacks to a behavior parity ledger"}
+{"id": "transfer-19", "expectedSkill": "luma-parity", "prompt": "Compare current versus replacement flows for behavior ownership regressions"}
+{"id": "transfer-20", "expectedSkill": "luma-proof", "prompt": "Verify independent signed evidence and determine if the certificate is blocked"}
+{"id": "transfer-21", "expectedSkill": "luma-proof", "prompt": "Audit provenance and reject stale attestations for a certification verdict"}
+{"id": "transfer-22", "expectedSkill": "luma-proof", "prompt": "Check target hashes and signatures against the independent trust policy"}
+{"id": "transfer-23", "expectedSkill": "luma-studio", "prompt": "Implement the selected direction in native source with reusable components"}
+{"id": "transfer-24", "expectedSkill": "luma-studio", "prompt": "Write production UIKit code integrating the approved layout and state owner"}
+{"id": "transfer-25", "expectedSkill": "luma-studio", "prompt": "Translate the approved composition to SwiftUI implementation with existing tokens"}
+{"id": "transfer-26", "expectedSkill": "luma-visual-lab", "prompt": "Capture the baseline and inspect candidate pixels at the same viewport"}
+{"id": "transfer-27", "expectedSkill": "luma-visual-lab", "prompt": "Prepare a render bundle and measure responsive screenshots"}
+{"id": "transfer-28", "expectedSkill": "luma-visual-lab", "prompt": "Compare the rendered captures for clipping and contrast at compact widths"}

@@ -1,0 +1,38 @@
+{"id": "paired-1", "expectedSkill": "luma-brand-steward", "prompt": "Check the product card against the approved brand palette and logo rules."}
+{"id": "paired-2", "expectedSkill": "luma-brand-steward", "prompt": "راجع بطاقة المنتج حسب ألوان الهوية المعتمدة وقواعد الشعار."}
+{"id": "paired-3", "expectedSkill": "luma-brand-steward", "prompt": "Does this card preserve the brand font and semantic color tokens?"}
+{"id": "paired-4", "expectedSkill": "luma-brand-steward", "prompt": "هل حافظت البطاقة على خط الهوية والألوان الدلالية المعتمدة؟"}
+{"id": "paired-5", "expectedSkill": "luma-creative-director", "prompt": "Invent three different ways to choose a product size and critique each concept."}
+{"id": "paired-6", "expectedSkill": "luma-creative-director", "prompt": "ابتكر ثلاث طرق مختلفة لاختيار مقاس المنتج وانتقد كل فكرة."}
+{"id": "paired-7", "expectedSkill": "luma-creative-director", "prompt": "Explore original product card concepts and explain why each might fail."}
+{"id": "paired-8", "expectedSkill": "luma-creative-director", "prompt": "اقترح أفكارًا أصلية لبطاقة المنتج واشرح سبب فشل كل فكرة."}
+{"id": "paired-9", "expectedSkill": "luma-motion-director", "prompt": "Should the cart quantity change animate or stay still with Reduce Motion?"}
+{"id": "paired-10", "expectedSkill": "luma-motion-director", "prompt": "هل نحرّك عدد المنتجات في السلة أم نثبته عند تقليل الحركة؟"}
+{"id": "paired-11", "expectedSkill": "luma-motion-director", "prompt": "Check the spring timing and interruption behavior of the add button animation."}
+{"id": "paired-12", "expectedSkill": "luma-motion-director", "prompt": "راجع توقيت الحركة الارتدادية لزر الإضافة وما يحدث عند مقاطعتها."}
+{"id": "paired-13", "expectedSkill": "luma-native-ux-intelligence", "prompt": "Check VoiceOver focus and a gesture alternative when selecting a size."}
+{"id": "paired-14", "expectedSkill": "luma-native-ux-intelligence", "prompt": "راجع تركيز قارئ الشاشة وبديل الإيماءة عند اختيار المقاس."}
+{"id": "paired-15", "expectedSkill": "luma-native-ux-intelligence", "prompt": "Design the native interaction for restoring keyboard focus after dismissing the options sheet."}
+{"id": "paired-16", "expectedSkill": "luma-native-ux-intelligence", "prompt": "صمّم التفاعل الذي يعيد تركيز لوحة المفاتيح بعد إغلاق نافذة الخيارات."}
+{"id": "paired-17", "expectedSkill": "luma-visual-lab", "prompt": "Inspect screenshot pixels and compare the spacing between price and action."}
+{"id": "paired-18", "expectedSkill": "luma-visual-lab", "prompt": "افحص بكسلات لقطات الشاشة وقارن المسافة بين السعر وزر الشراء."}
+{"id": "paired-19", "expectedSkill": "luma-visual-lab", "prompt": "Compare the light and dark captures for baseline alignment and contrast."}
+{"id": "paired-20", "expectedSkill": "luma-visual-lab", "prompt": "قارن صور الوضعين الفاتح والداكن من حيث محاذاة النص والتباين."}
+{"id": "cross-21", "expectedSkill": "luma", "prompt": "Coordinate the specialists and deliver the design review"}
+{"id": "cross-22", "expectedSkill": "luma", "prompt": "وزع المسؤوليات وأعد خطة التسليم لكل التخصصات"}
+{"id": "cross-23", "expectedSkill": "luma-brand-steward", "prompt": "Check approved logo artwork and brand typography"}
+{"id": "cross-24", "expectedSkill": "luma-brand-steward", "prompt": "تحقق من ألوان العلامة التجارية وخط الهوية وملفات الشعار"}
+{"id": "cross-25", "expectedSkill": "luma-creative-director", "prompt": "Invent original concepts and challenge the creative direction"}
+{"id": "cross-26", "expectedSkill": "luma-creative-director", "prompt": "اقترح بدائل إبداعية لتجربة الشراء وانتقد كل فكرة"}
+{"id": "cross-27", "expectedSkill": "luma-motion-director", "prompt": "Evaluate the damping and settling time for a spring"}
+{"id": "cross-28", "expectedSkill": "luma-motion-director", "prompt": "اختبر استجابة الزر والتوقيت عند تعطيل الحركة"}
+{"id": "cross-29", "expectedSkill": "luma-native-ux-intelligence", "prompt": "Check focus restoration after keyboard dismissal"}
+{"id": "cross-30", "expectedSkill": "luma-native-ux-intelligence", "prompt": "اختبر تنقل قارئ الشاشة واستعادة التركيز بعد إغلاق لوحة المفاتيح"}
+{"id": "cross-31", "expectedSkill": "luma-visual-lab", "prompt": "Review screenshot contrast, pixels and rendered alignment"}
+{"id": "cross-32", "expectedSkill": "luma-visual-lab", "prompt": "قارن لقطات الشاشة واحسب التباين والمحاذاة بين العناصر"}
+{"id": "cross-33", "expectedSkill": "luma-parity", "prompt": "Build a behavior ledger for migration parity"}
+{"id": "cross-34", "expectedSkill": "luma-parity", "prompt": "تحقق من التكافؤ وتطابق الوظائف والوجهات قبل التعديل"}
+{"id": "cross-35", "expectedSkill": "luma-proof", "prompt": "Verify signatures and evidence for certification"}
+{"id": "cross-36", "expectedSkill": "luma-proof", "prompt": "راجع التواقيع وإثبات النتائج وشروط الاعتماد"}
+{"id": "cross-37", "expectedSkill": "luma-studio", "prompt": "Implement the approved layout in UIKit code"}
+{"id": "cross-38", "expectedSkill": "luma-studio", "prompt": "نفذ التصميم المعتمد وأعد هيكلة الشيفرة والمكونات البرمجية"}

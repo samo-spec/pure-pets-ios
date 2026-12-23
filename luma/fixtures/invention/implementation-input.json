@@ -1,0 +1,431 @@
+{
+  "portfolio": {
+    "request": {
+      "target": "Sources/Care/CareTimelineView.swift",
+      "domain": "Companion animal care scheduling",
+      "purpose": "Help a household coordinate recurring pet care without duplicate completion.",
+      "primaryOutcome": "Complete the next due care task with clear household ownership and safe undo.",
+      "mode": "redesign",
+      "kind": "redesign",
+      "risk": "medium",
+      "uncertainty": "high",
+      "budgetMinutes": 30,
+      "constraints": [
+        "Preserve Arabic RTL and English LTR with Dynamic Type through AX5.",
+        "Use the existing source-owned care and navigation stores."
+      ],
+      "preservedContracts": [
+        "Task identities, server-authorized writes, existing routes, and audit events remain unchanged."
+      ],
+      "sourceEvidenceIds": [
+        "care-source"
+      ],
+      "capabilities": {
+        "modelReasoning": true,
+        "imageInspection": false,
+        "renderer": false,
+        "nativeBuild": false,
+        "deviceRuntime": false
+      }
+    },
+    "concepts": [
+      {
+        "id": "horizon",
+        "name": "Care horizon",
+        "composition": "Time-ordered commitments follow the next due care event across the household.",
+        "interaction": "A visible completion button records ownership and offers inline undo for the same task.",
+        "artDirection": "Use owned care marks and quiet semantic type rather than ornamental status tiles.",
+        "colorMaterial": "Reserve semantic emphasis for task urgency, ownership, and completion state.",
+        "structuralSignature": {
+          "informationTopology": "Time-ordered commitments follow the next due care event across the household.",
+          "dominantRegion": "The next care commitment anchors a narrow horizon with pet context beside the action.",
+          "navigationFocusModel": "Existing pet routes open from an anchored task identity and restore the scroll position.",
+          "disclosureStrategy": "Reveal history after the next due action rather than expanding all household categories.",
+          "signatureInteraction": "A visible completion button records ownership and offers inline undo for the same task.",
+          "motionModel": "A short causal handoff transition preserves task identity and stops immediately on cancellation.",
+          "stateRecoveryModel": "A failed task retains its owner and retry action while cached commitments stay readable.",
+          "adaptationModel": "Compact screens stack commitments while regular width reveals adjacent household responsibility."
+        },
+        "antiGenericity": {
+          "productSpecificSignals": [
+            {
+              "signal": "Shared caregiver ownership and care-task timing drive the topology.",
+              "evidenceIds": [
+                "care-source"
+              ]
+            }
+          ]
+        },
+        "invention": {
+          "hypothesis": "A shared care horizon reduces competing household actions by making the next responsible person visible.",
+          "counterfactual": "Replace the category dashboard with a sequence of commitments; preserve visible controls for actions and undo.",
+          "crossDomainTransfer": "Borrow the readable handoff markers of a relay race to express household responsibility without gamifying medical urgency.",
+          "falsificationTest": "Observe whether a new caregiver can find the next task and reverse an accidental completion without explanation.",
+          "mechanisms": [
+            {
+              "id": "horizon-handoff",
+              "userBenefit": "Caregivers see who owns the next due task before recording completion.",
+              "nativePrimitive": "Native SwiftUI ScrollViewReader with accessible anchored task actions.",
+              "integrationSeam": "Keep CareTimelineView bound to the existing CareTaskStore task identities and mutation methods.",
+              "stateOwner": "CareTaskStore",
+              "navigationOwner": "CareRouteOwner",
+              "availability": "Use the current deployment target and preserve the UIKit-hosted fallback where SwiftUI APIs are unavailable.",
+              "fallback": "Expose the same task action and undo as labeled native buttons in a vertically reflowing list.",
+              "validation": "Exercise duplicate taps, denied ownership, offline retry, VoiceOver actions, RTL order, and AX5 text reflow.",
+              "sourceEvidenceIds": [
+                "care-source"
+              ],
+              "requiresNewBackend": false,
+              "incompatibleWith": []
+            }
+          ],
+          "feasibility": {
+            "status": "feasible",
+            "deploymentCompatibility": "The source deployment target supports the existing scroll and native control primitives.",
+            "performance": "Use stable task identities and lazy content; avoid geometry updates that trigger remote data work.",
+            "stateAndConcurrency": "Retain CareTaskStore as the sole writer and reject stale completion callbacks by task identity.",
+            "accessibilityAndRtl": "Expose labeled actions, logical order, AX5 reflow, and a static Reduce Motion equivalent.",
+            "rollback": "Keep the existing route and source store seam so the presentation can revert without data migration."
+          }
+        }
+      },
+      {
+        "id": "responsibility",
+        "name": "Household responsibility map",
+        "composition": "A pet-centered responsibility map groups commitments by caregiver rather than chronological order.",
+        "interaction": "Tap a labeled responsibility marker to inspect duties before confirming the next authorized action.",
+        "artDirection": "Use owned care marks and quiet semantic type rather than ornamental status tiles.",
+        "colorMaterial": "Reserve semantic emphasis for task urgency, ownership, and completion state.",
+        "structuralSignature": {
+          "informationTopology": "A pet-centered responsibility map groups commitments by caregiver rather than chronological order.",
+          "dominantRegion": "A centered pet dossier grounds a surrounding sequence of clearly named household roles.",
+          "navigationFocusModel": "A persistent caregiver picker changes local responsibility context without creating new navigation roots.",
+          "disclosureStrategy": "Selecting a household role reveals only its urgent duties and preserves the shared summary.",
+          "signatureInteraction": "Tap a labeled responsibility marker to inspect duties before confirming the next authorized action.",
+          "motionModel": "Context changes crossfade locally with a static selected role when reduced motion is enabled.",
+          "stateRecoveryModel": "A disputed completion stays visible with local context and an explicit server-authorized resolution path.",
+          "adaptationModel": "Regular width places responsibilities beside the pet dossier; AX5 becomes an ordered stack of named actions."
+        },
+        "antiGenericity": {
+          "productSpecificSignals": [
+            {
+              "signal": "Shared caregiver ownership and care-task timing drive the topology.",
+              "evidenceIds": [
+                "care-source"
+              ]
+            }
+          ]
+        },
+        "invention": {
+          "hypothesis": "A shared care horizon reduces competing household actions by making the next responsible person visible.",
+          "counterfactual": "Replace the category dashboard with a sequence of commitments; preserve visible controls for actions and undo.",
+          "crossDomainTransfer": "Borrow the readable handoff markers of a relay race to express household responsibility without gamifying medical urgency.",
+          "falsificationTest": "Observe whether a new caregiver can find the next task and reverse an accidental completion without explanation.",
+          "mechanisms": [
+            {
+              "id": "responsibility-handoff",
+              "userBenefit": "Caregivers see who owns the next due task before recording completion.",
+              "nativePrimitive": "Native SwiftUI ScrollViewReader with accessible anchored task actions.",
+              "integrationSeam": "Keep CareTimelineView bound to the existing CareTaskStore task identities and mutation methods.",
+              "stateOwner": "CareTaskStore",
+              "navigationOwner": "CareRouteOwner",
+              "availability": "Use the current deployment target and preserve the UIKit-hosted fallback where SwiftUI APIs are unavailable.",
+              "fallback": "Expose the same task action and undo as labeled native buttons in a vertically reflowing list.",
+              "validation": "Exercise duplicate taps, denied ownership, offline retry, VoiceOver actions, RTL order, and AX5 text reflow.",
+              "sourceEvidenceIds": [
+                "care-source"
+              ],
+              "requiresNewBackend": false,
+              "incompatibleWith": []
+            }
+          ],
+          "feasibility": {
+            "status": "feasible",
+            "deploymentCompatibility": "The source deployment target supports the existing scroll and native control primitives.",
+            "performance": "Use stable task identities and lazy content; avoid geometry updates that trigger remote data work.",
+            "stateAndConcurrency": "Retain CareTaskStore as the sole writer and reject stale completion callbacks by task identity.",
+            "accessibilityAndRtl": "Expose labeled actions, logical order, AX5 reflow, and a static Reduce Motion equivalent.",
+            "rollback": "Keep the existing route and source store seam so the presentation can revert without data migration."
+          }
+        }
+      }
+    ],
+    "selection": {
+      "creativeAuthorId": "care-concept-author",
+      "implementationOwnerId": "care-implementation-owner",
+      "assessmentReviewerId": "independent-care-reviewer",
+      "criteriaFrozenBeforeConcepts": true,
+      "assessments": [
+        {
+          "conceptId": "horizon",
+          "dimensions": {
+            "taskClarity": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for taskClarity: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "productDnaFit": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for productDnaFit: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "informationArchitecture": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for informationArchitecture: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "visualHierarchy": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for visualHierarchy: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "typographyCraft": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for typographyCraft: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "colorMaterialIconography": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for colorMaterialIconography: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "nativeAppleBehavior": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for nativeAppleBehavior: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "interactionDelight": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for interactionDelight: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "accessibilityRtlResilience": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for accessibilityRtlResilience: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "reachableStateCompleteness": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for reachableStateCompleteness: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "motionMeaning": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for motionMeaning: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "animationCraft": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for animationCraft: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "performanceFeasibility": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for performanceFeasibility: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "migrationSafety": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for migrationSafety: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "antiGenericity": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for antiGenericity: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "longTermProductLeverage": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for longTermProductLeverage: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            }
+          }
+        },
+        {
+          "conceptId": "responsibility",
+          "dimensions": {
+            "taskClarity": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for taskClarity: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "productDnaFit": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for productDnaFit: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "informationArchitecture": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for informationArchitecture: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "visualHierarchy": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for visualHierarchy: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "typographyCraft": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for typographyCraft: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "colorMaterialIconography": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for colorMaterialIconography: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "nativeAppleBehavior": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for nativeAppleBehavior: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "interactionDelight": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for interactionDelight: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "accessibilityRtlResilience": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for accessibilityRtlResilience: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "reachableStateCompleteness": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for reachableStateCompleteness: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "motionMeaning": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for motionMeaning: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "animationCraft": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for animationCraft: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "performanceFeasibility": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for performanceFeasibility: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "migrationSafety": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for migrationSafety: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "antiGenericity": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for antiGenericity: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            },
+            "longTermProductLeverage": {
+              "status": "pass",
+              "evidenceIds": [
+                "care-source"
+              ],
+              "observation": "Fixture judgment for longTermProductLeverage: the care action remains tied to visible responsibility, safe undo, and the existing source owner."
+            }
+          }
+        }
+      ],
+      "selectedConceptId": "horizon",
+      "rejectedConcepts": [
+        {
+          "conceptId": "responsibility",
+          "rationale": "The responsibility map is viable but adds role selection before the household can complete its most urgent task."
+        }
+      ],
+      "rationale": "Prefer the care horizon because the next due task and accountable person are immediately visible without a preliminary context choice."
+    },
+    "explorationLog": [
+      {
+        "round": 1,
+        "conceptIds": [
+          "horizon",
+          "responsibility"
+        ],
+        "marginalValue": "low",
+        "unresolvedQuestions": [],
+        "rationale": "The role-centered alternative adds context switching without improving completion safety; further surface variants have diminishing value."
+      }
+    ]
+  },
+  "synthesis": {
+    "baseConceptId": "horizon",
+    "contributions": [
+      {
+        "conceptId": "horizon",
+        "mechanismId": "horizon-handoff",
+        "compatibilityRationale": "The visible handoff remains within the selected care horizon and the existing task and navigation owners."
+      }
+    ],
+    "coherenceReview": {
+      "reviewerId": "independent-care-reviewer",
+      "status": "pass",
+      "observation": "The selected mechanisms express one care task model with visible completion, safe undo, and a single source writer."
+    }
+  }
+}

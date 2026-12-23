@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 1,
+  "identity": {
+    "internal": "luma",
+    "visible": "LUMA",
+    "mcpServer": "luma-tools",
+    "version": "1.0.0"
+  },
+  "requiredRootFiles": [
+    ".codex-plugin/plugin.json",
+    ".mcp.json",
+    "CHANGELOG.md",
+    "HASH-MANIFEST.schema.json",
+    "LICENSE",
+    "MIGRATION.md",
+    "PROVENANCE.md",
+    "README.md",
+    "package-lock.json",
+    "package.json",
+    "plugin.json",
+    "release-allowlist.json",
+    "mcp.json"
+  ],
+  "allowedRootFiles": [
+    ".gitignore",
+    ".mcp.json",
+    "CHANGELOG.md",
+    "HANDOFF.md",
+    "HASH-MANIFEST.schema.json",
+    "LICENSE",
+    "MIGRATION.md",
+    "PROVENANCE.md",
+    "README.md",
+    "eslint.config.mjs",
+    "package-lock.json",
+    "package.json",
+    "plugin.json",
+    "release-allowlist.json",
+    "tsconfig.json",
+    "mcp.json"
+  ],
+  "allowedRootDirectories": [
+    ".codex-plugin",
+    ".github",
+    "assets",
+    "dist",
+    "evals",
+    "fixtures",
+    "references",
+    "scripts",
+    "skills",
+    "src",
+    "tests"
+  ],
+  "requiredRootDirectories": [
+    ".codex-plugin",
+    "assets",
+    "dist",
+    "evals",
+    "fixtures",
+    "references",
+    "scripts",
+    "skills",
+    "src",
+    "tests"
+  ],
+  "localOnlyDirectories": [
+    ".git",
+    ".github",
+    "build",
+    "coverage",
+    "node_modules",
+    "release"
+  ],
+  "generatedReleaseFiles": [
+    "HASHES.json",
+    "RELEASE-PROVENANCE.json"
+  ],
+  "forbiddenBasenames": [
+    ".DS_Store",
+    ".env",
+    ".env.local",
+    ".env.production",
+    "Thumbs.db",
+    "desktop.ini",
+    "id_dsa",
+    "id_ecdsa",
+    "id_ed25519",
+    "id_rsa"
+  ],
+  "forbiddenExtensions": [
+    ".der",
+    ".gz",
+    ".key",
+    ".mobileprovision",
+    ".p12",
+    ".pem",
+    ".tar",
+    ".tgz",
+    ".zip"
+  ],
+  "legacyIdentityAllowedPrefixes": [
+    "CHANGELOG.md",
+    "MIGRATION.md",
+    "PROVENANCE.md",
+    "fixtures/",
+    "tests/"
+  ],
+  "releaseExcludedTopLevel": [
+    ".git",
+    ".github",
+    "build",
+    "coverage",
+    "node_modules",
+    "release"
+  ]
+}

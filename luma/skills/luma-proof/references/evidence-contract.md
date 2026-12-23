@@ -1,0 +1,17 @@
+# Target-bound evidence contract
+
+Every target artifact records NextGen V8 internal/visible identity, target/file/route binding, original prompt/clarification hash, run ID, repository/worktree state, platform/device/OS, tool/version, timestamp, SHA-256, independent attester, and mapped scorecard criterion.
+
+The signed evidence bundle and each signed evidence reference declare the implementation owner and creative author. Both identifiers are required, must differ, and are bound by the signed statements. A proof principal must differ from both owners at evidence-reference, bundle, and final category-result verification; otherwise verification fails closed.
+
+Signing keys are anchored outside the bundle. The host supplies an `expectedSigners` registry naming keyId, role, principal, and exact SPKI digest for every acceptable key; a policy key absent from it, or claiming a different role, principal, or key material, is refused. The registry must name at least two distinct principals, and proof may never share a principal with implementation. Policy freshness windows are capped in code, so a policy cannot widen its own staleness tolerance.
+
+Timestamps are canonical, anchored-policy-fresh, and monotonic: the run starts before capture; capture is no later than its manifest observation; evidence attestations are no earlier than that observation; the bundle is generated after the run and every verified observation; bundle attestations are no earlier than bundle generation; and the category result plus its proof follow the bundle in order.
+
+Keep evidence classes separate: package identity, source analysis, behavior parity, build/tests, real visuals/reachable states, recovery/interruption, accessibility, RTL/localization, motion, performance, benchmark, and consistency. A browser preview or fixture cannot satisfy a native device requirement.
+
+Design claims are measured, not accepted. Appearance-bearing artifacts must be PNG and are decoded: declared `colorScheme` must agree with measured mean luminance, estimated foreground contrast must meet the WCAG AA 4.5:1 text floor, flat or transparent payloads are refused, every pair of captures must be perceptually distinct, and a bilingual manifest must pair one state across both directions at the same appearance and content size so mirroring can be measured. Performance requires a machine-readable metrics document bound to the host-anchored device and held to the frame budget of its reported refresh rate; an opaque profiling container is a supporting attachment only. Each criterion check requires a substantive observation, not a sentence fragment.
+
+A Visual Review Bundle is mandatory before calling a first render reviewed. It uses actual PNG/JPEG media with verified magic bytes, file hashes, baseline for redesign, at least four candidates across two viewports, RTL/LTR, light/dark, two states, and independent side-by-side inspection. `fixture` origin validates the plugin path only; `target` origin remains visual-review readiness, not runtime certification.
+
+Reject stale/missing hashes, self-attestation, copied artifacts, unknown attesters, traversal/escaping symlinks, zero-file scans, static hints presented as runtime proof, unapproved simulator proof, skipped tests presented as pass, secrets/archives/unrelated files, and scores transferred between targets. Use only `PASS`, `FAIL`, `UNVERIFIED`, `NOT_APPLICABLE`, and `BLOCKED` with exact remediation.

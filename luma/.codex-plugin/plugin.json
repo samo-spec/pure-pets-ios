@@ -1,0 +1,67 @@
+{
+  "name": "luma",
+  "version": "1.0.0",
+  "description": "LUMA reviews and designs native experiences in Arabic and English with source checks, visual measurements and SwiftUI motion guidance.",
+  "author": {
+    "name": "SwiftyMax"
+  },
+  "license": "MIT",
+  "keywords": [
+    "swiftui",
+    "uikit",
+    "objective-c",
+    "ios",
+    "apple-ui",
+    "accessibility",
+    "rtl",
+    "motion",
+    "creative-direction",
+    "animation",
+    "evidence",
+    "visual-validation",
+    "pure-pets",
+    "responsive-design",
+    "product-invention",
+    "first-principles",
+    "cross-domain-synthesis",
+    "creative-critique",
+    "computational-studio",
+    "spring-physics",
+    "saliency-maps",
+    "android",
+    "kotlin",
+    "jetpack-compose",
+    "material-3",
+    "beiruti",
+    "talkback",
+    "android-accessibility",
+    "execution-intelligence",
+    "build-verification",
+    "firebase-backend",
+    "firecore",
+    "toolchain-detection",
+    "regression-testing"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "LUMA",
+    "shortDescription": "Bilingual native design review",
+    "longDescription": "LUMA reviews and designs native experiences in Arabic and English with source checks, visual measurements and SwiftUI motion guidance.",
+    "developerName": "SwiftyMax",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "Use $luma to review this screen in Arabic and English.",
+      "Use $luma to compare original interaction designs against the current experience.",
+      "Use $luma to verify brand, accessibility, motion and visual detail."
+    ],
+    "brandColor": "#007568",
+    "composerIcon": "./assets/icon.svg",
+    "logo": "./assets/logo.svg"
+  }
+}

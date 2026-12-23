@@ -1,0 +1,6 @@
+interface:
+  display_name: "LUMA Motion Intelligence"
+  short_description: "Omega-level motion intelligence and source-bound verification"
+  default_prompt: "Use $luma-motion-director to decide, constrain, and prove purposeful native Apple and Android motion."
+policy:
+  allow_implicit_invocation: false

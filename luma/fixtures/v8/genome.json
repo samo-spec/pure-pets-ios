@@ -1,0 +1,37 @@
+{
+  "domain": "Pet ecommerce checkout",
+  "concepts": [
+    {
+      "id": "flow",
+      "signature": {
+        "informationTopology": "progressive journey",
+        "dominantRegion": "cart detail",
+        "navigationFocusModel": "next action",
+        "disclosureStrategy": "incremental",
+        "signatureInteraction": "tap confirm",
+        "motionModel": "causal",
+        "stateRecoveryModel": "undo confirmation",
+        "adaptationModel": "one column"
+      },
+      "mechanisms": [
+        "preserve cart context"
+      ]
+    },
+    {
+      "id": "guide",
+      "signature": {
+        "informationTopology": "decision assistant",
+        "dominantRegion": "suggested order",
+        "navigationFocusModel": "guided review",
+        "disclosureStrategy": "contextual",
+        "signatureInteraction": "choose suggestion",
+        "motionModel": "step continuity",
+        "stateRecoveryModel": "editable history",
+        "adaptationModel": "split panel"
+      },
+      "mechanisms": [
+        "suggest verified delivery address"
+      ]
+    }
+  ]
+}

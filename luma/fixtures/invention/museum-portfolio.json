@@ -1,0 +1,668 @@
+{
+  "request": {
+    "target": "Museum observation detail / target source not supplied",
+    "domain": "Museum field conservation under offline conditions",
+    "purpose": "Help a conservator distinguish new condition evidence from unresolved responsibility while working away from connectivity.",
+    "primaryOutcome": "Triage one object observation, compare attributed evidence, and carry unresolved work into the existing handoff flow without losing provenance.",
+    "mode": "spec",
+    "kind": "invent",
+    "risk": "high",
+    "uncertainty": "high",
+    "budgetMinutes": 28,
+    "constraints": [
+      "Native iPhone concept exercise; no renderer, build, device, baseline pixels, or actual application source is supplied.",
+      "Preserve the current object-detail and handoff navigation owners; no new top-level routes or essential hidden gestures.",
+      "Arabic RTL and English LTR with mixed accession IDs, AX5 reflow, visible actions, and VoiceOver reading order.",
+      "No user-facing success state may imply an offline action has synced or that a colleague has received it.",
+      "Unknown actual authority, owner chain, deployment range and brand tokens block dependent implementation."
+    ],
+    "preservedContracts": [
+      "Existing object and observation record IDs remain opaque and unchanged.",
+      "Existing sync owner remains the authority for remote state and offline reconciliation.",
+      "Existing navigation owner retains detail presentation, dismissal, restoration, and handoff routes.",
+      "Existing permission checks, handoff mutation and audit ordering remain unchanged."
+    ],
+    "sourceEvidenceIds": [
+      "task-brief",
+      "synthetic-contract"
+    ],
+    "capabilities": {
+      "modelReasoning": true,
+      "imageInspection": false,
+      "renderer": false,
+      "nativeBuild": false,
+      "deviceRuntime": false
+    }
+  },
+  "concepts": [
+    {
+      "id": "condition-passage",
+      "name": "Condition Passage",
+      "composition": "Within the existing detail route, an object identity line leads into one dominant unresolved observation. A plain arrival order register sits below the focused evidence; every retained observation stays reachable.",
+      "artDirection": "Use conservator notation: small stable accession labels, generous observation text, precise evidence captions and quiet separators. No museum imagery or invented insignia becomes branding.",
+      "interaction": "Choose an observation by a visible row, inspect its attributed evidence, then use a visible existing handoff entry. Preserve the current back and dismissal behavior.",
+      "typography": "Accession identity uses the project caption role with a copy action; condition statements use scalable body emphasis; evidence attribution uses a secondary text role without truncating authorship.",
+      "colorMaterial": "Use existing semantic warning, text and background tokens only after source inspection. Pair every color state with a short textual status and system icon.",
+      "localization": "Localize all labels through the existing system. Keep accession IDs isolated for LTR reading, let observation prose follow its language, and mirror ordering according to the active locale.",
+      "accessibility": "At AX5, change the focused evidence from a lateral pair to ordered before/after blocks. Give VoiceOver separate heading, identity, evidence date and visible action elements.",
+      "structuralSignature": {
+        "informationTopology": "A local unresolved-observation sequence with one focused record and the remaining retained records visible as a register.",
+        "dominantRegion": "The current condition statement and its attributed evidence occupy the center; object identity remains close above.",
+        "navigationFocusModel": "Selection changes local observation focus inside the already owned object-detail route; back restoration remains with the existing router.",
+        "disclosureStrategy": "Read condition first, reveal evidence provenance and before/after comparison inline, then show the existing handoff entry.",
+        "signatureInteraction": "Move from one unresolved observation to the next through explicit labeled controls while retaining the selected record ID.",
+        "motionModel": "A brief system highlight confirms changed local focus; Reduce Motion uses immediate replacement and a persistent selected heading.",
+        "stateRecoveryModel": "Retain the last known observation during reload, expose sync provenance, and return failures to the same record without losing context.",
+        "adaptationModel": "AX5 becomes one vertical reading sequence; Arabic mirrors placement while accession IDs and numeric measurement runs remain directionally isolated."
+      },
+      "antiGenericity": {
+        "productSpecificSignals": [
+          "Evidence attribution stays attached to condition judgment.",
+          "A pending handoff stays distinct from remote receipt.",
+          "Accession identity remains available through every observation focus."
+        ]
+      },
+      "invention": {
+        "hypothesis": "A single unresolved condition at a time reduces identity mistakes and decision interruption when a conservator is standing near an object offline.",
+        "counterfactual": "Remove the familiar collection dashboard and summary counts; the tradeoff is less aggregate overview, tested against time to reach the correct unresolved observation.",
+        "crossDomainTransfer": "Transfer the checklist practice of one accountable inspection item at a time, while refusing aviation-style forced completion when evidence is insufficient.",
+        "falsificationTest": "Reject this direction if users repeatedly lose the object ID, cannot find nonfocused retained observations, or interpret local staging as delivered handoff.",
+        "mechanisms": [
+          {
+            "id": "focused-observation",
+            "userBenefit": "Keep object identity and unresolved evidence adjacent so condition judgments cannot silently attach to a neighboring record.",
+            "nativePrimitive": "UIKit table selection plus a detail stack and explicit next/previous observation buttons; essential controls remain visible.",
+            "integrationSeam": "Bind the retained observation projection inside the current detail controller; send focus and existing actions through the one synthetic state owner.",
+            "stateOwner": "synthetic-observation-owner",
+            "navigationOwner": "synthetic-navigation-owner",
+            "availability": "SYNTHETIC assumption: use longstanding UIKit controls only after the real deployment target and component owners are inspected.",
+            "fallback": "Retain the existing object detail, evidence list, and handoff entry whenever required retained data or API availability is missing.",
+            "validation": "Test identity retention after focus changes, empty/offline/error states, AX5 reflow and VoiceOver order without changing the underlying ID.",
+            "sourceEvidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "requiresNewBackend": false,
+            "incompatibleWith": []
+          }
+        ],
+        "feasibility": {
+          "status": "feasible",
+          "deploymentCompatibility": "SYNTHETIC TEST DECLARATION: assume longstanding UIKit controls exist in the fixture deployment range; this does not establish the real app target.",
+          "performance": "Lazy decode only the focused retained evidence image; memory, first content timing and scrolling cost remain unmeasured.",
+          "stateAndConcurrency": "Delegate sync, draft retention, cancellation, conflict handling and completion audit to the existing owner after it is identified.",
+          "accessibilityAndRtl": "Reasoned AX5 reflow, VoiceOver actions and RTL order require native runtime and real Arabic content before any pass claim.",
+          "rollback": "Leave record identity, permissions, routes, services and audit contracts untouched; revert presentation changes through one owner."
+        }
+      }
+    },
+    {
+      "id": "evidence-light-table",
+      "name": "Evidence Light Table",
+      "composition": "The existing object-detail route opens with the image evidence area as the dominant workspace. A compact persistent accession line and condition caption bind each image to its observation.",
+      "artDirection": "Treat photographs as evidence, with neutral matte surfaces and readable provenance strips. Avoid decorative frames that could be mistaken for authentic condition boundaries.",
+      "interaction": "Visible Before, After and Details controls switch between explicitly attributed evidence roles; a stacked readout is always available without dragging.",
+      "typography": "Short evidence-role headings precede capture attribution and condition notes. Caption size follows Dynamic Type and metadata expands rather than clipping dates or authors.",
+      "colorMaterial": "Use project semantic surfaces; do not tint photographs or encode deterioration through color overlays. Unavailable evidence receives an explicit text explanation.",
+      "localization": "Localized before/after role labels follow the app language; dates and identities retain accessible locale formatting and bidi isolation.",
+      "accessibility": "VoiceOver receives role, attribution and the original condition description as distinct content. An image never substitutes for text evidence; AX5 chooses a sequential layout.",
+      "structuralSignature": {
+        "informationTopology": "A media-centered examination surface binds baseline and current evidence by explicit record roles before revealing unresolved work.",
+        "dominantRegion": "The evidence image occupies most of the useful viewport, with its accession and capture role anchored beside it.",
+        "navigationFocusModel": "Existing object navigation remains untouched while local evidence-role focus changes through segmented native controls.",
+        "disclosureStrategy": "Expose picture and attribution first; condition notes and unresolved responsibility form an accessible secondary reading sequence.",
+        "signatureInteraction": "Switch labeled baseline/current views or choose an ordered stacked comparison; no essential overlay slider or hidden gesture.",
+        "motionModel": "An immediate role switch preserves caption position without implying pixel registration; motion reduction keeps the same explicit role announcement.",
+        "stateRecoveryModel": "Missing baseline or unloaded media leaves an honest unavailable panel and the condition notes; cached current evidence remains inspectable.",
+        "adaptationModel": "Landscape can show separate evidence panes, while narrow or AX5 layouts present one attributed pane after another without cropping critical notes."
+      },
+      "antiGenericity": {
+        "productSpecificSignals": [
+          "No automatic image registration is asserted.",
+          "Explicit baseline/current roles prevent unreliable chronological inference.",
+          "Visible textual alternative makes comparison independent from visual acuity."
+        ]
+      },
+      "invention": {
+        "hypothesis": "A registered-feeling sequence of attributed photos helps a conservator notice condition change before interpreting a written handoff.",
+        "counterfactual": "Move condition decisions below an image-dominant workspace instead of leading with work status; slower text triage is the cost to measure.",
+        "crossDomainTransfer": "Transfer the light table practice of keeping evidence provenance attached to each view, but do not borrow scientific overlay accuracy without registration data.",
+        "falsificationTest": "Reject if a missing baseline blocks useful work, users infer physical deterioration from differing crop or lighting, or the comparison controls obscure the object ID.",
+        "mechanisms": [
+          {
+            "id": "attributed-comparison",
+            "userBenefit": "Make before/after roles and provenance explicit while preserving a text path for missing media and nonvisual reading.",
+            "nativePrimitive": "UIKit segmented controls and two ordered image/caption stacks with visible buttons and native accessibility labels.",
+            "integrationSeam": "Read only existing baseline/current evidence associations; if roles are absent retain the original evidence list without inferring order.",
+            "stateOwner": "synthetic-observation-owner",
+            "navigationOwner": "synthetic-navigation-owner",
+            "availability": "SYNTHETIC assumption: use longstanding UIKit controls only after the real deployment target and component owners are inspected.",
+            "fallback": "Retain the existing object detail, evidence list, and handoff entry whenever required retained data or API availability is missing.",
+            "validation": "Verify missing baseline/current, offline bytes, unrelated timestamps, long attribution, AX5 and VoiceOver; never claim automatic registration.",
+            "sourceEvidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "requiresNewBackend": false,
+            "incompatibleWith": []
+          }
+        ],
+        "feasibility": {
+          "status": "feasible",
+          "deploymentCompatibility": "SYNTHETIC TEST DECLARATION: assume longstanding UIKit controls exist in the fixture deployment range; this does not establish the real app target.",
+          "performance": "Two photographs can exceed memory budget; decode by viewport and retain a text-only fallback until real profiling exists.",
+          "stateAndConcurrency": "Delegate sync, draft retention, cancellation, conflict handling and completion audit to the existing owner after it is identified.",
+          "accessibilityAndRtl": "Reasoned AX5 reflow, VoiceOver actions and RTL order require native runtime and real Arabic content before any pass claim.",
+          "rollback": "Leave record identity, permissions, routes, services and audit contracts untouched; revert presentation changes through one owner."
+        }
+      }
+    },
+    {
+      "id": "relay-register",
+      "name": "Relay Register",
+      "composition": "Within the existing detail and handoff routes, unresolved work becomes an ordered reading strip: condition, missing evidence, next responsibility and delivery provenance. Photo comparison remains a supporting disclosure.",
+      "artDirection": "Use a calm transfer document composition with aligned labeled paragraphs. Evidence and open obligations carry emphasis; decoration never simulates a signed conservation record.",
+      "interaction": "Review one existing unresolved item, inspect its evidence if needed, then invoke the existing handoff action. A visible stage/receipt distinction prevents premature completion.",
+      "typography": "Unresolved condition leads in the project headline role; open responsibility and sync provenance use scalable body text with generous line breaks.",
+      "colorMaterial": "Existing neutral and warning tokens distinguish pending attention; received, staged and denied states always include textual explanations rather than status color alone.",
+      "localization": "Arabic paragraphs lead with logical alignment, while accession IDs and dates remain isolated. The English reading sequence follows the same responsibility order.",
+      "accessibility": "Each unresolved item is an accessible heading followed by evidence gaps and available actions. AX5 renders the whole transfer sequence as vertical paragraphs with no horizontal lane dependency.",
+      "structuralSignature": {
+        "informationTopology": "A responsibility-first chain describes what remains open and what evidence supports the existing handoff for this object.",
+        "dominantRegion": "Unresolved obligation and delivery provenance occupy the central reading strip; photographs support rather than dominate it.",
+        "navigationFocusModel": "The current handoff route owns review and dismissal; a local selected obligation maps back to the same object ID and detail destination.",
+        "disclosureStrategy": "Show the open task and missing evidence first, expand photo comparison when needed, then disclose the existing submission result.",
+        "signatureInteraction": "Read a compact open-work capsule before invoking the existing handoff command, with staged work visibly distinct from remote receipt.",
+        "motionModel": "State changes update the provenance sentence in place; neither animation nor a celebration implies successful remote acknowledgement.",
+        "stateRecoveryModel": "A denied or failed handoff keeps the unresolved item, context and retry path; offline staging never clears the unresolved status.",
+        "adaptationModel": "Long responsibility notes and AX5 become a continuous vertical document; RTL mirrors logical order while IDs remain individually readable."
+      },
+      "antiGenericity": {
+        "productSpecificSignals": [
+          "Unresolved conservation work stays attached to object provenance.",
+          "Local staging cannot become recipient acknowledgement.",
+          "No invented signing or audit record is added to the transfer document."
+        ]
+      },
+      "invention": {
+        "hypothesis": "A responsibility-first register prevents unresolved observations from disappearing between conservator shifts even when connectivity returns later.",
+        "counterfactual": "Lead with responsibility instead of object imagery or arrival order; this may slow initial field inspection and increase reading burden.",
+        "crossDomainTransfer": "Transfer shift-handoff practices that distinguish open obligation from successful transfer; avoid importing clinical risk scores or a new acknowledgment protocol.",
+        "falsificationTest": "Reject the full task model if field users need several expansions to see condition evidence or interpret a staged message as an accepted task.",
+        "mechanisms": [
+          {
+            "id": "open-work-capsule",
+            "userBenefit": "Carry the selected condition, evidence gap and existing delivery provenance together before handing off unresolved responsibility.",
+            "nativePrimitive": "UIKit labels in a vertically reflowing stack plus the already owned handoff button and result presentation.",
+            "integrationSeam": "Place a read-only summary adjacent to the existing handoff action; its content must come from the current unresolved-work projection and sync owner.",
+            "stateOwner": "synthetic-observation-owner",
+            "navigationOwner": "synthetic-navigation-owner",
+            "availability": "SYNTHETIC assumption: use longstanding UIKit controls only after the real deployment target and component owners are inspected.",
+            "fallback": "Retain the existing object detail, evidence list, and handoff entry whenever required retained data or API availability is missing.",
+            "validation": "Test offline staging, denied permission, failed retry, remote receipt, unchanged audit ordering and retained object identity through dismissal.",
+            "sourceEvidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "requiresNewBackend": false,
+            "incompatibleWith": []
+          }
+        ],
+        "feasibility": {
+          "status": "feasible",
+          "deploymentCompatibility": "SYNTHETIC TEST DECLARATION: assume longstanding UIKit controls exist in the fixture deployment range; this does not establish the real app target.",
+          "performance": "Text-focused rendering is inexpensive in hypothesis; large handoff histories require the existing bounded projection rather than eager loading.",
+          "stateAndConcurrency": "Delegate sync, draft retention, cancellation, conflict handling and completion audit to the existing owner after it is identified.",
+          "accessibilityAndRtl": "Reasoned AX5 reflow, VoiceOver actions and RTL order require native runtime and real Arabic content before any pass claim.",
+          "rollback": "Leave record identity, permissions, routes, services and audit contracts untouched; revert presentation changes through one owner."
+        }
+      }
+    }
+  ],
+  "selection": {
+    "creativeAuthorId": "synthetic-test-creative-author",
+    "assessmentReviewerId": "synthetic-test-comparative-reviewer",
+    "implementationOwnerId": "synthetic-test-implementation-owner",
+    "criteriaFrozenBeforeConcepts": true,
+    "assessments": [
+      {
+        "conceptId": "condition-passage",
+        "dimensions": {
+          "taskClarity": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Condition Passage: Condition Passage prioritizes triage, Light Table prioritizes evidence, and Relay Register prioritizes responsibility; each exposes a single primary action within existing routes. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "productDnaFit": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Condition Passage: Condition attribution, accession identity and offline provenance address conservator risk directly rather than generic productivity metrics. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "informationArchitecture": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Condition Passage: The three local task models differ in ordering and dominant content while retaining access to evidence and unresolved work. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "visualHierarchy": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Condition Passage: The specified dominant region can be expressed through native reflowing components, but rendered hierarchy has not been inspected. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "typographyCraft": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Condition Passage: Identity, condition, attribution and responsibility have distinct semantic type roles; actual fonts and truncation need source and pixels. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "colorMaterialIconography": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Condition Passage: Existing semantic token roles carry status with text; no palette, logo, or decorative symbol is invented. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "nativeAppleBehavior": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Condition Passage: Visible native controls preserve current presentation and back behavior in the synthetic contract assumptions. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "interactionDelight": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Condition Passage: Local focus retention and legible provenance remove reorientation work; no hidden essential gesture or unverified haptic claim is made. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "accessibilityRtlResilience": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Condition Passage: The design explicitly serializes evidence at AX5 and isolates accession IDs in Arabic; native reading order remains untested. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "reachableStateCompleteness": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Condition Passage: Retained, missing baseline, offline, denied, loading, failure, retry, disabled and acknowledged states retain object identity. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "motionMeaning": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Condition Passage: Focus or provenance feedback communicates only local state changes; remote success remains owned by sync acknowledgement. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "animationCraft": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Condition Passage: Immediate replacement is the default and Reduce Motion counterpart; timing and interruption craft require later device observation. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "performanceFeasibility": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Condition Passage: Text and lazy image presentation are plausible native mechanisms, while memory, decoding and latency require source and profiling. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "migrationSafety": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Condition Passage: All data, sync, navigation and audit changes depend on the actual owner chain, which is not supplied in this exercise. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "antiGenericity": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Condition Passage: Accession continuity, evidence role attribution and staged-versus-received handoff semantics would fail a transplant into generic task software. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "longTermProductLeverage": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Condition Passage: A stable condition/evidence/responsibility grammar can span successive observations without adding routes or creating parallel state owners. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          }
+        }
+      },
+      {
+        "conceptId": "evidence-light-table",
+        "dimensions": {
+          "taskClarity": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Evidence Light Table: Condition Passage prioritizes triage, Light Table prioritizes evidence, and Relay Register prioritizes responsibility; each exposes a single primary action within existing routes. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "productDnaFit": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Evidence Light Table: Condition attribution, accession identity and offline provenance address conservator risk directly rather than generic productivity metrics. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "informationArchitecture": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Evidence Light Table: The three local task models differ in ordering and dominant content while retaining access to evidence and unresolved work. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "visualHierarchy": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Evidence Light Table: The specified dominant region can be expressed through native reflowing components, but rendered hierarchy has not been inspected. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "typographyCraft": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Evidence Light Table: Identity, condition, attribution and responsibility have distinct semantic type roles; actual fonts and truncation need source and pixels. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "colorMaterialIconography": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Evidence Light Table: Existing semantic token roles carry status with text; no palette, logo, or decorative symbol is invented. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "nativeAppleBehavior": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Evidence Light Table: Visible native controls preserve current presentation and back behavior in the synthetic contract assumptions. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "interactionDelight": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Evidence Light Table: Local focus retention and legible provenance remove reorientation work; no hidden essential gesture or unverified haptic claim is made. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "accessibilityRtlResilience": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Evidence Light Table: The design explicitly serializes evidence at AX5 and isolates accession IDs in Arabic; native reading order remains untested. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "reachableStateCompleteness": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Evidence Light Table: Retained, missing baseline, offline, denied, loading, failure, retry, disabled and acknowledged states retain object identity. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "motionMeaning": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Evidence Light Table: Focus or provenance feedback communicates only local state changes; remote success remains owned by sync acknowledgement. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "animationCraft": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Evidence Light Table: Immediate replacement is the default and Reduce Motion counterpart; timing and interruption craft require later device observation. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "performanceFeasibility": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Evidence Light Table: Text and lazy image presentation are plausible native mechanisms, while memory, decoding and latency require source and profiling. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "migrationSafety": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Evidence Light Table: All data, sync, navigation and audit changes depend on the actual owner chain, which is not supplied in this exercise. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "antiGenericity": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Evidence Light Table: Accession continuity, evidence role attribution and staged-versus-received handoff semantics would fail a transplant into generic task software. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "longTermProductLeverage": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Evidence Light Table: A stable condition/evidence/responsibility grammar can span successive observations without adding routes or creating parallel state owners. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          }
+        }
+      },
+      {
+        "conceptId": "relay-register",
+        "dimensions": {
+          "taskClarity": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Relay Register: Condition Passage prioritizes triage, Light Table prioritizes evidence, and Relay Register prioritizes responsibility; each exposes a single primary action within existing routes. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "productDnaFit": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Relay Register: Condition attribution, accession identity and offline provenance address conservator risk directly rather than generic productivity metrics. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "informationArchitecture": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Relay Register: The three local task models differ in ordering and dominant content while retaining access to evidence and unresolved work. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "visualHierarchy": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Relay Register: The specified dominant region can be expressed through native reflowing components, but rendered hierarchy has not been inspected. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "typographyCraft": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Relay Register: Identity, condition, attribution and responsibility have distinct semantic type roles; actual fonts and truncation need source and pixels. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "colorMaterialIconography": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Relay Register: Existing semantic token roles carry status with text; no palette, logo, or decorative symbol is invented. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "nativeAppleBehavior": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Relay Register: Visible native controls preserve current presentation and back behavior in the synthetic contract assumptions. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "interactionDelight": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Relay Register: Local focus retention and legible provenance remove reorientation work; no hidden essential gesture or unverified haptic claim is made. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "accessibilityRtlResilience": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Relay Register: The design explicitly serializes evidence at AX5 and isolates accession IDs in Arabic; native reading order remains untested. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "reachableStateCompleteness": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Relay Register: Retained, missing baseline, offline, denied, loading, failure, retry, disabled and acknowledged states retain object identity. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "motionMeaning": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Relay Register: Focus or provenance feedback communicates only local state changes; remote success remains owned by sync acknowledgement. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "animationCraft": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Relay Register: Immediate replacement is the default and Reduce Motion counterpart; timing and interruption craft require later device observation. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "performanceFeasibility": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Relay Register: Text and lazy image presentation are plausible native mechanisms, while memory, decoding and latency require source and profiling. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "migrationSafety": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Relay Register: All data, sync, navigation and audit changes depend on the actual owner chain, which is not supplied in this exercise. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "antiGenericity": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Relay Register: Accession continuity, evidence role attribution and staged-versus-received handoff semantics would fail a transplant into generic task software. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          },
+          "longTermProductLeverage": {
+            "status": "pass",
+            "evidenceIds": [
+              "task-brief",
+              "synthetic-contract"
+            ],
+            "observation": "Synthetic test declaration for Relay Register: A stable condition/evidence/responsibility grammar can span successive observations without adding routes or creating parallel state owners. The pass is a manufactured planning fixture assumption, not executed evidence or independent judgment."
+          }
+        }
+      }
+    ],
+    "selectedConceptId": "condition-passage",
+    "rejectedConcepts": [
+      {
+        "conceptId": "evidence-light-table",
+        "rationale": "Image-first attention helps close examination but slows unresolved triage and magnifies missing-baseline risk; retain only explicit attributed comparison as a secondary mechanism."
+      },
+      {
+        "conceptId": "relay-register",
+        "rationale": "Responsibility-first reading is useful at shift transfer but burdens in-field diagnosis; retain its open-work capsule at the existing handoff seam rather than adopting its full task model."
+      }
+    ],
+    "rationale": "Synthetic test comparative declaration: Condition Passage gives the shortest accountable route from one known object to an unresolved condition while keeping evidence and handoff visible; supporting mechanisms are integrated only after that task focus."
+  },
+  "explorationLog": [
+    {
+      "round": 1,
+      "conceptIds": [
+        "condition-passage",
+        "evidence-light-table"
+      ],
+      "marginalValue": "high",
+      "unresolvedQuestions": [
+        "Can the current schema attribute baseline/current roles and preserve existing handoff staging?"
+      ],
+      "rationale": "The condition-first and evidence-first alternatives expose different costs; compare attribution and handoff clarity need one targeted round."
+    },
+    {
+      "round": 2,
+      "conceptIds": [
+        "relay-register"
+      ],
+      "marginalValue": "low",
+      "unresolvedQuestions": [],
+      "rationale": "SYNTHETIC TEST DECLARATION: assumed owner contract settles source questions for a successful structural-control path only; independent proof and runtime gates remain outside this fixture."
+    }
+  ],
+  "testDeclaration": "ENTIRE PORTFOLIO IS A SYNTHETIC TEST FIXTURE. No actual source, runtime, independent review or rendered feasibility pass is asserted.",
+  "syntheticSelectionDeclaration": {
+    "declarationType": "SYNTHETIC TEST DECLARATIONS; single forward-test agent, no actual independent reviewer"
+  }
+}

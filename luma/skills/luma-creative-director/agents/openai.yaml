@@ -1,0 +1,6 @@
+interface:
+  display_name: "LUMA Creative Intelligence"
+  short_description: "Omega-level creative intelligence and source-bound verification"
+  default_prompt: "Use $luma-creative-director to perform a perceptual autopsy, invent and synthesize task-appropriate distinct concepts, and critique real rendered evidence before implementation."
+policy:
+  allow_implicit_invocation: false

@@ -1,0 +1,74 @@
+{"id": "orchestrate-end-to-end", "prompt": "Route this Apple UI request end to end and own the single truthful handoff at the end", "expectedSkill": "luma"}
+{"id": "orchestrate-default-mode", "prompt": "Own the overall LUMA intake: infer the correct default UI delivery mode from user intent, coordinate the specialist owners, and decide the final handoff", "expectedSkill": "luma"}
+{"id": "orchestrate-specialist-boundaries", "prompt": "Coordinate the specialist roles for this request and enforce which role owns which decision", "expectedSkill": "luma"}
+{"id": "orchestrate-scope-freeze", "prompt": "Freeze scope, exclusions, acceptance criteria, and the single target outcome before any work begins", "expectedSkill": "luma"}
+{"id": "orchestrate-final-report", "prompt": "Produce the final delivery report listing changed files, preserved behavior, blockers, and exact evidence", "expectedSkill": "luma"}
+{"id": "orchestrate-score-boundary", "prompt": "Decide whether this run may display a complete score or must return BLOCKED and hold the boundary", "expectedSkill": "luma"}
+{"id": "creative-product-dna", "prompt": "Derive Product DNA from the real product evidence and mark unknowns instead of inventing them", "expectedSkill": "luma-creative-director"}
+{"id": "creative-perceptual-autopsy", "prompt": "Diagnose the current baseline as a human sees it: three-second attention order, squint hierarchy, reading path, whitespace rhythm", "expectedSkill": "luma-creative-director"}
+{"id": "creative-three-concepts", "prompt": "Propose exactly three structurally divergent concepts that differ in information topology and dominant region", "expectedSkill": "luma-creative-director"}
+{"id": "creative-art-direction", "prompt": "Define the north star, spatial composition, type ladder, and semantic colour ownership for this surface", "expectedSkill": "luma-creative-director"}
+{"id": "creative-anti-genericity", "prompt": "Write anti-goals and reject interchangeable dashboards, arbitrary card walls, and stock premium motifs", "expectedSkill": "luma-creative-director"}
+{"id": "creative-first-render-critique", "prompt": "Critique the first rendered result once against the ten creative dimensions and allow one correction", "expectedSkill": "luma-creative-director"}
+{"id": "ux-navigation-ownership", "prompt": "Decide the entry route, navigation owner, presentation identity, dismissal, and restoration continuity for this flow", "expectedSkill": "luma-native-ux-intelligence"}
+{"id": "ux-focus-keyboard", "prompt": "Bind initial focus, keyboard avoidance, submit behavior, and error focus restoration to source evidence", "expectedSkill": "luma-native-ux-intelligence"}
+{"id": "ux-state-async-ownership", "prompt": "Determine the single state owner, async owner, cancellation path, and stale-result rejection for this screen", "expectedSkill": "luma-native-ux-intelligence"}
+{"id": "ux-adaptive-reflow", "prompt": "Assess compact and regular reflow, Dynamic Type through AX5, orientation, and multitasking without clipping", "expectedSkill": "luma-native-ux-intelligence"}
+{"id": "ux-permissions-recovery", "prompt": "Decide permission timing, destructive confirmation, undo, and reachable offline error recovery", "expectedSkill": "luma-native-ux-intelligence"}
+{"id": "ux-mixed-script", "prompt": "Resolve bidirectional ordering for mixed Arabic and Latin identifiers, URLs, and locale-aware number formatting", "expectedSkill": "luma-native-ux-intelligence"}
+{"id": "motion-should-it-exist", "prompt": "Decide whether this animation should exist at all, be reduced, or be deleted outright", "expectedSkill": "luma-motion-director"}
+{"id": "motion-phase-model", "prompt": "Define the causal phase model with trigger, interruption, reversal, cancellation, and completion state", "expectedSkill": "luma-motion-director"}
+{"id": "motion-mechanism-choice", "prompt": "Choose the native animation mechanism, timing hypothesis, easing family, and spring parameters", "expectedSkill": "luma-motion-director"}
+{"id": "motion-reduce-equivalence", "prompt": "Verify Reduce Motion equivalence and the lifecycle stop for this indefinitely looping effect", "expectedSkill": "luma-motion-director"}
+{"id": "motion-frequency-cost", "prompt": "Review whether this spatial motion is appropriate for an operation triggered a hundred times a day", "expectedSkill": "luma-motion-director"}
+{"id": "motion-haptic-restraint", "prompt": "Decide whether a haptic or audio cue adds information here and what happens when it is unavailable", "expectedSkill": "luma-motion-director"}
+{"id": "studio-implement-direction", "prompt": "Write the SwiftUI implementation for the already frozen creative direction and brand brief", "expectedSkill": "luma-studio"}
+{"id": "studio-state-matrix-code", "prompt": "Code every reachable loading, empty, partial, offline, denied, error, and recovery state in this view", "expectedSkill": "luma-studio"}
+{"id": "studio-single-owner-refactor", "prompt": "Refactor this view code so one state owner and one navigation owner remain", "expectedSkill": "luma-studio"}
+{"id": "studio-uikit-bridge", "prompt": "Wrap this UIKit view controller for SwiftUI and keep the Objective-C selectors and bridging header intact", "expectedSkill": "luma-studio"}
+{"id": "studio-tokens-primitives", "prompt": "Build the adaptive layout using the existing project design tokens and component primitives", "expectedSkill": "luma-studio"}
+{"id": "studio-localized-strings", "prompt": "Route every user-facing string in this implementation through the project localization layer", "expectedSkill": "luma-studio"}
+{"id": "parity-freeze-ledger", "prompt": "Freeze a source-backed behavior ledger before this ownership change lands", "expectedSkill": "luma-parity"}
+{"id": "parity-before-after", "prompt": "Compare routes, persistence, analytics, and callback ordering before and after the change", "expectedSkill": "luma-parity"}
+{"id": "parity-veto", "prompt": "Veto this change because it silently alters a public contract that was never in scope", "expectedSkill": "luma-parity"}
+{"id": "parity-objc-migration", "prompt": "Preserve Objective-C selectors, notification names, and restoration identifiers across this migration", "expectedSkill": "luma-parity"}
+{"id": "parity-single-active-owner", "prompt": "Record the single active owner for this state during a staged transition", "expectedSkill": "luma-parity"}
+{"id": "parity-neutral-or-better", "prompt": "Prove the refactor left observable behavior neutral or better", "expectedSkill": "luma-parity"}
+{"id": "proof-independent-verdict", "prompt": "Independently verify the evidence bundle and return the only certification verdict", "expectedSkill": "luma-proof"}
+{"id": "proof-hash-freshness", "prompt": "Check artifact hashes, canonical timestamps, attester independence, and anchored freshness", "expectedSkill": "luma-proof"}
+{"id": "proof-certified-or-blocked", "prompt": "Decide whether this result is certified or must be returned as BLOCKED and unverified", "expectedSkill": "luma-proof"}
+{"id": "proof-invalidate-downstream", "prompt": "Invalidate downstream proof after the source and localization files changed", "expectedSkill": "luma-proof"}
+{"id": "proof-reject-self-attested", "prompt": "Reject self-attested evidence, copied artifacts, and an unknown attester", "expectedSkill": "luma-proof"}
+{"id": "proof-device-gate", "prompt": "Confirm whether a simulator run can close a gate that requires a connected physical device", "expectedSkill": "luma-proof"}
+{"id": "lab-capability-preflight", "prompt": "Preflight which renderer, screenshot, device, and inspection capabilities this host actually exposes", "expectedSkill": "luma-visual-lab"}
+{"id": "lab-baseline-candidate", "prompt": "Capture the observed baseline and the candidate screenshots across compact and regular viewports", "expectedSkill": "luma-visual-lab"}
+{"id": "lab-pixel-inspection", "prompt": "Inspect the actual pixels side by side at native scale rather than reading the source", "expectedSkill": "luma-visual-lab"}
+{"id": "lab-bundle-validation", "prompt": "Assemble and validate the visual review bundle from real image files and verify it", "expectedSkill": "luma-visual-lab"}
+{"id": "lab-missing-path-blocker", "prompt": "Report the exact blocker because no honest render path exists in this environment", "expectedSkill": "luma-visual-lab"}
+{"id": "lab-appearance-states", "prompt": "Capture light and dark appearance plus at least two named reachable states", "expectedSkill": "luma-visual-lab"}
+{"id": "brand-locate-authority", "prompt": "Locate the live Pure Pets token authority and the approved logo asset in the target repository", "expectedSkill": "luma-brand-steward"}
+{"id": "brand-semantic-roles", "prompt": "Bind semantic colour roles to verified design tokens instead of sampled hex values", "expectedSkill": "luma-brand-steward"}
+{"id": "brand-arabic-first", "prompt": "Decide the Arabic-first and English-secondary locale and typography treatment", "expectedSkill": "luma-brand-steward"}
+{"id": "brand-refuse-reconstruction", "prompt": "Refuse to reconstruct or trace a logo that cannot be verified in the product source", "expectedSkill": "luma-brand-steward"}
+{"id": "brand-contrast-appearance", "prompt": "Check the brand palette keeps legible contrast in dark mode and increased contrast", "expectedSkill": "luma-brand-steward"}
+{"id": "brand-no-theme-swap", "prompt": "Prevent this token audit from becoming a generic colour theme swap", "expectedSkill": "luma-brand-steward"}
+{"id": "v8-creative-first-principles", "prompt": "Invent product-specific concepts from first-principles Product DNA, challenge conventions and synthesize a coherent art direction.", "expectedSkill": "luma-creative-director"}
+{"id": "v8-creative-counterfactual", "prompt": "Use counterfactual exploration and cross-domain transfer to discover different information topologies and falsifiable concepts.", "expectedSkill": "luma-creative-director"}
+{"id": "v8-creative-adversarial", "prompt": "Adversarially critique originality, transplantability, novelty tax and generic visual motifs before comparative concept selection.", "expectedSkill": "luma-creative-director"}
+{"id": "v8-lab-rendered-invention", "prompt": "Inspect actual image pixels and return a rendered invention critique with capture regions and bundle hashes.", "expectedSkill": "luma-visual-lab"}
+{"id": "v8-studio-native-obligations", "prompt": "Implement the selected synthesis in native SwiftUI source through real integration seams, fallbacks and lifecycle-safe state owners.", "expectedSkill": "luma-studio"}
+{"id": "v8-ux-novel-discoverability", "prompt": "Set visible native interaction discoverability, equivalent VoiceOver controls, focus restoration and keyboard actions for a novel gesture.", "expectedSkill": "luma-native-ux-intelligence"}
+{"id": "v8-motion-physical-continuity", "prompt": "Define physically coherent native animation phases, spring hypotheses, interruption, cancellation and Reduce Motion equivalence.", "expectedSkill": "luma-motion-director"}
+{"id": "v8-proof-advisory-boundary", "prompt": "Independently verify current artifact hashes and reject advisory invention readiness as target certification or reviewer attestation.", "expectedSkill": "luma-proof"}
+{"id": "android-category-defining", "prompt": "Coordinate the whole Android Kotlin screen redesign, freeze mode and scope, dispatch specialist owners, and produce the final handoff.", "expectedSkill": "luma"}
+{"id": "android-creative-director", "prompt": "Invent Android Compose first-principles Product DNA mechanisms and perceptual art direction; critique generic cards and visual concepts.", "expectedSkill": "luma-creative-director"}
+{"id": "android-motion-director", "prompt": "Decide whether this Android Compose animation needs spring timing, interruption, Reduced Motion, and lifecycle stop.", "expectedSkill": "luma-motion-director"}
+{"id": "android-native-ux-intelligence", "prompt": "Specify Android Activity back navigation ownership, IME focus, TalkBack, font scale, RTL and process restoration before UI coding.", "expectedSkill": "luma-native-ux-intelligence"}
+{"id": "android-studio", "prompt": "Implement the Android Kotlin Jetpack Compose code, MaterialTheme, Beiruti, state, components and Activity integration.", "expectedSkill": "luma-studio"}
+{"id": "android-brand-steward", "prompt": "Audit verified Android Beiruti font, PPBrandFont, semantic MaterialTheme color tokens and brand logos; prevent invented palettes.", "expectedSkill": "luma-brand-steward"}
+{"id": "android-parity", "prompt": "Compare Android behavior ledger, source-backed contracts, routes, identifiers and persistence against iOS read-only parity to veto regression.", "expectedSkill": "luma-parity"}
+{"id": "android-proof", "prompt": "Independently verify Android evidence bundle hashes, attester independence, stale proof, TalkBack and certification verdict.", "expectedSkill": "luma-proof"}
+{"id": "android-visual-lab", "prompt": "Capture Android native rendered screenshots, RTL responsive viewports, light/dark, large font scale and visual review bundle.", "expectedSkill": "luma-visual-lab"}
+{"id":"execution-backend-firebase-functions","prompt":"Fix a Firebase Cloud Functions build failure in Pure Pets Infra. Route backend ownership to FIRECORE, inspect the exact Node engine and lockfile, run the proper tests and emulator checks, and do not deploy without explicit authorization.","expectedSkill":"luma"}
+{"id":"execution-mixed-ios-firebase-contract","prompt":"Fix media upload in the iOS messaging screen and its Firebase Storage authorization. Freeze the server contract with FIRECORE before changing Swift code, then build and regression-test both sides.","expectedSkill":"luma"}
+{"id":"execution-focused-swift-repair","prompt":"Repair one SwiftUI compiler error. Do not force OMEGA concept rounds; inspect the exact source, patch the cause, run the Xcode build and focused regression tests, and verify the result.","expectedSkill":"luma"}

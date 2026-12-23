@@ -1,0 +1,6 @@
+interface:
+  display_name: "LUMA Proof Intelligence"
+  short_description: "Omega-level proof intelligence and source-bound verification"
+  default_prompt: "Use $luma-proof to independently verify current visual, runtime, accessibility, RTL, motion, and performance evidence without self-certification."
+policy:
+  allow_implicit_invocation: false

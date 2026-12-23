@@ -1,0 +1,9 @@
+# Creative direction contract
+
+Complete Product DNA from inspected sources: purpose, outcome, dominant action, context, tone, brand truth, existing behavior, native expectations, density, signature opportunity, localization, accessibility, and technical constraints.
+
+Create a perceptual autopsy before concepting: attention order, squint hierarchy, reading path, density, whitespace rhythm, type ladder, semantic color pressure, affordance, brand specificity, and responsive reflow. It refers to real screenshots/target renders or explicitly says visual evidence is unavailable.
+
+Every mode-required concept defines information topology, dominant region, navigation/focus, disclosure, signature interaction, motion model, state/recovery model, compact/regular adaptation, typography, semantic color/material, icon/art ownership, anti-genericity, Arabic RTL/English LTR, accessibility, performance risk, and rollback. V8 uses the task-aware bounds from plan_invention_strategy. Material alternatives differ in at least two structural mechanisms; source-faithful work may require one; review/audit/animate require none. The legacy direction shape without invention retains its compatibility checks.
+
+Freeze the sixteen assessment dimensions before concept generation. An independent reviewer records `pass`, `fail`, or `unverified`, evidence IDs, and a substantive observation; the validator computes eligibility and accepts no author-entered score. Review real renders across ten dimensions: product specificity, hierarchy at a glance, composition rhythm, typographic expression, color/material restraint, iconographic coherence, interaction clarity, motion choreography, RTL/accessibility adaptation, and state/recovery craft. Every visual row cites verified capture IDs and normalized pixel regions. Still screenshots must leave motion choreography unverified. Correction passes are bounded by the V8 strategy; concrete failures remain explicit if the budget is exhausted.

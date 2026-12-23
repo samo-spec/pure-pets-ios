@@ -1,0 +1,22 @@
+{
+  "id": "checkout",
+  "goal": "Place a pet food order with accurate address and safe recovery",
+  "steps": [
+    {
+      "id": "cart",
+      "title": "Review cart",
+      "primaryActionVisible": true,
+      "accessible": true,
+      "recovery": "available",
+      "nextId": "payment"
+    },
+    {
+      "id": "payment",
+      "title": "Confirm payment",
+      "primaryActionVisible": true,
+      "accessible": true,
+      "recovery": "available",
+      "nextId": null
+    }
+  ]
+}

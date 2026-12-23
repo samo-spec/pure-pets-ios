@@ -1,0 +1,39 @@
+{
+  "screenId": "checkout",
+  "requiredStates": [
+    "ready",
+    "error"
+  ],
+  "requiredLocales": [
+    "ar",
+    "en"
+  ],
+  "requiredThemes": [
+    "light",
+    "dark"
+  ],
+  "captures": [
+    {
+      "id": "ready-ar-light",
+      "state": "ready",
+      "locale": "ar",
+      "theme": "light",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ],
+  "mappings": [
+    {
+      "elementId": "primary-cta",
+      "ownerFile": "Sources/CheckoutView.swift",
+      "tokenSource": "Sources/PPTokens.swift",
+      "captureId": "ready-ar-light",
+      "sourceSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "region": [
+        0.2,
+        0.7,
+        0.6,
+        0.2
+      ]
+    }
+  ]
+}

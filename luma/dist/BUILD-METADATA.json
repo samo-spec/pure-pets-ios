@@ -1,0 +1,8 @@
+{
+  "generated": true,
+  "generator": "scripts/build.mjs",
+  "identity": "luma",
+  "version": "1.0.0",
+  "sourceFileCount": 64,
+  "sourceTreeSha256": "e7842150cebe70e6ccad33ed4bf895f3962d198606b854cfd27f9defaec4c256"
+}

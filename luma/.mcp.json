@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "luma-tools": {
+      "command": "node",
+      "args": [
+        "./dist/server.mjs"
+      ],
+      "cwd": "."
+    }
+  }
+}

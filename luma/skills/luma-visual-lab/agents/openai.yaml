@@ -1,0 +1,6 @@
+interface:
+  display_name: "LUMA Visual Intelligence"
+  short_description: "Omega-level visual intelligence and source-bound verification"
+  default_prompt: "Use $luma-visual-lab to preflight available tools, capture real responsive renders, inspect pixels, and verify a visual-review bundle."
+policy:
+  allow_implicit_invocation: false

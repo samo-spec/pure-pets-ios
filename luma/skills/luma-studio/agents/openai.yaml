@@ -1,0 +1,6 @@
+interface:
+  display_name: "LUMA Native Engineering"
+  short_description: "Omega-level native engineering and source-bound verification"
+  default_prompt: "Use $luma-studio to implement the selected LUMA direction with native behavior, accessibility, RTL, and rendered-review readiness."
+policy:
+  allow_implicit_invocation: false

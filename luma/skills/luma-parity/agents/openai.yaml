@@ -1,0 +1,6 @@
+interface:
+  display_name: "LUMA Parity Intelligence"
+  short_description: "Omega-level parity intelligence and source-bound verification"
+  default_prompt: "Use $luma-parity before changing routes, state, ownership, analytics, persistence, or native platform boundaries."
+policy:
+  allow_implicit_invocation: false
