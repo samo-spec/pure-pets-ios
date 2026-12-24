@@ -3421,6 +3421,14 @@ enum HomeCategoryRailStyle {
     case spotlight
 }
 
+private struct HomeCategoryCellWidthsPreferenceKey: PreferenceKey {
+    static var defaultValue: [String: CGFloat] = [:]
+
+    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
+    }
+}
+
 @available(iOS 15.0, *)
 struct HomeCategoriesStripView: View {
     let categories: [HomeCategoryModel]
@@ -3447,6 +3455,13 @@ struct HomeCategoriesStripView: View {
     @ScaledMetric(relativeTo: .title3) private var guestArabicSize: CGFloat = 19
     @ScaledMetric(relativeTo: .body) private var guestLatinSize: CGFloat = 16
     @Namespace private var guestUnderline
+    @State private var measuredRailViewportWidth: CGFloat = 0
+    @State private var measuredCellWidths: [String: CGFloat] = [:]
+    @State private var selectionScrollTrigger: Int = 0
+
+    private var railHorizontalInset: CGFloat {
+        embeddedInGuestHero ? GuestTabs.inset : PPSpace.base
+    }
 
     // Only the embedded guest strip uses the names-only layout. Measure both
     // weights together so switching the active animal never moves its neighbors.
@@ -3524,7 +3539,12 @@ struct HomeCategoriesStripView: View {
     }
 
     private var selectionAnimation: Animation? {
-        motionIsDisabled ? nil : .easeInOut(duration: 0.28)
+        motionIsDisabled ? nil : .spring(response: 0.30, dampingFraction: 0.84, blendDuration: 0.04)
+    }
+
+    private func scrollID(for category: HomeCategoryModel?) -> String {
+        guard let category else { return "cat-strip-all" }
+        return "cat-strip-\(category.id)"
     }
 
     private var selectedScrollID: String {
@@ -3534,9 +3554,28 @@ struct HomeCategoriesStripView: View {
         return "cat-strip-\(match.id)"
     }
 
+    /// Computes the horizontal scroll anchor that aligns the target item's leading edge
+    /// with the rail's leading edge plus `railHorizontalInset` in both LTR and RTL.
+    private func leadingInsetAnchor(for targetScrollID: String, guestTabs: GuestTabs?) -> UnitPoint {
+        let containerWidth = measuredRailViewportWidth > 1 ? measuredRailViewportWidth : max(viewportWidth, 1)
+        let fallbackWidth: CGFloat
+        if let guestTabs {
+            fallbackWidth = guestTabs.width
+        } else if style == .spotlight {
+            let slotWidth = containerWidth * 0.22
+            fallbackWidth = min(88, max(68, slotWidth - 9))
+        } else {
+            fallbackWidth = minimumCellWidth
+        }
+        let itemWidth = measuredCellWidths[targetScrollID] ?? fallbackWidth
+        let scrollableSpan = max(containerWidth - itemWidth, 1)
+        let insetFraction = min(max(railHorizontalInset / scrollableSpan, 0), 0.5)
+        let anchorX = isRightToLeft ? (1.0 - insetFraction) : insetFraction
+        return UnitPoint(x: anchorX, y: 0.5)
+    }
+
     var body: some View {
         let guestTabs = guestTabLayout
-        let anchor = guestTabs?.scrollAnchor ?? .center
         let layoutWidth: CGFloat? = style == .spotlight ? viewportWidth : guestTabs?.width
         return VStack(alignment: .leading, spacing: 0) {
             if showsHeading {
@@ -3550,21 +3589,26 @@ struct HomeCategoriesStripView: View {
 
             ScrollViewReader { proxy in
                 speciesRail(guestTabs)
-                    .onAppear { scrollToSelection(proxy, anchor: anchor, animated: false) }
+                    .onAppear {
+                        scrollToSelection(proxy, guestTabs: guestTabs, animated: false)
+                    }
                     .onChange(of: selectedCategoryID) { _ in
-                        scrollToSelection(proxy, anchor: anchor, animated: true)
+                        scrollToSelection(proxy, guestTabs: guestTabs, animated: true)
+                    }
+                    .onChange(of: selectionScrollTrigger) { _ in
+                        scrollToSelection(proxy, guestTabs: guestTabs, animated: true)
                     }
                     .onChange(of: categories.map(\.id)) { _ in
-                        scrollToSelection(proxy, anchor: anchor, animated: false)
+                        scrollToSelection(proxy, guestTabs: guestTabs, animated: false)
                     }
                     .onChange(of: dynamicTypeSize) { _ in
-                        scrollToSelection(proxy, anchor: anchor, animated: false)
+                        scrollToSelection(proxy, guestTabs: guestTabs, animated: false)
                     }
                     .onChange(of: layoutWidth) { _ in
-                        scrollToSelection(proxy, anchor: anchor, animated: false)
+                        scrollToSelection(proxy, guestTabs: guestTabs, animated: false)
                     }
                     .onChange(of: isRightToLeft) { _ in
-                        scrollToSelection(proxy, anchor: anchor, animated: false)
+                        scrollToSelection(proxy, guestTabs: guestTabs, animated: false)
                     }
             }
         }
@@ -3575,7 +3619,21 @@ struct HomeCategoriesStripView: View {
     private func speciesRail(_ guestTabs: GuestTabs?) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             railItems(guestTabs)
-                .padding(.horizontal, embeddedInGuestHero ? GuestTabs.inset : PPSpace.base)
+                .padding(.horizontal, railHorizontalInset)
+        }
+        .background {
+            GeometryReader { proxy in
+                Color.clear
+                    .allowsHitTesting(false)
+                    .onAppear { updateMeasuredViewportWidth(proxy.size.width) }
+                    .onChange(of: proxy.size.width) { newWidth in
+                        updateMeasuredViewportWidth(newWidth)
+                    }
+            }
+        }
+        .onPreferenceChange(HomeCategoryCellWidthsPreferenceKey.self) { widths in
+            guard widths != measuredCellWidths else { return }
+            measuredCellWidths = widths
         }
         .overlay {
             if !embeddedInGuestHero && !reduceTransparency && contrast != .increased {
@@ -3722,30 +3780,32 @@ struct HomeCategoriesStripView: View {
         _ category: HomeCategoryModel?, title: String, art: HomeHeroPetArt?, isSelected: Bool,
         guestTabs: GuestTabs?
     ) -> some View {
+        let cellID = scrollID(for: category)
+        let activeScale: CGFloat = (isSelected && !motionIsDisabled && guestTabs == nil && style != .spotlight) ? 1.04 : 1.0
+        let activeOffsetY: CGFloat = (isSelected && !motionIsDisabled && guestTabs == nil && style != .spotlight) ? -2.0 : 0.0
         return Button {
+            if isSelected {
+                selectionScrollTrigger &+= 1
+            }
             withAnimation(selectionAnimation) { onSelect(category) }
         } label: {
-            if let guestTabs {
-                guestTabLabel(title, tabs: guestTabs, isSelected: isSelected,
-                              ink: isSelected ? selectionInk : captionInk)
-            } else if style == .spotlight {
-                spotlightLabel(category, title: title, art: art, isSelected: isSelected)
-            } else {
-                let ink = isSelected ? selectionInk : captionInk
-                VStack(spacing: 7) {
-                    portrait(category, art: art, isSelected: isSelected, ink: ink)
-                        .padding(.top, 1)
-                    // Reserve the bold width so the neighboring targets stay put.
-                    ZStack {
-                        Text(title).font(captionFont(selected: true)).hidden()
-                        Text(title).font(captionFont(selected: isSelected))
-                            .foregroundStyle(ink)
-                    }
-                    .fixedSize(horizontal: true, vertical: true)
-                }
-                .padding(.horizontal, 3)
-                .frame(minWidth: minimumCellWidth, minHeight: HomeVisualTokens.minimumTouchTarget)
-                .contentShape(Rectangle())
+            categoryCellLabel(
+                category,
+                title: title,
+                art: art,
+                isSelected: isSelected,
+                guestTabs: guestTabs
+            )
+            .scaleEffect(activeScale, anchor: .bottom)
+            .offset(y: activeOffsetY)
+            .animation(selectionAnimation, value: isSelected)
+        }
+        .background {
+            GeometryReader { geometry in
+                Color.clear.preference(
+                    key: HomeCategoryCellWidthsPreferenceKey.self,
+                    value: [cellID: geometry.size.width]
+                )
             }
         }
         .buttonStyle(HomeCardPressStyle())
@@ -3754,6 +3814,38 @@ struct HomeCategoriesStripView: View {
         .accessibilityHint(Text(verbatim: guestLinkHint(for: category)))
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
         .accessibilityIdentifier(category.map { "\(accessibilityPrefix).\($0.id)" } ?? "\(accessibilityPrefix).all")
+    }
+
+    @ViewBuilder
+    private func categoryCellLabel(
+        _ category: HomeCategoryModel?,
+        title: String,
+        art: HomeHeroPetArt?,
+        isSelected: Bool,
+        guestTabs: GuestTabs?
+    ) -> some View {
+        if let guestTabs {
+            guestTabLabel(title, tabs: guestTabs, isSelected: isSelected,
+                          ink: isSelected ? selectionInk : captionInk)
+        } else if style == .spotlight {
+            spotlightLabel(category, title: title, art: art, isSelected: isSelected)
+        } else {
+            let ink = isSelected ? selectionInk : captionInk
+            VStack(spacing: 7) {
+                portrait(category, art: art, isSelected: isSelected, ink: ink)
+                    .padding(.top, PPSpace.xs + PPSpace.xxs)
+                // Reserve the bold width so the neighboring targets stay put.
+                ZStack {
+                    Text(title).font(captionFont(selected: true)).hidden()
+                    Text(title).font(captionFont(selected: isSelected))
+                        .foregroundStyle(ink)
+                }
+                .fixedSize(horizontal: true, vertical: true)
+            }
+            .padding(.horizontal, 3)
+            .frame(minWidth: minimumCellWidth, minHeight: HomeVisualTokens.minimumTouchTarget)
+            .contentShape(Rectangle())
+        }
     }
 
     private func guestLinkHint(for category: HomeCategoryModel?) -> String {
@@ -3775,31 +3867,59 @@ struct HomeCategoriesStripView: View {
     ) -> some View {
         let side = portraitSide
         let showsPaw = category == nil && (style == .circularPortraits || style == .guestPortraits)
+        let fillTint = showsPaw ? Color.ppSecondarySurface : (art?.railBackdrop ?? Color(hex: 0xEDEAED))
+        let ringLineWidth: CGFloat = contrast == .increased ? 3 : 2.25
+        let ringScale: CGFloat = (isSelected || motionIsDisabled) ? 1.0 : 0.84
+        let artworkLiftScale: CGFloat = (isSelected && !motionIsDisabled) ? 1.05 : 1.0
+        let shadowColor: Color = (isSelected && !motionIsDisabled && !reduceTransparency)
+            ? ink.opacity(scheme == .dark ? 0.28 : 0.16)
+            : Color.clear
         return Circle()
-            .fill(showsPaw ? Color.ppSecondarySurface : (art?.railBackdrop ?? Color(hex: 0xEDEAED)))
+            .fill(fillTint)
             .frame(width: side, height: side)
             .overlay(alignment: .bottom) {
-                if showsPaw {
-                    Image(systemName: "pawprint.fill")
-                        .resizable()
-                        .scaledToFit()
-                        .foregroundStyle(ink)
-                        .frame(width: side * 0.46, height: side * 0.46)
-                        .frame(width: side, height: side)
-                } else {
-                    categoryArtwork(category, art: art, side: side, isSelected: isSelected)
-                }
+                portraitInnerContent(
+                    category: category,
+                    art: art,
+                    side: side,
+                    showsPaw: showsPaw,
+                    isSelected: isSelected,
+                    ink: ink
+                )
+                .scaleEffect(artworkLiftScale, anchor: .bottom)
             }
             .clipShape(Circle())
+            .shadow(color: shadowColor, radius: 6, x: 0, y: 3)
             .overlay {
                 Circle()
-                    .strokeBorder(ink, lineWidth: contrast == .increased ? 3 : 2.25)
+                    .strokeBorder(ink, lineWidth: ringLineWidth)
                     .padding(-PPSpace.xs)
-                    .scaleEffect(isSelected || motionIsDisabled ? 1 : 0.86)
+                    .scaleEffect(ringScale)
                     .opacity(isSelected ? 1 : 0)
-                    .animation(motionIsDisabled ? nil : .easeOut(duration: 0.22), value: isSelected)
             }
+            .animation(selectionAnimation, value: isSelected)
             .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func portraitInnerContent(
+        category: HomeCategoryModel?,
+        art: HomeHeroPetArt?,
+        side: CGFloat,
+        showsPaw: Bool,
+        isSelected: Bool,
+        ink: Color
+    ) -> some View {
+        if showsPaw {
+            Image(systemName: "pawprint.fill")
+                .resizable()
+                .scaledToFit()
+                .foregroundStyle(ink)
+                .frame(width: side * 0.46, height: side * 0.46)
+                .frame(width: side, height: side)
+        } else {
+            categoryArtwork(category, art: art, side: side, isSelected: isSelected)
+        }
     }
 
     @ViewBuilder
@@ -3853,9 +3973,24 @@ struct HomeCategoriesStripView: View {
         }
     }
 
-    private func scrollToSelection(_ proxy: ScrollViewProxy, anchor: UnitPoint, animated: Bool) {
-        withAnimation(animated ? selectionAnimation : nil) {
-            proxy.scrollTo(selectedScrollID, anchor: anchor)
+    private func updateMeasuredViewportWidth(_ width: CGFloat) {
+        guard width > 1, abs(measuredRailViewportWidth - width) > 0.5 else { return }
+        measuredRailViewportWidth = width
+    }
+
+    private func scrollToSelection(_ proxy: ScrollViewProxy, guestTabs: GuestTabs?, animated: Bool) {
+        let targetID = selectedScrollID
+        let anchor = leadingInsetAnchor(for: targetID, guestTabs: guestTabs)
+        if animated, let animation = selectionAnimation {
+            withAnimation(animation) {
+                proxy.scrollTo(targetID, anchor: anchor)
+            }
+        } else {
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                proxy.scrollTo(targetID, anchor: anchor)
+            }
         }
     }
 }
@@ -3936,12 +4071,21 @@ struct HomeCategoryRail: View {
                     )
                 }
                 .onChange(of: selectedID) { _ in
-                    proxy.scrollTo(
-                        selectedScrollID,
-                        anchor: semanticLeadingAnchor(
-                            viewportWidth: geometry.size.width
+                    let scrollAction = {
+                        proxy.scrollTo(
+                            selectedScrollID,
+                            anchor: semanticLeadingAnchor(
+                                viewportWidth: geometry.size.width
+                            )
                         )
-                    )
+                    }
+                    if reduceMotion {
+                        scrollAction()
+                    } else {
+                        withAnimation(.spring(response: 0.30, dampingFraction: 0.84, blendDuration: 0.04)) {
+                            scrollAction()
+                        }
+                    }
                 }
             }
         }

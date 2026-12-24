@@ -476,18 +476,44 @@ private struct PPCommandDeckTile: View {
         }
     }
 
+    private var selectionPlateBaseOpacity: Double {
+        colorScheme == .dark ? 0.23 : 0.10
+    }
+
+    private var selectionPlateFill: LinearGradient {
+        let base = selectionPlateBaseOpacity
+        return LinearGradient(
+            stops: [
+                .init(color: theme.selectedSurface.opacity(base), location: 0.0),
+                .init(color: theme.selectedSurface.opacity(base), location: 0.30),
+                .init(color: theme.selectedSurface.opacity(base * 0.36), location: 0.65),
+                .init(color: theme.selectedSurface.opacity(0.0), location: 1.0)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+
+    private var activeRailFill: Color {
+        contrast == .increased ? Color.ppTextPrimary : theme.accent
+    }
+
+    private var activeRailHeight: CGFloat {
+        contrast == .increased ? 3 : PPCommandDeckMetrics.activeRailHeight
+    }
+
     private var selectionPlateAppearance: some View {
         RoundedRectangle(
             cornerRadius: PPCommandDeckMetrics.selectionPlateCornerRadius,
             style: .continuous
         )
-        .fill(theme.selectedSurface.opacity(colorScheme == .dark ? 0.23 : 0.10))
+        .fill(selectionPlateFill)
         .overlay(alignment: .top) {
             Capsule()
-                .fill(contrast == .increased ? Color.ppTextPrimary : theme.accent)
+                .fill(activeRailFill)
                 .frame(
                     width: PPCommandDeckMetrics.activeRailWidth,
-                    height: contrast == .increased ? 3 : PPCommandDeckMetrics.activeRailHeight
+                    height: activeRailHeight
                 )
                 .padding(.top, 2)
                 .accessibilityHidden(true)

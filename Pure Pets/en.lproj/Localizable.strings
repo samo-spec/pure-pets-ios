@@ -726,7 +726,7 @@
 "stay_button" = "Stay" ;
 "unsaved_changes_message" = "You have unsaved changes. Do you want to leave without saving?" ;
 "form_draft_prompt_title" = "Save your progress?" ;
-"form_draft_prompt_message" = "You can save your current progress and come back later, or leave now without keeping these changes." ;
+"form_draft_prompt_message" = "Save to return later. Exiting without saving deletes any saved draft for this form." ;
 "form_draft_save_and_close" = "Save and close" ;
 "form_draft_discard" = "Exit without saving" ;
 "form_draft_keep_editing" = "Keep editing" ;

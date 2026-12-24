@@ -291,8 +291,8 @@ static NSString *PPMissionStatusSymbol(NSString *statusKey)
     switch (PPOrderStatusVisualPhaseForKey(statusKey)) {
         case PPOrderStatusVisualPhasePlaced: return @"checkmark.seal";
         case PPOrderStatusVisualPhasePaymentConfirmed: return @"creditcard.fill";
-        case PPOrderStatusVisualPhasePreparing: return @"shippingbox.fill";
-        case PPOrderStatusVisualPhaseReady: return @"package.fill";
+        case PPOrderStatusVisualPhasePreparing: return @"shippingbox";
+        case PPOrderStatusVisualPhaseReady: return @"shippingbox.fill";
         case PPOrderStatusVisualPhaseAssigned: return @"person.crop.circle.badge.checkmark";
         case PPOrderStatusVisualPhaseInTransit: return @"location.fill";
         case PPOrderStatusVisualPhaseDelivered: return @"house.fill";

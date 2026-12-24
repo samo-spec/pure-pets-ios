@@ -351,7 +351,7 @@ NS_INLINE NSString *PPOrderStatusSymbolNameForKey(NSString * _Nullable statusKey
         case PPOrderStatusVisualPhasePreparing: return @"shippingbox.circle.fill";
         case PPOrderStatusVisualPhaseReady: return @"shippingbox.fill";
         case PPOrderStatusVisualPhaseAssigned: return @"person.crop.circle.fill";
-        case PPOrderStatusVisualPhaseInTransit: return @"shippedtruck";
+        case PPOrderStatusVisualPhaseInTransit: return @"box.truck.fill";
         case PPOrderStatusVisualPhaseDelivered: return @"checkmark.circle.fill";
         case PPOrderStatusVisualPhaseCompleted: return @"checkmark.seal.fill";
         case PPOrderStatusVisualPhaseCancelled: return @"xmark.circle.fill";

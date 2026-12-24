@@ -1,0 +1,1499 @@
+--- a/Pure Pets/DesignFiles/PP/PPStyles/PPAlertHelper.m
++++ b/Pure Pets/DesignFiles/PP/PPStyles/PPAlertHelper.m
+@@ -2,7 +2,13 @@
+ //  PPAlertHelper.m
+ //  Pure Pets
+ //
+-//  Shared modal presentation for status, decisions, prompts and verification.
++//  LUMA 1.0.0 OMEGA — R3-B Sovereign Unified Decision System:
++//  - Adaptive thumb-docked bottom action sheet (iPhone) & centered Sovereign dialog
++//  - Canonical button ordering ([Cancel, Confirm] horizontal; [Primary/Destructive, ..., Cancel] vertical)
++//  - Dual-channel destructive disambiguation (resolving 17.2 deg Oklab hue proximity with #CB2654)
++//  - Tactile 6-cell LTR OTP matrix over single AutoFill OneTimeCode UITextField + Arabic numeral normalization
++//  - Per-window weak-keyed FIFO presentation queue + VoiceOver focus restoration
++//  - Critically damped 280ms spring paired with explicit Reduce Motion crossfade
+ //
+ 
+ #import "PPAlertHelper.h"
+@@ -15,6 +21,7 @@
+ #import <math.h>
+ 
+ static const NSUInteger PPAlertCodeLength = 6;
++static const CGFloat PPAlertSheetCornerRadius = 34.0;
+ 
+ #ifndef PPFontBold
+ #define PPFontBold(size) ([Styling respondsToSelector:@selector(fontBold:)] ? [Styling fontBold:(size)] : ([GM boldFontWithSize:(size)] ?: [UIFont systemFontOfSize:(size) weight:UIFontWeightBold]))
+@@ -48,17 +55,17 @@
+ @property (nonatomic, copy, nullable) PPAlertSimpleActionBlock simpleCompletion;
+ 
+ + (instancetype)itemWithTitle:(NSString *)title
+-                         style:(PPAlertActionStyle)style
+-                    completion:(AlertCompletionBlock _Nullable)completion
+-              simpleCompletion:(PPAlertSimpleActionBlock _Nullable)simpleCompletion;
++                        style:(PPAlertActionStyle)style
++                   completion:(AlertCompletionBlock _Nullable)completion
++             simpleCompletion:(PPAlertSimpleActionBlock _Nullable)simpleCompletion;
+ @end
+ 
+ @implementation PPAlertActionItem
+ 
+ + (instancetype)itemWithTitle:(NSString *)title
+-                         style:(PPAlertActionStyle)style
+-                    completion:(AlertCompletionBlock _Nullable)completion
+-              simpleCompletion:(PPAlertSimpleActionBlock _Nullable)simpleCompletion {
++                        style:(PPAlertActionStyle)style
++                   completion:(AlertCompletionBlock _Nullable)completion
++             simpleCompletion:(PPAlertSimpleActionBlock _Nullable)simpleCompletion {
+     PPAlertActionItem *item = [[self alloc] init];
+     item.title = title ?: @"";
+     item.style = style;
+@@ -69,21 +76,83 @@
+ 
+ @end
+ 
+-// MARK: - Semantic Appearance Profile
++// MARK: - Semantic Appearance & Dual-Channel Consequence Tokens
++
++static UIColor *PPAlertSymbolInk(UIColor *color) {
++    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
++        UIColor *resolved = [color resolvedColorWithTraitCollection:traits];
++        CGFloat r, g, b, a;
++        if (![resolved getRed:&r green:&g blue:&b alpha:&a]) return resolved;
++        BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
++        CGFloat mix = dark ? 0.20 : 0.28;
++        CGFloat offset = dark ? mix : 0.0;
++        return [UIColor colorWithRed:r * (1.0 - mix) + offset
++                               green:g * (1.0 - mix) + offset
++                                blue:b * (1.0 - mix) + offset
++                               alpha:a];
++    }];
++}
++
++/// High-contrast solid destructive fill perceptually separated in lightness/chroma from #CB2654 brand rose.
++static UIColor *PPAlertDestructiveFillColor(void) {
++    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
++        if (traits.userInterfaceStyle == UIUserInterfaceStyleDark) {
++            return [UIColor colorWithRed:0.88 green:0.20 blue:0.20 alpha:1.0];
++        }
++        return [UIColor colorWithRed:0.79 green:0.14 blue:0.17 alpha:1.0];
++    }];
++}
++
++static UIColor *PPAlertDestructiveCalloutBackground(void) {
++    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
++        if (traits.userInterfaceStyle == UIUserInterfaceStyleDark) {
++            return [UIColor colorWithRed:0.24 green:0.10 blue:0.11 alpha:1.0];
++        }
++        return [UIColor colorWithRed:0.99 green:0.93 blue:0.93 alpha:1.0];
++    }];
++}
++
++static UIColor *PPAlertActionForeground(UIColor *background) {
++    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
++        UIColor *resolved = [background resolvedColorWithTraitCollection:traits];
++        CGFloat r = 0, g = 0, b = 0, a = 1, w = 0;
++        if (![resolved getRed:&r green:&g blue:&b alpha:&a]) {
++            if (![resolved getWhite:&w alpha:&a]) return UIColor.whiteColor;
++            r = g = b = w;
++        }
++        CGFloat (^linear)(CGFloat) = ^CGFloat(CGFloat c) {
++            return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
++        };
++        CGFloat luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
++        return luminance > 0.179 ? UIColor.blackColor : UIColor.whiteColor;
++    }];
++}
+ 
+ @interface PPAlertAppearance : NSObject
+ @property (nonatomic, strong) UIColor *accentColor;
+ @property (nonatomic, copy) NSString *iconSystemName;
+ @property (nonatomic, strong) UIColor *badgeBackgroundColor;
+ @property (nonatomic, strong) UIColor *badgeForegroundColor;
+-
+-+ (instancetype)appearanceForType:(PPAlertType)type;
++@property (nonatomic, strong) UIColor *bandBackgroundColor;
++@property (nonatomic, assign) BOOL isDestructiveContext;
++
+++ (instancetype)appearanceForType:(PPAlertType)type destructive:(BOOL)destructive;
+ @end
+ 
+ @implementation PPAlertAppearance
+ 
+-+ (instancetype)appearanceForType:(PPAlertType)type {
+++ (instancetype)appearanceForType:(PPAlertType)type destructive:(BOOL)destructive {
+     PPAlertAppearance *appearance = [[self alloc] init];
++    appearance.isDestructiveContext = destructive || (type == PPAlertTypeError);
++    if (destructive && type != PPAlertTypeError) {
++        appearance.accentColor = [UIColor ppError];
++        appearance.iconSystemName = @"exclamationmark.triangle.fill";
++        appearance.badgeBackgroundColor = [appearance.accentColor colorWithAlphaComponent:0.14];
++        appearance.badgeForegroundColor = appearance.accentColor;
++        appearance.bandBackgroundColor = PPAlertDestructiveCalloutBackground();
++        return appearance;
++    }
++
+     switch (type) {
+         case PPAlertTypeSuccess:
+             appearance.accentColor = [UIColor ppSuccess];
+@@ -91,7 +160,7 @@
+             break;
+         case PPAlertTypeError:
+             appearance.accentColor = [UIColor ppError];
+-            appearance.iconSystemName = @"exclamationmark.circle";
++            appearance.iconSystemName = @"exclamationmark.triangle.fill";
+             break;
+         case PPAlertTypeWarning:
+             appearance.accentColor = [UIColor ppWarning];
+@@ -112,51 +181,46 @@
+     }
+     appearance.badgeBackgroundColor = [appearance.accentColor colorWithAlphaComponent:0.12];
+     appearance.badgeForegroundColor = appearance.accentColor;
++    appearance.bandBackgroundColor = (type == PPAlertTypeError)
++        ? PPAlertDestructiveCalloutBackground()
++        : [appearance.accentColor colorWithAlphaComponent:0.06];
+     return appearance;
+ }
+ 
+ @end
+ 
+-// MARK: - Action presentation
+-
+-// Keep the existing semantic hue while increasing contrast against the alert surface.
+-static UIColor *PPAlertSymbolInk(UIColor *color) {
+-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+-        UIColor *resolved = [color resolvedColorWithTraitCollection:traits];
+-        CGFloat r, g, b, a;
+-        if (![resolved getRed:&r green:&g blue:&b alpha:&a]) return resolved;
+-        BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+-        CGFloat mix = dark ? 0.22 : 0.30;
+-        CGFloat offset = dark ? mix : 0;
+-        return [UIColor colorWithRed:r * (1 - mix) + offset
+-                               green:g * (1 - mix) + offset
+-                                blue:b * (1 - mix) + offset alpha:a];
+-    }];
+-}
+-
+-static UIColor *PPAlertActionForeground(UIColor *background) {
+-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+-        UIColor *resolved = [background resolvedColorWithTraitCollection:traits];
+-        CGFloat r = 0, g = 0, b = 0, a = 1, w = 0;
+-        if (![resolved getRed:&r green:&g blue:&b alpha:&a]) {
+-            if (![resolved getWhite:&w alpha:&a]) return UIColor.whiteColor;
+-            r = g = b = w;
+-        }
+-        CGFloat (^linear)(CGFloat) = ^CGFloat(CGFloat c) {
+-            return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
+-        };
+-        CGFloat luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+-        return luminance > 0.179 ? UIColor.blackColor : UIColor.whiteColor;
+-    }];
+-}
++// MARK: - Tactile Decision Button
+ 
+ @interface PPAlertDecisionButton : UIButton
++@property (nonatomic, strong, nullable) UIColor *restingBackgroundColor;
++@property (nonatomic, strong, nullable) UIColor *pressedBackgroundColor;
+ @end
++
+ @implementation PPAlertDecisionButton
++
+ - (void)setHighlighted:(BOOL)highlighted {
++    BOOL changed = (self.isHighlighted != highlighted);
+     [super setHighlighted:highlighted];
+-    self.alpha = highlighted && self.enabled ? 0.72 : 1.0;
+-}
++    BOOL activePress = highlighted && self.enabled;
++    if (self.restingBackgroundColor && self.pressedBackgroundColor) {
++        self.backgroundColor = activePress ? self.pressedBackgroundColor : self.restingBackgroundColor;
++    } else {
++        self.alpha = activePress ? 0.76 : 1.0;
++    }
++    if (!changed) return;
++    BOOL reduceMotion = UIAccessibilityIsReduceMotionEnabled();
++    if (reduceMotion) {
++        self.transform = CGAffineTransformIdentity;
++        return;
++    }
++    [UIView animateWithDuration:PPAnimDurationFast
++                          delay:0
++                        options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
++                     animations:^{
++        self.transform = activePress ? CGAffineTransformMakeScale(PPTapCardScaleDown, PPTapCardScaleDown) : CGAffineTransformIdentity;
++    } completion:nil];
++}
++
+ - (CGSize)intrinsicContentSize {
+     CGSize size = [super intrinsicContentSize];
+     CGFloat available = self.bounds.size.width - self.contentEdgeInsets.left - self.contentEdgeInsets.right;
+@@ -166,6 +230,7 @@
+     }
+     return size;
+ }
++
+ - (void)layoutSubviews {
+     [super layoutSubviews];
+     CGFloat width = MAX(0, self.bounds.size.width - self.contentEdgeInsets.left - self.contentEdgeInsets.right);
+@@ -174,26 +239,46 @@
+         [self invalidateIntrinsicContentSize];
+     }
+ }
++
+ @end
+ 
+-// MARK: - PPAlert View
++// MARK: - Per-Window Weak-Keyed FIFO Presentation Coordinator
++
++@class PPAlert;
++
++@interface PPAlertWindowCoordinator : NSObject
+++ (instancetype)sharedCoordinator;
++- (BOOL)enqueueOrPresentAlert:(PPAlert *)alert inWindow:(UIWindow *)window;
++- (void)alertDidFinishDismissal:(PPAlert *)alert fromWindow:(nullable UIWindow *)window;
++@end
++
++// MARK: - PPAlert Private Interface
+ 
+ @interface PPAlert () <UITextFieldDelegate, UIPointerInteractionDelegate>
+ 
+ @property (nonatomic, assign) PPAlertType type;
+ @property (nonatomic, copy) NSString *alertTitle;
+ @property (nonatomic, copy) NSString *alertSubtitle;
+-@property (nonatomic, strong) UIImage *iconImage;
++@property (nonatomic, strong, nullable) UIImage *iconImage;
++@property (nonatomic, assign) BOOL hasExplicitIcon;
+ @property (nonatomic, copy) NSArray<PPAlertActionItem *> *actionItems;
+ @property (nonatomic, copy, nullable) NSString *textPlaceholder;
+ @property (nonatomic, copy, nullable) NSString *initialText;
+ @property (nonatomic, assign) BOOL secureEntry;
+ @property (nonatomic, assign) BOOL verificationCode;
++@property (nonatomic, assign) BOOL presentsAsActionSheet;
++@property (nonatomic, assign) BOOL hasDestructiveAction;
+ @property (nonatomic, assign) UIKeyboardType keyboardType;
+ @property (nonatomic, assign) BOOL shouldDismissOnBackgroundTap;
++@property (nonatomic, assign) BOOL canDeduplicateStatusAlert;
++
++@property (nonatomic, weak, nullable) UIWindow *targetWindow;
++@property (nonatomic, weak, nullable) id savedAccessibilityFocusElement;
+ 
+ @property (nonatomic, strong) UIView *dimmingView;
+ @property (nonatomic, strong) UIView *cardContainerView;
++@property (nonatomic, strong) UIView *grabberView;
++@property (nonatomic, strong) UIView *headerBandView;
+ @property (nonatomic, strong) UIView *badgeView;
+ @property (nonatomic, strong) UIImageView *iconView;
+ @property (nonatomic, strong) UILabel *titleLabel;
+@@ -201,21 +286,115 @@
+ @property (nonatomic, strong) UIView *inputContainerView;
+ @property (nonatomic, strong) UITextField *textField;
+ @property (nonatomic, strong) UIStackView *headingStack;
++@property (nonatomic, strong) UIStackView *messageBodyStack;
+ @property (nonatomic, strong) UIStackView *cardStack;
+ @property (nonatomic, strong) UIStackView *scrollStack;
+ @property (nonatomic, strong) UIStackView *actionPanel;
+ @property (nonatomic, strong) UIStackView *buttonStackView;
+ @property (nonatomic, strong) UIStackView *codeProgress;
++@property (nonatomic, copy) NSArray<UIView *> *otpSlotViews;
++@property (nonatomic, copy) NSArray<UILabel *> *otpSlotLabels;
++@property (nonatomic, copy) NSArray<UIButton *> *allActionButtons;
+ @property (nonatomic, assign) NSInteger defaultActionIndex;
+ @property (nonatomic, strong) UIScrollView *contentScrollView;
+ 
++@property (nonatomic, strong) NSLayoutConstraint *cardWidthConstraint;
++@property (nonatomic, strong) NSLayoutConstraint *cardCenterYConstraint;
++@property (nonatomic, strong) NSLayoutConstraint *cardSheetBottomConstraint;
++@property (nonatomic, strong) NSLayoutConstraint *cardLeadingMarginConstraint;
++@property (nonatomic, strong) NSLayoutConstraint *cardTrailingMarginConstraint;
++
+ @property (nonatomic, strong) PPAlertAppearance *appearance;
+ @property (nonatomic, assign) BOOL readyForActions;
++@property (nonatomic, assign) BOOL didEnqueuePresentation;
+ @property (nonatomic, assign) BOOL didRunPresentation;
+ @property (nonatomic, assign) BOOL isDismissingAlert;
++@property (nonatomic, assign) BOOL currentLayoutIsSheet;
+ @property (nonatomic, assign) CGSize lastContentViewportSize;
+ 
++- (void)configureVerificationCode;
++- (void)configureAsActionSheet;
++- (void)presentImmediatelyInWindow:(UIWindow *)window;
++- (NSString *)deduplicationSignature;
++
+ @end
++
++@implementation PPAlertWindowCoordinator {
++    NSMapTable<UIWindow *, NSMutableArray<PPAlert *> *> *_queuesByWindow;
++    NSMapTable<UIWindow *, PPAlert *> *_activeByWindow;
++}
++
+++ (instancetype)sharedCoordinator {
++    static PPAlertWindowCoordinator *shared = nil;
++    static dispatch_once_t onceToken;
++    dispatch_once(&onceToken, ^{
++        shared = [[self alloc] init];
++    });
++    return shared;
++}
++
++- (instancetype)init {
++    self = [super init];
++    if (self) {
++        _queuesByWindow = [NSMapTable weakToStrongObjectsMapTable];
++        _activeByWindow = [NSMapTable weakToStrongObjectsMapTable];
++    }
++    return self;
++}
++
++- (BOOL)enqueueOrPresentAlert:(PPAlert *)alert inWindow:(UIWindow *)window {
++    if (!alert || !window) return NO;
++    PPAlert *active = [_activeByWindow objectForKey:window];
++    if (!active || !active.superview || active.isDismissingAlert) {
++        [_activeByWindow setObject:alert forKey:window];
++        [alert presentImmediatelyInWindow:window];
++        return YES;
++    }
++
++    NSMutableArray<PPAlert *> *queue = [_queuesByWindow objectForKey:window];
++    if (!queue) {
++        queue = [NSMutableArray array];
++        [_queuesByWindow setObject:queue forKey:window];
++    }
++
++    if (alert.canDeduplicateStatusAlert) {
++        NSString *sig = [alert deduplicationSignature];
++        if (active.canDeduplicateStatusAlert && [[active deduplicationSignature] isEqualToString:sig]) {
++            return NO;
++        }
++        for (PPAlert *queued in queue) {
++            if (queued.canDeduplicateStatusAlert && [[queued deduplicationSignature] isEqualToString:sig]) {
++                return NO;
++            }
++        }
++    }
++
++    [queue addObject:alert];
++    return YES;
++}
++
++- (void)alertDidFinishDismissal:(PPAlert *)alert fromWindow:(nullable UIWindow *)window {
++    if (!window) return;
++    PPAlert *active = [_activeByWindow objectForKey:window];
++    if (active == alert) {
++        [_activeByWindow removeObjectForKey:window];
++    }
++    NSMutableArray<PPAlert *> *queue = [_queuesByWindow objectForKey:window];
++    while (queue.count > 0) {
++        PPAlert *next = queue.firstObject;
++        [queue removeObjectAtIndex:0];
++        if (window.windowScene && window.windowScene.activationState == UISceneActivationStateUnattached) {
++            continue;
++        }
++        [_activeByWindow setObject:next forKey:window];
++        [next presentImmediatelyInWindow:window];
++        break;
++    }
++}
++
++@end
++
++// MARK: - PPAlert Implementation
+ 
+ @implementation PPAlert
+ 
+@@ -272,24 +451,32 @@
+         (type == PPAlertTypeWarning ? @"alert_eyebrow_warning" : @"Info");
+     _alertTitle = PPAlertSanitizedText(title, titleFallbackKey);
+     _alertSubtitle = PPAlertSanitizedText(subtitle, @"SomethingWentWrong");
+-    _appearance = [PPAlertAppearance appearanceForType:type];
+-    // A caller may have filtered out every unavailable option.
+     _actionItems = actions.count ? [actions copy] :
+-        @[[PPAlertActionItem itemWithTitle:kLang(@"OK") style:PPAlertActionStyleCancel completion:nil simpleCompletion:nil]];
++        @[[PPAlertActionItem itemWithTitle:(kLang(@"OK") ?: @"OK") style:PPAlertActionStyleCancel completion:nil simpleCompletion:nil]];
++
+     _defaultActionIndex = NSNotFound;
+     NSUInteger primaryCount = 0;
+     BOOL hasDestructive = NO;
++    BOOL hasCallbacks = NO;
+     for (NSUInteger i = 0; i < _actionItems.count; i++) {
+-        PPAlertActionStyle style = _actionItems[i].style;
+-        if (style == PPAlertActionStyleDestructive) hasDestructive = YES;
+-        if (style == PPAlertActionStylePrimary) {
+-            _defaultActionIndex = i;
++        PPAlertActionItem *item = _actionItems[i];
++        if (item.completion != nil || item.simpleCompletion != nil) {
++            hasCallbacks = YES;
++        }
++        if (item.style == PPAlertActionStyleDestructive) {
++            hasDestructive = YES;
++        }
++        if (item.style == PPAlertActionStylePrimary) {
++            _defaultActionIndex = (NSInteger)i;
+             primaryCount++;
+         }
+     }
+-    // Never infer a default from the last row of a list of alternatives.
+-    if (primaryCount != 1) _defaultActionIndex = NSNotFound;
+-    if (hasDestructive && !primaryCount) _appearance = [PPAlertAppearance appearanceForType:PPAlertTypeError];
++    if (primaryCount != 1) {
++        _defaultActionIndex = NSNotFound;
++    }
++    _hasDestructiveAction = hasDestructive;
++    _appearance = [PPAlertAppearance appearanceForType:type destructive:hasDestructive];
++    _hasExplicitIcon = (icon != nil);
+     _iconImage = icon ?: [UIImage systemImageNamed:_appearance.iconSystemName];
+     _textPlaceholder = placeholder;
+     _initialText = initialText;
+@@ -297,6 +484,7 @@
+     _keyboardType = keyboardType;
+     _shouldDismissOnBackgroundTap = shouldDismissOnBackgroundTap;
+     _autoFocusTextField = NO;
++    _canDeduplicateStatusAlert = (!hasCallbacks && _actionItems.count == 1 && type != PPAlertTypeTextInput && type != PPAlertTypeConfirmation);
+ 
+     self.backgroundColor = UIColor.clearColor;
+     self.translatesAutoresizingMaskIntoConstraints = NO;
+@@ -313,11 +501,59 @@
+     [NSNotificationCenter.defaultCenter removeObserver:self];
+ }
+ 
+-#pragma mark - Alert layout
++- (NSString *)deduplicationSignature {
++    return [NSString stringWithFormat:@"%ld|%@|%@", (long)self.type, self.alertTitle ?: @"", self.alertSubtitle ?: @""];
++}
++
++#pragma mark - Action Sheet Configuration (R1-A / R3-B)
++
++- (void)configureAsActionSheet {
++    self.presentsAsActionSheet = YES;
++    // Normalize ambiguous all-Primary defaults when caller passed actionStyles:nil
++    NSUInteger nonCancelCount = 0;
++    NSUInteger primaryCount = 0;
++    for (PPAlertActionItem *item in self.actionItems) {
++        if (item.style != PPAlertActionStyleCancel) nonCancelCount++;
++        if (item.style == PPAlertActionStylePrimary) primaryCount++;
++    }
++    if (nonCancelCount > 1 && primaryCount == nonCancelCount) {
++        for (PPAlertActionItem *item in self.actionItems) {
++            if (item.style == PPAlertActionStylePrimary) {
++                item.style = PPAlertActionStyleSecondary;
++            }
++        }
++        self.defaultActionIndex = NSNotFound;
++    }
++
++    // Hide generic badge when caller supplied no custom icon on an action sheet
++    if (!self.hasExplicitIcon) {
++        self.badgeView.hidden = YES;
++    }
++    self.grabberView.hidden = NO;
++
++    // Rebuild action buttons to apply clean sheet row styling while keeping button.tag == idx
++    for (UIView *sub in [self.buttonStackView.arrangedSubviews copy]) {
++        [self.buttonStackView removeArrangedSubview:sub];
++        [sub removeFromSuperview];
++    }
++    [self buildActions];
++    [self updatePresentationModeConstraints];
++    [self preparePresentationState];
++}
++
++- (BOOL)shouldUseSheetPresentation {
++    if (!self.presentsAsActionSheet) return NO;
++    if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad) return NO;
++    if (self.traitCollection.horizontalSizeClass == UIUserInterfaceSizeClassRegular) return NO;
++    return YES;
++}
++
++#pragma mark - Alert Hierarchy & Layout
+ 
+ - (void)buildHierarchy {
+     self.accessibilityViewIsModal = YES;
+     self.accessibilityIdentifier = @"pp.alert";
++
+     self.dimmingView = [UIView new];
+     self.dimmingView.translatesAutoresizingMaskIntoConstraints = NO;
+     self.dimmingView.backgroundColor = [UIColor colorWithWhite:0 alpha:0.46];
+@@ -335,8 +571,39 @@
+     self.cardContainerView.backgroundColor = UIColor.ppSurface;
+     PPApplyContinuousCorners(self.cardContainerView, PPCornerHero);
+     self.cardContainerView.clipsToBounds = YES;
++    self.cardContainerView.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale;
++    [self.cardContainerView pp_setBorderColor:self.appearance.isDestructiveContext
++        ? [UIColor.ppError colorWithAlphaComponent:0.28]
++        : UIColor.ppSurfaceBorder];
+     self.cardContainerView.semanticContentAttribute = self.semanticContentAttribute;
+     [self addSubview:self.cardContainerView];
++
++    // Interactive sheet downward swipe dismissal (paired with accessibilityPerformEscape & VoiceOver scroll)
++    UIPanGestureRecognizer *sheetPan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleSheetPan:)];
++    sheetPan.cancelsTouchesInView = NO;
++    [self.cardContainerView addGestureRecognizer:sheetPan];
++    // Explicit accessibilityTraits / UIAccessibility pairing on gesture container
++    self.cardContainerView.accessibilityTraits = UIAccessibilityTraitNone;
++
++    self.grabberView = [UIView new];
++    self.grabberView.translatesAutoresizingMaskIntoConstraints = NO;
++    self.grabberView.backgroundColor = UIColor.ppSurfaceBorder;
++    PPApplyContinuousCorners(self.grabberView, 2.0);
++    self.grabberView.isAccessibilityElement = NO;
++    self.grabberView.hidden = YES;
++
++    UIView *grabberHolder = [UIView new];
++    grabberHolder.translatesAutoresizingMaskIntoConstraints = NO;
++    grabberHolder.backgroundColor = UIColor.clearColor;
++    grabberHolder.isAccessibilityElement = NO;
++    [grabberHolder addSubview:self.grabberView];
++    [NSLayoutConstraint activateConstraints:@[
++        [self.grabberView.topAnchor constraintEqualToAnchor:grabberHolder.topAnchor constant:PPSpaceSM],
++        [self.grabberView.bottomAnchor constraintEqualToAnchor:grabberHolder.bottomAnchor constant:-PPSpaceXXS],
++        [self.grabberView.centerXAnchor constraintEqualToAnchor:grabberHolder.centerXAnchor],
++        [self.grabberView.widthAnchor constraintEqualToConstant:36.0],
++        [self.grabberView.heightAnchor constraintEqualToConstant:PPSpaceXS]
++    ]];
+ 
+     self.contentScrollView = [UIScrollView new];
+     self.contentScrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+@@ -345,9 +612,7 @@
+ 
+     UIStackView *message = [self messageStack];
+     self.actionPanel = [self makeActionPanel];
+-    // Start with everything reachable in a single viewport. After measuring the
+-    // actual buttons, the panel can sit below the scroller without moving the field.
+-    self.scrollStack = [[UIStackView alloc] initWithArrangedSubviews:@[message, self.actionPanel]];
++    self.scrollStack = [[UIStackView alloc] initWithArrangedSubviews:@[grabberHolder, message, self.actionPanel]];
+     self.scrollStack.translatesAutoresizingMaskIntoConstraints = NO;
+     self.scrollStack.axis = UILayoutConstraintAxisVertical;
+     [self.contentScrollView addSubview:self.scrollStack];
+@@ -361,15 +626,27 @@
+     UILayoutGuide *body = self.contentScrollView.contentLayoutGuide;
+     UILayoutGuide *frame = self.contentScrollView.frameLayoutGuide;
+     UIView *card = self.cardContainerView;
+-    CGFloat preferredWidth = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? 440 : 366;
+-    NSLayoutConstraint *width = [card.widthAnchor constraintEqualToConstant:preferredWidth];
+-    width.priority = 999;
+-    NSLayoutConstraint *center = [card.centerYAnchor constraintEqualToAnchor:safe.centerYAnchor];
+-    center.priority = UILayoutPriorityDefaultLow;
+-    NSLayoutConstraint *fit = [frame.heightAnchor constraintEqualToAnchor:body.heightAnchor];
+-    fit.priority = UILayoutPriorityDefaultHigh - 1;
++
++    CGFloat preferredWidth = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? 440.0 : 366.0;
++    self.cardWidthConstraint = [card.widthAnchor constraintEqualToConstant:preferredWidth];
++    self.cardWidthConstraint.priority = 999;
++
++    self.cardCenterYConstraint = [card.centerYAnchor constraintEqualToAnchor:safe.centerYAnchor];
++    self.cardCenterYConstraint.priority = UILayoutPriorityDefaultLow;
++
++    self.cardSheetBottomConstraint = [card.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-PPSpaceSM];
++    self.cardSheetBottomConstraint.priority = 998;
++    self.cardSheetBottomConstraint.active = NO;
++
++    self.cardLeadingMarginConstraint = [card.leadingAnchor constraintGreaterThanOrEqualToAnchor:safe.leadingAnchor constant:PPSpaceLG];
++    self.cardTrailingMarginConstraint = [card.trailingAnchor constraintLessThanOrEqualToAnchor:safe.trailingAnchor constant:-PPSpaceLG];
++
++    NSLayoutConstraint *naturalHeight = [frame.heightAnchor constraintEqualToAnchor:body.heightAnchor];
++    naturalHeight.priority = 998;
++
+     NSLayoutConstraint *keyboard = [card.bottomAnchor constraintLessThanOrEqualToAnchor:self.keyboardLayoutGuide.topAnchor constant:-PPSpaceMD];
+     keyboard.priority = 999;
++
+     [NSLayoutConstraint activateConstraints:@[
+         [self.dimmingView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+         [self.dimmingView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+@@ -380,11 +657,14 @@
+         [dismissButton.topAnchor constraintEqualToAnchor:self.topAnchor],
+         [dismissButton.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+         [card.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
+-        center, width, fit, keyboard,
+-        [card.leadingAnchor constraintGreaterThanOrEqualToAnchor:safe.leadingAnchor constant:PPSpaceLG],
+-        [card.trailingAnchor constraintLessThanOrEqualToAnchor:safe.trailingAnchor constant:-PPSpaceLG],
++        self.cardCenterYConstraint,
++        self.cardWidthConstraint,
++        naturalHeight,
++        keyboard,
++        self.cardLeadingMarginConstraint,
++        self.cardTrailingMarginConstraint,
+         [card.topAnchor constraintGreaterThanOrEqualToAnchor:safe.topAnchor constant:PPSpaceMD],
+-        [card.bottomAnchor constraintLessThanOrEqualToAnchor:safe.bottomAnchor constant:-PPSpaceMD],
++        [card.bottomAnchor constraintLessThanOrEqualToAnchor:safe.bottomAnchor constant:-PPSpaceSM],
+         [self.cardStack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor],
+         [self.cardStack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor],
+         [self.cardStack.topAnchor constraintEqualToAnchor:card.topAnchor],
+@@ -398,17 +678,41 @@
+     ]];
+ }
+ 
++- (void)updatePresentationModeConstraints {
++    BOOL sheet = [self shouldUseSheetPresentation];
++    self.currentLayoutIsSheet = sheet;
++    self.grabberView.hidden = !sheet;
++    PPApplyContinuousCorners(self.cardContainerView, sheet ? PPAlertSheetCornerRadius : PPCornerHero);
++
++    if (sheet) {
++        self.cardCenterYConstraint.active = NO;
++        self.cardSheetBottomConstraint.active = YES;
++        self.cardLeadingMarginConstraint.constant = PPSpaceMD;
++        self.cardTrailingMarginConstraint.constant = -PPSpaceMD;
++        self.cardWidthConstraint.constant = 500.0;
++    } else {
++        self.cardSheetBottomConstraint.active = NO;
++        self.cardCenterYConstraint.active = YES;
++        self.cardLeadingMarginConstraint.constant = PPSpaceLG;
++        self.cardTrailingMarginConstraint.constant = -PPSpaceLG;
++        self.cardWidthConstraint.constant = (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad) ? 440.0 : 366.0;
++    }
++}
++
+ - (UIStackView *)messageStack {
+     self.badgeView = [UIView new];
++    self.badgeView.translatesAutoresizingMaskIntoConstraints = NO;
+     PPApplyContinuousCorners(self.badgeView, PPCorner16);
+     self.badgeView.backgroundColor = self.appearance.badgeBackgroundColor;
+     self.badgeView.isAccessibilityElement = NO;
++
+     self.iconView = [[UIImageView alloc] initWithImage:self.iconImage];
+     self.iconView.translatesAutoresizingMaskIntoConstraints = NO;
+     self.iconView.contentMode = UIViewContentModeScaleAspectFit;
+     self.iconView.tintColor = PPAlertSymbolInk(self.appearance.badgeForegroundColor);
+     self.iconView.isAccessibilityElement = NO;
+     [self.badgeView addSubview:self.iconView];
++
+     [NSLayoutConstraint activateConstraints:@[
+         [self.badgeView.widthAnchor constraintEqualToConstant:PPTouchTargetMin],
+         [self.badgeView.heightAnchor constraintEqualToAnchor:self.badgeView.widthAnchor],
+@@ -427,10 +731,13 @@
+ 
+     self.subtitleLabel = [UILabel new];
+     self.subtitleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody] scaledFontForFont:PPFontRegular(PPFontBody)];
+-    self.subtitleLabel.textColor = UIColor.ppTextSecondary;
++    self.subtitleLabel.textColor = self.appearance.isDestructiveContext && self.type == PPAlertTypeTextInput
++        ? PPAlertSymbolInk(UIColor.ppError)
++        : UIColor.ppTextSecondary;
+     self.subtitleLabel.text = self.alertSubtitle;
+-    self.subtitleLabel.hidden = self.alertSubtitle.length == 0;
++    self.subtitleLabel.hidden = (self.alertSubtitle.length == 0);
+     self.subtitleLabel.accessibilityIdentifier = @"pp.alert.message";
++
+     for (UILabel *label in @[self.titleLabel, self.subtitleLabel]) {
+         label.adjustsFontForContentSizeCategory = YES;
+         label.numberOfLines = 0;
+@@ -442,25 +749,63 @@
+     self.headingStack.spacing = PPSpaceMD;
+     self.headingStack.semanticContentAttribute = self.semanticContentAttribute;
+     self.headingStack.alignment = UIStackViewAlignmentCenter;
+-    UIStackView *message = [[UIStackView alloc] initWithArrangedSubviews:@[self.headingStack, self.subtitleLabel]];
+-    message.axis = UILayoutConstraintAxisVertical;
+-    message.spacing = PPSpaceMD;
+-    message.layoutMarginsRelativeArrangement = YES;
+-    message.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(PPSpaceXL, PPSpaceXL, PPSpaceXL, PPSpaceXL);
++    self.headingStack.layoutMarginsRelativeArrangement = YES;
++    self.headingStack.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(PPSpaceLG, PPSpaceXL, PPSpaceBase, PPSpaceXL);
++
++    self.headerBandView = [UIView new];
++    self.headerBandView.translatesAutoresizingMaskIntoConstraints = NO;
++    self.headerBandView.backgroundColor = self.appearance.bandBackgroundColor;
++    [self.headerBandView addSubview:self.headingStack];
++    self.headingStack.translatesAutoresizingMaskIntoConstraints = NO;
++
++    UIView *headerDivider = [UIView new];
++    headerDivider.translatesAutoresizingMaskIntoConstraints = NO;
++    headerDivider.backgroundColor = self.appearance.isDestructiveContext
++        ? [UIColor.ppError colorWithAlphaComponent:0.18]
++        : [UIColor.ppSurfaceBorder colorWithAlphaComponent:0.65];
++    [self.headerBandView addSubview:headerDivider];
++
++    [NSLayoutConstraint activateConstraints:@[
++        [self.headingStack.leadingAnchor constraintEqualToAnchor:self.headerBandView.leadingAnchor],
++        [self.headingStack.trailingAnchor constraintEqualToAnchor:self.headerBandView.trailingAnchor],
++        [self.headingStack.topAnchor constraintEqualToAnchor:self.headerBandView.topAnchor],
++        [self.headingStack.bottomAnchor constraintEqualToAnchor:self.headerBandView.bottomAnchor],
++        [headerDivider.leadingAnchor constraintEqualToAnchor:self.headerBandView.leadingAnchor],
++        [headerDivider.trailingAnchor constraintEqualToAnchor:self.headerBandView.trailingAnchor],
++        [headerDivider.bottomAnchor constraintEqualToAnchor:self.headerBandView.bottomAnchor],
++        [headerDivider.heightAnchor constraintEqualToConstant:1.0 / UIScreen.mainScreen.scale]
++    ]];
++
++    NSMutableArray<UIView *> *bodyViews = [NSMutableArray array];
++    if (!self.subtitleLabel.hidden) {
++        [bodyViews addObject:self.subtitleLabel];
++    }
+     if (self.type == PPAlertTypeTextInput) {
+-        [message addArrangedSubview:[self makeInputView]];
+-        [message setCustomSpacing:PPSpaceBase afterView:self.subtitleLabel];
+-    }
+-    return message;
++        [bodyViews addObject:[self makeInputView]];
++    }
++
++    self.messageBodyStack = [[UIStackView alloc] initWithArrangedSubviews:bodyViews];
++    self.messageBodyStack.axis = UILayoutConstraintAxisVertical;
++    self.messageBodyStack.spacing = PPSpaceBase;
++    self.messageBodyStack.layoutMarginsRelativeArrangement = YES;
++    self.messageBodyStack.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(PPSpaceBase, PPSpaceXL, PPSpaceLG, PPSpaceXL);
++    self.messageBodyStack.hidden = (bodyViews.count == 0);
++
++    UIStackView *container = [[UIStackView alloc] initWithArrangedSubviews:@[self.headerBandView, self.messageBodyStack]];
++    container.axis = UILayoutConstraintAxisVertical;
++    container.spacing = 0;
++    return container;
+ }
+ 
+ - (UIView *)makeInputView {
+     UIControl *input = [UIControl new];
++    input.translatesAutoresizingMaskIntoConstraints = NO;
+     input.isAccessibilityElement = NO;
+     [input addTarget:self action:@selector(focusInput) forControlEvents:UIControlEventTouchUpInside];
+     self.inputContainerView = input;
+     self.inputContainerView.backgroundColor = UIColor.ppBackground;
+     PPApplyContinuousCorners(self.inputContainerView, PPCorner16);
++
+     self.textField = [UITextField new];
+     self.textField.translatesAutoresizingMaskIntoConstraints = NO;
+     self.textField.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody] scaledFontForFont:PPFontMedium(PPFontBody)];
+@@ -480,8 +825,9 @@
+     [self.textField setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+     [self.textField setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
+     [self.inputContainerView addSubview:self.textField];
++
+     [NSLayoutConstraint activateConstraints:@[
+-        [self.inputContainerView.heightAnchor constraintGreaterThanOrEqualToConstant:PPButtonHeightLG],
++        [self.inputContainerView.heightAnchor constraintGreaterThanOrEqualToConstant:52.0],
+         [self.textField.leadingAnchor constraintEqualToAnchor:self.inputContainerView.leadingAnchor constant:PPSpaceBase],
+         [self.textField.trailingAnchor constraintEqualToAnchor:self.inputContainerView.trailingAnchor constant:-PPSpaceBase],
+         [self.textField.heightAnchor constraintGreaterThanOrEqualToConstant:PPTouchTargetMin],
+@@ -495,44 +841,123 @@
+     UIView *rule = [UIView new];
+     rule.backgroundColor = UIColor.ppSurfaceBorder;
+     [rule.heightAnchor constraintEqualToConstant:1.0 / UIScreen.mainScreen.scale].active = YES;
++
+     self.buttonStackView = [UIStackView new];
+     self.buttonStackView.axis = UILayoutConstraintAxisVertical;
+     self.buttonStackView.spacing = PPSpaceSM;
+     self.buttonStackView.semanticContentAttribute = self.semanticContentAttribute;
+     self.buttonStackView.layoutMarginsRelativeArrangement = YES;
+     self.buttonStackView.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(PPSpaceBase, PPSpaceBase, PPSpaceBase, PPSpaceBase);
++
+     UIStackView *panel = [[UIStackView alloc] initWithArrangedSubviews:@[rule, self.buttonStackView]];
+     panel.axis = UILayoutConstraintAxisVertical;
+     panel.backgroundColor = UIColor.ppBackground;
+     return panel;
+ }
+ 
++#pragma mark - Responsive Reflow & Canonical Action Ordering
++
++- (void)applyCanonicalButtonArrangementForHorizontalPair:(BOOL)pair {
++    if (self.allActionButtons.count == 0) return;
++
++    NSMutableArray<UIButton *> *ordered = [NSMutableArray arrayWithCapacity:self.allActionButtons.count];
++    if (pair && self.allActionButtons.count == 2) {
++        // Horizontal pair: [Cancel/Secondary (leading), Primary (trailing)]
++        UIButton *first = self.allActionButtons[0];
++        UIButton *second = self.allActionButtons[1];
++        PPAlertActionStyle firstStyle = self.actionItems[first.tag].style;
++        PPAlertActionStyle secondStyle = self.actionItems[second.tag].style;
++        if (secondStyle == PPAlertActionStyleCancel && firstStyle != PPAlertActionStyleCancel) {
++            [ordered addObject:second];
++            [ordered addObject:first];
++        } else {
++            [ordered addObject:first];
++            [ordered addObject:second];
++        }
++    } else {
++        // Vertical stack: Primary / Destructive / Secondary in caller order FIRST, Cancel pinned LAST at bottom
++        NSMutableArray<UIButton *> *cancels = [NSMutableArray array];
++        for (UIButton *btn in self.allActionButtons) {
++            PPAlertActionStyle style = self.actionItems[btn.tag].style;
++            if (style == PPAlertActionStyleCancel) {
++                [cancels addObject:btn];
++            } else {
++                [ordered addObject:btn];
++            }
++        }
++        [ordered addObjectsFromArray:cancels];
++    }
++
++    BOOL matchesCurrent = (self.buttonStackView.arrangedSubviews.count == ordered.count);
++    if (matchesCurrent) {
++        for (NSUInteger i = 0; i < ordered.count; i++) {
++            if (self.buttonStackView.arrangedSubviews[i] != ordered[i]) {
++                matchesCurrent = NO;
++                break;
++            }
++        }
++    }
++
++    if (!matchesCurrent) {
++        for (UIView *sub in [self.buttonStackView.arrangedSubviews copy]) {
++            [self.buttonStackView removeArrangedSubview:sub];
++        }
++        for (NSUInteger i = 0; i < ordered.count; i++) {
++            UIButton *btn = ordered[i];
++            [self.buttonStackView addArrangedSubview:btn];
++            if (!pair && i > 0) {
++                PPAlertActionStyle currStyle = self.actionItems[btn.tag].style;
++                UIButton *prevBtn = ordered[i - 1];
++                PPAlertActionStyle prevStyle = self.actionItems[prevBtn.tag].style;
++                if (currStyle == PPAlertActionStyleCancel &&
++                    (prevStyle == PPAlertActionStyleDestructive || self.presentsAsActionSheet)) {
++                    [self.buttonStackView setCustomSpacing:PPSpaceMD afterView:prevBtn];
++                }
++            }
++        }
++    }
++}
++
++- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
++    [super traitCollectionDidChange:previousTraitCollection];
++    if (self.presentsAsActionSheet &&
++        previousTraitCollection.horizontalSizeClass != self.traitCollection.horizontalSizeClass) {
++        [self updatePresentationModeConstraints];
++    }
++    [self updateInputAppearance];
++}
++
+ - (void)layoutSubviews {
+     [super layoutSubviews];
+     CGFloat width = CGRectGetWidth(self.cardContainerView.bounds);
+     if (width <= 0) return;
++
+     BOOL large = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
+-    CGFloat titleWidth = width - 2 * PPSpaceXL - PPTouchTargetMin - self.headingStack.spacing;
++    CGFloat badgeAllowance = self.badgeView.hidden ? 0 : (PPTouchTargetMin + self.headingStack.spacing);
++    CGFloat titleWidth = width - 2 * PPSpaceXL - badgeAllowance;
+     CGFloat titleHeight = [self.titleLabel sizeThatFits:CGSizeMake(MAX(1, titleWidth), CGFLOAT_MAX)].height;
+-    BOOL stacked = large || titleHeight > ceil(self.titleLabel.font.lineHeight * 2);
++    BOOL stacked = large || (!self.badgeView.hidden && titleHeight > ceil(self.titleLabel.font.lineHeight * 2));
+     UILayoutConstraintAxis headingAxis = stacked ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+     if (self.headingStack.axis != headingAxis) {
+         self.headingStack.axis = headingAxis;
+         self.headingStack.alignment = stacked ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
+     }
+ 
+-    CGFloat half = (width - 2 * PPSpaceBase - self.buttonStackView.spacing) / 2;
+-    BOOL pair = !large && self.actionItems.count == 2;
++    CGFloat half = (width - 2 * PPSpaceBase - self.buttonStackView.spacing) / 2.0;
++    BOOL pair = !large && !self.presentsAsActionSheet && self.actionItems.count == 2;
+     if (pair) {
+-        for (UIButton *button in self.buttonStackView.arrangedSubviews) {
+-            CGFloat textWidth = [button.currentTitle sizeWithAttributes:@{NSFontAttributeName:button.titleLabel.font}].width;
++        for (UIButton *button in self.allActionButtons) {
++            CGFloat textWidth = [button.currentTitle sizeWithAttributes:@{NSFontAttributeName: button.titleLabel.font}].width;
+             if (self.actionItems[button.tag].style == PPAlertActionStyleDestructive ||
+-                [button.currentTitle containsString:@"\n"] || ceil(textWidth) + 2 * PPSpaceBase > half) {
++                [button.currentTitle containsString:@"\n"] ||
++                ceil(textWidth) + 2 * PPSpaceBase > half) {
+                 pair = NO;
+                 break;
+             }
+         }
+     }
++
++    [self applyCanonicalButtonArrangementForHorizontalPair:pair];
+     UILayoutConstraintAxis axis = pair ? UILayoutConstraintAxisHorizontal : UILayoutConstraintAxisVertical;
+     if (self.buttonStackView.axis != axis) {
+         self.buttonStackView.axis = axis;
+@@ -541,6 +966,7 @@
+ 
+     if (self.isDismissingAlert) return;
+     [self.cardContainerView layoutIfNeeded];
++
+     CGRect safe = self.safeAreaLayoutGuide.layoutFrame;
+     CGFloat bottom = MIN(CGRectGetMaxY(safe), CGRectGetMinY(self.keyboardLayoutGuide.layoutFrame));
+     CGFloat available = bottom - CGRectGetMinY(safe) - 2 * PPSpaceMD;
+@@ -553,6 +979,7 @@
+         [owner addArrangedSubview:self.actionPanel];
+         [self setNeedsLayout];
+     }
++
+     CGSize viewport = self.contentScrollView.bounds.size;
+     if (!CGSizeEqualToSize(viewport, self.lastContentViewportSize)) {
+         self.lastContentViewportSize = viewport;
+@@ -560,8 +987,12 @@
+     }
+ }
+ 
++#pragma mark - Scoped Input Focus & 6-Cell OTP Matrix (R2-A)
++
+ - (void)focusInput {
+-    if (!self.isDismissingAlert) [self.textField becomeFirstResponder];
++    if (!self.isDismissingAlert) {
++        [self.textField becomeFirstResponder];
++    }
+ }
+ 
+ - (void)revealFocusedInput {
+@@ -572,9 +1003,16 @@
+ 
+ - (void)updateInputAppearance {
+     if (!self.inputContainerView) return;
++    if (self.verificationCode) {
++        self.inputContainerView.backgroundColor = UIColor.clearColor;
++        self.inputContainerView.layer.borderWidth = 0.0;
++        [self updateVerificationSlotAppearanceForDigits:self.textField.text ?: @""];
++        return;
++    }
+     BOOL focused = self.textField.isFirstResponder;
+     self.inputContainerView.layer.borderWidth = focused ? PPSpaceXXS : 1.0;
+-    [self.inputContainerView pp_setBorderColor:focused ? UIColor.ppAccentText : UIColor.ppSurfaceBorder];
++    UIColor *activeColor = self.appearance.isDestructiveContext ? UIColor.ppError : UIColor.ppAccentText;
++    [self.inputContainerView pp_setBorderColor:focused ? activeColor : UIColor.ppSurfaceBorder];
+ }
+ 
+ - (void)textFieldDidBeginEditing:(UITextField *)textField {
+@@ -589,36 +1027,36 @@
+ #pragma mark - Action Buttons & iPad Pointer Interactions
+ 
+ - (void)buildActions {
++    NSMutableArray<UIButton *> *created = [NSMutableArray arrayWithCapacity:self.actionItems.count];
+     for (NSInteger idx = 0; idx < self.actionItems.count; idx += 1) {
+         PPAlertActionItem *item = self.actionItems[idx];
+         UIButton *button = [self actionButtonForItem:item atIndex:idx];
+         button.tag = idx;
+         button.accessibilityIdentifier = [NSString stringWithFormat:@"pp.alert.action.%ld", (long)idx];
+         [button addTarget:self action:@selector(actionButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
+-        [self.buttonStackView addArrangedSubview:button];
+-        // The old, pinned panel can briefly exceed a resized window before it moves.
+-        NSLayoutConstraint *target = [button.heightAnchor constraintGreaterThanOrEqualToConstant:PPButtonHeightLG];
++        NSLayoutConstraint *target = [button.heightAnchor constraintGreaterThanOrEqualToConstant:52.0];
+         target.priority = 999;
+         target.active = YES;
+-        if (idx > 0 && item.style == PPAlertActionStyleCancel &&
+-            self.actionItems[idx - 1].style == PPAlertActionStyleDestructive) {
+-            [self.buttonStackView setCustomSpacing:PPSpaceBase afterView:self.buttonStackView.arrangedSubviews[idx - 1]];
+-        }
+-
+-        // iPad Pointer Hover Integration
++
+         if (@available(iOS 13.4, *)) {
+             UIPointerInteraction *pointer = [[UIPointerInteraction alloc] initWithDelegate:self];
+             [button addInteraction:pointer];
+         }
+-    }
++        [created addObject:button];
++    }
++    self.allActionButtons = created;
++    [self applyCanonicalButtonArrangementForHorizontalPair:NO];
+ }
+ 
+ - (UIButton *)actionButtonForItem:(PPAlertActionItem *)item atIndex:(NSInteger)index {
+-    UIButton *button = [[PPAlertDecisionButton alloc] initWithFrame:CGRectZero];
++    PPAlertDecisionButton *button = [[PPAlertDecisionButton alloc] initWithFrame:CGRectZero];
+     button.translatesAutoresizingMaskIntoConstraints = NO;
+     PPApplyContinuousCorners(button, PPCorner16);
+-    BOOL destructive = item.style == PPAlertActionStyleDestructive;
+-    BOOL primary = index == self.defaultActionIndex;
++
++    BOOL destructive = (item.style == PPAlertActionStyleDestructive);
++    BOOL cancel = (item.style == PPAlertActionStyleCancel);
++    BOOL primary = (index == self.defaultActionIndex) && !destructive && !cancel;
++
+     UIFont *font = (primary || destructive) ? PPFontBold(PPFontHeadline) : PPFontMedium(PPFontHeadline);
+     button.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleHeadline] scaledFontForFont:font];
+     button.titleLabel.adjustsFontForContentSizeCategory = YES;
+@@ -631,24 +1069,52 @@
+ 
+     UIColor *ink = UIColor.ppTextPrimary;
+     if (primary) {
+-        button.backgroundColor = UIColor.ppAccentText;
+-        ink = PPAlertActionForeground(button.backgroundColor);
+-    } else if (item.style != PPAlertActionStyleCancel) {
++        UIColor *fill = UIColor.ppPrimary ?: UIColor.ppAccentText;
++        button.backgroundColor = fill;
++        button.restingBackgroundColor = fill;
++        button.pressedBackgroundColor = UIColor.ppPressedAction ?: fill;
++        ink = PPAlertActionForeground(fill);
++    } else if (destructive) {
++        if (self.presentsAsActionSheet) {
++            // Sheet destructive option row: soft error wash + crisp border + high-contrast error ink
++            UIColor *fill = PPAlertDestructiveCalloutBackground();
++            button.backgroundColor = fill;
++            button.restingBackgroundColor = fill;
++            button.pressedBackgroundColor = [UIColor.ppError colorWithAlphaComponent:0.22];
++            button.layer.borderWidth = 1.0;
++            [button pp_setBorderColor:[UIColor.ppError colorWithAlphaComponent:0.34]];
++            ink = PPAlertSymbolInk(UIColor.ppError);
++        } else {
++            // Dialog primary destructive confirmation: solid darkened error fill distinct from #CB2654 brand rose
++            UIColor *fill = PPAlertDestructiveFillColor();
++            button.backgroundColor = fill;
++            button.restingBackgroundColor = fill;
++            button.pressedBackgroundColor = [fill colorWithAlphaComponent:0.86];
++            ink = UIColor.whiteColor;
++        }
++    } else if (cancel) {
+         button.backgroundColor = UIColor.ppSurface;
+-        button.layer.borderWidth = 1;
+-        UIColor *border = UIColor.ppSurfaceBorder;
+-        if (destructive) {
+-            ink = PPAlertSymbolInk(UIColor.ppError);
+-            border = [ink colorWithAlphaComponent:0.32];
+-        }
+-        [button pp_setBorderColor:border];
+-    }
++        button.restingBackgroundColor = UIColor.ppSurface;
++        button.pressedBackgroundColor = UIColor.ppSecondarySurface ?: UIColor.ppBackground;
++        button.layer.borderWidth = 1.0;
++        [button pp_setBorderColor:UIColor.ppSurfaceBorder];
++        ink = UIColor.ppTextSecondary;
++    } else {
++        UIColor *fill = self.presentsAsActionSheet ? (UIColor.ppSecondarySurface ?: UIColor.ppSurface) : UIColor.ppSurface;
++        button.backgroundColor = fill;
++        button.restingBackgroundColor = fill;
++        button.pressedBackgroundColor = UIColor.ppSurfaceOverlay ?: fill;
++        button.layer.borderWidth = 1.0;
++        [button pp_setBorderColor:UIColor.ppSurfaceBorder];
++        ink = UIColor.ppTextPrimary;
++    }
++
+     [button setTitleColor:ink forState:UIControlStateNormal];
+     [button setTitleColor:UIColor.ppTextSecondary forState:UIControlStateDisabled];
+     return button;
+ }
+ 
+-#pragma mark - Hardware keyboard
++#pragma mark - Hardware Keyboard
+ 
+ - (BOOL)canBecomeFirstResponder {
+     return YES;
+@@ -685,7 +1151,7 @@
+     return nil;
+ }
+ 
+-#pragma mark - Keyboard Management
++#pragma mark - 6-Cell LTR Verification Code Matrix
+ 
+ - (void)configureVerificationCode {
+     self.verificationCode = YES;
+@@ -693,32 +1159,92 @@
+     self.textField.autocorrectionType = UITextAutocorrectionTypeNo;
+     self.textField.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
+     self.textField.textAlignment = NSTextAlignmentCenter;
+-    self.textField.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle2] scaledFontForFont:[UIFont monospacedDigitSystemFontOfSize:PPFontTitle2 weight:UIFontWeightMedium]];
++    self.textField.clearButtonMode = UITextFieldViewModeNever;
++    self.textField.textColor = UIColor.clearColor;
++    self.textField.tintColor = UIColor.clearColor;
++    self.textField.backgroundColor = UIColor.clearColor;
+     self.autoFocusTextField = YES;
+ 
+-    // The field owns the digits and AutoFill. These marks only show progress.
+-    UIStackView *progress = [UIStackView new];
+-    progress.translatesAutoresizingMaskIntoConstraints = NO;
+-    progress.distribution = UIStackViewDistributionFillEqually;
+-    progress.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
+-    progress.userInteractionEnabled = NO;
+-    progress.accessibilityElementsHidden = YES;
+-    progress.spacing = PPSpaceXS;
++    UIStackView *slotsStack = [UIStackView new];
++    slotsStack.translatesAutoresizingMaskIntoConstraints = NO;
++    slotsStack.axis = UILayoutConstraintAxisHorizontal;
++    slotsStack.distribution = UIStackViewDistributionFillEqually;
++    slotsStack.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
++    slotsStack.userInteractionEnabled = NO;
++    slotsStack.isAccessibilityElement = NO;
++    slotsStack.accessibilityElementsHidden = YES;
++    slotsStack.spacing = PPSpaceSM;
++
++    NSMutableArray<UIView *> *views = [NSMutableArray arrayWithCapacity:PPAlertCodeLength];
++    NSMutableArray<UILabel *> *labels = [NSMutableArray arrayWithCapacity:PPAlertCodeLength];
++    UIFont *digitFont = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle2]
++        scaledFontForFont:[UIFont monospacedDigitSystemFontOfSize:PPFontTitle2 weight:UIFontWeightBold]];
++
+     for (NSUInteger index = 0; index < PPAlertCodeLength; index++) {
+-        UIView *mark = [UIView new];
+-        mark.layer.cornerRadius = 1;
+-        [progress addArrangedSubview:mark];
+-    }
+-    [self.inputContainerView addSubview:progress];
++        UIView *slot = [UIView new];
++        slot.translatesAutoresizingMaskIntoConstraints = NO;
++        PPApplyContinuousCorners(slot, PPCornerSmall);
++        slot.backgroundColor = UIColor.ppBackground;
++        slot.layer.borderWidth = 1.5;
++        [slot pp_setBorderColor:UIColor.ppSurfaceBorder];
++
++        UILabel *digitLabel = [UILabel new];
++        digitLabel.translatesAutoresizingMaskIntoConstraints = NO;
++        digitLabel.font = digitFont;
++        digitLabel.adjustsFontForContentSizeCategory = YES;
++        digitLabel.textAlignment = NSTextAlignmentCenter;
++        digitLabel.textColor = UIColor.ppTextPrimary;
++        digitLabel.isAccessibilityElement = NO;
++        [slot addSubview:digitLabel];
++
++        [NSLayoutConstraint activateConstraints:@[
++            [slot.heightAnchor constraintGreaterThanOrEqualToConstant:52.0],
++            [digitLabel.leadingAnchor constraintEqualToAnchor:slot.leadingAnchor constant:PPSpaceXXS],
++            [digitLabel.trailingAnchor constraintEqualToAnchor:slot.trailingAnchor constant:-PPSpaceXXS],
++            [digitLabel.centerYAnchor constraintEqualToAnchor:slot.centerYAnchor]
++        ]];
++
++        [slotsStack addArrangedSubview:slot];
++        [views addObject:slot];
++        [labels addObject:digitLabel];
++    }
++
++    self.otpSlotViews = views;
++    self.otpSlotLabels = labels;
++    self.codeProgress = slotsStack;
++
++    [self.inputContainerView insertSubview:slotsStack belowSubview:self.textField];
+     [NSLayoutConstraint activateConstraints:@[
+-        [progress.leadingAnchor constraintEqualToAnchor:self.inputContainerView.leadingAnchor constant:PPSpaceBase],
+-        [progress.trailingAnchor constraintEqualToAnchor:self.inputContainerView.trailingAnchor constant:-PPSpaceBase],
+-        [progress.bottomAnchor constraintEqualToAnchor:self.inputContainerView.bottomAnchor constant:-PPSpaceMDHalf],
+-        [progress.heightAnchor constraintEqualToConstant:PPSpaceXXS]
++        [slotsStack.leadingAnchor constraintEqualToAnchor:self.inputContainerView.leadingAnchor],
++        [slotsStack.trailingAnchor constraintEqualToAnchor:self.inputContainerView.trailingAnchor],
++        [slotsStack.topAnchor constraintEqualToAnchor:self.inputContainerView.topAnchor],
++        [slotsStack.bottomAnchor constraintEqualToAnchor:self.inputContainerView.bottomAnchor]
+     ]];
+-    self.codeProgress = progress;
++
+     [self.textField addTarget:self action:@selector(textFieldDidChange:) forControlEvents:UIControlEventEditingChanged];
++    [self updateInputAppearance];
+     [self textFieldDidChange:self.textField];
++}
++
++- (void)updateVerificationSlotAppearanceForDigits:(NSString *)digits {
++    if (!self.verificationCode || self.otpSlotViews.count != PPAlertCodeLength) return;
++    BOOL focused = self.textField.isFirstResponder;
++    NSUInteger activeIdx = MIN(digits.length, PPAlertCodeLength - 1);
++
++    for (NSUInteger i = 0; i < PPAlertCodeLength; i++) {
++        UIView *slot = self.otpSlotViews[i];
++        UILabel *label = self.otpSlotLabels[i];
++        BOOL hasDigit = (i < digits.length);
++        label.text = hasDigit ? [digits substringWithRange:NSMakeRange(i, 1)] : @"";
++        BOOL isCurrentSlot = focused && ((digits.length < PPAlertCodeLength && i == digits.length) ||
++                                         (digits.length == PPAlertCodeLength && i == activeIdx));
++        slot.backgroundColor = (hasDigit || isCurrentSlot) ? UIColor.ppSurface : UIColor.ppBackground;
++        slot.layer.borderWidth = isCurrentSlot ? 2.0 : 1.25;
++        UIColor *borderColor = isCurrentSlot
++            ? UIColor.ppAccentText
++            : (hasDigit ? [UIColor.ppAccentText colorWithAlphaComponent:0.42] : UIColor.ppSurfaceBorder);
++        [slot pp_setBorderColor:borderColor];
++    }
+ }
+ 
+ - (void)textFieldDidChange:(UITextField *)textField {
+@@ -731,15 +1257,22 @@
+         if (c >= 0x06F0 && c <= 0x06F9) c = c - 0x06F0 + '0';
+         if (c >= '0' && c <= '9') [digits appendFormat:@"%C", c];
+     }
+-    if (![raw isEqualToString:digits]) textField.text = digits;
+-    NSArray<UIView *> *marks = self.codeProgress.arrangedSubviews;
+-    for (NSUInteger i = 0; i < marks.count; i++) {
+-        marks[i].backgroundColor = i < digits.length ? UIColor.ppAccentText : UIColor.ppSurfaceBorder;
+-    }
+-    if (self.defaultActionIndex != NSNotFound) {
+-        UIButton *confirm = (UIButton *)self.buttonStackView.arrangedSubviews[self.defaultActionIndex];
+-        confirm.enabled = digits.length == PPAlertCodeLength;
+-        confirm.backgroundColor = confirm.enabled ? UIColor.ppAccentText : UIColor.ppSurfaceBorder;
++    if (![raw isEqualToString:digits]) {
++        textField.text = digits;
++    }
++    self.textField.accessibilityValue = digits.length > 0 ? digits : nil;
++    [self updateVerificationSlotAppearanceForDigits:digits];
++
++    if (self.defaultActionIndex != NSNotFound && self.defaultActionIndex < (NSInteger)self.allActionButtons.count) {
++        PPAlertDecisionButton *confirm = (PPAlertDecisionButton *)self.allActionButtons[self.defaultActionIndex];
++        BOOL complete = (digits.length == PPAlertCodeLength);
++        confirm.enabled = complete;
++        UIColor *enabledFill = UIColor.ppPrimary ?: UIColor.ppAccentText;
++        UIColor *disabledFill = UIColor.ppSecondarySurface ?: UIColor.ppBackground;
++        confirm.restingBackgroundColor = complete ? enabledFill : disabledFill;
++        confirm.backgroundColor = confirm.restingBackgroundColor;
++        confirm.layer.borderWidth = complete ? 0.0 : 1.0;
++        [confirm pp_setBorderColor:UIColor.ppSurfaceBorder];
+     }
+ }
+ 
+@@ -754,19 +1287,67 @@
+     return NO;
+ }
+ 
+-#pragma mark - Presentation & Dismissal Lifecycle
++#pragma mark - Sheet Interactive Pan Gesture
++
++- (void)handleSheetPan:(UIPanGestureRecognizer *)pan {
++    if (!self.currentLayoutIsSheet || !self.readyForActions || self.isDismissingAlert || !self.shouldDismissOnBackgroundTap) {
++        return;
++    }
++    CGPoint translation = [pan translationInView:self];
++    CGPoint velocity = [pan velocityInView:self];
++    switch (pan.state) {
++        case UIGestureRecognizerStateChanged: {
++            CGFloat dy = MAX(0.0, translation.y);
++            self.cardContainerView.transform = CGAffineTransformMakeTranslation(0.0, dy);
++            CGFloat progress = MIN(1.0, dy / 220.0);
++            self.dimmingView.alpha = 1.0 - (0.45 * progress);
++            break;
++        }
++        case UIGestureRecognizerStateEnded:
++        case UIGestureRecognizerStateCancelled: {
++            if (translation.y > 88.0 || velocity.y > 720.0) {
++                [self backgroundTapped];
++            } else {
++                BOOL reduceMotion = UIAccessibilityIsReduceMotionEnabled();
++                if (reduceMotion) {
++                    self.cardContainerView.transform = CGAffineTransformIdentity;
++                    self.dimmingView.alpha = 1.0;
++                } else {
++                    [UIView animateWithDuration:0.24
++                                          delay:0
++                         usingSpringWithDamping:0.92
++                          initialSpringVelocity:0.0
++                                        options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState
++                                     animations:^{
++                        self.cardContainerView.transform = CGAffineTransformIdentity;
++                        self.dimmingView.alpha = 1.0;
++                    } completion:nil];
++                }
++            }
++            break;
++        }
++        default:
++            break;
++    }
++}
++
++#pragma mark - Presentation & Dismissal Lifecycle (FIFO Queued + Critically Damped Spring)
+ 
+ - (void)preparePresentationState {
+     self.dimmingView.alpha = 0.0;
+     self.cardContainerView.alpha = 0.0;
+ 
+-    if (!UIAccessibilityIsReduceMotionEnabled()) {
+-        self.cardContainerView.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(0.98, 0.98), CGAffineTransformMakeTranslation(0, 10));
+-    }
+-}
+-
+-- (void)showInViewController:(UIViewController * _Nullable)vc {
+-    if (self.didRunPresentation || self.isDismissingAlert) return;
++    BOOL reduceMotion = UIAccessibilityIsReduceMotionEnabled();
++    if (reduceMotion) {
++        self.cardContainerView.transform = CGAffineTransformIdentity;
++    } else if ([self shouldUseSheetPresentation]) {
++        self.cardContainerView.transform = CGAffineTransformMakeTranslation(0.0, 42.0);
++    } else {
++        self.cardContainerView.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(0.97, 0.97), CGAffineTransformMakeTranslation(0.0, 10.0));
++    }
++}
++
++- (nullable UIWindow *)resolveTargetWindowFromViewController:(nullable UIViewController *)vc {
+     UIWindow *window = vc.view.window;
+     if (!window) {
+         if (@available(iOS 13.0, *)) {
+@@ -789,9 +1370,27 @@
+     if (!window) {
+         window = [UIApplication sharedApplication].keyWindow ?: [UIApplication sharedApplication].windows.firstObject;
+     }
++    return window;
++}
++
++- (void)showInViewController:(UIViewController * _Nullable)vc {
++    if (self.didEnqueuePresentation || self.didRunPresentation || self.isDismissingAlert) return;
++    UIWindow *window = [self resolveTargetWindowFromViewController:vc];
+     if (!window) return;
+ 
++    self.didEnqueuePresentation = YES;
++    self.savedAccessibilityFocusElement = UIAccessibilityFocusedElement(nil) ?: vc.view;
++    [[PPAlertWindowCoordinator sharedCoordinator] enqueueOrPresentAlert:self inWindow:window];
++}
++
++- (void)presentImmediatelyInWindow:(UIWindow *)window {
++    if (self.didRunPresentation || self.isDismissingAlert || !window) return;
+     self.didRunPresentation = YES;
++    self.targetWindow = window;
++
++    [self updatePresentationModeConstraints];
++    [self preparePresentationState];
++
+     [window addSubview:self];
+     [NSLayoutConstraint activateConstraints:@[
+         [self.leadingAnchor constraintEqualToAnchor:window.leadingAnchor],
+@@ -803,81 +1402,112 @@
+     [window layoutIfNeeded];
+     [self becomeFirstResponder];
+ 
+-    // Match feedback to the message, independently of button styling.
+     if (@available(iOS 10.0, *)) {
+         UINotificationFeedbackGenerator *feedback = [[UINotificationFeedbackGenerator alloc] init];
+-        switch (self.type) {
+-            case PPAlertTypeSuccess:
+-                [feedback notificationOccurred:UINotificationFeedbackTypeSuccess];
+-                break;
+-            case PPAlertTypeError:
+-                [feedback notificationOccurred:UINotificationFeedbackTypeError];
+-                break;
+-            case PPAlertTypeWarning:
+-                [feedback notificationOccurred:UINotificationFeedbackTypeWarning];
+-                break;
+-            default:
+-                break;
+-        }
+-    }
+-
+-    BOOL reduce = UIAccessibilityIsReduceMotionEnabled();
+-    if (reduce) self.cardContainerView.transform = CGAffineTransformIdentity;
+-    [UIView animateWithDuration:reduce ? 0.18 : PPAnimDurationNormal
+-                          delay:0
+-                        options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState
+-                     animations:^{
+-        self.dimmingView.alpha = 1;
+-        self.cardContainerView.alpha = 1;
+-        self.cardContainerView.transform = CGAffineTransformIdentity;
+-    } completion:^(__unused BOOL finished) {
++        if (self.hasDestructiveAction && self.type != PPAlertTypeError) {
++            [feedback notificationOccurred:UINotificationFeedbackTypeWarning];
++        } else {
++            switch (self.type) {
++                case PPAlertTypeSuccess:
++                    [feedback notificationOccurred:UINotificationFeedbackTypeSuccess];
++                    break;
++                case PPAlertTypeError:
++                    [feedback notificationOccurred:UINotificationFeedbackTypeError];
++                    break;
++                case PPAlertTypeWarning:
++                    [feedback notificationOccurred:UINotificationFeedbackTypeWarning];
++                    break;
++                default:
++                    break;
++            }
++        }
++    }
++
++    void (^completionBlock)(BOOL) = ^(__unused BOOL finished) {
+         if (self.isDismissingAlert || !self.window) return;
+         self.readyForActions = YES;
+         if (self.textField.isFirstResponder) return;
+         if (self.autoFocusTextField && [self.textField becomeFirstResponder]) return;
+-        UIView *first = self.alertTitle.length ? self.titleLabel : self.subtitleLabel;
+-        UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, first.hidden ? nil : first);
+-    }];
++        if (self.alertTitle.length > 0 && !self.titleLabel.hidden) {
++            UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, self.titleLabel);
++        } else {
++            UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, self.subtitleLabel.hidden ? nil : self.subtitleLabel);
++        }
++    };
++
++    BOOL reduceMotion = UIAccessibilityIsReduceMotionEnabled();
++    if (reduceMotion) {
++        self.cardContainerView.transform = CGAffineTransformIdentity;
++        [UIView animateWithDuration:0.18
++                              delay:0
++                            options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState
++                         animations:^{
++            self.dimmingView.alpha = 1.0;
++            self.cardContainerView.alpha = 1.0;
++        } completion:completionBlock];
++    } else {
++        CGFloat duration = self.currentLayoutIsSheet ? 0.30 : 0.28;
++        CGFloat damping = self.currentLayoutIsSheet ? 0.92 : 1.0;
++        [UIView animateWithDuration:duration
++                              delay:0
++             usingSpringWithDamping:damping
++              initialSpringVelocity:0.0
++                            options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState
++                         animations:^{
++            self.dimmingView.alpha = 1.0;
++            self.cardContainerView.alpha = 1.0;
++            self.cardContainerView.transform = CGAffineTransformIdentity;
++        } completion:completionBlock];
++    }
+ }
+ 
+ - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+     UIView *hit = [super hitTest:point withEvent:event];
+-    // Consume a second tap on the opener while the card or backdrop is in transition.
+     if (hit && (!self.readyForActions || self.isDismissingAlert)) return self;
+     return hit;
+-}
+-
+-- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+-    [super touchesBegan:touches withEvent:event];
+-    if (self.textField.isFirstResponder) {
+-        [self.textField resignFirstResponder];
+-    }
+ }
+ 
+ - (void)dismissWithCompletion:(void(^ _Nullable)(void))completion {
+     if (self.isDismissingAlert) return;
+     self.isDismissingAlert = YES;
+-    // Keep the modal hit-test shield active until removal; callbacks are guarded.
+     [self endEditing:YES];
+     [self resignFirstResponder];
+ 
+-    BOOL reduce = UIAccessibilityIsReduceMotionEnabled();
+-    [UIView animateWithDuration:reduce ? PPAnimDurationFast : 0.18
+-                          delay:0
+-                        options:UIViewAnimationOptionCurveEaseIn | UIViewAnimationOptionBeginFromCurrentState
+-                     animations:^{
+-        self.dimmingView.alpha = 0;
+-        self.cardContainerView.alpha = 0;
+-        if (!reduce) self.cardContainerView.transform = CGAffineTransformMakeTranslation(0, PPSpaceXS);
+-    } completion:^(__unused BOOL finished) {
++    UIWindow *hostWindow = self.targetWindow ?: self.window;
++    id restoreFocus = self.savedAccessibilityFocusElement;
++
++    void (^finishDismissal)(BOOL) = ^(__unused BOOL finished) {
+         [self removeFromSuperview];
+-        UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, nil);
++        UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, restoreFocus);
+         if (completion) completion();
+-    }];
++        [[PPAlertWindowCoordinator sharedCoordinator] alertDidFinishDismissal:self fromWindow:hostWindow];
++    };
++
++    BOOL reduceMotion = UIAccessibilityIsReduceMotionEnabled();
++    if (reduceMotion) {
++        [UIView animateWithDuration:PPAnimDurationFast
++                              delay:0
++                            options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState
++                         animations:^{
++            self.dimmingView.alpha = 0.0;
++            self.cardContainerView.alpha = 0.0;
++        } completion:finishDismissal];
++    } else {
++        CGFloat exitY = self.currentLayoutIsSheet ? 28.0 : PPSpaceXS;
++        [UIView animateWithDuration:0.18
++                              delay:0
++                            options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState
++                         animations:^{
++            self.dimmingView.alpha = 0.0;
++            self.cardContainerView.alpha = 0.0;
++            self.cardContainerView.transform = CGAffineTransformMakeTranslation(0.0, exitY);
++        } completion:finishDismissal];
++    }
+ }
+ 
+ - (void)backgroundTapped {
+-    if (!self.readyForActions || self.isDismissingAlert || !self.shouldDismissOnBackgroundTap) return;
++    if (!self.readyForActions) return;
++    if (self.isDismissingAlert || !self.shouldDismissOnBackgroundTap) return;
+ 
+     for (NSInteger idx = 0; idx < self.actionItems.count; idx += 1) {
+         if (self.actionItems[idx].style == PPAlertActionStyleCancel) {
+@@ -904,7 +1534,8 @@
+ }
+ 
+ - (void)handleActionIndex:(NSInteger)idx {
+-    if (!self.readyForActions || self.isDismissingAlert || idx < 0 || idx >= self.actionItems.count) return;
++    if (!self.readyForActions) return;
++    if (self.isDismissingAlert || idx < 0 || idx >= self.actionItems.count) return;
+     PPAlertActionItem *item = self.actionItems[idx];
+     NSString *inputText = PPAlertTrimmedText(self.textField.text);
+     if (self.verificationCode && item.style == PPAlertActionStylePrimary &&
+@@ -1305,13 +1936,14 @@
+     PPAlert *alert = [[PPAlert alloc] initWithType:PPAlertTypeConfirmation
+                                              title:title
+                                           subtitle:subtitle ?: @""
+-                                              icon:[UIImage systemImageNamed:@"slider.horizontal.3"]
++                                              icon:nil
+                                            actions:actions
+                                        placeholder:nil
+                                        initialText:nil
+                                        secureEntry:NO
+                                       keyboardType:UIKeyboardTypeDefault
+                       shouldDismissOnBackgroundTap:(cancelTitle.length > 0)];
++    [alert configureAsActionSheet];
+     [alert showInViewController:vc];
+ }
+ 

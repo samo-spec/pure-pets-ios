@@ -74,8 +74,10 @@
 - (void)viewWillAppear:(BOOL)animated
 {
     [super viewWillAppear:animated];
-    [self pp_navBarApplyBase:PPNavBarBaseLayoutAuto button:nil title:nil showBack:YES];
-    self.navigationItem.title = kLang(@"pet_care_medicines");
+    [self.navigationController setNavigationBarHidden:NO animated:animated];
+    NSString *navTitle = kLang(@"pet_care_medicines");
+    [self pp_navBarApplyBase:PPNavBarBaseLayoutAuto button:nil title:navTitle showBack:YES];
+    self.navigationItem.title = navTitle;
     [self pp_syncBottomBarState];
     [self pp_applyBottomSurfaceAnimated:animated];
 }

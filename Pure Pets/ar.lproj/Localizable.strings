@@ -749,7 +749,7 @@
 "stay_button" = "البقاء" ;
 "unsaved_changes_message" = "لديك تغييرات غير محفوظة. هل تريد الخروج دون الحفظ؟";
 "form_draft_prompt_title" = "هل تريد حفظ التقدم الحالي؟" ;
-"form_draft_prompt_message" = "يمكنك حفظ ما وصلت إليه الآن والعودة لاحقاً، أو الخروج الآن بدون الاحتفاظ بهذه التغييرات." ;
+"form_draft_prompt_message" = "احفظ تقدّمك للعودة لاحقًا. الخروج بدون حفظ يحذف أي مسودة محفوظة لهذا النموذج." ;
 "form_draft_save_and_close" = "حفظ وإغلاق" ;
 "form_draft_discard" = "خروج بدون حفظ" ;
 "form_draft_keep_editing" = "متابعة التعديل" ;

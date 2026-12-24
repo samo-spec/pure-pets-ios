@@ -420,7 +420,11 @@
 		F27365F82F858773000AB3DD /* PPModernAvatarRenderer.m in Sources */ = {isa = PBXBuildFile; fileRef = F27365F72F858773000AB3DD /* PPModernAvatarRenderer.m */; };
 		F2736E972E8265D800902E1C /* Styling.m in Sources */ = {isa = PBXBuildFile; fileRef = F2736E962E8265D800902E1C /* Styling.m */; };
 		F2736E9A2E827C0A00902E1C /* PPHUD.m in Sources */ = {isa = PBXBuildFile; fileRef = F2736E992E827C0A00902E1C /* PPHUD.m */; };
-		F2736E9D2E82834F00902E1C /* PPAlertHelper.m in Sources */ = {isa = PBXBuildFile; fileRef = F2736E9C2E82834F00902E1C /* PPAlertHelper.m */; };
+		F2736E9D2E82834F00902E1C /* PPAlertHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2736E9C2E82834F00902E1C /* PPAlertHelper.swift */; };
+		BBB51A7D24584CD800000002 /* PPAlert.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBB51A7D24584CD800000001 /* PPAlert.swift */; };
+		162E41DE002841D800000002 /* PPAlertSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = 162E41DE002841D800000001 /* PPAlertSurface.swift */; };
+		473AAFBC59E84A3500000002 /* PPAlertControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 473AAFBC59E84A3500000001 /* PPAlertControls.swift */; };
+		FF760B3F4A35462F00000002 /* PPAlertCompanion.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF760B3F4A35462F00000001 /* PPAlertCompanion.swift */; };
 		F276D6082F13E94800782A13 /* ArabicNormalizer.m in Sources */ = {isa = PBXBuildFile; fileRef = F276D6072F13E94800782A13 /* ArabicNormalizer.m */; };
 		F276D60D2F14042600782A13 /* PPSearchHelper.m in Sources */ = {isa = PBXBuildFile; fileRef = F276D60C2F14042600782A13 /* PPSearchHelper.m */; };
 		F276E5C72DE314E400926D56 /* PetImageGalleryView.m in Sources */ = {isa = PBXBuildFile; fileRef = F276E5C62DE314D000926D56 /* PetImageGalleryView.m */; };
@@ -1717,7 +1721,11 @@
 		F2736E982E827C0A00902E1C /* PPHUD.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PPHUD.h; sourceTree = "<group>"; };
 		F2736E992E827C0A00902E1C /* PPHUD.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PPHUD.m; sourceTree = "<group>"; };
 		F2736E9B2E82834F00902E1C /* PPAlertHelper.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PPAlertHelper.h; sourceTree = "<group>"; };
-		F2736E9C2E82834F00902E1C /* PPAlertHelper.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PPAlertHelper.m; sourceTree = "<group>"; };
+		F2736E9C2E82834F00902E1C /* PPAlertHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPAlertHelper.swift; sourceTree = "<group>"; };
+		BBB51A7D24584CD800000001 /* PPAlert.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPAlert.swift; sourceTree = "<group>"; };
+		162E41DE002841D800000001 /* PPAlertSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPAlertSurface.swift; sourceTree = "<group>"; };
+		473AAFBC59E84A3500000001 /* PPAlertControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPAlertControls.swift; sourceTree = "<group>"; };
+		FF760B3F4A35462F00000001 /* PPAlertCompanion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PPAlertCompanion.swift; sourceTree = "<group>"; };
 		F2736EB92E83948900902E1C /* XLFormRowFullWidthTextFieldCell.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = XLFormRowFullWidthTextFieldCell.m; path = "Pure Pets/DesignFiles/PP/PPComponent/PPLeftRight/XLFormRowFullWidthTextFieldCell.m"; sourceTree = SOURCE_ROOT; };
 		F276D6062F13E93F00782A13 /* ArabicNormalizer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ArabicNormalizer.h; sourceTree = "<group>"; };
 		F276D6072F13E94800782A13 /* ArabicNormalizer.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ArabicNormalizer.m; sourceTree = "<group>"; };
@@ -5330,7 +5338,11 @@
 				AA0000012F40000100000001 /* PPThemeRefresh.h */,
 				AA0000022F40000100000002 /* PPThemeRefresh.m */,
 				F2736E9B2E82834F00902E1C /* PPAlertHelper.h */,
-				F2736E9C2E82834F00902E1C /* PPAlertHelper.m */,
+				F2736E9C2E82834F00902E1C /* PPAlertHelper.swift */,
+				BBB51A7D24584CD800000001 /* PPAlert.swift */,
+				162E41DE002841D800000001 /* PPAlertSurface.swift */,
+				473AAFBC59E84A3500000001 /* PPAlertControls.swift */,
+				FF760B3F4A35462F00000001 /* PPAlertCompanion.swift */,
 				F2736E982E827C0A00902E1C /* PPHUD.h */,
 				F2736E992E827C0A00902E1C /* PPHUD.m */,
 				F2F750CC2E7C82E000BACFA8 /* PPGradientView.h */,
@@ -5795,7 +5807,11 @@
 				F241C44E2E25354E00CC9BE9 /* ServicesManager.m in Sources */,
 				F2E33F6E3006FAFE005E31C6 /* PPUniversalCellSwiftUI.swift in Sources */,
 				A3B174093025000000000002 /* PPUniversalVariantPicker.swift in Sources */,
-				F2736E9D2E82834F00902E1C /* PPAlertHelper.m in Sources */,
+				F2736E9D2E82834F00902E1C /* PPAlertHelper.swift in Sources */,
+				BBB51A7D24584CD800000002 /* PPAlert.swift in Sources */,
+				162E41DE002841D800000002 /* PPAlertSurface.swift in Sources */,
+				473AAFBC59E84A3500000002 /* PPAlertControls.swift in Sources */,
+				FF760B3F4A35462F00000002 /* PPAlertCompanion.swift in Sources */,
 				F2E0E8712E7A16D400F0C084 /* UIViewController+PPNavBar.m in Sources */,
 				F2449C432D0DD4FD00DB6BBC /* MainKindsModel.m in Sources */,
 				F2AB48932C72CF3C00D88603 /* JGProgressHUDIndicatorView.m in Sources */,

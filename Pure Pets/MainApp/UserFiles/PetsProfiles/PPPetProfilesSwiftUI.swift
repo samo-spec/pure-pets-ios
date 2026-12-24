@@ -347,7 +347,7 @@ private extension PPPetProfile {
 
 // MARK: - My Pets
 
-/// The index and page share a single edge. Leading is the right in Arabic.
+/// The horizontal top index and full-width page share a single edge. Leading is the right in Arabic.
 private struct PPPetIndexLayout {
     let width: CGFloat
     let typeSize: DynamicTypeSize
@@ -361,13 +361,13 @@ private struct PPPetIndexLayout {
         max(0, min(PPPetProfileMetrics.contentMaxWidth, width - 2 * margin))
     }
 
-    var above: Bool { typeSize >= .xxxLarge || width < 310 }
+    var expandsTabs: Bool { typeSize >= .xxxLarge || width < 310 }
     var tabWidth: CGFloat {
-        above ? min(188, bodyWidth * 0.56) : min(136, (width * 0.24).rounded())
+        expandsTabs ? min(188, bodyWidth * 0.56) : min(136, (width * 0.24).rounded())
     }
-    var portrait: CGFloat { above ? 65 : min(72, (width * 0.15).rounded()) }
+    var portrait: CGFloat { expandsTabs ? 65 : min(72, (width * 0.15).rounded()) }
     var inset: CGFloat { width < 342 ? 13 : min(26, (width * 0.048).rounded()) }
-    var pageContent: CGFloat { bodyWidth - (above ? 0 : tabWidth) - inset * 2 }
+    var pageContent: CGFloat { bodyWidth - inset * 2 }
     var stackDates: Bool { typeSize >= .xLarge || pageContent < 218 }
     var stackActions: Bool { typeSize.isAccessibilitySize || (pageContent < 220 && typeSize >= .xLarge) }
 }
@@ -502,6 +502,16 @@ private struct PPPetIndexTab: View {
         .accessibilityHidden(true)
     }
 
+    private var selectedTabBackground: some View {
+        RoundedRectangle(cornerRadius: 20, style: .continuous)
+            .fill(Color.ppSurface)
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(Color.ppSurface)
+                    .frame(height: 20)
+            }
+    }
+
     var body: some View {
         Button(action: onTap) {
             VStack(spacing: 8) {
@@ -509,7 +519,7 @@ private struct PPPetIndexTab: View {
                 Text(pet.ppDisplayName)
                     .font(.custom("Beiruti-Bold", size: layout.width < 364 ? 16 : 17.5, relativeTo: .body))
                     .foregroundStyle(selected ? accent : Color.ppTextPrimary)
-                    .lineLimit(layout.above ? nil : 1)
+                    .lineLimit(layout.expandsTabs ? nil : 1)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 5)
@@ -519,12 +529,7 @@ private struct PPPetIndexTab: View {
             .frame(width: layout.tabWidth)
             .background {
                 if selected {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(Color.ppSurface)
-                        .overlay(alignment: layout.above ? .bottom : .trailing) {
-                            Rectangle().fill(Color.ppSurface)
-                                .frame(width: layout.above ? nil : 20, height: layout.above ? 20 : nil)
-                        }
+                    selectedTabBackground
                 }
             }
             .contentShape(Rectangle())
@@ -1087,27 +1092,26 @@ struct PPPetProfilesListScreen: View {
         }
     }
 
-    @ViewBuilder private func browser(pet: PPPetProfile, layout: PPPetIndexLayout) -> some View {
-        if layout.above {
-            VStack(alignment: .leading, spacing: 0) {
-                index(pet: pet, layout: layout)
-                page(pet: pet, layout: layout)
-            }
-        } else {
-            // Bound a long index to the height of the page, so switching a pet
-            // never requires scrolling back up to find the corresponding record.
+    private static let indexTabSpacing: CGFloat = 5
+
+    private func scrollsIndexHorizontally(_ layout: PPPetIndexLayout) -> Bool {
+        let count = store.pets.count
+        guard count > 1 else { return false }
+        let tabsWidth = CGFloat(count) * layout.tabWidth + CGFloat(count - 1) * Self.indexTabSpacing
+        return tabsWidth > layout.bodyWidth
+    }
+
+    private func browser(pet: PPPetProfile, layout: PPPetIndexLayout) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            index(pet: pet, layout: layout)
             page(pet: pet, layout: layout)
-                .padding(.leading, layout.tabWidth)
-                .overlay(alignment: .leading) {
-                    index(pet: pet, layout: layout)
-                        .frame(width: layout.tabWidth)
-                        .frame(maxHeight: .infinity, alignment: .top)
-                }
         }
+        .frame(width: layout.bodyWidth, alignment: .leading)
     }
 
     private func page(pet: PPPetProfile, layout: PPPetIndexLayout) -> some View {
-        let joinsTop = store.pets.first?.ppIndexID == pet.ppIndexID
+        let joinsLeading = store.pets.first?.ppIndexID == pet.ppIndexID
+        let joinsTrailing = scrollsIndexHorizontally(layout) && store.pets.last?.ppIndexID == pet.ppIndexID
         let offset: CGFloat = Language.isRTL() ? -12 : 12
         return PPPetIndexRecord(
             pet: pet, layout: layout, actions: actions(for: pet),
@@ -1122,38 +1126,58 @@ struct PPPetProfilesListScreen: View {
                     removal: .identity
                 )
         )
-        .frame(maxWidth: .infinity, minHeight: layout.above ? 0 : 407, alignment: .topLeading)
-        .background(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .fill(Color.ppSurface)
-                .overlay(alignment: .topLeading) {
-                    if joinsTop {
-                        Rectangle().fill(Color.ppSurface).frame(width: 26, height: 26)
-                    }
-                }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background {
+            pageSurface(joinsLeading: joinsLeading, joinsTrailing: joinsTrailing)
         }
+    }
+
+    private func pageSurface(joinsLeading: Bool, joinsTrailing: Bool) -> some View {
+        RoundedRectangle(cornerRadius: 26, style: .continuous)
+            .fill(Color.ppSurface)
+            .overlay(alignment: .topLeading) {
+                if joinsLeading {
+                    Rectangle()
+                        .fill(Color.ppSurface)
+                        .frame(width: 26, height: 26)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if joinsTrailing {
+                    Rectangle()
+                        .fill(Color.ppSurface)
+                        .frame(width: 26, height: 26)
+                }
+            }
     }
 
     @ViewBuilder private func index(pet: PPPetProfile, layout: PPPetIndexLayout) -> some View {
         let id = pet.ppIndexID
-        if !layout.above && store.pets.count <= 3 {
-            VStack(spacing: 8) { tabs(selection: id, layout: layout) }
-                .accessibilityElement(children: .contain)
-                .accessibilitySortPriority(2)
+        if !scrollsIndexHorizontally(layout) {
+            HStack(alignment: .bottom, spacing: Self.indexTabSpacing) {
+                tabs(selection: id, layout: layout)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .contain)
+            .accessibilitySortPriority(2)
         } else {
             ScrollViewReader { proxy in
-                ScrollView(layout.above ? .horizontal : .vertical, showsIndicators: true) {
-                    if layout.above {
-                        HStack(alignment: .bottom, spacing: 5) { tabs(selection: id, layout: layout) }
-                    } else {
-                        LazyVStack(spacing: 8) { tabs(selection: id, layout: layout) }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .bottom, spacing: Self.indexTabSpacing) {
+                        tabs(selection: id, layout: layout)
+                    }
+                    .frame(minWidth: layout.bodyWidth, alignment: .leading)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .onAppear { proxy.scrollTo(id) }
+                .onChange(of: id) { newID in
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.20)) {
+                        proxy.scrollTo(newID)
                     }
                 }
-                .fixedSize(horizontal: false, vertical: layout.above)
-                .onAppear { proxy.scrollTo(id) }
-                .onChange(of: id) { newID in proxy.scrollTo(newID) }
-                .onChange(of: store.pets.map(\.ppIndexID)) { _ in proxy.scrollTo(id) }
-                .onChange(of: layout.above) { _ in proxy.scrollTo(id) }
+                .onChange(of: store.pets.map(\.ppIndexID)) { _ in
+                    proxy.scrollTo(id)
+                }
                 .accessibilitySortPriority(2)
             }
         }
