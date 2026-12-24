@@ -180,6 +180,8 @@ private enum PPCommandDeckMetrics {
     static let activeRailWidth: CGFloat = 20
     static let activeRailHeight: CGFloat = 2
     static let createButtonSize: CGFloat = 38
+    static let createButtonCornerRadius: CGFloat = 13
+    static let planeTopCornerRadius: CGFloat = PPCorner.card
 }
 
 /// One motion vocabulary for the dock: quick selection continuity, restrained
@@ -367,13 +369,21 @@ public struct PPCommandDeckTabBar: View {
     }
 
     private var createIcon: some View {
-        Image(systemName: "plus")
+        let buttonShape = RoundedRectangle(
+            cornerRadius: PPCommandDeckMetrics.createButtonCornerRadius,
+            style: .continuous
+        )
+        let innerRingShape = RoundedRectangle(
+            cornerRadius: max(0, PPCommandDeckMetrics.createButtonCornerRadius - 1),
+            style: .continuous
+        )
+        return Image(systemName: "plus")
             .font(.system(size: dynamicTypeSize.isAccessibilitySize ? 21 : 18, weight: .semibold))
             .foregroundStyle(Color.white)
             .frame(width: PPCommandDeckMetrics.createButtonSize, height: PPCommandDeckMetrics.createButtonSize)
-            .background(Circle().fill(theme.createTint))
+            .background(buttonShape.fill(theme.createTint))
             .overlay {
-                Circle()
+                innerRingShape
                     .strokeBorder(Color.white.opacity(0.28), lineWidth: 1)
                     .padding(1)
                     .allowsHitTesting(false)
@@ -740,6 +750,251 @@ private struct PPCommandDeckPressStyle: ButtonStyle {
     }
 }
 
+// MARK: - Plane Surface & Top Transition Seam (LUMA A + E + Top Corner Arch)
+
+/// Single owner of the Command Deck's full-width continuous top-cornered plane
+/// (`PPCorner.card` = `22pt`) and `A + E` top transition seam (bounded pre-umbra
+/// contact halo + unlocked `.regularMaterial` refraction + `1pt` concentric
+/// dichromatic glass chamfer feathered cleanly into the side bezels).
+///
+/// Kept purely decorative (`allowsHitTesting(false)`, `accessibilityHidden(true)`)
+/// inside `.background` and `.overlay` so measured dock height (`88pt + safeAreaBottom`)
+/// and UIKit touch passthrough remain unchanged.
+@available(iOS 17.0, *)
+private struct PPCommandDeckPlaneSurfaceModifier: ViewModifier {
+
+    private static let topCornerRadius: CGFloat =
+        PPCommandDeckMetrics.planeTopCornerRadius
+    private static let preUmbraHeight: CGFloat = 5
+    private static let chamferHalfStep: CGFloat = 0.5
+    private static let highContrastRuleWidth: CGFloat = 1
+    private static let topArchMaskHeight: CGFloat = topCornerRadius + 6
+
+    @Environment(\.colorScheme)
+    private var colorScheme
+
+    @Environment(\.accessibilityReduceTransparency)
+    private var reduceTransparency
+
+    @Environment(\.colorSchemeContrast)
+    private var contrast
+
+    private var dockShape: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(
+            topLeadingRadius: Self.topCornerRadius,
+            bottomLeadingRadius: 0,
+            bottomTrailingRadius: 0,
+            topTrailingRadius: Self.topCornerRadius,
+            style: .continuous
+        )
+    }
+
+    private var usesOpaquePlane: Bool {
+        reduceTransparency || contrast == .increased
+    }
+
+    private var materialTintOpacity: Double {
+        colorScheme == .dark ? 0.76 : 0.79
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                dockPlaneFill
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .overlay(alignment: .top) {
+                if !usesOpaquePlane {
+                    curvedPreUmbraHalo
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .overlay {
+                topArchChamfer
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+    }
+
+    @ViewBuilder
+    private var dockPlaneFill: some View {
+        if usesOpaquePlane {
+            dockShape
+                .fill(Color.ppSurfaceElevated)
+        } else {
+            dockShape
+                .fill(.regularMaterial)
+                .overlay {
+                    dockShape
+                        .fill(Color.ppSurfaceElevated.opacity(materialTintOpacity))
+                }
+        }
+    }
+
+    /// Pure even-odd vector crescent (`0` offscreen compositing groups or blur shadows)
+    /// projecting the `5pt` pre-umbra strictly outside the `22pt` continuous top arch.
+    private var curvedPreUmbraHalo: some View {
+        let bandHeight = Self.topCornerRadius + Self.preUmbraHeight + 4
+        return PPCommandDeckPreUmbraCrescentShape(
+            topCornerRadius: Self.topCornerRadius,
+            preUmbraHeight: Self.preUmbraHeight
+        )
+        .fill(
+            LinearGradient(
+                stops: colorScheme == .dark
+                    ? [
+                        .init(color: .clear, location: 0.0),
+                        .init(color: Color.black.opacity(0.08), location: 0.14),
+                        .init(color: Color.black.opacity(0.24), location: 0.24),
+                        .init(color: .clear, location: 0.92)
+                    ]
+                    : [
+                        .init(color: .clear, location: 0.0),
+                        .init(color: Color.black.opacity(0.015), location: 0.14),
+                        .init(color: Color.black.opacity(0.048), location: 0.24),
+                        .init(color: .clear, location: 0.92)
+                    ],
+                startPoint: .top,
+                endPoint: .bottom
+            ),
+            style: FillStyle(eoFill: true)
+        )
+        .frame(maxWidth: .infinity)
+        .frame(height: bandHeight)
+        .offset(y: -Self.preUmbraHeight)
+    }
+
+    @ViewBuilder
+    private var topArchChamfer: some View {
+        Group {
+            if contrast == .increased {
+                ZStack {
+                    dockShape
+                        .strokeBorder(
+                            Color.ppSurfaceBorder,
+                            lineWidth: Self.highContrastRuleWidth
+                        )
+                    dockShape
+                        .strokeBorder(
+                            Color.ppTextPrimary.opacity(
+                                colorScheme == .dark ? 0.44 : 0.36
+                            ),
+                            lineWidth: Self.highContrastRuleWidth
+                        )
+                }
+            } else if reduceTransparency {
+                curvedDichromaticStroke(
+                    outerLightOpacity: 0.08,
+                    outerBorderOpacity: 1.0,
+                    outerDarkOpacity: 0.42,
+                    specularLightOpacity: 0.55,
+                    specularDarkOpacity: 0.06
+                )
+            } else {
+                curvedDichromaticStroke(
+                    outerLightOpacity: 0.085,
+                    outerBorderOpacity: 0.32,
+                    outerDarkOpacity: 0.46,
+                    specularLightOpacity: 0.74,
+                    specularDarkOpacity: 0.075
+                )
+            }
+        }
+        .mask(alignment: .top) {
+            LinearGradient(
+                stops: [
+                    .init(color: .white, location: 0.0),
+                    .init(color: .white, location: 0.72),
+                    .init(color: .clear, location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: Self.topArchMaskHeight)
+        }
+    }
+
+    private func curvedDichromaticStroke(
+        outerLightOpacity: Double,
+        outerBorderOpacity: Double,
+        outerDarkOpacity: Double,
+        specularLightOpacity: Double,
+        specularDarkOpacity: Double
+    ) -> some View {
+        ZStack {
+            if colorScheme == .dark {
+                dockShape
+                    .strokeBorder(
+                        Color.black.opacity(outerDarkOpacity),
+                        lineWidth: Self.chamferHalfStep
+                    )
+            } else {
+                dockShape
+                    .strokeBorder(
+                        Color.ppSurfaceBorder.opacity(outerBorderOpacity),
+                        lineWidth: Self.chamferHalfStep
+                    )
+                dockShape
+                    .strokeBorder(
+                        Color.black.opacity(outerLightOpacity),
+                        lineWidth: Self.chamferHalfStep
+                    )
+            }
+
+            dockShape
+                .inset(by: Self.chamferHalfStep)
+                .strokeBorder(
+                    Color.white.opacity(
+                        colorScheme == .dark
+                            ? specularDarkOpacity
+                            : specularLightOpacity
+                    ),
+                    lineWidth: Self.chamferHalfStep
+                )
+        }
+    }
+}
+
+@available(iOS 17.0, *)
+private struct PPCommandDeckPreUmbraCrescentShape: Shape {
+
+    var topCornerRadius: CGFloat
+    var preUmbraHeight: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let arch = UnevenRoundedRectangle(
+            topLeadingRadius: topCornerRadius,
+            bottomLeadingRadius: 0,
+            bottomTrailingRadius: 0,
+            topTrailingRadius: topCornerRadius,
+            style: .continuous
+        )
+        var path = Path()
+        path.addPath(arch.path(in: rect))
+        let innerHeight = max(0, rect.height - preUmbraHeight)
+        path.addPath(
+            arch.path(
+                in: CGRect(
+                    x: rect.minX,
+                    y: rect.minY + preUmbraHeight,
+                    width: rect.width,
+                    height: innerHeight
+                )
+            )
+        )
+        return path
+    }
+}
+
+@available(iOS 17.0, *)
+extension View {
+    func ppCommandDeckPlaneSurface() -> some View {
+        modifier(PPCommandDeckPlaneSurfaceModifier())
+    }
+}
+
 // MARK: - Previews
 
 #if DEBUG
@@ -766,17 +1021,7 @@ private struct PPCommandDeckPreviewHost: View {
                 Color.clear.frame(height: 34)
             }
             .frame(maxWidth: .infinity)
-            .background {
-                Rectangle()
-                    .fill(.regularMaterial)
-                    .overlay(Color.ppSurfaceElevated.opacity(0.94))
-            }
-            .overlay(alignment: .top) {
-                Rectangle()
-                    .fill(Color.ppSurfaceBorder.opacity(0.55))
-                    .frame(height: 0.5)
-                    .accessibilityHidden(true)
-            }
+            .ppCommandDeckPlaneSurface()
         }
     }
 }

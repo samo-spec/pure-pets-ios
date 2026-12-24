@@ -61,9 +61,6 @@ public struct PPRootBottomOverlayView: View {
     @ObservedObject public var store: PPRootStore
     private let interactiveFramesDidChange: ([CGRect]) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
 
     public init(
         store: PPRootStore,
@@ -106,30 +103,7 @@ public struct PPRootBottomOverlayView: View {
                                     .accessibilityHidden(true)
                             }
                             .frame(maxWidth: .infinity)
-                            .background {
-                                if reduceTransparency || contrast == .increased {
-                                    Color.ppSurfaceElevated
-                                } else {
-                                    Rectangle()
-                                        .fill(.regularMaterial)
-                                        .overlay(
-                                            Color.ppSurfaceElevated.opacity(
-                                                colorScheme == .dark ? 0.88 : 0.94
-                                            )
-                                        )
-                                }
-                            }
-                            .overlay(alignment: .top) {
-                                Rectangle()
-                                    .fill(
-                                        Color.ppSurfaceBorder.opacity(
-                                            contrast == .increased ? 1 : 0.55
-                                        )
-                                    )
-                                    .frame(height: contrast == .increased ? 1 : 0.5)
-                                    .accessibilityHidden(true)
-                                    .allowsHitTesting(false)
-                            }
+                            .ppCommandDeckPlaneSurface()
                             .transition(
                                 reduceMotion
                                     ? .opacity
