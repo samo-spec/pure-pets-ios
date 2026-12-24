@@ -713,7 +713,7 @@ struct PPMessageStickerStage: View {
         }
         .environment(\.layoutDirection, Language.isRTL() ? .rightToLeft : .leftToRight)
         .environment(\.locale, Locale(identifier: Language.currentLanguageCode() ?? "en"))
-        .modifier(PPStickerStagePresentation())
+        .modifier(PPStickerStagePresentation(expandToLarge: searchFocused))
         .interactiveDismissDisabled(isSending)
         .onAppear {
             isVisible = true
@@ -1275,11 +1275,30 @@ private struct PPStickerGalleryPressStyle: ButtonStyle {
 }
 
 private struct PPStickerStagePresentation: ViewModifier {
+    let expandToLarge: Bool
+
     func body(content: Content) -> some View {
         if #available(iOS 16.0, *) {
-            content.presentationDetents([.large]).presentationDragIndicator(.visible)
+            content.modifier(PPStickerStageDetentsModifier(expandToLarge: expandToLarge))
         } else {
             content
         }
+    }
+}
+
+@available(iOS 16.0, *)
+private struct PPStickerStageDetentsModifier: ViewModifier {
+    let expandToLarge: Bool
+    @State private var selectedDetent: PresentationDetent = .medium
+
+    func body(content: Content) -> some View {
+        content
+            .presentationDetents([.medium, .large], selection: $selectedDetent)
+            .presentationDragIndicator(.visible)
+            .onChange(of: expandToLarge) { focused in
+                if focused {
+                    selectedDetent = .large
+                }
+            }
     }
 }

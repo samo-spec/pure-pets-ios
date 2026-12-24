@@ -2268,9 +2268,14 @@ static NSString * const kPPOnlinePulseKey = @"pp_online_pulse";
 
 - (void)pp_swizzledViewDidLoad {
     [self pp_swizzledViewDidLoad];
-    if (![self isKindOfClass:UIAlertController.class] &&
+    NSString *className = NSStringFromClass(self.class);
+    BOOL isAppController = ([NSBundle bundleForClass:self.class] == [NSBundle mainBundle]);
+    if (isAppController &&
+        ![self isKindOfClass:UIAlertController.class] &&
         ![self isKindOfClass:UIImagePickerController.class] &&
-        ![NSStringFromClass(self.class) hasPrefix:@"UI"]) {
+        ![self isKindOfClass:UIInputViewController.class] &&
+        ![className hasPrefix:@"UI"] &&
+        ![className hasPrefix:@"_"]) {
         self.view.backgroundColor = AppBackgroundClr;
     }
 }

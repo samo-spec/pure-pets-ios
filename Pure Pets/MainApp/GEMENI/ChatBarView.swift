@@ -119,6 +119,7 @@ struct ChatBarView: View {
     var onStickerSend: (PPChatSticker, String, @escaping (Result<Void, Error>) -> Void) -> Void = { _, _, completion in
         completion(.failure(NSError(domain: "PPChatComposer", code: 1, userInfo: nil)))
     }
+    var onPresentStickerPicker: (() -> Void)? = nil
     var onSendAudio: (URL, Double) -> Void
     var onCancelReply: () -> Void = {}
     var attachedPhoto: UIImage? = nil
@@ -129,6 +130,8 @@ struct ChatBarView: View {
 
     @State private var attachmentsExpanded = false
     @State private var stickerPickerPresented = false
+    @State private var lastKeyboardDismissalAt: Date?
+    @State private var pendingStickerPresentation: DispatchWorkItem?
 
     // MARK: - Recording Gesture State
 
@@ -377,6 +380,8 @@ struct ChatBarView: View {
         }
         .onDisappear {
             isViewVisible = false
+            pendingStickerPresentation?.cancel()
+            pendingStickerPresentation = nil
             resetGestureTracking()
             recorder.cleanup()
             player.cleanup()
@@ -385,8 +390,14 @@ struct ChatBarView: View {
             handleFocusRequest(shouldFocus)
         }
         .onChange(of: isTextFieldFocused) { focused in
-            if usesMessagingPresentation && focused && attachmentsExpanded {
-                closeAttachments()
+            if focused {
+                pendingStickerPresentation?.cancel()
+                pendingStickerPresentation = nil
+                if usesMessagingPresentation && attachmentsExpanded {
+                    closeAttachments()
+                }
+            } else {
+                lastKeyboardDismissalAt = Date()
             }
         }
         .onChange(of: recorder.state) { newState in
@@ -675,7 +686,18 @@ struct ChatBarView: View {
     private var dockToolSwitch: some View {
         Button {
             guard !state.thinking, recorder.state == .idle else { return }
-            isTextFieldFocused = false
+            if isTextFieldFocused {
+                isTextFieldFocused = false
+                lastKeyboardDismissalAt = Date()
+                UIApplication.shared.sendAction(
+                    #selector(UIResponder.resignFirstResponder),
+                    to: nil,
+                    from: nil,
+                    for: nil
+                )
+            } else {
+                isTextFieldFocused = false
+            }
             attachmentsExpanded.toggle()
             UISelectionFeedbackGenerator().selectionChanged()
         } label: {
@@ -778,11 +800,58 @@ struct ChatBarView: View {
     private func dockTools(labeled: Bool) -> some View {
         HStack(spacing: 0) {
             messagingTool("chat_attachment_photo_title", symbol: "camera", labeled: labeled) { onCameraTap() }
-            messagingTool("chat_stickers_title", symbol: "face.smiling", labeled: labeled) { stickerPickerPresented = true }
+            messagingTool("chat_stickers_title", symbol: "face.smiling", labeled: labeled) { requestStickerPickerPresentation() }
             messagingTool("chat_attachment_video_title", symbol: "video", labeled: labeled) { onVideoTap() }
             if contactEnabled {
                 messagingTool("chat_attachment_contact_title", symbol: "person.crop.rectangle", labeled: labeled) { onContactTap() }
             }
+        }
+    }
+
+    private func requestStickerPickerPresentation() {
+        let keyboardWasFocused = isTextFieldFocused
+        let elapsedSinceDismissal = lastKeyboardDismissalAt.map { Date().timeIntervalSince($0) }
+        let dismissalCooldown: TimeInterval = 0.28
+
+        if keyboardWasFocused {
+            isTextFieldFocused = false
+            lastKeyboardDismissalAt = Date()
+        }
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder),
+            to: nil,
+            from: nil,
+            for: nil
+        )
+
+        let delay: TimeInterval
+        if keyboardWasFocused {
+            delay = dismissalCooldown
+        } else if let elapsed = elapsedSinceDismissal, elapsed < dismissalCooldown {
+            delay = max(0, dismissalCooldown - elapsed)
+        } else {
+            delay = 0
+        }
+
+        pendingStickerPresentation?.cancel()
+        pendingStickerPresentation = nil
+
+        let present: () -> Void = {
+            pendingStickerPresentation = nil
+            guard isViewVisible, recorder.state == .idle, !state.thinking else { return }
+            if let onPresentStickerPicker {
+                onPresentStickerPicker()
+            } else {
+                stickerPickerPresented = true
+            }
+        }
+
+        if delay > 0 {
+            let workItem = DispatchWorkItem(block: present)
+            pendingStickerPresentation = workItem
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
+        } else {
+            present()
         }
     }
 
@@ -1152,7 +1221,7 @@ struct ChatBarView: View {
                 tint: composerAccent
             ) {
                 closeAttachments()
-                stickerPickerPresented = true
+                requestStickerPickerPresentation()
             }
             .accessibilityLabel(Text(localized("chat_stickers_button_accessibility")))
             .accessibilityIdentifier("pp.chat.composer.stickers")

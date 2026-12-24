@@ -14,6 +14,8 @@ struct MessagingScreenVC: View {
     @State private var languageCode = Language.currentLanguageCode() ?? "en"
     @State private var presentedMedia: PPMessagingMessageSnapshot?
     @State private var editingMessage: PPMessagingMessageSnapshot?
+    @State private var isStickerPickerPresented = false
+    @State private var pendingStickerSheetWorkItem: DispatchWorkItem?
     @State private var hasPositionedInitially = false
     @State private var isAtLatest = true
     @State private var unseenMessageCount = 0
@@ -124,10 +126,27 @@ struct MessagingScreenVC: View {
                 packageAudioCoordinator.stopAll()
             }
         }
-        .onDisappear { packageAudioCoordinator.stopAll() }
+        .onDisappear {
+            pendingStickerSheetWorkItem?.cancel()
+            pendingStickerSheetWorkItem = nil
+            packageAudioCoordinator.stopAll()
+        }
+        .onChange(of: state.keyboardIsPresented) { presented in
+            if presented {
+                pendingStickerSheetWorkItem?.cancel()
+                pendingStickerSheetWorkItem = nil
+            }
+        }
         .sheet(item: $editingMessage) { message in
             MessagingEditSheet(original: message, state: state, relay: relay) {
                 editingMessage = nil
+            }
+            .environment(\.layoutDirection, contentDirection)
+            .environment(\.locale, Locale(identifier: languageCode))
+        }
+        .sheet(isPresented: $isStickerPickerPresented) {
+            PPMessageStickerStage { sticker, messageID, completion in
+                relay.selectSticker(sticker, messageID: messageID, completion: completion)
             }
             .environment(\.layoutDirection, contentDirection)
             .environment(\.locale, Locale(identifier: languageCode))
@@ -186,6 +205,7 @@ struct MessagingScreenVC: View {
                     onStickerSend: { sticker, messageID, completion in
                         relay.selectSticker(sticker, messageID: messageID, completion: completion)
                     },
+                    onPresentStickerPicker: presentStickerPicker,
                     onSendAudio: { url, duration in
                         relay.sendAudio(url: url, duration: duration)
                     },
@@ -214,6 +234,28 @@ struct MessagingScreenVC: View {
             .background {
                 Color.ppBackground
             }
+        }
+    }
+
+    private func presentStickerPicker() {
+        pendingStickerSheetWorkItem?.cancel()
+        pendingStickerSheetWorkItem = nil
+
+        if state.keyboardIsPresented {
+            UIApplication.shared.sendAction(
+                #selector(UIResponder.resignFirstResponder),
+                to: nil,
+                from: nil,
+                for: nil
+            )
+            let workItem = DispatchWorkItem {
+                pendingStickerSheetWorkItem = nil
+                isStickerPickerPresented = true
+            }
+            pendingStickerSheetWorkItem = workItem
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: workItem)
+        } else {
+            isStickerPickerPresented = true
         }
     }
 
