@@ -1818,13 +1818,17 @@ private struct PPOrderNeighbourhood: View {
                     )
             }
             let markerFill = Color(uiColor: PPOrderStatusMarkerColorForKey(state.statusKey))
+            let visibleScooterTop = width * 0.21 * 0.89 + height * 0.01
+            let markerYOffset: CGFloat = stage == .onTheWay
+                ? -(visibleScooterTop + 12)
+                : (36 - height)
             ZStack {
                 if statusPulseAllowed && isEntered && stage != .home {
                     PPOrderStatusPulse(color: markerFill)
                 }
                 animatedMarker(stage: stage, sky: sky, markerFill: markerFill)
             }
-            .offset(x: sign * width * (stage.marker - 0.5), y: 36 - height)
+            .offset(x: sign * width * (stage.marker - 0.5), y: markerYOffset)
             .animation(movement, value: state.statusRevision)
             .opacity(isEntered ? 1 : 0)
             .scaleEffect(isEntered ? 1 : 0.86, anchor: .bottom)

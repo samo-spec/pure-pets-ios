@@ -4647,6 +4647,7 @@
 "splash_loading_categories" = "Arranging what your pet needs";
 "splash_loading_highlights" = "Adding the latest picks and offers";
 "splash_loading_ready" = "Your pet’s world is ready";
+"splash_opening_home" = "Opening Home";
 "splash_loading_fallback" = "We’ll begin with what’s ready";
 "splash_footer_format" = "Pure Pets © %ld · All rights reserved";
 "splash_loading_accessibility_format" = "%1$@. %2$@";

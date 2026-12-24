@@ -170,10 +170,9 @@ public final class PPHomeHostingController: UIViewController {
         }
     }
 
-    /// The splash controller keeps a window-level snapshot in place until Home
-    /// has a complete first presentation. The legacy UIKit Home removed this
-    /// tag from its first-render gate; the SwiftUI owner preserves that launch
-    /// contract here, after its state and layout are ready.
+    /// The splash controller keeps its live greeting above Home until Home
+    /// has a complete first presentation. The SwiftUI owner preserves the
+    /// existing first-render gate after its state and layout are ready.
     private func scheduleInitialContentReveal() {
         guard isInitialContentReady, !didRevealInitialContent else { return }
 
@@ -196,7 +195,7 @@ public final class PPHomeHostingController: UIViewController {
             // run-loop turn. Allow a few bounded retries if cached Home data
             // becomes ready before the cover has been attached.
             guard initialCoverLookupAttempts < 4 else {
-                // A recreated Home may have no launch snapshot. Its content
+                // A recreated Home may have no launch cover. Its content
                 // is already uncovered, so do not leave entrance staged.
                 didRevealInitialContent = true
                 allowInitialHomeEntrance()

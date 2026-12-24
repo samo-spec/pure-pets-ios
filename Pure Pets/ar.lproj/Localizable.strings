@@ -4638,6 +4638,7 @@
 "splash_loading_categories" = "نرتّب ما يحتاجه حيوانك";
 "splash_loading_highlights" = "نضيف أحدث المختارات والعروض";
 "splash_loading_ready" = "عالم حيوانك جاهز";
+"splash_opening_home" = "نفتح الصفحة الرئيسية";
 "splash_loading_fallback" = "سنبدأ بما أصبح جاهزًا";
 "splash_footer_format" = "بيور بتس © %ld · جميع الحقوق محفوظة";
 "splash_loading_accessibility_format" = "%1$@. %2$@";
