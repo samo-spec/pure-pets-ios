@@ -15,7 +15,24 @@ protocol PPPetAdViewerRepository: AnyObject {
     func loadFavorite(adID: String) async throws -> Bool
     func setFavorite(_ isFavorite: Bool, adID: String) async throws
     func submitReport(for ad: PetAd, reason: PPPetAdReportReason) async throws
+    func submitReport(
+        for ad: PetAd,
+        reason: PPPetAdReportReason,
+        details: String?
+    ) async throws -> Bool
     func track(_ interaction: PPPetAdViewerInteraction, ad: PetAd)
     func logView(ad: PetAd)
     func logContact(ad: PetAd, channelCode: Int)
+}
+
+@MainActor
+extension PPPetAdViewerRepository {
+    func submitReport(
+        for ad: PetAd,
+        reason: PPPetAdReportReason,
+        details: String?
+    ) async throws -> Bool {
+        try await submitReport(for: ad, reason: reason)
+        return false
+    }
 }

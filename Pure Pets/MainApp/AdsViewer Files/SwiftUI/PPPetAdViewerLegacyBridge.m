@@ -261,6 +261,21 @@ static CGFloat PPPetAdViewerBottomNavigationClearance(
                    reason:(NSString *)reason
                completion:(void (^)(NSError * _Nullable))completion
 {
+    [self submitReportForAd:ad
+                     reason:reason
+                    details:nil
+                 completion:^(__unused BOOL alreadyReported, NSError * _Nullable error) {
+        if (completion) {
+            completion(error);
+        }
+    }];
+}
+
++ (void)submitReportForAd:(PetAd *)ad
+                   reason:(NSString *)reason
+                  details:(NSString * _Nullable)details
+               completion:(void (^)(BOOL alreadyReported, NSError * _Nullable error))completion
+{
     NSString *userID = [self currentUserID];
     if (![self isSignedIn] || userID.length == 0) {
         NSError *error = [NSError errorWithDomain:PPPetAdViewerBridgeErrorDomain
@@ -270,7 +285,9 @@ static CGFloat PPPetAdViewerBottomNavigationClearance(
                                                 alter:nil]
         }];
         dispatch_async(dispatch_get_main_queue(), ^{
-            completion(error);
+            if (completion) {
+                completion(NO, error);
+            }
         });
         return;
     }
@@ -283,30 +300,52 @@ static CGFloat PPPetAdViewerBottomNavigationClearance(
                                                 alter:nil]
         }];
         dispatch_async(dispatch_get_main_queue(), ^{
-            completion(error);
+            if (completion) {
+                completion(NO, error);
+            }
         });
         return;
     }
 
     // submitContentReport derives the reporter, listing owner, collection,
-    // timestamps, and status from authoritative records. It also increments
-    // pet-ad report counters only when it creates a new case.
-    NSDictionary *reportData = @{
+    // snapshot, timestamps, and status from authoritative records. It also
+    // increments pet-ad report counters only when it creates a new case.
+    NSString *reasonCode = reason.length > 0 ? reason : @"other";
+    NSString *trimmedDetails = [details stringByTrimmingCharactersInSet:
+                                [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSMutableDictionary *reportData = [@{
         @"contentID": ad.adID,
         @"contentType": @"pet_ad",
-        @"reason": reason ?: @"other",
+        @"reason": reasonCode,
+        @"reasonCode": reasonCode,
         @"platform": @"ios"
-    };
+    } mutableCopy];
+    if (trimmedDetails.length > 0) {
+        NSUInteger clampedLength = MIN(trimmedDetails.length, (NSUInteger)600);
+        reportData[@"details"] = [trimmedDetails substringToIndex:clampedLength];
+    }
+
     FIRHTTPSCallable *callable =
         [[FIRFunctions functionsForRegion:@"us-central1"]
          HTTPSCallableWithName:@"submitContentReport"];
     callable.timeoutInterval = 30.0;
     [callable callWithObject:reportData
-                  completion:^(__unused FIRHTTPSCallableResult * _Nullable result,
+                  completion:^(FIRHTTPSCallableResult * _Nullable result,
                                NSError * _Nullable error) {
+        BOOL alreadyReported = NO;
+        if (!error && [result.data isKindOfClass:[NSDictionary class]]) {
+            NSDictionary *payload = (NSDictionary *)result.data;
+            id alreadyFlag = payload[@"alreadyReported"];
+            id createdFlag = payload[@"created"];
+            if ([alreadyFlag respondsToSelector:@selector(boolValue)]) {
+                alreadyReported = [alreadyFlag boolValue];
+            } else if ([createdFlag respondsToSelector:@selector(boolValue)]) {
+                alreadyReported = ![createdFlag boolValue];
+            }
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             if (completion) {
-                completion(error);
+                completion(alreadyReported, error);
             }
         });
     }];

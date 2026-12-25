@@ -583,31 +583,79 @@ struct PPAccessoryViewerInlineBanner: View {
     let message: String
     let dismiss: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    private var bannerShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: PPCorner.card, style: .continuous)
+    }
+
     var body: some View {
-        HStack(spacing: 11) {
+        HStack(alignment: .center, spacing: PPSpace.sm) {
             Image(systemName: "exclamationmark.circle.fill")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(PPAccessoryPalette.error)
+                .frame(width: 28, height: 28)
+                .background(
+                    PPAccessoryPalette.error.opacity(
+                        colorScheme == .dark ? 0.20 : 0.12
+                    ),
+                    in: Circle()
+                )
+                .accessibilityHidden(true)
+
             Text(message)
                 .font(PPAccessoryTypography.calloutBold)
                 .foregroundStyle(PPAccessoryPalette.ink)
+                .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
+
+            Spacer(minLength: PPSpace.xs)
+
             Button(action: dismiss) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(PPAccessoryPalette.inkSecondary)
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(PPAccessoryPalette.ink)
+                    .frame(width: 28, height: 28)
+                    .background(
+                        PPAccessoryPalette.ink.opacity(
+                            colorScheme == .dark ? 0.14 : 0.08
+                        ),
+                        in: Circle()
+                    )
                     .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(PPAccessoryPressStyle(pressedScale: 0.92))
             .accessibilityLabel(PPAccessoryViewerL10n.text("Close"))
         }
-        .padding(.leading, 16)
-        .padding(.trailing, 4)
-        .padding(.vertical, 4)
-        .ppAccessorySubviewBackground(
-            PPAccessorySubviewBackground.dangerFill,
-            in: Capsule(),
-            stroke: PPAccessoryPalette.error.opacity(0.20)
+        .padding(.leading, PPSpace.md)
+        .padding(.trailing, PPSpace.xs)
+        .padding(.vertical, PPSpace.xs)
+        .background {
+            bannerShape
+                .fill(Color.ppSurface)
+                .overlay {
+                    bannerShape.fill(
+                        PPAccessoryPalette.error.opacity(
+                            colorScheme == .dark ? 0.14 : 0.08
+                        )
+                    )
+                }
+                .overlay {
+                    bannerShape.strokeBorder(
+                        PPAccessoryPalette.error.opacity(
+                            colorSchemeContrast == .increased ? 0.65 : 0.34
+                        ),
+                        lineWidth: colorSchemeContrast == .increased ? 1.5 : 1
+                    )
+                }
+        }
+        .shadow(
+            color: Color.black.opacity(colorScheme == .dark ? 0.32 : 0.12),
+            radius: 14,
+            x: 0,
+            y: 6
         )
         .accessibilityElement(children: .contain)
     }

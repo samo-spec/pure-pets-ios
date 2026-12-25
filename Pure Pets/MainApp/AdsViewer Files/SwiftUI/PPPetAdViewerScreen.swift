@@ -115,38 +115,30 @@ struct PPPetAdViewerScreen: View {
                 onShare: store.share
             )
         }
-        .confirmationDialog(
-            PPPetAdLocalization.text(
-                "report_ad_title",
-                fallback: "Report advertisement"
-            ),
+        .sheet(
             isPresented: Binding(
                 get: { store.isReportDialogPresented },
-                set: { store.isReportDialogPresented = $0 }
-            ),
-            titleVisibility: .visible
-        ) {
-            ForEach(PPPetAdReportReason.allCases) { reason in
-                Button(reason.title) {
-                    store.submitReport(reason: reason)
+                set: {
+                    if !$0 { store.dismissReportSheet() }
+                    else { store.isReportDialogPresented = true }
                 }
-            }
-            Button(
-                PPPetAdLocalization.text(
-                    "Cancel",
-                    fallback: "Cancel"
-                ),
-                role: .cancel
-            ) {
-            }
-        } message: {
-            Text(
-                PPPetAdLocalization.text(
-                    "report_ad_message",
-                    fallback:
-                        "Choose the reason that best describes the issue."
-                )
             )
+        ) {
+            PPPetAdReportSheet(
+                adTitle: store.snapshot.title,
+                isSubmitting: store.reportState == .working,
+                hasSubmitted: store.hasReportedAd,
+                alreadyReported: store.lastReportAlreadySubmitted,
+                errorMessage: store.reportErrorMessage,
+                onSubmit: { reason, details in
+                    store.submitReport(reason: reason, details: details)
+                },
+                onDismiss: {
+                    store.dismissReportSheet()
+                }
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
         .onAppear {
             store.start()
@@ -308,6 +300,7 @@ struct PPPetAdViewerScreen: View {
             canReport:
                 store.screenState == .content && store.canReport,
             isReportWorking: store.reportState == .working,
+            hasReported: store.hasReportedAd,
             onBack: handleBack,
             onShare: store.share,
             onReport: store.requestReport
@@ -576,6 +569,350 @@ private struct PPPetAdSafeAreaReader: UIViewRepresentable {
             guard safeAreaInsets != lastInsets else { return }
             lastInsets = safeAreaInsets
             onInsetsChanged?(safeAreaInsets)
+        }
+    }
+}
+
+// MARK: - LUMA Native Report Sheet
+
+@available(iOS 16.0, *)
+private struct PPPetAdReportSheet: View {
+    let adTitle: String
+    let isSubmitting: Bool
+    let hasSubmitted: Bool
+    let alreadyReported: Bool
+    let errorMessage: String?
+    let onSubmit: (PPPetAdReportReason, String?) -> Void
+    let onDismiss: () -> Void
+
+    private let maxDetailsLength = 600
+    @State private var selectedReason: PPPetAdReportReason? = nil
+    @State private var detailsText: String = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var layoutDirection
+
+    private var isRTL: Bool { layoutDirection == .rightToLeft }
+
+    var body: some View {
+        ZStack {
+            Color.ppSurface.ignoresSafeArea()
+
+            if hasSubmitted {
+                confirmationView
+            } else {
+                formView
+            }
+        }
+        .interactiveDismissDisabled(isSubmitting)
+    }
+
+    private var confirmationView: some View {
+        VStack(spacing: PPSpace.lg) {
+            Spacer(minLength: PPSpace.md)
+
+            ZStack {
+                Circle()
+                    .fill(Color.ppPrimary.opacity(0.12))
+                    .frame(width: 72, height: 72)
+                Image(systemName: "checkmark.shield.fill")
+                    .font(.system(size: 32, weight: .semibold))
+                    .foregroundColor(Color.ppPrimary)
+            }
+            .accessibilityHidden(true)
+
+            VStack(spacing: PPSpace.xs) {
+                Text(
+                    alreadyReported
+                        ? (isRTL ? "تم استلام بلاغك مسبقاً" : "Already Reported")
+                        : (isRTL ? "شكراً لك، تم استلام البلاغ" : "Report Received")
+                )
+                .font(PPPetAdTypography.title2)
+                .foregroundColor(Color.ppTextPrimary)
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+
+                Text(
+                    alreadyReported
+                        ? (isRTL ? "لقد أبلغت عن هذا الإعلان سابقاً، وفريق الثقة والسلامة يراجعه حالياً." : "You've already reported this listing. Our Trust & Safety team is reviewing it.")
+                        : (isRTL ? "سيراجع فريق الثقة والسلامة هذا الإعلان ويتخذ الإجراء المناسب لحماية المجتمع." : "Our Trust & Safety team will review this listing and take action if it violates our policies.")
+                )
+                .font(PPPetAdTypography.subheadline)
+                .foregroundColor(Color.ppTextSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, PPSpace.lg)
+            }
+
+            Spacer(minLength: PPSpace.md)
+
+            Button(action: onDismiss) {
+                Text(isRTL ? "تم" : "Done")
+                    .font(PPPetAdTypography.calloutBold)
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: 54)
+                    .background(Color.ppPrimary, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, PPSpace.lg)
+            .padding(.bottom, PPSpace.lg)
+        }
+    }
+
+    private var formView: some View {
+        VStack(spacing: 0) {
+            // Header
+            HStack(alignment: .top, spacing: PPSpace.md) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(Color.ppPrimary.opacity(0.12))
+                        .frame(width: 44, height: 44)
+                    Image(systemName: "flag.fill")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundColor(Color.ppPrimary)
+                }
+                .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(
+                        PPPetAdLocalization.text(
+                            "report_ad_title",
+                            fallback: "Report advertisement"
+                        )
+                    )
+                    .font(PPPetAdTypography.title2)
+                    .foregroundColor(Color.ppTextPrimary)
+                    .accessibilityAddTraits(.isHeader)
+
+                    Text(
+                        PPPetAdLocalization.text(
+                            "report_ad_message",
+                            fallback: "Choose the reason that best describes the issue."
+                        )
+                    )
+                    .font(PPPetAdTypography.subheadline)
+                    .foregroundColor(Color.ppTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(Color.ppTextSecondary)
+                        .frame(width: 36, height: 36)
+                        .background(Color.ppBackground, in: Circle())
+                        .overlay(Circle().stroke(Color.ppSurfaceBorder, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .disabled(isSubmitting)
+                .accessibilityLabel(PPPetAdLocalization.text("Cancel", fallback: "Cancel"))
+            }
+            .padding(.horizontal, PPSpace.lg)
+            .padding(.top, PPSpace.lg)
+            .padding(.bottom, PPSpace.md)
+
+            // Reason Cards + Optional Context
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: PPSpace.sm) {
+                    if let errorMessage, !errorMessage.isEmpty {
+                        HStack(spacing: PPSpace.sm) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundColor(.red)
+                            Text(errorMessage)
+                                .font(PPPetAdTypography.caption)
+                                .foregroundColor(Color.ppTextPrimary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(12)
+                        .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+
+                    ForEach(PPPetAdReportReason.allCases) { reason in
+                        reasonRow(reason)
+                    }
+
+                    if selectedReason != nil {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text(
+                                    selectedReason == .other
+                                        ? (isRTL ? "أضف تفاصيل تساعد فريق المراجعة" : "Add details to help our review team")
+                                        : (isRTL ? "تفاصيل إضافية (اختياري)" : "Additional details (optional)")
+                                )
+                                .font(PPPetAdTypography.caption)
+                                .foregroundColor(Color.ppTextSecondary)
+                                Spacer()
+                                Text("\(detailsText.count)/\(maxDetailsLength)")
+                                    .font(PPPetAdTypography.caption)
+                                    .foregroundColor(Color.ppTextSecondary)
+                            }
+
+                            TextField(
+                                isRTL ? "اذكر ما لاحظته في هذا الإعلان..." : "Tell us what looks wrong with this listing...",
+                                text: $detailsText,
+                                axis: .vertical
+                            )
+                            .lineLimit(3...5)
+                            .font(PPPetAdTypography.subheadline)
+                            .foregroundColor(Color.ppTextPrimary)
+                            .padding(12)
+                            .background(Color.ppBackground.opacity(0.75), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(Color.ppSurfaceBorder, lineWidth: 1)
+                            )
+                            .onChange(of: detailsText) { newValue in
+                                if newValue.count > maxDetailsLength {
+                                    detailsText = String(newValue.prefix(maxDetailsLength))
+                                }
+                            }
+                        }
+                        .padding(.top, PPSpace.xs)
+                    }
+                }
+                .padding(.horizontal, PPSpace.lg)
+                .padding(.vertical, PPSpace.xs)
+            }
+
+            // Pinned Decision Bar
+            VStack(spacing: PPSpace.sm) {
+                Divider()
+                    .overlay(Color.ppSurfaceBorder)
+
+                Button {
+                    guard let reason = selectedReason, !isSubmitting else { return }
+                    let trimmed = detailsText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    onSubmit(reason, trimmed.isEmpty ? nil : trimmed)
+                } label: {
+                    HStack(spacing: 8) {
+                        if isSubmitting {
+                            ProgressView()
+                                .tint(.white)
+                        }
+                        Text(
+                            isSubmitting
+                                ? (isRTL ? "جارٍ الإرسال..." : "Submitting...")
+                                : (isRTL ? "إرسال البلاغ" : "Submit Report")
+                        )
+                        .font(PPPetAdTypography.calloutBold)
+                        .foregroundColor(.white)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: 54)
+                    .background(
+                        selectedReason != nil && !isSubmitting ? Color.ppPrimary : Color.ppPrimary.opacity(0.38),
+                        in: Capsule()
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(selectedReason == nil || isSubmitting)
+                .padding(.horizontal, PPSpace.lg)
+                .padding(.top, PPSpace.xs)
+
+                Button(action: onDismiss) {
+                    Text(PPPetAdLocalization.text("Cancel", fallback: "Cancel"))
+                        .font(PPPetAdTypography.subheadlineBold)
+                        .foregroundColor(Color.ppTextSecondary)
+                        .frame(minHeight: 40)
+                }
+                .buttonStyle(.plain)
+                .disabled(isSubmitting)
+                .padding(.bottom, PPSpace.sm)
+            }
+            .background(Color.ppSurface)
+        }
+    }
+
+    private func reasonRow(_ reason: PPPetAdReportReason) -> some View {
+        let isSelected = selectedReason == reason
+        return Button {
+            guard !isSubmitting else { return }
+            UISelectionFeedbackGenerator().selectionChanged()
+            if reduceMotion {
+                selectedReason = reason
+            } else {
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                    selectedReason = reason
+                }
+            }
+        } label: {
+            HStack(spacing: PPSpace.md) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(isSelected ? Color.ppPrimary.opacity(0.14) : Color.ppBackground)
+                        .frame(width: 40, height: 40)
+                    Image(systemName: iconName(for: reason))
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(isSelected ? Color.ppPrimary : Color.ppTextSecondary)
+                }
+                .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(reason.title)
+                        .font(PPPetAdTypography.calloutBold)
+                        .foregroundColor(Color.ppTextPrimary)
+                        .multilineTextAlignment(.leading)
+                    Text(subtitle(for: reason))
+                        .font(PPPetAdTypography.caption)
+                        .foregroundColor(Color.ppTextSecondary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                ZStack {
+                    Circle()
+                        .stroke(isSelected ? Color.ppPrimary : Color.ppSurfaceBorder, lineWidth: isSelected ? 2 : 1.5)
+                        .frame(width: 22, height: 22)
+                    if isSelected {
+                        Circle()
+                            .fill(Color.ppPrimary)
+                            .frame(width: 12, height: 12)
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+            .padding(.horizontal, PPSpace.md)
+            .padding(.vertical, 12)
+            .frame(minHeight: 60)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(isSelected ? Color.ppPrimary.opacity(0.06) : Color.ppBackground.opacity(0.65))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(isSelected ? Color.ppPrimary.opacity(0.55) : Color.ppSurfaceBorder, lineWidth: isSelected ? 1.5 : 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(isSubmitting)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private func iconName(for reason: PPPetAdReportReason) -> String {
+        switch reason {
+        case .inappropriateContent: return "eye.slash.fill"
+        case .scamOrFraud: return "exclamationmark.shield.fill"
+        case .wrongCategory: return "tag.slash.fill"
+        case .spam: return "envelope.badge.fill"
+        case .other: return "ellipsis.circle.fill"
+        }
+    }
+
+    private func subtitle(for reason: PPPetAdReportReason) -> String {
+        switch reason {
+        case .inappropriateContent:
+            return isRTL ? "صور أو نصوص مخالفة لسياسات المجتمع" : "Offensive photos, text, or unsafe listing"
+        case .scamOrFraud:
+            return isRTL ? "سعر وهمي أو طلب تحويل مالي مشبوه" : "Suspicious payment request or misleading offer"
+        case .wrongCategory:
+            return isRTL ? "الإعلان في قسم أو تصنيف غير مناسب" : "Listed under the wrong pet type or section"
+        case .spam:
+            return isRTL ? "إعلان مكرر أو ترويج غير مرغوب فيه" : "Duplicate listing or unwanted promotion"
+        case .other:
+            return isRTL ? "مشكلة أخرى تحتاج لمراجعة فريق الإشراف" : "Another issue for our moderation team"
         }
     }
 }

@@ -7,9 +7,32 @@ struct PPPetAdViewerNavigationBar: View {
     let canShare: Bool
     let canReport: Bool
     let isReportWorking: Bool
+    let hasReported: Bool
     let onBack: () -> Void
     let onShare: () -> Void
     let onReport: () -> Void
+
+    init(
+        interactionState: PPPetAdViewerInteractionState,
+        topInset: CGFloat,
+        canShare: Bool,
+        canReport: Bool,
+        isReportWorking: Bool,
+        hasReported: Bool = false,
+        onBack: @escaping () -> Void,
+        onShare: @escaping () -> Void,
+        onReport: @escaping () -> Void
+    ) {
+        self.interactionState = interactionState
+        self.topInset = topInset
+        self.canShare = canShare
+        self.canReport = canReport
+        self.isReportWorking = isReportWorking
+        self.hasReported = hasReported
+        self.onBack = onBack
+        self.onShare = onShare
+        self.onReport = onReport
+    }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -57,16 +80,29 @@ struct PPPetAdViewerNavigationBar: View {
             }
 
             if canReport {
-                Button(role: .destructive, action: onReport) {
-                    Label(
-                        PPPetAdLocalization.text(
-                            "report_ad_title",
-                            fallback: "Report advertisement"
-                        ),
-                        systemImage: "exclamationmark.bubble"
-                    )
+                if hasReported {
+                    Button(action: {}) {
+                        Label(
+                            PPPetAdLocalization.text(
+                                "report_ad_already_reported_badge",
+                                fallback: "Reported"
+                            ),
+                            systemImage: "checkmark.shield.fill"
+                        )
+                    }
+                    .disabled(true)
+                } else {
+                    Button(role: .destructive, action: onReport) {
+                        Label(
+                            PPPetAdLocalization.text(
+                                "report_ad_title",
+                                fallback: "Report advertisement"
+                            ),
+                            systemImage: "exclamationmark.bubble"
+                        )
+                    }
+                    .disabled(isReportWorking)
                 }
-                .disabled(isReportWorking)
             }
         } label: {
             Image(systemName: "ellipsis")

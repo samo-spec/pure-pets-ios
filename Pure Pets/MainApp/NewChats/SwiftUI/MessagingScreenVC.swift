@@ -633,7 +633,7 @@ struct MessagingScreenVC: View {
                 || normalized == "#\(lowerNum)"
                 || normalized == lowerNum
         }()
-        return VStack(alignment: message.isOutgoing ? .trailing : .leading, spacing: 6) {
+        VStack(alignment: message.isOutgoing ? .trailing : .leading, spacing: 6) {
             if let orderCard = message.orderCard, !message.isDeleted {
                 PPMessagingOrderCardView(
                     card: orderCard,

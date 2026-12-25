@@ -273,43 +273,52 @@ static UIFont *PPCartScaledFont(NSString *fontName,
     UILabel *titleLabel = [[UILabel alloc] init];
     titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     titleLabel.text = kLang(@"saved_for_later");
-    titleLabel.font = PPCartScaledFont(@"Beiruti-Bold", 20.0, UIFontWeightBold, UIFontTextStyleHeadline);
+    titleLabel.font = PPCartScaledFont(@"Beiruti-Bold", 19.0, UIFontWeightBold, UIFontTextStyleHeadline);
     titleLabel.textColor = primaryTextColor;
     titleLabel.textAlignment = Language.alignmentForCurrentLanguage;
     titleLabel.numberOfLines = 1;
     titleLabel.adjustsFontForContentSizeCategory = YES;
     titleLabel.adjustsFontSizeToFitWidth = YES;
     titleLabel.minimumScaleFactor = 0.82;
+    [titleLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
+    [titleLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
     [materialView.contentView addSubview:titleLabel];
     self.titleLabel = titleLabel;
 
     UILabel *subtitleLabel = [[UILabel alloc] init];
     subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     subtitleLabel.text = kLang(@"choose_items_to_move");
-    subtitleLabel.font = PPCartScaledFont(@"Beiruti-Medium", 12.5, UIFontWeightMedium, UIFontTextStyleFootnote);
+    subtitleLabel.font = PPCartScaledFont(@"Beiruti-Medium", 12.0, UIFontWeightMedium, UIFontTextStyleFootnote);
     subtitleLabel.textColor = UIColor.secondaryLabelColor;
     subtitleLabel.textAlignment = Language.alignmentForCurrentLanguage;
     subtitleLabel.numberOfLines = 2;
     subtitleLabel.adjustsFontForContentSizeCategory = YES;
     subtitleLabel.adjustsFontSizeToFitWidth = NO;
     subtitleLabel.minimumScaleFactor = 0.78;
+    [subtitleLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
+    [subtitleLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
     [materialView.contentView addSubview:subtitleLabel];
     self.subtitleLabel = subtitleLabel;
 
-    UILabel *countBadge = [[UILabel alloc] init];
+    PPInsetLabel *countBadge = [[PPInsetLabel alloc] init];
     countBadge.translatesAutoresizingMaskIntoConstraints = NO;
+    countBadge.textInsets = UIEdgeInsetsMake(4.0, 10.0, 4.0, 10.0);
     countBadge.font = PPCartScaledFont(@"Beiruti-Bold", 12.2, UIFontWeightSemibold, UIFontTextStyleCaption1);
     countBadge.textColor = accentColor;
     countBadge.textAlignment = NSTextAlignmentCenter;
     countBadge.numberOfLines = 1;
     countBadge.adjustsFontForContentSizeCategory = YES;
     countBadge.adjustsFontSizeToFitWidth = YES;
-    countBadge.minimumScaleFactor = 0.72;
+    countBadge.minimumScaleFactor = 0.76;
     countBadge.backgroundColor = [accentColor colorWithAlphaComponent:0.11];
     countBadge.layer.cornerRadius = 9.0;
     countBadge.layer.masksToBounds = YES;
     countBadge.layer.borderWidth = 0;
     [countBadge pp_setBorderColor:[accentColor colorWithAlphaComponent:0.18]];
+    [countBadge setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [countBadge setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [countBadge setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
+    [countBadge setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
     [materialView.contentView addSubview:countBadge];
     self.countBadgeLabel = countBadge;
 
@@ -329,12 +338,14 @@ static UIFont *PPCartScaledFont(NSString *fontName,
 
     self.boundaryTopConstraint = [boundaryLineView.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:18.0];
     self.dockTopConstraint = [container.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:34.0];
-    self.dockBottomConstraint = [container.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-2.0];
-    self.subtitleTopToTitleConstraint = [subtitleLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:3.0];
-    self.subtitleTopToMaterialConstraint = [subtitleLabel.topAnchor constraintEqualToAnchor:materialView.contentView.topAnchor constant:17.0];
+    self.dockBottomConstraint = [container.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-8.0];
+    self.subtitleTopToTitleConstraint = [subtitleLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:2.0];
+    self.subtitleTopToMaterialConstraint = [subtitleLabel.topAnchor constraintEqualToAnchor:materialView.contentView.topAnchor constant:12.0];
     self.titleCollapsedHeightConstraint = [titleLabel.heightAnchor constraintEqualToConstant:0.0];
     self.countCenterToTitleConstraint = [countBadge.centerYAnchor constraintEqualToAnchor:titleLabel.centerYAnchor];
     self.countCenterToMaterialConstraint = [countBadge.centerYAnchor constraintEqualToAnchor:materialView.contentView.centerYAnchor];
+    NSLayoutConstraint *subtitleBottomExact = [subtitleLabel.bottomAnchor constraintEqualToAnchor:materialView.contentView.bottomAnchor constant:-12.0];
+    subtitleBottomExact.priority = UILayoutPriorityDefaultHigh;
     [NSLayoutConstraint activateConstraints:@[
         [boundaryLineView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:34.0],
         [boundaryLineView.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-34.0],
@@ -361,45 +372,48 @@ static UIFont *PPCartScaledFont(NSString *fontName,
         [tintView.leadingAnchor constraintEqualToAnchor:materialView.contentView.leadingAnchor],
         [tintView.trailingAnchor constraintEqualToAnchor:materialView.contentView.trailingAnchor],
 
-        [accentLine.leadingAnchor constraintEqualToAnchor:materialView.contentView.leadingAnchor constant:10.0],
+        [accentLine.leadingAnchor constraintEqualToAnchor:materialView.contentView.leadingAnchor constant:12.0],
         [accentLine.centerYAnchor constraintEqualToAnchor:materialView.contentView.centerYAnchor],
-        [accentLine.widthAnchor constraintEqualToConstant:2.0],
-        [accentLine.heightAnchor constraintEqualToConstant:22.0],
+        [accentLine.widthAnchor constraintEqualToConstant:2.5],
+        [accentLine.heightAnchor constraintEqualToConstant:24.0],
 
         [iconContainer.leadingAnchor constraintEqualToAnchor:accentLine.trailingAnchor constant:10.0],
         [iconContainer.centerYAnchor constraintEqualToAnchor:materialView.contentView.centerYAnchor],
+        [iconContainer.topAnchor constraintGreaterThanOrEqualToAnchor:materialView.contentView.topAnchor constant:12.0],
+        [iconContainer.bottomAnchor constraintLessThanOrEqualToAnchor:materialView.contentView.bottomAnchor constant:-12.0],
         [iconContainer.widthAnchor constraintEqualToConstant:36.0],
         [iconContainer.heightAnchor constraintEqualToConstant:36.0],
 
         [iconView.centerXAnchor constraintEqualToAnchor:iconContainer.centerXAnchor],
         [iconView.centerYAnchor constraintEqualToAnchor:iconContainer.centerYAnchor],
-        [iconView.widthAnchor constraintEqualToConstant:19.0],
-        [iconView.heightAnchor constraintEqualToConstant:19.0],
+        [iconView.widthAnchor constraintEqualToConstant:18.0],
+        [iconView.heightAnchor constraintEqualToConstant:18.0],
 
-        [titleLabel.leadingAnchor constraintEqualToAnchor:iconContainer.trailingAnchor constant:12.0],
+        [titleLabel.leadingAnchor constraintEqualToAnchor:iconContainer.trailingAnchor constant:10.0],
         [titleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:countBadge.leadingAnchor constant:-10.0],
         [titleLabel.topAnchor constraintEqualToAnchor:materialView.contentView.topAnchor constant:12.0],
 
         [subtitleLabel.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
-        [subtitleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:countBadge.leadingAnchor constant:-6.0],
+        [subtitleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:countBadge.leadingAnchor constant:-8.0],
         self.subtitleTopToTitleConstraint,
-        [subtitleLabel.bottomAnchor constraintLessThanOrEqualToAnchor:materialView.contentView.bottomAnchor constant:-8.0],
+        [subtitleLabel.bottomAnchor constraintLessThanOrEqualToAnchor:materialView.contentView.bottomAnchor constant:-12.0],
+        subtitleBottomExact,
 
         self.countCenterToTitleConstraint,
-        [countBadge.heightAnchor constraintEqualToConstant:26.0],
-        [countBadge.widthAnchor constraintGreaterThanOrEqualToConstant:56.0],
-        [countBadge.widthAnchor constraintLessThanOrEqualToConstant:86.0],
+        [countBadge.topAnchor constraintGreaterThanOrEqualToAnchor:materialView.contentView.topAnchor constant:12.0],
+        [countBadge.bottomAnchor constraintLessThanOrEqualToAnchor:materialView.contentView.bottomAnchor constant:-12.0],
+        [countBadge.widthAnchor constraintLessThanOrEqualToConstant:110.0],
 
         [chevronContainer.leadingAnchor constraintEqualToAnchor:countBadge.trailingAnchor constant:8.0],
-        [chevronContainer.trailingAnchor constraintEqualToAnchor:materialView.contentView.trailingAnchor constant:-14.0],
+        [chevronContainer.trailingAnchor constraintEqualToAnchor:materialView.contentView.trailingAnchor constant:-12.0],
         [chevronContainer.centerYAnchor constraintEqualToAnchor:materialView.contentView.centerYAnchor],
-        [chevronContainer.widthAnchor constraintEqualToConstant:24.0],
-        [chevronContainer.heightAnchor constraintEqualToConstant:34.0],
+        [chevronContainer.widthAnchor constraintEqualToConstant:28.0],
+        [chevronContainer.heightAnchor constraintEqualToConstant:28.0],
 
         [chevronView.centerXAnchor constraintEqualToAnchor:chevronContainer.centerXAnchor],
         [chevronView.centerYAnchor constraintEqualToAnchor:chevronContainer.centerYAnchor],
-        [chevronView.widthAnchor constraintEqualToConstant:13.0],
-        [chevronView.heightAnchor constraintEqualToConstant:13.0],
+        [chevronView.widthAnchor constraintEqualToConstant:12.0],
+        [chevronView.heightAnchor constraintEqualToConstant:12.0],
     ]];
 
     self.isAccessibilityElement = YES;
@@ -5315,9 +5329,9 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
         UIContentSizeCategoryIsAccessibilityCategory(UIApplication.sharedApplication.preferredContentSizeCategory);
         BOOL hasActiveCartBoundary = [self pp_cartItemsCount] > 0;
         if (!hasActiveCartBoundary) {
-            return isAccessibilitySize ? 132.0 : 94.0;
+            return isAccessibilitySize ? 92.0 : 72.0;
         }
-        return isAccessibilitySize ? 148.0 : 110.0;
+        return isAccessibilitySize ? 108.0 : 88.0;
     }
 
     if ([self pp_isSavedForLaterGridIndexPath:indexPath]) {
@@ -5347,13 +5361,7 @@ static CGSize PPSavedGridCardSizeForItem(CartItem *item, CGFloat width, BOOL acc
 {
     (void)tableView;
     if ([self pp_isSavedForLaterDockIndexPath:indexPath]) {
-        BOOL isAccessibilitySize =
-        UIContentSizeCategoryIsAccessibilityCategory(UIApplication.sharedApplication.preferredContentSizeCategory);
-        BOOL hasActiveCartBoundary = [self pp_cartItemsCount] > 0;
-        if (!hasActiveCartBoundary) {
-            return isAccessibilitySize ? 132.0 : 94.0;
-        }
-        return isAccessibilitySize ? 148.0 : 110.0;
+        return UITableViewAutomaticDimension;
     }
 
     if ([self pp_isSavedForLaterGridIndexPath:indexPath]) {
@@ -5569,19 +5577,14 @@ forRowAtIndexPath:(NSIndexPath *)indexPath {
         tableWidth = CGRectGetWidth(UIScreen.mainScreen.bounds);
     }
     BOOL hasActiveCartBoundary = [self pp_cartItemsCount] > 0;
-    CGFloat boundarySpacing = hasActiveCartBoundary ? 16.0 : 0.0;
-    CGFloat footerHeight = (isAccessibilitySize ? 116.0 : 96.0) + boundarySpacing;
-    CGFloat pillHeight = isAccessibilitySize ? 80.0 : 72.0;
-    CGFloat pillWidth = MAX(0.0, tableWidth - 36.0);
-    CGFloat iconSize = isAccessibilitySize ? 42.0 : 38.0;
-    CGFloat countBadgeHeight = isAccessibilitySize ? 34.0 : 32.0;
-    CGFloat chevronSize = isAccessibilitySize ? 32.0 : 30.0;
+    CGFloat iconSize = isAccessibilitySize ? 40.0 : 36.0;
+    CGFloat chevronSize = isAccessibilitySize ? 30.0 : 28.0;
     CGFloat cornerRadius = 18.0;
     UIColor *accentColor = PPSavedForLaterDeferredAccentColor();
     UIColor *primaryTextColor = AppPrimaryTextClr ?: UIColor.labelColor;
     NSString *countText = [NSString stringWithFormat:kLang(@"saved_for_later_count_format"), (long)saved.count];
 
-    UIView *footerView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, tableWidth, footerHeight)];
+    UIView *footerView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, tableWidth, 0)];
     footerView.backgroundColor = UIColor.clearColor;
     footerView.semanticContentAttribute = Language.semanticAttributeForCurrentLanguage;
 
@@ -5694,25 +5697,29 @@ forRowAtIndexPath:(NSIndexPath *)indexPath {
     titleLabel.text = kLang(@"saved_for_later");
     [titleLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh
                                                 forAxis:UILayoutConstraintAxisHorizontal];
+    [titleLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
+    [titleLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
     [materialView.contentView addSubview:titleLabel];
 
     UILabel *subtitleLabel = [[UILabel alloc] init];
     subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     subtitleLabel.text = kLang(@"saved_for_later_open_hint");
     subtitleLabel.textColor = UIColor.secondaryLabelColor;
-    subtitleLabel.font = PPCartScaledFont(@"Beiruti-Medium", isAccessibilitySize ? 12.6 : 11.5, UIFontWeightMedium, UIFontTextStyleCaption1);
+    subtitleLabel.font = PPCartScaledFont(@"Beiruti-Medium", isAccessibilitySize ? 12.6 : 12.0, UIFontWeightMedium, UIFontTextStyleFootnote);
     subtitleLabel.adjustsFontForContentSizeCategory = YES;
     subtitleLabel.adjustsFontSizeToFitWidth = YES;
     subtitleLabel.minimumScaleFactor = 0.78;
     subtitleLabel.textAlignment = Language.alignmentForCurrentLanguage;
-    subtitleLabel.numberOfLines = 1;
+    subtitleLabel.numberOfLines = 2;
     subtitleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    [subtitleLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
+    [subtitleLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
     [materialView.contentView addSubview:subtitleLabel];
 
     PPInsetLabel *countBadge = [[PPInsetLabel alloc] init];
     countBadge.translatesAutoresizingMaskIntoConstraints = NO;
     countBadge.text = countText;
-    countBadge.textInsets = UIEdgeInsetsMake(5.0, 12.0, 5.0, 12.0);
+    countBadge.textInsets = UIEdgeInsetsMake(4.0, 10.0, 4.0, 10.0);
     countBadge.font = PPCartScaledFont(@"Beiruti-Bold", 12.2, UIFontWeightSemibold, UIFontTextStyleCaption1);
     countBadge.adjustsFontForContentSizeCategory = YES;
     countBadge.textColor = accentColor;
@@ -5729,6 +5736,10 @@ forRowAtIndexPath:(NSIndexPath *)indexPath {
                                   forAxis:UILayoutConstraintAxisHorizontal];
     [countBadge setContentCompressionResistancePriority:UILayoutPriorityRequired
                                                 forAxis:UILayoutConstraintAxisHorizontal];
+    [countBadge setContentHuggingPriority:UILayoutPriorityRequired
+                                  forAxis:UILayoutConstraintAxisVertical];
+    [countBadge setContentCompressionResistancePriority:UILayoutPriorityRequired
+                                                forAxis:UILayoutConstraintAxisVertical];
     [materialView.contentView addSubview:countBadge];
 
     UIView *chevronContainer = [[UIView alloc] init];
@@ -5758,8 +5769,13 @@ forRowAtIndexPath:(NSIndexPath *)indexPath {
 
     [footerView addSubview:pillButton];
 
-    CGFloat horizontalInset = 18.0;
+    CGFloat horizontalInset = 16.0;
     CGFloat internalInset = isAccessibilitySize ? 14.0 : 12.0;
+    NSLayoutConstraint *pillTopConstraint = hasActiveCartBoundary
+        ? [pillButton.topAnchor constraintEqualToAnchor:boundaryLineView.bottomAnchor constant:11.0]
+        : [pillButton.topAnchor constraintEqualToAnchor:footerView.topAnchor constant:4.0];
+    NSLayoutConstraint *subtitleBottomExact = [subtitleLabel.bottomAnchor constraintEqualToAnchor:materialView.contentView.bottomAnchor constant:-12.0];
+    subtitleBottomExact.priority = UILayoutPriorityDefaultHigh;
 
     [NSLayoutConstraint activateConstraints:@[
         [materialView.leadingAnchor constraintEqualToAnchor:pillButton.leadingAnchor],
@@ -5772,9 +5788,9 @@ forRowAtIndexPath:(NSIndexPath *)indexPath {
         [tintView.topAnchor constraintEqualToAnchor:materialView.contentView.topAnchor],
         [tintView.bottomAnchor constraintEqualToAnchor:materialView.contentView.bottomAnchor],
 
-        [boundaryLineView.leadingAnchor constraintEqualToAnchor:footerView.leadingAnchor constant:32.0],
-        [boundaryLineView.trailingAnchor constraintEqualToAnchor:footerView.trailingAnchor constant:-32.0],
-        [boundaryLineView.topAnchor constraintEqualToAnchor:footerView.topAnchor constant:12.0],
+        [boundaryLineView.leadingAnchor constraintEqualToAnchor:footerView.leadingAnchor constant:34.0],
+        [boundaryLineView.trailingAnchor constraintEqualToAnchor:footerView.trailingAnchor constant:-34.0],
+        [boundaryLineView.topAnchor constraintEqualToAnchor:footerView.topAnchor constant:8.0],
         [boundaryLineView.heightAnchor constraintEqualToConstant:1.0],
 
         [boundaryAccentView.centerXAnchor constraintEqualToAnchor:footerView.centerXAnchor],
@@ -5782,20 +5798,20 @@ forRowAtIndexPath:(NSIndexPath *)indexPath {
         [boundaryAccentView.widthAnchor constraintEqualToConstant:36.0],
         [boundaryAccentView.heightAnchor constraintEqualToConstant:2.5],
 
-        [pillButton.centerXAnchor constraintEqualToAnchor:footerView.centerXAnchor],
-        [pillButton.topAnchor constraintEqualToAnchor:boundaryLineView.bottomAnchor constant:hasActiveCartBoundary ? 8.0 : 6.0],
-        [pillButton.leadingAnchor constraintGreaterThanOrEqualToAnchor:footerView.leadingAnchor constant:horizontalInset],
-        [pillButton.trailingAnchor constraintLessThanOrEqualToAnchor:footerView.trailingAnchor constant:-horizontalInset],
-        [pillButton.heightAnchor constraintEqualToConstant:pillHeight],
-        [pillButton.widthAnchor constraintEqualToConstant:pillWidth],
+        pillTopConstraint,
+        [pillButton.bottomAnchor constraintEqualToAnchor:footerView.bottomAnchor constant:-8.0],
+        [pillButton.leadingAnchor constraintEqualToAnchor:footerView.leadingAnchor constant:horizontalInset],
+        [pillButton.trailingAnchor constraintEqualToAnchor:footerView.trailingAnchor constant:-horizontalInset],
 
         [accentLine.leadingAnchor constraintEqualToAnchor:materialView.contentView.leadingAnchor constant:internalInset],
         [accentLine.centerYAnchor constraintEqualToAnchor:materialView.contentView.centerYAnchor],
-        [accentLine.widthAnchor constraintEqualToConstant:3.0],
-        [accentLine.heightAnchor constraintEqualToConstant:isAccessibilitySize ? 38.0 : 30.0],
+        [accentLine.widthAnchor constraintEqualToConstant:2.5],
+        [accentLine.heightAnchor constraintEqualToConstant:24.0],
 
-        [iconContainer.leadingAnchor constraintEqualToAnchor:accentLine.trailingAnchor constant:9.0],
+        [iconContainer.leadingAnchor constraintEqualToAnchor:accentLine.trailingAnchor constant:10.0],
         [iconContainer.centerYAnchor constraintEqualToAnchor:materialView.contentView.centerYAnchor],
+        [iconContainer.topAnchor constraintGreaterThanOrEqualToAnchor:materialView.contentView.topAnchor constant:12.0],
+        [iconContainer.bottomAnchor constraintLessThanOrEqualToAnchor:materialView.contentView.bottomAnchor constant:-12.0],
         [iconContainer.widthAnchor constraintEqualToConstant:iconSize],
         [iconContainer.heightAnchor constraintEqualToConstant:iconSize],
 
@@ -5805,21 +5821,21 @@ forRowAtIndexPath:(NSIndexPath *)indexPath {
         [iconView.heightAnchor constraintEqualToConstant:18.0],
 
         [titleLabel.leadingAnchor constraintEqualToAnchor:iconContainer.trailingAnchor constant:10.0],
+        [titleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:countBadge.leadingAnchor constant:-10.0],
         [titleLabel.topAnchor constraintEqualToAnchor:materialView.contentView.topAnchor constant:12.0],
-        [titleLabel.bottomAnchor constraintLessThanOrEqualToAnchor:materialView.contentView.bottomAnchor constant:-8.0],
 
         [subtitleLabel.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
-        [subtitleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:countBadge.leadingAnchor constant:-6.0],
-        [subtitleLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:1.0],
-        [subtitleLabel.bottomAnchor constraintLessThanOrEqualToAnchor:materialView.contentView.bottomAnchor constant:-10.0],
+        [subtitleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:countBadge.leadingAnchor constant:-8.0],
+        [subtitleLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:2.0],
+        [subtitleLabel.bottomAnchor constraintLessThanOrEqualToAnchor:materialView.contentView.bottomAnchor constant:-12.0],
+        subtitleBottomExact,
 
-        [countBadge.leadingAnchor constraintGreaterThanOrEqualToAnchor:titleLabel.trailingAnchor constant:8.0],
         [countBadge.centerYAnchor constraintEqualToAnchor:materialView.contentView.centerYAnchor],
-        [countBadge.heightAnchor constraintGreaterThanOrEqualToConstant:countBadgeHeight],
-        [countBadge.widthAnchor constraintGreaterThanOrEqualToConstant:isAccessibilitySize ? 76.0 : 68.0],
-        [countBadge.widthAnchor constraintLessThanOrEqualToConstant:isAccessibilitySize ? 110.0 : 92.0],
+        [countBadge.topAnchor constraintGreaterThanOrEqualToAnchor:materialView.contentView.topAnchor constant:12.0],
+        [countBadge.bottomAnchor constraintLessThanOrEqualToAnchor:materialView.contentView.bottomAnchor constant:-12.0],
+        [countBadge.widthAnchor constraintLessThanOrEqualToConstant:110.0],
 
-        [chevronContainer.leadingAnchor constraintEqualToAnchor:countBadge.trailingAnchor constant:6.0],
+        [chevronContainer.leadingAnchor constraintEqualToAnchor:countBadge.trailingAnchor constant:8.0],
         [chevronContainer.trailingAnchor constraintEqualToAnchor:materialView.contentView.trailingAnchor constant:-internalInset],
         [chevronContainer.centerYAnchor constraintEqualToAnchor:materialView.contentView.centerYAnchor],
         [chevronContainer.widthAnchor constraintEqualToConstant:chevronSize],
@@ -5830,6 +5846,18 @@ forRowAtIndexPath:(NSIndexPath *)indexPath {
         [chevronView.widthAnchor constraintEqualToConstant:12.0],
         [chevronView.heightAnchor constraintEqualToConstant:12.0]
     ]];
+
+    footerView.translatesAutoresizingMaskIntoConstraints = NO;
+    NSLayoutConstraint *footerWidthConstraint = [footerView.widthAnchor constraintEqualToConstant:tableWidth];
+    footerWidthConstraint.active = YES;
+    [footerView setNeedsLayout];
+    [footerView layoutIfNeeded];
+    CGSize fittingSize = [footerView systemLayoutSizeFittingSize:CGSizeMake(tableWidth, UILayoutFittingCompressedSize.height)
+                                   withHorizontalFittingPriority:UILayoutPriorityRequired
+                                         verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+    footerWidthConstraint.active = NO;
+    footerView.translatesAutoresizingMaskIntoConstraints = YES;
+    footerView.frame = CGRectMake(0.0, 0.0, tableWidth, ceil(fittingSize.height));
 
     self.cartTableView.tableFooterView = footerView;
     self.savedForLaterFooterPillButton = pillButton;

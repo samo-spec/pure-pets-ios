@@ -35,13 +35,18 @@ class ConsumerStockProjectionContract(unittest.TestCase):
             "accessKind != 1 && accessKind != 2 && accessKind != 4",
             'ownerType"] isEqual:@"partner"',
             'source"] isEqual:@"provider_marketplace"',
-            'productFamilyId',
-            'colorFamilyId',
-            'variantSchemaVersion',
+            'variantIsArchived',
             'INDIVIDUAL_TRACKED',
             'inventoryTrackingPolicy',
+            '![trackingPolicy isEqual:@"lot"]',
         ]:
             self.assertIn(token, MANAGER)
+        for excluded_token in [
+            '[data[@"isVariant"] boolValue]',
+            'data[@"productFamilyId"]',
+            'data[@"variantSchemaVersion"]',
+        ]:
+            self.assertNotIn(excluded_token, MANAGER)
 
     def test_stale_catalogue_projection_cannot_leak_across_branches(self):
         header = (APP / "Accessories/AccessFiles/PetAccessory.h").read_text()

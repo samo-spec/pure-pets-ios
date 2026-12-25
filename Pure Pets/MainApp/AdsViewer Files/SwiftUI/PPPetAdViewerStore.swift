@@ -25,6 +25,9 @@ final class PPPetAdViewerStore: ObservableObject {
     @Published var selectedMediaIndex = 0
     @Published var isMediaViewerPresented = false
     @Published var isReportDialogPresented = false
+    @Published private(set) var hasReportedAd = false
+    @Published private(set) var lastReportAlreadySubmitted = false
+    @Published private(set) var reportErrorMessage: String?
     @Published private(set) var toastMessage: String?
     @Published private(set) var heroTopColor: UIColor?
     @Published private(set) var heroMiddleColor: UIColor?
@@ -131,6 +134,9 @@ final class PPPetAdViewerStore: ObservableObject {
             isFavorite = false
             favoriteState = .idle
             isReportDialogPresented = false
+            hasReportedAd = false
+            lastReportAlreadySubmitted = false
+            reportErrorMessage = nil
             reportState = .idle
             chatState = .idle
             contactSignInState = .idle
@@ -206,7 +212,14 @@ final class PPPetAdViewerStore: ObservableObject {
         if !isSignedIn {
             Task { [weak self] in
                 guard let self else { return }
-                _ = await hostActions.requireSignIn()
+                let signedIn = await hostActions.requireSignIn()
+                guard signedIn, self.isSignedIn, self.canReport else { return }
+                guard self.repository.isNetworkAvailable else {
+                    self.showToast(self.offlineMessage)
+                    return
+                }
+                self.reportErrorMessage = nil
+                self.isReportDialogPresented = true
             }
             return
         }
@@ -215,12 +228,19 @@ final class PPPetAdViewerStore: ObservableObject {
             showToast(offlineMessage)
             return
         }
+        reportErrorMessage = nil
         isReportDialogPresented = true
     }
 
-    func submitReport(reason: PPPetAdReportReason) {
+    func dismissReportSheet() {
+        isReportDialogPresented = false
+        reportErrorMessage = nil
+    }
+
+    func submitReport(reason: PPPetAdReportReason, details: String? = nil) {
         guard canReport, reportState != .working else { return }
         guard repository.isNetworkAvailable else {
+            reportErrorMessage = offlineMessage
             reportState = .failed(message: offlineMessage)
             showToast(offlineMessage)
             return
@@ -229,25 +249,49 @@ final class PPPetAdViewerStore: ObservableObject {
         Task { [weak self] in
             guard let self else { return }
             reportState = .working
+            reportErrorMessage = nil
             do {
-                try await repository.submitReport(
+                let alreadyReported = try await repository.submitReport(
                     for: snapshot.ad,
-                    reason: reason
+                    reason: reason,
+                    details: details
                 )
-                let message = PPPetAdLocalization.text(
-                    "report_submit_message",
-                    fallback: "Thank you. Our team will review this report."
-                )
+                hasReportedAd = true
+                lastReportAlreadySubmitted = alreadyReported
+                let message = alreadyReported
+                    ? PPPetAdLocalization.text(
+                        "report_already_submitted_message",
+                        fallback: "You've already reported this listing. Our team is reviewing it."
+                    )
+                    : PPPetAdLocalization.text(
+                        "report_submit_message",
+                        fallback: "Thank you. Our team will review this report."
+                    )
                 reportState = .succeeded(message: message)
                 UINotificationFeedbackGenerator()
                     .notificationOccurred(.success)
                 showToast(message)
             } catch {
-                let message = PPPetAdLocalization.text(
-                    "report_submit_failed_message",
-                    fallback:
-                        "Failed to submit the report. Please try again."
-                )
+                let nsError = error as NSError
+                let lower = nsError.localizedDescription.lowercased()
+                let message: String
+                if lower.contains("own content") || lower.contains("permission") {
+                    message = PPPetAdLocalization.text(
+                        "pet_ad_viewer_report_unavailable",
+                        fallback: "This listing cannot be reported from your account."
+                    )
+                } else if lower.contains("no longer available") || lower.contains("not-found") {
+                    message = PPPetAdLocalization.text(
+                        "report_ad_not_found_message",
+                        fallback: "This listing is no longer available."
+                    )
+                } else {
+                    message = PPPetAdLocalization.text(
+                        "report_submit_failed_message",
+                        fallback: "Failed to submit the report. Please try again."
+                    )
+                }
+                reportErrorMessage = message
                 reportState = .failed(message: message)
                 UINotificationFeedbackGenerator()
                     .notificationOccurred(.error)

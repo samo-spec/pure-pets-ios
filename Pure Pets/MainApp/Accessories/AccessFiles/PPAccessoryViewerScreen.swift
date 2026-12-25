@@ -1,17 +1,6 @@
 import SwiftUI
 import UIKit
 
-private struct PPAccessoryWarningBannerHeightPreferenceKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-
-    static func reduce(
-        value: inout CGFloat,
-        nextValue: () -> CGFloat
-    ) {
-        value = max(value, nextValue())
-    }
-}
-
 private struct PPAccessoryInquiryScope: Equatable {
     let productID: String
     let sellerID: String
@@ -34,7 +23,6 @@ struct PPAccessoryViewerScreen: View {
     @State private var pendingInquiry: (panel: PPAccessoryPetPanel, text: String)?
 
     @State private var showsNavigationTitlePill = false
-    @State private var warningBannerHeight: CGFloat = 0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -145,8 +133,6 @@ struct PPAccessoryViewerScreen: View {
         let titleRevealOffset = heroHeight > topInset
             ? heroHeight - topInset + PPSpace.lg
             : CGFloat.infinity
-        let clearance = warningClearance(compact: compact)
-
         // UIKit owns the push. Its completion only animates the product and
         // starts remote work. Neither scene activation nor a delayed animation
         // may hide navigation or keep the loaded product from receiving taps.
@@ -155,14 +141,24 @@ struct PPAccessoryViewerScreen: View {
                 ScrollViewReader { scrollProxy in
                     ScrollView {
                         VStack(spacing: 0) {
-                            PPAccessoryShorelineGallery(
-                                snapshot: snapshot,
-                                height: heroHeight,
-                                mediaLoadingEnabled: store.shouldLoadRemoteMedia,
-                                onShare: store.share,
-                                onCompare: { presentPanel(for: snapshot, comparing: true, selected: $0) }
-                            )
-                            .padding(.top, clearance)
+                            GeometryReader { galleryProxy in
+                                let minY = galleryProxy.frame(
+                                    in: .named(PPAccessoryViewerScrollMetrics.coordinateSpace)
+                                ).minY
+                                let overscroll = max(0, minY)
+                                let stretchedHeight = heroHeight + overscroll
+
+                                PPAccessoryShorelineGallery(
+                                    snapshot: snapshot,
+                                    height: stretchedHeight,
+                                    mediaLoadingEnabled: store.shouldLoadRemoteMedia,
+                                    onShare: store.share,
+                                    onCompare: { presentPanel(for: snapshot, comparing: true, selected: $0) }
+                                )
+                                .frame(width: galleryProxy.size.width, height: stretchedHeight)
+                                .offset(y: -overscroll)
+                            }
+                            .frame(height: heroHeight)
                             .padding(.bottom, -PPAccessoryPetCheckLayout.overlap)
                             .opacity(store.hostTransitionDidComplete || reduceMotion ? 1 : 0.82)
                             .animation(
@@ -177,6 +173,7 @@ struct PPAccessoryViewerScreen: View {
                                 scrollProxy.scrollTo(section, anchor: .center)
                             }
                             .padding(.bottom, PPSpace.base)
+                            .zIndex(1)
                         }
                         .frame(maxWidth: contentWidth)
                         .frame(maxWidth: .infinity)
@@ -185,13 +182,8 @@ struct PPAccessoryViewerScreen: View {
                                 PPAccessoryViewerScrollOffsetReader()
                             }
                         }
-                        .animation(
-                            reduceMotion
-                                ? nil
-                                : .spring(response: 0.32, dampingFraction: 0.88),
-                            value: clearance
-                        )
                     }
+                    .coordinateSpace(name: PPAccessoryViewerScrollMetrics.coordinateSpace)
                     .modifier(PPAccessoryTitleReveal(
                         threshold: titleRevealOffset,
                         isVisible: $showsNavigationTitlePill
@@ -225,45 +217,35 @@ struct PPAccessoryViewerScreen: View {
                 }
             }
 
-            if showsNavigationTitlePill || store.bannerMessage != nil {
-                topFadeOverlay(proxy: proxy, clearance: clearance)
-            }
-
-            VStack(spacing: 8) {
+            VStack(spacing: PPSpace.sm) {
                 PPAccessoryViewerTopBar(
                     store: store,
                     snapshot: snapshot,
                     showsSmartTitle: showsNavigationTitlePill
                 )
+                .padding(.top, topInset + 4)
+                .padding(.bottom, 6)
+                .frame(maxWidth: contentWidth)
+                .frame(maxWidth: .infinity)
+                .background(showsNavigationTitlePill ? Color.ppForeground : Color.clear)
+                .overlay(alignment: .bottom) {
+                    if showsNavigationTitlePill { Divider() }
+                }
 
                 if let message = store.bannerMessage {
                     PPAccessoryViewerInlineBanner(
                         message: message,
                         dismiss: store.dismissBanner
                     )
-                    .padding(.horizontal, 18)
-                    .background {
-                        GeometryReader { bannerProxy in
-                            Color.clear.preference(
-                                key: PPAccessoryWarningBannerHeightPreferenceKey.self,
-                                value: bannerProxy.size.height
-                            )
-                        }
-                    }
+                    .padding(.horizontal, PPSpace.screenMargin)
+                    .frame(maxWidth: contentWidth)
+                    .frame(maxWidth: .infinity)
                     .transition(
                         reduceMotion
                             ? .opacity
                             : .move(edge: .top).combined(with: .opacity)
                     )
                 }
-            }
-            .padding(.top, topInset + 4)
-            .padding(.bottom, 6)
-            .frame(maxWidth: contentWidth)
-            .frame(maxWidth: .infinity)
-            .background(showsNavigationTitlePill ? Color.ppForeground : Color.clear)
-            .overlay(alignment: .bottom) {
-                if showsNavigationTitlePill { Divider() }
             }
             .animation(
                 reduceMotion
@@ -272,20 +254,6 @@ struct PPAccessoryViewerScreen: View {
                 value: store.bannerMessage
             )
             .ignoresSafeArea(.container, edges: .top)
-            .onPreferenceChange(
-                PPAccessoryWarningBannerHeightPreferenceKey.self
-            ) { measuredHeight in
-                guard measuredHeight > 0, measuredHeight < 500 else { return }
-                guard abs(measuredHeight - warningBannerHeight) > 0.5 else {
-                    return
-                }
-                warningBannerHeight = measuredHeight
-            }
-            .onChange(of: store.bannerMessage) { message in
-                if message == nil {
-                    warningBannerHeight = 0
-                }
-            }
             .zIndex(100)
         }
         .sheet(item: $inquiryPanel, onDismiss: finishInquiry) { panel in
@@ -387,14 +355,6 @@ struct PPAccessoryViewerScreen: View {
         )
     }
 
-    private func warningClearance(compact: Bool) -> CGFloat {
-        guard store.bannerMessage != nil else { return 0 }
-        let measured = warningBannerHeight > 0
-            ? warningBannerHeight
-            : (compact ? 54 : 60)
-        return measured + 20
-    }
-
     private func topChromeInset(_ proxy: GeometryProxy) -> CGFloat {
         let resolved = proxy.safeAreaInsets.top
         if resolved > 1 {
@@ -420,35 +380,6 @@ struct PPAccessoryViewerScreen: View {
             .safeAreaInsets.bottom ?? 0
         return max(sceneBottom, bottomScreenSpacing)
     }
-
-    private func topFadeOverlay(
-        proxy: GeometryProxy,
-        clearance: CGFloat = 0
-    ) -> some View {
-        let topColor = Color.ppBackground
-
-        return LinearGradient(
-            colors: [
-                topColor.opacity(0.86),
-                topColor.opacity(0.66),
-                topColor.opacity(0.22),
-                Color.clear
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-        .frame(height: proxy.safeAreaInsets.top + 80 + clearance)
-        .ignoresSafeArea(edges: .top)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .allowsHitTesting(false)
-        .animation(
-            reduceMotion
-                ? nil
-                : .spring(response: 0.32, dampingFraction: 0.88),
-            value: clearance
-        )
-        .zIndex(80)
-    }
 }
 
 @available(iOS 16.0, *)
@@ -468,7 +399,6 @@ private struct PPAccessoryTitleReveal: ViewModifier {
             }
         } else {
             content
-                .coordinateSpace(name: PPAccessoryViewerScrollMetrics.coordinateSpace)
                 .onPreferenceChange(PPAccessoryViewerScrollOffsetPreferenceKey.self) { distance in
                     let revealed = distance > threshold
                     if isVisible != revealed { isVisible = revealed }

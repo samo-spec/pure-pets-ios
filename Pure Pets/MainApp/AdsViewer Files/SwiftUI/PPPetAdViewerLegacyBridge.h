@@ -51,6 +51,12 @@ NS_ASSUME_NONNULL_BEGIN
                completion:(void (^)(NSError * _Nullable error))completion
     NS_SWIFT_NAME(submitReport(for:reason:completion:));
 
++ (void)submitReportForAd:(PetAd *)ad
+                   reason:(NSString *)reason
+                  details:(NSString * _Nullable)details
+               completion:(void (^)(BOOL alreadyReported, NSError * _Nullable error))completion
+    NS_SWIFT_NAME(submitReport(for:reason:details:completion:));
+
 + (void)trackInteractionCode:(NSInteger)interactionCode
                        forAd:(PetAd *)ad
     NS_SWIFT_NAME(track(interactionCode:ad:));

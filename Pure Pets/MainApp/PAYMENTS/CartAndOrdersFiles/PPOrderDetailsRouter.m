@@ -394,18 +394,32 @@ static UIColor *PPReceiptSuccessInk(void)
     _referenceLabel = [self pp_label:_reference size:20.5 weight:UIFontWeightBold
                                style:UIFontTextStyleHeadline color:AppPrimaryTextClr];
     _referenceLabel.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
+    _referenceLabel.textAlignment = Language.alignmentForCurrentLanguage;
     _referenceLabel.lineBreakMode = NSLineBreakByCharWrapping;
+    [_referenceLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [_referenceLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
+
     _copyIcon = [[UIImageView alloc] init];
     _copyIcon.contentMode = UIViewContentModeScaleAspectFit;
     [_copyIcon.widthAnchor constraintEqualToConstant:PPSpaceLG].active = YES;
     [_copyIcon.heightAnchor constraintEqualToConstant:PPSpaceLG].active = YES;
+    [_copyIcon setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [_copyIcon setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+
     _copyLabel = [self pp_label:@"" size:17.5 weight:UIFontWeightBold
                           style:UIFontTextStyleSubheadline color:[UIColor ppAccentText]];
+    _copyLabel.numberOfLines = 1;
+    _copyLabel.lineBreakMode = NSLineBreakByClipping;
+    [_copyLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [_copyLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [self pp_showCopied:NO];
 
     UIStackView *copyAction = [self pp_stack:@[_copyIcon, _copyLabel] spacing:PPSpaceXS];
     copyAction.axis = UILayoutConstraintAxisHorizontal;
     copyAction.alignment = UIStackViewAlignmentCenter;
+    [copyAction setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [copyAction setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+
     _referenceLine = [self pp_stack:@[_referenceLabel, copyAction] spacing:PPSpaceMD];
     _referenceLine.axis = UILayoutConstraintAxisHorizontal;
     _referenceLine.alignment = UIStackViewAlignmentCenter;
@@ -423,17 +437,23 @@ static UIColor *PPReceiptSuccessInk(void)
     _referenceControl.accessibilityLabel = kLang(@"order_success_copy_reference");
     _referenceControl.accessibilityValue = _reference;
     _referenceControl.accessibilityHint = kLang(@"order_success_copy_reference_hint");
+    [_referenceControl setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [_referenceControl setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
     [_referenceControl addTarget:self action:@selector(pp_referencePressed)
                 forControlEvents:UIControlEventTouchDown | UIControlEventTouchDragEnter];
     [_referenceControl addTarget:self action:@selector(pp_referenceReleased)
                 forControlEvents:UIControlEventTouchDragExit | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
     [_referenceControl addTarget:self action:@selector(pp_copyReference) forControlEvents:UIControlEventTouchUpInside];
     [_referenceControl addSubview:content];
+    NSLayoutConstraint *contentTrailingFit = [content.trailingAnchor constraintLessThanOrEqualToAnchor:_referenceControl.trailingAnchor];
+    NSLayoutConstraint *controlHugTrailing = [content.trailingAnchor constraintEqualToAnchor:_referenceControl.trailingAnchor];
+    controlHugTrailing.priority = UILayoutPriorityDefaultLow;
     [NSLayoutConstraint activateConstraints:@[
         [content.topAnchor constraintEqualToAnchor:_referenceControl.topAnchor constant:PPSpaceSM],
         [content.bottomAnchor constraintEqualToAnchor:_referenceControl.bottomAnchor constant:-PPSpaceSM],
         [content.leadingAnchor constraintEqualToAnchor:_referenceControl.leadingAnchor],
-        [content.trailingAnchor constraintEqualToAnchor:_referenceControl.trailingAnchor],
+        contentTrailingFit,
+        controlHugTrailing,
         [_referenceControl.heightAnchor constraintGreaterThanOrEqualToConstant:PPTouchTargetMin]
     ]];
     return _referenceControl;
@@ -448,11 +468,14 @@ static UIColor *PPReceiptSuccessInk(void)
     if (_itemsCountText.length > 0) {
         _countLabel = [self pp_label:_itemsCountText size:19.0 weight:UIFontWeightBold
                                style:UIFontTextStyleHeadline color:AppPrimaryTextClr];
-        [_countLabel setContentHuggingPriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
+        _countLabel.numberOfLines = 1;
+        [_countLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [_countLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         [_orderRow addArrangedSubview:_countLabel];
     }
     _orderRow.axis = UILayoutConstraintAxisHorizontal;
     _orderRow.alignment = UIStackViewAlignmentCenter;
+    _orderRow.distribution = UIStackViewDistributionFill;
     _orderRow.layoutMarginsRelativeArrangement = YES;
     CGFloat padding = _referenceControl ? PPSpaceMD : PPSpaceLG;
     _orderRow.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(padding, 0, padding, 0);
@@ -635,9 +658,13 @@ static UIColor *PPReceiptSuccessInk(void)
                                 [kLang(@"order_success_copied_short") sizeWithAttributes:attributes].width);
         CGFloat numberWidth = [_reference sizeWithAttributes:@{NSFontAttributeName:_referenceLabel.font}].width;
         CGFloat lineWidth = ceil(numberWidth) + PPSpaceMD + PPSpaceLG + PPSpaceXS + ceil(copyWidth);
-        CGFloat countWidth = _countLabel ? ceil(_countLabel.intrinsicContentSize.width) + PPSpaceBase : 0;
+        CGFloat countWidth = _countLabel
+            ? ceil([_itemsCountText sizeWithAttributes:@{NSFontAttributeName:_countLabel.font}].width) + PPSpaceBase
+            : 0;
         BOOL stackCount = accessible || lineWidth + countWidth > available;
         BOOL stackCopy = accessible || lineWidth > available;
+        _countLabel.numberOfLines = accessible ? 0 : 1;
+        _copyLabel.numberOfLines = accessible ? 0 : 1;
         _orderRow.axis = stackCount ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
         _orderRow.alignment = stackCount ? UIStackViewAlignmentFill : UIStackViewAlignmentCenter;
         _orderRow.spacing = stackCount ? PPSpaceXS : PPSpaceBase;

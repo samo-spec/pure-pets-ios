@@ -200,8 +200,9 @@ NSString * const PPStoreBranchInventoryDidUpdateNotification = @"PPStoreBranchIn
                     ![data[@"storeBranchId"] isEqual:trimmed] || doc.documentID.length == 0) continue;
 
                 // Match consumerStockSync.isEligibleOfficialProjection exactly.
-                // A stale marker must not let variants, partner goods or unit-tracked
-                // products enter the ordinary quantity stock map.
+                // Partner goods, live pets, archived variants, and unit-tracked
+                // products stay excluded; official variant families and lot-tracked
+                // catalog items are projected per sellable productId.
                 NSInteger accessKind = [data[@"accessKindType"] respondsToSelector:@selector(integerValue)]
                     ? [data[@"accessKindType"] integerValue] : -1;
                 if (accessKind != 1 && accessKind != 2 && accessKind != 4) continue;
@@ -211,18 +212,13 @@ NSString * const PPStoreBranchInventoryDidUpdateNotification = @"PPStoreBranchIn
                     [data[@"isDeleted"] boolValue] ||
                     [data[@"isArchived"] boolValue] ||
                     [data[@"isDisabled"] boolValue] ||
-                    [data[@"isVariant"] boolValue] ||
                     [data[@"variantIsArchived"] boolValue] ||
                     [data[@"inventoryMode"] isEqual:@"INDIVIDUAL_TRACKED"]) continue;
 
-                id familyID = data[@"productFamilyId"];
-                id colorFamilyID = data[@"colorFamilyId"];
-                if (([familyID isKindOfClass:NSString.class] && [familyID length] > 0) ||
-                    ([colorFamilyID isKindOfClass:NSString.class] && [colorFamilyID length] > 0)) continue;
-                if ([data[@"variantSchemaVersion"] respondsToSelector:@selector(doubleValue)] &&
-                    [data[@"variantSchemaVersion"] doubleValue] >= 2.0) continue;
                 id trackingPolicy = data[@"inventoryTrackingPolicy"];
-                if (trackingPolicy && trackingPolicy != NSNull.null && ![trackingPolicy isEqual:@"quantity"]) continue;
+                if (trackingPolicy && trackingPolicy != NSNull.null &&
+                    ![trackingPolicy isEqual:@"quantity"] &&
+                    ![trackingPolicy isEqual:@"lot"]) continue;
 
                 id rawQuantity = data[@"quantity"];
                 double quantityValue = [rawQuantity isKindOfClass:NSNumber.class] ? [rawQuantity doubleValue] : -1.0;

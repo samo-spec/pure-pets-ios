@@ -133,15 +133,24 @@ final class PPLegacyPetAdViewerRepository: PPPetAdViewerRepository {
         for ad: PetAd,
         reason: PPPetAdReportReason
     ) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+        _ = try await submitReport(for: ad, reason: reason, details: nil)
+    }
+
+    func submitReport(
+        for ad: PetAd,
+        reason: PPPetAdReportReason,
+        details: String?
+    ) async throws -> Bool {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Bool, Error>) in
             PPPetAdViewerLegacyBridge.submitReport(
                 for: ad,
-                reason: reason.rawValue
-            ) { error in
+                reason: reason.rawValue,
+                details: details
+            ) { alreadyReported, error in
                 if let error {
                     continuation.resume(throwing: error)
                 } else {
-                    continuation.resume(returning: ())
+                    continuation.resume(returning: alreadyReported)
                 }
             }
         }
