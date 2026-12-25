@@ -18,7 +18,7 @@ import SpearLivingChatHeader
 import SwiftUI
 import UIKit
 
-private func ppMessagingFormat(_ template: String, _ arguments: String...) -> String {
+func ppMessagingFormat(_ template: String, _ arguments: String...) -> String {
     var rendered = template
     let escapedPercent = "\u{F000}"
     rendered = rendered.replacingOccurrences(of: "%%", with: escapedPercent)
@@ -153,6 +153,8 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
     private var observedPresenceUserID = ""
     private var observedTypingThreadID = ""
     private var observedTypingUserID = ""
+    private var supportThreadListener: ListenerRegistration?
+    private var observedSupportThreadID = ""
     private var isSuppressingMessagingToolbar = false
     private var isOpeningParticipantStories = false
     // Prevent repeated attachment taps from stacking UIKit media pickers.
@@ -1019,8 +1021,15 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let threadID = chatThread?.id
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !participantID.isEmpty, !threadID.isEmpty else {
+        guard !threadID.isEmpty else {
             stopConversationActivityObservation()
+            return
+        }
+
+        startSupportThreadObservationIfNeeded(threadID: threadID)
+
+        guard !participantID.isEmpty else {
+            stopParticipantPresenceAndTypingObservation()
             return
         }
 
@@ -1031,7 +1040,7 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             return
         }
 
-        stopConversationActivityObservation()
+        stopParticipantPresenceAndTypingObservation()
         conversationActivityGeneration &+= 1
         let generation = conversationActivityGeneration
         observedPresenceUserID = participantID
@@ -1072,7 +1081,45 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         screenState.lastActiveAt = manager.lastSeen(forUser: participantID)
     }
 
-    private func stopConversationActivityObservation() {
+    private func startSupportThreadObservationIfNeeded(threadID: String) {
+        guard let thread = chatThread,
+              ChatThreadModel.isSupportThread(thread),
+              !threadID.isEmpty else {
+            stopSupportThreadObservation()
+            return
+        }
+        guard observedSupportThreadID != threadID else { return }
+        stopSupportThreadObservation()
+        observedSupportThreadID = threadID
+
+        supportThreadListener = Firestore.firestore()
+            .collection("Chats")
+            .document(threadID)
+            .addSnapshotListener { [weak self] snapshot, _ in
+                guard let self, let data = snapshot?.data() else { return }
+                let supportStatus = (data["supportStatus"] as? String)
+                    ?? (data["status"] as? String)
+                    ?? ""
+                let assignedTo = (data["assignedTo"] as? String) ?? ""
+                let assignedAgentName = (data["assignedAgentName"] as? String) ?? ""
+                self.onMain { [weak self] in
+                    guard let self, self.observedSupportThreadID == threadID else { return }
+                    self.chatThread?.supportStatus = supportStatus
+                    self.chatThread?.assignedTo = assignedTo
+                    self.chatThread?.assignedAgentName = assignedAgentName
+                    self.screenState.supportStatus = supportStatus
+                    self.screenState.assignedAgentName = assignedAgentName
+                }
+            }
+    }
+
+    private func stopSupportThreadObservation() {
+        supportThreadListener?.remove()
+        supportThreadListener = nil
+        observedSupportThreadID = ""
+    }
+
+    private func stopParticipantPresenceAndTypingObservation() {
         conversationActivityGeneration &+= 1
 
         if let presenceObserverToken {
@@ -1094,6 +1141,11 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         observedTypingThreadID = ""
         observedTypingUserID = ""
         screenState.isTyping = false
+    }
+
+    private func stopConversationActivityObservation() {
+        stopParticipantPresenceAndTypingObservation()
+        stopSupportThreadObservation()
     }
 
     private func loadOlderMessages() {
@@ -1598,7 +1650,9 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         currentUserID: String
     ) -> [String: Any] {
         let kind: String
-        if message.isImageMessage {
+        if message.isSystemMessage {
+            kind = "system"
+        } else if message.isImageMessage {
             kind = "image"
         } else if message.isVideoMessage {
             kind = "video"
@@ -1623,6 +1677,8 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             "senderID": message.senderID,
             "timestamp": message.timestamp,
             "kind": kind,
+            "systemEvent": message.systemEvent ?? "",
+            "systemAgentName": message.systemAgentName ?? "",
             "status": Int(message.status.rawValue),
             "fileURL": fileURL,
             "stickerStoragePath": message.stickerStoragePath ?? "",
@@ -1636,7 +1692,7 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
             "transferProgress": message.transferProgress,
             "isDeleted": message.isDeleted,
             "isEdited": message.isEdited,
-            "isOutgoing": message.senderID == currentUserID,
+            "isOutgoing": message.isSystemMessage ? false : (message.senderID == currentUserID),
             "canUnsend": PPMessagingSwiftUIHostController.canUnsend(
                 message: message,
                 currentUserID: currentUserID,
@@ -1669,7 +1725,8 @@ public final class PPMessagingSwiftUIHostController: UIViewController, UIImagePi
         currentUserID: String,
         now: Date
     ) -> Bool {
-        guard !message.isDeleted,
+        guard !message.isSystemMessage,
+              !message.isDeleted,
               !currentUserID.isEmpty,
               message.senderID == currentUserID else {
             return false
@@ -2691,6 +2748,7 @@ final class PPMessagingScreenState: ObservableObject {
     @Published var supportThreadID = ""
     @Published var supportDisplayName = ""
     @Published var supportStatus = ""
+    @Published var assignedAgentName = ""
     @Published var contextType = ""
     @Published var contextID = ""
     @Published var contextSnapshot: NSDictionary = [:]
@@ -2854,7 +2912,8 @@ final class PPMessagingScreenState: ObservableObject {
         supportThread: Bool,
         supportThreadID: String,
         supportDisplayName: String,
-        supportStatus: String
+        supportStatus: String,
+        assignedAgentName: String = ""
     ) {
         conversationName = supportThread ? (Language.get("chat_header_support", alter: "Pure Pets Support") ?? "Pure Pets Support") : name
         participantID = ""
@@ -2879,6 +2938,7 @@ final class PPMessagingScreenState: ObservableObject {
         self.supportThreadID = supportThreadID
         self.supportDisplayName = supportThread ? (Language.get("chat_header_support", alter: "Pure Pets Support") ?? "Pure Pets Support") : supportDisplayName
         self.supportStatus = supportStatus
+        self.assignedAgentName = supportThread ? assignedAgentName : ""
         contextType = ""
         contextID = ""
         contextSnapshot = [:]
@@ -2922,7 +2982,8 @@ final class PPMessagingScreenState: ObservableObject {
             supportThread: isSupportThread,
             supportThreadID: thread.id,
             supportDisplayName: thread.supportDisplayName,
-            supportStatus: thread.supportStatus
+            supportStatus: thread.supportStatus,
+            assignedAgentName: thread.assignedAgentName
         )
         lastActiveAt = user?.lastSeen
         participantID = user?.id ?? ""
@@ -3441,6 +3502,8 @@ struct PPMessagingMessageSnapshot: Identifiable {
     let senderID: String
     let timestamp: Date
     let kind: String
+    let systemEvent: String
+    let systemAgentName: String
     let status: Int
     let fileURLString: String
     let thumbnailURLString: String
@@ -3482,6 +3545,8 @@ struct PPMessagingMessageSnapshot: Identifiable {
         senderID = payload.ppString("senderID") ?? ""
         timestamp = payload["timestamp"] as? Date ?? Date()
         kind = payload.ppString("kind") ?? "text"
+        systemEvent = payload.ppString("systemEvent") ?? ""
+        systemAgentName = payload.ppString("systemAgentName") ?? ""
         status = payload.ppInt("status")
         fileURLString = payload.ppString("fileURL") ?? ""
         thumbnailURLString = payload.ppString("thumbnailURL") ?? ""
@@ -3499,7 +3564,7 @@ struct PPMessagingMessageSnapshot: Identifiable {
         editRevision = (payload["editRevision"] as? NSNumber)?.intValue
         replyToMessageID = payload.ppString("replyToMessageID")
         orderCard = isDeleted ? nil : PPMessagingOrderCard(dictionary: payload["orderCard"] as? [String: Any])
-        isOutgoing = payload.ppBool("isOutgoing") || senderID == currentUserID
+        isOutgoing = kind == "system" ? false : (payload.ppBool("isOutgoing") || senderID == currentUserID)
         canUnsend = payload.ppBool("canUnsend")
         self.failureText = failureText
         self.animatesEntrance = animatesEntrance
@@ -3518,6 +3583,8 @@ struct PPMessagingMessageSnapshot: Identifiable {
         senderID = source.senderID
         timestamp = source.timestamp
         kind = unsent ? "text" : source.kind
+        systemEvent = unsent ? "" : source.systemEvent
+        systemAgentName = unsent ? "" : source.systemAgentName
         self.status = status ?? source.status
         fileURLString = unsent ? "" : source.fileURLString
         thumbnailURLString = unsent ? "" : source.thumbnailURLString
@@ -3569,6 +3636,10 @@ struct PPMessagingMessageSnapshot: Identifiable {
         return URL(string: thumbnailURLString)
     }
 
+    var isSystemMessage: Bool {
+        kind == "system"
+    }
+
     var isMedia: Bool {
         kind == "image" || kind == "video" || kind == "sticker"
     }
@@ -3582,7 +3653,7 @@ struct PPMessagingMessageSnapshot: Identifiable {
     }
 
     var canReply: Bool {
-        !id.isEmpty && id.utf16.count <= 128 && !id.hasPrefix("unknown-") && !isDeleted &&
+        !isSystemMessage && !id.isEmpty && id.utf16.count <= 128 && !id.hasPrefix("unknown-") && !isDeleted &&
             !isUploading && !isLocalPending && failureText == nil
     }
 
@@ -3594,7 +3665,7 @@ struct PPMessagingMessageSnapshot: Identifiable {
     }
 
     func isUnsendEligible(at now: Date) -> Bool {
-        guard canUnsend, isOutgoing, !isDeleted, !isUploading, !isLocalPending,
+        guard !isSystemMessage, canUnsend, isOutgoing, !isDeleted, !isUploading, !isLocalPending,
               failureText == nil, !id.isEmpty, !id.hasPrefix("unknown-") else { return false }
         let age = now.timeIntervalSince(timestamp)
         return age <= PPMessagingUnsendPolicy.window &&
@@ -4368,8 +4439,22 @@ struct PPMessagingHeader: View {
         state.conversationName.isEmpty ? localized("Chat") : state.conversationName
     }
 
+    private var activeSupportAgentName: String {
+        guard state.isSupportThread else { return "" }
+        let status = state.supportStatus
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        guard status != "waiting_for_agent",
+              status != "closed",
+              status != "resolved" else {
+            return ""
+        }
+        return state.assignedAgentName.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private var presenceTint: Color {
         if state.isTyping { return PPMessagingPalette.highlight }
+        if state.isSupportThread, !activeSupportAgentName.isEmpty { return PPMessagingPalette.online }
         if state.isOnline { return PPMessagingPalette.online }
         return PPMessagingPalette.secondaryText.opacity(0.72)
     }
@@ -4595,6 +4680,20 @@ struct PPMessagingHeader: View {
 
     private var headerPresence: String {
         if state.isTyping { return localized("chat_header_typing") }
+        if state.isSupportThread {
+            if !activeSupportAgentName.isEmpty {
+                return ppMessagingFormat(
+                    localized("chat_support_header_agent_format"),
+                    "\u{2068}\(activeSupportAgentName)\u{2069}"
+                )
+            }
+            let normalizedStatus = state.supportStatus
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+            if normalizedStatus == "waiting_for_agent" {
+                return localized("chat_support_system_waiting")
+            }
+        }
         if state.isOnline {
             return localized(state.isSupportThread ? "chat_header_support_online" : "chat_header_online_now")
         }

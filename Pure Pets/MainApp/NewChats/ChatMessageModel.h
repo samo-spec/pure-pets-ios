@@ -37,6 +37,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSDictionary<NSString *, id> *orderCard;
 @property (nonatomic, copy, nullable) NSString *outgoingAttachedOrderID;
 
+/// Structured metadata for server-authored support system events (type == ChatMessageTypeSystem).
+@property (nonatomic, copy, nullable) NSString *systemEvent;
+@property (nonatomic, copy, nullable) NSString *systemAgentName;
+
 // Nova Product integration
 @property (nonatomic, copy, nullable) NSArray<PetAccessory *> *novaProducts;
 @property (nonatomic, copy, nullable) NSArray<NSDictionary<NSString *, id> *> *novaOptions;
@@ -54,6 +58,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) BOOL isVideoMessage;
 @property (nonatomic, readonly) BOOL isFileMessage;
 @property (nonatomic, readonly) BOOL isStickerMessage;
+@property (nonatomic, readonly) BOOL isSystemMessage;
 @property (nonatomic, copy)   NSString *blurHash;
 // Common
 @property (nonatomic, strong, nullable) NSString *fileURL;

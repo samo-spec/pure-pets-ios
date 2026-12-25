@@ -87,6 +87,14 @@ static ChatMessageStatus PPChatMessageStatusFromValue(id value)
         NSNumber *typeNumber = dict[@"type"];
         _messageType = typeNumber ? (ChatMessageType)typeNumber.integerValue
                                   : ChatMessageTypeText;
+        id rawSystemEvent = dict[@"systemEvent"] ?: dict[@"system_event"];
+        if ([rawSystemEvent isKindOfClass:NSString.class]) {
+            _systemEvent = [(NSString *)rawSystemEvent stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        }
+        id rawAgentName = dict[@"agentName"] ?: dict[@"systemAgentName"] ?: dict[@"agent_name"];
+        if ([rawAgentName isKindOfClass:NSString.class]) {
+            _systemAgentName = [(NSString *)rawAgentName stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        }
         _novaRequestID = dict[@"novaRequestID"] ?: dict[@"nova_request_id"];
         _novaResponseID = dict[@"novaResponseID"] ?: dict[@"nova_response_id"];
         id novaOptions = dict[@"novaOptions"] ?: dict[@"nova_options"];
@@ -172,6 +180,8 @@ static ChatMessageStatus PPChatMessageStatusFromValue(id value)
     if (self.readAt)      dict[@"readAt"] = self.readAt;
     dict[@"status"] = @(self.status);
     dict[@"type"] = @(self.messageType);
+    if (self.systemEvent.length > 0) dict[@"systemEvent"] = self.systemEvent;
+    if (self.systemAgentName.length > 0) dict[@"agentName"] = self.systemAgentName;
     if (self.novaRequestID.length > 0) dict[@"novaRequestID"] = self.novaRequestID;
     if (self.novaResponseID.length > 0) dict[@"novaResponseID"] = self.novaResponseID;
     if (self.novaOptions.count > 0) dict[@"novaOptions"] = self.novaOptions;
@@ -239,6 +249,8 @@ static ChatMessageStatus PPChatMessageStatusFromValue(id value)
     [coder encodeObject:self.readAt forKey:@"readAt"];
     [coder encodeInteger:self.status forKey:@"status"];
     [coder encodeInteger:self.messageType forKey:@"type"];
+    if (self.systemEvent) [coder encodeObject:self.systemEvent forKey:@"systemEvent"];
+    if (self.systemAgentName) [coder encodeObject:self.systemAgentName forKey:@"systemAgentName"];
     [coder encodeObject:self.novaProducts forKey:@"novaProducts"];
     [coder encodeObject:self.novaOptions forKey:@"novaOptions"];
     [coder encodeObject:self.novaRequestID forKey:@"novaRequestID"];
@@ -287,6 +299,8 @@ static ChatMessageStatus PPChatMessageStatusFromValue(id value)
         _readAt = [coder decodeObjectOfClass:NSDate.class forKey:@"readAt"];
         _status = [coder decodeIntegerForKey:@"status"];
         _messageType = [coder decodeIntegerForKey:@"type"];
+        _systemEvent = [coder decodeObjectOfClass:NSString.class forKey:@"systemEvent"];
+        _systemAgentName = [coder decodeObjectOfClass:NSString.class forKey:@"systemAgentName"];
         _novaProducts = [coder decodeObjectOfClass:[NSArray class] forKey:@"novaProducts"];
         NSSet *novaOptionClasses = [NSSet setWithObjects:NSArray.class, NSDictionary.class, NSString.class, NSNumber.class, NSNull.class, nil];
         _novaOptions = [coder decodeObjectOfClasses:novaOptionClasses forKey:@"novaOptions"];
@@ -364,6 +378,11 @@ static ChatMessageStatus PPChatMessageStatusFromValue(id value)
     return self.messageType == ChatMessageTypeSticker;
 }
 
+- (BOOL)isSystemMessage
+{
+    return self.messageType == ChatMessageTypeSystem;
+}
+
 /*
 - (CGFloat)mediaAspectRatio
 {
@@ -395,6 +414,15 @@ static ChatMessageStatus PPChatMessageStatusFromValue(id value)
     // Text
     NSString *text = dict[@"text"];
     if (text) self.text = text;
+
+    id rawSystemEvent = dict[@"systemEvent"] ?: dict[@"system_event"];
+    if ([rawSystemEvent isKindOfClass:NSString.class]) {
+        self.systemEvent = [(NSString *)rawSystemEvent stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    }
+    id rawAgentName = dict[@"agentName"] ?: dict[@"systemAgentName"] ?: dict[@"agent_name"];
+    if ([rawAgentName isKindOfClass:NSString.class]) {
+        self.systemAgentName = [(NSString *)rawAgentName stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    }
 
     // Status
     id statusValue = dict[@"status"];

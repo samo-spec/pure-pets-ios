@@ -4857,6 +4857,14 @@
 "chat_header_replies_fast" = "Replies fast";
 "chat_header_replies_typically" = "Usually replies soon";
 "chat_header_typing" = "Typing";
+"chat_support_header_agent_format" = "Agent: %@";
+"chat_support_system_waiting" = "Waiting for a support agent to join.";
+"chat_support_system_agent_joined_format" = "%@ has joined the conversation.";
+"chat_support_system_agent_joined_generic" = "A support agent has joined the conversation.";
+"chat_support_system_agent_transferred_format" = "Your conversation has been transferred to %@.";
+"chat_support_system_agent_transferred_generic" = "Your conversation has been transferred to another support agent.";
+"chat_support_system_agent_left_format" = "%@ has left the conversation.";
+"chat_support_system_agent_left_generic" = "The support agent has left the conversation.";
 "chat_header_viewing_offer" = "Viewing your offer now";
 "chat_header_activity_unavailable" = "Activity unavailable";
 "chat_header_secure_call" = "Secure call";

@@ -581,12 +581,17 @@ struct MessagingScreenVC: View {
         }
     }
 
+    @ViewBuilder
     private func messageRow(
         _ message: PPMessagingMessageSnapshot,
         at index: Int,
         width: CGFloat,
         proxy: ScrollViewProxy
     ) -> some View {
+        if message.isSystemMessage {
+            MessagingSystemEventRow(message: message, contentDirection: contentDirection)
+                .padding(.bottom, index == state.messages.count - 1 ? 0 : 12)
+        } else {
         let position = packageGroupPosition(at: index)
         let starts = position == .isolated || position == .first
         let ends = position == .isolated || position == .last
@@ -676,6 +681,7 @@ struct MessagingScreenVC: View {
         }
         .environment(\.layoutDirection, .leftToRight)
         .padding(.bottom, spacing)
+        }
     }
 
     private func orderCardStatusSymbol(for message: PPMessagingMessageSnapshot) -> String {
@@ -890,7 +896,9 @@ struct MessagingScreenVC: View {
         _ message: PPMessagingMessageSnapshot,
         with other: PPMessagingMessageSnapshot
     ) -> Bool {
-        guard message.senderID == other.senderID,
+        guard !message.isSystemMessage,
+              !other.isSystemMessage,
+              message.senderID == other.senderID,
               groupingFamily(for: message) == groupingFamily(for: other),
               Calendar.current.isDate(message.timestamp, inSameDayAs: other.timestamp) else {
             return false
@@ -1490,5 +1498,59 @@ private struct PPMessagingOrderCardView: View {
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(Color.ppPrimary)
         }
+    }
+}
+
+private struct MessagingSystemEventRow: View {
+    let message: PPMessagingMessageSnapshot
+    let contentDirection: LayoutDirection
+
+    private var displayText: String {
+        let trimmedAgent = message.systemAgentName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isolatedAgent = trimmedAgent.isEmpty ? "" : "\u{2068}\(trimmedAgent)\u{2069}"
+        switch message.systemEvent {
+        case "waiting":
+            return messagingCopy("chat_support_system_waiting")
+        case "agent_joined":
+            if !isolatedAgent.isEmpty {
+                return ppMessagingFormat(messagingCopy("chat_support_system_agent_joined_format"), isolatedAgent)
+            }
+            return messagingCopy("chat_support_system_agent_joined_generic")
+        case "agent_transferred":
+            if !isolatedAgent.isEmpty {
+                return ppMessagingFormat(messagingCopy("chat_support_system_agent_transferred_format"), isolatedAgent)
+            }
+            return messagingCopy("chat_support_system_agent_transferred_generic")
+        case "agent_left":
+            if !isolatedAgent.isEmpty {
+                return ppMessagingFormat(messagingCopy("chat_support_system_agent_left_format"), isolatedAgent)
+            }
+            return messagingCopy("chat_support_system_agent_left_generic")
+        default:
+            let fallback = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return fallback.isEmpty ? messagingCopy("chat_support_system_waiting") : fallback
+        }
+    }
+
+    var body: some View {
+        HStack {
+            Spacer(minLength: 16)
+            Text(displayText)
+                .font(.ppBeirutiMedium(size: 12.5, relativeTo: .caption))
+                .foregroundStyle(PPMessagingPalette.secondaryText)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(PPMessagingPalette.separatorSurface, in: Capsule())
+                .overlay {
+                    Capsule()
+                        .strokeBorder(PPMessagingPalette.controlStroke, lineWidth: 0.6)
+                }
+                .environment(\.layoutDirection, contentDirection)
+            Spacer(minLength: 16)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(displayText)
     }
 }

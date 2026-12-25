@@ -4856,6 +4856,14 @@
 "chat_header_replies_fast" = "سريع الرد";
 "chat_header_replies_typically" = "يرد عادةً قريبًا";
 "chat_header_typing" = "يكتب الآن";
+"chat_support_header_agent_format" = "موظف الدعم: %@";
+"chat_support_system_waiting" = "بانتظار انضمام أحد موظفي الدعم.";
+"chat_support_system_agent_joined_format" = "انضم %@ إلى المحادثة.";
+"chat_support_system_agent_joined_generic" = "انضم أحد موظفي الدعم إلى المحادثة.";
+"chat_support_system_agent_transferred_format" = "تم تحويل محادثتك إلى %@.";
+"chat_support_system_agent_transferred_generic" = "تم تحويل محادثتك إلى موظف دعم آخر.";
+"chat_support_system_agent_left_format" = "غادر %@ المحادثة.";
+"chat_support_system_agent_left_generic" = "غادر موظف الدعم المحادثة.";
 "chat_header_viewing_offer" = "يشاهد عرضك الآن";
 "chat_header_activity_unavailable" = "حالة النشاط غير متاحة";
 "chat_header_secure_call" = "مكالمة آمنة";

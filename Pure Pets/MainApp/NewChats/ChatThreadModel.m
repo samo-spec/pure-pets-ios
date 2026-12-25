@@ -170,6 +170,8 @@ static UserModel *PPBrandedSupportUser(ChatThreadModel *thread, UserModel *baseU
     _customerId = PPChatTrimmedString(dict[@"customerId"]);
     _supportDisplayName = PPChatTrimmedString(dict[@"supportDisplayName"]);
     _supportStatus = PPChatTrimmedString(dict[@"supportStatus"]);
+    _assignedTo = PPChatTrimmedString(dict[@"assignedTo"]);
+    _assignedAgentName = PPChatTrimmedString(dict[@"assignedAgentName"]);
     _supportPhotoURLString = PPChatTrimmedString(dict[@"supportPhotoUrl"]);
     NSString *rawContextType = PPChatTrimmedString(dict[@"contextType"] ?: dict[@"context_type"]);
     NSString *rawContextId = PPChatTrimmedString(dict[@"contextId"] ?: dict[@"contextID"] ?: dict[@"context_id"]);
@@ -239,6 +241,8 @@ static UserModel *PPBrandedSupportUser(ChatThreadModel *thread, UserModel *baseU
     [coder encodeObject:self.customerId forKey:@"customerId"];
     [coder encodeObject:self.supportDisplayName forKey:@"supportDisplayName"];
     [coder encodeObject:self.supportStatus forKey:@"supportStatus"];
+    [coder encodeObject:self.assignedTo forKey:@"assignedTo"];
+    [coder encodeObject:self.assignedAgentName forKey:@"assignedAgentName"];
     [coder encodeObject:self.supportPhotoURLString forKey:@"supportPhotoUrl"];
     [coder encodeObject:self.contextType forKey:@"contextType"];
     [coder encodeObject:self.contextId forKey:@"contextId"];
@@ -284,6 +288,8 @@ static UserModel *PPBrandedSupportUser(ChatThreadModel *thread, UserModel *baseU
     self.customerId = [coder decodeObjectOfClass:NSString.class forKey:@"customerId"] ?: @"";
     self.supportDisplayName = [coder decodeObjectOfClass:NSString.class forKey:@"supportDisplayName"] ?: @"";
     self.supportStatus = [coder decodeObjectOfClass:NSString.class forKey:@"supportStatus"] ?: @"";
+    self.assignedTo = [coder decodeObjectOfClass:NSString.class forKey:@"assignedTo"] ?: @"";
+    self.assignedAgentName = [coder decodeObjectOfClass:NSString.class forKey:@"assignedAgentName"] ?: @"";
     self.supportPhotoURLString = [coder decodeObjectOfClass:NSString.class forKey:@"supportPhotoUrl"] ?: @"";
     self.contextType = [coder decodeObjectOfClass:NSString.class forKey:@"contextType"] ?: @"";
     self.contextId = [coder decodeObjectOfClass:NSString.class forKey:@"contextId"] ?: @"";
